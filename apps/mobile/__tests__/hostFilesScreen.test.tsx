@@ -1,5 +1,6 @@
 // Host Files browser (spec/15 § Host files and terminal).
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
@@ -15,7 +16,6 @@ import { ApiError } from '../src/api/rest';
 import HostFiles from '../app/hosts/[hostId]/files';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 
 const { listSpy } = vi.hoisted(() => ({ listSpy: vi.fn() }));
 vi.mock('../src/api/rest', async (orig) => ({

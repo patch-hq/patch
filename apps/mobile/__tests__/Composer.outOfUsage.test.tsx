@@ -5,8 +5,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { findHost, byLabel, byType, renderRN, update, flushMicrotasks } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -51,7 +50,8 @@ beforeEach(() => {
   useComposerDraftStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
     hosts: {},

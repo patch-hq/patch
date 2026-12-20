@@ -1,7 +1,7 @@
+import { callCommands } from '@patch/client';
 import { vi } from 'vitest';
 import { standInAnswer } from '@patch/wire/call-stand-in';
 import { EMPTY_CALL_SET, type CallRecord } from '@patch/wire/call-model';
-import { callCommands } from '../../src/lib/callCommands';
 import { saveCredential } from '../../src/lib/credential';
 import { useVoiceStore } from '../../src/stores/voiceStore';
 

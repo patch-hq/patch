@@ -1,7 +1,7 @@
 // This phone's place among the calls (spec/07 § A call is a record), and its pause-when-quiet clock.
 
 import { CallSurface, QuietPause } from '@patch/wire/call-controller';
-import { callCommands } from './callCommands';
+import { callCommands } from '@patch/client';
 import { decodeSurfaceClaims } from './credential';
 import { pauseWhenQuietMinutes } from './preferences';
 import { nativeCallClock } from './callTransport';

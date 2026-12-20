@@ -2,6 +2,7 @@
 // spec/15 § Settings tab): one setup for every device, On device or a cloud
 // engine at each step, checked against this phone.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
@@ -18,7 +19,6 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { resetHosts, seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));

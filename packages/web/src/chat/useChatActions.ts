@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CONTINUE_TEXT, errorCopy, queueRefusedCopy } from '@patch/wire';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
-import { outbox, sendMessage } from '../lib/outbox.js';
 import {
   type ChatEventEntry,
   type Connection,
   isLocalIdSettled,
+  outbox,
+  permissionResponses,
   useChatStore,
 } from '@patch/client';
+import { sendMessage } from '../lib/outbox.js';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { isSweepablePermission } from './timeline/timelineShared.js';
@@ -61,7 +62,7 @@ export function useChatActions(
       try {
         // Via the tracker, not a bare send: a response down a zombie socket is
         // redelivered until the host's echo is seen.
-        permissionDeliveryTracker.send(
+        permissionResponses.send(
           answers
             ? {
                 type: 'chat.permission_response',
@@ -86,7 +87,6 @@ export function useChatActions(
                   approve,
                   ...(!approve && reason ? { decision: 'deny' as const, reason } : {}),
                 },
-          (event) => ws.send(event),
         );
         // Optimistic: badge and waiting-pill drop now; `answers` ride along so a
         // resolved question card still shows its picks after a remount.

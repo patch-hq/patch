@@ -19,9 +19,8 @@ import {
 } from './testUtils/render';
 import { folderGroupKey, snoozeDividerText, type SnoozeRecord } from '@patch/wire';
 import type { SnoozeRow } from '@patch/wire/rows';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { SnoozeSheet, useSnoozeSheetStore, showSnoozeSheet } from '../src/components/SnoozeSheet';
 import { SnoozeDivider } from '../src/components/SnoozeDivider';
 import { ErrorToasts } from '../src/components/ErrorToasts';
@@ -93,7 +92,8 @@ beforeEach(() => {
   useSettingsStore.setState({ data: null, error: null });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

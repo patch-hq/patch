@@ -7,12 +7,12 @@
 // user does: mount its tab, type `git clone …`, and prove the right frames go
 // out and the host's output comes back.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import type { WireEvent } from '@patch/wire';
 import { TerminalPanel } from '../components/TerminalPanel.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 
 function makeWs(): { send: ReturnType<typeof vi.fn>; sent: WireEvent[] } {
   const sent: WireEvent[] = [];

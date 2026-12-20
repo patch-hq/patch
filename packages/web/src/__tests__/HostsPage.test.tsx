@@ -9,6 +9,7 @@
 // its detail and removal live on Hosts, a host's settings.json and permission
 // mode on Agent, and its memory entries on Memories.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -22,7 +23,6 @@ import { AgentPage } from '../routes/settings/AgentPage.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import type { Connection } from '@patch/client';

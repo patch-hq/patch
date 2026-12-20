@@ -4,9 +4,9 @@
 import { errorCopy } from '@patch/wire';
 import { getWs } from '../api/ws';
 import { useChatStore } from '@patch/client';
+import { sendMessage } from './outbox';
 import { useUiStore } from '../stores/uiStore';
 import { loggedOf } from '@patch/wire/rows';
-import { sendMessage } from './outbox';
 
 /**
  * The user turn Retry re-runs for `entry`: the row itself, when it is a text-only user message

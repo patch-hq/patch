@@ -5,8 +5,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, findHost, byTestId, actSync, actAsync } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -55,7 +54,8 @@ beforeEach(() => {
   ] as never);
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

@@ -4,6 +4,7 @@
 // freshest usage reading from any host, one Add account. Every change is a
 // server write that settles on the committed shared state.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -21,7 +22,6 @@ import {
   flush,
 } from './testUtils/render';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { api } from '../src/api/rest';
 import { pressMenuItem, reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';

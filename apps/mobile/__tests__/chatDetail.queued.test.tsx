@@ -14,8 +14,7 @@ import {
   byTestId,
   hasText,
 } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { getComposerDraft, clearComposerDraft } from '../src/lib/composerDraft';
 import { __setLocalSearchParams } from './stubs/expo-router';
@@ -63,7 +62,7 @@ beforeEach(async () => {
   useUiStore.setState({ errors: [] });
   clearComposerDraft('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
   useChatStore.getState().hydrate([
     {

@@ -1,7 +1,7 @@
+import { hostNameOf, usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 import { wakeHoldText } from '@patch/wire';
-import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
 import { getActiveWs } from '../../api/ws.js';
 import { useHistoryView } from '../useHistoryView.js';
 import { SystemLine } from './SystemLine.js';

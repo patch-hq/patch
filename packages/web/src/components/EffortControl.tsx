@@ -15,8 +15,13 @@ import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
 import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
-import { isRunning, useChatStore, usePendingConfirm } from '@patch/client';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
+import {
+  hostNameOf,
+  isRunning,
+  useChatStore,
+  usePendingConfirm,
+  usePresenceStore,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePopupPlacement } from '../lib/popupPlacement.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';

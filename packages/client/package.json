@@ -26,6 +26,7 @@
     "test": "vitest run --coverage"
   },
   "dependencies": {
+    "@patch/outbox": "workspace:*",
     "@patch/wire": "workspace:*"
   },
   "peerDependencies": {

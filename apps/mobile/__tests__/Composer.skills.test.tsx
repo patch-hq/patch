@@ -24,9 +24,8 @@ import {
 } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { lightColors as colors } from '../src/lib/theme';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 
@@ -60,7 +59,8 @@ function renderRN(element: React.ReactElement): ReactTestRenderer {
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

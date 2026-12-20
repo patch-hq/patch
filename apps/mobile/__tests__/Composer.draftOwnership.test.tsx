@@ -11,11 +11,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { __emitKeyboardEvent } from './stubs/react-native';
 import { findHost, byLabel, byType, renderRN, update, flushMicrotasks } from './testUtils/render';
 import {
-  usePresenceStore,
   type ConnectionState,
-  type DaemonPresence,
-} from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+  type HostLinkState,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -41,8 +41,14 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 
-function setPresence(connection: ConnectionState, daemon: DaemonPresence): void {
-  usePresenceStore.setState({ connection, daemon, accountId: null, surfaceId: null });
+function setPresence(connection: ConnectionState, daemon: HostLinkState): void {
+  usePresenceStore.setState({
+    connection,
+    hostOnline: daemon === 'online',
+    hostsSeeded: daemon !== 'unknown',
+    accountId: null,
+    surfaceId: null,
+  });
 }
 
 let submitSpy: ReturnType<typeof vi.spyOn>;

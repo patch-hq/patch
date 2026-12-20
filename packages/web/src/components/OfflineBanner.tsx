@@ -5,9 +5,8 @@
 
 import { useEffect, type JSX } from 'react';
 import { migratingLine, migrationRetryMs } from '@patch/wire';
-import { probeMigration, useMigrationStore } from '@patch/client';
+import { probeMigration, useMigrationStore, usePresenceStore } from '@patch/client';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 export function OfflineBanner(): JSX.Element | null {

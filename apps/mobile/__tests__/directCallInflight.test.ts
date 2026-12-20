@@ -2,8 +2,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { startDirectCall, type PatchDirectCallModule } from '../src/lib/directCall';
 import { endVoiceCall } from '../src/lib/voiceCall';

@@ -1,9 +1,9 @@
 // Settings → Computer use: the "Patch is using your computer" state with its
 // hands-off copy and Stop, the idle states, and each host's Screen control.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { json, makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
 

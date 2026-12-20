@@ -3,6 +3,7 @@
 // link, and per-row Archive/Delete. `jobs.test.tsx` covers the base
 // list/toggle behaviour; this file covers everything added for parity.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Jobs from '../app/(tabs)/jobs';
@@ -20,7 +21,6 @@ import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { usePresenceStore } from '../src/stores/presenceStore';
 
 vi.mock('../src/api/rest', () => ({
   api: {

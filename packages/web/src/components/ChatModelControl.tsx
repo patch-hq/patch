@@ -7,8 +7,14 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { harnessForModel, isReservedSpecialThread, lockableAccounts, errorCopy } from '@patch/wire';
 import { Cpu, UserRound } from 'lucide-react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { isRunning, useChatStore, useModelSwitchStore, usePendingConfirm } from '@patch/client';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
+import {
+  hostNameOf,
+  isRunning,
+  useChatStore,
+  useModelSwitchStore,
+  usePendingConfirm,
+  usePresenceStore,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { ModelPicker } from './ModelPicker.js';

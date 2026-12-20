@@ -30,10 +30,16 @@ import {
   hasText,
   textOf,
 } from './testUtils/render';
-import { type ChatRow, loadLastNewChat, saveLastNewChat, useChatStore } from '@patch/client';
+import {
+  type ChatRow,
+  type HostPresence,
+  loadLastNewChat,
+  saveLastNewChat,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore, type HostPresence } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
@@ -138,7 +144,8 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     hosts: { [HOST]: host(HOST) },
   });
   for (const f of Object.values(api)) f.mockReset();

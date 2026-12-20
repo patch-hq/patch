@@ -1,5 +1,6 @@
 // A turn held for its hook check when the app died is checked again on the next
 // start; blocked, it stays in the transcript with its files rather than going.
+import { outbox } from '@patch/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { phaseOf } from '@patch/outbox';
 import type { HookCheckResponse } from '@patch/wire/hooks';
@@ -10,7 +11,6 @@ vi.mock('../src/lib/hookCheck', async (orig) => ({
   checkHooks: () => check(),
 }));
 
-import { outbox } from '../src/lib/outbox';
 import { resumeOutbox } from '../src/lib/hookGate';
 import { captureSends, resetOutbox } from './testUtils/outbox';
 

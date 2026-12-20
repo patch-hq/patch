@@ -8,8 +8,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, findAllHost, byType, actSync, actAsync } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import LifecycleScreen from '../app/lifecycle/[kind]';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { serveQuery } from './helpers/chatQueryServer';
@@ -68,7 +67,8 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

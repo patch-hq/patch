@@ -16,10 +16,9 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useTasksStore, __resetTasksTimers, TICK_UNDO_MS } from '../src/stores/tasksStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
@@ -96,7 +95,8 @@ beforeEach(() => {
   useUiStore.setState({ attentionOnly: false, stateFilter: 'all', grouping: 'tasks' });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

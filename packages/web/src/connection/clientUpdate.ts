@@ -1,12 +1,12 @@
 // What this page does when the server cannot be used as it is. A stale bundle is the usual cause, and
 // reloading fetches the current one; a page that IS the server's bundle gains nothing from a reload.
 
+import { usePresenceStore } from '@patch/client';
 import type { ClientUpdate } from '@patch/client';
 import { __resetReloadGuardForTests, reloadForCurrentBundle } from '../lib/clientTooOld.js';
 import { getAutoUpdateHosts } from '../lib/autoUpdatePref.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { runningBundle } from '../lib/liveUpdate.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
 /** The bundle the server said it serves on the last `auth.ok`. */

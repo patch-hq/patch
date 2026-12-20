@@ -3,8 +3,7 @@
 import { createSpeechEngineReporter } from '@patch/wire/direct-call';
 import { useActiveChatStore } from '../stores/activeChatStore';
 import { currentSpeechEngines } from '../lib/directCall';
-import { usePresenceStore } from '../stores/presenceStore';
-import { type Connection } from '@patch/client';
+import { type Connection, usePresenceStore } from '@patch/client';
 
 export function registerPhoneReports(conn: Connection): void {
   let speechEngines: ReturnType<typeof createSpeechEngineReporter> | null = null;

@@ -14,8 +14,7 @@ import {
   flush,
   actAsync,
 } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 
 const { continueSpy } = vi.hoisted(() => ({ continueSpy: vi.fn() }));
@@ -81,7 +80,7 @@ beforeEach(async () => {
     },
   });
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
   __setLocalSearchParams({ chatId: 'c1' });
   useActiveChatStore.getState().setActiveChat('c1');

@@ -6,7 +6,7 @@ import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
 import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { hostLost } from './presenceEvents.js';
+import { hostLost } from '@patch/client';
 
 const browser = () => useBrowserHandoffStore.getState();
 

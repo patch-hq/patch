@@ -3,8 +3,8 @@
 // the old delivery tracker's `submit` had — (chatId, text, localId, attachments,
 // undefined, disabledTools, retryOfSeq, afterTurn) — so a test reads the turn it was sent.
 
+import { outbox } from '@patch/client';
 import { vi } from 'vitest';
-import { outbox } from '../../src/lib/outbox';
 import { getWs } from '../../src/api/ws';
 
 export function captureSends(options: { ack?: boolean } = {}) {

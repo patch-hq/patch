@@ -1,10 +1,10 @@
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { PanelLeftClose, Search } from 'lucide-react';
 import { connectionSummary, hostsDown } from '../../lib/connectionSummary.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { openRef } from '../../lib/open.js';
 import { shortcutLabel, shortcutTitle, useActionGlyphs } from '../../lib/shortcuts.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ChatSearchField } from '../search/ChatSearchField.js';
 import { DevSourceBadge } from '../DevSourceBadge.js';

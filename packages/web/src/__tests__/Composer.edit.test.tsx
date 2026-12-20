@@ -5,11 +5,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { MessageEditor } from '../components/composer/MessageEditor.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { api } from '../api/rest.js';
 
 function seedChat(folder = '/proj', model?: string): void {

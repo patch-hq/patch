@@ -6,6 +6,7 @@
 // folder and the draft live in `uiStore.hostBrowse`, so the tab survives being
 // closed and reopened where it was left.
 
+import { hostNameOf, usePresenceStore } from '@patch/client';
 import { type JSX, Fragment, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, Folder, Search } from 'lucide-react';
@@ -23,7 +24,6 @@ import {
 import { CloseIcon } from './icons.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { useUiStore, type RecentHostFile } from '../stores/uiStore.js';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
 import { useHostSearchStore, newHostSearchId } from '../stores/hostSearchStore.js';
 import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutTitle } from '../lib/shortcuts.js';

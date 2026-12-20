@@ -78,10 +78,9 @@ import { patchShared } from '../routes/settings/sharedWrite.js';
 import { MeetingModelRows, MeetingTimingRows } from '../routes/settings/MeetingRows.js';
 import { Group, Pills, Row } from '../routes/settings/ui.js';
 import { Toggle } from './Toggle.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
 

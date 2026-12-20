@@ -11,8 +11,7 @@ import {
   limitCardView,
   type OwedLimit,
 } from '@patch/wire';
-import { type ChatRow } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { type ChatRow, usePresenceStore } from '@patch/client';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';

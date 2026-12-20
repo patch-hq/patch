@@ -6,10 +6,10 @@
 // instruction rather than something the user has to infer from a QR scanner
 // they didn't ask for.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { renderRN, hasText, findHost, byTestId, actSync } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
 
 vi.mock('expo-camera', () => ({
   CameraView: () => null,

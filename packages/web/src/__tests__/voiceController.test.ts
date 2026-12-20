@@ -9,7 +9,6 @@
 // CALLS (modes 2 & 3) still use the streaming audio session (lib/audioSession),
 // stubbed via the audio-opener seam.
 
-import { callCommands } from '../lib/callCommands.js';
 import {
   callRecord,
   clearCalls,
@@ -55,7 +54,7 @@ import { CALL_RESUME_WINDOW_MS } from '@patch/wire/audio';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { startDirectCall } from '../lib/direct/directCall.js';
-import { useChatStore } from '@patch/client';
+import { callCommands, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { api } from '../api/rest.js';

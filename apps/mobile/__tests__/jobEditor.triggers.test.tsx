@@ -20,9 +20,8 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { webhookPreset } from '@patch/wire/jobs';
 import { lightColors } from '../src/lib/theme';

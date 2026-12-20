@@ -6,8 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { startVoiceAudioService } from '../src/lib/voiceAudioService';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { callCommands, useChatStore, usePresenceStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useUiStore } from '../src/stores/uiStore';
 import {
@@ -19,7 +18,6 @@ import {
 } from '../src/lib/directCall';
 import { endVoiceCall, pauseVoiceCall, resumeVoiceCall } from '../src/lib/voiceCall';
 import { playCallSound, syncCallSoundLoop } from '../src/lib/callSounds';
-import { callCommands } from '../src/lib/callCommands';
 import { clearCalls, fakeHost, reviseCall, seedCall } from './testUtils/calls';
 
 /** What the call last asked of the working sound. */

@@ -1,13 +1,23 @@
 // What a surface supplies to the shared client code. Each surface configures it once, before
 // anything that reads storage at import (toolsStore), by importing its own clientPlatform first.
 
-import type { ErrorTitle, ToastCondition, WireEvent } from '@patch/wire';
+import type { OutboxEntry, OutboxFile } from '@patch/outbox';
+import type { AttachmentRef, ErrorTitle, ToastCondition, WireEvent } from '@patch/wire';
+import type { LocalAttachment } from './chat/types.js';
 import type { ChatPlatform } from './chat/persistence.js';
 
 export interface KeyValueStorage {
   getString(key: string): string | undefined;
   set(key: string, value: string): void;
   remove(key: string): void;
+  /** Every stored key that starts with `prefix`. */
+  keys(prefix: string): string[];
+}
+
+/** A toast the surface draws. */
+export interface ToastPort {
+  error(title: ErrorTitle, opts?: { detail?: string | Error; retry?: () => void }): void;
+  ok(message: string): void;
 }
 
 export type RenewOutcome =
@@ -56,13 +66,34 @@ export interface ConnectionPlatform {
   clientUpdate: ClientUpdate;
 }
 
+/** What delivery needs of a surface. Set by the module that owns the surface's files and sends, so a surface that never sends does not load them. */
+export interface DeliveryPlatform {
+  /** Send on the surface's one connection; throws while there is none. */
+  send(event: WireEvent): void;
+  outbox: OutboxPlatform;
+}
+
+/** What the outbox needs of a surface: its files and how they are read, uploaded and drawn. */
+export interface OutboxPlatform {
+  upload(entry: OutboxEntry, file: OutboxFile): Promise<AttachmentRef>;
+  /** Move the files of `entry.draftId` onto the chat; the refs of those already uploaded, by key. */
+  promote(entry: OutboxEntry): Promise<Record<string, AttachmentRef>>;
+  /** The entry has left the outbox: drop what the surface kept for it. */
+  release?(entry: OutboxEntry): void | Promise<void>;
+  /** The files of an entry that has not finished uploading, as the transcript draws them. */
+  localAttachments(entry: OutboxEntry): LocalAttachment[];
+}
+
 export interface PlatformAdapter {
   storage: KeyValueStorage;
+  toast: ToastPort;
   /** A server path (`/api/...`) as the address this surface reaches it at; read per call. */
   serverUrl(path: string): string;
   chats: ChatPlatform;
   /** Set by `configureConnection` on surfaces that open the connection; the stores-only users leave it out. */
   connection?: ConnectionPlatform;
+  /** Set by `configureDelivery`. */
+  delivery?: DeliveryPlatform;
 }
 
 let adapter: PlatformAdapter | undefined;
@@ -87,6 +118,17 @@ export function platform(): PlatformAdapter {
 /** The connection's composition root states what its surface needs, once, before the first dial. */
 export function configureConnection(connection: ConnectionPlatform): void {
   platform().connection = connection;
+}
+
+export function configureDelivery(delivery: DeliveryPlatform): void {
+  platform().delivery = delivery;
+}
+
+export function deliveryPlatform(): DeliveryPlatform {
+  const delivery = platform().delivery;
+  if (!delivery)
+    throw new Error('this surface supplied no delivery platform to configureDelivery()');
+  return delivery;
 }
 
 export function connectionPlatform(): ConnectionPlatform {

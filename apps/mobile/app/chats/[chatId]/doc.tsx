@@ -58,8 +58,7 @@ import {
 import { saveExport } from '../../../src/lib/docExport';
 import { useGoBack } from '../../../src/lib/goBack';
 import { isHostOffline } from '../../../src/lib/hostFiles';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../../../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
 
 type Panel = 'text' | 'suggestions' | 'comments' | 'history';

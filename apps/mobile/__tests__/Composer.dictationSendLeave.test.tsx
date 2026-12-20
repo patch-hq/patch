@@ -5,8 +5,7 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { actAsync, byLabel, findHost, renderRN } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { seedDictation } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -48,7 +47,8 @@ beforeEach(() => {
   useDictationSessionStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

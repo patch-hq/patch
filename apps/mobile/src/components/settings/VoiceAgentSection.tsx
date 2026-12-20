@@ -4,6 +4,7 @@
 // (voiceEngines.ts) by one generic renderer, Agents calling you, and the
 // instructions.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { SetupLine } from './SetupLine';
 import { AppState, PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
@@ -54,7 +55,6 @@ import {
 import type { AccountPreferences } from '../../api/rest';
 import { accountKeys, useAccountKeys } from '../../lib/accountKeys';
 import { space, typography, useTheme } from '../../lib/theme';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { ensurePermission } from '../../lib/permissionGate';

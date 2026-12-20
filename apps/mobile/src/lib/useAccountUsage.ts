@@ -3,6 +3,7 @@
 // freshest-reading rule as Settings → Usage. Mounted only while the account
 // menu is open, so merely having a composer never asks a host for usage.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import {
   ACCOUNT_PROVIDERS,
@@ -12,7 +13,6 @@ import {
   errorCopy,
 } from '@patch/wire';
 import { getWs } from '../api/ws';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useUiStore } from '../stores/uiStore';
 import { useSettingsStore } from '../stores/settingsStore';
 

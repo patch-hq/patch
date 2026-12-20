@@ -3,8 +3,7 @@
 // report. The detail is never the host's own text.
 
 import { rawOf, voiceToast, type VoiceFailure } from '@patch/wire';
-import { useChatStore } from '@patch/client';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
+import { hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { openRef } from './open.js';
 import { openFeatureSetup } from './featureSetup.js';

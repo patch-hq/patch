@@ -15,6 +15,7 @@
 // devices, who is speaking, agents calling you, the instructions, spoken alerts
 // and what voice has used.
 
+import { usePresenceStore } from '@patch/client';
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import React from 'react';
 import { SetupLine } from './SetupLine';
@@ -32,7 +33,6 @@ import { radii, space, typography, useTheme } from '../../lib/theme';
 import { api, type AccountPreferences } from '../../api/rest';
 import { useAccountKeys } from '../../lib/accountKeys';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { usePresenceStore } from '../../stores/presenceStore';
 import {
   speechToTextLabel,
   SpeechToTextEngine,

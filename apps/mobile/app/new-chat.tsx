@@ -47,17 +47,19 @@ import { draftDictationChatId } from '@patch/wire/audio';
 import { Composer, type NewChatSetup } from '../src/components/Composer';
 import { FirstRunIntro } from '../src/components/FirstRunIntro';
 import { useExperimental, useSettingsStore } from '../src/stores/settingsStore';
-import { loadLastNewChat, saveLastNewChat, useChatStore } from '@patch/client';
+import {
+  defaultHostId,
+  hostDefaultModel,
+  hostNameOf,
+  loadLastNewChat,
+  saveLastNewChat,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
-import {
-  defaultHostId,
-  hostDefaultModel,
-  usePresenceStore,
-  hostNameOf,
-} from '../src/stores/presenceStore';
 import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';

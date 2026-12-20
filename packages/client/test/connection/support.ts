@@ -8,7 +8,7 @@ import {
 } from '../../src/index.js';
 import { forgetFramesSaid } from '../../src/connection/frames.js';
 import { FakeSocket } from '../../src/testing/fakeSocket.js';
-import { chats, memory } from '../memory.js';
+import { memory, platformBase } from '../memory.js';
 
 export const authOk = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
   type: 'auth.ok',
@@ -73,12 +73,7 @@ export function harness(
       storeFailed: vi.fn(),
     },
   };
-  configureClient({
-    storage: { getString: memory.get, set: memory.set, remove: () => undefined },
-    serverUrl: (p) => p,
-    chats,
-    connection: platform,
-  });
+  configureClient({ ...platformBase, connection: platform });
   const conn = new Connection({
     ledger: new HistoryLedger(),
     readsHistory: opts.readsHistory ?? true,

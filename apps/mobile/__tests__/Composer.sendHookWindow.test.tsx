@@ -14,8 +14,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
@@ -54,7 +53,8 @@ let submitSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

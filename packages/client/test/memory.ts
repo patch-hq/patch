@@ -1,6 +1,7 @@
 import type { ChatPlatform, PersistedTranscript } from '../src/chat/persistence.js';
 import type { ChatRow } from '../src/chat/row.js';
-import { configureClient } from '../src/platform.js';
+import type { WireEvent } from '@patch/wire';
+import { configureClient, type PlatformAdapter } from '../src/platform.js';
 
 const values = new Map<string, string>();
 
@@ -65,12 +66,59 @@ export const chats: ChatPlatform = {
   artifactRepublished: (url) => void device.republished.push(url),
 };
 
-configureClient({
+/** What the test surface has sent on its connection; `down` makes sending throw, as with no link. */
+export const wire = {
+  sent: [] as WireEvent[],
+  released: [] as string[],
+  down: false,
+  reset(): void {
+    wire.sent = [];
+    wire.released = [];
+    wire.down = false;
+  },
+};
+
+/** The toasts the test surface has drawn. */
+export const toasts = {
+  errors: [] as Array<{ title: unknown; opts?: { detail?: string | Error; retry?: () => void } }>,
+  oks: [] as string[],
+  reset(): void {
+    toasts.errors = [];
+    toasts.oks = [];
+  },
+};
+
+export const platformBase: PlatformAdapter = {
   storage: {
     getString: (key) => values.get(key),
     set: (key, value) => void values.set(key, value),
     remove: (key) => void values.delete(key),
+    keys: (prefix) => [...values.keys()].filter((k) => k.startsWith(prefix)),
+  },
+  delivery: {
+    send: (event) => {
+      if (wire.down) throw new Error('not connected to the server');
+      wire.sent.push(event);
+    },
+    outbox: {
+      release: (entry) => void wire.released.push(entry.localId),
+      upload: async (_entry, file) => ({
+        id: file.key,
+        name: file.name,
+        mimeType: file.mimeType,
+        kind: file.kind,
+      }),
+      promote: async () => ({}),
+      localAttachments: (entry) =>
+        entry.files.map((f) => ({ name: f.name, kind: f.kind, uri: f.source ?? '' })),
+    },
+  },
+  toast: {
+    error: (title, opts) => void toasts.errors.push({ title, ...(opts ? { opts } : {}) }),
+    ok: (message) => void toasts.oks.push(message),
   },
   serverUrl: (path) => `https://patch.test${path}`,
   chats,
-});
+};
+
+configureClient(platformBase);

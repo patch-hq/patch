@@ -1,3 +1,4 @@
+import { hostAccount, hostDefaultModel, usePresenceStore } from '@patch/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backendIdForModel, errorCopy, lockableAccounts, providerForModel } from '@patch/wire';
 import { creditDefaultAccountId, modelSpent, useCredit } from '../../lib/credit.js';
@@ -8,7 +9,6 @@ import {
   providerConnectedForModel,
   usePreferencesStore,
 } from '../../stores/preferencesStore.js';
-import { hostAccount, hostDefaultModel, usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 // How many models the Model row offers as chips (spec/14 §8): the account

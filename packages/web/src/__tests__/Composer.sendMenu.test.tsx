@@ -4,8 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { reportAccount } from './presenceHelpers.js';
 
 function open({

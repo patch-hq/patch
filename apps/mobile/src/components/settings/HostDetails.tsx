@@ -2,13 +2,13 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version,
 // the optional components, Files and Terminal when enabled, and removing it.
 
+import { usePresenceStore, type HostPresence } from '@patch/client';
 import React from 'react';
 import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { hostIssues, type HostIssue } from '@patch/wire';
 import { api, ApiError } from '../../api/rest';
 import { useExperimental } from '../../stores/settingsStore';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
 import { archLabel } from '../../lib/hostLabels';
 import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { useTheme } from '../../lib/theme';

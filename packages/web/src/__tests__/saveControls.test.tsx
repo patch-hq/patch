@@ -9,13 +9,13 @@
 // e2e/save-button-affordances.spec.ts. What IS behaviour — a control and its
 // chord refusing on the same predicate — is exercised directly.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { readAppCss } from '../styles/readAppCss.js';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { HostsPage } from '../routes/settings/HostsPage.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 import { setActiveWs } from '../api/ws.js';

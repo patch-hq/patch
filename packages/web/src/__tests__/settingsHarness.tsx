@@ -3,6 +3,7 @@
 // Settings is one tab whose page is data on its ref. The harness opens that
 // tab in the layout and renders the route in it, as the app does.
 
+import { usePresenceStore } from '@patch/client';
 import { vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { useState, type JSX } from 'react';
@@ -18,7 +19,6 @@ import { PromptModal } from '../components/PromptModal.js';
 import type { Connection } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { DEFAULT_PREFERENCES, usePreferencesStore } from '../stores/preferencesStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { clearHosts } from './presenceHelpers.js';

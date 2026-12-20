@@ -24,8 +24,7 @@ import {
 } from './direct/directCall.js';
 import { openFeatureSetup } from './featureSetup.js';
 import { addressWordOrNull, usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 

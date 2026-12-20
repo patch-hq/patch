@@ -1,4 +1,8 @@
 import { beforeEach } from 'vitest';
-import { device } from './memory.js';
+import { device, toasts, wire } from './memory.js';
 
-beforeEach(() => device.reset());
+beforeEach(() => {
+  device.reset();
+  toasts.reset();
+  wire.reset();
+});

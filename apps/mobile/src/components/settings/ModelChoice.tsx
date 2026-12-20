@@ -6,9 +6,9 @@
 // attached hosts (`catalogueHostId`); the user never sees host routing. The saved value is always kept as an option, so a catalogue
 // that changed can never unpin it.
 
+import { catalogueHostId, usePresenceStore } from '@patch/client';
 import React from 'react';
 import { useModelCatalog } from '../../lib/models';
-import { catalogueHostId, usePresenceStore } from '../../stores/presenceStore';
 import { OptionPicker } from '../OptionPicker';
 import { ErrorLine } from './ui';
 import { Row } from '../ui/Row';

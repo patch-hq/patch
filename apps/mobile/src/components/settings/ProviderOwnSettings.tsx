@@ -6,6 +6,7 @@
 // Saving writes the choice to the server; hosts write it into the provider's
 // own configuration.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
 import {
@@ -16,7 +17,6 @@ import {
   type ProviderSettingDescriptor,
 } from '@patch/wire';
 import { space } from '../../lib/theme';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { patchShared } from './sharedWrite';

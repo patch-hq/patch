@@ -13,6 +13,7 @@
 // re-taking the window each time would be an overlay the user cannot leave.
 // The banners' Diagnose action is how it comes back.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -21,7 +22,6 @@ import {
   type DiagnosticsReport,
   type CheckId,
 } from '../lib/diagnostics.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
 

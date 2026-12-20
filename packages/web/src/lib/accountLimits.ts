@@ -2,8 +2,8 @@
 // sign-in worked; an account that has used its week is connected and unusable,
 // and the setup steps and the guide must not call that ready.
 
+import { usePresenceStore } from '@patch/client';
 import { useMemo } from 'react';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { accountRows, type AccountUsageRow } from '@patch/wire';
 import { blockingScope, formatReset, isBlocked } from './usage.js';

@@ -3,6 +3,7 @@
 // session open), which is also what a voice device answers with when calls are
 // with the chat's agent.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import {
   TTS_BACKEND_LABEL,
@@ -13,7 +14,6 @@ import {
 } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import type { AccountPreferences } from '../../api/rest';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { OptionPicker } from '../OptionPicker';
 import { ElevenLabsModelRow } from './VoiceAgentSection';
 import { patchShared } from './sharedWrite';

@@ -5,6 +5,7 @@ import {
   useChatStore,
   useModelSwitchStore,
 } from '@patch/client';
+import { sendMessage } from '../../lib/outbox';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, View } from 'react-native';
@@ -26,7 +27,6 @@ import { radii, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
 import { useBrowserHandoffStore } from '../../stores/browserHandoffStore';
 import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
-import { sendMessage } from '../../lib/outbox';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
 const LIST_CONTENT_STYLE = { padding: LIST_PADDING, flexGrow: 1 } as const;

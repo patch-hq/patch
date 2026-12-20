@@ -15,8 +15,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PermissionMode } from '@patch/wire';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { renderRN, findHost, findAllHost, queryHost, byTestId } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useTheme } from '../src/lib/theme';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -49,7 +48,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   const Probe = (): null => {

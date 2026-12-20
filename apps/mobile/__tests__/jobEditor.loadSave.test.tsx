@@ -26,10 +26,9 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert, __pressBack } from './stubs/react-native';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import type { Job } from '@patch/wire/jobs';
 
 /** The one registered host these screens address (spec/03 § Host events). */

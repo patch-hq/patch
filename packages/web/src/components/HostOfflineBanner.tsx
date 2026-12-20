@@ -3,8 +3,8 @@
 // It is about connectivity, not about any chat; a chat on an away host says so
 // itself from its own status (`ChatHostBanner`, spec/12 § Host-offline UX).
 
+import { usePresenceStore } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 

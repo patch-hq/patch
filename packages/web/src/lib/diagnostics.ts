@@ -11,8 +11,8 @@
 // 401 = credential rejected). We read the response instead of losing it in an
 // exception.
 
+import { usePresenceStore } from '@patch/client';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { BUILD_INFO } from './buildInfo.js';
 import { wireCompatStats } from '@patch/wire';
 import { serverOrigin, serverUrl } from './serverOrigin.js';

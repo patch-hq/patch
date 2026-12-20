@@ -6,8 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { signInPrompt } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
-import { useSignInStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore';
+import { usePresenceStore, useSignInStore } from '@patch/client';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
 export function SignInApprovalSheet(): React.ReactElement | null {

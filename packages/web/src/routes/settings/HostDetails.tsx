@@ -2,6 +2,7 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version
 // and removing it.
 
+import { usePresenceStore, type HostPresence } from '@patch/client';
 import { errorCopy, hostIssues, type HostIssue } from '@patch/wire';
 import type { JSX } from 'react';
 import { useState } from 'react';
@@ -10,7 +11,6 @@ import { Toggle } from '../../components/Toggle.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
 import { useExperimental } from '../../stores/preferencesStore.js';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { HostComponents } from './HostComponents.js';
 import { archLabel, looksLikeSerial } from './hostLabels.js';

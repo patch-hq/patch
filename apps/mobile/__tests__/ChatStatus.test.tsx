@@ -16,9 +16,9 @@ import {
   actSync,
   actAsync,
 } from './testUtils/render';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
+import { useOutageStore } from '../src/stores/outageStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet, tapRow } from './testUtils/status';
 import { toastText } from './helpers/errorTitle';
@@ -85,7 +85,7 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({ hosts: {} });
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
 });
 
 describe('ChatStatus — an ordinary chat', () => {
@@ -546,7 +546,7 @@ describe('Connection', () => {
     const ok = renderRN(<Harness />);
     expect(queryHost(ok.root, byTestId('offline-banner'))).toBeNull();
     usePresenceStore.getState().setConnection('offline');
-    usePresenceStore.setState({ outageVisible: true });
+    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('offline-banner'))).not.toBeNull();
     actSync(() => findHost(r.root, byTestId('offline-banner-action')).props.onPress());
@@ -570,7 +570,7 @@ describe('Connection', () => {
 
   it('host presence alone says nothing about a chat', () => {
     seed();
-    usePresenceStore.getState().setHost('offline');
+    usePresenceStore.setState({ hostOnline: false, hostsSeeded: true });
     const r = renderRN(<Harness />);
     expect(queryHost(r.root, byTestId('host-banner'))).toBeNull();
   });

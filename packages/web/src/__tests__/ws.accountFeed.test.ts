@@ -8,10 +8,9 @@ import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { FOLLOW_SYNC_MS } from '@patch/client';
+import { FOLLOW_SYNC_MS, usePresenceStore } from '@patch/client';
 import { CHAT_INDEX_STALE_EVENT, FEED_RECENT_CHATS } from '../connection/chatEvents.js';
 import { type Connection, useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
 
 const row = (chatId: string, lastUpdated: number, over: Record<string, unknown> = {}) => ({
   chatId,

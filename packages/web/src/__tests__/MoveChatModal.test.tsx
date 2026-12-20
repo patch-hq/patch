@@ -19,9 +19,8 @@ import { chat, shownPath } from './layoutFixtures.js';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MoveChatModal } from '../components/MoveChatModal.js';
 import { useDraftStore } from '../stores/draftStore.js';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { api, ApiError } from '../api/rest.js';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, type HostPresence, usePresenceStore } from '@patch/client';
 
 vi.mock('../api/rest.js', async (orig) => {
   const real = await orig<typeof import('../api/rest.js')>();

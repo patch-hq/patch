@@ -7,10 +7,10 @@
 // locally: the list settles on the server's answer. Hosts only report what they
 // read from each server, and a page about hosts is drawn only when one has a problem.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import type { McpServerConfig } from '@patch/wire';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import {
   envToLines,

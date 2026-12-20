@@ -12,6 +12,7 @@
 // on the Chats tab: one plain text field, filtering the already-loaded list on
 // every keystroke (`lib/jobsFilter.ts`), no request and nothing to submit.
 
+import { hostNameOf, usePresenceStore } from '@patch/client';
 import { Seg } from '../../src/components/webhooks/Seg';
 import { WebhooksList } from '../../src/components/webhooks/WebhooksList';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
@@ -62,7 +63,6 @@ import {
 } from '../../src/lib/jobStatusFilter';
 import { JOBS_SEARCH_PLACEHOLDER } from '../../src/lib/labels';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
-import { hostNameOf, usePresenceStore } from '../../src/stores/presenceStore';
 import { useExperimentalTriage } from '../../src/stores/settingsStore';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 

@@ -7,11 +7,10 @@ import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { type ChatEventEntry, useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useSideThreadsStore, DRAFT_TAB_ID } from '../stores/sideThreadsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import * as imageResizeModule from '../lib/imageResize.js';

@@ -9,6 +9,7 @@
 // screen lists the host user's home and learns its absolute path from the
 // answer. NO FALLBACK: a listing that fails says so in place of the list.
 
+import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -30,7 +31,6 @@ import {
   terminalRoute,
 } from '../../../src/lib/hostFiles';
 import { useFolderStore } from '../../../src/stores/folderStore';
-import { usePresenceStore, hostNameOf } from '../../../src/stores/presenceStore';
 import { fonts, space, textMin, typography, useTheme } from '../../../src/lib/theme';
 
 interface Listing {

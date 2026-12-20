@@ -1,5 +1,5 @@
+import { defaultHostId, usePresenceStore, hostNameOf } from '@patch/client';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
-import { defaultHostId, usePresenceStore, hostNameOf } from '../../src/stores/presenceStore';
 // Full mobile job editor (spec/15 § Job editor). Parity with the
 // web editor (packages/web/src/routes/JobEditorRoute.tsx): name + enable,
 // trigger type + natural-language cron config, JSONata filter for payload

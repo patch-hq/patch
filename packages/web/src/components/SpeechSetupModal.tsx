@@ -3,12 +3,12 @@
 // voice models downloaded onto that host. Either one makes meetings work, and
 // the meeting that was refused is started again as soon as it does.
 
+import { usePresenceStore } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { api } from '../api/rest.js';
 import { startMeeting } from '../lib/meetingControl.js';
 import { sendToHost } from '../routes/settings/hostWrite.js';
 import { hostLabel } from '../routes/settings/hostScope.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useSpeechSetupStore } from '../stores/speechSetupStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';

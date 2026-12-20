@@ -12,8 +12,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { defaultMoveFolder } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { adoptLinkedDraft, linkedChatError } from '../lib/linkedChat.js';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, hostNameOf, usePresenceStore } from '@patch/client';
 import { ModalOverlay } from './ModalOverlay.js';
 import { openPath } from '../lib/open.js';
 

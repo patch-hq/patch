@@ -2,13 +2,13 @@
 // every configured message hook as a row with its enable switch, an editor
 // opened by row or by Add with the same fields as web, and Save / Delete.
 
+import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
 import { Alert, Pressable, Switch, Text, View } from 'react-native';
 import type { Hook, HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest';
 import { useRosterRows } from '../../stores/rosterIndex';
-import { usePresenceStore, hostNameOf } from '../../stores/presenceStore';
 import { useUiStore } from '../../stores/uiStore';
 import {
   blankDraft,

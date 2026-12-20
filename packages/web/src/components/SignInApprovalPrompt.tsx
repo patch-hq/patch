@@ -6,8 +6,7 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { signInPrompt } from '@patch/wire';
 import { api, ApiError } from '../api/rest.js';
-import { useSignInStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { usePresenceStore, useSignInStore } from '@patch/client';
 
 export function SignInApprovalPrompt(): JSX.Element | null {
   const requests = useSignInStore((s) => s.requests);

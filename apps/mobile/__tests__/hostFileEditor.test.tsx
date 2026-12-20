@@ -2,6 +2,7 @@
 // marker, a save that never overwrites a file changed on disk, and a back that
 // asks before dropping edits.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -24,7 +25,6 @@ import {
   __backListenerCount,
 } from './stubs/react-native';
 import { ApiError } from '../src/api/rest';
-import { usePresenceStore } from '../src/stores/presenceStore';
 
 const { readSpy, writeSpy } = vi.hoisted(() => ({ readSpy: vi.fn(), writeSpy: vi.fn() }));
 vi.mock('../src/api/rest', async (orig) => ({

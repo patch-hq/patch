@@ -9,8 +9,7 @@ import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
 import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setActiveWs } from '../api/ws.js';
-import { type Connection, useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { type Connection, useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 
 async function connectAndOpen(): Promise<{ ws: Connection; fake: FakeWS }> {

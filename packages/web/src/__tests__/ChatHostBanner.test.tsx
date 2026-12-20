@@ -4,8 +4,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { ChatHostBanner } from '../components/ChatHostBanner.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { type ChatRow } from '@patch/client';
+import { type ChatRow, usePresenceStore } from '@patch/client';
 
 const AWAY: Record<string, string> = { host_offline: 'offline', host_restarting: 'restarting' };
 const row = (state: string, since = new Date(2026, 10, 30, 16, 41).getTime()): ChatRow =>

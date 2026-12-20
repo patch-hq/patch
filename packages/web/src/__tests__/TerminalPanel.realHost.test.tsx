@@ -7,6 +7,7 @@
 // store, exactly as the app's WS router does. Every test is a user interaction:
 // type, press a key, read the screen.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, configure } from '@testing-library/react';
 import { mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
@@ -16,7 +17,6 @@ import type { WireEvent } from '@patch/wire';
 import { TerminalSessions } from '../../../host/src/terminal.js';
 import { TerminalPanel } from '../components/TerminalPanel.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 
 // A real bash spawns per test; under full-suite load the 1s default is too short.
 configure({ asyncUtilTimeout: 15_000 });

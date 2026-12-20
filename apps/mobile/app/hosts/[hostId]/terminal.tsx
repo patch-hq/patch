@@ -16,6 +16,7 @@
 // PTY, a link that is down — each ends the session with the reason on screen
 // and a Restart, never a terminal that silently does nothing.
 
+import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -32,7 +33,6 @@ import { useGoBack } from '../../../src/lib/goBack';
 import { KEY_BAR, applyCtrl, keySequence, type BarKey } from '../../../src/lib/terminalKeys';
 import { buildTerminalPage, pageCall, parsePageMessage } from '../../../src/lib/terminalPage';
 import { useFolderStore } from '../../../src/stores/folderStore';
-import { usePresenceStore, hostNameOf } from '../../../src/stores/presenceStore';
 import { undrawn, useTerminalStore } from '../../../src/stores/terminalStore';
 import { useUiStore } from '../../../src/stores/uiStore';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';

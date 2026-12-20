@@ -1,11 +1,11 @@
 // Tests for HostOfflineBanner, OfflineBanner, and ColumnDivider.
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import { act } from 'react';
 import { HostOfflineBanner } from '../components/HostOfflineBanner.js';
 import { OfflineBanner } from '../components/OfflineBanner.js';
 import { ColumnDivider } from '../components/ColumnDivider.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 
 afterEach(() => {
   cleanup();

@@ -3,10 +3,9 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT, DEFAULT_VOICE_CONFIG, type VoiceConfig } from '@patch/wire/audio';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { reportHost, resetHosts, settingsFixture } from './testUtils/settingsFixtures';
 import type { SettingsResponse } from '../src/api/rest';
@@ -41,7 +40,7 @@ beforeEach(() => {
   __clearAllMmkv();
   useUiStore.setState({ errors: [] });
   resetHosts();
-  usePresenceStore.setState({ daemon: 'online' });
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   push.mockReset();
 });
 

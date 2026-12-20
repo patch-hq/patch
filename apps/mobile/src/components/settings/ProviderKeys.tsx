@@ -2,10 +2,10 @@
 // row each. Shared settings held on the server and sent to every host; the value is
 // never shown back.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { knownProviderKeys, voiceLimitFor } from '@patch/wire';
 import { useSettingsStore } from '../../stores/settingsStore';
-import { usePresenceStore } from '../../stores/presenceStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { ProviderKeyRow } from './ProviderKeyRow';

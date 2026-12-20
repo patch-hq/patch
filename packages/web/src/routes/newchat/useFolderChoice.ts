@@ -3,9 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { useSidebarStore } from '../../stores/sidebarStore.js';
 import { folderLabels, isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { loadLastNewChat, useChatRows } from '@patch/client';
+import {
+  defaultHostId,
+  hostNameOf,
+  loadLastNewChat,
+  useChatRows,
+  usePresenceStore,
+} from '@patch/client';
 import { useDraftStore } from '../../stores/draftStore.js';
-import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
 
 // How many projects the Project row offers as chips (spec/14 §8): the head of
 // the picker's own list, in its fixed order, so the row never reshuffles.

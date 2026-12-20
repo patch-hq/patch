@@ -1,5 +1,5 @@
+import { hostLinkState, usePresenceStore } from '@patch/client';
 import { hostControlDisabledReason, hostControlsDisabled } from '../../lib/connection';
-import { usePresenceStore } from '../../stores/presenceStore';
 
 /**
  * Two gates (spec/12 § Daemon-offline UX). Text and Send stay usable whenever
@@ -9,7 +9,7 @@ import { usePresenceStore } from '../../stores/presenceStore';
  */
 export function useHostLink() {
   const conn = usePresenceStore((s) => s.connection);
-  const daemon = usePresenceStore((s) => s.daemon);
+  const daemon = usePresenceStore(hostLinkState);
   const reason = hostControlDisabledReason(conn, daemon);
   return {
     daemon,

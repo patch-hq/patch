@@ -71,7 +71,7 @@ async function launch() {
   const React = (await import('react')).default;
   const render = await import('./testUtils/render');
   const { useChatStore } = await import('@patch/client');
-  const { usePresenceStore } = await import('../src/stores/presenceStore');
+  const { usePresenceStore } = await import('@patch/client');
   const { getWs, resetWs } = await import('../src/api/ws');
   const { saveCredential } = await import('../src/lib/credential');
   const router = await import('./stubs/expo-router');

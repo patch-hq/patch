@@ -8,7 +8,6 @@ import { api } from '../../api/rest';
 import { getWs } from '../../api/ws';
 import { checkHeld } from '../../lib/hookGate';
 import { enablePushNotifications } from '../../lib/push';
-import { outbox, sendMessage } from '../../lib/outbox';
 import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
 import { useNow } from '../CallParts';
@@ -18,10 +17,12 @@ import {
   type ChatRow,
   isRunning,
   markDictatedSend,
+  outbox,
   useChatStore,
   usePendingConfirm,
+  usePresenceStore,
 } from '@patch/client';
-import { usePresenceStore } from '../../stores/presenceStore';
+import { sendMessage } from '../../lib/outbox';
 import { useUiStore } from '../../stores/uiStore';
 import { writeGoal } from '../../lib/chatMeta';
 import { showGoalEditor } from '../goal/GoalEditorSheet';

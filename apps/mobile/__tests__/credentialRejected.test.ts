@@ -10,12 +10,12 @@
 // So a 4401 (or an `auth.revoked` frame) ends the session: stop dialling, drop
 // the dead credential, say what happened, and put the app back at pairing.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { Connection } from '@patch/client';
 import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { RENEWAL_PROTOCOL } from '@patch/wire';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';

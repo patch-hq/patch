@@ -8,8 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { renderRN, findHost, queryHost, byLabel, byTestId, actSync } from './testUtils/render';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
 
 vi.mock('../src/api/rest', () => ({
@@ -35,7 +34,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
 });
 

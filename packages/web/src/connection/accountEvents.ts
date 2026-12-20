@@ -1,12 +1,11 @@
 // Owns the account-level lists and settings the server sends whole and re-sends on change.
 
 import type { Connection } from '@patch/client';
-import { useSignInStore } from '@patch/client';
+import { usePresenceStore, useSignInStore } from '@patch/client';
 import { announceChatsMoved } from '../lib/chatsMoved.js';
 import { setCallDetail } from '../lib/callLog.js';
 import { showServerNotify } from '../lib/serverNotify.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useTasksStore } from '../stores/tasksStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';

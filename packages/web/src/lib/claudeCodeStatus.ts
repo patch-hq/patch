@@ -2,8 +2,8 @@
 // is signed in; a chat also needs the Claude Code program on the host, and the
 // host installs it by itself. This reads where that stands.
 
+import { usePresenceStore, type HostPresence } from '@patch/client';
 import { CLAUDE_BACKEND_ID } from '@patch/wire';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 
 export interface ClaudeCodeHost {
   host: HostPresence;

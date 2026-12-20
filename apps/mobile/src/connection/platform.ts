@@ -1,6 +1,6 @@
 import { AppState } from 'react-native';
 import type { ConnectionPlatform } from '@patch/client';
-import { TOO_OLD_RETRY_MS } from '@patch/client';
+import { TOO_OLD_RETRY_MS, usePresenceStore } from '@patch/client';
 import { compareBuildVersions, errorCopy } from '@patch/wire';
 import { wsUrl } from '../config';
 import { mobileBuildInfo } from '../lib/buildInfo';
@@ -9,7 +9,6 @@ import { holdRefusalWhileCheckingLink } from '../lib/credentialLink';
 import { updateTooOldClient } from '../lib/clientTooOld';
 import { helloFrame } from '../lib/hello';
 import { ensureDeviceKey, renewCredential } from '../lib/renewCredential';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useUiStore } from '../stores/uiStore';
 
 const checkForUpdate = (): void => {

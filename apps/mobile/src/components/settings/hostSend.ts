@@ -7,10 +7,10 @@
 // naming which link is down, and report a send that throws. Nothing is ever
 // silently dropped (NO FALLBACK).
 
+import { usePresenceStore, hostNameOf } from '@patch/client';
 import { Alert } from 'react-native';
 import type { HostSettingsEvent, WireEvent } from '@patch/wire';
 import { getWs } from '../../api/ws';
-import { usePresenceStore, hostNameOf } from '../../stores/presenceStore';
 // Moved to lib/agoLabel.ts (also used by the Jobs tab's last-fired column,
 // spec/15 § Jobs screen); re-exported here so this file's existing import
 // path keeps working.

@@ -4,8 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useChatStore } from '@patch/client';
-import { usePresenceStore } from '../../../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { HostFolderPicker } from '../editor/HostFolderPicker.js';
 
 const json = (body: unknown): Response =>

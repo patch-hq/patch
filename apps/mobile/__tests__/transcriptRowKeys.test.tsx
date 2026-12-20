@@ -7,8 +7,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { actSync, findAllHost, renderRN, textOf } from './testUtils/render';
 import { __setLocalSearchParams } from './stubs/expo-router';
-import { CHAT_WINDOW, CHAT_WINDOW_SLACK, resetChatWindows, useChatStore } from '@patch/client';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import {
+  CHAT_WINDOW,
+  CHAT_WINDOW_SLACK,
+  resetChatWindows,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -59,7 +64,7 @@ beforeEach(() => {
   resetChatWindows();
   useChatStore.getState()._reset();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   useChatStore.getState().hydrate([
     {
       chatId: C,

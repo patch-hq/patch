@@ -32,8 +32,7 @@ import {
 } from './testUtils/render';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore, useModelSwitchStore } from '@patch/client';
+import { useChatStore, useModelSwitchStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSettingsStore } from '../src/stores/settingsStore';
 import { captureSends } from './testUtils/outbox';
@@ -81,7 +80,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

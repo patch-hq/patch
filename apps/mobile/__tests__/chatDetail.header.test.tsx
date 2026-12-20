@@ -25,10 +25,9 @@ import {
   actSync,
   textOf,
 } from './testUtils/render';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useReadAloud } from '../src/lib/readAloud';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
@@ -92,7 +91,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   useVoiceStore.setState({ activeSession: null });
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
 });

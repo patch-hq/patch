@@ -3,10 +3,10 @@
 // with a one-step fix, never an error. The requirements are the wire model's,
 // the same ones the host refuses by.
 
+import { usePresenceStore } from '@patch/client';
 import { firstGap, type VoiceFeature, type VoiceGap } from '@patch/wire/audio';
 import { accountKeys } from './accountKeys.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { openPath } from './open.js';
 import { openFeatureSetup } from './featureSetup.js';

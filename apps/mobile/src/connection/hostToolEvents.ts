@@ -3,7 +3,7 @@
 import type { Connection } from '@patch/client';
 import { useBrowserHandoffStore } from '../stores/browserHandoffStore';
 import { useTerminalStore } from '../stores/terminalStore';
-import { hostReturned } from './presenceEvents';
+import { hostReturned } from '@patch/client';
 
 const browser = () => useBrowserHandoffStore.getState();
 

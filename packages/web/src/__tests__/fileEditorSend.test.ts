@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { type Connection, useChatStore } from '@patch/client';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { type Connection, useChatStore, usePresenceStore } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
 
@@ -10,6 +10,7 @@ import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
 describe('sendFileEditorEvent', () => {
   it("stamps the tab's chatId on a permission response", () => {
     const send = vi.fn();
+    setActiveWs({ send } as never);
     sendFileEditorEvent({ send } as unknown as Connection, 'c-mac', {
       type: 'chat.permission_response',
       requestId: 'req-fe-1',

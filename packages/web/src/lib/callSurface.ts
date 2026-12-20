@@ -3,7 +3,7 @@
 import { CallSurface, QuietPause } from '@patch/wire/call-controller';
 import { getDesktopBridge } from './desktopBridge.js';
 import { callClock } from './callClock.js';
-import { callCommands } from './callCommands.js';
+import { callCommands } from '@patch/client';
 import { decodeSurfaceClaims } from './credential.js';
 import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
