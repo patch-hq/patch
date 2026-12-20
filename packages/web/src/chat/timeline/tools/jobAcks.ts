@@ -1,6 +1,6 @@
 import type { Job, JobTrigger } from '@patch/wire/jobs';
 import { describeTrigger } from '../../../lib/jobDescribe.js';
-import { toolLabel } from '../../../lib/toolsCatalog.js';
+import { toolLabel } from '@patch/wire';
 
 /** What a `patch_job_*` row announces. */
 interface JobCallRow {

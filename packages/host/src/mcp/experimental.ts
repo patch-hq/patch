@@ -8,6 +8,7 @@ export function registerExperimental(ctx: ToolCtx): void {
   server.registerTool(
     'patch_experimental_list',
     {
+      _meta: { blurb: 'Lists the experimental features and whether each is on.' },
       description:
         'List the features behind Settings → Experimental features, each as { key, label, description, enabled }. They are off until switched on, account-wide. Use it to see whether a feature you built or need (a View, phone control) is on.',
       inputSchema: {},
@@ -18,6 +19,7 @@ export function registerExperimental(ctx: ToolCtx): void {
   server.registerTool(
     'patch_experimental_set',
     {
+      _meta: { blurb: 'Turns one experimental feature on or off for you, account-wide.' },
       description:
         'Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.',
       inputSchema: {

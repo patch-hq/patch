@@ -16,9 +16,16 @@ export interface GeneratedToolPrompts {
   /** What the Patch tools server says about itself when a client connects. */
   serverInstructions: string;
   /** The tools Patch's MCP server lists, by name. */
-  patch: readonly GeneratedTool[];
+  patch: readonly GeneratedPatchTool[];
   /** The tools the voice agent is given, by name. */
   voice: readonly GeneratedTool[];
+}
+
+export interface GeneratedPatchTool extends GeneratedTool {
+  /** One sentence for the Tools panel, written beside the tool's description. */
+  blurb: string;
+  /** The parameters as a compact signature, `prompt: string, title?: string`. */
+  signature: string;
 }
 
 /** The id of a Patch tool's description, or of one of its parameters. */

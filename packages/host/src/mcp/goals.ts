@@ -8,6 +8,10 @@ export function registerGoals(ctx: ToolCtx): void {
   server.registerTool(
     'patch_goal_set',
     {
+      _meta: {
+        blurb:
+          "Sets this chat's goals in order, each prose or a checklist; Patch's judge marks the current one when the chat stops.",
+      },
       description:
         "Set THIS chat's goals — the same mechanism the goal editor and `/goal <condition>` set from " +
         'the composer. One set per chat; calling this again REPLACES whatever goals were set before. ' +
@@ -46,6 +50,9 @@ export function registerGoals(ctx: ToolCtx): void {
   server.registerTool(
     'patch_goal_get',
     {
+      _meta: {
+        blurb: "Reads this chat's active goal + live progress, or its most recently finished one.",
+      },
       description:
         "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, " +
         'needs_you), which goal is current, and the phase (working, needs_you, waiting, paused, met, ' +
@@ -58,6 +65,10 @@ export function registerGoals(ctx: ToolCtx): void {
   server.registerTool(
     'patch_goal_appeal',
     {
+      _meta: {
+        blurb:
+          "Disputes the goal judge's mark on one checklist item, with an argument and evidence the judge checks itself.",
+      },
       description:
         "Dispute the goal judge's mark on one item of THIS chat's current goal. Name the item (its id is in " +
         'patch_goal_get), say which mark you think is right (done, needs_you or open), argue why, and give ' +

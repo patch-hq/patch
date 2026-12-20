@@ -18,6 +18,10 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_status',
     {
+      _meta: {
+        blurb:
+          'Says what screen control can do on this computer right now and which apps are running.',
+      },
       description: `What screen control can do on this computer right now, without asking anyone: \`reach\` is "full" (apps, screen, mouse and keyboard), "controls" (apps and keyboard through the accessibility tree, but no display to capture — e.g. a laptop with its lid shut) or "none" (no desktop session). \`blocked\` names a permission the operating system still needs; \`mode\` is the user's setting; \`apps\` lists running apps and which is in front. This is the entry point to screen control: the rest of the patch_screen_* tools are switched on for the session by the first call here. ${ORDER}`,
       inputSchema: {},
     },
@@ -31,6 +35,7 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_open',
     {
+      _meta: { blurb: 'Opens an app, file or address on this computer.' },
       description: `Open an app by name ("Google Chrome", "Calculator"), a file or folder by absolute \`path\`, or a \`url\`, through the system's own opener — exactly one of the three. Returns the app in front afterwards. ${GATE}`,
       inputSchema: {
         app: z.string().min(1).optional(),
@@ -44,6 +49,9 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_look',
     {
+      _meta: {
+        blurb: "Reads an app's accessibility tree: its windows and controls, each with a ref.",
+      },
       description: `Read an app's accessibility tree: every window and control with a \`ref\`, role, name, value, and whether it is enabled or focused; \`depth\` shows nesting. \`app\` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past \`maxChars\` (default 50000) is cut and flagged \`truncated\`. ${ORDER} ${GATE}`,
       inputSchema: {
         app: z.string().min(1).optional(),
@@ -56,6 +64,7 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_act',
     {
+      _meta: { blurb: 'Presses, focuses, fills or raises a control by its ref.' },
       description: `Act on a control by its \`ref\` from patch_screen_look: "press" (a button, checkbox, menu item), "focus", "set_value" (\`value\` into a field), "show_menu", or "raise" (bring its window to the front). Returns the control afterwards. ${IRREVERSIBLE} ${GATE}`,
       inputSchema: {
         ref: z.string().min(1),
@@ -71,6 +80,7 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_screenshot',
     {
+      _meta: { blurb: "Takes a picture of this computer's screen." },
       description: `A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. ${GATE}`,
       inputSchema: {},
     },
@@ -80,6 +90,9 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_mouse',
     {
+      _meta: {
+        blurb: 'Clicks, drags or scrolls at a point on the screen and returns a screenshot.',
+      },
       description: `Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. ${IRREVERSIBLE} ${GATE}`,
       inputSchema: {
         action: z
@@ -102,6 +115,7 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_keys',
     {
+      _meta: { blurb: 'Presses keys or chords into whatever has focus on this computer.' },
       description: `Press keys into whatever has focus, in order: names ("Enter", "Tab", "Escape", "ArrowDown", "a") or chords ("Meta+c", "Shift+Tab", "Control+l"). Meta is Command on macOS and Super on Linux. ${IRREVERSIBLE} ${GATE}`,
       inputSchema: { keys: z.array(z.string().min(1)).min(1) },
     },
@@ -111,6 +125,7 @@ export function registerScreen(ctx: ToolCtx): void {
   server.registerTool(
     'patch_screen_type',
     {
+      _meta: { blurb: 'Types text into whatever has focus on this computer.' },
       description: `Type \`text\` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act "focus", or a click). ${GATE}`,
       inputSchema: { text: z.string().min(1) },
     },

@@ -23,6 +23,7 @@ export {
   patchToolPromptId,
   voiceToolPromptId,
   type GeneratedTool,
+  type GeneratedPatchTool,
   type GeneratedToolPrompts,
 } from './tools.js';
 

@@ -19,6 +19,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhooks',
     {
+      _meta: { blurb: 'Lists every webhook, with its groups and requests today.' },
       description: T.patch_webhooks.description,
       inputSchema: { group: str('patch_webhooks', 'group').optional() },
     },
@@ -27,6 +28,9 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_get',
     {
+      _meta: {
+        blurb: 'Shows one webhook in full, with its check and the last request it turned away.',
+      },
       description: T.patch_webhook_get.description,
       inputSchema: {
         webhook: str('patch_webhook_get', 'webhook'),
@@ -41,6 +45,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_create',
     {
+      _meta: { blurb: 'Makes a new webhook and returns its URL and secret.' },
       description: T.patch_webhook_create.description,
       inputSchema: {
         name: str('patch_webhook_create', 'name'),
@@ -56,6 +61,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_update',
     {
+      _meta: { blurb: 'Changes a webhook: its name, sender, secret, check or handshake.' },
       description: T.patch_webhook_update.description,
       inputSchema: {
         webhook: str('patch_webhook_update', 'webhook'),
@@ -73,6 +79,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_rotate_secret',
     {
+      _meta: { blurb: "Replaces a webhook's secret, optionally keeping the old one for a while." },
       description: T.patch_webhook_rotate_secret.description,
       inputSchema: {
         webhook: str('patch_webhook_rotate_secret', 'webhook'),
@@ -90,6 +97,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_end_previous_secret',
     {
+      _meta: { blurb: 'Stops accepting the old secret now.' },
       description: T.patch_webhook_end_previous_secret.description,
       inputSchema: { webhook: str('patch_webhook_end_previous_secret', 'webhook') },
     },
@@ -98,6 +106,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_delete',
     {
+      _meta: { blurb: 'Deletes a webhook.' },
       description: T.patch_webhook_delete.description,
       inputSchema: { webhook: str('patch_webhook_delete', 'webhook') },
     },
@@ -106,12 +115,17 @@ export function registerWebhooks(ctx: ToolCtx): void {
 
   server.registerTool(
     'patch_webhook_groups',
-    { description: T.patch_webhook_groups.description, inputSchema: {} },
+    {
+      _meta: { blurb: 'Lists the webhook groups and the webhooks in each.' },
+      description: T.patch_webhook_groups.description,
+      inputSchema: {},
+    },
     async () => run(contract.webhookGroups, { body: { chatId } }),
   );
   server.registerTool(
     'patch_webhook_group_create',
     {
+      _meta: { blurb: 'Makes a group of webhooks.' },
       description: T.patch_webhook_group_create.description,
       inputSchema: {
         name: str('patch_webhook_group_create', 'name'),
@@ -123,6 +137,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_group_rename',
     {
+      _meta: { blurb: 'Renames a group.' },
       description: T.patch_webhook_group_rename.description,
       inputSchema: {
         group: str('patch_webhook_group_rename', 'group'),
@@ -134,6 +149,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_group_delete',
     {
+      _meta: { blurb: 'Deletes a group; its webhooks stay.' },
       description: T.patch_webhook_group_delete.description,
       inputSchema: { group: str('patch_webhook_group_delete', 'group') },
     },
@@ -142,6 +158,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_group_add',
     {
+      _meta: { blurb: 'Puts webhooks in a group.' },
       description: T.patch_webhook_group_add.description,
       inputSchema: {
         group: str('patch_webhook_group_add', 'group'),
@@ -153,6 +170,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_group_remove',
     {
+      _meta: { blurb: 'Takes webhooks out of a group.' },
       description: T.patch_webhook_group_remove.description,
       inputSchema: {
         group: str('patch_webhook_group_remove', 'group'),
@@ -165,6 +183,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_requests',
     {
+      _meta: { blurb: 'Reads the requests a webhook or group has received, newest first.' },
       description: T.patch_webhook_requests.description,
       inputSchema: {
         webhook: str('patch_webhook_requests', 'webhook').optional(),
@@ -181,6 +200,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_webhook_request',
     {
+      _meta: { blurb: 'Reads one request in full, with why it was turned away if it was.' },
       description: T.patch_webhook_request.description,
       inputSchema: { id: str('patch_webhook_request', 'id') },
     },
@@ -190,6 +210,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_subscribe',
     {
+      _meta: { blurb: 'Wakes this chat when a webhook or group gets a matching request.' },
       description: T.patch_subscribe.description,
       inputSchema: {
         webhook: str('patch_subscribe', 'webhook').optional(),
@@ -203,6 +224,7 @@ export function registerWebhooks(ctx: ToolCtx): void {
   server.registerTool(
     'patch_subscription_update',
     {
+      _meta: { blurb: "Changes a subscription's filter or description." },
       description: T.patch_subscription_update.description,
       inputSchema: {
         subscription: str('patch_subscription_update', 'subscription'),
@@ -214,12 +236,17 @@ export function registerWebhooks(ctx: ToolCtx): void {
   );
   server.registerTool(
     'patch_subscriptions',
-    { description: T.patch_subscriptions.description, inputSchema: {} },
+    {
+      _meta: { blurb: "Lists this chat's subscriptions." },
+      description: T.patch_subscriptions.description,
+      inputSchema: {},
+    },
     async () => run(contract.webhookSubscriptions, { body: { chatId } }),
   );
   server.registerTool(
     'patch_unsubscribe',
     {
+      _meta: { blurb: 'Ends a subscription.' },
       description: T.patch_unsubscribe.description,
       inputSchema: { subscription: str('patch_unsubscribe', 'subscription') },
     },

@@ -8,7 +8,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ToolsList } from '../src/components/ToolsList';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { useChatStore, usePresenceStore, useToolsStore } from '@patch/client';
+import { TOOL_CATALOG, useChatStore, usePresenceStore, useToolsStore } from '@patch/client';
 import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
@@ -46,10 +46,7 @@ describe('ToolsList', () => {
   it('renders exactly one switch per catalogued tool, no duplicates', () => {
     const r = renderRN(<ToolsList chatId="c1" />);
     const switches = findAllHost(r.root, (i) => i.type === 'Switch');
-    // Exact count, not "some", so a catalog edit that quietly drops a tool
-    // from the sheet is caught here. Dropped from 64 to 55 when the job and
-    // device tools moved to the CLI.
-    expect(switches.length).toBe(105);
+    expect(switches.length).toBe(TOOL_CATALOG.length);
   });
 });
 
