@@ -115,7 +115,8 @@ function ordered(
   return next;
 }
 
-const makeId = (): string => `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+export const newDraftId = (): string =>
+  `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Whether the draft is worth keeping: it has text, attachments, or a dictation still speaking into it. */
 export function isKeptDraft(d: { id: string; text: string }): boolean {
@@ -184,7 +185,7 @@ export const useNewChatDraftStore = create<NewChatDraftStore>((set, get) => {
     order: [],
 
     create(folder) {
-      const id = makeId();
+      const id = newDraftId();
       replace(id, { id, folder: folder ?? '', text: '', updatedAt: Date.now() }, true);
       return id;
     },
