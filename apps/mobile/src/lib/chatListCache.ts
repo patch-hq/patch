@@ -47,11 +47,17 @@ export function saveCachedChatList(rows: readonly ChatRow[]): void {
 }
 
 const saver = createChatListSaver(saveCachedChatList);
-export const scheduleChatListSave = saver.schedule;
 export const flushChatListSave = saver.flush;
 
-// Written at once if the app leaves the foreground, where timers stop and the
-// process may be killed before one fires.
-AppState.addEventListener('change', (next) => {
-  if (next !== 'active') saver.flush();
-});
+let watchingLeave = false;
+
+/** Rewrite the cached list soon, once; written at once when the app leaves the foreground, where timers stop. */
+export function scheduleChatListSave(rows: () => ChatRow[]): void {
+  if (!watchingLeave) {
+    watchingLeave = true;
+    AppState.addEventListener('change', (next) => {
+      if (next !== 'active') saver.flush();
+    });
+  }
+  saver.schedule(rows);
+}
