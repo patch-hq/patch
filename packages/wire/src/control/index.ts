@@ -6,7 +6,7 @@ export * from './background.js';
 export * from './account.js';
 export * from './goals.js';
 export * from './jobs.js';
-export * from './docs.js';
+export * from './meeting-notes.js';
 export * from './artifacts.js';
 export * from './voice.js';
 export * from './browser.js';

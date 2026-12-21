@@ -416,10 +416,6 @@ export const ChatErrorCode = openEnum([
   // An ACP agent refused to start a session for want of a sign-in or key.
   'acp_agent_signed_out',
   'model_retired',
-  // Surface `file.write` refused because the chat was not `idle` (the agent
-  // may be editing the same files) or escaped the chat folder. See
-  // spec/14-design-web.md § Diff editor and spec/03-wire-protocol.md.
-  'file_write_rejected',
   // The host↔server link dropped mid-turn (host restart, network blip,
   // deploy churn). The host that owned the in-flight turn is gone, so its
   // completion/activity event will never arrive — the server resolves the
@@ -6412,39 +6408,6 @@ export const ChatEffortRequestEvent = z
   .strict();
 export type ChatEffortRequestEvent = z.infer<typeof ChatEffortRequestEvent>;
 
-export const FileWriteEvent = z
-  .object({
-    type: z.literal('file.write'),
-    chatId: z.string().min(1),
-    path: z.string().min(1),
-    content: z.string(),
-  })
-  .strict();
-export type FileWriteEvent = z.infer<typeof FileWriteEvent>;
-
-/**
- * Host → surfaces: a file on this chat's folder just landed a real write on
- * disk (spec/14 § File browser — live updates). Fired from every write path —
- * an editor-initiated `file.write`, a file-browser `fileOp` (create/rename),
- * and a completed agent Edit/Write/NotebookEdit tool call — so a surface with
- * that file open (or with the tree open at all) knows to treat its own cached
- * copy as stale, whether or not IT was the one that made the change.
- *
- * Carries no content: the point is "go re-read", not to replace a REST fetch
- * with a push payload — a surface not currently looking at `path` has no
- * reason to receive its bytes at all, and one that is invalidates its own
- * query and re-fetches (`GET /api/chats/:id/files`), which stays the single
- * source of truth for what is actually on disk.
- */
-export const PatchFileChangedEvent = z
-  .object({
-    type: z.literal('patch.file_changed'),
-    chatId: z.string().min(1),
-    path: z.string().min(1),
-  })
-  .strict();
-export type PatchFileChangedEvent = z.infer<typeof PatchFileChangedEvent>;
-
 /**
  * Agent browser live view and hand-off (spec/02 § Browser — Hand-off).
  *
@@ -7991,404 +7954,6 @@ export const PatchWebhooksResponseEvent = z
 export type PatchWebhooksResponseEvent = z.infer<typeof PatchWebhooksResponseEvent>;
 
 // ---------------------------------------------------------------------------
-// Files RPC bridge (group 19): server → host → on-disk listing.
-//
-// `patch.files.request` is server-originated: it asks the host for a
-// directory listing under a chat's pinned folder. The host resolves the
-// chat → folder mapping itself (server doesn't share the host's filesystem)
-// and returns `patch.files.response`. Path-traversal is enforced server-side
-// in the response (any escape returns an `error.code === 'path_escape'`).
-
-export const FilesEntry = z
-  .object({
-    name: z.string().min(1),
-    type: z.enum(['file', 'dir']),
-    size: z.number().int().nonnegative().optional(),
-    /**
-     * Group 20: `true` iff this file currently has an in-flight
-     * `chat.permission_request` (i.e. the agent is proposing to edit it
-     * but the user hasn't approved yet). Surfaces render a green ●
-     * marker next to dirty rows.
-     */
-    dirty: z.boolean().optional(),
-  })
-  .strict();
-export type FilesEntry = z.infer<typeof FilesEntry>;
-
-export const PatchFilesRequestEvent = z
-  .object({
-    type: z.literal('patch.files.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    /** Relative path under the chat's pinned folder. Empty string = root. */
-    path: z.string(),
-    /**
-     * Group 20: when `content: true` and `path` resolves to a regular
-     * file, the host returns the UTF-8 contents in `content`. When
-     * `recursive: true`, the host walks the pinned folder up to
-     * `maxEntries` and returns a flat list of files (used by the SPA
-     * ⌘P file-search). The two flags are mutually exclusive.
-     */
-    content: z.boolean().optional(),
-    recursive: z.boolean().optional(),
-    maxEntries: z.number().int().positive().optional(),
-    /**
-     * G3: when `content: true` and `ref: 'head'`, the host returns the git
-     * `HEAD:<path>` blob instead of the working-tree file — backs the file
-     * browser's "view diff vs HEAD" link (spec/14 § File browser). An untracked
-     * file (no HEAD blob) yields an empty string, not an error.
-     */
-    ref: z.enum(['head']).optional(),
-    /**
-     * Editor overhaul (binary preview): when `content: true` and
-     * `encoding: 'base64'`, the host reads the file as raw bytes and
-     * base64-encodes them into the SAME `content` field, instead of decoding
-     * as UTF-8. Backs `GET /api/chats/:id/files/raw` (images/PDF preview) —
-     * the plain JSON content route (no `encoding`) is untouched, so nothing
-     * that depends on `content` always being UTF-8 text changes shape.
-     */
-    encoding: z.enum(['base64']).optional(),
-  })
-  .strict();
-export type PatchFilesRequestEvent = z.infer<typeof PatchFilesRequestEvent>;
-
-export const PatchFilesResponseEvent = z
-  .object({
-    type: z.literal('patch.files.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    path: z.string().optional(),
-    entries: z.array(FilesEntry).optional(),
-    /** Group 20: file content when the request had `content: true`. */
-    content: z.string().optional(),
-    /** Group 20: file size in bytes (paired with `content`). */
-    size: z.number().int().nonnegative().optional(),
-    error: z
-      .object({
-        /**
-         * G3:
-         * - `chat_not_found` — no chat with that id (→ 404).
-         * - `path_escape` — path escaped the chat folder (→ 400).
-         * - `not_found` — the requested path does not exist (→ 404).
-         * - `not_a_file` — `content` was requested for a directory (→ 400).
-         * - `no_head_baseline` — `ref: 'head'` requested but the chat folder is
-         *   not a git work-tree / has no HEAD commit, so there is no baseline to
-         *   diff against (→ 409). NOT a silent empty fallback — see G3-d1.
-         * - `internal` — unexpected host-side failure (→ 502).
-         */
-        code: z.enum([
-          'chat_not_found',
-          'path_escape',
-          'not_found',
-          'not_a_file',
-          'no_head_baseline',
-          'internal',
-        ]),
-        message: z.string(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PatchFilesResponseEvent = z.infer<typeof PatchFilesResponseEvent>;
-
-// ---------------------------------------------------------------------------
-// File operations RPC (server → host → on-disk mutation).
-//
-// The file browser's create / rename / delete. Server-originated like
-// `patch.files.request`, and for the same reason: only the host has the
-// filesystem. It is a REQUEST/RESPONSE pair rather than a fire-and-forget
-// surface event because these operations destroy or move real files — the user
-// has to be told the outcome, and "the frame went somewhere" is not an outcome.
-// A host too old to know this event type drops it, the server's wait times
-// out, and the surface reports a failure; an operation can never look like it
-// succeeded because nobody answered.
-
-export const PatchFileOpRequestEvent = z
-  .object({
-    type: z.literal('patch.file_op.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    /**
-     * `create` writes an empty file, `create_dir` makes one directory,
-     * `delete` removes one file or one EMPTY directory, `rename` moves a file
-     * or directory to `to` (also within the chat folder).
-     */
-    op: z.enum(['create', 'create_dir', 'delete', 'rename']),
-    /** Relative to the chat's pinned folder. The root itself is never a target. */
-    path: z.string().min(1),
-    /** Destination for `rename`, relative to the same folder. */
-    to: z.string().min(1).optional(),
-  })
-  .strict();
-export type PatchFileOpRequestEvent = z.infer<typeof PatchFileOpRequestEvent>;
-
-export const PatchFileOpResponseEvent = z
-  .object({
-    type: z.literal('patch.file_op.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    /** The path the operation landed on — `to` for a rename, `path` otherwise. */
-    path: z.string().optional(),
-    error: z
-      .object({
-        /**
-         * - `chat_not_found` — no chat with that id (→ 404).
-         * - `path_escape` — the path, or a rename's destination, resolved
-         *   outside the chat folder, or named the folder itself (→ 400).
-         * - `not_found` — the source does not exist, or the destination's
-         *   parent directory does not exist (→ 404). A destination parent is
-         *   never created implicitly: a mistyped directory would otherwise be
-         *   silently made, and the file would vanish into it.
-         * - `exists` — the destination is already there (→ 409). Neither
-         *   `create` nor `rename` ever overwrites; that is data loss.
-         * - `not_empty` — `delete` named a directory with contents (→ 409).
-         *   Deletes never recurse.
-         * - `missing_target` — `rename` arrived with no `to` (→ 400).
-         * - `internal` — the operation failed on disk (→ 502).
-         */
-        code: z.enum([
-          'chat_not_found',
-          'path_escape',
-          'not_found',
-          'exists',
-          'not_empty',
-          'missing_target',
-          'internal',
-        ]),
-        message: z.string(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PatchFileOpResponseEvent = z.infer<typeof PatchFileOpResponseEvent>;
-
-// ---------------------------------------------------------------------------
-// Document editor — modes, suggestions, comments, history (spec/14 § Document
-// editor, step 2 of 3). One view (mode + suggestions + threads + versions,
-// `.<name>.patch-doc.json` beside the file) and one action RPC covering every
-// mutation a surface can make to it. The agent's own mutations (a tracked
-// suggestion, a comment, a reply) go through the host's `/internal/doc/*`
-// routes instead (mcp.ts) — not this pair, which is server → host only.
-
-export const DocMode = z.enum(['change', 'propose', 'comment']);
-export type DocMode = z.infer<typeof DocMode>;
-
-export const DocSuggestion = z
-  .object({
-    id: z.string().min(1),
-    /** Exact, currently-unique substring of the document this replaces — the same contract Edit's `old_string` has. */
-    find: z.string().min(1),
-    /** What `find` becomes if accepted. Empty = a pure deletion. */
-    replace: z.string(),
-    status: z.enum(['pending', 'accepted', 'rejected']),
-    createdAt: z.number(),
-  })
-  .strict();
-export type DocSuggestion = z.infer<typeof DocSuggestion>;
-
-export const DocCommentEntry = z
-  .object({
-    id: z.string().min(1),
-    author: z.enum(['user', 'agent']),
-    text: z.string().min(1),
-    createdAt: z.number(),
-  })
-  .strict();
-export type DocCommentEntry = z.infer<typeof DocCommentEntry>;
-
-export const DocThread = z
-  .object({
-    id: z.string().min(1),
-    /** The passage this thread is anchored to — the text selected when it was opened. */
-    anchor: z.string(),
-    resolved: z.boolean(),
-    comments: z.array(DocCommentEntry),
-  })
-  .strict();
-export type DocThread = z.infer<typeof DocThread>;
-
-export const DocVersion = z
-  .object({
-    id: z.string().min(1),
-    content: z.string(),
-    savedBy: z.enum(['user', 'agent']),
-    createdAt: z.number(),
-    /** Set when this version's content was produced by restoring an earlier one. */
-    restoredFrom: z.string().optional(),
-  })
-  .strict();
-export type DocVersion = z.infer<typeof DocVersion>;
-
-export const DocSourceDocx = z
-  .object({
-    /** The `.docx`'s own path, relative to the chat folder. */
-    path: z.string().min(1),
-    mtimeMs: z.number(),
-  })
-  .strict();
-export type DocSourceDocx = z.infer<typeof DocSourceDocx>;
-
-export const DocView = z
-  .object({
-    mode: DocMode,
-    suggestions: z.array(DocSuggestion),
-    threads: z.array(DocThread),
-    /** Oldest first. */
-    versions: z.array(DocVersion),
-    /** Set when this `.md` was produced by converting a `.docx` (spec/14 § Document editor, step 3 of 3). */
-    sourceDocx: DocSourceDocx.optional(),
-    /** Anything that `.docx` import couldn't carry over, named rather than silently dropped. */
-    importWarnings: z.array(z.string()).optional(),
-  })
-  .strict();
-export type DocView = z.infer<typeof DocView>;
-
-const DocErrorCode = z.enum([
-  'chat_not_found',
-  'path_escape',
-  'not_found',
-  'conflict',
-  'internal',
-  // Word import/export (spec/14 § Document editor, step 3 of 3):
-  'invalid', // wrong extension for the operation (e.g. convert on a non-.docx)
-  'browser_missing', // PDF export needs Playwright's Chromium; this host doesn't have it
-]);
-
-export const PatchDocRequestEvent = z
-  .object({
-    type: z.literal('patch.doc.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    /** Relative to the chat's pinned folder, a `.md` file. */
-    path: z.string().min(1),
-  })
-  .strict();
-export type PatchDocRequestEvent = z.infer<typeof PatchDocRequestEvent>;
-
-export const PatchDocResponseEvent = z
-  .object({
-    type: z.literal('patch.doc.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    view: DocView.optional(),
-    error: z.object({ code: DocErrorCode, message: z.string() }).strict().optional(),
-  })
-  .strict();
-export type PatchDocResponseEvent = z.infer<typeof PatchDocResponseEvent>;
-
-export const DocAction = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('set_mode'), mode: DocMode }).strict(),
-  z.object({ op: z.literal('accept_suggestion'), id: z.string().min(1) }).strict(),
-  z.object({ op: z.literal('reject_suggestion'), id: z.string().min(1) }).strict(),
-  z.object({ op: z.literal('accept_all') }).strict(),
-  z.object({ op: z.literal('reject_all') }).strict(),
-  z.object({ op: z.literal('add_comment'), anchor: z.string(), text: z.string().min(1) }).strict(),
-  z
-    .object({
-      op: z.literal('reply_comment'),
-      threadId: z.string().min(1),
-      text: z.string().min(1),
-    })
-    .strict(),
-  z
-    .object({
-      op: z.literal('resolve_comment'),
-      threadId: z.string().min(1),
-      resolved: z.boolean(),
-    })
-    .strict(),
-  z.object({ op: z.literal('restore_version'), versionId: z.string().min(1) }).strict(),
-]);
-export type DocAction = z.infer<typeof DocAction>;
-
-export const PatchDocActionRequestEvent = z
-  .object({
-    type: z.literal('patch.doc_action.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    path: z.string().min(1),
-    action: DocAction,
-  })
-  .strict();
-export type PatchDocActionRequestEvent = z.infer<typeof PatchDocActionRequestEvent>;
-
-export const PatchDocActionResponseEvent = z
-  .object({
-    type: z.literal('patch.doc_action.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    view: DocView.optional(),
-    error: z.object({ code: DocErrorCode, message: z.string() }).strict().optional(),
-  })
-  .strict();
-export type PatchDocActionResponseEvent = z.infer<typeof PatchDocActionResponseEvent>;
-
-// ---------------------------------------------------------------------------
-// Word import/export (spec/14 § Document editor, step 3 of 3).
-// ---------------------------------------------------------------------------
-
-export const PatchDocConvertRequestEvent = z
-  .object({
-    type: z.literal('patch.doc_convert.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    /** Relative to the chat's pinned folder — a `.docx` file. */
-    path: z.string().min(1),
-  })
-  .strict();
-export type PatchDocConvertRequestEvent = z.infer<typeof PatchDocConvertRequestEvent>;
-
-export const PatchDocConvertResponseEvent = z
-  .object({
-    type: z.literal('patch.doc_convert.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    /** The converted file, relative to the chat's folder — same basename, `.md`. */
-    mdPath: z.string().optional(),
-    /** Anything the conversion couldn't carry over — complex layout, tracked changes, embedded objects — named rather than silently dropped. */
-    warnings: z.array(z.string()).optional(),
-    /** True when the `.docx` hadn't changed since it was last converted, so the existing `.md` (and anyone's edits to it) was left alone. */
-    reused: z.boolean().optional(),
-    error: z.object({ code: DocErrorCode, message: z.string() }).strict().optional(),
-  })
-  .strict();
-export type PatchDocConvertResponseEvent = z.infer<typeof PatchDocConvertResponseEvent>;
-
-export const DocExportFormat = z.enum(['docx', 'pdf', 'md']);
-export type DocExportFormat = z.infer<typeof DocExportFormat>;
-
-export const PatchDocExportRequestEvent = z
-  .object({
-    type: z.literal('patch.doc_export.request'),
-    requestId: z.string().min(1),
-    chatId: z.string().min(1),
-    /** Relative to the chat's pinned folder — a `.md` file. */
-    path: z.string().min(1),
-    format: DocExportFormat,
-  })
-  .strict();
-export type PatchDocExportRequestEvent = z.infer<typeof PatchDocExportRequestEvent>;
-
-export const PatchDocExportResponseEvent = z
-  .object({
-    type: z.literal('patch.doc_export.response'),
-    requestId: z.string().min(1),
-    ok: z.boolean(),
-    /** Where the exported file landed, relative to the chat's folder (same basename, new extension) — written beside the `.md` so it's also reachable from the file browser/agent, not just this response. */
-    path: z.string().optional(),
-    mimeType: z.string().optional(),
-    /** The exported file's bytes, base64 — wire events are JSON, so this is how a binary export rides one. */
-    dataBase64: z.string().optional(),
-    /** e.g. an image the export couldn't embed. Empty for a clean export. */
-    warnings: z.array(z.string()).optional(),
-    error: z.object({ code: DocErrorCode, message: z.string() }).strict().optional(),
-  })
-  .strict();
-export type PatchDocExportResponseEvent = z.infer<typeof PatchDocExportResponseEvent>;
-
-// ---------------------------------------------------------------------------
 // Background task resource RPC (server → host → the host's process table).
 //
 // `patch.background_task_stats.request` is server-originated and backs the
@@ -9475,37 +9040,20 @@ export const PatchFoldersBrowseResponseEvent = z
 export type PatchFoldersBrowseResponseEvent = z.infer<typeof PatchFoldersBrowseResponseEvent>;
 
 // ---------------------------------------------------------------------------
-// Host files RPC (spec/03 § Host files, spec/15 § Host files and terminal):
-// server → host → on-disk read / list / write, addressed to a HOST rather
-// than resolved through a chat's folder.
+// Files (spec/03 § Files): one service by absolute path on the host that owns
+// the disk. Nothing is relative to a chat. The host's user can already open a
+// shell, which reaches every file they can, so the service is not confined to
+// the project roots; its gate is the host-addressed one every RPC has.
 //
-// The chat-scoped `patch.files.*` pair can only reach inside a chat's pinned
-// folder, so editing a skill in `~/.claude/skills` — or anything on a host
-// with no chat open on it — needed a chat first. This pair names the host
-// and an ABSOLUTE path instead. It is deliberately not confined to the project
-// roots the way the folder browser is: the same surface can already open a
-// shell on the host (`patch.terminal.open`), which reaches every file the
-// host's user can, so a narrower file API would guard nothing while making
-// the common case (a dotfile, a skill, a config under $HOME) unreachable. The
-// gate is the one every host-addressed request has: an authenticated surface
-// and a registered host.
-//
-// Paths must be absolute and already normal (no `.`/`..` segments, no doubled
-// or trailing slash) — a relative or un-normalised path is `path_invalid`,
-// never resolved against something the surface did not name. An OMITTED path
-// on `list` is an explicit request for the host user's home directory, and
-// the response's `path` says where that is.
-//
-// Writes are guarded against lost updates: `read` returns a `version` (the
-// SHA-256 of the bytes on disk), and `write` must echo the version it edited
-// from. If the file changed on disk since — the agent edited it, another
-// surface saved — the write is refused with `conflict` and nothing is written.
-// A write lands atomically (temp file + fsync + rename, keeping the file's
-// mode), so a concurrent reader never sees half a file.
+// A path is absolute and already normal (no `.`/`..`, no doubled or trailing
+// slash); anything else is `path_invalid`, never resolved against something the
+// surface did not name. Writes carry the `version` (SHA-256 of the bytes) they
+// were based on, so a file that changed on disk is `conflict`, never
+// overwritten. Nothing overwrites on create/rename and nothing recurses.
 
 export const HostFilesEntry = z
   .object({
-    /** A bare filename for a plain `list`; a path relative to `path` when `recursive`. */
+    /** A bare filename. */
     name: z.string().min(1),
     /** Symlinks are reported as what they point at; a dangling one is `other`. */
     type: z.enum(['file', 'dir', 'other']),
@@ -9513,6 +9061,167 @@ export const HostFilesEntry = z
   })
   .strict();
 export type HostFilesEntry = z.infer<typeof HostFilesEntry>;
+
+export const HostFilePlace = z
+  .object({
+    kind: z.enum(['skills', 'claude', 'project', 'home', 'root']),
+    label: z.string().min(1),
+    path: z.string().min(1),
+  })
+  .strict();
+export type HostFilePlace = z.infer<typeof HostFilePlace>;
+
+/** An agent started (`editing`) or finished (`done`) writing a path. */
+export const HostFileActivityState = z.enum(['editing', 'done']);
+export type HostFileActivityState = z.infer<typeof HostFileActivityState>;
+
+export const HostFileChange = z
+  .object({
+    path: z.string().min(1),
+    chatId: z.string().min(1),
+    state: HostFileActivityState,
+    at: z.number(),
+  })
+  .strict();
+export type HostFileChange = z.infer<typeof HostFileChange>;
+
+export const PatchHostFilesRequestEvent = z
+  .object({
+    type: z.literal('patch.host_files.request'),
+    requestId: z.string().min(1),
+    ...hostIdField,
+    /**
+     * `list` one level; `read` text; `write` an existing file; `create` an empty
+     * file; `mkdir` one directory; `rename` to `to`; `delete` one file, link or
+     * empty directory; `head` a path's git HEAD content; `status` the paths
+     * under `path` that differ from HEAD; `places` where to start; `recent` the
+     * agent-change list; `tail` the last bytes of a file (the host log).
+     */
+    op: z.enum([
+      'list',
+      'read',
+      'write',
+      'create',
+      'mkdir',
+      'rename',
+      'delete',
+      'head',
+      'status',
+      'places',
+      'recent',
+      'tail',
+    ]),
+    /** Absolute, normalised. Omitted only on `list` (= home), `places` and `recent`. */
+    path: z.string().min(1).optional(),
+    /** `rename` only: the absolute destination. */
+    to: z.string().min(1).optional(),
+    /** `write` only: the whole new content, UTF-8. */
+    content: z.string().optional(),
+    /** `write` only: the `version` the edit started from. */
+    baseVersion: z.string().min(1).optional(),
+    /** `tail` only: how many trailing bytes, cut to a line boundary. */
+    tailBytes: z.number().int().positive().optional(),
+  })
+  .strict();
+export type PatchHostFilesRequestEvent = z.infer<typeof PatchHostFilesRequestEvent>;
+
+export const PatchHostFilesResponseEvent = z
+  .object({
+    type: z.literal('patch.host_files.response'),
+    requestId: z.string().min(1),
+    ...hostIdField,
+    ok: z.boolean(),
+    /** The absolute path acted on (the resolved home for a path-less `list`). */
+    path: z.string().optional(),
+    /** `list`: the parent directory, `null` at `/`. */
+    parent: z.string().nullable().optional(),
+    /** `list`: directories first, then by name. */
+    entries: z.array(HostFilesEntry).optional(),
+    /** `read`, `head`, `tail`: UTF-8 content. */
+    content: z.string().optional(),
+    size: z.number().int().nonnegative().optional(),
+    /** `read`, `write`, `head`: SHA-256 (hex) of the bytes. */
+    version: z.string().optional(),
+    /** `head`: false when the path is not in a repository or not in HEAD. */
+    hasBaseline: z.boolean().optional(),
+    /** `status`: false when `path` is not inside a repository. */
+    repo: z.boolean().optional(),
+    /** `status`: absolute paths that differ from HEAD. */
+    changed: z.array(z.string()).optional(),
+    /** `status`: the cap stopped the list. */
+    truncated: z.boolean().optional(),
+    /** `places`: the host user's home. */
+    home: z.string().optional(),
+    places: z.array(HostFilePlace).optional(),
+    /** `recent`: newest first, one per path. */
+    changes: z.array(HostFileChange).optional(),
+    error: z
+      .object({
+        /**
+         * - `path_invalid` — not absolute / not normalised, or a missing field (→ 400).
+         * - `not_found` — nothing at that path, or a create's parent (→ 404).
+         * - `not_a_directory` — `list` of a file (→ 400).
+         * - `not_a_file` — a file op on a directory or special file (→ 400).
+         * - `exists` — `create`/`mkdir`/`rename` onto an occupied path (→ 409).
+         * - `not_empty` — `delete` of a directory with contents (→ 409).
+         * - `too_large` — over the size cap (→ 413).
+         * - `binary` — not UTF-8 text (→ 415).
+         * - `conflict` — `write` whose `baseVersion` is not what is on disk (→ 409).
+         * - `permission_denied` — the host's user cannot do it (→ 403).
+         * - `internal` — anything else (→ 502).
+         */
+        code: z.enum([
+          'path_invalid',
+          'not_found',
+          'not_a_directory',
+          'not_a_file',
+          'exists',
+          'not_empty',
+          'too_large',
+          'binary',
+          'conflict',
+          'permission_denied',
+          'internal',
+        ]),
+        message: z.string(),
+      })
+      .strict()
+      .optional(),
+  })
+  .strict();
+export type PatchHostFilesResponseEvent = z.infer<typeof PatchHostFilesResponseEvent>;
+
+/**
+ * Host → every surface of the account: a create, write, rename (sent for both
+ * paths) or delete went through the service. A surface holding the path or its
+ * folder re-reads it.
+ */
+export const PatchHostFileChangedEvent = z
+  .object({
+    type: z.literal('patch.host_file_changed'),
+    ...hostIdField,
+    path: z.string().min(1),
+    at: z.number(),
+  })
+  .strict();
+export type PatchHostFileChangedEvent = z.infer<typeof PatchHostFileChangedEvent>;
+
+/**
+ * Host → every surface of the account, whichever chat it shows: an agent
+ * started or finished writing `path` (spec/02 § Agent changes). Either state
+ * tells an open editor to re-read.
+ */
+export const PatchHostFileActivityEvent = z
+  .object({
+    type: z.literal('patch.host_file_activity'),
+    ...hostIdField,
+    path: z.string().min(1),
+    chatId: z.string().min(1),
+    state: HostFileActivityState,
+    at: z.number(),
+  })
+  .strict();
+export type PatchHostFileActivityEvent = z.infer<typeof PatchHostFileActivityEvent>;
 
 // ---------------------------------------------------------------------------
 // Voiceprints (spec/16 § Who is speaking): the server asks the Manager's home
@@ -9560,94 +9269,6 @@ export const PatchVoiceprintResponseEvent = z
   })
   .strict();
 export type PatchVoiceprintResponseEvent = z.infer<typeof PatchVoiceprintResponseEvent>;
-
-export const PatchHostFilesRequestEvent = z
-  .object({
-    type: z.literal('patch.host_files.request'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    /**
-     * `list` a directory's entries, `read` a text file, `write` a text file
-     * that already exists (the editor only ever saves a file it opened).
-     */
-    op: z.enum(['list', 'read', 'write']),
-    /** Absolute, normalised host-side path. Omitted only on `list` (= home). */
-    path: z.string().min(1).optional(),
-    /** `write` only: the whole new content, UTF-8. */
-    content: z.string().optional(),
-    /** `write` only: the `version` the edit started from. */
-    baseVersion: z.string().min(1).optional(),
-    /**
-     * `list` only (editor overhaul — host-wide ⌘P): walk `path` recursively
-     * instead of one level, returning a flat list of files (and the empty
-     * directories a flat file list can't imply) with `name` holding a path
-     * RELATIVE to `path` rather than a bare filename. Backs quick-open across
-     * a whole project folder / Skills / Claude settings without a chat.
-     */
-    recursive: z.boolean().optional(),
-    /** `recursive` only: caps the walk (spec/02 § Host files). */
-    maxEntries: z.number().int().positive().optional(),
-    /**
-     * `read` only: return just the last N bytes (from a line boundary),
-     * exempt from the size cap — backs `patch logs --host`, whose daemon.log
-     * grows past the editor's 1 MiB limit.
-     */
-    tailBytes: z.number().int().positive().optional(),
-  })
-  .strict();
-export type PatchHostFilesRequestEvent = z.infer<typeof PatchHostFilesRequestEvent>;
-
-export const PatchHostFilesResponseEvent = z
-  .object({
-    type: z.literal('patch.host_files.response'),
-    requestId: z.string().min(1),
-    /** Echoes the host that answered. */
-    ...hostIdField,
-    ok: z.boolean(),
-    /** The absolute path acted on (the resolved home for a path-less `list`). */
-    path: z.string().optional(),
-    /** `list`: the parent directory, `null` at `/`. */
-    parent: z.string().nullable().optional(),
-    /** `list`: entries, directories first, then by name. */
-    entries: z.array(HostFilesEntry).optional(),
-    /** `read`: the file's UTF-8 content. */
-    content: z.string().optional(),
-    /** `read`: size in bytes. */
-    size: z.number().int().nonnegative().optional(),
-    /** `read` / `write`: SHA-256 (hex) of the bytes now on disk. */
-    version: z.string().optional(),
-    error: z
-      .object({
-        /**
-         * - `path_invalid` — not absolute / not normalised, a `read`/`write`
-         *   with no path, or a `write` missing `content`/`baseVersion` (→ 400).
-         * - `not_found` — nothing at that path (→ 404).
-         * - `not_a_directory` — `list` of a file (→ 400).
-         * - `not_a_file` — `read`/`write` of a directory or special file (→ 400).
-         * - `too_large` — over the editor's size cap (→ 413).
-         * - `binary` — not UTF-8 text; the editor will not open it (→ 415).
-         * - `conflict` — `write` whose `baseVersion` is not what is on disk (→ 409).
-         * - `permission_denied` — the host's user cannot read/write it (→ 403).
-         * - `internal` — anything else on disk (→ 502).
-         */
-        code: z.enum([
-          'path_invalid',
-          'not_found',
-          'not_a_directory',
-          'not_a_file',
-          'too_large',
-          'binary',
-          'conflict',
-          'permission_denied',
-          'internal',
-        ]),
-        message: z.string(),
-      })
-      .strict()
-      .optional(),
-  })
-  .strict();
-export type PatchHostFilesResponseEvent = z.infer<typeof PatchHostFilesResponseEvent>;
 
 // ---------------------------------------------------------------------------
 // MCP Apps (SEP-1865) — a tool's UI template and the calls its UI makes
@@ -9818,17 +9439,15 @@ export const PatchTtsResponseEvent = z
 export type PatchTtsResponseEvent = z.infer<typeof PatchTtsResponseEvent>;
 
 // ---------------------------------------------------------------------------
-// Host search (surface ↔ host), spec/02 § Host files, spec/03 § Host files,
-// spec/14 § File browser — ⌘⇧F search in files.
+// Host search (surface ↔ host), spec/02 § Searching, spec/03 § Host search.
 //
-// Content search under one absolute directory, on the host that owns it.
-// Unlike `patch.host_files.*` (one request, one answer) this is a SESSION like
-// a terminal's: the surface mints `searchId`, the hub stamps `forSurfaceId` so
-// matches stream back to the asking surface alone, and the host answers with
-// zero or more `patch.host_search.result` batches followed by exactly one
-// `patch.host_search.done`. `patch.host_search.cancel` ends it early — the
-// host kills whatever is still running and sends no further frames for that
-// `searchId`, not even `done`, since cancelling is not a result to report.
+// Content and name search under one absolute directory, on the host that owns
+// it. A SESSION like a terminal's, not one request and one answer: the surface
+// mints `searchId`, the hub stamps `forSurfaceId` so results stream back to the
+// asking surface alone, and the host answers with zero or more
+// `patch.host_search.result` batches followed by exactly one
+// `patch.host_search.done`. `patch.host_search.cancel` ends it early — the host
+// stops and sends no further frames for that `searchId`, not even `done`.
 
 export const HostSearchMatch = z
   .object({
@@ -9850,11 +9469,20 @@ export const PatchHostSearchRequestEvent = z
     /** Surface-minted; every later frame (including `done`) correlates on it. */
     searchId: z.string().min(1),
     ...hostIdField,
-    /** Absolute, canonical (`isCanonicalAbsolute`) directory to search under. */
+    /** Absolute, canonical directory to search under. */
     root: z.string().min(1),
-    /** Plain substring, never a regex — see spec/02 § Host search. */
+    /** `content`: lines containing `query`; `names`: files whose path fuzzy-matches it. */
+    kind: z.enum(['content', 'names']),
+    /** A plain substring for `content`, never a regex. */
     query: z.string().min(1),
+    /** `content` only. */
     caseSensitive: z.boolean().optional(),
+    /**
+     * `names` only: the surface's name-search session. The host lists the files
+     * under `root` once per `indexId` and reuses that list for the session's
+     * later keystrokes, until `patch.host_search.close` or a different `root`.
+     */
+    indexId: z.string().min(1).optional(),
     forSurfaceId: z.string().min(1).optional(),
   })
   .strict();
@@ -9869,11 +9497,24 @@ export const PatchHostSearchCancelEvent = z
   .strict();
 export type PatchHostSearchCancelEvent = z.infer<typeof PatchHostSearchCancelEvent>;
 
+/** The surface ended a name-search session; the host drops its file list. */
+export const PatchHostSearchCloseEvent = z
+  .object({
+    type: z.literal('patch.host_search.close'),
+    indexId: z.string().min(1),
+    forSurfaceId: z.string().min(1).optional(),
+  })
+  .strict();
+export type PatchHostSearchCloseEvent = z.infer<typeof PatchHostSearchCloseEvent>;
+
 export const PatchHostSearchResultEvent = z
   .object({
     type: z.literal('patch.host_search.result'),
     searchId: z.string().min(1),
-    matches: z.array(HostSearchMatch),
+    /** `content`: a batch of hits. */
+    matches: z.array(HostSearchMatch).optional(),
+    /** `names`: the best matches, best first, relative to the root. */
+    files: z.array(z.string().min(1)).optional(),
     forSurfaceId: z.string().min(1).optional(),
   })
   .strict();
@@ -9884,7 +9525,7 @@ export const PatchHostSearchDoneEvent = z
     type: z.literal('patch.host_search.done'),
     searchId: z.string().min(1),
     ok: z.boolean(),
-    /** The walk hit `HOST_SEARCH_MAX_MATCHES` and stopped before finishing. */
+    /** A cap stopped the search before it finished. */
     truncated: z.boolean().optional(),
     error: z
       .object({
@@ -12013,8 +11654,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatHandoffRecoverRequestEvent,
   ChatAccountRequestEvent,
   ChatEffortRequestEvent,
-  FileWriteEvent,
-  PatchFileChangedEvent,
   PatchBrowserViewFrameEvent,
   PatchBrowserViewWatchEvent,
   PatchBrowserViewStatusEvent,
@@ -12067,20 +11706,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchJobsResponseEvent,
   PatchWebhooksRequestEvent,
   PatchWebhooksResponseEvent,
-  PatchFilesRequestEvent,
-  PatchFilesResponseEvent,
-  PatchFileOpRequestEvent,
-  PatchFileOpResponseEvent,
   PatchGoalDraftRequestEvent,
   PatchGoalDraftResponseEvent,
-  PatchDocRequestEvent,
-  PatchDocResponseEvent,
-  PatchDocActionRequestEvent,
-  PatchDocActionResponseEvent,
-  PatchDocConvertRequestEvent,
-  PatchDocConvertResponseEvent,
-  PatchDocExportRequestEvent,
-  PatchDocExportResponseEvent,
   PatchBackgroundTaskStatsRequestEvent,
   PatchBackgroundTaskStatsResponseEvent,
   PatchDelegateControlRequestEvent,
@@ -12127,6 +11754,9 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchVoiceprintResponseEvent,
   PatchHostSearchRequestEvent,
   PatchHostSearchCancelEvent,
+  PatchHostSearchCloseEvent,
+  PatchHostFileChangedEvent,
+  PatchHostFileActivityEvent,
   PatchHostSearchResultEvent,
   PatchHostSearchDoneEvent,
   PatchBlobRequestEvent,
@@ -12385,8 +12015,6 @@ export const EVENT_SCHEMAS = {
   'chat.handoff_recover_request': ChatHandoffRecoverRequestEvent,
   'chat.account_request': ChatAccountRequestEvent,
   'chat.effort_request': ChatEffortRequestEvent,
-  'file.write': FileWriteEvent,
-  'patch.file_changed': PatchFileChangedEvent,
   'patch.browser_view.frame': PatchBrowserViewFrameEvent,
   'patch.browser_view.watch': PatchBrowserViewWatchEvent,
   'patch.browser_view.status': PatchBrowserViewStatusEvent,
@@ -12438,20 +12066,8 @@ export const EVENT_SCHEMAS = {
   'patch.jobs.response': PatchJobsResponseEvent,
   'patch.webhooks.request': PatchWebhooksRequestEvent,
   'patch.webhooks.response': PatchWebhooksResponseEvent,
-  'patch.files.request': PatchFilesRequestEvent,
-  'patch.files.response': PatchFilesResponseEvent,
-  'patch.file_op.request': PatchFileOpRequestEvent,
-  'patch.file_op.response': PatchFileOpResponseEvent,
   'patch.goal_draft.request': PatchGoalDraftRequestEvent,
   'patch.goal_draft.response': PatchGoalDraftResponseEvent,
-  'patch.doc.request': PatchDocRequestEvent,
-  'patch.doc.response': PatchDocResponseEvent,
-  'patch.doc_action.request': PatchDocActionRequestEvent,
-  'patch.doc_action.response': PatchDocActionResponseEvent,
-  'patch.doc_convert.request': PatchDocConvertRequestEvent,
-  'patch.doc_convert.response': PatchDocConvertResponseEvent,
-  'patch.doc_export.request': PatchDocExportRequestEvent,
-  'patch.doc_export.response': PatchDocExportResponseEvent,
   'patch.background_task_stats.request': PatchBackgroundTaskStatsRequestEvent,
   'patch.background_task_stats.response': PatchBackgroundTaskStatsResponseEvent,
   'patch.delegate_control.request': PatchDelegateControlRequestEvent,
@@ -12498,6 +12114,9 @@ export const EVENT_SCHEMAS = {
   'patch.voiceprint.response': PatchVoiceprintResponseEvent,
   'patch.host_search.request': PatchHostSearchRequestEvent,
   'patch.host_search.cancel': PatchHostSearchCancelEvent,
+  'patch.host_search.close': PatchHostSearchCloseEvent,
+  'patch.host_file_changed': PatchHostFileChangedEvent,
+  'patch.host_file_activity': PatchHostFileActivityEvent,
   'patch.host_search.result': PatchHostSearchResultEvent,
   'patch.host_search.done': PatchHostSearchDoneEvent,
   'patch.blob.request': PatchBlobRequestEvent,

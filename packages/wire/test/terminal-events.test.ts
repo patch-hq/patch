@@ -112,10 +112,19 @@ describe('terminal wire frames', () => {
     for (const ev of bad) expect(WireEvent.safeParse(ev).success, JSON.stringify(ev)).toBe(false);
   });
 
-  it('host files RPC: accepts list / read / write requests and their answers', () => {
-    // spec/03 § Host files.
+  it('host files RPC: accepts each op request and the answers', () => {
+    // spec/03 § Files.
     const good = [
       { type: 'patch.host_files.request', requestId: 'r', hostId: 'h', op: 'list' },
+      {
+        type: 'patch.host_files.request',
+        requestId: 'r',
+        hostId: 'h',
+        op: 'rename',
+        path: '/x',
+        to: '/y',
+      },
+      { type: 'patch.host_files.request', requestId: 'r', hostId: 'h', op: 'places' },
       {
         type: 'patch.host_files.request',
         requestId: 'r',
@@ -147,7 +156,7 @@ describe('terminal wire frames', () => {
   it('host files RPC: a request must name its host, and the op set is closed', () => {
     const bad = [
       { type: 'patch.host_files.request', requestId: 'r', op: 'list' },
-      { type: 'patch.host_files.request', requestId: 'r', hostId: 'h', op: 'delete', path: '/x' },
+      { type: 'patch.host_files.request', requestId: 'r', hostId: 'h', op: 'remove', path: '/x' },
       {
         type: 'patch.host_files.response',
         requestId: 'r',
