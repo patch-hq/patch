@@ -10,7 +10,7 @@ import {
 import type { ChatEventEntry } from '../src/chat/types.js';
 import { wire, toasts } from './memory.js';
 
-const queued = (extra: Partial<ChatEventEntry> = {}): ChatEventEntry =>
+const queued = (extra: Record<string, unknown> = {}): ChatEventEntry =>
   ({
     seq: -1,
     kind: 'message',
@@ -20,7 +20,7 @@ const queued = (extra: Partial<ChatEventEntry> = {}): ChatEventEntry =>
     queued: true,
     at: 0,
     ...extra,
-  }) as ChatEventEntry;
+  }) as unknown as ChatEventEntry;
 
 beforeEach(() => {
   wire.reset();
