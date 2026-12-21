@@ -61,11 +61,13 @@ function setup(read: (pcm: Int16Array) => Promise<string>) {
   const sent: AudioEvent[] = [];
   const l = fakeLive();
   const a = fakeAccurate(read);
-  const session = new HostDictationSession(
-    { sessionId: 's1', chatId: 'c1' },
-    { logger, sendAudio: (e) => sent.push(e), live: l.live, accurate: a.backend },
-  );
-  session.onSessionStart();
+  const session = new HostDictationSession('s1', {
+    logger,
+    sendAudio: (e) => sent.push(e),
+    live: l.live,
+    accurate: a.backend,
+  });
+  session.start();
   const partials = (): string[] =>
     sent
       .filter((e) => e.type === 'audio.transcript_partial')
@@ -84,14 +86,14 @@ describe('HostDictationSession', () => {
   test('says it is listening and gives every mic chunk to the streaming recogniser once', async () => {
     const t = setup(async () => 'x');
     expect(t.sent[0]).toMatchObject({ type: 'audio.state', state: 'listening' });
-    await t.session.onMicFrame(new Int16Array(1600));
-    await t.session.onMicFrame(new Int16Array(800));
+    t.session.onMicFrame(new Int16Array(1600));
+    t.session.onMicFrame(new Int16Array(800));
     expect(t.l.fed).toEqual([1600, 800]);
   });
 
   test('live words show as they are spoken; a finished phrase is read once and replaced in place', async () => {
     const t = setup(async () => 'Hello, world.');
-    await t.session.onMicFrame(new Int16Array(2 * SECOND));
+    t.session.onMicFrame(new Int16Array(2 * SECOND));
     t.l.emit({ type: 'text', text: 'hello' });
     t.l.emit({ type: 'text', text: 'hello world' });
     expect(t.partials()).toEqual(['hello', 'hello world']);
@@ -103,7 +105,7 @@ describe('HostDictationSession', () => {
 
   test('the phrase read covers its own audio plus a quarter-second either side', async () => {
     const t = setup(async () => 'ok');
-    await t.session.onMicFrame(new Int16Array(5 * SECOND));
+    t.session.onMicFrame(new Int16Array(5 * SECOND));
     t.l.emit({ type: 'phrase', text: 'a', startSample: 1 * SECOND, endSample: 3 * SECOND });
     await tick();
     expect(t.a.reads).toEqual([2.5 * SECOND]);
@@ -116,7 +118,7 @@ describe('HostDictationSession', () => {
       await tick(mine === 1 ? 300 : 0); // the last phrase is slow
       return mine === 0 ? 'First phrase.' : 'Second phrase.';
     });
-    await t.session.onMicFrame(new Int16Array(6 * SECOND));
+    t.session.onMicFrame(new Int16Array(6 * SECOND));
     t.l.emit({ type: 'phrase', text: 'first phrase', startSample: 0, endSample: 2 * SECOND });
     t.l.emit({ type: 'text', text: 'second phrase' });
     t.l.onFinish(async () => {
@@ -127,7 +129,7 @@ describe('HostDictationSession', () => {
         endSample: 5 * SECOND,
       });
     });
-    await t.session.finishDictation();
+    await t.session.finish();
     expect(t.finals()).toEqual(['First phrase. Second phrase.']);
     expect(t.errors()).toEqual([]);
   });
@@ -136,11 +138,11 @@ describe('HostDictationSession', () => {
     const t = setup(async () => {
       throw new Error('model gone');
     });
-    await t.session.onMicFrame(new Int16Array(6 * SECOND));
+    t.session.onMicFrame(new Int16Array(6 * SECOND));
     t.l.emit({ type: 'phrase', text: 'one', startSample: 0, endSample: SECOND });
     t.l.emit({ type: 'phrase', text: 'two', startSample: 2 * SECOND, endSample: 3 * SECOND });
     t.l.onFinish(async () => undefined);
-    await t.session.finishDictation();
+    await t.session.finish();
     expect(t.finals()).toEqual(['one two']);
     expect(t.errors()).toHaveLength(1);
     expect(t.errors()[0]).toMatchObject({ code: 'whisper_unavailable' });
@@ -149,7 +151,7 @@ describe('HostDictationSession', () => {
   test('a streaming recogniser that fails fails the dictation: an error, no final, no other engine', async () => {
     const t = setup(async () => 'x');
     t.l.emit({ type: 'error', message: 'model would not load' });
-    await t.session.finishDictation();
+    await t.session.finish();
     expect(t.errors()).toHaveLength(1);
     expect(t.errors()[0]).toMatchObject({ code: 'whisper_unavailable' });
     expect(t.finals()).toEqual([]);
@@ -161,7 +163,7 @@ describe('HostDictationSession', () => {
     expect(t.l.isClosed()).toBe(true);
     const before = t.sent.length;
     t.l.emit({ type: 'text', text: 'late' });
-    await t.session.onMicFrame(new Int16Array(100));
+    t.session.onMicFrame(new Int16Array(100));
     expect(t.sent.length).toBe(before);
   });
 });

@@ -101,6 +101,7 @@ import { liveCallCost, mergeEngineCostings, type EngineCosting } from './voiceCo
 import type { CallCarry } from './voiceAgentCall.js';
 import { verifyVoiceToken, VoiceTokenError, type VoiceTokenClaims } from '@patch/auth';
 import { readKey, type KeySource } from './keySource.js';
+import type { DictationSession } from './dictation.js';
 import { DeepgramDictationSession } from './deepgram-dictation.js';
 import { ElevenLabsDictationSession } from './elevenlabs-dictation.js';
 import { HostDictationSession } from './host-dictation.js';
@@ -509,7 +510,7 @@ export interface AudioServerHandle {
 }
 
 /** What a call has cost so far across every provider session it has run (spec/07 § Call cost). */
-function runningCost(active: ActiveSession): LiveCallCost {
+function runningCost(active: ActiveCall): LiveCallCost {
   return liveCallCost(
     mergeEngineCostings([...active.priorEngines, active.session.engineCosting()]),
   );
@@ -517,15 +518,7 @@ function runningCost(active: ActiveSession): LiveCallCost {
 
 export type ClipOutcome = 'played' | 'cut_off' | 'no_call';
 
-interface ActiveSession {
-  /** The provider session the call is on now; a provider's session limit swaps it. */
-  session: VoiceSessionLike;
-  /** Audio clips an agent plays into this call. */
-  clips: CallClips;
-  /** What the provider sessions that reached their limit used, oldest first (spec/07 § Call cost). */
-  priorEngines: EngineCosting[];
-  /** When the provider ended this call's recent sessions (the reconnect burst guard). */
-  switchTimes: number[];
+interface ActiveConnection {
   /** The session's id on the wire: its frames name it, whichever connection carries them. */
   id: string;
   /**
@@ -552,6 +545,29 @@ interface ActiveSession {
   lastActivityAt: number;
   /** When its surface last sent anything at all: a mic frame, a heartbeat's echo, a control frame. */
   lastInboundAt: number;
+  surfaceId: string;
+  accountId: string;
+  surfaceKind: AudioSurfaceKind;
+  role: AudioSessionRole;
+  /** Set for `device` sessions only — drives the `onDeviceSession(_, false)` on close. */
+  deviceId?: string;
+  /** An app call's heartbeat (spec/07 § A dropped call comes back). */
+  heartbeat?: CallHeartbeat;
+  /** Call-log entries the surface sent on this session, for its closing log. */
+  callLog?: AudioCallLogEvent['entries'];
+}
+
+/** An open call: a voice agent session, with what a call carries. */
+interface ActiveCall extends ActiveConnection {
+  kind: 'call';
+  /** The provider session the call is on now; a provider's session limit swaps it. */
+  session: VoiceSessionLike;
+  /** Audio clips an agent plays into this call. */
+  clips: CallClips;
+  /** What the provider sessions that reached their limit used, oldest first (spec/07 § Call cost). */
+  priorEngines: EngineCosting[];
+  /** When the provider ended this call's recent sessions (the reconnect burst guard). */
+  switchTimes: number[];
   /** spec/07 § Call cost — set for call / hands-free sessions only. */
   call?: {
     init: SessionInit;
@@ -563,18 +579,8 @@ interface ActiveSession {
      */
     mic: MicLevelWatch;
   };
-  surfaceId: string;
-  accountId: string;
-  surfaceKind: AudioSurfaceKind;
-  role: AudioSessionRole;
-  /** Set for `device` sessions only — drives the `onDeviceSession(_, false)` on close. */
-  deviceId?: string;
-  /** An app call's heartbeat (spec/07 § A dropped call comes back). */
-  heartbeat?: CallHeartbeat;
   /** The call's spend guards (spec/07 § Spend guards); they outlive a dropped line, as the provider's meter does. */
   costGuard?: CostGuard;
-  /** Call-log entries the surface sent on this session, for its closing log. */
-  callLog?: AudioCallLogEvent['entries'];
   /**
    * spec/07 § Session modes — the hands-free gate in front of a provider engine.
    * Built when the session first needs it; `null` once building it failed (the
@@ -587,6 +593,16 @@ interface ActiveSession {
     followUp: FollowUpWindow;
   };
 }
+
+/** An open dictation: a streaming engine turning the microphone into words. */
+interface ActiveDictation extends ActiveConnection {
+  kind: 'dictation';
+  dictation: DictationSession;
+}
+
+type ActiveSession = ActiveCall | ActiveDictation;
+
+const isCall = (a: ActiveSession): a is ActiveCall => a.kind === 'call';
 
 /**
  * Lightweight JTI-replay set with TTL-based eviction (group 14, perf M1).
@@ -631,14 +647,20 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   const replay = new JtiReplayGuard(opts.nowMs);
   const sessions = new Map<string, ActiveSession>();
   /** The app calls open on a chat: what an agent's call tools (end, switch) act on. */
-  const openAppCallsOn = (chatId: string): ActiveSession[] =>
-    [...sessions.values()].filter(
-      (a) =>
-        a.role === 'voice-call' &&
-        a.surfaceKind !== 'device' &&
-        a.call !== undefined &&
-        a.call.init.chatId === chatId,
-    );
+  const openAppCallsOn = (chatId: string): ActiveCall[] =>
+    [...sessions.values()]
+      .filter(isCall)
+      .filter(
+        (a) =>
+          a.role === 'voice-call' &&
+          a.surfaceKind !== 'device' &&
+          a.call !== undefined &&
+          a.call.init.chatId === chatId,
+      );
+  const callEntry = (id: string): ActiveCall | undefined => {
+    const active = sessions.get(id);
+    return active !== undefined && isCall(active) ? active : undefined;
+  };
   // surfaceId → sessionId, for focus-follow routing.
   const surfaceIndex = new Map<string, string>();
   // spec/07 § A dropped call comes back — a call's session outlives its
@@ -664,14 +686,17 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
 
   /** The session is over: announce it, close the provider session, record what it did. */
   const finish = (active: ActiveSession, reason: string): void => {
-    active.clips.close();
     active.heartbeat?.stop();
-    active.costGuard?.stop();
     active.audioSink?.stop();
-    active.handsFree?.followUp.close();
-    void active.handsFree?.gate?.close().catch(() => undefined);
+    if (isCall(active)) {
+      active.clips.close();
+      active.costGuard?.stop();
+      active.handsFree?.followUp.close();
+      void active.handsFree?.gate?.close().catch(() => undefined);
+    }
     if (surfaceIndex.get(active.surfaceId) === active.id) surfaceIndex.delete(active.surfaceId);
-    void active.session.close(reason).catch(() => undefined);
+    if (isCall(active)) void active.session.close(reason).catch(() => undefined);
+    else active.dictation.close();
     if (active.deviceId !== undefined) {
       opts.onDeviceSession?.(active.deviceId, false);
     }
@@ -679,7 +704,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     // (spec/16 priority: phone-active-call > device-active-session).
     const wasPhoneCall = active.role === 'voice-call' && active.surfaceKind !== 'device';
     opts.onSessionClosed?.({ wasPhoneCall });
-    if (active.call) {
+    if (isCall(active) && active.call) {
       opts.onCallEnded?.({
         init: active.call.init,
         ...(active.callId !== undefined ? { callId: active.callId } : {}),
@@ -691,8 +716,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       });
     }
     const stats = {
-      ...active.session.stats(),
-      ...(active.call !== undefined ? { micPeakDbfs: active.call.mic.peakDbfs() } : {}),
+      ...(isCall(active) ? active.session.stats() : active.dictation.stats()),
+      ...(isCall(active) && active.call !== undefined
+        ? { micPeakDbfs: active.call.mic.peakDbfs() }
+        : {}),
       ...(active.heartbeat !== undefined ? { heartbeat: active.heartbeat.stats() } : {}),
       ...(active.callLog !== undefined ? { callLog: active.callLog } : {}),
     };
@@ -712,7 +739,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   };
 
   /** The device's line went quiet: keep the session, and the call's record says its holder may redial. */
-  const hold = (active: ActiveSession): void => {
+  const hold = (active: ActiveCall): void => {
     active.heartbeat?.stop();
     delete active.heartbeat;
     active.session.setLine(false);
@@ -741,7 +768,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
   const speakCannedFor = (surfaceId: string, text: string): boolean => {
     const sid = surfaceIndex.get(surfaceId);
     if (!sid) return false;
-    const active = sessions.get(sid);
+    const active = callEntry(sid);
     if (!active || active.held !== undefined) return false;
     log.info(
       { surfaceId, sessionId: sid, textLen: text.length },
@@ -811,7 +838,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
 
   function handleConnection(ws: WebSocket, urlSessionId: string): void {
     let claims: VoiceTokenClaims | undefined;
-    let session: VoiceSessionLike | undefined;
+    /** The connection has had its `session_start` accepted: a call or a dictation is open on it. */
+    let started = false;
     /** Whether this is a sustained app session — the only kind with a mode to switch. */
     let isAppCall = false;
     /** The call this connection dialled, and the session it was put on. */
@@ -825,7 +853,14 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
      * it for a new one mid-call (spec/07 § A provider's session limit), so
      * frames always go to the call's entry, never to a session held here.
      */
-    const current = (): VoiceSessionLike | undefined => sessions.get(key)?.session;
+    const current = (): VoiceSessionLike | undefined => callEntry(key)?.session;
+    /** The call's session for a frame only a call takes; a dictation connection that sends one is told. */
+    const callSession = (frame: string): VoiceSessionLike | undefined => {
+      if (sessions.get(key)?.kind === 'dictation') {
+        log.warn({ sessionId: urlSessionId, frame }, 'audio: a call-only frame on a dictation');
+      }
+      return current();
+    };
 
     /** What the connection's `session_start` declared, for naming it when it is refused. */
     let declared: { chatId: string; surfaceKind: AudioSurfaceKind } | undefined;
@@ -858,7 +893,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       const from = sessions.get(key);
       if (from !== undefined && from.link.socket === ws) from.lastInboundAt = Date.now();
       if (isBinary) {
-        if (!session) {
+        if (!started) {
           rejectConn(ws, 'invalid_frame', 'binary frame before session_start');
           return;
         }
@@ -931,6 +966,14 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // still sends them, which is right: the phone is still with them.
         const live = sessions.get(key);
         if (live) live.lastActivityAt = Date.now();
+        if (live?.kind === 'dictation') {
+          try {
+            live.dictation.onMicFrame(pcm);
+          } catch (err) {
+            log.warn({ err: (err as Error).message }, 'audio: mic frame error');
+          }
+          return;
+        }
         if (live?.call?.mic.feed(pcm)) {
           log.error(
             { sessionId: live.id },
@@ -973,7 +1016,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         rejectConn(ws, failure.code, failure.message);
         return;
       }
-      if (!session) {
+      if (!started) {
         if (parsed.type !== 'audio.session_start') {
           rejectConn(ws, 'invalid_frame', 'first frame must be audio.session_start');
           return;
@@ -1073,7 +1116,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           // The session is still here, held (or its old connection not yet noticed
           // gone): this connection is put back on it, with the same provider
           // conversation, hand-offs and pushes.
-          const prior = dialled.resume === null ? undefined : sessions.get(dialled.resume);
+          const prior = dialled.resume === null ? undefined : callEntry(dialled.resume);
           if (dialled.resume !== null) {
             if (prior === undefined || prior.accountId !== start.accountId) {
               throw new Error(
@@ -1088,7 +1131,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               closedHere.set(old, 'replaced_by_resume');
               old.terminate();
             }
-            session = prior.session;
+            started = true;
             key = prior.id;
             isAppCall = true;
             prior.lastActivityAt = Date.now();
@@ -1590,7 +1633,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         // still owes; the device plays the switch-over sound. Sessions that keep
         // ending at once are a failure, not a limit: that ends the call loudly.
         const onSessionEnded = (carry: CallCarry): void => {
-          const entry = sessions.get(start.sessionId);
+          const entry = callEntry(start.sessionId);
           if (entry === undefined) return;
           const now = Date.now();
           entry.switchTimes = [...entry.switchTimes, now].filter(
@@ -1659,7 +1702,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           const vad = buildVad();
           if (vad === null) return null;
           const timeline = opts.makeTimeline!(sessionInit);
-          const live = (): ActiveSession | undefined => sessions.get(start.sessionId);
+          const live = (): ActiveCall | undefined => callEntry(start.sessionId);
           const load = opts.loadTurnDetector;
           try {
             if (load === undefined) {
@@ -1731,6 +1774,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             return null;
           }
         };
+        let session: VoiceSessionLike | undefined;
+        let dictation: DictationSession | undefined;
         if (hosted) {
           if (refuseChoice()) return;
           const made = openHosted(sessionInit);
@@ -1758,7 +1803,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             );
             return;
           }
-          session = new HostDictationSession(sessionInit, {
+          dictation = new HostDictationSession(start.sessionId, {
             logger: sessionLog,
             sendAudio: sendAudioFn,
             live: opts.liveRecognizer,
@@ -1771,7 +1816,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           if (voiceConfig.dictation.tidy) {
             tidyWhisper = resolveStt();
           }
-          session = new DeepgramDictationSession(sessionInit, {
+          dictation = new DeepgramDictationSession(start.sessionId, {
             logger: sessionLog,
             apiKey: opts.deepgramApiKey,
             sendAudio: sendAudioFn,
@@ -1780,7 +1825,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ...(opts.deepgramWsUrl ? { wsUrl: opts.deepgramWsUrl } : {}),
           });
         } else if (dictationEngine === 'elevenlabs') {
-          session = new ElevenLabsDictationSession(sessionInit, {
+          dictation = new ElevenLabsDictationSession(start.sessionId, {
             logger: sessionLog,
             apiKey: opts.elevenlabsApiKey,
             sendAudio: sendAudioFn,
@@ -1823,22 +1868,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           });
         }
         isAppCall = voiceSurface === 'call' || voiceSurface === 'hands-free';
-        session.onSessionStart();
-        sessions.set(start.sessionId, {
-          session,
-          priorEngines: [],
-          switchTimes: [],
-          clips,
+        const connection = {
           id: start.sessionId,
           link,
           lastActivityAt: Date.now(),
           lastInboundAt: Date.now(),
-          ...(isAppCall
-            ? { call: { init: sessionInit, startedAt: Date.now(), mic: new MicLevelWatch() } }
-            : {}),
-          ...(isAppCall && hosted && backend !== 'cascade' && !isDirectSession(session)
-            ? { handsFree: { make: makeHandsFreeGate, followUp: followUpWindow } }
-            : {}),
           ...(callId !== undefined ? { callId } : {}),
           surfaceId: start.surfaceId,
           accountId: start.accountId,
@@ -1848,24 +1882,47 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           ...(start.surfaceKind === 'device' && start.deviceId !== undefined
             ? { deviceId: start.deviceId }
             : {}),
-        });
+        };
+        let entry: ActiveSession;
+        if (dictation !== undefined) {
+          dictation.start();
+          entry = { kind: 'dictation', dictation, ...connection };
+        } else {
+          const call = session!;
+          call.onSessionStart();
+          entry = {
+            kind: 'call',
+            session: call,
+            priorEngines: [],
+            switchTimes: [],
+            clips,
+            ...(isAppCall
+              ? { call: { init: sessionInit, startedAt: Date.now(), mic: new MicLevelWatch() } }
+              : {}),
+            ...(isAppCall && hosted && backend !== 'cascade' && !isDirectSession(call)
+              ? { handsFree: { make: makeHandsFreeGate, followUp: followUpWindow } }
+              : {}),
+            ...connection,
+          };
+        }
+        started = true;
+        sessions.set(start.sessionId, entry);
         surfaceIndex.set(start.surfaceId, start.sessionId);
         // spec/07 § A dropped call comes back — every app session carries the
         // heartbeat: a call's surface shows lost contact by it, and the host
         // measures the round trip by its echoes. A voice device's firmware does
         // not echo it. Neither ends a line: only the socket closing does.
         if (start.surfaceKind !== 'device') {
-          const live = sessions.get(start.sessionId) as ActiveSession;
-          live.heartbeat = startCallHeartbeat(
+          entry.heartbeat = startCallHeartbeat(
             start.sessionId,
             (frame) => send(link.socket, frame),
             opts.heartbeatIntervalMs,
             Date.now,
-            voiceSurface === 'call' ? () => runningCost(live) : undefined,
+            voiceSurface === 'call' && isCall(entry) ? () => runningCost(entry) : undefined,
           );
         }
-        if (voiceSurface === 'call') {
-          const guarded = sessions.get(start.sessionId) as ActiveSession;
+        if (voiceSurface === 'call' && isCall(entry)) {
+          const guarded = entry;
           if (!opts.getCallCostLimits) {
             throw new Error('audio server: a call needs getCallCostLimits');
           }
@@ -1894,12 +1951,12 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
         if (isAppCall) opts.onCallStarted?.(sessionInit, callId);
         if (callRestored) {
           opts.onCallRestored?.(start.chatId);
-          sessions.get(start.sessionId)!.session.pushMessage(hostBackMessage());
+          callEntry(start.sessionId)!.session.pushMessage(hostBackMessage());
         }
         if (unspoken !== '') {
-          const carried = sessions
-            .get(start.sessionId)!
-            .session.pushMessage(continuedMessage(unspoken));
+          const carried = callEntry(start.sessionId)!.session.pushMessage(
+            continuedMessage(unspoken),
+          );
           log.info(
             { sessionId: start.sessionId, chars: unspoken.length, carried },
             'audio: the call moved mid-reply, the new device carries on with the rest',
@@ -1992,7 +2049,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             rejectConn(ws, 'invalid_frame', 'speak sessionId mismatch with this session');
             return;
           }
-          void current()
+          void callSession('audio.speak')
             ?.speak(parsed.text)
             .catch((err: Error) => {
               log.warn({ err: err.message, sessionId: urlSessionId }, 'audio: speak failed');
@@ -2006,7 +2063,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           }
           // spec/07 § Session modes — one session, two policies: both modes run
           // on the one voice agent, so the switch is always in place.
-          current()?.setMode(parsed.mode);
+          callSession('audio.mode')?.setMode(parsed.mode);
           break;
         }
         case 'audio.session_end': {
@@ -2025,12 +2082,11 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             rejectConn(ws, 'invalid_frame', 'session_end sessionId mismatch with this session');
             return;
           }
-          const active = session;
-          const isNoteCommit =
-            (parsed as { reason?: string }).reason === 'committed' &&
-            sessions.get(key)?.role === 'voice-note';
-          if (isNoteCommit) {
-            void active
+          const open = sessions.get(key);
+          const committed =
+            (parsed as { reason?: string }).reason === 'committed' && open?.role === 'voice-note';
+          if (committed && open !== undefined && isCall(open)) {
+            void open.session
               .finalizeNote()
               .catch((err: Error) => {
                 log.warn({ err: err.message }, 'audio: voice-note finalize error');
@@ -2040,6 +2096,12 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
                 ws.close();
               });
           } else {
+            if (committed) {
+              log.warn(
+                { sessionId: urlSessionId },
+                'audio: a streaming dictation ends with dictation_finish, not a note commit',
+              );
+            }
             closedHere.set(ws, 'surface_finished');
             ws.close();
           }
@@ -2054,13 +2116,8 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             );
             return;
           }
-          if (
-            !(
-              session instanceof DeepgramDictationSession ||
-              session instanceof ElevenLabsDictationSession ||
-              session instanceof HostDictationSession
-            )
-          ) {
+          const open = sessions.get(key);
+          if (open?.kind !== 'dictation') {
             send(ws, {
               type: 'audio.error',
               code: 'invalid_frame',
@@ -2069,7 +2126,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             });
             break;
           }
-          void session.finishDictation().catch((err: Error) => {
+          void open.dictation.finish().catch((err: Error) => {
             log.warn(
               { err: err.message, sessionId: urlSessionId },
               'audio: dictation finish failed',
@@ -2124,6 +2181,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       // A call run by the surface with the provider has no session here to hold: the
       // provider session went with the connection, and redialling starts from the chat.
       if (
+        isCall(active) &&
         active.call !== undefined &&
         active.surfaceKind !== 'device' &&
         !closedHere.has(ws) &&
@@ -2183,10 +2241,10 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       return false;
     },
     sessionById(sessionId: string): VoiceSessionLike | undefined {
-      return sessions.get(sessionId)?.session;
+      return callEntry(sessionId)?.session;
     },
     retargetCall(sessionId: string, chatId: string): void {
-      const entry = sessions.get(sessionId);
+      const entry = callEntry(sessionId);
       if (!entry) throw new Error(`no open call ${sessionId} to move`);
       entry.session.setFocus(chatId);
       if (entry.call) entry.call = { ...entry.call, init: { ...entry.call.init, chatId } };
@@ -2202,22 +2260,22 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
     },
     sessionsOnChat(chatId: string): VoiceSessionLike[] {
       return [...sessions.values()]
+        .filter(isCall)
         .map((a) => a.session)
         .filter((sess) => sess.getCurrentChatId() === chatId);
     },
     getSessionState(id: string): SessionState | undefined {
-      return sessions.get(id)?.session.getState();
+      return callEntry(id)?.session.getState();
     },
     setFocusForSurface(surfaceId: string, chatId: string): void {
       const sid = surfaceIndex.get(surfaceId);
       if (!sid) return;
-      const active = sessions.get(sid);
-      if (active) active.session.setFocus(chatId);
+      callEntry(sid)?.session.setFocus(chatId);
     },
     injectUtterance(surfaceId: string, text: string): boolean {
       const sid = surfaceIndex.get(surfaceId);
       if (!sid) return false;
-      const active = sessions.get(sid);
+      const active = callEntry(sid);
       if (!active) return false;
       void active.session.injectTranscript(text).catch((err: Error) => {
         log.warn({ err: err.message, surfaceId }, 'audio: injectUtterance failed');
@@ -2274,12 +2332,12 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
       return true;
     },
     endSession(sessionId: string): void {
-      const active = sessions.get(sessionId);
+      const active = callEntry(sessionId);
       if (!active) throw new Error(`no open call ${sessionId} to end`);
       hangUpByAgent(active);
     },
     endSessionNow(sessionId: string): void {
-      const active = sessions.get(sessionId);
+      const active = callEntry(sessionId);
       if (!active) throw new Error(`no open call ${sessionId} to end`);
       hangUpByUser(active);
     },

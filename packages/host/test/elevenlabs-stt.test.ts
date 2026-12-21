@@ -64,10 +64,12 @@ afterEach(async () => {
 
 function session(fake: Fake, apiKey: string | undefined = 'xi-key') {
   const events: AudioEvent[] = [];
-  const s = new ElevenLabsDictationSession(
-    { sessionId: 's1', chatId: 'c1' },
-    { logger, apiKey, sendAudio: (e) => events.push(e), wsUrl: fake.url },
-  );
+  const s = new ElevenLabsDictationSession('s1', {
+    logger,
+    apiKey,
+    sendAudio: (e) => events.push(e),
+    wsUrl: fake.url,
+  });
   return { s, events };
 }
 
@@ -78,8 +80,8 @@ describe('ElevenLabs dictation', () => {
     );
     open.push(fake);
     const { s, events } = session(fake);
-    s.onSessionStart();
-    await s.onMicFrame(new Int16Array(1600).fill(1000));
+    s.start();
+    s.onMicFrame(new Int16Array(1600).fill(1000));
     const sock = await fake.socket();
     await until(() => fake.chunks.length === 1, 'audio chunk');
     expect(fake.headers['xi-api-key']).toBe('xi-key');
@@ -87,12 +89,11 @@ describe('ElevenLabs dictation', () => {
     expect(fake.chunks[0]).toMatchObject({ commit: false, sample_rate: 16000 });
     sock.send(JSON.stringify({ message_type: 'partial_transcript', text: 'hello wor' }));
     await until(() => events.some((e) => e.type === 'audio.transcript_partial'), 'partial');
-    await s.finishDictation();
+    await s.finish();
     expect(fake.chunks.at(-1)).toMatchObject({ commit: true });
     const final = events.find((e) => e.type === 'audio.transcript_final');
     expect(final).toMatchObject({ text: 'hello world' });
-    expect(s.engineCosting().stt?.audioSeconds).toBeCloseTo(0.1);
-    await s.close();
+    s.close();
   });
 
   test('a stream that keeps being closed with no mic audio gives up and ends the session', async () => {
@@ -108,47 +109,44 @@ describe('ElevenLabs dictation', () => {
     open.push({ ...fake, close: () => new Promise((r) => wss.close(() => r())) });
     const events: AudioEvent[] = [];
     const ended: string[] = [];
-    const s = new ElevenLabsDictationSession(
-      { sessionId: 's1', chatId: 'c1' },
-      {
-        logger,
-        apiKey: 'xi-key',
-        sendAudio: (e) => events.push(e),
-        endSession: (m) => ended.push(m),
-        wsUrl: `ws://127.0.0.1:${(wss.address() as { port: number }).port}/v1/speech-to-text/realtime`,
-      },
-    );
-    s.onSessionStart();
+    const s = new ElevenLabsDictationSession('s1', {
+      logger,
+      apiKey: 'xi-key',
+      sendAudio: (e) => events.push(e),
+      endSession: (m) => ended.push(m),
+      wsUrl: `ws://127.0.0.1:${(wss.address() as { port: number }).port}/v1/speech-to-text/realtime`,
+    });
+    s.start();
     await until(() => ended.length === 1, 'session end');
     expect(connections).toBe(4);
     expect(ended[0]).toContain('1000');
     expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
       code: 'elevenlabs_unavailable',
     });
-    await s.close();
+    s.close();
   });
 
   test('a provider error fails the dictation loudly', async () => {
     const fake = await fakeScribe();
     open.push(fake);
     const { s, events } = session(fake);
-    s.onSessionStart();
+    s.start();
     const sock = await fake.socket();
     sock.send(JSON.stringify({ message_type: 'auth_error', error: 'bad key' }));
     await until(() => events.some((e) => e.type === 'audio.error'), 'error');
     expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
       code: 'elevenlabs_unavailable',
     });
-    await s.finishDictation();
+    await s.finish();
     expect(events.some((e) => e.type === 'audio.transcript_final')).toBe(false);
-    await s.close();
+    s.close();
   });
 
   test('a quota_exceeded error fails the dictation saying the account is out of credits', async () => {
     const fake = await fakeScribe();
     open.push(fake);
     const { s, events } = session(fake);
-    s.onSessionStart();
+    s.start();
     const sock = await fake.socket();
     sock.send(JSON.stringify({ message_type: 'quota_exceeded', error: 'out of credits' }));
     await until(() => events.some((e) => e.type === 'audio.error'), 'error');
@@ -157,29 +155,29 @@ describe('ElevenLabs dictation', () => {
       provider: 'elevenlabs',
       message: 'ElevenLabs is out of credits. Switch provider in Settings → Voice calls.',
     });
-    await s.close();
+    s.close();
   });
 
   test('a backlog is paced to real time, not sent in one burst', async () => {
     const fake = await fakeScribe();
     open.push(fake);
     const { s } = session(fake);
-    s.onSessionStart();
+    s.start();
     await fake.socket();
     // 20 s of audio arrives at once, as when a phone flushes after reconnecting.
-    for (let i = 0; i < 200; i++) await s.onMicFrame(new Int16Array(1600).fill(500));
+    for (let i = 0; i < 200; i++) s.onMicFrame(new Int16Array(1600).fill(500));
     await tick(300);
     // Only the head start (about a second and a bit) may have gone out.
     expect(fake.chunks.length).toBeGreaterThan(0);
     expect(fake.chunks.length).toBeLessThan(25);
-    await s.close();
+    s.close();
   });
 
   test('queue_overflow starts a new session and keeps the words so far', async () => {
     const fake = await fakeScribe();
     open.push(fake);
     const { s, events } = session(fake);
-    s.onSessionStart();
+    s.start();
     const sock = await fake.socket();
     sock.send(JSON.stringify({ message_type: 'committed_transcript', text: 'first part' }));
     await until(() => events.some((e) => e.type === 'audio.transcript_partial'), 'partial');
@@ -192,16 +190,16 @@ describe('ElevenLabs dictation', () => {
     sock.close();
     await tick(300);
     expect(events.some((e) => e.type === 'audio.error')).toBe(false);
-    await s.onMicFrame(new Int16Array(1600).fill(500));
+    s.onMicFrame(new Int16Array(1600).fill(500));
     await until(() => fake.chunks.length >= 1, 'audio on the new session');
-    await s.close();
+    s.close();
   });
 
   test('session_time_limit_exceeded starts a new session, not a failure', async () => {
     const fake = await fakeScribe();
     open.push(fake);
     const { s, events } = session(fake);
-    s.onSessionStart();
+    s.start();
     const sock = await fake.socket();
     sock.send(JSON.stringify({ message_type: 'committed_transcript', text: 'long talk' }));
     await until(() => events.some((e) => e.type === 'audio.transcript_partial'), 'partial');
@@ -209,16 +207,16 @@ describe('ElevenLabs dictation', () => {
     sock.close();
     await tick(300);
     expect(events.some((e) => e.type === 'audio.error')).toBe(false);
-    await s.onMicFrame(new Int16Array(1600).fill(500));
+    s.onMicFrame(new Int16Array(1600).fill(500));
     await until(() => fake.chunks.length >= 1, 'audio on the new session');
-    await s.close();
+    s.close();
   });
 
   test('a missing key fails, not falls back', async () => {
     const fake = await fakeScribe();
     open.push(fake);
     const { s, events } = session(fake, '');
-    s.onSessionStart();
+    s.start();
     expect(events.find((e) => e.type === 'audio.error')).toMatchObject({
       code: 'elevenlabs_unavailable',
     });

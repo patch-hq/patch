@@ -12,15 +12,11 @@
 
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
-import type { AudioEvent, AudioSessionMode } from '@patch/wire/audio';
+import type { AudioEvent } from '@patch/wire/audio';
+import { DictationRun, type DictationSession, type DictationStats } from './dictation.js';
 import { ProviderLimitError, audioErrorFor, providerLimitFrom } from './providerLimits.js';
-import { ScribeRealtimeStream, SCRIBE_MODEL } from './elevenlabs-stt.js';
+import { ScribeRealtimeStream } from './elevenlabs-stt.js';
 import type { KeySource } from './keySource.js';
-import type { SessionState } from './session.js';
-import type { VoiceSessionLike } from './voice-session-like.js';
-import type { EngineCosting } from './voiceCost.js';
-
-const SAMPLE_RATE = 16000;
 /**
  * Restarts in a row without a stream doing real work. A long dictation crosses
  * Scribe's own session limit any number of times, so only a stream that keeps
@@ -42,32 +38,23 @@ export interface ElevenLabsDictationDeps {
   wsUrl?: string;
 }
 
-export class ElevenLabsDictationSession implements VoiceSessionLike {
-  private readonly sessionId: string;
-  private readonly chatId: string;
+export class ElevenLabsDictationSession implements DictationSession {
+  private readonly run: DictationRun;
   private stream: ScribeRealtimeStream | null = null;
   /** Words from streams Scribe has ended; the live stream's words follow them. */
   private carried = '';
   private restarts = 0;
-  private audioSecondsEnded = 0;
-  private closed = false;
-  private failed = false;
-  private lastSent = '';
-  private micFrames = 0;
-  private micSamples = 0;
-  private micPeak = 0;
 
   constructor(
-    init: { sessionId: string; chatId: string },
+    sessionId: string,
     private readonly deps: ElevenLabsDictationDeps,
   ) {
-    this.sessionId = init.sessionId;
-    this.chatId = init.chatId;
+    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio);
   }
 
-  onSessionStart(): void {
+  start(): void {
     // Accepted: the mic is live from here, and audio is held until the stream opens.
-    this.deps.sendAudio({ type: 'audio.state', sessionId: this.sessionId, state: 'listening' });
+    this.run.listening();
     this.openStream([]);
   }
 
@@ -81,7 +68,7 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
       },
       {
         onText: (text) => {
-          if (stream === this.stream) this.emit(this.joined(text));
+          if (stream === this.stream) this.run.partial(this.joined(text));
         },
         onError: (m, restartable) => {
           if (stream !== this.stream) return;
@@ -103,133 +90,56 @@ export class ElevenLabsDictationSession implements VoiceSessionLike {
       'scribe dictation: restarting stream',
     );
     this.carried = this.joined(old.text());
-    this.audioSecondsEnded += old.audioSeconds;
     this.openStream(old.takeUnsent());
     // The words so far stay on screen while the new stream starts.
-    this.emit(this.carried);
+    this.run.partial(this.carried);
   }
 
   private joined(text: string): string {
     return [this.carried, text].filter((p) => p.length > 0).join(' ');
   }
 
-  async onMicFrame(pcm: Int16Array): Promise<void> {
-    if (this.closed || this.failed || !this.stream) return;
-    this.micFrames += 1;
-    this.micSamples += pcm.length;
-    for (let i = 0; i < pcm.length; i++) {
-      const a = Math.abs(pcm[i]!);
-      if (a > this.micPeak) this.micPeak = a;
-    }
+  onMicFrame(pcm: Int16Array): void {
+    if (this.run.dead || !this.stream) return;
+    this.run.meter(pcm);
     this.stream.push(pcm);
   }
 
   /** The user has stopped: commit what Scribe still holds and answer with the whole dictation. */
-  async finishDictation(): Promise<void> {
-    if (this.closed || this.failed || !this.stream) return;
+  async finish(): Promise<void> {
+    if (this.run.dead || !this.stream) return;
     // A restart during the commit swaps the stream; commit the new one too.
     let committed: ScribeRealtimeStream;
     do {
       committed = this.stream;
       await committed.commit();
-      if (this.failed || this.closed) return;
+      if (this.run.dead) return;
     } while (committed !== this.stream);
-    this.deps.sendAudio({
-      type: 'audio.transcript_final',
-      sessionId: this.sessionId,
-      text: this.joined(this.stream.text()),
-    });
-  }
-
-  private emit(text: string): void {
-    if (this.closed || this.failed || text === this.lastSent) return;
-    this.lastSent = text;
-    this.deps.sendAudio({ type: 'audio.transcript_partial', sessionId: this.sessionId, text });
+    this.run.final(this.joined(this.stream.text()));
   }
 
   private fail(message: string): void {
-    if (this.closed || this.failed) return;
-    this.failed = true;
-    this.deps.logger.error(
-      { reason: message, sessionId: this.sessionId },
-      'scribe dictation: failed, ending session',
-    );
     const limit = providerLimitFrom('elevenlabs', { text: message });
-    this.deps.sendAudio(
+    const failed = this.run.fail(
       audioErrorFor(
         limit ? new ProviderLimitError(limit) : undefined,
         'elevenlabs_unavailable',
         `Live dictation failed: ${message}`,
-        this.sessionId,
+        this.run.sessionId,
       ),
+      'scribe dictation: failed, ending session',
     );
+    if (!failed) return;
     this.stream?.close();
     this.deps.endSession?.(`Live dictation failed: ${message}`);
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
+  close(): void {
+    if (!this.run.end()) return;
     this.stream?.close();
   }
 
-  // --- the parts of a voice session dictation has no use for ---------------
-  setFocus(): void {}
-  setMode(): void {}
-  getMode(): AudioSessionMode {
-    return 'call';
+  stats(): DictationStats {
+    return this.run.stats();
   }
-  getState(): SessionState {
-    return this.stream?.isOpen ? 'listening' : 'connecting';
-  }
-  getCurrentChatId(): string {
-    return this.chatId;
-  }
-  async finalizeNote(): Promise<boolean> {
-    throw new Error('an ElevenLabs dictation ends with audio.dictation_finish, not a note commit');
-  }
-  async injectTranscript(): Promise<void> {
-    throw new Error('an ElevenLabs dictation has no transcript seam');
-  }
-  interruptReply(): void {
-    throw new Error('a dictation session has no reply to interrupt');
-  }
-
-  async speak(): Promise<void> {
-    throw new Error('a dictation session does not speak');
-  }
-  stats(): {
-    micFrames: number;
-    micSeconds: number;
-    vadEvents: number;
-    turns: number;
-    micPeakDbfs: number;
-  } {
-    return {
-      micFrames: this.micFrames,
-      micSeconds: this.micSamples / SAMPLE_RATE,
-      vadEvents: 0,
-      turns: 0,
-      micPeakDbfs: this.micPeak === 0 ? -Infinity : 20 * Math.log10(this.micPeak / 32768),
-    };
-  }
-  engineCosting(): EngineCosting {
-    const seconds = this.audioSecondsEnded + (this.stream?.audioSeconds ?? 0);
-    return {
-      backend: 'local',
-      model: SCRIBE_MODEL,
-      tokens: null,
-      stt: { requests: 1, audioSeconds: seconds, billedSeconds: seconds },
-    };
-  }
-  unspoken(): string {
-    return '';
-  }
-
-  pushMessage(): boolean {
-    return false;
-  }
-
-  /** A session with no voice agent holds nothing for the line (only app calls are held). */
-  setLine(): void {}
 }
