@@ -10,6 +10,7 @@ import { ArrowUpRight, CheckCheck, ChevronDown } from 'lucide-react';
 import {
   type ChatRow,
   type Connection,
+  openChat,
   openReportFor,
   useChatRows,
   useChatStore,
@@ -63,9 +64,11 @@ function TriageCard({
     endTurnEdit: () => {},
   });
 
-  // The transcript of a chat nobody has opened is not loaded yet; ask for it.
+  // Open the chat as the chat view does: hold its transcript in memory (a chat not on screen
+  // would otherwise only be cached, and its card would never get its message), paint what the
+  // device holds, then ask the server for what is newer.
   useEffect(() => {
-    if (ws) ws.requestHistory(chatId);
+    if (ws) void openChat(ws, chatId);
   }, [chatId, ws]);
 
   const bodyRef = useRef<HTMLDivElement>(null);

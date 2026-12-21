@@ -159,6 +159,26 @@ describe('a chat that reaches for the user leaves Archived', () => {
     }
   });
 
+  it('a report kept and pushed still answers its id when the row cannot show it, so it is not sent twice', async () => {
+    const { daemon, app, chatId, events } = await setup();
+    try {
+      daemon.lifecycle.declareStatus = async () => {
+        throw new Error('meta write failed');
+      };
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/report',
+        headers: AUTH,
+        payload: { title: 'x', body: 'y', callerChatId: chatId },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ ok: true, id: 'rep-1' });
+      expect(events.some((e) => e.type === 'notify' && e.kind === 'report')).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('a report the server will not keep changes nothing and says why', async () => {
     const { daemon, app, chatId, events } = await setup({
       status: 400,

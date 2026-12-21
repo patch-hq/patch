@@ -10,6 +10,7 @@ import {
   usePresenceStore,
   usePreferencesStore,
   useReportsStore,
+  isResident,
 } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { seedChats } from '@patch/client/testing';
@@ -115,13 +116,20 @@ afterEach(() => {
 });
 
 describe('TriagePage', () => {
-  it('shows every waiting chat at once, oldest first, each with its own composer', () => {
+  it('shows every waiting chat at once, oldest first, each with its own composer', async () => {
     mount();
     expect(titles()).toEqual(['first chat', 'second chat']);
     expect(screen.queryByTestId('triage-count')).toBeNull();
     for (const c of cards()) expect(within(c).getByTestId('composer')).toBeTruthy();
-    expect(ws.requestHistory).toHaveBeenCalledWith('a');
+    await waitFor(() => expect(ws.requestHistory).toHaveBeenCalledWith('a'));
     expect(ws.requestHistory).toHaveBeenCalledWith('b');
+  });
+
+  it('opens the chat of each card, so its transcript is held and not only cached', async () => {
+    mount();
+    await waitFor(() => expect(ws.requestHistory).toHaveBeenCalledWith('b'));
+    expect(isResident('a')).toBe(true);
+    expect(isResident('b')).toBe(true);
   });
 
   it('draws the message as the chat does: markdown inside the message classes', () => {

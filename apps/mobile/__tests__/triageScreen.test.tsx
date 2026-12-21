@@ -7,7 +7,13 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, findHost, byTestId, hasText, actAsync, flush } from './testUtils/render';
 import TriageScreen from '../app/triage';
-import { type ChatEventEntry, type ChatRow, useChatStore, useReportsStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  type ChatRow,
+  isResident,
+  useChatStore,
+  useReportsStore,
+} from '@patch/client';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { api } from '../src/api/rest';
 import { seedChats } from '@patch/client/testing';
@@ -157,6 +163,25 @@ describe('Triage screen', () => {
     await flush();
     await press(r, 'triage-open-chat');
     expect(routerMock.push).toHaveBeenCalledWith('/chats/a');
+  });
+
+  it('opens the chat, so its transcript is held and not only cached', async () => {
+    const r = renderRN(<TriageScreen />);
+    mounted.push(r);
+    await flush();
+    expect(isResident('a')).toBe(true);
+  });
+
+  it('says Loading… until the transcript arrives, then that the agent has said nothing', async () => {
+    useChatStore.setState({ timelines: { b: msg('Message from B') } });
+    const r = renderRN(<TriageScreen />);
+    mounted.push(r);
+    await flush();
+    expect(hasText(get(r, 'triage-loading'), 'Loading…')).toBe(true);
+    await actAsync(() =>
+      useChatStore.setState((st) => ({ timelines: { ...st.timelines, a: [] } })),
+    );
+    expect(hasText(get(r, 'triage-loading'), 'No message from the agent yet.')).toBe(true);
   });
 
   it('does not send an empty reply', async () => {

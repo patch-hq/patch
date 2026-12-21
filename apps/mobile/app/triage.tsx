@@ -17,6 +17,7 @@ import { useRouter } from 'expo-router';
 import { ArrowLeft, ArrowRight } from 'lucide-react-native';
 import {
   lastAssistantMessage,
+  openChat,
   openReportFor,
   triageQueue,
   useChatStore,
@@ -44,9 +45,11 @@ export default function TriageScreen(): React.ReactElement {
   const current = queue[0];
   const currentId = current?.chatId;
 
-  // The transcript of a chat nobody has opened is not loaded yet; ask for it.
+  // Open the chat as the chat screen does: hold its transcript in memory (a chat not on screen
+  // would otherwise only be cached, and its card would never get its message), paint what the
+  // device holds, then ask the server for what is newer.
   React.useEffect(() => {
-    if (currentId) getWs().requestHistory(currentId);
+    if (currentId) void openChat(getWs(), currentId);
   }, [currentId]);
   React.useEffect(() => {
     setDraft('');
@@ -151,7 +154,7 @@ export default function TriageScreen(): React.ReactElement {
               </View>
             ) : message === null ? (
               <Text testID="triage-loading" style={{ color: colors.ink3 }}>
-                Loading…
+                {currentId && timelines[currentId] ? 'No message from the agent yet.' : 'Loading…'}
               </Text>
             ) : (
               <ChatMarkdown content={message} color={colors.ink} />
