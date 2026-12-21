@@ -14,7 +14,8 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { SettingsNavProvider } from '../routes/settings/ui.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { VersionReport } from '@patch/wire';
-import { AUTO_ON_HINT, UPDATE_ALL_HINT, UpdatesPage } from '../routes/settings/UpdatesPage.js';
+import { UPDATE_ALL_HINT } from '../routes/settings/UpdatesRows.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { SettingsRoute } from '../routes/SettingsRoute.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import type { DesktopUpdaterState } from '../lib/desktopBridge.js';
@@ -139,7 +140,7 @@ function renderPage(): QueryClient {
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={['/settings/updates']}>
         <SettingsNavProvider value={() => {}}>
-          <UpdatesPage />
+          <SettingsPageView pageId="updates" />
         </SettingsNavProvider>
         <ErrorToasts />
       </MemoryRouter>
@@ -191,7 +192,9 @@ describe('UpdatesPage', () => {
       renderPage();
       await loaded();
       expect(screen.getByTestId('update-status')).toHaveTextContent('Up to date');
-      expect(screen.getByTestId('auto-update')).toHaveTextContent(AUTO_ON_HINT);
+      expect(screen.getByTestId('auto-update-toggle-row')).toHaveTextContent(
+        'Hosts and server update together',
+      );
       expect(screen.queryByTestId('version-server')).toBeNull();
       expect(screen.getByTestId('version-last-updated')).not.toHaveTextContent('—');
       expect(screen.queryByTestId('update-all')).toBeNull();
@@ -210,8 +213,8 @@ describe('UpdatesPage', () => {
       stubFetch({ drift: DRIFT });
       renderPage();
       await loaded();
-      expect(screen.getByTestId('settings-version').textContent ?? '').not.toMatch(/[0-9a-f]{7,}/);
-      expect(screen.getByTestId('settings-version')).not.toHaveTextContent('pnpm');
+      expect(screen.getByTestId('settings-updates').textContent ?? '').not.toMatch(/[0-9a-f]{7,}/);
+      expect(screen.getByTestId('settings-updates')).not.toHaveTextContent('pnpm');
     });
 
     it('does not claim to be up to date before the check has answered', async () => {
@@ -235,7 +238,9 @@ describe('UpdatesPage', () => {
       await loaded();
       expect(screen.getByTestId('version-available')).toHaveTextContent('0.1.320');
       expect(screen.getByTestId('update-all-row')).toHaveTextContent(UPDATE_ALL_HINT);
-      expect(screen.getByTestId('auto-update')).not.toHaveTextContent(AUTO_ON_HINT);
+      expect(screen.getByTestId('auto-update-toggle-row')).not.toHaveTextContent(
+        'Hosts and server update together',
+      );
       fireEvent.click(screen.getByTestId('update-all'));
       await waitFor(() =>
         expect(
@@ -264,8 +269,8 @@ describe('UpdatesPage', () => {
     stubFetch(null, 401);
     renderPage();
     await waitFor(() => expect(screen.getByTestId('version-error')).toBeInTheDocument());
-    expect(screen.getByTestId('settings-version')).toHaveTextContent('unauthenticated');
-    expect(screen.getByTestId('settings-version')).not.toHaveTextContent('Up to date');
+    expect(screen.getByTestId('settings-updates')).toHaveTextContent('unauthenticated');
+    expect(screen.getByTestId('settings-updates')).not.toHaveTextContent('Up to date');
   });
 
   it('retries after a failed read', async () => {

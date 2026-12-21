@@ -26,7 +26,7 @@ test.describe('Settings → Agent → Questions', () => {
   test.beforeEach(async ({ page }) => {
     server = await stubSettingsApi(page, { preferences: { questionExpirySeconds: 60 } });
     await page.goto(settingsUrl('agent'));
-    await expect(page.getByTestId('question-expiry')).toBeVisible();
+    await expect(page.getByTestId('question-expiry-toggle')).toBeVisible();
   });
 
   test('shows the shared settings: expiry on, at 60 seconds', async ({ page }) => {
@@ -76,7 +76,7 @@ test.describe('Settings → Agent → Questions', () => {
   test('the label and its control never run together into one string', async ({ page }) => {
     const gaps = await page.evaluate(() => {
       const rows = Array.from(
-        document.querySelectorAll('[data-testid="question-expiry"] .set-row'),
+        document.querySelectorAll('.set-row[data-testid^="question-expiry"]'),
       );
       return rows.map((row) => {
         const kids = Array.from(row.children).map((c) => c.getBoundingClientRect());
@@ -118,9 +118,7 @@ test.describe('Settings → Agent → Questions', () => {
   }) => {
     await page.getByTestId(SECONDS).fill('0');
     await page.getByTestId(SECONDS).press('Enter');
-    const toast = page.getByTestId('toast');
-    await expect(toast).toContainText('Invalid value');
-    await expect(toast.getByTestId('toast-detail')).toContainText('5–3600 seconds');
+    await expect(page.getByTestId(`${SECONDS}-invalid`)).toContainText('from 5 to 3600');
     expect(server.patches).toEqual([]);
   });
 });

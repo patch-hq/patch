@@ -121,6 +121,7 @@ export function makeFetch(overrides: Record<string, unknown> = {}, handler?: Han
         ...overrides,
       });
     }
+    if (u.includes('/api/browser-use')) return json({ hosts: [] });
     if (u.includes('/api/models')) return json({ models: [] });
     if (u.includes('/api/secrets')) return json({ secrets: [] });
     if (u.includes('/api/tv') && (init?.method ?? 'GET') === 'GET') {

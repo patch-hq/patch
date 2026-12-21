@@ -13,7 +13,7 @@ import {
 } from '@patch/client';
 import React from 'react';
 import { SetupLine } from './SetupLine';
-import { AppState, PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Text } from 'react-native';
 import {
   CATALOG_PROVIDER_LABEL,
   VOICE_AGENT_ENGINES,
@@ -39,49 +39,37 @@ import {
   type LocalSetup,
   voiceToneKey,
   type CatalogProvider,
-  type SliderControl,
   type SoundValue,
   type SoundValues,
   type VoiceCatalogEntry,
   type VoiceCatalogView,
   type VoiceEngine,
-  VIDEO_SHARPNESS,
-  VideoSharpness,
 } from '@patch/wire/audio';
 import {
-  PAUSE_WHEN_QUIET_CHOICES,
   modelAccountConnected,
   providerAttentionLines,
   TtsBackendId,
   ttsBackendLabel,
-  VOICE_START_MESSAGES_MIN,
-  VOICE_START_MESSAGES_MAX,
   errorCopy,
 } from '@patch/wire';
-import { space, typography, useTheme } from '../../lib/theme';
+import { typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
-import { ensurePermission } from '../../lib/permissionGate';
-import { canRingFullScreen } from '../../lib/ringModule';
 import { OptionPicker } from '../OptionPicker';
 import { ThinkingModelPicker } from './ThinkingModelPicker';
-import { DirectCallRows, FineTuning } from './DirectCallsSection';
-import { SettingsSection } from '../SettingsSection';
+import { SoundSlider } from './rows/SoundSlider';
 import { sendToHost } from './hostSend';
-import { PromptLink } from './PromptLink';
-import { patchShared } from './sharedWrite';
+import { saveSettings } from '@patch/client';
 import {
   Chips,
   Disclosure,
   Field,
-  Muted,
   PickerLine,
   SettingsButton,
   ToggleRow,
   WithSettings,
 } from './ui';
 import { Row } from '../ui/Row';
-import { CALL_SOUND_VOLUME_SLIDER, plural } from '@patch/wire';
-import { playCallSound } from '../../lib/callSounds';
+import { plural } from '@patch/wire';
 
 /** The lists Settings shows for a provider, from whichever host read them. */
 export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
@@ -169,138 +157,6 @@ function CatalogPicker({
   );
 }
 
-/** A slider's value as Settings shows it: `0.7`, `0.95×`. */
-function sliderText(c: SliderControl, n: number): string {
-  if (n === c.min && c.minLabel !== undefined) return c.minLabel;
-  return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
-}
-
-/** Snap a raw value onto the control's steps and bounds. */
-export function snap(c: SliderControl, raw: number): number {
-  const stepped = Math.round((raw - c.min) / c.step) * c.step + c.min;
-  return Math.round(Math.min(c.max, Math.max(c.min, stepped)) * 1000) / 1000;
-}
-
-/**
- * A slider drawn from plain views (no native module, so it ships over the
- * air). Drag or tap the track; an accessibility increment/decrement moves one
- * step. Writes once, when the finger lifts; the thumb holds the drafted value until the saved one arrives. Children ignore touches so `locationX` is always track-relative.
- */
-export function SoundSlider({
-  control,
-  value,
-  disabled,
-  testID,
-  onCommit,
-}: {
-  control: SliderControl;
-  value: number;
-  disabled: boolean;
-  testID: string;
-  onCommit: (n: number) => void;
-}): React.ReactElement {
-  const colors = useTheme();
-  const [width, setWidth] = React.useState(0);
-  const [draft, setDraft] = React.useState<number | null>(null);
-  const shown = draft ?? value;
-  React.useEffect(() => setDraft(null), [value]);
-  const at = (x: number): number =>
-    snap(
-      control,
-      control.min + (Math.max(0, Math.min(width, x)) / (width || 1)) * (control.max - control.min),
-    );
-  const latest = React.useRef({ at, value, onCommit, disabled });
-  latest.current = { at, value, onCommit, disabled };
-  const responder = React.useMemo(
-    () =>
-      PanResponder.create({
-        onStartShouldSetPanResponder: () => !latest.current.disabled,
-        onMoveShouldSetPanResponder: () => !latest.current.disabled,
-        onPanResponderGrant: (e) => setDraft(latest.current.at(e.nativeEvent.locationX)),
-        onPanResponderMove: (e) => setDraft(latest.current.at(e.nativeEvent.locationX)),
-        onPanResponderRelease: (e) => {
-          const next = latest.current.at(e.nativeEvent.locationX);
-          if (next === latest.current.value) {
-            setDraft(null);
-            return;
-          }
-          setDraft(next);
-          latest.current.onCommit(next);
-        },
-        onPanResponderTerminate: () => setDraft(null),
-      }),
-    [],
-  );
-  const fraction = (shown - control.min) / (control.max - control.min);
-  const step = (dir: 1 | -1): void => {
-    const next = snap(control, value + dir * control.step);
-    if (next !== value) onCommit(next);
-  };
-  return (
-    <View style={{ gap: 2 }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-        <View
-          testID={testID}
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel={control.label}
-          accessibilityValue={{ text: sliderText(control, shown) }}
-          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}
-          onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
-          style={{ flex: 1, height: 28, justifyContent: 'center', opacity: disabled ? 0.5 : 1 }}
-          {...responder.panHandlers}
-        >
-          <View
-            pointerEvents="none"
-            style={{ height: 4, borderRadius: 2, backgroundColor: colors.divider }}
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: 0,
-              width: `${fraction * 100}%`,
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: colors.leaf,
-            }}
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: Math.max(0, fraction * width - 9),
-              width: 18,
-              height: 18,
-              borderRadius: 9,
-              backgroundColor: colors.leaf,
-            }}
-          />
-        </View>
-        <Text
-          testID={`${testID}-value`}
-          style={{ ...typography.body, color: colors.ink2, minWidth: 44, textAlign: 'right' }}
-        >
-          {sliderText(control, shown)}
-        </Text>
-      </View>
-      {control.low || control.high ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            marginRight: 44 + space.md,
-          }}
-        >
-          <Muted>{control.low ?? ''}</Muted>
-          <Muted>{control.high ?? ''}</Muted>
-        </View>
-      ) : null}
-    </View>
-  );
-}
-
 /** Tone: raw text kept per voice. Saved when the field loses focus. */
 function ToneRow({
   engine,
@@ -330,7 +186,7 @@ function ToneRow({
           const next = { ...tones };
           if (draft.trim() === '') delete next[key];
           else next[key] = draft;
-          void patchShared('Tone', { voiceTones: next });
+          void saveSettings('Tone', { voiceTones: next });
         }}
       />
     </Row>
@@ -464,7 +320,9 @@ function ProviderRow({
         labelOf={(p) => VOICE_AGENT_PROVIDER_LABEL[p]}
         testIDPrefix="voice-agent-provider"
         labelPrefix="Voice agent"
-        onSelect={(p) => void patchShared('Voice agent', { voiceAgent: { ...agent, provider: p } })}
+        onSelect={(p) =>
+          void saveSettings('Voice agent', { voiceAgent: { ...agent, provider: p } })
+        }
       />
     </Row>
   );
@@ -485,7 +343,7 @@ function HostedAgentRows({
   const setup = agent.setups[provider];
   const voice = setupVoice(agent);
   const writeSetup = (next: typeof setup): void =>
-    void patchShared('Voice agent', {
+    void saveSettings('Voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, [provider]: next } },
     });
   const keys = useAccountKeys();
@@ -594,7 +452,7 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
   const agent = preferences.voiceAgent;
   const local = agent.setups.local;
   const write = (next: LocalSetup): void =>
-    void patchShared('Voice agent', {
+    void saveSettings('Voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, local: next } },
     });
   const list = Object.values(hosts)
@@ -684,417 +542,6 @@ function LocalAgentRows({ preferences }: { preferences: AccountPreferences }): R
   );
 }
 
-/** The voice agent's instructions, how it relays a push, and what guests are told. */
-export function InstructionsRows(): React.ReactElement {
-  return (
-    <>
-      <PromptLink id="voice.instructions" title="Voice instructions" />
-      <PromptLink id="voice.relay.handoff-answer" title="Hand-off answer" />
-      <PromptLink id="voice.relay.chat-reply" title="Reply from another chat" />
-      <PromptLink id="voice.relay.unprompted" title="Unprompted message" />
-      <PromptLink id="voice.relay.failure" title="Failure" />
-      <PromptLink id="voice.guest" title="Guests" />
-    </>
-  );
-}
-
-/** Agents calling you (spec/07 § Agent-initiated voice). */
-/**
- * Whether this phone may ring full screen (spec/15 § Ringing full screen),
- * read again each time Patch comes back to the front: it is changed on
- * Android's settings page.
- */
-function useCanRingFullScreen(): boolean | null {
-  const [can, setCan] = React.useState<boolean | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    const read = (): void => {
-      canRingFullScreen().then(
-        (v) => live && setCan(v),
-        (e: unknown) => console.error('full-screen ringing:', (e as Error).message),
-      );
-    };
-    read();
-    const sub = AppState.addEventListener('change', (st) => st === 'active' && read());
-    return () => {
-      live = false;
-      sub.remove();
-    };
-  }, []);
-  return can;
-}
-
-/**
- * Agents calling you (spec/07 § Agent-initiated voice). Turning it on from the
- * phone first asks to ring full screen, and stays off if that is refused; on
- * with the leave missing, the row says so with Allow (spec/15 § Ringing full
- * screen).
- */
-export function AgentsCallingRows({
-  preferences,
-}: {
-  preferences: AccountPreferences;
-}): React.ReactElement {
-  const colors = useTheme();
-  const canRing = useCanRingFullScreen();
-  const on = preferences.agentsCanCall;
-  const turn = async (next: boolean): Promise<void> => {
-    if (next && !(await ensurePermission('fullScreen'))) return;
-    await patchShared('Agents can call you', { agentsCanCall: next });
-  };
-  return (
-    <Disclosure
-      title="Agents calling you"
-      summary={on ? 'On' : 'Off'}
-      testID="settings-agents-calling"
-    >
-      {on && canRing === false ? (
-        <Row
-          title="Agents can call you"
-          subtitle={
-            <Text style={{ ...typography.meta, color: colors.red }}>
-              Can’t ring this phone full screen
-            </Text>
-          }
-          subtitleTestID="agents-can-call-full-screen"
-          right={
-            <SettingsButton
-              label="Allow"
-              testID="agents-can-call-allow"
-              onPress={() => void ensurePermission('fullScreen')}
-            />
-          }
-        />
-      ) : (
-        <ToggleRow
-          label="Agents can call you"
-          testID="agents-can-call"
-          value={on}
-          onChange={(next) => void turn(next)}
-        />
-      )}
-      {on ? (
-        <ToggleRow
-          label="Answer automatically in hands-free"
-          testID="agent-call-auto-answer"
-          value={preferences.agentCallAutoAnswer}
-          onChange={(v) => void patchShared('Answer automatically', { agentCallAutoAnswer: v })}
-        />
-      ) : null}
-    </Disclosure>
-  );
-}
-
-type QuietOption = `${(typeof PAUSE_WHEN_QUIET_CHOICES)[number]}`;
-const QUIET_OPTIONS = PAUSE_WHEN_QUIET_CHOICES.map(String) as QuietOption[];
-
-/** How a call is answered, the voice agent when it is that, and pausing a quiet call (spec/07 § Pause). */
-export function CallSection(): React.ReactElement {
-  return (
-    <SettingsSection title="Call" testID="settings-calls">
-      <WithSettings testID="calls">
-        {(data) => (
-          <>
-            <Row title="Call with" testID="call-mode-row" stack>
-              <Chips
-                options={['direct', 'proxy'] as const}
-                selected={data.preferences.callMode}
-                labelOf={(m) => (m === 'proxy' ? 'Voice agent' : 'Chat’s agent')}
-                testIDPrefix="call-mode"
-                labelPrefix="Call with"
-                onSelect={(callMode) => void patchShared('Call mode', { callMode })}
-              />
-            </Row>
-            {data.preferences.callMode === 'proxy' ? (
-              <>
-                <VoiceAgentRows preferences={data.preferences} />
-                <Row
-                  title="Messages the voice starts with"
-                  testID="voice-start-messages-row"
-                  right={
-                    <CountField
-                      value={data.preferences.voiceStartMessages}
-                      testID="voice-start-messages"
-                      label="Messages the voice starts with"
-                      onCommit={(next) =>
-                        void patchShared('Voice start messages', { voiceStartMessages: next })
-                      }
-                    />
-                  }
-                />
-              </>
-            ) : (
-              <>
-                <DirectCallRows devices={data.devices} preferences={data.preferences} />
-                <PromptLink id="voice.direct-call-reply" title="How the agent answers on a call" />
-              </>
-            )}
-            <Row title="Pause when quiet for" testID="pause-when-quiet-row" stack>
-              <Chips
-                options={QUIET_OPTIONS}
-                selected={String(data.preferences.pauseWhenQuietMinutes) as QuietOption}
-                labelOf={(o) => (o === '0' ? 'Off' : `${o} min`)}
-                testIDPrefix="pause-when-quiet"
-                labelPrefix="Pause when quiet for"
-                onSelect={(o) =>
-                  void patchShared('Pause when quiet', {
-                    pauseWhenQuietMinutes: Number(o) as (typeof PAUSE_WHEN_QUIET_CHOICES)[number],
-                  })
-                }
-              />
-            </Row>
-            <Row title={CALL_SOUND_VOLUME_SLIDER.label} testID="call-sound-volume-row" stack>
-              <SoundSlider
-                control={CALL_SOUND_VOLUME_SLIDER}
-                value={data.preferences.callSoundVolume}
-                disabled={false}
-                testID="call-sound-volume"
-                onCommit={(n) =>
-                  void patchShared('Call sound volume', { callSoundVolume: n }).then((saved) => {
-                    if (saved) void playCallSound('connected');
-                  })
-                }
-              />
-            </Row>
-          </>
-        )}
-      </WithSettings>
-    </SettingsSection>
-  );
-}
-
-/** A whole-number field: commits a positive whole number when it loses focus. */
-function CountField({
-  value,
-  testID,
-  label,
-  onCommit,
-}: {
-  value: number;
-  testID: string;
-  label: string;
-  onCommit: (next: number) => void;
-}): React.ReactElement {
-  const [draft, setDraft] = React.useState(String(value));
-  React.useEffect(() => setDraft(String(value)), [value]);
-  return (
-    <Field
-      testID={testID}
-      accessibilityLabel={label}
-      value={draft}
-      onChangeText={setDraft}
-      keyboardType="number-pad"
-      style={{ width: 88, textAlign: 'center' }}
-      onBlur={() => {
-        const next = Number(draft.trim());
-        if (next === value) return;
-        if (
-          !Number.isInteger(next) ||
-          next < VOICE_START_MESSAGES_MIN ||
-          next > VOICE_START_MESSAGES_MAX
-        ) {
-          useUiStore.getState().pushError(errorCopy.title('invalidValue'), {
-            detail: `${label}: ${VOICE_START_MESSAGES_MIN}–${VOICE_START_MESSAGES_MAX}`,
-          });
-          setDraft(String(value));
-          return;
-        }
-        onCommit(next);
-      }}
-    />
-  );
-}
-
-/** A dollar amount field: commits a positive number when it loses focus. */
-function UsdField({
-  value,
-  testID,
-  label,
-  onCommit,
-}: {
-  value: number;
-  testID: string;
-  label: string;
-  onCommit: (next: number) => void;
-}): React.ReactElement {
-  const [draft, setDraft] = React.useState(String(value));
-  React.useEffect(() => setDraft(String(value)), [value]);
-  return (
-    <Field
-      testID={testID}
-      accessibilityLabel={label}
-      value={draft}
-      onChangeText={setDraft}
-      keyboardType="decimal-pad"
-      style={{ width: 88, textAlign: 'center' }}
-      onBlur={() => {
-        const next = Number(draft.trim());
-        if (next === value) return;
-        if (!Number.isFinite(next) || next <= 0) {
-          useUiStore.getState().pushError(errorCopy.title('invalidValue'), {
-            detail: `${label} must be more than $0`,
-          });
-          setDraft(String(value));
-          return;
-        }
-        onCommit(next);
-      }}
-    />
-  );
-}
-
-/**
- * A number field for a value with no preset choices: any number from `min` up
- * to `max` when it has one, committed when it loses focus.
- */
-export function NumberField({
-  value,
-  testID,
-  label,
-  min,
-  max,
-  integer = false,
-  signed = false,
-  unit,
-  onCommit,
-}: {
-  value: number;
-  testID: string;
-  label: string;
-  min?: number;
-  max?: number;
-  integer?: boolean;
-  signed?: boolean;
-  unit?: string;
-  onCommit: (next: number) => void;
-}): React.ReactElement {
-  const colors = useTheme();
-  const [draft, setDraft] = React.useState(String(value));
-  React.useEffect(() => setDraft(String(value)), [value]);
-  const field = (
-    <Field
-      testID={testID}
-      accessibilityLabel={label}
-      value={draft}
-      onChangeText={setDraft}
-      keyboardType={signed ? 'numbers-and-punctuation' : integer ? 'number-pad' : 'decimal-pad'}
-      style={{ width: 88, textAlign: 'center' }}
-      onBlur={() => {
-        const next = Number(draft.trim());
-        if (draft.trim() !== '' && next === value) return;
-        const wrong =
-          draft.trim() === '' ||
-          !Number.isFinite(next) ||
-          (integer && !Number.isInteger(next)) ||
-          (min !== undefined && next < min) ||
-          (max !== undefined && next > max);
-        if (wrong) {
-          useUiStore.getState().pushError(errorCopy.title('invalidValue'), {
-            detail: `${label}: ${integer ? 'a whole number' : 'a number'}${
-              min !== undefined ? ` from ${min}` : ''
-            }${max !== undefined ? ` up to ${max}` : ''}`,
-          });
-          setDraft(String(value));
-          return;
-        }
-        onCommit(next);
-      }}
-    />
-  );
-  if (unit === undefined) return field;
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
-      {field}
-      <Text style={{ ...typography.meta, color: colors.ink3 }}>{unit}</Text>
-    </View>
-  );
-}
-
-/** What counts as speech, shared by direct calls, hands-free and dictation (spec/07 § Direct calls). */
-export function SpeechDetectionSection(): React.ReactElement {
-  return (
-    <SettingsSection testID="settings-speech-detection">
-      <WithSettings testID="speech-detection">
-        {(data) => <FineTuning preferences={data.preferences} />}
-      </WithSettings>
-    </SettingsSection>
-  );
-}
-
-/** How sharp a video call's frames are (spec/07 § Video on a call). */
-export function VideoSection(): React.ReactElement {
-  return (
-    <SettingsSection title="Video" testID="settings-video">
-      <WithSettings testID="video">
-        {(data) => (
-          <Row title="Video sharpness" testID="video-sharpness-row" stack>
-            <Chips
-              options={VideoSharpness.options}
-              selected={data.preferences.videoSharpness}
-              labelOf={(o) => VIDEO_SHARPNESS[o].label}
-              testIDPrefix="video-sharpness"
-              labelPrefix="Video sharpness"
-              onSelect={(o) => void patchShared('Video sharpness', { videoSharpness: o })}
-            />
-          </Row>
-        )}
-      </WithSettings>
-    </SettingsSection>
-  );
-}
-
-/** What any call may cost before it warns or ends (spec/07 § Spend guards). */
-export function CostSection(): React.ReactElement {
-  return (
-    <SettingsSection title="Cost" testID="settings-cost">
-      <WithSettings testID="cost">
-        {(data) => <CostRows preferences={data.preferences} />}
-      </WithSettings>
-    </SettingsSection>
-  );
-}
-
-function CostRows({ preferences }: { preferences: AccountPreferences }): React.ReactElement {
-  return (
-    <>
-      <Row
-        title="Warn when a call costs"
-        testID="call-cost-warn-row"
-        right={
-          <UsdField
-            value={preferences.callCostWarnUsd}
-            testID="call-cost-warn"
-            label="Warn when a call costs"
-            onCommit={(next) => void patchShared('Call cost warning', { callCostWarnUsd: next })}
-          />
-        }
-      />
-      <ToggleRow
-        label="End a call at a cost"
-        value={preferences.callCostAutoStop}
-        testID="call-cost-stop"
-        onChange={(on) => void patchShared('Call cost limit', { callCostAutoStop: on })}
-      />
-      {preferences.callCostAutoStop ? (
-        <Row
-          title="End the call at"
-          testID="call-cost-stop-usd-row"
-          right={
-            <UsdField
-              value={preferences.callCostAutoStopUsd}
-              testID="call-cost-stop-usd"
-              label="End the call at"
-              onCommit={(next) =>
-                void patchShared('Call cost limit', { callCostAutoStopUsd: next })
-              }
-            />
-          }
-        />
-      ) : null}
-    </>
-  );
-}
-
 /**
  * An ElevenLabs speech model (spec/07 § Speech engines for everything outside a call). Two
  * account settings: `call`, a Local call's voice, offers only the models the live speech
@@ -1129,10 +576,18 @@ export function ElevenLabsModelRow({
           }
           options={models.map((m) => ({ id: m.id, label: m.label }))}
           disabled={models.length === 0}
-          onSelect={(id) => void patchShared('Model', { [setting]: id })}
+          onSelect={(id) => void saveSettings('Model', { [setting]: id })}
           emptyText="No models"
         />
       }
     />
+  );
+}
+
+export function VoiceAgent(): React.ReactElement {
+  return (
+    <WithSettings testID="voice-agent">
+      {(data) => <VoiceAgentRows preferences={data.preferences} />}
+    </WithSettings>
   );
 }

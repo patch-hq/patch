@@ -1,22 +1,16 @@
-// Settings → Voice calls → Spoken alerts: the speech engine and voice for
+// Settings → Voice calls → Spoken alerts: the voice for
 // everything Patch says outside a voice-agent call (spec/07 § Speaking with no
 // session open), which is also what a voice device answers with when calls are
 // with the chat's agent.
 
 import { usePresenceStore, type AccountPreferences } from '@patch/client';
 import React from 'react';
-import {
-  TTS_BACKEND_LABEL,
-  TTS_VOICE_SETTING,
-  TtsBackendId,
-  ttsBackendLabel,
-  type TtsVoiceList,
-} from '@patch/wire';
+import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId, type TtsVoiceList } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import { OptionPicker } from '../OptionPicker';
 import { ElevenLabsModelRow } from './VoiceAgentSection';
-import { patchShared } from './sharedWrite';
-import { Chips, Disclosure, WithSettings } from './ui';
+import { saveSettings } from '@patch/client';
+import { WithSettings } from './ui';
 import { Row } from '../ui/Row';
 
 /** The voices an engine offers, as the first online host that read them reports (`host.host.ttsVoices`). */
@@ -74,7 +68,7 @@ function TtsVoiceRow({
           }
           options={options}
           disabled={voices === undefined}
-          onSelect={(id) => void patchShared('Voice', { [TTS_VOICE_SETTING[engine]]: id })}
+          onSelect={(id) => void saveSettings('Voice', { [TTS_VOICE_SETTING[engine]]: id })}
           emptyText="No voices"
         />
       }
@@ -99,41 +93,33 @@ function KokoroSlowRow(): React.ReactElement | null {
   );
 }
 
-/**
- * The speech engine and voice for spoken alerts, read-aloud, house speakers and
- * what a voice device answers with when calls are with the chat's agent.
- */
-export function SpokenSpeechRows(): React.ReactElement {
+/** The voice for the engine chosen under Text to speech, with the warning when Kokoro is slow. */
+export function TtsVoice(): React.ReactElement {
   return (
-    <WithSettings testID="spoken-speech">
+    <WithSettings testID="tts-voice-loading">
       {({ preferences }) => {
         const engine = preferences.ttsBackend ?? 'kokoro';
         return (
-          <Disclosure
-            title="Spoken alerts"
-            summary={ttsBackendLabel(engine)}
-            testID="settings-spoken-speech"
-          >
-            <Row title="Text to speech" testID="voice-local-tts" stack>
-              <Chips
-                options={TtsBackendId.options}
-                selected={engine}
-                labelOf={ttsBackendLabel}
-                testIDPrefix="tts-backend"
-                labelPrefix="Text to speech"
-                onSelect={(t) => void patchShared('Speech engine', { ttsBackend: t })}
-              />
-            </Row>
+          <>
             {engine === 'kokoro' ? <KokoroSlowRow /> : null}
             {TtsBackendId.isKnown(engine) ? (
               <TtsVoiceRow engine={engine} preferences={preferences} />
             ) : null}
-            {engine === 'elevenlabs' ? (
-              <ElevenLabsModelRow preferences={preferences} use="speech" />
-            ) : null}
-          </Disclosure>
+          </>
         );
       }}
+    </WithSettings>
+  );
+}
+
+export function TtsElevenLabsModel(): React.ReactElement | null {
+  return (
+    <WithSettings testID="tts-model-loading">
+      {({ preferences }) =>
+        (preferences.ttsBackend ?? 'kokoro') === 'elevenlabs' ? (
+          <ElevenLabsModelRow preferences={preferences} use="speech" />
+        ) : null
+      }
     </WithSettings>
   );
 }

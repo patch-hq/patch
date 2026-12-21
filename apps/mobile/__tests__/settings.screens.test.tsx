@@ -5,7 +5,7 @@
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ScreensSection } from '../src/components/settings/DevicesSections';
+import { ScreensSection } from '../src/components/settings/devices/Screens';
 import {
   renderRN,
   findHost,

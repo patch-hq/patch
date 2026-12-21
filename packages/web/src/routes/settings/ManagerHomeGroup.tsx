@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { hostLabel, sortHosts } from './hostScope.js';
-import { Group, Row } from './ui.js';
+import { Row } from './ui.js';
 import { errorCopy } from '@patch/wire';
 
 export const MANAGER_HOME_QUERY = ['manager-home'] as const;
@@ -31,7 +31,7 @@ interface Pending {
   message: string;
 }
 
-export function ManagerHomeGroup(): JSX.Element {
+export function ManagerHomeRows(): JSX.Element {
   const queryClient = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
   const hosts = usePresenceStore((s) => s.hosts);
@@ -74,7 +74,7 @@ export function ManagerHomeGroup(): JSX.Element {
   }
 
   return (
-    <Group label="Home" testid="settings-manager-home">
+    <>
       <Row
         title="Home host"
         sub={
@@ -145,7 +145,7 @@ export function ManagerHomeGroup(): JSX.Element {
         </div>
       ) : null}
       <ManagerFolderRow />
-    </Group>
+    </>
   );
 }
 

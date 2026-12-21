@@ -13,7 +13,7 @@ import { type ChatRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 import { Toggle } from './Toggle.js';
-import { ManagerOptions } from '../routes/settings/ManagerPage.js';
+import { SettingsSections } from '../routes/settings/SettingsPageView.js';
 
 export function ManagerBar({ row }: { row: ChatRow }): JSX.Element {
   const patchRow = useChatStore((s) => s.patchRow);
@@ -53,7 +53,7 @@ export function ManagerBar({ row }: { row: ChatRow }): JSX.Element {
       </div>
       {open ? (
         <div className="manager-bar-panel" data-testid="manager-options-panel">
-          <ManagerOptions />
+          <SettingsSections pageId="manager" />
         </div>
       ) : null}
     </div>

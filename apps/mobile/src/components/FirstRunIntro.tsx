@@ -3,7 +3,7 @@
 import { usePreference } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { writePreferences } from './settings/PreferenceSections';
+import { saveSettings } from '@patch/client';
 import { GUIDE_ITEMS, GUIDE_PURPOSE } from '../lib/guide';
 import { fonts, radii, space, useTheme } from '../lib/theme';
 
@@ -30,7 +30,7 @@ export function FirstRunIntro(): React.ReactElement | null {
       <Pressable
         testID="first-run-dismiss"
         accessibilityRole="button"
-        onPress={() => writePreferences({ introDismissed: true })}
+        onPress={() => void saveSettings('Welcome', { introDismissed: true })}
         style={{
           alignSelf: 'flex-start',
           marginTop: space.sm,

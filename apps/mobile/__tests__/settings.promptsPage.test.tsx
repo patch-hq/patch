@@ -7,7 +7,6 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PROMPT_CATALOGUE, hashText, notSentTo, promptRows, rowEdited } from '@patch/wire';
-import { PromptsPage } from '../src/components/settings/PromptsPage';
 import {
   renderRN,
   findHost,
@@ -22,6 +21,7 @@ import { __resetRouterMock } from './stubs/expo-router';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { resetHosts, seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 mockClientApi({ settings: vi.fn(), setPreferences: vi.fn() });
@@ -33,7 +33,7 @@ const entry = PROMPT_CATALOGUE.get(ID);
 type R = ReturnType<typeof renderRN>;
 const mounted: R[] = [];
 function mount(): R {
-  const r = renderRN(<PromptsPage />);
+  const r = renderRN(<SettingsPageView pageId="prompts" />);
   mounted.push(r);
   return r;
 }

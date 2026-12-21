@@ -26,9 +26,6 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  DEFAULT_MEETING_ACTIONS_PROMPT,
-  DEFAULT_MEETING_NOTES_PROMPT,
-  DEFAULT_MEETING_NOW_PROMPT,
   MEETING_CLEANUP_INSTRUCTIONS,
   MEETING_NOTES_FRAME,
   MEETING_RESEARCH_INSTRUCTIONS,
@@ -44,6 +41,9 @@ import {
   type MeetingTopic,
   type DisplayBadge,
   deriveBadge,
+  PROMPT_CATALOGUE,
+  hashText,
+  promptTextById,
 } from '@patch/wire';
 import {
   addAction,
@@ -72,19 +72,12 @@ import {
 import { writeupBodyHtml, writeupFromBody, writeupText } from '../lib/meetingWriteup.js';
 import { isMeetingShown, useMeetingStore, type MeetingView } from '../stores/meetingStore.js';
 import { parseMeetingNotes, type MeetingNote } from '../lib/meetingNotes.js';
-import { patchShared } from '../routes/settings/sharedWrite.js';
-import { MeetingModelRows, MeetingTimingRows } from '../routes/settings/MeetingRows.js';
+import { SettingRows } from '../routes/settings/SettingsPageView.js';
 import { Group, Pills, Row } from '../routes/settings/ui.js';
 import { Toggle } from './Toggle.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import {
-  useChatStore,
-  usePresenceStore,
-  type AccountPreferences,
-  usePreference,
-  useNow,
-} from '@patch/client';
+import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
 
@@ -104,28 +97,10 @@ const MEETING_ENGINE_LABELS = pickerLabels<MeetingEngine>(pickerProviders('meeti
 
 type PromptKey = 'now' | 'notes' | 'actions';
 
-const PROMPT_FIELDS: Record<
-  PromptKey,
-  { title: string; when: string; field: keyof AccountPreferences; fallback: string }
-> = {
-  now: {
-    title: 'Now',
-    when: 'each notes pass',
-    field: 'meetingNowPrompt',
-    fallback: DEFAULT_MEETING_NOW_PROMPT,
-  },
-  notes: {
-    title: 'Notes',
-    when: 'each notes pass',
-    field: 'meetingNotesPrompt',
-    fallback: DEFAULT_MEETING_NOTES_PROMPT,
-  },
-  actions: {
-    title: 'Actions',
-    when: 'each notes pass',
-    field: 'meetingActionsPrompt',
-    fallback: DEFAULT_MEETING_ACTIONS_PROMPT,
-  },
+const PROMPT_FIELDS: Record<PromptKey, { title: string; when: string; id: string }> = {
+  now: { title: 'Now', when: 'each notes pass', id: 'meeting.now' },
+  notes: { title: 'Notes', when: 'each notes pass', id: 'meeting.notes' },
+  actions: { title: 'Actions', when: 'each notes pass', id: 'meeting.actions' },
 };
 
 /** The passes whose instructions are fixed in the host: shown so it is clear what each is told. */
@@ -158,16 +133,21 @@ const FIXED_PROMPTS: Array<{ id: string; title: string; when: string; text: stri
 
 /** One editable meeting prompt, folded to its name until opened; applies from the next pass. */
 export function PromptBlock({ k }: { k: PromptKey }) {
-  const { title, when, field, fallback } = PROMPT_FIELDS[k];
-  const saved = usePreference((p) => String(p[field]));
+  const { title, when, id } = PROMPT_FIELDS[k];
+  const saved = usePreference((p) => promptTextById(id, p.promptOverrides));
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(saved);
   // Reload the text when it is opened, not on every preference push mid-typing.
   useEffect(() => {
     if (open) setDraft(saved);
   }, [open]);
-  const save = (text: string) =>
-    void patchShared(`${title.toLowerCase()} prompt`, { [field]: text });
+  const save = (text: string | null) =>
+    void savePrompts({
+      [id]:
+        text === null
+          ? null
+          : { text, baseHash: hashText(PROMPT_CATALOGUE.get(id).default), editedAt: Date.now() },
+    });
   return (
     <div className="mm-prompt" data-testid={`meeting-prompt-${k}`} data-open={open}>
       <button
@@ -195,8 +175,8 @@ export function PromptBlock({ k }: { k: PromptKey }) {
               className="mm-btn"
               data-testid="meeting-prompt-reset"
               onClick={() => {
-                setDraft(fallback);
-                save(fallback);
+                setDraft(promptTextById(id, {}));
+                save(null);
               }}
             >
               Reset to default
@@ -646,10 +626,12 @@ function MeetingSettingsPane({ chatId, meeting }: { chatId: string; meeting: Mee
         ) : null}
       </Group>
       <Group label="Models" testid="meeting-models">
-        <MeetingModelRows />
+        <SettingRows
+          ids={['meeting-analysis-model', 'meeting-cleanup-model', 'meeting-research-model']}
+        />
       </Group>
       <Group label="Timing" testid="meeting-timing">
-        <MeetingTimingRows />
+        <SettingRows ids={['meeting-analyse-seconds', 'meeting-research-seconds']} />
       </Group>
       <Group label="Prompts">
         <div className="mm-prompts" data-testid="meeting-prompts">

@@ -4,11 +4,10 @@
 // remembered for that zone on this device and asked again only if the zone
 // changes again.
 
-import { usePreference } from '@patch/client';
+import { saveSettings, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { runtimeTimeZone, timeZoneAction, timeZoneOfferText } from '@patch/wire';
-import { patchShared } from '../routes/settings/sharedWrite.js';
 
 const NOT_NOW_KEY = 'patch.timezone.notNow';
 
@@ -21,7 +20,7 @@ export function TimeZoneOffer(): JSX.Element | null {
   const action = timeZoneAction(setting, device, dismissed);
 
   useEffect(() => {
-    if (action.kind === 'set') void patchShared('time zone', { timezone: action.zone });
+    if (action.kind === 'set') void saveSettings('time zone', { timezone: action.zone });
   }, [action.kind, device]);
 
   if (action.kind !== 'offer') return null;
@@ -33,7 +32,7 @@ export function TimeZoneOffer(): JSX.Element | null {
           type="button"
           className="btn"
           data-testid="timezone-offer-update"
-          onClick={() => void patchShared('time zone', { timezone: action.zone })}
+          onClick={() => void saveSettings('time zone', { timezone: action.zone })}
         >
           Update
         </button>

@@ -9,23 +9,31 @@ import { readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
 import { Command } from 'commander';
 import {
-  AUTO_JOB_SWITCHES,
-  type AutoJobSwitch,
   describeOwnSetting,
   invalidOwnSettingValue,
   ownSettingsGroups,
+  type LockableAccount,
   type OwnSetting,
   accountsKeyForBackend,
-  type AccountState,
-  type AccountUsage,
   BedrockRegionPrefix,
   bedrockSpentThisMonth,
-  type ClaudeBedrock,
   providerByName,
   providerDescriptor,
   PROVIDERS,
   type ProviderBackendId,
+  type SettingsChangedEvent,
+  type SharedSettings,
 } from '@patch/wire';
+import {
+  choiceOptions,
+  describeValue,
+  parseOnOff,
+  validateNumber,
+  validateText,
+  validateTime,
+  writePath,
+  type Validation,
+} from '@patch/wire/settings';
 import {
   accountsList,
   accountsOrder,
@@ -36,52 +44,10 @@ import type { CommonOpts } from './_common.js';
 import { emitJson, emitText, getTransport, run } from './_common.js';
 import { resolveHost } from './hosts.js';
 import { usageLine } from './accountUsageLines.js';
+import { CLI_SETTINGS, RETIRED_SETTINGS, type CliEntry } from './settingKeys.js';
 
-interface SharedState {
-  version: number;
-  settings: Record<string, unknown> & {
-    accountStrategy: { claude: string; codex: string; acp?: Record<string, string> };
-  };
-  secrets: {
-    claude: ClaudeAccountRow[];
-    codex: Array<{
-      id: string;
-      label: string;
-      kind: string;
-      connected: boolean;
-      email?: string;
-      state?: AccountState;
-      usage?: AccountUsage;
-    }>;
-    providerKeys: Array<{ id: string; set: boolean; last4?: string }>;
-    acp?: AcpAccountView[];
-  };
-  hosts: Array<{ hostId: string; appliedVersion?: number; error?: string }>;
-  problem?: string;
-}
-
-/** One shared Claude account as the server summarises it: never the token. */
-interface ClaudeAccountRow {
-  id: string;
-  label: string;
-  connected: boolean;
-  email?: string;
-  /** In the order (spec/10 § Choosing an account); absent reads as on. */
-  auto?: boolean;
-  /** A Claude on Amazon Bedrock account: its host's AWS profile and the month's spend. */
-  bedrock?: ClaudeBedrock;
-  state?: AccountState;
-  usage?: AccountUsage;
-}
-
-/** One ACP agent's account, as the server summarises it: never the key. */
-export interface AcpAccountView {
-  id: string;
-  agentId: string;
-  label: string;
-  last4?: string;
-  state?: { state: string; message?: string; until?: number };
-}
+type SharedState = Omit<SettingsChangedEvent, 'type'>;
+export type AcpAccountView = NonNullable<SharedState['secrets']['acp']>[number];
 
 type ServerCalls = {
   post<T>(p: string, b?: unknown): Promise<T>;
@@ -115,7 +81,7 @@ export function acpAccountLines(list: readonly AcpAccountView[] | undefined): st
   if (!list || list.length === 0) return ['  (no accounts)'];
   return list.map(
     (a) =>
-      `  ${a.agentId}: ${a.label}${a.last4 ? ` · ends ${a.last4}` : ''}${a.state ? `  [${a.state.state}${a.state.message ? `: ${a.state.message}` : ''}]` : ''}  ${a.id}`,
+      `  ${a.agentId}: ${a.label}${a.last4 ? ` · ends ${a.last4}` : ''}${a.state ? `  [${a.state.state}${'message' in a.state ? `: ${a.state.message}` : ''}]` : ''}  ${a.id}`,
   );
 }
 
@@ -207,15 +173,8 @@ export function providerSettingLines(rows: readonly ProviderSettingRowView[]): s
 
 /** A typed value as the number Patch keeps: on/off for a switch, a whole number otherwise. */
 export function parseOwnSettingValue(setting: OwnSetting, raw: string): number {
-  const v = raw.trim().toLowerCase();
-  const n =
-    setting.kind === 'toggle'
-      ? ['on', 'yes', 'true', '1'].includes(v)
-        ? 1
-        : ['off', 'no', 'false', '0'].includes(v)
-          ? 0
-          : NaN
-      : Number(v);
+  const on = setting.kind === 'toggle' ? parseOnOff(raw) : undefined;
+  const n = setting.kind === 'toggle' ? (on === undefined ? NaN : Number(on)) : Number(raw.trim());
   const problem = Number.isNaN(n)
     ? `${setting.label} is on or off`
     : invalidOwnSettingValue(setting, n);
@@ -223,131 +182,80 @@ export function parseOwnSettingValue(setting: OwnSetting, raw: string): number {
   return n;
 }
 
-/** `permission-mode` → `permissionModeDefault`, and the few other CLI names. */
-const SETTING_KEYS: Record<string, string> = {
-  timezone: 'timezone',
-  'developer-logging': 'developerLogging',
-  'permission-mode': 'permissionModeDefault',
-  'default-model': 'defaultModel',
-  'agent-default-model': 'agentDefaultModel',
-  'question-expiry': 'questionExpiry',
-  'question-expiry-seconds': 'questionExpirySeconds',
-  // Retired: kept so a script that sets it still works; the server reads it as
-  // the limit behaviour it meant.
-  'auto-resume': 'autoResumeRateLimit',
-  'limit-behaviour': 'limitBehaviour',
-  'auto-update': 'autoUpdateHosts',
-  'sync-position': 'syncPosition',
-  'kokoro-voice': 'kokoroVoice',
-  'tts-backend': 'ttsBackend',
-  'elevenlabs-voice': 'elevenLabsVoice',
-  'openai-voice': 'openaiVoice',
-  'gemini-voice': 'geminiVoice',
-  'deepgram-voice': 'deepgramVoice',
-  'deepinfra-kokoro-voice': 'deepinfraKokoroVoice',
-  'deepinfra-chatterbox-voice': 'deepinfraChatterboxVoice',
-  'deepinfra-orpheus-voice': 'deepinfraOrpheusVoice',
-  'deepinfra-inworld-voice': 'deepinfraInworldVoice',
-  'cartesia-voice': 'cartesiaVoice',
-  'google-neural2-voice': 'googleNeural2Voice',
-  'google-chirp3-voice': 'googleChirp3Voice',
-  'elevenlabs-model': 'elevenLabsModel',
-  'elevenlabs-speech-model': 'elevenLabsSpeechModel',
-  'dictation-pause': 'dictationPauseSeconds',
-  'turn-detection': 'dictationTurnDetection',
-  'share-app-versions': 'shareAppVersions',
-  'direct-call-vad-threshold': 'directCallVadThreshold',
-  'direct-call-min-speech': 'directCallMinSpeechMs',
-  'direct-call-turn-complete': 'directCallTurnComplete',
-  'direct-call-interrupt-min-speech': 'directCallInterruptMinSpeechMs',
-  'direct-call-turn-end-quiet': 'directCallTurnEndQuietMs',
-  'direct-call-turn-end-quiet-enabled': 'directCallTurnEndQuietEnabled',
-  'direct-call-pause': 'directCallPauseMs',
-  'direct-call-end-band': 'directCallEndBand',
-  'direct-call-flux-eot-threshold': 'directCallFluxEotThreshold',
-  // 0.3–0.9 turns eager end of turn on; `null` turns it off.
-  'direct-call-flux-eager-eot-threshold': 'directCallFluxEagerEotThreshold',
-  'direct-call-flux-eot-timeout': 'directCallFluxEotTimeoutMs',
-  'stt-no-speech-threshold': 'sttNoSpeechThreshold',
-  'stt-logprob-threshold': 'sttLogprobThreshold',
-  memory: 'harnessMemoryEnabled',
-  'small-job-models': 'smallJobModels',
-  'call-mode': 'callMode',
-  'hands-free-follow-up': 'handsFreeFollowUpSeconds',
-  'video-sharpness': 'videoSharpness',
-  'call-cost-warn': 'callCostWarnUsd',
-  'call-cost-auto-stop': 'callCostAutoStop',
-  'call-cost-auto-stop-usd': 'callCostAutoStopUsd',
-  'voice-start-messages': 'voiceStartMessages',
-  'manager-voice-prompt': 'managerVoicePrompt',
-  'voice-instructions': 'voiceInstructions',
-  'voice-relay-handoff-answer': 'voiceRelayHandoffAnswer',
-  'voice-direct-call-reply': 'voiceDirectCallReply',
-  'voice-relay-chat-reply': 'voiceRelayChatReply',
-  'voice-relay-unprompted': 'voiceRelayUnprompted',
-  'voice-relay-failure': 'voiceRelayFailure',
-  'voice-guest-prompt': 'voiceGuestPrompt',
-  'voice-match-threshold': 'voiceMatchThreshold',
-  'manager-wake': 'managerWake',
-  'manager-wake-interval': 'managerWakeIntervalMinutes',
-  'manager-prompt': 'managerPrompt',
-  'manager-folder': 'managerFolder',
-  'voice-app-address': 'voiceAppAddress',
-};
-
-/** On/off settings that are absent until first set, so their kind cannot be read from the stored value. */
-const SWITCH_FIELDS = new Set(['directCallTurnEndQuietEnabled', 'developerLogging']);
-
-/**
- * Settings that live inside `voiceConfig`: the CLI name, then the field in it.
- * `speech-to-text` is the one engine hosts, calls, notes and dictation tidy-up
- * read speech with; `dictation-tidy` is whether live dictation is tidied up
- * with it.
- */
-/** `auto-job-title`, `auto-job-tool-run-labels`…: the switch for each automatic AI job. */
-const AUTO_JOB_CLI_KEYS: Record<string, AutoJobSwitch> = Object.fromEntries(
-  AUTO_JOB_SWITCHES.map((job) => [
-    `auto-job-${job.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`,
-    job,
-  ]),
-);
-
-const VOICE_CONFIG_KEYS: Record<string, { field: 'speechToText' | 'tidy' }> = {
-  'speech-to-text': { field: 'speechToText' },
-  'dictation-tidy': { field: 'tidy' },
-};
-
-/** A value as typed: JSON where it parses (true, 60, "x"), else the text itself. */
-function parseValue(raw: string): unknown {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return raw;
-  }
-}
-
 /** The small-job models as typed: a JSON array, or a comma-separated list (set model first). */
 export function parseModelList(raw: string): string[] {
-  const v = parseValue(raw);
-  if (Array.isArray(v)) return v.map(String);
+  try {
+    const v: unknown = JSON.parse(raw);
+    if (Array.isArray(v)) return v.map(String);
+  } catch {
+    // not JSON: a comma-separated list
+  }
   return raw.split(',').map((m) => m.trim());
 }
 
-const BOOLEAN_WORDS: Record<string, boolean> = {
-  true: true,
-  false: false,
-  on: true,
-  off: false,
-  yes: true,
-  no: false,
-};
-
 /** For an on/off setting: true/false, on/off or yes/no (any case). Anything else is an error. */
 export function parseBooleanValue(key: string, raw: string): boolean {
-  const v = BOOLEAN_WORDS[raw.trim().toLowerCase()];
+  const v = parseOnOff(raw);
   if (v === undefined)
     throw new Error(`${key} is on/off — got "${raw}" (use on, off, yes, no, true or false)`);
   return v;
+}
+
+const checked = <V>(v: Validation<V>): V => {
+  if (!v.ok) throw new Error(v.message);
+  return v.value;
+};
+
+function parseEntryValue(name: string, entry: CliEntry, raw: string, s: SharedSettings): unknown {
+  switch (entry.kind) {
+    case 'toggle':
+      return parseBooleanValue(name, raw);
+    case 'number':
+      if (entry.off?.value === null && ['null', 'off'].includes(raw.trim().toLowerCase()))
+        return null;
+      return checked(validateNumber(entry, raw));
+    case 'text':
+      return checked(validateText(entry, raw));
+    case 'time':
+      return checked(validateTime(entry, raw));
+    case 'model':
+      return raw.trim();
+    case 'list':
+      return parseModelList(raw);
+    case 'choice': {
+      const options = choiceOptions(entry, s);
+      const hit = options.find((o) => String(o.value).toLowerCase() === raw.trim().toLowerCase());
+      if (hit === undefined) {
+        throw new Error(
+          `${name} is one of ${options.map((o) => o.value).join(', ')} — got "${raw}"`,
+        );
+      }
+      return hit.value;
+    }
+  }
+}
+
+/** The patch that `patch settings set <key> <value>` sends, and the value as it will read. */
+export function settingPatch(
+  key: string,
+  raw: string,
+  current: SharedSettings,
+): { patch: Partial<SharedSettings>; shown: string } {
+  const retired = RETIRED_SETTINGS[key];
+  if (retired !== undefined) {
+    const value = retired.kind === 'switch' ? parseBooleanValue(key, raw) : raw.trim();
+    return { patch: { [retired.field]: value }, shown: raw };
+  }
+  const entry = CLI_SETTINGS.get(key);
+  if (entry === undefined) {
+    throw new Error(`no setting "${key}" — \`patch settings set --help\` lists them`);
+  }
+  const patch = writePath(current, entry.path, parseEntryValue(key, entry, raw, current));
+  const shown =
+    entry.kind === 'list'
+      ? parseModelList(raw).join(', ')
+      : describeValue(entry, { ...current, ...patch });
+  return { patch, shown: shown ?? raw };
 }
 
 function backendOf(name: string): ProviderBackendId {
@@ -359,19 +267,11 @@ function backendOf(name: string): ProviderBackendId {
 }
 
 /** The shared accounts in order, as `patch accounts` shows and `--json` returns them. */
-interface AccountsView {
-  strategy: { claude: string; codex: string };
-  claude: ClaudeAccountRow[];
-  codex: Array<{
-    id: string;
-    label: string;
-    connected: boolean;
-    email?: string;
-    auto?: boolean;
-    state?: AccountState;
-    usage?: AccountUsage;
-  }>;
-}
+type AccountsView = {
+  strategy: SharedState['settings']['accountStrategy'];
+  claude: SharedState['secrets']['claude'];
+  codex: SharedState['secrets']['codex'];
+};
 
 const viewOf = (state: SharedState): AccountsView => ({
   strategy: state.settings.accountStrategy,
@@ -422,10 +322,7 @@ const usd = (n: number): string => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
  * with auto off, unnumbered (spec/10 § Choosing an account). A Bedrock account
  * adds its host, profile, region and the month's estimated spend.
  */
-export function accountLines(
-  list: readonly ClaudeAccountRow[],
-  now: number = Date.now(),
-): string[] {
+export function accountLines(list: readonly LockableAccount[], now: number = Date.now()): string[] {
   if (list.length === 0) return ['  (no accounts)'];
   const ordered = [
     ...list.filter((a) => a.auto !== false),
@@ -552,52 +449,15 @@ export function registerSettingsCommands(program: Command): void {
 
   settings
     .command('set <key> <value>')
-    .description(
-      `Change one shared setting (e.g. ${[...Object.keys(SETTING_KEYS), ...Object.keys(VOICE_CONFIG_KEYS), ...Object.keys(AUTO_JOB_CLI_KEYS)].join(', ')})`,
-    )
+    .description(`Change one shared setting (e.g. ${[...CLI_SETTINGS.keys()].join(', ')})`)
     .option('--json', 'JSON output')
     .action(async (key: string, value: string, opts: CommonOpts) => {
       await run(opts, async () => {
-        // Only on/off settings take the words; a text setting may legitimately be "off".
         const current = await server(opts).get<SharedState>('/api/settings/shared');
-        const nested = VOICE_CONFIG_KEYS[key];
-        const autoJob = AUTO_JOB_CLI_KEYS[key];
-        const field = nested ? 'voiceConfig' : autoJob ? 'autoJobs' : (SETTING_KEYS[key] ?? key);
-        let body: Record<string, unknown>;
-        if (autoJob) {
-          body = {
-            autoJobs: {
-              ...(current.settings['autoJobs'] as object),
-              [autoJob]: parseBooleanValue(key, value),
-            },
-          };
-        } else if (nested) {
-          const voiceConfig = current.settings['voiceConfig'] as {
-            speechToText: string;
-            dictation: Record<string, unknown>;
-          };
-          body =
-            nested.field === 'tidy'
-              ? {
-                  voiceConfig: {
-                    ...voiceConfig,
-                    dictation: { ...voiceConfig.dictation, tidy: parseBooleanValue(key, value) },
-                  },
-                }
-              : { voiceConfig: { ...voiceConfig, speechToText: value.trim() } };
-        } else {
-          body = {
-            [field]:
-              typeof current.settings[field] === 'boolean' || SWITCH_FIELDS.has(field)
-                ? parseBooleanValue(key, value)
-                : field === 'smallJobModels'
-                  ? parseModelList(value)
-                  : parseValue(value),
-          };
-        }
-        const res = await server(opts).patch<unknown>('/api/settings', body);
+        const { patch, shown } = settingPatch(key, value, current.settings);
+        const res = await server(opts).patch<unknown>('/api/settings', patch);
         if (opts.json) emitJson(res);
-        else emitText(`${field}: ${value}`);
+        else emitText(`${key}: ${shown}`);
       });
     });
 

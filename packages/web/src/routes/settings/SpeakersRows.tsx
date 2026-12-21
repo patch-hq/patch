@@ -7,7 +7,7 @@
 // be is three levels, with the exact cut-off under Advanced; recent voices show
 // each one's score and who it matched.
 
-import { usePreference } from '@patch/client';
+import { problemText, saveSettings, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
@@ -20,14 +20,13 @@ import {
   type VoiceProfile,
   type VoiceProfileAccess,
   errorCopy,
+  promptTextById,
 } from '@patch/wire';
 import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audio';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { recordVoiceSample, VOICE_SAMPLE_SECONDS } from '../../lib/voiceSample.js';
-import { patchShared, problemText } from './sharedWrite.js';
 import { Disclosure, Note, Pills, Row } from './ui.js';
-import { PromptLink } from './PromptLink.js';
 import { PromptRow } from './PromptRow.js';
 import { count } from '@patch/wire';
 
@@ -66,7 +65,7 @@ function levelOf(threshold: number): MatchLevel {
 }
 
 function saveProfiles(next: VoiceProfile[]): Promise<boolean> {
-  return patchShared('voice profiles', { voiceProfiles: next });
+  return saveSettings('voice profiles', { voiceProfiles: next });
 }
 
 function ago(at: number): string {
@@ -161,7 +160,7 @@ export function SpeakersRows(): JSX.Element {
               value={levelOf(prefs.voiceMatchThreshold)}
               testid="voice-match-level"
               onChange={(l) =>
-                void patchShared('voice recognition', {
+                void saveSettings('voice recognition', {
                   voiceMatchThreshold: VOICE_MATCH_LEVELS[l],
                 })
               }
@@ -198,7 +197,7 @@ function CutOffRow({ threshold }: { threshold: number }): JSX.Element {
       setDraft(String(shown));
       return;
     }
-    if (n !== shown) void patchShared('voice recognition', { voiceMatchThreshold: n / 100 });
+    if (n !== shown) void saveSettings('voice recognition', { voiceMatchThreshold: n / 100 });
   };
   return (
     <Row title="Match when at least" testid="voice-match-cutoff-row">
@@ -271,7 +270,7 @@ function ProfileCard({
   all: VoiceProfile[];
   update: (id: string, change: (p: VoiceProfile) => VoiceProfile) => Promise<boolean>;
 }): JSX.Element {
-  const guestPrompt = usePreference((p) => p.voiceGuestPrompt);
+  const guestPrompt = usePreference((p) => promptTextById('voice.guest', p.promptOverrides));
   const [recording, setRecording] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -323,7 +322,7 @@ function ProfileCard({
           className="btn btn-ghost"
           data-testid={`${tid}-remove`}
           onClick={() =>
-            void patchShared('voice profiles', {
+            void saveSettings('voice profiles', {
               voiceProfiles: all.filter((p) => p.id !== profile.id),
             })
           }
@@ -447,8 +446,4 @@ function RecentVoices({
       ))}
     </div>
   );
-}
-
-export function GuestPromptRow(): JSX.Element {
-  return <PromptLink id="voice.guest" title="Guests" />;
 }

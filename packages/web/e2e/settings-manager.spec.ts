@@ -36,7 +36,7 @@ test.describe('Settings → Manager', () => {
       }),
     );
     await page.goto(settingsUrl('manager'));
-    await expect(page.getByTestId('settings-manager-context')).toBeVisible();
+    await expect(page.getByTestId('manager-context-window')).toBeVisible();
   });
 
   test('Finished chats shows what is waiting and when the last delivery went', async ({ page }) => {
@@ -48,17 +48,18 @@ test.describe('Settings → Manager', () => {
   test('has Home, Prompts, Finished chats, Context, Manager and Calls, and no sweep or instructions', async ({
     page,
   }) => {
+    const rows = [
+      'manager-folder',
+      'manager-wake-mode',
+      'manager-context-window',
+      'special-thread-model',
+    ];
     const order = await page
-      .locator('[data-testid="settings-manager-page"] .set-group')
+      .locator('[data-testid="settings-manager"] [data-testid]')
       .evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
-    expect(order.slice(0, 6)).toEqual([
-      'settings-manager-home',
-      'settings-manager-prompts',
-      'settings-manager-wake',
-      'settings-manager-context',
-      'settings-manager',
-      'settings-manager-calls',
-    ]);
+    const positions = rows.map((r) => order.findIndex((t) => t === r || t === `${r}-row`));
+    expect(positions.every((p) => p >= 0)).toBe(true);
+    expect([...positions].sort((x, y) => x - y)).toEqual(positions);
     await expect(page.getByTestId('manager-folder')).toBeVisible();
     await expect(page.getByTestId('prompt-agent.manager-prompt')).toBeVisible();
     // Titles and the one-line preview only: no explainer lines under the new rows.
@@ -82,10 +83,11 @@ test.describe('Settings → Manager', () => {
     await page.getByTestId('manager-wake-mode-batched').click();
     expect((await patch).postDataJSON()).toEqual({ managerWake: 'batched' });
     await expect(slider).toBeEnabled();
-    await expect(page.getByTestId('manager-wake-interval-label')).toHaveText('30 min');
+    await expect(page.getByTestId('manager-wake-interval-value')).toHaveText('30 min');
     patch = patchOf(page);
     await slider.fill('3');
-    await expect(page.getByTestId('manager-wake-interval-label')).toHaveText('1 h');
+    await slider.dispatchEvent('pointerup');
+    await expect(page.getByTestId('manager-wake-interval-value')).toHaveText('1 h');
     expect((await patch).postDataJSON()).toEqual({ managerWakeIntervalMinutes: 60 });
   });
 
@@ -93,9 +95,8 @@ test.describe('Settings → Manager', () => {
     page,
   }) => {
     await expect(page.getByTestId('manager-session')).toContainText(/34 messages · started today/);
-    await expect(page.getByTestId('manager-context-window-unit')).toHaveText(
-      'messages, keeping the last 40',
-    );
+    await expect(page.getByTestId('manager-context-window-unit')).toHaveText('messages');
+    await expect(page.getByTestId('manager-context-window-row')).toContainText('Keeps the last 40');
     const rotate = page.waitForRequest((r) => r.url().endsWith('/api/chats/thread_manager/rotate'));
     await page.route('**/api/chats/thread_manager/rotate', (r) =>
       r.fulfill({ contentType: 'application/json', body: '{"ok":true}' }),
@@ -120,7 +121,7 @@ test.describe('Settings → Manager', () => {
 
   test('the Manager prompt opens its entry in Prompts', async ({ page }) => {
     await page.getByTestId('prompt-agent.manager-prompt-open').click();
-    await expect(page.getByTestId('settings-prompts-page')).toBeVisible();
+    await expect(page.getByTestId('settings-prompts')).toBeVisible();
     await expect(page.getByTestId('prompt-agent.manager-prompt')).toHaveAttribute(
       'aria-current',
       'location',

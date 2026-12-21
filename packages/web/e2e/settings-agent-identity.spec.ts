@@ -78,6 +78,5 @@ test('a local-only server explains the requirement and hides unusable setup', as
   );
   await expect(page.getByTestId('settings-identity-details')).toHaveCount(0);
   await expect(page.getByTestId('identity-cloudflare-values')).toHaveCount(0);
-  await expect(page.getByTestId('identity-enabled')).toHaveCount(0);
   await expect(page.getByTestId('identity-cloudflare')).toHaveCount(0);
 });

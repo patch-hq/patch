@@ -5,23 +5,8 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PROMPT_CATALOGUE } from '@patch/wire';
-import { AgentPage } from '../src/components/settings/AgentBehaviorSection';
 import { VoicePersonEditor } from '../src/components/settings/VoiceProfilesSection';
-import { GoalsPage } from '../src/components/settings/GoalsSection';
-import {
-  ManagerPage,
-  MeetingsPage,
-  VoicePage,
-} from '../src/components/settings/PreferenceSections';
-import {
-  renderRN,
-  findHost,
-  queryHost,
-  byTestId,
-  textOf,
-  actAsync,
-  flush,
-} from './testUtils/render';
+import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import {
@@ -31,6 +16,7 @@ import {
   settingsFixture,
 } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
@@ -52,8 +38,6 @@ function mount(el: React.ReactElement): R {
   return r;
 }
 const get = (r: R, id: string): ReturnType<typeof findHost> => findHost(r.root, byTestId(id));
-const queryTestId = (r: R, id: string): ReturnType<typeof queryHost> =>
-  queryHost(r.root, byTestId(id));
 
 beforeEach(() => {
   send.mockReset();
@@ -82,11 +66,12 @@ afterEach(() => {
 
 describe('Settings prompts', () => {
   it('every prompt sits on its own page previewed on one line, and opens Prompts at it', async () => {
-    const pages: Array<[React.ReactElement, string[]]> = [
-      [<AgentPage key="a" />, ['agent.question-expired', 'agent.watch-check-in', 'job.autonomy']],
-      [<ManagerPage key="m" />, ['agent.manager-prompt', 'voice.manager.prompt']],
+    const pages: Array<[string, string[]]> = [
+      ['agent', ['agent.question-expired', 'agent.watch-check-in']],
+      ['jobs', ['job.autonomy']],
+      ['manager', ['agent.manager-prompt', 'voice.manager.prompt']],
       [
-        <VoicePage key="v" />,
+        'voice',
         [
           'voice.instructions',
           'voice.relay.handoff-answer',
@@ -96,23 +81,18 @@ describe('Settings prompts', () => {
           'voice.guest',
         ],
       ],
-      [<MeetingsPage key="me" />, ['meeting.now', 'meeting.notes', 'meeting.actions']],
+      ['meetings', ['meeting.now', 'meeting.notes', 'meeting.actions']],
     ];
-    for (const [el, ids] of pages) {
-      const r = mount(el);
+    for (const [pageId, ids] of pages) {
+      const r = mount(<SettingsPageView pageId={pageId} />);
       await flush();
-      // Voice calls folds its instructions away until the row is opened.
-      if (queryTestId(r, 'voice-instructions-section') !== null) {
-        await actAsync(() => get(r, 'voice-instructions-section').props.onPress());
-      }
       for (const id of ids) {
-        expect(textOf(get(r, `prompt-${id}-shown`))).toBe(
-          PROMPT_CATALOGUE.get(id).default.split('\n')[0],
-        );
+        // The whole text is there; the row clamps it to two lines.
+        expect(textOf(get(r, `prompt-${id}-shown`))).toBe(PROMPT_CATALOGUE.get(id).default);
         expect(textOf(get(r, `prompt-${id}-state`))).toBe('Default');
       }
     }
-    const r = mount(<AgentPage />);
+    const r = mount(<SettingsPageView pageId="agent" />);
     await flush();
     await actAsync(() => get(r, 'prompt-agent.watch-check-in-open').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
@@ -120,13 +100,13 @@ describe('Settings prompts', () => {
       params: { page: 'prompts', prompt: 'agent.watch-check-in' },
     });
     // The goal judge's instructions link from Goals.
-    const g = mount(<GoalsPage />);
+    const g = mount(<SettingsPageView pageId="goals" />);
     await flush();
     expect(get(g, 'prompt-goal.judge.core-open')).toBeTruthy();
   });
 
   it('writes the check-in interval, and ignores a value that is not a positive whole number', async () => {
-    const r = mount(<AgentPage />);
+    const r = mount(<SettingsPageView pageId="agent" />);
     await flush();
     expect(get(r, 'watch-check-in-minutes').props.value).toBe('60');
     await actAsync(() => get(r, 'watch-check-in-minutes').props.onChangeText('0'));
@@ -149,7 +129,7 @@ describe('Settings prompts', () => {
         },
       },
     });
-    const r = mount(<AgentPage />);
+    const r = mount(<SettingsPageView pageId="agent" />);
     await flush();
     expect(textOf(get(r, 'prompt-agent.watch-check-in-shown'))).toBe('Mine.');
     expect(textOf(get(r, 'prompt-agent.watch-check-in-state'))).toBe('Edited');
@@ -158,7 +138,7 @@ describe('Settings prompts', () => {
 
 describe('Settings → Meetings models and timing', () => {
   it('shows the default meeting models and writes the interval, with no transcription model field', async () => {
-    const r = mount(<MeetingsPage />);
+    const r = mount(<SettingsPageView pageId="meetings" />);
     await flush();
     expect(get(r, 'meeting-analysis-model')).toBeTruthy();
     expect(get(r, 'meeting-cleanup-model')).toBeTruthy();
@@ -213,9 +193,8 @@ describe("a recognised person's prompt", () => {
 
   it('is opened from Who is speaking on Voice calls, and opens its editor', async () => {
     seedPeople('');
-    const r = mount(<VoicePage />);
+    const r = mount(<SettingsPageView pageId="voice" />);
     await flush();
-    await actAsync(() => get(r, 'voice-more-speakers').props.onPress());
     expect(textOf(get(r, 'voice-person-p1-state'))).toBe('No voice yet');
     await actAsync(() => get(r, 'voice-person-p1-edit').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({

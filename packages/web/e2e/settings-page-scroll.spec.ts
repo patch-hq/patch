@@ -26,7 +26,7 @@ test.describe('Settings page scrolling — desktop', () => {
   test.beforeEach(async ({ page }) => {
     await stubSettingsApi(page);
     await page.goto(settingsUrl('provider-settings'));
-    await expect(page.getByTestId('harness-config')).toBeVisible();
+    await expect(page.getByTestId('settings-provider-settings')).toBeVisible();
   });
 
   test('the window has nothing to scroll — the shell is exactly one viewport tall', async ({
@@ -132,7 +132,7 @@ test.describe('Settings page scrolling — phone', () => {
   test('the window never scrolls; the settings route is the one scroller', async ({ page }) => {
     await stubSettingsApi(page);
     await page.goto(settingsUrl('provider-settings'));
-    await expect(page.getByTestId('harness-config')).toBeVisible();
+    await expect(page.getByTestId('settings-provider-settings')).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 5000));
     await page.waitForTimeout(150);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);

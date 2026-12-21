@@ -15,11 +15,7 @@ import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { fonts, radii, space, textMin, useTheme } from '../../src/lib/theme';
-import {
-  isExperimentalPage,
-  SETTINGS_GROUPS,
-  visibleSettingsPages,
-} from '../../src/components/settings/pages';
+import { SETTINGS_GROUPS, settingsPagesFor } from '@patch/wire/settings';
 import { GroupLabel } from '../../src/components/settings/ui';
 import { useUpdatesBehind } from '../../src/components/settings/VersionSection';
 
@@ -89,7 +85,7 @@ export default function SettingsScreen(): React.ReactElement {
           <View style={{ marginHorizontal: space.xs, marginBottom: -2 }}>
             <GroupLabel>{group}</GroupLabel>
           </View>
-          {visibleSettingsPages((k) => prefs?.[k] === true)
+          {settingsPagesFor('phone', prefs)
             .filter((p) => p.group === group)
             .map((p) => (
               <Pressable
@@ -123,7 +119,7 @@ export default function SettingsScreen(): React.ReactElement {
                     >
                       {p.title}
                     </Text>
-                    {isExperimentalPage(p.id) ? (
+                    {p.experimental !== undefined ? (
                       <View
                         testID={`settings-exp-${p.id}`}
                         accessibilityLabel="Experimental"

@@ -4,6 +4,8 @@
 // account shows its last four, never the key, and every change settles on the
 // server's answer. The strategy is the agent's own.
 
+import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -18,7 +20,6 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ProvidersPage } from '../src/components/settings/ProvidersPage';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import {
@@ -28,6 +29,7 @@ import {
   putSettings,
   currentSettings,
 } from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/rest', () => {
   class ApiError extends Error {
@@ -78,7 +80,7 @@ function seed(acp?: (typeof WORK)[]): void {
 
 const mounted: ReactTestRenderer[] = [];
 async function open(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProvidersPage />);
+  const r = renderRN(<SettingsPageView pageId="providers" />);
   mounted.push(r);
   await flush();
   return r;
@@ -92,6 +94,7 @@ afterEach(() => {
   });
 });
 beforeEach(() => {
+  useUiStore.setState({ errors: [] });
   vi.clearAllMocks();
   __clearLastAlert();
   resetHosts();
@@ -145,7 +148,9 @@ describe('mobile Settings → Providers → ACP agents', () => {
       get(r, 'add-acp-gemini-submit').props.onPress();
       await flush();
     });
-    expect(__getLastAlert()?.message).toBe('The provider refused this key (HTTP 400)');
+    expect(useUiStore.getState().errors.map(toastText).join(' ')).toContain(
+      'The provider refused this key (HTTP 400)',
+    );
     expect(query(r, 'add-acp-gemini-input')).not.toBeNull();
   });
 

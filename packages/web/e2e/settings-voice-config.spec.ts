@@ -77,7 +77,7 @@ test.describe('Settings — Voice calls', () => {
   test.beforeEach(async ({ page }) => {
     await stubSettingsApi(page);
     await page.goto(settingsUrl('voice'));
-    await expect(page.getByTestId('settings-calls')).toBeVisible();
+    await expect(page.getByTestId('settings-voice')).toBeVisible();
   });
 
   test('four providers, Local first; the model, then the voice and how it sounds', async ({
@@ -128,22 +128,15 @@ test.describe('Settings — Voice calls', () => {
   });
 
   test('Agents calling you and Calls', async ({ page }) => {
-    await expect(page.getByTestId('settings-agents-calling-summary')).toHaveText('On');
-    await page.getByTestId('settings-agents-calling-toggle').click();
     await expect(page.getByTestId('agents-can-call-row')).toContainText('Agents can call you');
     await expect(page.getByTestId('agent-call-auto-answer-row')).toContainText(
       'Answer automatically in hands-free',
     );
-    await expect(page.getByTestId('pause-when-quiet').locator('button')).toHaveText([
-      'Off',
-      '2 min',
-      '5 min',
-      '10 min',
-      '30 min',
-    ]);
-    await expectChosen(page, 'pause-when-quiet', 'Off');
-    await page.getByTestId('pause-when-quiet-5').click();
-    await expectChosen(page, 'pause-when-quiet', '5 min');
+    const quiet = page.getByTestId('pause-when-quiet');
+    await expect(quiet.locator('option')).toHaveText(['Off', '2 min', '5 min', '10 min', '30 min']);
+    await expect(quiet).toHaveValue('0');
+    await quiet.selectOption('5');
+    await expect(quiet).toHaveValue('5');
   });
 
   test('Call with: one setting for every call button and every voice device, Voice agent by default', async ({
@@ -206,15 +199,13 @@ test.describe('Settings — Voice calls', () => {
         },
       });
     });
-    await expect(page.getByTestId('voice-usage-summary')).toHaveText('3 calls this month');
-    await page.getByTestId('voice-usage-toggle').click();
     await expect(page.getByTestId('voice-usage-month')).toContainText(
       '3 calls · 12,000 tokens · 7,400 ElevenLabs credits',
     );
     await expect(page.getByTestId('voice-usage-plan')).toContainText(
       '41,304 of 185,575 credits used',
     );
-    await expect(page.getByTestId('settings-voice-more')).not.toContainText('$');
+    await expect(page.getByTestId('settings-voice')).not.toContainText('$');
   });
 
   test('a hosted provider whose key the account lacks says so, with a Set up action', async ({
@@ -361,7 +352,6 @@ test.describe('Settings — Direct calls on Deepgram Flux', () => {
       'Deepgram Flux',
     ]);
     // Until Flux is chosen, the Smart Turn rows show and Flux's do not.
-    await page.getByTestId('speech-fine-tuning-toggle').click();
     await expect(page.getByTestId('flux-eot-threshold')).toHaveCount(0);
     await expect(page.getByTestId('direct-pause')).toBeVisible();
 
@@ -441,8 +431,8 @@ test.describe('Settings — Dictation, one engine per device', () => {
   test('Meetings has its own page', async ({ page }) => {
     await stubSettingsApi(page);
     await page.goto(settingsUrl('meetings'));
-    await expect(page.getByTestId('meeting-engine-pills')).toBeVisible();
+    await expect(page.getByTestId('meeting-engine')).toBeVisible();
     await page.getByTestId('settings-nav-dictation').click();
-    await expect(page.getByTestId('meeting-engine-pills')).toHaveCount(0);
+    await expect(page.getByTestId('meeting-engine')).toHaveCount(0);
   });
 });

@@ -4,6 +4,8 @@
 // write-only value, Revoke asks first, and an organisation-level Anthropic key
 // takes a workspace ID.
 
+import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -18,10 +20,10 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => {
@@ -63,7 +65,7 @@ function state(providerKeys = KEYS) {
 
 const mounted: ReactTestRenderer[] = [];
 async function openKeys(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ServicesPage />);
+  const r = renderRN(<SettingsPageView pageId="services" />);
   mounted.push(r);
   return r;
 }
@@ -80,6 +82,7 @@ function pressAlertButton(text: string): Promise<void> {
 }
 
 beforeEach(() => {
+  useUiStore.setState({ errors: [] });
   vi.clearAllMocks();
   __clearLastAlert();
   resetHosts();
@@ -101,7 +104,7 @@ describe('mobile Settings → Connected services → provider keys (shared, spec
   it('says it is loading until the shared settings arrive', async () => {
     putSettings(null);
     const r = await openKeys();
-    expect(queryHost(r.root, byTestId('providers-keys-loading'))).not.toBeNull();
+    expect(queryHost(r.root, byTestId('services-loading'))).not.toBeNull();
   });
 
   it('never names a host or an environment, and offers no adopt', async () => {
@@ -142,7 +145,9 @@ describe('mobile Settings → Connected services → provider keys (shared, spec
       findHost(r.root, byTestId('provider-key-openai-save')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()?.message).toBe('A key must be at least 16 characters');
+    expect(useUiStore.getState().errors.map(toastText).join(' ')).toContain(
+      'A key must be at least 16 characters',
+    );
     expect(queryHost(r.root, byTestId('provider-key-openai-input'))).not.toBeNull();
   });
 

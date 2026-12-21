@@ -26,7 +26,6 @@ import { api } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
-import { SettingsPage } from './SettingsPage';
 import {
   ButtonRow,
   Chips,
@@ -95,7 +94,7 @@ function newSalt(): string {
   return randomUUID().replace(/-/g, '');
 }
 
-export function ReportProblemPage(): React.ReactElement {
+export function ReportProblem(): React.ReactElement {
   const colors = useTheme();
   const [info, setInfo] = useState<ProblemReportInfo | null>(null);
   const [infoError, setInfoError] = useState<string | null>(null);
@@ -255,7 +254,7 @@ export function ReportProblemPage(): React.ReactElement {
 
   if (opened) {
     return (
-      <SettingsPage title="Report a problem" testID="settings-page-report">
+      <>
         {describe}
         <SettingsSection title="Finish on GitHub" testID="report-opened">
           <Row
@@ -283,7 +282,7 @@ export function ReportProblemPage(): React.ReactElement {
             </ButtonRow>
           </View>
         </SettingsSection>
-      </SettingsPage>
+      </>
     );
   }
 
@@ -293,7 +292,7 @@ export function ReportProblemPage(): React.ReactElement {
   const previewLog = previewCollected?.state === 'ready' ? previewCollected.log : null;
 
   return (
-    <SettingsPage title="Report a problem" testID="settings-page-report">
+    <>
       {describe}
       {infoError ? (
         <ErrorLine message={infoError} testID="report-info-error" onRetry={load} />
@@ -426,6 +425,6 @@ export function ReportProblemPage(): React.ReactElement {
           </ButtonRow>
         </View>
       </Modal>
-    </SettingsPage>
+    </>
   );
 }

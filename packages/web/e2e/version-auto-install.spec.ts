@@ -168,7 +168,7 @@ test.describe('version panel — updates wait to be taken', () => {
 
     await expect(page.getByTestId('update-status')).toHaveText('Up to date');
     await expect(page.getByTestId('version-last-updated')).not.toContainText('—');
-    expect((await page.getByTestId('settings-version').textContent()) ?? '').not.toMatch(
+    expect((await page.getByTestId('settings-updates').textContent()) ?? '').not.toMatch(
       /[0-9a-f]{7,}/,
     );
 

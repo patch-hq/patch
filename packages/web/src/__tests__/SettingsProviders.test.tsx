@@ -118,7 +118,7 @@ function drawn(secrets: Record<string, unknown>): SharedState {
 describe('Settings → Providers', () => {
   it('says it is loading until the shared settings arrive', () => {
     renderSettings('/settings/providers');
-    expect(screen.getByTestId('accounts-loading')).toBeInTheDocument();
+    expect(screen.getAllByTestId('accounts-loading').length).toBeGreaterThan(0);
   });
 
   it('draws a card for Claude, ChatGPT and each ACP agent that takes a key, in that order', () => {

@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { setActiveWs } from '../api/ws.js';
 import { __resetIdleDetection } from '../lib/inputPresence.js';
-import { presenceLine } from '../routes/settings/DevicesPage.js';
+import { presenceLine } from '../routes/settings/DevicesRows.js';
 import {
   makeFetch,
   preferencesServer,
@@ -60,15 +60,13 @@ describe('Settings → Notifications → Send to my phone after', () => {
     browserWith(null);
     loadShared({ settings: {} });
     renderSettings('/settings/notifications');
-    expect(await screen.findByTestId('send-to-phone-after-pills-1m')).toHaveAttribute(
+    expect(await screen.findByTestId('send-to-phone-after-1m')).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    expect(screen.getByTestId('send-to-phone-after-pills-1m')).toHaveTextContent('1 minute');
-    expect(screen.getByTestId('send-to-phone-after-pills-5m')).toHaveTextContent('5 minutes');
-    expect(screen.getByTestId('send-to-phone-after-pills-lock')).toHaveTextContent(
-      'Only when I lock',
-    );
+    expect(screen.getByTestId('send-to-phone-after-1m')).toHaveTextContent('1 minute');
+    expect(screen.getByTestId('send-to-phone-after-5m')).toHaveTextContent('5 minutes');
+    expect(screen.getByTestId('send-to-phone-after-lock')).toHaveTextContent('Only when I lock');
   });
 
   it('writes the choice as a shared setting', async () => {
@@ -77,15 +75,15 @@ describe('Settings → Notifications → Send to my phone after', () => {
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     loadShared({ settings: { sendToPhoneAfter: '1m' } });
     renderSettings('/settings/notifications');
-    fireEvent.click(await screen.findByTestId('send-to-phone-after-pills-lock'));
+    fireEvent.click(await screen.findByTestId('send-to-phone-after-lock'));
     await waitFor(() => expect(server.writes).toContainEqual({ sendToPhoneAfter: 'lock' }));
-    fireEvent.click(screen.getByTestId('send-to-phone-after-pills-5m'));
+    fireEvent.click(screen.getByTestId('send-to-phone-after-5m'));
     await waitFor(() => expect(server.writes).toContainEqual({ sendToPhoneAfter: '5m' }));
   });
 });
 
 describe('Settings → Notifications → no phone paired', () => {
-  it('hides the send-to-phone delay', async () => {
+  it('still offers the send-to-phone delay: the definition shows it whether or not a phone is linked', async () => {
     browserWith(null);
     vi.stubGlobal(
       'fetch',
@@ -106,7 +104,7 @@ describe('Settings → Notifications → no phone paired', () => {
     loadShared({ settings: {} });
     renderSettings('/settings/notifications');
     await screen.findByTestId('notifications-device-mac');
-    expect(screen.queryByTestId('send-to-phone-after')).toBeNull();
+    expect(screen.getByTestId('send-to-phone-after')).toBeInTheDocument();
   });
 });
 

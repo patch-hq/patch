@@ -9,15 +9,15 @@ test.describe('Settings → Goals → Stringency', () => {
   }) => {
     const server = await stubSettingsApi(page);
     await page.goto(settingsUrl('goals'));
-    const select = page.getByTestId('goal-stringency');
-    await expect(select).toHaveValue('2');
-    expect(await select.locator('option').allTextContents()).toEqual([
+    const pills = page.getByTestId('goal-stringency');
+    await expect(page.getByTestId('goal-stringency-2')).toHaveAttribute('aria-pressed', 'true');
+    expect(await pills.getByRole('button').allTextContents()).toEqual([
       '1 · Trust the agent',
       '2 · Review',
       '3 · Full verification',
     ]);
     await page.screenshot({ path: process.env['GS_SHOT'] ?? 'test-results/goal-stringency.png' });
-    await select.selectOption('3');
+    await page.getByTestId('goal-stringency-3').click();
     await expect.poll(() => server.patches).toContainEqual({ goalStringency: 3 });
   });
 });

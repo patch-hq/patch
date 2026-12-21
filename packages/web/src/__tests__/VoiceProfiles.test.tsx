@@ -54,11 +54,10 @@ function seed(voiceProfiles: VoiceProfile[], provider: 'gemini' | 'openai' = 'op
   });
 }
 
-/** Settings → Voice calls with Who is speaking opened into its own card. */
+/** Settings → Voice calls, Who is speaking. */
 async function openSpeakers(): Promise<void> {
   renderSettings('/settings/voice');
-  fireEvent.click(await screen.findByTestId('voice-more-speakers-open'));
-  await screen.findByTestId('settings-voice-profiles');
+  await screen.findByTestId('voice-profile-add-open');
 }
 
 const lastProfiles = (writes: Record<string, unknown>[]): VoiceProfile[] =>
@@ -111,7 +110,6 @@ describe('Settings → Voice calls → Who is speaking', () => {
     seed([]);
     serve();
     renderSettings('/settings/voice');
-    fireEvent.click(await screen.findByTestId('voice-instructions-section-toggle'));
     expect((await screen.findByTestId('prompt-voice.guest-open')).getAttribute('href')).toBe(
       '/app/settings/prompts?prompt=voice.guest',
     );

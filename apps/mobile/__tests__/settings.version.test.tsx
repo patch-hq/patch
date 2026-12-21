@@ -9,13 +9,14 @@
 // regardless of where the suite runs (Node reads TZ on the next Date op).
 process.env.TZ = 'UTC';
 
+import { SettingsPageView } from '../src/components/settings/PageView';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import type { VersionReport } from '@patch/wire';
 import { beginSession, clearExitLog, readExitLog } from '../src/lib/exitLog';
 import {
-  UpdatesPage,
+  UpdatesStatus,
   formatWhen,
   useUpdatesBehind,
 } from '../src/components/settings/VersionSection';
@@ -116,6 +117,7 @@ const NEEDS_INSTALL = {
 beforeEach(() => {
   clearExitLog();
   beginSession();
+  seedSettings();
   vi.mocked(api.version).mockReset().mockResolvedValue(REPORT);
   wsMock.send.mockReset();
   __resetRouterMock();
@@ -135,7 +137,7 @@ beforeEach(() => {
 });
 
 async function mount(): Promise<ReactTestRenderer> {
-  const r = renderRN(<UpdatesPage />);
+  const r = renderRN(<SettingsPageView pageId="updates" />);
   await flush();
   return r;
 }
@@ -162,9 +164,9 @@ describe('formatWhen', () => {
 });
 
 describe('Settings — Updates — page', () => {
-  it('is titled Updates with Check now in the header', async () => {
+  it('is titled Updates with Check now beside the status', async () => {
     const r = await mount();
-    expect(findHost(r.root, byTestId('settings-version'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('settings-page-updates'))).toBeTruthy();
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Updates');
     const btn = findHost(r.root, byTestId('check-updates'));
     expect(textOf(btn)).toBe('Check now');
@@ -223,7 +225,7 @@ describe('Settings — Updates — page', () => {
 
   it('says Checking until the report arrives, not Up to date', () => {
     vi.mocked(api.version).mockReturnValue(new Promise(() => {}));
-    const r = renderRN(<UpdatesPage />);
+    const r = renderRN(<SettingsPageView pageId="updates" />);
     expect(status(r)).toBe('Checking for updates…');
   });
 
@@ -422,7 +424,7 @@ describe('Settings — Updates — update mode', () => {
     seedSettings();
     vi.mocked(api.setPreferences).mockResolvedValue({ preferences: {} } as never);
     const r = await mount();
-    const toggle = findHost(r.root, byTestId('auto-update'));
+    const toggle = findHost(r.root, byTestId('auto-update-toggle'));
     expect(toggle.props.value).toBe(true);
     await actAsync(async () => {
       toggle.props.onValueChange(false);
@@ -479,7 +481,7 @@ describe("Patch Voice's Updates", () => {
     return (typeof style === 'function' ? style({ pressed: false }) : style).borderColor;
   };
   const mountVoice = async (): Promise<ReactTestRenderer> => {
-    const r = renderRN(<UpdatesPage voiceOnly />);
+    const r = renderRN(<UpdatesStatus voiceOnly />);
     await flush();
     return r;
   };
@@ -496,7 +498,7 @@ describe("Patch Voice's Updates", () => {
       expect(queryHost(card, byTestId(id)), id).not.toBeNull();
     }
     for (const id of [
-      'auto-update',
+      'auto-update-toggle',
       'updates-mode',
       'version-phone',
       'updates-last-checked',

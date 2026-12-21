@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, renderHook } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useModelOptions } from '../routes/settings/modelOptions.js';
+import { useModelOptions } from '@patch/client';
 import { ConnectRoute } from '../routes/ConnectRoute.js';
 import { resetModelCatalog, setModelCatalog } from '@patch/client';
 import {

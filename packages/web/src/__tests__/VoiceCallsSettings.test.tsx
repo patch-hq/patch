@@ -517,9 +517,9 @@ describe('Voice agent', () => {
     renderSettings('/settings/voice');
     await screen.findByTestId('voice-agent-sound');
     fireEvent.click(screen.getByTestId('voice-agent-sound-toggle'));
-    const group = screen.getByTestId('settings-calls');
+    const group = screen.getByTestId('settings-voice');
     const titles = [...group.querySelectorAll('.set-row-title')].map((t) => t.textContent);
-    expect(titles).toEqual([
+    expect(titles.slice(0, titles.indexOf('Call sounds') + 1)).toEqual([
       'Call with',
       'Voice agent',
       // ElevenLabs' model is the one behind the voice, not the voice itself.
@@ -538,10 +538,9 @@ describe('Voice agent', () => {
       'Call sounds',
     ]);
     // Video is a section of its own; the cost guards apply to every call.
-    const rows = (id: string) =>
-      [...screen.getByTestId(id).querySelectorAll('.set-row-title')].map((t) => t.textContent);
-    expect(rows('settings-video')).toEqual(['Video sharpness']);
-    expect(rows('settings-cost')).toEqual(['Warn when a call costs', 'End a call at a cost']);
+    expect(titles).toEqual(
+      expect.arrayContaining(['Video sharpness', 'Warn when a call costs', 'End a call at a cost']),
+    );
     expect(screen.getByTestId('voice-agent-stability-value')).toHaveTextContent('0.5');
     expect(screen.getByTestId('voice-agent-speed-value')).toHaveTextContent('1×');
     expect(screen.getByTestId('voice-agent-stability-row')).toHaveTextContent('Expressive');
@@ -675,9 +674,6 @@ describe('Agents calling you and Calls', () => {
   it('Answer automatically is offered only while agents can call', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    // Folded away, saying only whether it is on.
-    expect(await screen.findByTestId('settings-agents-calling-summary')).toHaveTextContent('On');
-    fireEvent.click(screen.getByTestId('settings-agents-calling-toggle'));
     expect(await screen.findByTestId('agent-call-auto-answer-row')).toHaveTextContent(
       'Answer automatically in hands-free',
     );
@@ -692,14 +688,16 @@ describe('Agents calling you and Calls', () => {
   it('Pause when quiet for: Off by default, and writes the minutes', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    const pills = await screen.findByTestId('pause-when-quiet');
-    expect(
-      within(pills)
-        .getAllByRole('button')
-        .map((b) => b.textContent),
-    ).toEqual(['Off', '2 min', '5 min', '10 min', '30 min']);
-    expect(screen.getByTestId('pause-when-quiet-0')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('pause-when-quiet-10'));
+    const select = (await screen.findByTestId('pause-when-quiet')) as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual([
+      'Off',
+      '2 min',
+      '5 min',
+      '10 min',
+      '30 min',
+    ]);
+    expect(select.value).toBe('0');
+    fireEvent.change(select, { target: { value: '10' } });
     await waitFor(() => expect(server.writes).toContainEqual({ pauseWhenQuietMinutes: 10 }));
   });
 
@@ -730,10 +728,12 @@ describe('Video and spend guards', () => {
     const server = setup();
     renderSettings('/settings/voice');
     const input = await screen.findByTestId('voice-start-messages');
-    expect(input).toHaveValue(10);
+    expect(input).toHaveValue('10');
     fireEvent.change(input, { target: { value: '25' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ voiceStartMessages: 25 }));
     fireEvent.change(input, { target: { value: '2.5' } });
+    fireEvent.blur(input);
     expect(server.writes).not.toContainEqual({ voiceStartMessages: 2.5 });
   });
 
@@ -741,8 +741,9 @@ describe('Video and spend guards', () => {
     const server = setup();
     renderSettings('/settings/voice');
     const input = await screen.findByTestId('call-cost-warn');
-    expect(input).toHaveValue(1);
+    expect(input).toHaveValue('1');
     fireEvent.change(input, { target: { value: '2.5' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ callCostWarnUsd: 2.5 }));
   });
 
@@ -754,7 +755,7 @@ describe('Video and spend guards', () => {
     expect(screen.queryByTestId('call-cost-stop-usd')).toBeNull();
     fireEvent.click(toggle);
     await waitFor(() => expect(server.writes).toContainEqual({ callCostAutoStop: true }));
-    expect(await screen.findByTestId('call-cost-stop-usd')).toHaveValue(5);
+    expect(await screen.findByTestId('call-cost-stop-usd')).toHaveValue('5');
   });
 });
 
@@ -785,7 +786,6 @@ describe('Voice devices follow the call', () => {
   it('a device has no way of answering of its own, and no speaking-aloud prompt', async () => {
     setup();
     renderSettings('/settings/voice');
-    fireEvent.click(await screen.findByTestId('voice-more-devices-open'));
     expect(await screen.findByTestId('voice-device-add-open')).toBeInTheDocument();
     expect(screen.queryByTestId('voice-device-answer')).toBeNull();
     expect(screen.queryByTestId('prompt-voice-device')).toBeNull();
@@ -795,7 +795,6 @@ describe('Voice devices follow the call', () => {
   it('the shared speech engine a direct answer reads aloud with is under Spoken alerts', async () => {
     setup();
     renderSettings('/settings/voice');
-    fireEvent.click(await screen.findByTestId('settings-spoken-speech-toggle'));
     expect(await screen.findByTestId('tts-voice')).toBeInTheDocument();
   });
 });

@@ -33,8 +33,7 @@ test.describe('settings pages — titles + values only, no explainer prose', () 
       },
     });
     await page.goto(settingsUrl('devices'));
-    await expect(page.getByRole('heading', { name: 'Devices', level: 1 })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Linked', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Linked devices', level: 1 })).toBeVisible();
     // The registered-push count is a value on the phone it is about, not a
     // heading of its own stating a bare number.
     await expect(page.getByTestId('device-phone-1')).toContainText('2 registered for push');

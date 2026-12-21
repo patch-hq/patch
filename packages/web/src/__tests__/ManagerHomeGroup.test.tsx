@@ -6,7 +6,7 @@ import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ManagerHomeGroup } from '../routes/settings/ManagerHomeGroup.js';
+import { ManagerHomeRows } from '../routes/settings/ManagerHomeGroup.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { reportHost, clearHosts } from './presenceHelpers.js';
@@ -29,7 +29,7 @@ function renderGroup(): void {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <ManagerHomeGroup />
+      <ManagerHomeRows />
       <ErrorToasts />
     </QueryClientProvider>,
   );

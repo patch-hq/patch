@@ -5,13 +5,18 @@
 // runs in Codex, an Anthropic-compatible one in Claude Code. The list is a
 // shared setting; a key is a shared secret, written once and never shown.
 
-import { usePresenceStore, usePreferencesStore, usePreference } from '@patch/client';
+import {
+  saveSettings,
+  usePreference,
+  usePreferencesStore,
+  usePresenceStore,
+  writeShared,
+} from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { patchShared, writeShared } from './sharedWrite.js';
 import { Group, Note, Row } from './ui.js';
 
 export const API_LABEL: Record<ModelEndpointApi, string> = {
@@ -66,7 +71,7 @@ export function ModelEndpoints(): JSX.Element {
         : {}),
     };
     await busyWhile(async () => {
-      if (!(await patchShared('Model endpoint', { modelEndpoints: [...endpoints, endpoint] })))
+      if (!(await saveSettings('Model endpoint', { modelEndpoints: [...endpoints, endpoint] })))
         return;
       const key = d.key.trim();
       if (key && !(await writeShared('Endpoint key', () => api.setEndpointKey(endpoint.id, key))))
@@ -84,7 +89,7 @@ export function ModelEndpoints(): JSX.Element {
     });
     if (!ok) return;
     await busyWhile(() =>
-      patchShared('Model endpoint', { modelEndpoints: endpoints.filter((x) => x.id !== e.id) }),
+      saveSettings('Model endpoint', { modelEndpoints: endpoints.filter((x) => x.id !== e.id) }),
     );
   }
 

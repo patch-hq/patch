@@ -14,7 +14,7 @@ vi.mock('@patch/wire', async (importOriginal) => ({
 }));
 
 import { TimeZoneOffer } from '../components/TimeZoneOffer.js';
-import { AccountPage } from '../routes/settings/AccountPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '@patch/client';
@@ -114,7 +114,7 @@ describe('Settings → Account time zone', () => {
     render(
       <SettingsFrame>
         <QueryClientProvider client={new QueryClient()}>
-          <AccountPage />
+          <SettingsPageView pageId="account" />
         </QueryClientProvider>
       </SettingsFrame>,
     );

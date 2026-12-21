@@ -25,7 +25,7 @@ import {
 import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { type Connection, useChatStore } from '@patch/client';
-import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '../routes/settings/pages.js';
+import { SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from '@patch/wire/settings';
 import type { Kind, Ref, RefOf, Tab } from '../model/types.js';
 
 export interface TitleCtx {

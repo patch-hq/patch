@@ -1,3 +1,4 @@
+import { writeShared } from '@patch/client';
 // One provider key on Settings → Connected services: its status line and Add / Replace /
 // Revoke. The key goes in a write-only field and is never shown back.
 
@@ -14,8 +15,6 @@ import {
 } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { writeShared } from './sharedWrite.js';
-import { WorkspaceForm } from './WorkspaceForm.js';
 
 type Entry = Omit<SharedSecretsSummary['providerKeys'][number], 'id'> & { id: ProviderKeyId };
 
@@ -28,11 +27,9 @@ export function ProviderKeyRow(props: {
   const { label } = providerKeyInfo(k.id);
   const row = `provider-key-${k.id}`;
   const status = providerKeyStatus(k);
-  const [editing, setEditing] = useState<'key' | 'workspace' | null>(null);
+  const [editing, setEditing] = useState<'key' | null>(null);
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
-  // An organisation-level Anthropic key works only once a workspace is named.
-  const workspaceAsked = k.set && (k.check?.needsWorkspace === true || !!k.workspaceId);
   const close = (): void => {
     setEditing(null);
     setDraft('');
@@ -82,17 +79,6 @@ export function ProviderKeyRow(props: {
         </div>
         {editing !== null ? null : (
           <div className="set-row-ctrl">
-            {workspaceAsked ? (
-              <button
-                type="button"
-                className={`btn${k.workspaceId ? '' : ' btn-primary'}`}
-                data-testid={`${row}-workspace-edit`}
-                disabled={!reachable || busy}
-                onClick={() => setEditing('workspace')}
-              >
-                {k.workspaceId ? 'Change workspace' : 'Set workspace'}
-              </button>
-            ) : null}
             <button
               type="button"
               className={`btn${k.set ? '' : ' btn-primary'}`}
@@ -116,15 +102,6 @@ export function ProviderKeyRow(props: {
           </div>
         )}
       </div>
-      {editing === 'workspace' ? (
-        <WorkspaceForm
-          testid={`${row}-workspace`}
-          initial={k.workspaceId ?? ''}
-          disabled={!reachable || busy}
-          onSave={(id) => void run('Anthropic workspace', () => api.setAnthropicWorkspace(id))}
-          onCancel={close}
-        />
-      ) : null}
       {editing === 'key' ? (
         <form
           className="set-inline"

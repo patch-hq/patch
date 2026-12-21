@@ -1,3 +1,4 @@
+import { problemText } from '@patch/client';
 // ContextPanel — "What the agent received": everything a chat's agent was handed, by where it came
 // from, with how much Patch knows about each piece. Opened from the chat's ⋯ menu, and from a goal
 // row's ruling. It is its own column on the right, like the Tools panel.
@@ -23,7 +24,6 @@ import { api } from '../api/rest.js';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { problemText } from '../routes/settings/sharedWrite.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { OpenableLink } from './OpenableLink.js';

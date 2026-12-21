@@ -10,9 +10,9 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { api } from '../../api/rest';
 import { OptionPicker } from '../OptionPicker';
-import { SettingsSection } from '../SettingsSection';
 import { hostName, sortedHosts } from './hostText';
 import { ButtonRow, ErrorLine, Field, SettingsButton } from './ui';
+import { WithSettings } from './ui';
 import { Row } from '../ui/Row';
 
 interface Pending {
@@ -23,7 +23,7 @@ interface Pending {
 /** Where the Manager works when no folder is set (spec/06 § Where special threads run). */
 const DEFAULT_MANAGER_FOLDER_LABEL = '~/.patch/threads/manager';
 
-export function ManagerHomeSection({ folder }: { folder: string }): React.ReactElement {
+function ManagerHomeRows({ folder }: { folder: string }): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
   const [current, setCurrent] = React.useState<string | null | undefined>(undefined);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -76,7 +76,7 @@ export function ManagerHomeSection({ folder }: { folder: string }): React.ReactE
 
   const shown = pending?.hostId ?? current ?? null;
   return (
-    <SettingsSection title="Home" testID="settings-manager-home">
+    <>
       <Row
         title="Home host"
         subtitle="Runs the Manager"
@@ -133,7 +133,7 @@ export function ManagerHomeSection({ folder }: { folder: string }): React.ReactE
         </Row>
       ) : null}
       <ManagerFolderRow folder={folder} />
-    </SettingsSection>
+    </>
   );
 }
 
@@ -209,5 +209,13 @@ function ManagerFolderRow({ folder }: { folder: string }): React.ReactElement {
         />
       </ButtonRow>
     </Row>
+  );
+}
+
+export function ManagerHome(): React.ReactElement {
+  return (
+    <WithSettings testID="manager-home">
+      {(data) => <ManagerHomeRows folder={data.preferences.managerFolder} />}
+    </WithSettings>
   );
 }

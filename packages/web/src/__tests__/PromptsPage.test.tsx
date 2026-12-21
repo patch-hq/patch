@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { ErrorToasts } from '../components/ErrorToasts.js';
-import { PromptsPage } from '../routes/settings/PromptsPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { RequestedPromptProvider } from '../routes/settings/ui.js';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import {
@@ -44,7 +44,7 @@ describe('Settings → Prompts', () => {
   it('lists the catalogue by group, each prompt with a Default chip', async () => {
     serve();
     renderSettings('/settings/prompts');
-    expect(await screen.findByTestId('settings-prompts-page')).toBeTruthy();
+    expect(await screen.findByTestId('settings-prompts')).toBeTruthy();
     expect(screen.getByTestId('prompts-group-Goal judge')).toBeTruthy();
     expect(screen.getByTestId('prompt-goal.judge.core-state').textContent).toBe('Default');
     expect(screen.getByTestId('prompt-goal.judge.core-shown').textContent).toBe(
@@ -168,7 +168,7 @@ describe('Settings → Prompts', () => {
       },
     });
     renderSettings('/settings/prompts');
-    await screen.findByTestId('settings-prompts-page');
+    await screen.findByTestId('settings-prompts');
     fireEvent.click(screen.getByTestId('prompts-filter-Edited'));
     expect(screen.getByTestId('prompt-note.goal-set')).toBeTruthy();
     expect(screen.queryByTestId('prompt-goal.judge.core')).toBeNull();
@@ -200,7 +200,7 @@ describe('Settings → Prompts', () => {
       },
     });
     renderSettings('/settings/prompts');
-    await screen.findByTestId('settings-prompts-page');
+    await screen.findByTestId('settings-prompts');
     fireEvent.click(screen.getByTestId('prompts-more-Notes added to a chat'));
     expect(await screen.findByTestId('prompt-note.goal-set-moved')).toBeTruthy();
   });
@@ -233,7 +233,7 @@ describe('Settings → Prompts', () => {
     render(
       <SettingsFrame>
         <RequestedPromptProvider value={target.id}>
-          <PromptsPage />
+          <SettingsPageView pageId="prompts" />
         </RequestedPromptProvider>
         <ErrorToasts />
       </SettingsFrame>,

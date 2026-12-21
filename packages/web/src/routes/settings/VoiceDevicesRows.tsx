@@ -6,12 +6,11 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { usePreferencesStore } from '@patch/client';
+import { problemText, usePreferencesStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { voiceDeviceState } from '@patch/wire/audio';
 import { Chip, Row } from './ui.js';
-import { useDevices, type LinkedDevice } from './DevicesPage.js';
-import { problemText } from './sharedWrite.js';
+import { useDevices, type LinkedDevice } from './DevicesRows.js';
 import { serverOrigin } from '../../lib/serverOrigin.js';
 
 /** Where the Voice PE firmware's web setup page lives. */

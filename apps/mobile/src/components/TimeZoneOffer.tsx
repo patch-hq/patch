@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { runtimeTimeZone, timeZoneAction, timeZoneOfferText } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { readNotNow, writeNotNow } from '../lib/timezoneOffer';
-import { patchShared } from './settings/sharedWrite';
+import { saveSettings } from '@patch/client';
 import { SettingsButton } from './settings/ui';
 
 export function TimeZoneOffer(): React.ReactElement | null {
@@ -22,7 +22,7 @@ export function TimeZoneOffer(): React.ReactElement | null {
   const action = timeZoneAction(setting, device, notNow);
 
   React.useEffect(() => {
-    if (action.kind === 'set') void patchShared('Time zone', { timezone: action.zone });
+    if (action.kind === 'set') void saveSettings('Time zone', { timezone: action.zone });
   }, [action.kind, device]);
 
   if (action.kind !== 'offer') return null;
@@ -51,7 +51,7 @@ export function TimeZoneOffer(): React.ReactElement | null {
         <SettingsButton
           testID="timezone-offer-update"
           label="Update"
-          onPress={() => void patchShared('Time zone', { timezone: action.zone })}
+          onPress={() => void saveSettings('Time zone', { timezone: action.zone })}
         />
         <SettingsButton
           testID="timezone-offer-not-now"

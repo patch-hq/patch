@@ -136,10 +136,10 @@ describe('Direct calls', () => {
     ).toEqual(['On device', 'Groq Whisper']);
     expect(screen.getByTestId('direct-stt-device')).toHaveAttribute('aria-pressed', 'false');
     // Speech to text, the agent and text to speech all show from the start, nothing chosen.
-    const titles = [...screen.getByTestId('settings-calls').querySelectorAll('.set-row-title')].map(
+    const titles = [...screen.getByTestId('settings-voice').querySelectorAll('.set-row-title')].map(
       (t) => (t.firstElementChild ?? t).textContent,
     );
-    expect(titles).toEqual([
+    const expected = [
       'Call with',
       'Speech to text',
       'Agent',
@@ -147,7 +147,8 @@ describe('Direct calls', () => {
       'How the agent answers on a call',
       'Pause when quiet for',
       'Call sounds',
-    ]);
+    ];
+    expect([...new Set(titles.filter((t) => expected.includes(t ?? '')))]).toEqual(expected);
     expect(screen.getByTestId('direct-tts-device')).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByTestId('direct-agent')).toHaveTextContent("The chat's own agent");
     // No list of devices: the setting is the account's.
@@ -268,15 +269,13 @@ describe('Direct calls', () => {
     expect(server.writes[0]).toEqual({ directCall: { stt: { engine: 'device' } } });
   });
 
-  it('thresholds and timings are folded under Fine tuning, Default until one is picked', async () => {
+  it('thresholds and timings are listed with the call setup, at their defaults until one is picked', async () => {
     setup();
     renderSettings('/settings/voice');
-    const group = await screen.findByTestId('settings-speech-detection');
-    expect(screen.getByTestId('speech-fine-tuning-summary')).toHaveTextContent('Default');
-    expect(screen.queryByTestId('direct-vad-threshold')).toBeNull();
-    fireEvent.click(screen.getByTestId('speech-fine-tuning-toggle'));
-    expect([...group.querySelectorAll('.set-row-title')].map((t) => t.textContent)).toEqual([
-      'Fine tuning',
+    const page = await screen.findByTestId('settings-voice');
+    expect(await screen.findByTestId('direct-vad-threshold')).toBeInTheDocument();
+    const titles = [...page.querySelectorAll('.set-row-title')].map((t) => t.textContent);
+    const tuning = [
       'Speech sensitivity threshold',
       'Shortest speech that counts',
       'Finished-speaking threshold',
@@ -286,40 +285,44 @@ describe('Direct calls', () => {
       'Speech ends below the threshold by',
       'Pause before checking',
       'Wait before replying',
-    ]);
+    ];
+    expect(titles.filter((t) => tuning.includes(t ?? ''))).toEqual(tuning);
   });
 
   it('speech detection: Pipecat’s defaults show until picked, and each pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
     const slider = await screen.findByTestId('direct-vad-threshold');
     expect(slider).toHaveValue('0.7');
-    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.70');
-    expect(screen.getByTestId('direct-vad-min-speech')).toHaveValue(200);
+    expect(screen.getByTestId('direct-vad-min-speech')).toHaveValue('200');
     fireEvent.change(slider, { target: { value: '0.65' } });
-    expect(screen.getByTestId('direct-vad-threshold-label')).toHaveTextContent('0.65');
     expect(server.writes).toHaveLength(0);
-    fireEvent.pointerUp(slider);
+    fireEvent.keyDown(slider, { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallVadThreshold: 0.65 }));
     fireEvent.change(screen.getByTestId('direct-vad-min-speech'), { target: { value: '400' } });
+    fireEvent.keyDown(screen.getByTestId('direct-vad-min-speech'), { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallMinSpeechMs: 400 }));
-    expect(screen.getByTestId('direct-interrupt')).toHaveValue(200);
+    expect(screen.getByTestId('direct-interrupt')).toHaveValue('200');
     fireEvent.change(screen.getByTestId('direct-interrupt'), { target: { value: '0' } });
+    fireEvent.keyDown(screen.getByTestId('direct-interrupt'), { key: 'Enter' });
     await waitFor(() =>
       expect(server.writes).toContainEqual({ directCallInterruptMinSpeechMs: 0 }),
     );
     fireEvent.change(screen.getByTestId('direct-interrupt'), { target: { value: '600' } });
+    fireEvent.keyDown(screen.getByTestId('direct-interrupt'), { key: 'Enter' });
     await waitFor(() =>
       expect(server.writes).toContainEqual({ directCallInterruptMinSpeechMs: 600 }),
     );
-    expect(screen.getByTestId('direct-turn-end')).toHaveValue(3000);
+    expect(screen.getByTestId('direct-turn-end')).toHaveValue('3000');
     fireEvent.change(screen.getByTestId('direct-turn-end'), { target: { value: '45000' } });
+    fireEvent.keyDown(screen.getByTestId('direct-turn-end'), { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnEndQuietMs: 45000 }));
-    expect(screen.getByTestId('direct-pause')).toHaveValue(200);
+    expect(screen.getByTestId('direct-pause')).toHaveValue('200');
     fireEvent.change(screen.getByTestId('direct-pause'), { target: { value: '5000' } });
+    fireEvent.keyDown(screen.getByTestId('direct-pause'), { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallPauseMs: 5000 }));
     fireEvent.change(screen.getByTestId('direct-pause'), { target: { value: '-1' } });
+    fireEvent.keyDown(screen.getByTestId('direct-pause'), { key: 'Enter' });
     expect(server.writes).not.toContainEqual({ directCallPauseMs: -1 });
     fireEvent.click(screen.getByTestId('direct-turn-end-enabled'));
     await waitFor(() =>
@@ -329,7 +332,7 @@ describe('Direct calls', () => {
     const band = screen.getByTestId('direct-end-band');
     expect(band).toHaveValue('0.15');
     fireEvent.change(band, { target: { value: '0.25' } });
-    fireEvent.pointerUp(band);
+    fireEvent.keyDown(band, { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallEndBand: 0.25 }));
   });
 
@@ -356,18 +359,18 @@ describe('Direct calls', () => {
     expect(await screen.findByTestId('direct-stt-deepgram-flux')).toHaveTextContent(
       'Deepgram Flux',
     );
-    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
     const eot = await screen.findByTestId('flux-eot-threshold');
     expect(eot).toHaveValue('0.7');
-    expect(screen.getByTestId('flux-eot-timeout')).toHaveValue(5000);
+    expect(screen.getByTestId('flux-eot-timeout')).toHaveValue('5000');
     expect(screen.queryByTestId('flux-eager-threshold')).toBeNull();
     // Smart Turn's pause and the quiet timer do not apply to Flux.
     expect(screen.queryByTestId('direct-pause')).toBeNull();
     expect(screen.queryByTestId('direct-turn-end')).toBeNull();
     fireEvent.change(eot, { target: { value: '0.85' } });
-    fireEvent.pointerUp(eot);
+    fireEvent.keyDown(eot, { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallFluxEotThreshold: 0.85 }));
     fireEvent.change(screen.getByTestId('flux-eot-timeout'), { target: { value: '9000' } });
+    fireEvent.keyDown(screen.getByTestId('flux-eot-timeout'), { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallFluxEotTimeoutMs: 9000 }));
     fireEvent.click(screen.getByTestId('flux-eager-enabled'));
     await waitFor(() =>
@@ -378,31 +381,29 @@ describe('Direct calls', () => {
   it('finished-speaking threshold: Smart Turn’s 0.5 shows until set, and any value in range is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
     const slider = await screen.findByTestId('direct-turn-complete');
     expect(slider).toHaveValue('0.5');
     fireEvent.change(slider, { target: { value: '0.63' } });
-    expect(screen.getByTestId('direct-turn-complete-label')).toHaveTextContent('0.63');
     expect(server.writes).toHaveLength(0);
-    fireEvent.pointerUp(slider);
+    fireEvent.keyDown(slider, { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ directCallTurnComplete: 0.63 }));
   });
 
   it('no-speech confidence: Whisper’s 0.6 shows until picked, and a pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
-    expect(await screen.findByTestId('stt-no-speech')).toHaveValue(0.6);
+    expect(await screen.findByTestId('stt-no-speech')).toHaveValue('0.6');
     fireEvent.change(screen.getByTestId('stt-no-speech'), { target: { value: '0.4' } });
+    fireEvent.keyDown(screen.getByTestId('stt-no-speech'), { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ sttNoSpeechThreshold: 0.4 }));
   });
 
   it('word confidence: Whisper’s -1 shows until picked, and a pick is written', async () => {
     const server = setup();
     renderSettings('/settings/voice');
-    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
-    expect(await screen.findByTestId('stt-logprob')).toHaveValue(-1);
+    expect(await screen.findByTestId('stt-logprob')).toHaveValue('-1');
     fireEvent.change(screen.getByTestId('stt-logprob'), { target: { value: '-0.8' } });
+    fireEvent.keyDown(screen.getByTestId('stt-logprob'), { key: 'Enter' });
     await waitFor(() => expect(server.writes).toContainEqual({ sttLogprobThreshold: -0.8 }));
   });
 
@@ -418,7 +419,6 @@ describe('Direct calls', () => {
     for (const c of ['tone', 'stability', 'similarity', 'style', 'speed']) {
       expect(screen.getByTestId(`direct-${c}`)).toBeInTheDocument();
     }
-    expect(screen.getByTestId('direct-stability-value')).toHaveTextContent('0.7');
   });
 
   it('a setup this device cannot run says why', async () => {

@@ -9,7 +9,7 @@ const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 test('⌘F in Settings finds text on the page and Esc closes it', async ({ page }) => {
   await stubSettingsApi(page);
   await page.goto(settingsUrl('provider-settings'));
-  await expect(page.getByTestId('harness-config')).toBeVisible();
+  await expect(page.getByTestId('settings-provider-settings')).toBeVisible();
   await expect(page.getByTestId('chat-find')).toHaveCount(0);
 
   await page.keyboard.press(`${MOD}+f`);

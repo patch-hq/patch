@@ -28,16 +28,16 @@ const PAGES = [
   { id: 'mcp', title: 'Tools (MCP)', testid: 'settings-mcp' },
   { id: 'memories', title: 'Memories', testid: 'settings-memories' },
   { id: 'provider-settings', title: 'Provider settings', testid: 'settings-provider-settings' },
-  { id: 'manager', title: 'Manager', testid: 'settings-manager-page' },
+  { id: 'manager', title: 'Manager', testid: 'settings-manager' },
   { id: 'dictation', title: 'Dictation', testid: 'settings-dictation' },
   { id: 'meetings', title: 'Meetings', testid: 'settings-meetings' },
   { id: 'voice', title: 'Voice calls', testid: 'settings-voice' },
-  { id: 'hooks', title: 'Hooks', testid: 'settings-hooks-page' },
+  { id: 'hooks', title: 'Hooks', testid: 'settings-hooks' },
   { id: 'server', title: 'Server', testid: 'settings-server' },
   { id: 'hosts', title: 'Hosts', testid: 'settings-hosts' },
   { id: 'services', title: 'Connected services', testid: 'settings-services' },
   { id: 'devices', title: 'Linked devices', testid: 'settings-devices' },
-  { id: 'updates', title: 'Updates', testid: 'settings-version' },
+  { id: 'updates', title: 'Updates', testid: 'settings-updates' },
   { id: 'account', title: 'Account', testid: 'settings-account' },
 ] as const;
 
@@ -526,19 +526,6 @@ test.describe('Settings — behaviour', () => {
     await page.goto(settingsUrl('memories'));
     await expect(page.getByTestId('memory-empty')).toBeVisible();
     await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
-  });
-
-  test('Memories: the browser fills the settings panel on a wide window', async ({ page }) => {
-    await page.setViewportSize({ width: 1290, height: 900 });
-    await stubMemories(page, MEMORIES);
-    await page.goto(settingsUrl('memories'));
-    const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
-    await expect(page.getByTestId('memory-list')).toBeVisible();
-    const main = await box('.set-main');
-    const mem = await box('.set-mem');
-    expect(main.width - mem.width).toBeLessThan(90);
-    expect(main.y + main.height - (mem.y + mem.height)).toBeLessThan(60);
-    expect(mem.height).toBeGreaterThan(520);
   });
 
   test('Tools: a remote server’s token is a field of its form, saved with it, write-only, by address', async ({

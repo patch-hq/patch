@@ -8,7 +8,7 @@ import { useRouter } from 'expo-router';
 import { routeLabel } from '../config';
 import { deactivateThisDevice } from '../lib/signOut';
 import { SettingsSection } from '../components/SettingsSection';
-import { UpdatesPage } from '../components/settings/VersionSection';
+import { UpdatesStatus } from '../components/settings/VersionSection';
 import { SettingsPage } from '../components/settings/SettingsPage';
 import { GroupLabel, SettingsButton } from '../components/settings/ui';
 import { Row } from '../components/ui/Row';
@@ -24,7 +24,7 @@ export function VoiceSettings(): React.ReactElement {
   return (
     <SettingsPage title="Settings" testID="voice-settings">
       <GroupLabel>Updates</GroupLabel>
-      <UpdatesPage voiceOnly />
+      <UpdatesStatus voiceOnly />
       <SettingsSection title="Account" testID="voice-settings-account">
         <Row
           title="Server"
