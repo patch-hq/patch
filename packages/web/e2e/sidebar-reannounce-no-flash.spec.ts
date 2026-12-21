@@ -48,6 +48,7 @@ test('a reconnecting host re-announcing an archived chat never draws it in the l
           permissionMode: 'auto',
           status: 'archived',
           lastUpdated: Date.now(),
+          lastActivityAt: Date.now(),
         },
       ]);
       await frame();

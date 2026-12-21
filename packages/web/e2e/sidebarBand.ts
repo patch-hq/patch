@@ -20,6 +20,7 @@ export const SHORT_ROSTER = [
     pinned: true,
     pinnedAt: 50,
     lastUpdated: 3,
+    lastActivityAt: 3,
   },
   {
     chatId: 'chat_bus',
@@ -32,6 +33,7 @@ export const SHORT_ROSTER = [
     pinned: false,
     pinnedAt: null,
     lastUpdated: 4,
+    lastActivityAt: 4,
   },
 ];
 

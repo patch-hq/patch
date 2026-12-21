@@ -24,6 +24,7 @@ function row(chatId: string, name: string, over: Row = {}): Row {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 10,
+    lastActivityAt: 10,
     lastUserActivity: 10,
     ...over,
   };

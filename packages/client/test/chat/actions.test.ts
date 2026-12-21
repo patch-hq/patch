@@ -36,6 +36,7 @@ const row = (chatId: string, over: Partial<RowInput> = {}): RowInput => ({
   pinnedAt: null,
   disabled: false,
   lastUpdated: 1,
+  lastActivityAt: 1,
   chatStatus: { state: 'idle', since: 0 },
   ...over,
 });

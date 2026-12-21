@@ -24,6 +24,7 @@ const row = (chatId: string, lastUpdated: number, over: Record<string, unknown> 
   pinnedAt: null,
   disabled: false,
   lastUpdated,
+  lastActivityAt: lastUpdated,
   ...over,
 });
 
@@ -284,6 +285,7 @@ describe('Connection with the account feed', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
       feedPos: 12,
     });
     expect(window.localStorage.getItem('patch.feedPos')).toBe('12');

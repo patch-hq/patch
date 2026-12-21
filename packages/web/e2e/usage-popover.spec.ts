@@ -88,6 +88,7 @@ async function seed(page: Page, context: Record<string, unknown> | null): Promis
       chatStatus: { state: 'idle', since: 0 },
       folder: row.folder,
       lastUpdated: Date.now(),
+      lastActivityAt: Date.now(),
       permissionMode: 'bypassPermissions',
       context: ctx,
     });

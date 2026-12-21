@@ -40,6 +40,7 @@ describe('Connection history cursor (I1-d1/d2)', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     focusChat('c-cold');
@@ -79,6 +80,7 @@ describe('Connection history cursor (I1-d1/d2)', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     // Render durable seq 0 and 1.

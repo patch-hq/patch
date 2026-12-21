@@ -28,6 +28,7 @@ const row = (chatId: string): RowInput => ({
   pinnedAt: null,
   disabled: false,
   lastUpdated: 1,
+  lastActivityAt: 1,
   chatStatus: { state: 'idle', since: 0 },
 });
 const message = (chatId: string, seq: number, content = `m${seq}`) => ({

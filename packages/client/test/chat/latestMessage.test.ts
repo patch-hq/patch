@@ -16,6 +16,7 @@ const ENTRY: RowInput = {
   pinned: false,
   pinnedAt: null,
   lastUpdated: 1000,
+  lastActivityAt: 1000,
   pendingWake: null,
   snoozedUntil: null,
 };
@@ -58,6 +59,7 @@ describe('latest message without a subscription', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2000,
+      lastActivityAt: 2000,
       lastSeq: 9,
       lastMessagePreview: 'done and dusted',
     } as never);
@@ -74,6 +76,7 @@ describe('latest message without a subscription', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2000,
+      lastActivityAt: 2000,
       lastSeq: 2,
       lastMessagePreview: 'older still',
     } as never);

@@ -51,6 +51,7 @@ function seed(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 1_000 + i,
+      lastActivityAt: 1_000 + i,
     });
   }
   useChatStore.getState().hydrate(rows);

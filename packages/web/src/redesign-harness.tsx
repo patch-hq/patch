@@ -28,6 +28,7 @@ useChatStore.getState().hydrate([
     pinnedAt: 50,
     disabled: false,
     lastUpdated: 10,
+    lastActivityAt: 10,
   },
   {
     chatId: 'chat_bus',
@@ -41,6 +42,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 9,
+    lastActivityAt: 9,
   },
   {
     chatId: 'chat_garden',
@@ -54,6 +56,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 6,
+    lastActivityAt: 6,
   },
 ]);
 

@@ -18,7 +18,6 @@ type Omittable =
   | 'model'
   | 'effort'
   | 'lastUserActivity'
-  | 'lastActivityAt'
   | 'createdAt'
   | 'continuedFrom'
   | 'continuedIn';

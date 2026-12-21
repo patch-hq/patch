@@ -360,6 +360,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -386,6 +387,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -410,6 +412,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         goalSet: goalSetOf('Ship the release by Friday'),
       },
       {
@@ -424,6 +427,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -445,6 +449,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         goalSet: goalSetOf('Ship it'),
       },
     ]);
@@ -466,6 +471,7 @@ describe('Sidebar', () => {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 1,
+      lastActivityAt: 1,
     };
     useChatStore.getState().hydrate([
       { ...base, chatId: 'c-work', name: 'a', goalSet: goalSetOf('Ship it') },
@@ -500,6 +506,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -538,6 +545,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
       rowFixture({ chatId: 'other-chat', folder: '/home/tom/projects/foo' }),
     ]);
@@ -577,6 +585,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -627,6 +636,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -648,6 +658,7 @@ describe('Sidebar', () => {
         pinnedAt: 100,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
       {
         chatId: 'r1',
@@ -661,6 +672,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -779,12 +791,14 @@ describe('Sidebar', () => {
         chatId: 'idle2',
         folder: '~/wk',
         lastUpdated: 300,
+        lastActivityAt: 300,
         chatStatus: { state: 'idle', since: 0 },
       }),
       rowFixture({
         chatId: 'work2',
         folder: '~/wk',
         lastUpdated: 1,
+        lastActivityAt: 1,
         chatStatus: { state: 'running', since: 0 },
       }),
     ]);
@@ -804,12 +818,14 @@ describe('Sidebar', () => {
         chatId: 'idle1',
         folder: '~/proj',
         lastUpdated: 300,
+        lastActivityAt: 300,
         chatStatus: { state: 'idle', since: 0 },
       }),
       rowFixture({
         chatId: 'work1',
         folder: '~/proj',
         lastUpdated: 1,
+        lastActivityAt: 1,
         chatStatus: { state: 'running', since: 0 },
       }),
     ]);
@@ -1158,12 +1174,14 @@ describe('Sidebar', () => {
         pinnedAt: 5,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       }),
       rowFixture({
         chatId: 'a3',
         folder: '/home/tom/projects/all',
         snoozedUntil: Date.now() + 60_000,
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
     ]);
     // The server knows of chats this window never loaded.
@@ -1196,12 +1214,14 @@ describe('Sidebar', () => {
         pinnedAt: 5,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       }),
       rowFixture({
         chatId: 'b3',
         folder: '/home/tom/projects/narrow',
         snoozedUntil: Date.now() + 60_000,
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
     ]);
     const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
@@ -1292,17 +1312,20 @@ describe('Sidebar', () => {
         pinnedAt: 5,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       }),
       rowFixture({
         chatId: 's3',
         folder: '/home/tom/projects/snz',
         snoozedUntil: Date.now() + 60_000,
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
       rowFixture({
         chatId: SPECIAL_THREAD_IDS.manager,
         folder: '/home/tom/projects/snz',
         lastUpdated: 4,
+        lastActivityAt: 4,
       }),
     ]);
     const snoozeSpy = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
@@ -1329,6 +1352,7 @@ describe('Sidebar', () => {
         folder: '/home/tom/projects/untilc',
         chatStatus: { state: 'running', since: 0 },
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
     ]);
     const snoozeSpy = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
@@ -1501,6 +1525,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -1916,6 +1941,7 @@ describe('Sidebar', () => {
         permissionMode: 'bypassPermissions',
         folder: '~/rf',
         lastUpdated: Date.now() + 1000,
+        lastActivityAt: Date.now() + 1000,
       }),
     );
     // It leaves the queue rather than sticking as the last row, and the queue
@@ -1957,6 +1983,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -1991,6 +2018,7 @@ describe('Sidebar', () => {
           since: 0,
         },
         lastUpdated: Date.now() + 1000,
+        lastActivityAt: Date.now() + 1000,
         statusSummary: summary,
         statusKind: kind,
         statusDeclared: declared,

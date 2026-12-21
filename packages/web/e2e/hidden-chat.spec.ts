@@ -23,6 +23,7 @@ function hiddenFixture(chatId: string, name: string, extra: Record<string, unkno
     snoozedUntil: null,
     hidden: true,
     lastUpdated: 100,
+    lastActivityAt: 100,
     hostId: 'd1',
     permissionMode: 'auto',
     jobId: null,
@@ -38,6 +39,7 @@ const HIDDEN_LIST = [
     chatStatus: { state: 'running', since: 0 },
     jobId: 'job_1',
     lastUpdated: 200,
+    lastActivityAt: 200,
   }),
 ];
 

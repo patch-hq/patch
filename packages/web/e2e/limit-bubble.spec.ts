@@ -63,6 +63,7 @@ async function park(
         },
         folder: row.folder,
         lastUpdated: Date.now(),
+        lastActivityAt: Date.now(),
         permissionMode: 'bypassPermissions',
       });
     },
