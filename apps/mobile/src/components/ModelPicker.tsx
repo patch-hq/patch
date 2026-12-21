@@ -28,7 +28,7 @@ import { useChatStore, useHostModels } from '@patch/client';
 import { AnchoredMenu } from './AnchoredMenu';
 import { usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
-import { Popover } from './ui/Popover';
+import { Popover, PopoverNote } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 
 export function ModelPicker({
@@ -184,30 +184,13 @@ export function ModelPicker({
                 FALLBACK, so a failed read is read out rather than papered over
                 with a list this host may not serve. */}
         {note !== undefined && catalog.status !== 'error' ? (
-          <Text
-            testID="model-picker-note"
-            style={{
-              color: colors.ink3,
-              paddingHorizontal: space.md,
-              paddingVertical: space.xs,
-              fontSize: textMin,
-            }}
-          >
-            {note}
-          </Text>
+          <PopoverNote testID="model-picker-note">{note}</PopoverNote>
         ) : null}
         {catalog.status === 'error' ? (
-          <Text
+          <PopoverNote
             testID="new-chat-model-error"
-            style={{
-              color: colors.red,
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
-              fontSize: textMin,
-            }}
-          >
-            {`Couldn't load models: ${catalog.error}`}
-          </Text>
+            tone="error"
+          >{`Couldn't load models: ${catalog.error}`}</PopoverNote>
         ) : null}
         {catalog.status === 'error' ? (
           <Pressable
@@ -222,29 +205,9 @@ export function ModelPicker({
             </Text>
           </Pressable>
         ) : catalog.status !== 'ready' ? (
-          <Text
-            testID="new-chat-model-loading"
-            style={{
-              color: colors.ink3,
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
-              fontSize: textMin,
-            }}
-          >
-            Loading models…
-          </Text>
+          <PopoverNote testID="new-chat-model-loading">Loading models…</PopoverNote>
         ) : catalog.models.length === 0 ? (
-          <Text
-            testID="new-chat-model-empty"
-            style={{
-              color: colors.ink3,
-              paddingHorizontal: space.md,
-              paddingVertical: space.sm,
-              fontSize: textMin,
-            }}
-          >
-            No models on this host.
-          </Text>
+          <PopoverNote testID="new-chat-model-empty">No models on this host.</PopoverNote>
         ) : (
           <ScrollView>
             {catalog.models.map((m) => (
