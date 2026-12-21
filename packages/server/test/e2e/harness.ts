@@ -53,7 +53,7 @@ import { createServerLink, type ServerLink } from '../../../host/src/serverLink.
 import { Outbox } from '../../../host/src/outbox.js';
 import { InboxCursor } from '../../../host/src/inboxCursor.js';
 import { describeHost } from '../../../host/src/host.js';
-import { ensureSpecialThreads } from '../../../host/src/specialThreads.js';
+import { ensureSpecialThread } from '../../../host/src/specialThreads.js';
 import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.js';
 // J1: the REAL host files handler (server↔host file-content round-trip was
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
@@ -333,17 +333,20 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
     hostDaemon.startup.hydrate();
 
     if (opts.specialThreads && id === hostId) {
-      ensureSpecialThreads({
-        // The special threads live under the host's `~/.patch` (spec/06 § Where
-        // special threads run), not under the project folder — same `patchHome`
-        // the MetaStore is built on, so meta and folders agree.
-        patchHome: hostHome,
-        metaStore,
-        chatState: hostDaemon.chatState,
-        now: () => Date.now(),
-        logger: silent,
-        permissionModeDefault: hostDaemon.permissionMode.default(),
-      });
+      ensureSpecialThread(
+        {
+          // The special threads live under the host's `~/.patch` (spec/06 § Where
+          // special threads run), not under the project folder — same `patchHome`
+          // the MetaStore is built on, so meta and folders agree.
+          patchHome: hostHome,
+          metaStore,
+          chatState: hostDaemon.chatState,
+          now: () => Date.now(),
+          logger: silent,
+          permissionModeDefault: hostDaemon.permissionMode.default(),
+        },
+        'thread_manager',
+      );
     }
 
     const daemonKey = await mintDaemonKey({

@@ -127,6 +127,7 @@ class WiredHostLink implements HostLink {
     this.send(surfaceId, event);
     return true;
   }
+  moveOwed(): void {}
   onHostStatus(h: (hostId: string, s: 'online' | 'offline') => void): () => void {
     this.hostStatusHandlers.add(h);
     return () => this.hostStatusHandlers.delete(h);

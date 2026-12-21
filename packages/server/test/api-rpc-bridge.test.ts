@@ -35,12 +35,10 @@ describe('isRelayablePath: finished chats', () => {
 });
 
 describe('isRelayablePath: remote CLI commands', () => {
-  it('carries speak-test, presence, manager home and the chat list and move', () => {
+  it('carries speak-test, presence and the chat list and move', () => {
     for (const p of [
       '/api/speak-test',
       '/api/presence',
-      '/api/manager/home',
-      '/api/manager/home/draft?hostId=h',
       '/api/chats?archived=include',
       '/api/chats/01ABC/move',
     ])

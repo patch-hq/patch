@@ -81,6 +81,10 @@ export class InProcessHostLink implements HostLink {
     return true;
   }
 
+  moveOwed(from: string, to: string, chatId: string, placeholder: WireEvent): void {
+    this.inbox?.moveChat(from, to, chatId, placeholder);
+  }
+
   onHostStatus(handler: (hostId: string, s: 'online' | 'offline') => void): () => void {
     this.hostStatusHandlers.add(handler);
     return () => {

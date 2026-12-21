@@ -9,7 +9,6 @@ import { registerAuthRoutes } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
 import { InboundHostLink } from '../host-link.js';
 import { ensureLocalAdminToken } from '../local-admin.js';
-import type { ManagerFolderCheck } from '../manager-folder-check.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
@@ -30,7 +29,6 @@ export function buildAuthArea(
     devices: DevicesArea;
     notifications: NotificationsArea;
     downloadsDir: string;
-    checkManagerFolder: ManagerFolderCheck;
     rehome: (move: ChatMove) => Promise<void>;
   },
 ): void {
@@ -44,7 +42,6 @@ export function buildAuthArea(
     registry,
     isDeviceOnline: online,
     deviceFirmware: (id) => devices.control.list().find((d) => d.deviceId === id)?.fwVersion,
-    checkManagerFolder: deps.checkManagerFolder,
     removalRefusal: (hostId) => removalRefusal(core, hostId),
     // The account's first host starts the Manager: the one with no row to leave and nothing to carry.
     hostRegistered: async (hostId) => {

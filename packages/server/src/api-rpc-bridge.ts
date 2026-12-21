@@ -35,8 +35,6 @@ const ALLOWED_PREFIXES = [
   '/api/views',
   // spec/06 § Finished chats — `patch threads finished` / `send-finished`.
   '/api/manager/finished',
-  // `patch manager home` — read or move the Manager's home host.
-  '/api/manager/home',
   // `patch surfaces list` — who is connected.
   '/api/presence',
   // `patch logs pull` — a paired device's developer log.

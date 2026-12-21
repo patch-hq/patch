@@ -12,6 +12,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type {
   ChatStateEvent,
+  ChatSummary,
   ManagerFinishedChat,
   ManagerFinishedResultEvent,
   ManagerFinishedStatus,
@@ -91,19 +92,22 @@ export type SendFinishedOutcome =
 export interface ManagerFinishedDeps {
   chats: Pick<ChatState, 'open' | 'held'>;
   settings: () => AccountSettings;
-  /** The Manager's home host when it is online, else undefined. */
-  managerHostId: () => string | undefined;
+  /** Whether a host's link is up. */
+  hostOnline: (hostId: string) => boolean;
   /** Whether the host has described itself since connecting. */
   hostDescribed: (hostId: string) => boolean;
   /** The name the user gave a host, when it has one. */
   hostName?: (hostId: string) => string | undefined;
   /** Ask the home host to deliver (fire-and-forget; the result arrives via `onResult`). */
-  deliver: (req: { runId: string; chats: ManagerFinishedChat[]; windowMinutes?: number }) => void;
+  deliver: (
+    hostId: string,
+    req: { runId: string; chats: ManagerFinishedChat[]; windowMinutes?: number },
+  ) => void;
   /**
    * Send the Manager a machine turn (a `chat.input` on its home host): it
    * shows in the thread and wakes the Manager. Throws when it cannot be sent.
    */
-  tellManager: (req: { message: string; localId: string }) => void;
+  tellManager: (hostId: string, req: { message: string; localId: string }) => void;
   /**
    * Tell the user a delivery failed where the Manager's thread could not say
    * so itself (the home host never answered, or answered without writing it).
@@ -213,12 +217,14 @@ export class ManagerFinishedCollector {
     }
   }
 
+  /** The Manager's home host, when its link is up. */
+  private onlineHost(home: ChatSummary | undefined): string | undefined {
+    return home && this.deps.hostOnline(home.hostId) ? home.hostId : undefined;
+  }
+
   /** Off: the setting is off, or the Manager is disabled. */
-  private isOff(): boolean {
-    return (
-      this.deps.settings().managerWake === 'off' ||
-      this.deps.chats.held(SPECIAL_THREAD_IDS.manager)?.disabled === true
-    );
+  private isOff(home: ChatSummary | undefined): boolean {
+    return this.deps.settings().managerWake === 'off' || home?.disabled === true;
   }
 
   private clearPending(): void {
@@ -246,19 +252,23 @@ export class ManagerFinishedCollector {
     this.save();
   }
 
-  /** The Manager thread's row and the chats waiting are opened, so what is read of them next is read from their rows. */
+  /** The waiting chats are opened, so what is read of them next is read from their rows. */
   private async openChats(extra: readonly string[] = []): Promise<void> {
-    const ids = [SPECIAL_THREAD_IDS.manager, ...this.pending, ...extra];
-    await Promise.all(ids.map((id) => this.deps.chats.open(id)));
+    await Promise.all([...this.pending, ...extra].map((id) => this.deps.chats.open(id)));
+  }
+
+  /** The Manager's row, which names the host it lives on, wherever that row is kept. */
+  private home(): Promise<ChatSummary | undefined> {
+    return this.deps.chats.open(SPECIAL_THREAD_IDS.manager);
   }
 
   async observe(event: WireEvent): Promise<void> {
     if (event.type !== 'chat.state') return;
     await this.openChats([event.chatId]);
-    this.observeState(event);
+    this.observeState(event, await this.home());
   }
 
-  private observeState(event: ChatStateEvent): void {
+  private observeState(event: ChatStateEvent, home: ChatSummary | undefined): void {
     const chatId = event.chatId;
     const previous = this.lastActivity.get(chatId);
     const phase = turnPhase(event.chatStatus);
@@ -273,7 +283,7 @@ export class ManagerFinishedCollector {
       return;
     }
     // Off means nothing is collected, so no backlog floods in when it is turned on.
-    if (this.isOff()) return;
+    if (this.isOff(home)) return;
     const wentIdle = phase === 'idle' && previous === 'running' && event.stoppedBy === undefined;
     // Goals met, given up or cleared end the chat's work as surely as a turn
     // does, in a later frame with the chat already idle.
@@ -285,7 +295,7 @@ export class ManagerFinishedCollector {
     if (!wentIdle && !goalEnded) return;
     if (!this.eligible(chatId)) return;
     this.addPending(chatId);
-    if (this.deps.settings().managerWake === 'each') this.attempt();
+    if (this.deps.settings().managerWake === 'each') this.attempt(home);
   }
 
   /**
@@ -305,9 +315,10 @@ export class ManagerFinishedCollector {
   }
 
   /** The Manager is told which chats the user has written to since it was told they finished; kept until it can be. */
-  private async sendMovedOn(): Promise<void> {
+  private async sendMovedOn(home: ChatSummary | undefined): Promise<void> {
     if (this.movedOn.size === 0) return;
-    if (this.deps.managerHostId() === undefined) return;
+    const hostId = this.onlineHost(home);
+    if (hostId === undefined) return;
     let zone: string;
     try {
       zone = accountZone(this.deps.settings());
@@ -337,7 +348,7 @@ export class ManagerFinishedCollector {
       return;
     }
     try {
-      this.deps.tellManager({ message: lines.join('\n'), localId: this.idGenerator() });
+      this.deps.tellManager(hostId, { message: lines.join('\n'), localId: this.idGenerator() });
     } catch (err) {
       this.deps.logger.error(
         { err: (err as Error).message },
@@ -396,8 +407,8 @@ export class ManagerFinishedCollector {
     };
   }
 
-  private attempt(force = false): SendFinishedOutcome {
-    if (this.isOff()) {
+  private attempt(home: ChatSummary | undefined, force = false): SendFinishedOutcome {
+    if (this.isOff(home)) {
       this.clearPending();
       return {
         outcome: 'refused',
@@ -415,13 +426,14 @@ export class ManagerFinishedCollector {
         { runId: this.inFlight.runId },
         'manager-finished: delivery never reported back, no longer waiting for it',
       );
-      this.failed('the Manager’s home host did not answer', false);
+      this.failed(home, 'the Manager’s home host did not answer', false);
     }
     if (this.pending.size === 0) return { outcome: 'nothing-waiting' };
     if (!force && this.retryAfter !== undefined && this.now() < this.retryAfter) {
       return { outcome: 'refused', reason: 'a delivery failed; retrying shortly' };
     }
-    const held = this.heldBy();
+    const hostId = this.onlineHost(home);
+    const held = this.heldBy(hostId);
     // Kept for when the home host is back, or updated.
     if (held !== undefined) return { outcome: 'refused', reason: held.reason };
     const settings = this.deps.settings();
@@ -439,7 +451,7 @@ export class ManagerFinishedCollector {
     this.save();
     const batched = settings.managerWake === 'batched' && !force;
     try {
-      this.deps.deliver({
+      this.deps.deliver(hostId!, {
         runId,
         chats,
         ...(batched ? { windowMinutes: settings.managerWakeIntervalMinutes } : {}),
@@ -449,7 +461,7 @@ export class ManagerFinishedCollector {
         { runId, err: (err as Error).message },
         'manager-finished: delivery could not be sent',
       );
-      this.failed((err as Error).message, false);
+      this.failed(home, (err as Error).message, false);
       return { outcome: 'refused', reason: (err as Error).message };
     }
     this.deps.logger.info({ runId, chats: chats.length }, 'manager-finished: delivery requested');
@@ -460,8 +472,7 @@ export class ManagerFinishedCollector {
    * Why a delivery cannot go to the home host now, if it cannot: offline or
    * not yet described.
    */
-  private heldBy(): { reason: string } | undefined {
-    const hostId = this.deps.managerHostId();
+  private heldBy(hostId: string | undefined): { reason: string } | undefined {
     if (!hostId) return { reason: 'the Manager’s home host is offline' };
     if (!this.deps.hostDescribed(hostId)) {
       return { reason: 'the Manager’s home host is still connecting' };
@@ -475,11 +486,11 @@ export class ManagerFinishedCollector {
    * by the Manager's own thread when the home host wrote it there (`recorded`),
    * otherwise by a notification.
    */
-  private failed(reason: string, recorded: boolean): void {
+  private failed(home: ChatSummary | undefined, reason: string, recorded: boolean): void {
     const chats = this.inFlight?.chats ?? [];
     this.inFlight = undefined;
     // A disabled Manager is sent nothing and nothing is kept.
-    if (this.isOff()) {
+    if (this.isOff(home)) {
       this.clearPending();
       return;
     }
@@ -503,12 +514,13 @@ export class ManagerFinishedCollector {
    */
   async tick(): Promise<boolean> {
     await this.openChats();
-    if (this.isOff()) {
+    const home = await this.home();
+    if (this.isOff(home)) {
       this.clearPending();
       return false;
     }
     await this.pruneTold();
-    await this.sendMovedOn();
+    await this.sendMovedOn(home);
     const settings = this.deps.settings();
     // A failed delivery's chats go again when the pause is over, not at the next interval.
     if (
@@ -519,20 +531,21 @@ export class ManagerFinishedCollector {
     ) {
       return false;
     }
-    return this.attempt().outcome === 'sent';
+    return this.attempt(home).outcome === 'sent';
   }
 
   /** Deliver what has finished so far, now (`patch threads send-finished`). */
   async sendNow(): Promise<SendFinishedOutcome> {
     await this.openChats();
-    return this.attempt(true);
+    return this.attempt(await this.home(), true);
   }
 
   /** What is waiting and when the last delivery went (Settings → Manager, `patch threads finished`). */
   async status(): Promise<ManagerFinishedStatus> {
     await this.openChats();
+    const home = await this.home();
     const waiting = this.pending.size;
-    const held = waiting > 0 && !this.isOff() ? this.heldBy() : undefined;
+    const held = waiting > 0 && !this.isOff(home) ? this.heldBy(this.onlineHost(home)) : undefined;
     return {
       waiting,
       sending: this.inFlight?.chats.length ?? 0,
@@ -545,11 +558,12 @@ export class ManagerFinishedCollector {
     event: Pick<ManagerFinishedResultEvent, 'runId' | 'delivered' | 'error' | 'recorded'>,
   ): Promise<void> {
     await this.openChats();
-    this.applyResult(event);
+    this.applyResult(event, await this.home());
   }
 
   private applyResult(
     event: Pick<ManagerFinishedResultEvent, 'runId' | 'delivered' | 'error' | 'recorded'>,
+    home: ChatSummary | undefined,
   ): void {
     if (this.inFlight?.runId !== event.runId) {
       this.deps.logger.warn(
@@ -563,7 +577,7 @@ export class ManagerFinishedCollector {
         { runId: event.runId, error: event.error },
         'manager-finished: delivery failed',
       );
-      this.failed(event.error, event.recorded === true);
+      this.failed(home, event.error, event.recorded === true);
       return;
     }
     if (event.delivered > 0) {

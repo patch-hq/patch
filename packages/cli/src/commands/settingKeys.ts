@@ -71,7 +71,6 @@ const CLI_ONLY: Record<string, CliEntry> = {
     label: 'Suppress provider-switch warning',
   }),
   'patch-mcp': toggle({ path: 'patchMcpEnabled', label: 'Patch tools server' }),
-  'manager-folder': text({ path: 'managerFolder', label: 'Manager folder' }),
   'voice-app-address': text({ path: 'voiceAppAddress', label: 'Voice app address' }),
   'small-job-models': { kind: 'list', path: 'smallJobModels' },
   ...Object.fromEntries(
