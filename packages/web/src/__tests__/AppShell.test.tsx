@@ -1177,19 +1177,18 @@ describe('AppShell', () => {
     expect(focusedChatId(useLayoutStore.getState())).toBe(SPECIAL_THREAD_IDS.manager);
   });
 
-  it('⌘⌥A archives the focused chat optimistically; a server failure reverts + errors', async () => {
+  it('⌘⌥A asks the server to archive the focused chat and leaves the row to the server', async () => {
     const row = makeRow('c-archive');
-    await renderShell('/chats/c-archive', [row]);
+    const fetchMock = makeFetch([row]);
+    await renderShell('/chats/c-archive', [row], fetchMock);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-archive'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     await waitFor(() =>
-      expect(useChatStore.getState().chats['c-archive']?.status).toBe('archived'),
+      expect(
+        fetchMock.mock.calls.some(([u]) => String(u).includes('/chats/c-archive/archive')),
+      ).toBe(true),
     );
-    await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /archive failed/i.test(e.message))).toBe(
-        false,
-      ); // the default mock succeeds — no error expected here
-    });
+    expect(useChatStore.getState().chats['c-archive']?.status).not.toBe('archived');
   });
 
   // Archiving the chat you are reading moves its tab on to the next chat (leaveChats), whichever control did it.
@@ -1200,7 +1199,6 @@ describe('AppShell', () => {
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-open'));
     fireEvent.keyDown(window, { key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-next'));
-    expect(useChatStore.getState().chats['c-open']?.status).toBe('archived');
   });
 
   it('⌘⌥A on the last active chat opens the new-chat screen', async () => {
@@ -1264,7 +1262,7 @@ describe('AppShell', () => {
     expect(useUiStore.getState().errors.length).toBe(0);
   });
 
-  it('⌘⌥A reverts and surfaces "archive failed: …" on a server error', async () => {
+  it('⌘⌥A surfaces "archive failed: …" on a server error', async () => {
     const row = makeRow('c-archive-fail');
     const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) => {
       const u = String(url);
