@@ -8,6 +8,7 @@ import pino from 'pino';
 import type { LoggedEvent } from '@patch/wire';
 import { ChatLog } from '../src/chatLog.js';
 import { branchChain, readTrack } from '../src/readTrack.js';
+import { rootBranch, rootBranchId } from '@patch/wire';
 import type { ChatMeta } from '../src/meta.js';
 
 const silent = pino({ level: 'silent' });
@@ -40,7 +41,7 @@ function msg(
 }
 
 describe('readTrack', () => {
-  it('returns every record on a chat with no branches (a synthesized single root)', () => {
+  it('returns every record of a chat that has never been forked', () => {
     const home = tmp();
     const log = makeLog(home);
     const chatId = 'chat-1';
@@ -55,6 +56,8 @@ describe('readTrack', () => {
       { branchId: 'chat-1-b0', seq: 1 },
     );
     const meta: ChatMeta = {
+      activeBranchId: rootBranchId(chatId),
+      branches: [rootBranch(chatId, 1)],
       chatId,
       folder: '/x',
       name: null,
@@ -97,6 +100,7 @@ describe('readTrack', () => {
     );
 
     const meta: ChatMeta = {
+      activeBranchId: rootBranchId(chatId),
       chatId,
       folder: '/x',
       name: null,
@@ -154,6 +158,7 @@ describe('readTrack', () => {
     );
 
     const meta: ChatMeta = {
+      activeBranchId: rootBranchId(chatId),
       chatId,
       folder: '/x',
       name: null,
@@ -203,6 +208,7 @@ describe('readTrack', () => {
     log.append(chatId, { k: 'event', event: msg(chatId, 4, 'e') }, { branchId: 'b2', seq: 4 });
 
     const meta: ChatMeta = {
+      activeBranchId: rootBranchId(chatId),
       chatId,
       folder: '/x',
       name: null,
@@ -241,6 +247,7 @@ describe('readTrack', () => {
     log.append(chatId, { k: 'event', event: msg(chatId, 7, 'y') }, { branchId: 'b2', seq: 7 });
 
     const meta: ChatMeta = {
+      activeBranchId: rootBranchId(chatId),
       chatId,
       folder: '/x',
       name: null,
@@ -277,6 +284,8 @@ describe('readTrack', () => {
       { branchId: 'chat-4-b0', seq: 1 },
     );
     const meta: ChatMeta = {
+      activeBranchId: rootBranchId(chatId),
+      branches: [rootBranch(chatId, 1)],
       chatId,
       folder: '/x',
       name: null,

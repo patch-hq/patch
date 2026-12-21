@@ -17,14 +17,10 @@ export type { TrackSegment };
 
 /**
  * The chain of (branch, upper-seq-bound) segments a track is made of, root
- * last (`branchChain` in `@patch/wire`, which the server's record uses too). A
- * chat written before branches existed is one root track.
+ * last (`branchChain` in `@patch/wire`, which the server's record uses too).
  */
 export function branchChain(meta: ChatMeta, targetBranchId: string): TrackSegment[] {
-  return sharedBranchChain(
-    meta.branches ?? [{ branchId: targetBranchId, parentBranchId: null, forkFromSeq: null }],
-    targetBranchId,
-  );
+  return sharedBranchChain(meta.branches, targetBranchId);
 }
 
 /**

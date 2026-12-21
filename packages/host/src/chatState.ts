@@ -20,7 +20,7 @@ import type {
   TurnOrigin,
 } from '@patch/wire';
 import { harnessOfModel } from './harnesses.js';
-import type { ChatMeta } from './meta.js';
+import type { ChatMeta, NewChatMeta } from './meta.js';
 import { ChatNotFoundError } from './chat/errors.js';
 import type { TodoRef } from './todos.js';
 import type { StoredGoalSet } from './chat/goalSet.js';
@@ -359,7 +359,7 @@ export function lastAssistantMessage(state: ChatState): ChatMessageSnapshot | un
   return undefined;
 }
 
-export function chatStateFromMeta(meta: ChatMeta, now: number = Date.now()): ChatState {
+export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): ChatState {
   return {
     chatId: meta.chatId,
     name: meta.name,

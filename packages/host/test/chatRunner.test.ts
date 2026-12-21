@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import pino from 'pino';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import type { WireEvent } from '@patch/wire';
-import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { DEFAULT_AUTO_JOBS, SPECIAL_THREAD_IDS, rootBranch, rootBranchId } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { makePreviewSnippet } from '../src/chat/prompt.js';
 import { type HostOptions } from '../src/hostOptions.js';
@@ -3488,6 +3488,8 @@ describe('Host ChatRunner', () => {
           id === 'requested-id'
             ? {
                 chatId: 'a-completely-different-id',
+                activeBranchId: 'a-completely-different-id-b0',
+                branches: [rootBranch('a-completely-different-id', 1)],
                 folder: '/tmp',
                 name: null,
                 nextSeq: 0,
@@ -3497,7 +3499,16 @@ describe('Host ChatRunner', () => {
             : undefined,
         write: () => undefined,
         update: (_id, mut) =>
-          mut({ chatId: _id, folder: '/tmp', name: null, nextSeq: 0, createdAt: 1, updatedAt: 2 }),
+          mut({
+            chatId: _id,
+            activeBranchId: rootBranchId(_id),
+            branches: [rootBranch(_id, 1)],
+            folder: '/tmp',
+            name: null,
+            nextSeq: 0,
+            createdAt: 1,
+            updatedAt: 2,
+          }),
         writeSeq: () => undefined,
         readSeq: () => undefined,
       };
