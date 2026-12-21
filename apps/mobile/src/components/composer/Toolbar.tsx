@@ -42,15 +42,12 @@ function permissionModeIcon(mode: PermissionMode | string): LucideIcon {
 export function Toolbar({
   settings,
   setup,
-  hostId,
   chatHostId,
   running,
   linkDown,
 }: {
   settings: ChatSettings;
   setup: NewChatSetup | undefined;
-  /** The host the account list is read from. */
-  hostId: string | null;
   chatHostId: string | null;
   running: boolean;
   linkDown: boolean;
@@ -133,7 +130,7 @@ export function Toolbar({
         onPress={() => setMenu('account')}
         style={({ pressed }) => button(pressed)}
         accessibilityRole="button"
-        accessibilityLabel={`Account: ${settings.accountLabel}`}
+        accessibilityLabel={`Account: ${settings.accounts.label}`}
       >
         <UserRound size={ICON_SIZE} strokeWidth={ICON_STROKE} color={colors.ink3} />
       </Pressable>
@@ -159,11 +156,8 @@ export function Toolbar({
       />
       <AccountMenu
         visible={menu === 'account'}
-        backendId={settings.accountBackend}
-        model={settings.chatModel}
-        hostId={hostId}
-        selectedId={settings.accountSelected}
-        strategySelected={settings.accountSelected === null}
+        choice={settings.accounts}
+        rows={settings.accountUsage}
         onSelect={settings.onAccountSelect}
         onDismiss={() => setMenu(null)}
       />

@@ -1100,20 +1100,18 @@ describe('NewChat — account menu', () => {
     });
   }
 
-  it('lists each connected account with its 5-hour and weekly usage beside it, plus By strategy', async () => {
+  it('lists Automatic, ticked, and each connected account', async () => {
     connect();
     const r = await renderReady();
     await press(r, 'chat-account');
     const work = textOf(findHost(r.root, byTestId('account-option-c0')));
     expect(work).toContain('Work');
-    expect(work).toContain('42%');
-    expect(work).toContain('10%');
-    expect(textOf(findHost(r.root, byTestId('account-option-c1')))).toContain('not read');
+    expect(textOf(findHost(r.root, byTestId('account-option-c1')))).toContain('Home');
     expect(findAllHost(r.root, byTestId('account-option-c2'))).toHaveLength(0);
-    expect(selected(r, 'account-option-strategy')).toBe(true);
+    expect(selected(r, 'account-option-automatic')).toBe(true);
   });
 
-  it('picking an account sets preferredAccountId on the new chat; By strategy clears it', async () => {
+  it('picking an account sets preferredAccountId on the new chat; Automatic clears it', async () => {
     connect();
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
@@ -1138,7 +1136,7 @@ describe('NewChat — account menu', () => {
     expect(api.createChat.mock.calls[0]![0]).not.toHaveProperty('preferredAccountId');
   });
 
-  it('offers a Bedrock account only on its own host, with the month’s spend in place of usage', async () => {
+  it('offers a Bedrock account only on its own host', async () => {
     const d = new Date();
     const spentMonth = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     const bedrock = (hostId: string) => ({
@@ -1170,9 +1168,7 @@ describe('NewChat — account menu', () => {
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
     const r = await renderReady();
     await press(r, 'chat-account');
-    expect(textOf(findHost(r.root, byTestId('account-option-b1')))).toContain(
-      '$18.42 of $100 this month · estimated',
-    );
+    expect(textOf(findHost(r.root, byTestId('account-option-b1')))).toContain('Here AWS');
     expect(findAllHost(r.root, byTestId('account-option-b2'))).toHaveLength(0);
     await press(r, 'account-option-b1');
     typeText(r, 'go');

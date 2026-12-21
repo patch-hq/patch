@@ -249,6 +249,10 @@ other chat's id (`03-wire-protocol.md`). The server's record, not this list,
 decides that a chat exists: a chat the host no longer lists stays on the server,
 and goes only when it is deleted or removed.
 
+### Migrations
+
+A change to what a host has stored that must happen once is an entry in an ordered list in the host (`hostMigrations.ts`). `host.json` keeps `migrations`, how many have run; the host runs the rest, in order, the first time it applies the shared settings after starting (some need what the settings hold), and records each only after it has finished, so one interrupted by a crash runs again whole. The first clears chat pins (`10-auth.md` § Choosing an account): every chat's `preferredAccountId` is removed except a pin to an account with `auto` off.
+
 ### Desktop app and the local host
 
 The desktop app is a surface. It installs and manages the host on its own

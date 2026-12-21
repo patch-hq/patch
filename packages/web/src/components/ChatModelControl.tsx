@@ -5,11 +5,11 @@
 
 import { useEffect, useRef, useState, type JSX } from 'react';
 import {
-  chatAccountLabel,
+  accountChoice,
+  accountRows,
   errorCopy,
   harnessForModel,
   isReservedSpecialThread,
-  lockableAccounts,
 } from '@patch/wire';
 import { Cpu, UserRound } from 'lucide-react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
@@ -31,6 +31,7 @@ import { ModelPicker } from './ModelPicker.js';
 import { PopupSelect } from './PopupSelect.js';
 import { getActiveWs } from '../api/ws.js';
 import { openPath } from '../lib/open.js';
+import { formatReset } from '../lib/usage.js';
 
 export function ChatModelControl({ chatId }: { chatId: string }): JSX.Element | null {
   const row = useChatStore((s) => s.chats[chatId]);
@@ -64,18 +65,26 @@ export function AccountControl({
   const row = useChatStore((s) => s.chats[chatId])!;
   const pushError = useUiStore((s) => s.pushError);
   const hostLabel = usePresenceStore((s) => hostNameOf(s.hosts[row.hostId], row.hostId).trim());
-  const shared = usePreferencesStore((s) => s.shared?.secrets);
-  // A Bedrock account runs only on its own host, so it is offered only there.
-  const accounts = lockableAccounts(shared, row.model, row.hostId);
-  const choices = accounts.filter((a) => a.connected);
+  const shared = usePreferencesStore((s) => s.shared);
+  const hosts = usePresenceStore((s) => s.hosts);
   const settled = row.preferredAccountId ?? null;
   const pending = usePendingConfirm<string | null>({
     settled: (value) => settled === value,
     timeoutMs: CONFIRM_TIMEOUT_MS,
     onFail: () => pushError(errorCopy.title('accountNotSwitched'), { detail: hostLabel }),
   });
+  const choice = accountChoice({
+    pinnedId: pending.shown(settled),
+    ranOnId: row.account?.id,
+    model: row.model,
+    hostId: row.hostId,
+    secrets: shared?.secrets,
+    rows: accountRows(hosts, shared),
+    now: Date.now(),
+    formatAt: formatReset,
+  });
 
-  if (choices.length < 2) {
+  if (!choice.choosable) {
     if (changeLabel !== undefined) return null;
     return row.account ? (
       <span
@@ -85,25 +94,19 @@ export function AccountControl({
       >
         <UserRound size={18} aria-hidden />
         <span className="setting-word" data-collapsible="">
-          {chatAccountLabel(settled === null ? undefined : row.account.label, row.account.label)}
+          {choice.label}
         </span>
       </span>
     ) : null;
   }
-  const shown = pending.shown(settled);
-  const locked = shown !== null ? choices.find((a) => a.id === shown) : undefined;
   return (
     <PopupSelect
       testId={testId}
       ariaLabel="Account"
       icon={<UserRound size={18} aria-hidden />}
-      {...(changeLabel === undefined
-        ? { triggerLabel: chatAccountLabel(locked?.label, row.account?.label) }
-        : {})}
-      // No native tooltip: one already showing when the list opens draws over it,
-      // and the Automatic option already names the account in use.
+      {...(changeLabel === undefined ? { triggerLabel: choice.label } : {})}
       pending={pending.pending}
-      value={changeLabel !== undefined ? '__change' : (shown ?? '')}
+      value={changeLabel !== undefined ? '__change' : (choice.pinned ?? '')}
       onChange={(v) => {
         const next = v === '' ? null : v;
         if (next === settled) return;
@@ -118,16 +121,10 @@ export function AccountControl({
         ...(changeLabel !== undefined
           ? [{ value: '__change', label: changeLabel, hidden: true, disabled: true }]
           : []),
-        {
-          value: '',
-          label: 'Switch automatically',
-          ...(row.account && settled === null
-            ? { description: `Current: ${row.account.label}` }
-            : {}),
-        },
-        ...choices.map((a) => ({
-          value: a.id,
-          label: a.bedrock ? `Always ${a.label} (pay per use)` : `Always ${a.label}`,
+        ...choice.options.map((o) => ({
+          value: o.id ?? '',
+          label: o.label,
+          ...(o.detail ? { description: o.detail } : {}),
         })),
       ]}
     />

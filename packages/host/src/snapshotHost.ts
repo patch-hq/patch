@@ -30,6 +30,7 @@ import {
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
+import { runHostMigrations } from './hostMigrations.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { ProviderKeyStore } from './providerKeys.js';
 import { overlayClaudeSettings } from './claudeSettingsOverlay.js';
@@ -205,6 +206,10 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     await part('ACP accounts', () => {
       if (acpAccounts.apply(snapshot.secrets.acp ?? [])) d.onAcpChange();
     });
+    // Before the settings, whose folder accounts pin chats again.
+    await part('migrations', () =>
+      runHostMigrations(hostStateStore, { daemon: d.daemon(), secrets: snapshot.secrets }),
+    );
     await part('settings', () => applySharedHostSettings(snapshot.settings));
     if (!cleanupRan) {
       cleanupRan = true;

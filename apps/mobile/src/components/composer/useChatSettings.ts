@@ -1,23 +1,26 @@
 import { useRouter, type Href } from 'expo-router';
 import {
-  chatAccountLabel,
   errorCopy,
+  backendIdForModel,
   harnessForModel,
-  isReservedSpecialThread,
-  modelSupportsEffort,
   providerDescriptor,
   providerForModel,
+  isReservedSpecialThread,
+  modelSupportsEffort,
   type EffortLevel,
   type PermissionMode,
 } from '@patch/wire';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { getWs } from '../../api/ws';
+import { useAccountChoice } from '../../lib/useAccountChoice';
 import { offeredPermissionModes, PERMISSION_MODE_ORDER } from '../../lib/permissionModes';
 import {
   type ChatRow,
   useChatStore,
   useModelSwitchStore,
   usePendingConfirm,
+  hostAccount,
+  usePresenceStore,
   draftLinkedChat,
   linkedChatError,
   permissionModeLabel,
@@ -44,7 +47,7 @@ export interface NewChatSetup {
   onMode(mode: PermissionMode): void;
   effort: EffortLevel | null;
   onEffort(effort: EffortLevel | null): void;
-  /** The shared account the chat starts on; null is "By strategy". */
+  /** The shared account the person picked for the chat; null is Automatic. */
   accountId: string | null;
   onAccount(accountId: string | null): void;
 }
@@ -117,7 +120,22 @@ export function useChatSettings({
   const effortShown = pendingEffort.shown(chatEffort);
 
   const offeredModes = offeredPermissionModes(chatModel);
-  const accountBackend = providerDescriptor(providerForModel(chatModel)).backendId;
+  const settledAccount = setup ? setup.accountId : (row?.preferredAccountId ?? null);
+  const pendingAccount = usePendingConfirm<string | null>({
+    settled: (value) => settledAccount === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => useUiStore.getState().pushError(errorCopy.title('accountNotSwitched')),
+  });
+  const chatHostId = setup ? setup.hostId : (row?.hostId ?? null);
+  const startsOnId = usePresenceStore(
+    (s) => hostAccount(s.hosts, chatHostId, backendIdForModel(chatModel))?.activeAccountId,
+  );
+  const { choice: accounts, rows: accountUsage } = useAccountChoice({
+    pinnedId: pendingAccount.shown(settledAccount),
+    ranOnId: setup ? startsOnId : row?.account?.id,
+    model: chatModel,
+    hostId: chatHostId,
+  });
 
   return {
     chatModel,
@@ -166,18 +184,19 @@ export function useChatSettings({
       pendingEffort.request(effort);
       getWs().send({ type: 'chat.effort_request', chatId, effort });
     },
-    accountBackend,
-    accountSelected: setup ? setup.accountId : (row?.preferredAccountId ?? null),
-    accountLabel: setup
-      ? chatAccountLabel(setup.accountId ?? undefined, undefined)
-      : chatAccountLabel(
-          row?.preferredAccountId ? row.account?.label : undefined,
-          row?.account?.label,
-        ),
+    accountBackend: providerDescriptor(providerForModel(chatModel)).backendId,
+    accounts,
+    accountUsage,
+    accountPending: pendingAccount.pending,
     /** Takes effect from the next turn; the host's `chat.state` carrying the account confirms it. */
     onAccountSelect(accountId: string | null): void {
-      if (setup) setup.onAccount(accountId);
-      else getWs().send({ type: 'chat.account_request', chatId, preferredAccountId: accountId });
+      if (accountId === pendingAccount.shown(settledAccount)) return;
+      if (setup) {
+        setup.onAccount(accountId);
+        return;
+      }
+      pendingAccount.request(accountId);
+      getWs().send({ type: 'chat.account_request', chatId, preferredAccountId: accountId });
     },
   };
 }
