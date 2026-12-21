@@ -133,6 +133,9 @@ export interface HostLink {
    * true if a live socket was closed.
    */
   forget(hostId: string): boolean;
+  /** A spawn for `chatId` is in flight to `hostId`: frames about that chat are addressed there until it settles. */
+  expectSpawn(chatId: string, hostId: string): void;
+  forgetSpawn(chatId: string): void;
   close(): Promise<void>;
 }
 
@@ -394,6 +397,17 @@ export class InboundHostLink implements HostLink {
     );
   }
 
+  /** Chats whose spawn is in flight → the host spawning them: that host is known before the roster has a row. */
+  private readonly spawning = new Map<string, string>();
+
+  expectSpawn(chatId: string, hostId: string): void {
+    this.spawning.set(chatId, hostId);
+  }
+
+  forgetSpawn(chatId: string): void {
+    this.spawning.delete(chatId);
+  }
+
   send(surfaceId: string, event: WireEvent): boolean {
     const named = (event as { hostId?: unknown }).hostId;
     if (typeof named === 'string' && named.length > 0) {
@@ -401,7 +415,7 @@ export class InboundHostLink implements HostLink {
     }
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string' && chatId.length > 0) {
-      const host = this.opts.resolveChatHost?.(chatId) ?? null;
+      const host = this.spawning.get(chatId) ?? this.opts.resolveChatHost?.(chatId) ?? null;
       if (host !== null && host.length > 0) {
         return this.sendTo(host, surfaceId, event);
       }
