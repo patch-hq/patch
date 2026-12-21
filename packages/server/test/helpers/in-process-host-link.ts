@@ -139,6 +139,12 @@ export class InProcessHostLink implements HostLink {
   /** Hosts `forget` was called for, in order — for tests to assert on. */
   readonly forgotten: string[] = [];
 
+  expectSpawn(): void {
+    /* routing is by the test's own hostId */
+  }
+  forgetSpawn(): void {
+    /* nothing held */
+  }
   forget(hostId: string): boolean {
     this.forgotten.push(hostId);
     const wasOnline = this.isOnline(hostId);
