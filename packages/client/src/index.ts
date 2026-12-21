@@ -36,6 +36,7 @@ export * from './events/viewPosition.js';
 export * from './drafts/index.js';
 export * from './rest/index.js';
 export * from './stores/preferencesStore.js';
+export * from './stores/settingsWrite.js';
 export * from './stores/cardsStore.js';
 export * from './stores/timersStore.js';
 export * from './stores/notificationsStore.js';
