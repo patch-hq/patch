@@ -96,6 +96,80 @@ describe('timer routes', () => {
     }
   });
 
+  it('rings a phone that rings timers natively until the timer stops, and an older phone once', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(24));
+    const registry = Registry.load(dir);
+    const account = registry.bootstrapAccount({ keypair: user });
+    for (const [surfaceId, ringsTimers] of [
+      ['srf-new', true],
+      ['srf-old', false],
+    ] as const) {
+      registry.upsertSurface({ surfaceId, surfaceKind: 'mobile', label: surfaceId, issuedAt: 1 });
+      registry.registerPushToken({
+        accountId: account.accountId,
+        surfaceId,
+        token: `ExponentPushToken[${surfaceId}]`,
+        registeredAt: 1,
+        ringsTimers,
+      });
+    }
+    const jwt = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-new',
+      surfaceKind: 'mobile',
+      label: 'srf-new',
+    });
+    const pushes: { tokens: string[]; payload: PushPayload }[] = [];
+    const pushBackend: PushBackend = {
+      send: async (tokens, payload) => {
+        pushes.push({ tokens, payload });
+        return { delivered: tokens.length, failed: [], permanentlyRejected: [] };
+      },
+    };
+    const built = await buildAll({
+      logger: false,
+      registry,
+      hostLink: new InProcessHostLink(),
+      pushBackend,
+    });
+    const post = (payload: object) =>
+      built.app.inject({
+        method: 'POST',
+        url: '/api/timers',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload,
+      });
+    try {
+      expect((await post({ action: 'set', seconds: 0.05, label: 'eggs' })).statusCode).toBe(200);
+      await new Promise((r) => setTimeout(r, 150));
+      const ring = (token: string) => pushes.find((p) => p.tokens.includes(token))?.payload;
+      expect(ring('ExponentPushToken[srf-new]')).toMatchObject({
+        dataOnly: true,
+        data: { kind: 'timer', title: 'Timer', body: 'eggs is done' },
+      });
+      expect(ring('ExponentPushToken[srf-old]')).toMatchObject({
+        sound: 'timer',
+        data: { kind: 'timer' },
+      });
+      expect(ring('ExponentPushToken[srf-old]')?.dataOnly).toBeUndefined();
+      const timerId = ring('ExponentPushToken[srf-new]')?.data?.['timerId'];
+      expect((await post({ action: 'cancel', timer: 'eggs' })).statusCode).toBe(200);
+      await new Promise((r) => setTimeout(r, 50));
+      const ended = pushes.filter((p) => p.payload.data?.['kind'] === 'timer_ended');
+      expect(ended).toEqual([
+        {
+          tokens: ['ExponentPushToken[srf-new]'],
+          payload: expect.objectContaining({
+            dataOnly: true,
+            data: { kind: 'timer_ended', timerId },
+          }),
+        },
+      ]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('a screen drives timers with its device token, which has no expiry; another surface without one is refused', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(23));
     const registry = Registry.load(dir);

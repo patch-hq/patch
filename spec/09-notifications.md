@@ -276,7 +276,7 @@ Each rung is **interpreted per surface** — it is a statement about how much th
 
 ### Notification sounds
 
-Patch has its own sound for each kind of notification that makes one, and every surface plays the same one: there are no system sounds, which differ from device to device. Each is soft — bells and marimba notes with rounded edges, nothing square or buzzing — and none is louder than half of full scale. They were chosen by ear from `design/notification-sounds/`.
+Patch has its own sound for each kind of notification that makes one, and every surface plays the same one: there are no system sounds, which differ from device to device. Each is soft — bells and marimba notes with rounded edges, nothing square or buzzing — and no notification sound is louder than half of full scale (the agent-calling ring is a call sound, rendered for the call-sound volume setting). They were chosen by ear from `design/notification-sounds/`.
 
 | Sound    | When                                                               | What it is                                                     |
 | -------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -286,9 +286,10 @@ Patch has its own sound for each kind of notification that makes one, and every 
 | timer    | a timer or alarm going off (`16-…` § Timers and alarms)            | a kitchen-timer bell, ringing until stopped                    |
 | ring     | an agent's call (§ `patch_call`)                                   | the agent-calling call sound (`07-voice-app.md` § Call sounds) |
 
-A `silent` notification makes no sound anywhere. The sounds are drawn once, in WebAudio (`packages/web/src/lib/notificationSoundSynth.ts`), and rendered to WAV files for the surfaces that play files (`packages/web/scripts/render-call-sounds.mjs`). The timer's file rings for about ten seconds.
+A `silent` notification makes no sound anywhere. The sounds are drawn once, in WebAudio (`packages/web/src/lib/notificationSoundSynth.ts`), and rendered to WAV files for the surfaces that play files (`packages/web/scripts/render-call-sounds.mjs`). The timer's file is six rings, about ten seconds.
 
-- **Android** — each sound is a raw resource (`res/raw/patch_<name>.wav`) played by its notification channel. Android fixes a channel's sound when the channel is made, so a new sound takes a new channel id and the app deletes the channel it replaces. A phone on an APK older than a channel shows that push on Android's fallback channel, with the default sound.
+- **Android** — each sound is a raw resource (`res/raw/patch_<name>.wav`) played by its notification channel. Android fixes a channel's sound when the channel is made, so a new sound takes a new channel id and the app deletes the channel it replaces. A phone on an APK older than a channel shows that push on Android's fallback channel: the default sound, and none of the channel's heads-up.
+- **A ringing timer on Android** — a phone that rings timers natively (it says so when it registers its push token, `ringsTimers`) is sent the ring data only. Its own receiver posts an insistent notification on `patch_timer`, so the timer sound repeats until the notification goes: swiped away, tapped, or taken down by a data-only `timer_ended` push the server sends when the timer stops ringing anywhere. An older phone is sent an ordinary notification on `patch_timer`, which rings once (`16-voice-device.md` § Timers and alarms).
 - **Desktop app** — every toast is shown silent and the shell's main process plays the sound file beside it (`afplay` on macOS, `paplay` on Linux), so it is heard even when Notification Centre mutes the toast. A sound that cannot play is logged as `notification:sound-error`, never replaced by another.
 - **Browser tab** — a web Notification cannot choose its sound, so it is raised silent and the page plays the sound itself.
 

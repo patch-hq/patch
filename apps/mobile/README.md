@@ -12,7 +12,7 @@ iOS is built in CI and shipped through TestFlight (`docs/ios.md`).
 - `expo-router` (file-system routing under `app/`).
 - `zustand` for state (chatStore / presenceStore / voiceStore / uiStore).
 - `react-native-mmkv` 4 (Nitro) for credential + identity persistence.
-- `expo-notifications` for the Expo push token + local notification channels (`patch_messages` + `patch_call`).
+- `expo-notifications` for the Expo push token + local notification channels (`patch_messages_v2`, `patch_urgent_v2`, `patch_question_v2`, `patch_timer`, `patch_quiet` and `patch_call`; `09-notifications.md` § Notification sounds).
 - `react-native-callkeep` + a small Expo config plugin for the Android
   `ConnectionService` (full-screen incoming-call UI for `patch_call`).
 - `expo-audio` for voice-note recording and microphone permissions; voice-call

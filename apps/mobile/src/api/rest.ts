@@ -18,7 +18,7 @@ export interface CrashReport {
 }
 
 const own = {
-  pushRegister: (token: string, fresh = false, ringsNatively = false) =>
+  pushRegister: (token: string, fresh = false, ringsNatively = false, ringsTimers = false) =>
     request<unknown>('/api/auth/push/register', {
       method: 'POST',
       body: {
@@ -26,6 +26,7 @@ const own = {
         platform: 'android-expo',
         ...(fresh ? { fresh } : {}),
         ...(ringsNatively ? { ringsNatively } : {}),
+        ...(ringsTimers ? { ringsTimers } : {}),
       },
     }),
   /** Drop this device's push token (the master Notifications switch is off). */
