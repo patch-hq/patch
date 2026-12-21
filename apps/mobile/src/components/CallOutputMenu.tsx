@@ -6,7 +6,8 @@ import React from 'react';
 import { Cable, Headphones, Smartphone, Volume2, type LucideIcon } from 'lucide-react-native';
 import { selectCallOutput } from '../lib/voiceCall';
 import { useVoiceStore, type CallOutput } from '../stores/voiceStore';
-import { AnchoredMenu, type MenuAnchor } from './AnchoredMenu';
+import { AnchoredMenu } from './AnchoredMenu';
+import type { Anchor } from '../lib/popoverPlace';
 
 export const OUTPUT_ICON: Record<CallOutput['kind'], LucideIcon> = {
   earpiece: Smartphone,
@@ -32,7 +33,7 @@ export function CallOutputMenu({
   onDismiss,
 }: {
   /** The button the menu drops from; null while it is closed. */
-  anchor: MenuAnchor | null;
+  anchor: Anchor | null;
   onDismiss: () => void;
 }): React.ReactElement | null {
   const outputs = useVoiceStore((s) => s.callOutputs);

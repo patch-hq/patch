@@ -2,7 +2,8 @@ import React from 'react';
 import { Pressable, type ViewInstance } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Ear, Phone, Settings } from 'lucide-react-native';
-import { AnchoredMenu, type MenuAnchor } from '../AnchoredMenu';
+import { AnchoredMenu } from '../AnchoredMenu';
+import type { Anchor } from '../../lib/popoverPlace';
 import { mySurfaceId } from '../../lib/callSurface';
 import { endVoiceCall, startCall, startVoiceCall } from '../../lib/voiceCall';
 import { remoteCallsOf, useVoiceStore } from '../../stores/voiceStore';
@@ -18,7 +19,7 @@ export function ChatCallButton({ chatId }: { chatId: string }): React.ReactEleme
   const colors = useTheme();
   const router = useRouter();
   const ref = React.useRef<ViewInstance>(null);
-  const [menu, setMenu] = React.useState<MenuAnchor | null>(null);
+  const [menu, setMenu] = React.useState<Anchor | null>(null);
   const onCall = useVoiceStore((s) => s.activeSession?.chatId === chatId);
   const elsewhere = useVoiceStore(
     (s) =>

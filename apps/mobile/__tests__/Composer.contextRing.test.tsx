@@ -77,7 +77,7 @@ describe('context ring', () => {
     actSync(() => findHost(r.root, byTestId('context-sheet-close')).props['onPress']());
     expect(queryHost(r.root, byTestId('context-sheet'))).toBeNull();
     actSync(() => ring.props['onPress']());
-    actSync(() => findHost(r.root, byTestId('context-sheet-backdrop')).props['onPress']());
+    actSync(() => findHost(r.root, byTestId('context-sheet-scrim')).props['onPress']());
     expect(queryHost(r.root, byTestId('context-sheet'))).toBeNull();
   });
 

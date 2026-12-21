@@ -28,9 +28,9 @@ describe('OptionPicker placement', () => {
     while (list.props.style?.position !== 'absolute') list = list.parent!;
     const style = list.props.style;
     // The stub pill sits at x 16, y 300, 200 x 40.
-    expect(style.top).toBe(300 + 40 + 4);
+    expect(style.top).toBe(300 + 40 + 8);
     expect(style.left).toBe(16);
-    expect(style.width).toBeGreaterThanOrEqual(200);
+    expect(style.minWidth).toBeGreaterThanOrEqual(200);
   });
 
   it('opens upward, ending just above the pill, when there is no room below', async () => {
@@ -51,8 +51,7 @@ describe('OptionPicker placement', () => {
     let list = findHost(r.root, byTestId('p-option-a')).parent!;
     while (list.props.style?.position !== 'absolute') list = list.parent!;
     const style = list.props.style;
-    expect(style.top).toBe(0);
-    expect(style.height).toBe(300 - 4);
-    expect(style.justifyContent).toBe('flex-end');
+    expect(style.top).toBeUndefined();
+    expect(style.bottom).toBe(420 - 300 + 8);
   });
 });

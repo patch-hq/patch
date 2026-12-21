@@ -623,7 +623,7 @@ describe('chat-detail — title tap opens the full name in a modal', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('Chat name — tap to view in full')).props.onPress();
     expect(queryHost(r.root, byTestId('chat-title-modal'))).not.toBeNull();
-    findHost(r.root, byTestId('chat-title-modal-backdrop')).props.onPress();
+    findHost(r.root, byTestId('chat-title-modal-scrim')).props.onPress();
     expect(queryHost(r.root, byTestId('chat-title-modal'))).toBeNull();
   });
 });

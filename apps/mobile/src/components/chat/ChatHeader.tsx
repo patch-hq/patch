@@ -4,9 +4,10 @@ import { ChatActionsMenu } from '../ChatActionsMenu';
 import { ChatCallButton } from './ChatCallButton';
 import { ChevronLeft, Search } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { folderName, isReservedSpecialThread } from '@patch/wire';
-import { fixed, radii, space, typography, useTheme } from '../../lib/theme';
+import { space, typography, useTheme } from '../../lib/theme';
+import { Dialog } from '../ui/Dialog';
 import { goHome } from '../../lib/goBack';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
@@ -80,45 +81,16 @@ export function ChatHeader({
         </Pressable>
         <ChatActionsMenu chatId={chatId} row={row} />
       </View>
-      <Modal
+      <Dialog
         testID="chat-title-modal"
         visible={titleModalOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setTitleModalOpen(false)}
+        onClose={() => setTitleModalOpen(false)}
       >
-        <Pressable
-          testID="chat-title-modal-backdrop"
-          onPress={() => setTitleModalOpen(false)}
-          style={{
-            flex: 1,
-            backgroundColor: fixed.backdrop,
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: space.xl,
-          }}
-        >
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
-            style={{
-              backgroundColor: colors.paperRaised,
-              borderRadius: radii.lg,
-              padding: space.lg,
-              width: '100%',
-            }}
-          >
-            <Text
-              testID="chat-title-modal-folder"
-              style={{ ...typography.meta, color: colors.ink3 }}
-            >
-              {row?.folder ?? '—'}
-            </Text>
-            <Text style={{ ...typography.title, color: colors.ink, marginTop: space.sm }}>
-              {title}
-            </Text>
-          </Pressable>
-        </Pressable>
-      </Modal>
+        <Text testID="chat-title-modal-folder" style={{ ...typography.meta, color: colors.ink3 }}>
+          {row?.folder ?? '—'}
+        </Text>
+        <Text style={{ ...typography.title, color: colors.ink, marginTop: space.sm }}>{title}</Text>
+      </Dialog>
     </>
   );
 }
