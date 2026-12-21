@@ -151,7 +151,7 @@ export function buildHubArea(
   });
   chatState.connect({
     owed: (chatId) => serverQueue.owes(chatId),
-    unapplied: (hostId, chatId, applied) => core.hostInbox.unapplied(hostId, chatId, applied),
+    heldFields: (hostId, chatId, applied) => core.hostInbox.heldFields(hostId, chatId, applied),
   });
   chatState.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
   // The server alone decides a chat's status: the registry applies each host

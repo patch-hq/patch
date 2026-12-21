@@ -14,7 +14,7 @@ async function rig() {
   const r = await stateRig();
   const inbox = new HostInbox({ logger: quiet });
   r.state.connect({
-    unapplied: (hostId, chatId, applied) => inbox.unapplied(hostId, chatId, applied),
+    heldFields: (hostId, chatId, applied) => inbox.heldFields(hostId, chatId, applied),
   });
   inbox.onPersonChange((_host, event) => {
     void r.state.changeByPerson((event as { chatId: string }).chatId, event);

@@ -43,11 +43,14 @@ async function setPinned(page: Page, chatId: string, pinned: boolean): Promise<v
     ([id, next]) => {
       (
         window as unknown as {
-          __store: { getState: () => { setPinned: (c: string, p: boolean) => void } };
+          __store: { getState: () => { patchRow: (c: string, p: object) => void } };
         }
       ).__store
         .getState()
-        .setPinned(id as string, next as boolean);
+        .patchRow(id as string, {
+          pinned: next as boolean,
+          pinnedAt: next ? Date.now() : null,
+        });
     },
     [chatId, pinned] as const,
   );

@@ -90,11 +90,11 @@ export class HostInbox {
   }
 
   /**
-   * The fields of `chatId` a host frame stamped `applied` (its inbox epoch and highest applied position) is
-   * not yet entitled to set: a person's change to them sits at a later position. A field the stamp covers is
-   * forgotten, so what is held follows the changes still outstanding, not the chats there are.
+   * The fields of `chatId` still held back from a host frame stamped `applied` (its inbox epoch and highest
+   * applied position): a person's change to them sits at a later position. Fields the stamp covers are
+   * released, so what is kept follows the changes still outstanding, not the chats there are.
    */
-  unapplied(
+  heldFields(
     hostId: string,
     chatId: string,
     applied: { epoch: string; through: number } | undefined,

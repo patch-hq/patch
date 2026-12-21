@@ -54,4 +54,48 @@ describe('e2e: archive while the host is away', () => {
     await h.built.chatState.settled();
     expect((await h.built.chatState.open(chatId))?.status).toBe('archived');
   });
+
+  it.each([
+    [
+      'archive',
+      (id: string) => ({
+        method: 'POST' as const,
+        url: `/api/chats/${id}/archive`,
+        payload: { archived: true },
+      }),
+    ],
+    ['delete', (id: string) => ({ method: 'DELETE' as const, url: `/api/chats/${id}` })],
+  ])('%s drops what the server holds for a chat whose host is away', async (_name, request) => {
+    h = await startHarness();
+    const harness = h;
+    const jwt = await h.mintSurface('srf-drop');
+    const auth = { authorization: `Bearer ${jwt}` };
+    const spawned = await h.built.app.inject({
+      method: 'POST',
+      url: '/api/chats',
+      headers: auth,
+      payload: { hostId: h.hostId, folder: h.folder, prompt: 'hello' },
+    });
+    const chatId = (spawned.json() as { chatId: string }).chatId;
+    await until(
+      () => harness.daemon.chatState.get(chatId) !== undefined,
+      5000,
+      'host has the chat',
+    );
+    await until(
+      async () => (await harness.built.chatState.open(chatId)) !== undefined,
+      5000,
+      'server has the chat',
+    );
+    const client = await h.connectSurface('srf-drop-ws');
+    h.dropHostLink();
+    await h.waitHostOffline();
+    client.sendInput({ chatId, message: 'held for later', localId: 'L-held' });
+    await until(() => harness.built.serverQueue.owes(chatId), 5000, 'message held');
+
+    const res = await h.built.app.inject({ headers: auth, ...request(chatId) });
+    expect(res.statusCode).toBe(200);
+    await until(() => !harness.built.serverQueue.owes(chatId), 5000, 'queue dropped');
+    await client.close();
+  });
 });

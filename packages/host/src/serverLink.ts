@@ -109,9 +109,9 @@ export interface ServerLinkOptions {
   clientBuiltAt?: string;
   logger: Logger;
   /** Called for every authenticated inbound wire frame from the server. */
+  onFrame?: (event: WireEvent, send: (e: WireEvent) => void) => void | Promise<void>;
   /** An inbox request that changes one of a chat's person-owned fields has been applied or refused. */
   onPersonChangeApplied?: (event: WireEvent) => void;
-  onFrame?: (event: WireEvent, send: (e: WireEvent) => void) => void | Promise<void>;
   /**
    * Called once the server has accepted us (after `auth.ok`). The greeting
    * carries the account's host roster with presence, which this host

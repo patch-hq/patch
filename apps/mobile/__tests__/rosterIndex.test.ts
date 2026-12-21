@@ -412,7 +412,7 @@ describe('commits keep what did not change', () => {
       lastUpdated: 30_000,
       lastUserActivity: 30_000,
     } as never);
-    s.setPinned('c100', true);
+    s.patchRow('c100', { pinned: true, pinnedAt: 1 });
     expect(heard).toHaveBeenCalledTimes(2);
     expect(folder()).toEqual(['c50', ...before.filter((id) => id !== 'c50' && id !== 'c100')]);
     expect(enumerations).toBe(0);

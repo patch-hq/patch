@@ -289,11 +289,6 @@ export class ServerQueue {
         event.chatId,
         event.type === 'chat.error' ? event.rejectedLocalId! : event.localId,
       );
-    } else if (
-      event.type === 'chat.state' &&
-      this.deps.chats.get(event.chatId)?.status !== 'active'
-    ) {
-      this.clear(event.chatId);
     }
     return event;
   }

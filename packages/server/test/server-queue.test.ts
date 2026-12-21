@@ -229,7 +229,7 @@ describe('ServerQueue', () => {
       q.enqueue('srf-1', input('L1'));
       q.enqueue('srf-1', input('L2'));
       expect(frames()).toEqual([[{ chatId: 'c1', held: true }]]);
-      await hostFrame(q, state('idle', { status: 'archived' }));
+      q.clear('c1');
       expect(frames()).toEqual([[{ chatId: 'c1', held: true }], [{ chatId: 'c1', held: false }]]);
     });
 
@@ -246,15 +246,6 @@ describe('ServerQueue', () => {
       ]);
       expect(q.owes('c1')).toBe(false);
       expect(frames().at(-1)).toEqual([{ chatId: 'c1', held: false }]);
-    });
-
-    test('keeps what it holds when the host reports an archive the person has since undone', async () => {
-      const q = make();
-      await hostFrame(q, state('running'));
-      q.enqueue('srf-1', input('L1'));
-      chats.connect({ unapplied: () => new Set(['status'] as const) });
-      await hostFrame(q, state('running', { status: 'archived' }));
-      expect(q.owes('c1')).toBe(true);
     });
 
     test('answers every message the host sent back, even when it changes nothing', async () => {
@@ -708,7 +699,7 @@ describe('ServerQueue', () => {
     const q = make();
     await hostFrame(q, state('running'));
     q.enqueue('srf-1', input('L1'));
-    await hostFrame(q, state('running', { status: 'archived' }));
+    q.clear('c1');
     expect(q.owes('c1')).toBe(false);
     expect(injected.at(-1)).toMatchObject({ type: 'chat.dequeued', reason: 'cancelled' });
   });
