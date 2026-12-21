@@ -100,8 +100,7 @@ export async function handleSpawnRequest(
       ...(event.name !== undefined ? { name: event.name } : {}),
       ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
       ...(event.localId !== undefined ? { localId: event.localId } : {}),
-      // `archived` is what a server that predates the rename sends for hiding the run.
-      ...(event.hidden === true || event.archived === true ? { hidden: true } : {}),
+      ...(event.hidden === true ? { hidden: true } : {}),
       ...(event.model !== undefined ? { model: event.model } : {}),
       ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
       ...(event.preferredAccountId !== undefined

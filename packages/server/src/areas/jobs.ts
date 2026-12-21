@@ -130,7 +130,6 @@ export function buildJobsArea(
     chatModel: (chatId) => chatState.held(chatId)?.model ?? null,
     // After a restart the mirror is empty until each host re-announces its chats: a miss before that is "unknown", not "missing".
     hostReported: (hostId) => chatState.hasSynced(hostId),
-    hostTakesPayload: (hostId) => hub.takesScriptPayload(hostId),
     // The concurrency gate holds a slot until its chat stops working.
     chatPhase: (chatId) => turnPhase(chatState.held(chatId)?.chatStatus) ?? null,
     // Recorded when a `spawn` allocates its chatId, so the sidebar can tag the chat before the host confirms.

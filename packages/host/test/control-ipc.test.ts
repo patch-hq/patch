@@ -3614,6 +3614,24 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
       { id: 'claude-code', label: 'Claude Code', version: null, state: 'present' as const },
     ],
     components: [],
+    questionExpiry: true,
+    questionExpirySeconds: 60,
+    harnessMemoryEnabled: true,
+    unsupportedMcpEntries: [],
+    keepAwakeOnAc: false,
+    mcpTools: {},
+    voiceUsage: {
+      monthUsd: 0,
+      monthCalls: 0,
+      allUsd: 0,
+      allCalls: 0,
+      monthTokens: 0,
+      allTokens: 0,
+      monthSubscriptionTokens: 0,
+      allSubscriptionTokens: 0,
+      monthCredits: 0,
+      allCredits: 0,
+    },
   };
 
   function hostHooks(over: Record<string, unknown> = {}) {

@@ -134,13 +134,12 @@ export async function authenticate(
     }
   }
 
-  // A surface that states no protocol predates the field and speaks 3 (spec/03 § Compatibility contract).
-  if ((hello.protocol ?? 3) < MIN_SURFACE_PROTOCOL) {
+  if (hello.protocol < MIN_SURFACE_PROTOCOL) {
     deps.tooOld.note(claims.surface_id, log, {
       surfaceId: claims.surface_id,
       clientType: hello.clientType,
       clientVersion: hello.clientVersion,
-      why: `protocol ${hello.protocol ?? 3} is below ${MIN_SURFACE_PROTOCOL}`,
+      why: `protocol ${hello.protocol} is below ${MIN_SURFACE_PROTOCOL}`,
     });
     serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
     return null;

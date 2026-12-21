@@ -36,6 +36,7 @@ import { forgetKey, memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { HOST_REQUIRED } from './helpers/host-required.js';
 
 const promptEntry = (id: string, over: Partial<PromptEntry> = {}): PromptEntry => ({
   id,
@@ -737,6 +738,7 @@ describe('SharedSettingsService', () => {
     const hostWith = (hostId: string, models: string[] | null, refused: string[] = []): WireEvent =>
       ({
         type: 'host.host',
+        ...HOST_REQUIRED,
         voiceLocal: { whisper: false, parakeet: false, kokoro: false },
         voiceCatalog:
           models === null

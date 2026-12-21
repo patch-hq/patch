@@ -46,7 +46,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
   const calls = new CallRelay({
     logger,
     sendToAll: (event) => connections.sendToAll(event),
-    sendToKinds: (kinds, event) => connections.sendToKinds(kinds, event),
     onMissed: (record) => deps.onCallMissed?.(record),
     onRingEnded: (record) => deps.onCallRingEnded?.(record),
     sendToHost: (hostId, surfaceId, event) => hostLink.sendTo(hostId, surfaceId, event),

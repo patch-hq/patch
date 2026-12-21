@@ -157,7 +157,7 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
       send(await daemon.specialThread.deliverFinished(e, services.peekFromServer)),
     'patch.browser_view.watch': (e) =>
       browser.handoff.watch(e.chatId, e.tabId, e.watch, {
-        ...(e.viewerId !== undefined ? { viewerId: e.viewerId } : {}),
+        viewerId: e.viewerId,
         ...(e.viewport !== undefined ? { viewport: e.viewport } : {}),
       }),
     // The user's own input is handed straight to the page, never logged.

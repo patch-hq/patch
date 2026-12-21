@@ -114,7 +114,6 @@ function LivePicture({ chatId }: { chatId: string }): ReactElement {
         tabId={tabId}
         state={state}
         handoffId={handoff?.handoffId}
-        canDrive={(frame?.inputVersion ?? 0) >= 2}
         onTakeOver={() => setView(chatId, 'open')}
       />
       <Pressable

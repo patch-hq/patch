@@ -10,15 +10,6 @@ import {
   type CallRecord,
   type CallState,
 } from '../src/call-model.js';
-import {
-  legacyAccept,
-  legacyCall,
-  legacyCalls,
-  legacyEnd,
-  legacyRing,
-} from '../src/call-legacy.js';
-import { VoiceCallEvent, VoiceCallsEvent } from '../src/events.js';
-import { CallCommandEvent } from '../src/call-model.js';
 
 const record = (over: Partial<CallRecord> = {}): CallRecord => ({
   callId: 'c1',
@@ -100,52 +91,6 @@ describe('the call set', () => {
   });
 });
 
-describe('older builds ringing', () => {
-  const ringing = record({
-    state: 'ringing',
-    surfaceId: null,
-    surfaceKind: null,
-    sessionId: null,
-    message: 'hi',
-  });
-
-  it('are asked to ring when a call first rings', () => {
-    expect(legacyRing(undefined, ringing)).toEqual({
-      type: 'chat.call_request',
-      callId: 'c1',
-      chatId: 'chat-1',
-      message: 'hi',
-    });
-    expect(legacyRing(ringing, { ...ringing, rev: 2 })).toBeNull();
-  });
-
-  it('are told who answered, or that it was missed', () => {
-    const held = record({ state: 'connecting', surfaceId: 'phone-1', rev: 2 });
-    expect(legacyRing(ringing, held)).toEqual({
-      type: 'chat.call_winner',
-      callId: 'c1',
-      acceptedSurfaceId: 'phone-1',
-    });
-    expect(legacyRing(ringing, { ...ringing, state: 'ended', rev: 2 })).toEqual({
-      type: 'chat.call_timeout',
-      callId: 'c1',
-    });
-    expect(legacyRing(record(), record({ rev: 2, state: 'ended' }))).toBeNull();
-  });
-
-  it('answer with chat.call_response, and only an accept is a command', () => {
-    expect(
-      legacyAccept({ type: 'chat.call_response', callId: 'c1', response: 'accept' }),
-    ).toMatchObject({
-      op: 'accept',
-      callId: 'c1',
-    });
-    expect(
-      legacyAccept({ type: 'chat.call_response', callId: 'c1', response: 'decline' }),
-    ).toBeNull();
-  });
-});
-
 describe('transitions', () => {
   const allowed: Array<[CallState, CallState]> = [
     ['ringing', 'connecting'],
@@ -162,39 +107,5 @@ describe('transitions', () => {
   it('an ended call goes nowhere and a ringing call cannot be live before it is held', () => {
     expect(canTransition('ended', 'live')).toBe(false);
     expect(canTransition('ringing', 'live')).toBe(false);
-  });
-});
-
-describe('older builds', () => {
-  it('see a held call as a voice.call carrying the call id, in the shape they parse', () => {
-    const event = legacyCall(record());
-    expect(VoiceCallEvent.parse(event)).toMatchObject({ sessionId: 'c1', active: true });
-  });
-
-  it('see a paused or ended call as not in progress, and a ringing one not at all', () => {
-    expect(legacyCall(record({ state: 'paused' }))?.active).toBe(false);
-    expect(legacyCall(record({ state: 'ended' }))?.active).toBe(false);
-    expect(legacyCall(record({ state: 'ringing', surfaceId: null, surfaceKind: null }))).toBeNull();
-  });
-
-  it('are sent only the calls in progress in a snapshot', () => {
-    const event = legacyCalls([record(), record({ callId: 'p', state: 'paused' })]);
-    expect(VoiceCallsEvent.parse(event).calls.map((c) => c.sessionId)).toEqual(['c1']);
-  });
-
-  it('end a call by its id or by the session they dialled, as an end command', () => {
-    const records = [record()];
-    const req = {
-      type: 'voice.end_call_request' as const,
-      chatId: 'chat-1',
-      requestId: 'r',
-      sessionId: 'c1',
-    };
-    expect(CallCommandEvent.parse(legacyEnd(req, records))).toMatchObject({
-      op: 'end',
-      callId: 'c1',
-    });
-    expect(legacyEnd({ ...req, sessionId: 'sess-1' }, records)?.callId).toBe('c1');
-    expect(legacyEnd({ ...req, sessionId: 'nope' }, records)).toBeNull();
   });
 });

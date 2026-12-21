@@ -87,7 +87,7 @@ describe('the greeting', () => {
     expect(socket.frames[1]).toMatchObject({ chatId: 'chat-1' });
     expect(socket.frames[2]).toMatchObject({ follow: [{ chatId: 'chat-1', after: -1 }] });
     expect(h.hooks.authenticated).toHaveBeenCalledOnce();
-    expect(h.platform.credential.ensureDeviceKey).toHaveBeenCalledWith(100);
+    expect(h.platform.credential.ensureDeviceKey).toHaveBeenCalledOnce();
     expect(h.platform.report.endCondition).toHaveBeenCalledWith('serverTooOld');
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
     expect(socket.frames.at(-1)).toMatchObject({ type: 'surface.heartbeat' });

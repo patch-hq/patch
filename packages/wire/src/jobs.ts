@@ -436,38 +436,6 @@ export const ContinueAction = z
 export type ContinueAction = z.infer<typeof ContinueAction>;
 
 /**
- * The names these fields and actions used to have, accepted on READ.
- *
- * `ensure` was this action's original name — borrowed from infra-as-code, where
- * it describes the MECHANISM (upsert) rather than what the fire does. `hidden`
- * was renamed to `startArchived` for the same reason, and `startArchived` to
- * `startHidden` on 2026-09-28, when archived came to mean stopped (spec/04 §
- * Lifecycle) and a run kept out of the inbox got a state of its own. Both old
- * names meant "keep this job's runs out of the inbox", which is `startHidden`.
- *
- * Accepted for ever, not for a deprecation window: this is a rename, and no
- * version of this codebase should reject a job file a previous one wrote. The
- * actions are `.strict()`, so a stored `hidden` is not merely ignored — it fails
- * the whole action, and with it the job. Nothing EMITS either old name, because
- * every writer is renamed, so this only ever runs on pre-rename data.
- */
-function acceptLegacyActionNames(value: unknown): unknown {
-  if (typeof value !== 'object' || value === null) return value;
-  const v = value as Record<string, unknown>;
-  let next = v;
-  if (next['type'] === 'ensure') next = { ...next, type: 'continue' };
-  if ('hidden' in next) {
-    const { hidden, ...rest } = next;
-    next = { ...rest, startHidden: hidden };
-  }
-  if ('startArchived' in next) {
-    const { startArchived, ...rest } = next;
-    next = { ...rest, startHidden: startArchived };
-  }
-  return next === v ? value : next;
-}
-
-/**
  * Run a COMMAND on a host, with no chat and no model — the cheap tick.
  *
  * `spawn`, `message` and `continue` all cost an agent turn, so a job that mostly
@@ -701,21 +669,19 @@ const JobActionShape = z.discriminatedUnion('type', [
   ContinueAction,
   ScriptAction,
 ]);
-export const JobAction = z
-  .preprocess(acceptLegacyActionNames, JobActionShape)
-  .superRefine((action, ctx) => {
-    // A `script` fire delivers no user turn — it runs a command (see ScriptAction).
-    if (action.type === 'script') return;
-    const hasSkill = typeof action.skill === 'string' && action.skill.length > 0;
-    const hasPrompt = typeof action.prompt === 'string' && action.prompt.length > 0;
-    if (!hasSkill && !hasPrompt) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'action must carry a skill, a prompt, or both',
-        path: ['skill'],
-      });
-    }
-  });
+export const JobAction = JobActionShape.superRefine((action, ctx) => {
+  // A `script` fire delivers no user turn — it runs a command (see ScriptAction).
+  if (action.type === 'script') return;
+  const hasSkill = typeof action.skill === 'string' && action.skill.length > 0;
+  const hasPrompt = typeof action.prompt === 'string' && action.prompt.length > 0;
+  if (!hasSkill && !hasPrompt) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'action must carry a skill, a prompt, or both',
+      path: ['skill'],
+    });
+  }
+});
 export type JobAction = z.infer<typeof JobAction>;
 
 /**

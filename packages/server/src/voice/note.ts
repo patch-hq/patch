@@ -54,7 +54,7 @@ import type { SurfaceCalls } from './surface-calls.js';
 const TRANSCRIBE_REQUEST_TIMEOUT_MS = 150_000;
 /**
  * A turn check is asked at a pause in speech, so a slow answer is a pause the
- * speaker notices. A host that predates the check never answers at all.
+ * speaker notices.
  */
 const TURN_CHECK_TIMEOUT_MS = 10_000;
 /** Reject clips larger than this before spending a host round-trip on them. */
@@ -731,7 +731,6 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
    * then `{done: true, costUsd}` — or `{error: {code, message}}` if the engine
    * dies part-way. A failure before the first chunk is the ordinary JSON error
    * with its status. The host is told to stop the engine if the device hangs up.
-   * A host that predates streaming answers with the whole clip, which is one chunk.
    */
   function streamSpeak(
     surfaceId: string,
@@ -826,9 +825,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
             failFrom(ev);
             return;
           }
-          // An older host answers with the whole clip in the response.
-          if ('pcmBase64' in ev && ev.pcmBase64) chunk(ev.pcmBase64);
-          else if (!started) {
+          if (!started) {
             fail('engine_failed', 'it returned no audio');
             return;
           }
@@ -884,9 +881,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
 
   // A direct call has opened on its device (spec/07 § Call lines): the chat's host
   // leaves the quiet `Call started` line.
-  const StartBody = z
-    .object({ chatId: z.string().min(1), callId: z.string().min(1).optional() })
-    .strict();
+  const StartBody = z.object({ chatId: z.string().min(1), callId: z.string().min(1) }).strict();
   app.post(
     '/api/voice/direct/start',
     authed(deps.registry, async (req, reply, auth) => {
@@ -902,7 +897,7 @@ export function registerVoiceNoteRoute(app: FastifyInstance, deps: VoiceNoteRout
       deps.hostLink.send(auth.surfaceId, {
         type: 'patch.voice.direct_call_start',
         chatId: body.data.chatId,
-        ...(body.data.callId === undefined ? {} : { callId: body.data.callId }),
+        callId: body.data.callId,
       });
       return reply.code(200).send({ ok: true });
     }),

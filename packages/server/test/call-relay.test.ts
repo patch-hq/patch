@@ -25,7 +25,6 @@ function relay(path: string, onRingEnded?: (r: CallRecord) => void) {
     ...(onRingEnded ? { onRingEnded } : {}),
     logger: { error, warn: vi.fn(), info: vi.fn() } as never,
     sendToAll: (e) => sent.push(e),
-    sendToKinds: () => 0,
     onMissed: () => undefined,
     sendToHost: () => true,
     hostOfChat: async () => 'host-1',
@@ -34,7 +33,7 @@ function relay(path: string, onRingEnded?: (r: CallRecord) => void) {
   return { r, sent, error };
 }
 
-const callSet = (r: CallRelay) => r.snapshot().find((e) => e.type === 'call.set');
+const callSet = (r: CallRelay) => r.snapshot();
 
 describe('call records across a server restart', () => {
   it('a call held before the restart is lost to a surface that connects, not gone', () => {

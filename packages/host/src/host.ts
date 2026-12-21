@@ -18,7 +18,6 @@ import {
   CLAUDE_BACKEND_ID,
   type HostTtsVoices,
   type HostUpdateStatus,
-  type HostUpdateStuck,
   type SandboxState,
   type UserEnvState,
   type TtsBackendId,
@@ -58,7 +57,6 @@ export interface HostDescriptionInput {
   /** An update is ready and waits for the last open voice call to end. */
   updateWaitingForCalls?: boolean | undefined;
   /** The update has been held or failing long enough to tell the user. */
-  updateStuck?: HostUpdateStuck | undefined;
   /** The update record's projection. */
   update?: HostUpdateStatus | undefined;
   /** The PATH chats run with. */
@@ -73,14 +71,8 @@ export interface HostDescriptionInput {
    */
   defaultModel?: string | undefined;
   runsManager: boolean;
-  /** This host hands a script fire its trigger event (`PATCH_PAYLOAD_FILE`). */
-  scriptPayload?: boolean | undefined;
-  /** This host can take a server over and repoint itself when the server says where it is. */
-  serverMove?: boolean | undefined;
   /** Salted hash of the OS's machine id (`host.host.machineId`). */
   machineId?: string | undefined;
-  managerFinished?: boolean | undefined;
-  managerClear?: boolean | undefined;
   backends: HostBackend[];
   components: HostComponent[];
   /**
@@ -110,23 +102,16 @@ export interface HostDescriptionInput {
   /** Each voice agent provider's models and voices as this host read them (`host.host.voiceCatalog`). */
   voiceCatalog: HostInfoEvent['voiceCatalog'];
   /** What this host's voice calls have cost (`host.host.voiceUsage`, spec/07 § Call cost). */
-  voiceUsage?: HostInfoEvent['voiceUsage'];
+  voiceUsage: HostInfoEvent['voiceUsage'];
   /** Voice providers this host has found out of credits (`host.host.voiceLimits`). */
   voiceLimits?: HostInfoEvent['voiceLimits'] | undefined;
-  /**
-   * How many user messages between auto-regen of the chat name. `0` disables
-   * periodic regen; absent means 0 (name only from first message).
-   */
-  chatNameInterval?: number | undefined;
   autoJobs: AutoJobSettings;
   /**
    * Whether an unanswered question on this host expires, and the window in
-   * seconds (spec/02 § Questions are not approvals). Stated together or not at
-   * all: a surface reads the pair's absence as "this host predates the
-   * setting", so half of it would be worse than none.
+   * seconds (spec/02 § Questions are not approvals).
    */
-  questionExpiry?: boolean | undefined;
-  questionExpirySeconds?: number | undefined;
+  questionExpiry: boolean;
+  questionExpirySeconds: number;
   /** The built-in patch-tools prompt, so a surface need not ship a copy. */
   harnessToolsPromptDefault?: string | undefined;
   /** Each Patch tool's built-in description, by tool name. */
@@ -138,7 +123,7 @@ export interface HostDescriptionInput {
   /** Entries in Claude's own config this host cannot load, with why (Settings → MCP). */
   unsupportedMcpEntries: { name: string; reason: string }[];
   /** Whether the host holds system sleep off on AC power (Settings → Hosts). */
-  keepAwakeOnAc?: boolean | undefined;
+  keepAwakeOnAc: boolean;
   /** The tools each MCP server offered when last read, by server name. */
   mcpTools: Record<string, McpServerTools>;
   /** The AWS profiles this host has, names and regions only (spec/10 § Backend credentials). */
@@ -160,18 +145,13 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.updatePending ? { updatePending: true } : {}),
     ...(input.updateRefused ? { updateRefused: input.updateRefused } : {}),
     ...(input.updateWaitingForCalls ? { updateWaitingForCalls: true } : {}),
-    ...(input.updateStuck ? { updateStuck: input.updateStuck } : {}),
     ...(input.update ? { update: input.update } : {}),
     ...(input.userEnv ? { userEnv: input.userEnv } : {}),
     ...(input.sandbox ? { sandbox: input.sandbox } : {}),
     permissionModeDefault: input.permissionModeDefault,
     ...(input.defaultModel !== undefined ? { defaultModel: input.defaultModel } : {}),
     runsManager: input.runsManager,
-    ...(input.scriptPayload !== undefined ? { scriptPayload: input.scriptPayload } : {}),
-    ...(input.serverMove !== undefined ? { serverMove: input.serverMove } : {}),
     ...(input.machineId !== undefined ? { machineId: input.machineId } : {}),
-    ...(input.managerFinished !== undefined ? { managerFinished: input.managerFinished } : {}),
-    ...(input.managerClear !== undefined ? { managerClear: input.managerClear } : {}),
     backends: input.backends,
     components: input.components,
     ...(input.kokoroVoice !== undefined ? { kokoroVoice: input.kokoroVoice } : {}),
@@ -209,16 +189,11 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.ttsVoices !== undefined ? { ttsVoices: input.ttsVoices } : {}),
     voiceLocal: input.voiceLocal,
     voiceCatalog: input.voiceCatalog,
-    ...(input.voiceUsage !== undefined ? { voiceUsage: input.voiceUsage } : {}),
+    voiceUsage: input.voiceUsage,
     ...(input.voiceLimits !== undefined ? { voiceLimits: input.voiceLimits } : {}),
-    ...(input.chatNameInterval !== undefined ? { chatNameInterval: input.chatNameInterval } : {}),
     autoJobs: input.autoJobs,
-    ...(input.questionExpiry !== undefined && input.questionExpirySeconds !== undefined
-      ? {
-          questionExpiry: input.questionExpiry,
-          questionExpirySeconds: input.questionExpirySeconds,
-        }
-      : {}),
+    questionExpiry: input.questionExpiry,
+    questionExpirySeconds: input.questionExpirySeconds,
     ...(input.harnessToolsPromptDefault !== undefined
       ? { harnessToolsPromptDefault: input.harnessToolsPromptDefault }
       : {}),
@@ -226,12 +201,9 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
       ? { toolPromptDefaults: input.toolPromptDefaults }
       : {}),
     ...(input.harnessSkills !== undefined ? { harnessSkills: input.harnessSkills } : {}),
-    // Stated UNCONDITIONALLY, same discipline as `questionExpiry` above: a
-    // surface reads the ABSENCE of these as "this host predates the
-    // setting", so a real `false` must never be omitted.
     harnessMemoryEnabled: input.harnessMemoryEnabled,
     unsupportedMcpEntries: input.unsupportedMcpEntries,
-    ...(input.keepAwakeOnAc !== undefined ? { keepAwakeOnAc: input.keepAwakeOnAc } : {}),
+    keepAwakeOnAc: input.keepAwakeOnAc,
     mcpTools: input.mcpTools,
     // Present, even empty, says this host runs Claude on Amazon Bedrock accounts.
     ...(input.awsProfiles !== undefined ? { awsProfiles: input.awsProfiles } : {}),

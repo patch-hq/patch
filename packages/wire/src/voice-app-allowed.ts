@@ -71,7 +71,6 @@ export const VOICE_APP_ALLOWED: {
     'feed.resume',
     'feed.follow',
     'call.command',
-    'voice.end_call_request',
   ],
   events: [
     // Signing in, staying signed in, and being told it is revoked or too old.
@@ -95,10 +94,6 @@ export const VOICE_APP_ALLOWED: {
     'call.record',
     'call.ack',
     'call.surface_gone',
-    'voice.call',
-    'voice.calls',
-    'voice.call_ended',
-    'voice.end_call_request',
     // A developer-log request for this device.
     'device.log_request',
   ],

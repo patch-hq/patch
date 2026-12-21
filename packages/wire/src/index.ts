@@ -12,29 +12,23 @@ export * from './archive-cancelled.js';
 export { pickHost, type NamedHost } from './pick-host.js';
 
 /**
- * The protocol hosts and the server speak to each other. Version 15: `patch.list_chats.request` takes `limit` and `cursor` and its response names the `next` page; a request without `limit` is answered with one capped page and no `next`, so a peer below 15 never meets a field it does not know. Version 14: a job's fire says what it is as typed fields of its `source` (`name`, `autonomy`, `event`), also on `chat.spawn_request`, and its message is only the job's prompt; the host puts the autonomy prompt and the request in front of and after it for the agent, and draws the row from the typed line, so a host below 14 is sent the whole text it reads instead. Version 13: a host takes a message straight into the agent it is running and says what it holds waiting (`chat.queued`, `chat.dequeued`), and cancels, edits or sends one now on `chat.unqueue_request`, `chat.edit_queued_request` and `chat.promote_request` (which carry `forSurfaceId`, and are answered by `chat.dequeued` or `chat.queue_refused`); the server hands such a host every message at once and keeps its queue only for a host that is away or short of memory, and for a host below 13. Version 12: the server renews surface credentials and registers device keys (`POST /api/auth/renew`, `POST /api/auth/device-key`) and states its protocol on `auth.expired` (`RENEWAL_PROTOCOL`). Version 11: a chat's goals are one set (`chat.state.goalSet`, `chat.goal_request.goals`, a job's `goals`) and a goal's story is a typed `goal` line, so a peer reading the old `goal` fields would show no goal, and cross-chat calls (`patch.send_to`, `patch.stop`, `patch.spawn`) always carry a `requestId` and always go through the server, which routes them to the owning host even when that is the caller's own; a send carries `goal` and `confirmArchived`, a spawn carries `goal`, `hidden`, `name` and `permissionMode`, and a held message carries `goal`. Version 10: Secrets are gone (`secrets.list`, `secrets.updated` and the secret set and delete requests), an MCP server's token is the account's (`mcpTokens`, `host.handoff` carries a host's), and a provider key check carries no prose. Version 9: the account shares its MCP servers, Claude Code settings and memories (`settings.snapshot` carries the first two; `host.handoff`, `host.memory_sync`, `host.memory_up` and `memory.changes` carry the migration and the memories), and the per-host `claude_settings.*`, `host.claude_settings_set`, `host.claude_memory_*` and `patch.tool_log.entry` are gone. Version 8: no host adoption (`settings.adopt.*`, `patch.chat_adopt.*`, `patch.folders_check.*`), and a host report no longer carries `permissionOverrides`, `strayProcesses` or `lastDisconnect`, which an older server requires. Version 7: a snoozed chat that needs the user is shown (`chat.state.snoozeShown`) and the server tells the host what its queue holds (`chat.queue_held`), so a host that ends a snooze on its own reading would go quiet against an older server. Version 6: ChatGPT and ACP accounts carry `auto`; the ACP strategy is one per agent. Version 5: a turn failure is stated by the provider (`chat.error` carries `provider`, `turn_stopped` says the process ended without a result), and there is no `interrupted` chat state, `interrupted` fact or `autoContinueInterrupted` setting. Version 4: a chat's running work is one list (`chat.running`, stopped by `chat.running_stop`), replacing `chat.delegate_update` and the watch and stray-process list requests. Version 3: hosts send each chat's status facts whole (`host.chat_facts`). Version 2: a numbered,
- * persisted inbox per host (`host.inbox`), the outbox as the only transcript
- * path, and no per-feature flags in `auth.ok`. A peer below the minimum is told
- * to update and dropped; nothing older is spoken.
+ * The protocol hosts, the server and surfaces speak. A host takes a message straight into
+ * the agent it is running and reports what it holds waiting; the server renews surface
+ * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
+ * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`. A peer below
+ * the minimum is told to update and dropped.
  */
 export const WIRE_PROTOCOL_VERSION = 15;
-/** The first protocol whose hosts read a job's `source` fields; below it the server sends the whole text. */
-export const TYPED_JOB_PROTOCOL = 14;
-/** The first protocol whose hosts take a message straight into a running agent. */
-export const SESSION_HOST_PROTOCOL = 13;
-export const MIN_HOST_PROTOCOL = 11;
-export const MIN_SERVER_PROTOCOL = 11;
+export const MIN_HOST_PROTOCOL = 15;
+export const MIN_SERVER_PROTOCOL = 15;
 /**
- * The oldest protocol a surface (web, desktop, phone) may speak. A surface's
- * `hello` states its protocol; one that states none predates the field and is
- * taken as 3. Below this the server answers `CLOSE_CLIENT_TOO_OLD` and the
- * surface updates itself.
+ * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
+ * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
  *
- * Raising any minimum is what lets a change break older builds: the wire
- * compatibility contract (`compat/contract.json`, spec/03 § Compatibility
- * contract) is reset only when the lowest of them rises.
+ * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
+ * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 11;
+export const MIN_SURFACE_PROTOCOL = 15;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
@@ -231,7 +225,6 @@ export * from './screen-control.js';
 export * from './credential-verdict.js';
 export * from './chat-search-view.js';
 export * from './call-model.js';
-export * from './call-legacy.js';
 export * from './memories.js';
 export * from './server-move.js';
 export * from './ownSettings.js';
@@ -272,7 +265,6 @@ export * from './codec.js';
 export * from './openEnum.js';
 export * from './compatContract.js';
 export * from './host-health.js';
-export * from './host-update-stuck.js';
 export * from './compat-verdict.js';
 export * from './host-update-status.js';
 export * from './chat-status-label.js';

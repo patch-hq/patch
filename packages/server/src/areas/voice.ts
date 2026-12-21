@@ -1,5 +1,4 @@
 import type { FastifyInstance } from 'fastify';
-import { VoiceEndCallRequestEvent } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { registerAudioRelayRoute } from '../audio-relay.js';
 import { authed } from '../http/authed.js';
@@ -26,19 +25,6 @@ export function buildVoiceArea(
 ): VoiceArea {
   const { log, registry, now, mintVoice, idGenerator, hostLink } = core;
   const { hub, devices, managerHome } = deps;
-
-  // A closing page ends its call: the browser lets a `keepalive` request
-  // outlive the page, which a socket frame does not. It is the request the
-  // surface would have sent on its socket, recorded the same way.
-  app.post(
-    '/api/voice/end',
-    authed(registry, async (req, reply, auth) => {
-      const body = VoiceEndCallRequestEvent.safeParse(req.body);
-      if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-      await hub.relayLegacyCallEnd(auth.surfaceId, body.data);
-      return reply.code(200).send({ ok: true });
-    }),
-  );
 
   // Every session routes through the server, to whichever host the token mint
   // recorded it for: a host only dials out and is never the target of an inbound connection.

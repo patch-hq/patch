@@ -157,12 +157,6 @@ describe('mobile Settings → Hosts → the list', () => {
     );
   });
 
-  it('leaves battery out of the subtitle, even when an older host reports it', () => {
-    reportHost('mac', { platform: 'darwin', power: { onBattery: true, percent: 12 } });
-    const r = render(<HostsList />);
-    expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toBe('macOS · online');
-  });
-
   it('hostSubtitle / platformLabel read the reported platform plainly', () => {
     expect(platformLabel('darwin')).toBe('macOS');
     expect(platformLabel('linux')).toBe('Linux');
@@ -361,7 +355,12 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         hostName: 'laptop',
         hostVersion: '1.0.1',
         updateAvailable: true,
-        updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
+        update: {
+          wanted: '1.0.9',
+          since: 1,
+          stuck: true,
+          outcome: { result: 'held', code: 'call', message: '', at: 1 },
+        },
       });
       const r = render(openHost('h1'));
       expect(textOf(findHost(r.root, byTestId('host-h1-issue-update')))).toContain(
@@ -377,7 +376,12 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         {
           hostName: 'laptop',
           updateAvailable: true,
-          updateStuck: { reason: 'call', latestVersion: '1.0.9', since: 1 },
+          update: {
+            wanted: '1.0.9',
+            since: 1,
+            stuck: true,
+            outcome: { result: 'held', code: 'call', message: '', at: 1 },
+          },
         },
         false,
       );

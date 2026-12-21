@@ -269,13 +269,6 @@ describe('Settings → Hosts', () => {
     expect(button).toHaveTextContent('Update');
   });
 
-  it('shows nothing about battery, even when an older host reports it', () => {
-    reportHost('host-a', { hostName: 'laptop', power: { onBattery: true, percent: 12 } });
-    renderPage('hosts');
-    expect(screen.queryByTestId('host-host-a-power')).toBeNull();
-    expect(screen.getByTestId('host-host-a-status').textContent).not.toMatch(/battery|plugged/i);
-  });
-
   it('does not show the Claude Code advanced settings (they live on their own page)', () => {
     reportHost('host-a', { hostName: 'laptop' });
     renderPage('hosts');

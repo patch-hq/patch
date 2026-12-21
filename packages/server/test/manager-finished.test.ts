@@ -50,7 +50,7 @@ describe('ManagerFinishedCollector', () => {
   let collector: ManagerFinishedCollector;
   let nowMs: number;
   let hostOnline: boolean;
-  let hostTakes: boolean | undefined;
+  let hostTakes: boolean | undefined; // false: the home host has not described itself
   let reported: string[];
   let told: { message: string; localId: string }[];
 
@@ -59,7 +59,7 @@ describe('ManagerFinishedCollector', () => {
       chats,
       settings: () => settings,
       managerHostId: () => (hostOnline ? 'd1' : undefined),
-      hostTakesFinished: () => hostTakes,
+      hostDescribed: () => hostTakes !== false,
       hostName: (id) => (id === 'd1' ? 'Studio Mac' : undefined),
       deliver: (req) => delivered.push(req),
       tellManager: (req) => {
@@ -450,38 +450,9 @@ describe('ManagerFinishedCollector', () => {
     expect(await collector.tick()).toBe(true);
   });
 
-  test('a home host too old for finished chats keeps them and says so once', async () => {
-    settings = { ...settings, managerWake: 'each' };
-    hostTakes = false;
-    await finish('c1');
-    await finish('c2');
-    await collector.tick();
-    expect(delivered).toEqual([]);
-    expect(collector.pendingChats()).toEqual(['c1', 'c2']);
-    expect(reported).toEqual(['Manager host Studio Mac needs updating for finished chats']);
-    expect(await collector.sendNow()).toEqual({
-      outcome: 'refused',
-      reason: 'Manager host Studio Mac needs updating for finished chats',
-    });
-    expect(await collector.status()).toMatchObject({
-      waiting: 2,
-      held: 'Manager host Studio Mac needs updating for finished chats',
-    });
-    expect(reported).toHaveLength(1);
-    // Updated: the kept chats go.
-    hostTakes = true;
-    expect(await collector.tick()).toBe(true);
-    expect(ids(0)).toEqual(['c1', 'c2']);
-    // Too old again later (a downgrade) is a new condition, said again.
-    await collector.onResult({ runId: 'run-0', delivered: 2 });
-    hostTakes = false;
-    await finish('c3');
-    expect(reported).toHaveLength(2);
-  });
-
   test('a home host that has not described itself yet is waited for, silently', async () => {
     settings = { ...settings, managerWake: 'each' };
-    hostTakes = undefined;
+    hostTakes = false;
     await finish('c1');
     expect(delivered).toEqual([]);
     expect(reported).toEqual([]);

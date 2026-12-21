@@ -100,7 +100,7 @@ describe('browser hand-off through the hub', () => {
         expect(idleGot).toEqual([]);
 
         const toHost: WireEvent[] = [
-          { type: 'patch.browser_view.watch', chatId: 'c1', watch: true },
+          { type: 'patch.browser_view.watch', chatId: 'c1', watch: true, viewerId: 'v1' },
           { type: 'patch.browser_view.stop', chatId: 'c1' },
           {
             type: 'patch.browser_handoff.input',

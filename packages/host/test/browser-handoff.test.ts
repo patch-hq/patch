@@ -273,7 +273,7 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
 
   it('streams read-only frames to a watcher with no hand-off, and stops when the watch lapses', async () => {
     const { handoff, events, tab, browser } = await setup(':93');
-    handoff.watch('c1', undefined, true); // the chat's own latest tab
+    handoff.watch('c1', undefined, true, { viewerId: 'v1' }); // the chat's own latest tab
     // A still page paints once, so it sends one frame until something changes.
     await until(() => framesOf(events).length >= 1, 'a frame');
     expect(stateOf(events)).toHaveLength(0);
@@ -422,7 +422,6 @@ describeRealBrowser('Browser hand-off — real Chromium', () => {
     );
     const frame = framesOf(events).find((f) => f.width === 700)!;
     expect(frame.height).toBe(500);
-    expect(frame.inputVersion).toBe(2);
     // The agent's coordinates stay CSS pixels however sharp the view.
     expect(await browser.viewport(tab.tabId)).toEqual({ width: 700, height: 500 });
     const shot = Buffer.from((await browser.screenshot(tab.tabId)).data, 'base64');

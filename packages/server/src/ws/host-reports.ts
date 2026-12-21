@@ -133,18 +133,9 @@ export class HostReports {
     return this.hostInfo.get(hostId)?.components.map((c) => c.id);
   }
 
-  takesScriptPayload(hostId: string): boolean {
-    return this.hostInfo.get(hostId)?.scriptPayload === true;
-  }
-
-  /** Undefined until the host has described itself. */
-  hostManagerFinished(hostId: string): boolean | undefined {
-    const report = this.hostInfo.get(hostId);
-    return report === undefined ? undefined : report.managerFinished === true;
-  }
-
-  hostManagerClear(hostId: string): boolean {
-    return this.hostInfo.get(hostId)?.managerClear === true;
+  /** Has the host described itself since the server started? */
+  hostDescribed(hostId: string): boolean {
+    return this.hostInfo.has(hostId);
   }
 
   /** Forget a removed host, so no later greeting replays it. */

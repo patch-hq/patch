@@ -8,8 +8,8 @@
 export type ToastCondition = 'serverTooOld';
 
 /**
- * The failures each condition causes, by HTTP status. A server too old to
- * renew this device's expired credential answers every authenticated call 401.
+ * The failures each condition causes, by HTTP status. A server this surface
+ * cannot speak to answers every authenticated call 401.
  */
 const CAUSES: Record<ToastCondition, (status: number) => boolean> = {
   serverTooOld: (status) => status === 401,

@@ -17,7 +17,6 @@
 // One socket PER HOST: attaching a second socket for the same host closes the
 // older; a socket for a different host is independent.
 
-import { forHostProtocol } from './legacy-job-source.js';
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
 import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
@@ -69,8 +68,6 @@ export interface HostLink {
   onlineHostIds(): string[];
   /** Is this host's link live? */
   isOnline(hostId: string): boolean;
-  /** The wire protocol the host spoke when it last attached; 0 for one that never has. */
-  hostProtocol(hostId: string): number;
   /**
    * Send an event to ONE named host. An inbox event (`isInboxEvent`) is written
    * to the server's disk first and throws if that fails; any other event is sent
@@ -230,7 +227,6 @@ interface HostLinkState {
  */
 export class InboundHostLink implements HostLink {
   private readonly hosts = new Map<string, HostLinkState>();
-  private readonly protocols = new Map<string, number>();
   /** Consecutive failed dead-letter writes per host; cleared by one that works. */
   private readonly deadLetterFailures = new Map<string, number>();
   private readonly eventHandlers = new Set<HostEventHandler>();
@@ -270,11 +266,6 @@ export class InboundHostLink implements HostLink {
     return [...this.hosts.entries()].filter(([, l]) => l.status === 'online').map(([id]) => id);
   }
 
-  /** The wire protocol the host spoke when it last attached; 0 for one that never has. */
-  hostProtocol(hostId: string): number {
-    return this.protocols.get(hostId) ?? 0;
-  }
-
   isOnline(hostId: string): boolean {
     return this.hosts.get(hostId)?.status === 'online';
   }
@@ -285,11 +276,7 @@ export class InboundHostLink implements HostLink {
    * the host is sent at once. A second socket for the SAME host closes the
    * older one; a socket for a DIFFERENT host is independent.
    */
-  attach(
-    socket: WebSocket,
-    hostId: string,
-    attachOpts: { outboxEpoch: string; protocol: number },
-  ): void {
+  attach(socket: WebSocket, hostId: string, attachOpts: { outboxEpoch: string }): void {
     if (this.closed) {
       try {
         socket.close();
@@ -321,7 +308,6 @@ export class InboundHostLink implements HostLink {
     }
 
     link.socket = socket;
-    this.protocols.set(hostId, attachOpts.protocol);
     link.sentAt.clear();
     this.lastAttachedHostId = hostId;
     this.opts.ingest.beginOutbox(hostId, attachOpts.outboxEpoch);
@@ -478,7 +464,6 @@ export class InboundHostLink implements HostLink {
     event: WireEvent,
     opts?: { direct?: boolean },
   ): boolean {
-    event = forHostProtocol(event, this.hostProtocol(hostId));
     if (
       (event.type === 'chat.input' ||
         event.type === 'chat.fork_request' ||

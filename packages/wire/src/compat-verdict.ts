@@ -5,16 +5,10 @@ import { z } from 'zod';
 import { describeStuckUpdate, type HostReport } from './host-update-status.js';
 
 /**
- * The oldest host build this server can speak to. Raise it in the SAME change
- * that makes a wire frame's new shape mandatory rather than additive.
+ * The oldest host build this server can speak to: the first that speaks protocol 15. Raise it in
+ * the SAME change that makes a wire frame's new shape mandatory rather than additive.
  */
-// 1.1.2200 is the first host whose audio server holds a dropped call's session and
-// takes `audio.session_start.resumes` (spec/07 § A dropped call comes back).
-// 1.1.2231 is the first host whose `host.settings` carries MCP servers reached over HTTP
-// and the voice's tool switches (spec/07 § Voice tools).
-// 1.1.2270 is the first host that asks for timers with `timers.request`, with the
-// `update` action, and serves the agents' timer tools (spec/16 § Timers and alarms).
-export const MIN_SUPPORTED_HOST_VERSION = '1.1.2270';
+export const MIN_SUPPORTED_HOST_VERSION = '1.1.3765';
 
 /** `[major, minor, patch]` of a `major.minor.patch…` version, or null when it is not one. */
 export function parseVersion(v: string | null | undefined): [number, number, number] | null {

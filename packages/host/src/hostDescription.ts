@@ -73,11 +73,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       permissionModeDefault: p.daemon.permissionMode.default(),
       ...(settings.defaultModel !== undefined ? { defaultModel: settings.defaultModel } : {}),
       runsManager: settings.runsManager,
-      scriptPayload: true,
-      serverMove: true,
       machineId,
-      managerFinished: true,
-      managerClear: true,
       backends: [
         {
           id: CODEX_BACKEND_ID,
@@ -128,7 +124,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
         ...(plan !== undefined ? { elevenLabsPlan: { used: plan.used, limit: plan.limit } } : {}),
       },
       voiceLimits: p.providerLimits.list(),
-      chatNameInterval: settings.chatNameInterval,
       autoJobs: settings.autoJobs,
       questionExpiry: settings.questionExpiry,
       questionExpirySeconds: settings.questionExpirySeconds,

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { CallCommandEvent, heldMessageExpiredText, SESSION_HOST_PROTOCOL } from '@patch/wire';
+import { CallCommandEvent, heldMessageExpiredText } from '@patch/wire';
 import { authed } from '../http/authed.js';
 import type { BuildOptions } from '../app.js';
 import { attachApiRpcBridge } from '../api-rpc-bridge.js';
@@ -92,10 +92,8 @@ export function buildHubArea(
     hostHealth.observe({ type: status === 'online' ? 'host.online' : 'host.offline', hostId });
   });
 
-  // The queue takes a message only for a host that reports it can take queued
-  // messages from the server, so an older host keeps its own queue. The hub
-  // reads the queue and the queue's expiry tells the hub, so each sees the other
-  // only from callbacks that run after both exist.
+  // The hub reads the queue and the queue's expiry tells the hub, so each sees
+  // the other only from callbacks that run after both exist.
   const serverQueue: ServerQueue = new ServerQueue({
     chats: {
       ...heldChats,
@@ -109,10 +107,6 @@ export function buildHubArea(
       await Promise.all(chatIds.map((id) => chatState.open(id)));
     },
     hostCritical: (hostId) => hostHealth.critical(hostId),
-    takesStraightIn: (chatId) => {
-      const chat = chatState.held(chatId);
-      return chat !== undefined && hostLink.hostProtocol(chat.hostId) >= SESSION_HOST_PROTOCOL;
-    },
     userWaiting: (chatId) => notifications.chatCompletionNotifier.userWaiting(chatId),
     inject: (event) => hostLink.injectHostEvent(event),
     onOwedChange: (chatId) => void chatState.recompute(chatId),
@@ -168,15 +162,6 @@ export function buildHubArea(
   });
   // Every message for a host goes through the queue, whoever sends it.
   hostLink.setInputRouter?.((surfaceId, event) => serverQueue.enqueue(surfaceId, event));
-  // A host asks at a tool boundary what is waiting.
-  hostLink.onEvent((event, from) => {
-    if (event.type !== 'patch.queue_pull.request' || from === null) return;
-    hostLink.sendTo(from, '_server', {
-      type: 'patch.queue_pull.response',
-      requestId: event.requestId,
-      items: serverQueue.pull(event.chatId),
-    });
-  });
   const hub = createWsHub(
     {
       hostOfflineReason: (hostId) => hostHealth.offlineReason(hostId),

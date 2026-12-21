@@ -35,8 +35,7 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
   const tabId = viewedTab(handoff, frame, status);
   const state = driveState(handoff, status, tabId);
   const shown = frame && frame.tabId === tabId ? frame : undefined;
-  const modern = (frame?.inputVersion ?? 0) >= 2;
-  const canInput = Boolean(tabId) && (modern || Boolean(handoff));
+  const canInput = Boolean(tabId);
   const site = siteOf(shown?.url ?? status?.tabs.find((t) => t.tabId === tabId)?.url ?? '');
 
   const [stage, setStage] = useState<{ width: number; height: number } | null>(null);
@@ -55,7 +54,7 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
 
   const send = (input: Parameters<typeof sendInput>[4]): void => {
     if (!tabId) return;
-    sendInput(chatId, tabId, modern, handoff?.handoffId, input);
+    sendInput(chatId, tabId, true, handoff?.handoffId, input);
   };
 
   // The picture's own box: the page at its shape, as wide as the screen allows.
@@ -242,14 +241,14 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
             testID="browser-back"
             accessibilityRole="button"
             accessibilityLabel="Back"
-            disabled={!modern || !shown?.canGoBack}
+            disabled={!shown?.canGoBack}
             onPress={() => send({ kind: 'nav', action: 'back' })}
             style={{
               minWidth: TOUCH_TARGET,
               minHeight: TOUCH_TARGET,
               alignItems: 'center',
               justifyContent: 'center',
-              opacity: modern && shown?.canGoBack ? 1 : 0.35,
+              opacity: shown?.canGoBack ? 1 : 0.35,
             }}
           >
             <ChevronLeft size={22} color={colors.ink2} />
@@ -258,14 +257,12 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
             testID="browser-reload"
             accessibilityRole="button"
             accessibilityLabel="Reload"
-            disabled={!modern}
             onPress={() => send({ kind: 'nav', action: 'reload' })}
             style={{
               minWidth: TOUCH_TARGET,
               minHeight: TOUCH_TARGET,
               alignItems: 'center',
               justifyContent: 'center',
-              opacity: modern ? 1 : 0.35,
             }}
           >
             <RotateCw size={18} color={colors.ink2} />
@@ -281,13 +278,7 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
               </Text>
             ) : null}
           </View>
-          <DriveAction
-            chatId={chatId}
-            tabId={tabId}
-            state={state}
-            handoffId={handoff?.handoffId}
-            canDrive={modern}
-          />
+          <DriveAction chatId={chatId} tabId={tabId} state={state} handoffId={handoff?.handoffId} />
         </View>
       </View>
     </Modal>

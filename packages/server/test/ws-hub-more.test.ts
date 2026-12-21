@@ -8,14 +8,13 @@
 //   - duplicate hello after auth + unknown/disallowed frame type (both close
 //     4400)
 //   - surface.foregrounded / surface.backgrounded heartbeat semantics
-//   - chat.call_response for a call no host holds
 //   - a host gone silent mid-turn (a real in-flight chat made host offline,
 //     never failed, when the host link drops)
 //   - onHostEvent: a forSurfaceId-tagged event for a no-longer-connected
 //     surface is dropped (not fanned out, no throw)
 //   - account-scoped (no chatId) host event fanout
 //   - direct introspection/send helpers: connectedSurfaceIds,
-//     listConnectedSurfaces, sendToSurface, sendToKinds, sendToKind, sendToAll
+//     listConnectedSurfaces, sendToSurface, sendToKind, sendToAll
 //     — including their try/catch write-failure branches
 //   - auth buffer overflow while authenticating
 //   - handleHello: no account bootstrapped / missing auth token in hello
@@ -195,32 +194,6 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
     } finally {
       await h.close();
     }
-  });
-
-  it('chat.call_response for a call no host holds does not throw', async () => {
-    const registry = Registry.load(dir);
-    registry.bootstrapAccount();
-    const hostLink = new InProcessHostLink();
-    const pieces = newPieces({
-      logger: pino({ level: 'silent' }),
-      registry,
-      presence: new PresenceTracker(),
-      hostLink,
-      idGenerator: () => 'id-1',
-    });
-    expect(() => {
-      pieces.surfaceFrames.handle(
-        {
-          socket: { send: () => undefined, close: () => undefined },
-          accountId: 'acc',
-          surfaceId: 'srf-x',
-          surfaceKind: 'web',
-          watchedChats: new Set(),
-        },
-        { type: 'chat.call_response', callId: 'c1', response: 'accept' } as WireEvent,
-        pino({ level: 'silent' }),
-      );
-    }).not.toThrow();
   });
 
   it('duplicate hello after auth closes 4400', async () => {
@@ -663,7 +636,7 @@ describe('WS hub — introspection + direct send helpers', () => {
     }
   });
 
-  it('sendToKinds / sendToKind / sendToAll deliver by kind and count recipients', async () => {
+  it('sendToKind / sendToAll deliver by kind and count recipients', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(80));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
@@ -674,7 +647,7 @@ describe('WS hub — introspection + direct send helpers', () => {
       await new Promise((r) => setTimeout(r, 20));
 
       const mobileGot = mobile.waitFor('host.account');
-      const kindsCount = h.built.wsHub.sendToKinds(new Set(['mobile']), {
+      const kindsCount = h.built.wsHub.sendToKind('mobile', {
         type: 'host.account',
         hostId: 'd1',
         backendId: 'claude-code',
@@ -714,7 +687,7 @@ describe('WS hub — introspection + direct send helpers', () => {
     }
   });
 
-  it('sendToSurface / sendToKinds / sendToKind / sendToAll swallow a throwing socket.send (write-failure branch)', async () => {
+  it('sendToSurface / sendToKind / sendToAll swallow a throwing socket.send (write-failure branch)', async () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount();
     const hostLink = new InProcessHostLink();
@@ -739,7 +712,6 @@ describe('WS hub — introspection + direct send helpers', () => {
       watchedChats: new Set(),
     } as never);
     expect(hub.sendToSurface('srf-throw', { type: 'host.online', hostId: 'd1' })).toBe(false);
-    expect(hub.sendToKinds(new Set(['web']), { type: 'host.online', hostId: 'd1' })).toBe(0);
     expect(hub.sendToKind('web', { type: 'host.online', hostId: 'd1' })).toBe(0);
     expect(hub.sendToAll({ type: 'host.online', hostId: 'd1' })).toBe(0);
   });

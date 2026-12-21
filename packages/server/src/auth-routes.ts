@@ -119,19 +119,11 @@ const ClientTypeSchema = z.enum([
  */
 const DeviceIdSchema = z.string().min(1).max(128);
 
-/**
- * Apps released before devices had an identity (desktop and Android up to
- * 1.1.2049) pair and create the account without a `deviceId`. They are still
- * served: such a device gets a fresh entry, as it always did, and its identity
- * arrives with its first `hello`.
- */
-const LegacyDeviceIdSchema = DeviceIdSchema.optional();
-
 const AccountBootstrapBody = z
   .object({
     clientType: ClientTypeSchema,
     devicePublicKey: z.string().min(1),
-    deviceId: LegacyDeviceIdSchema,
+    deviceId: DeviceIdSchema,
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -141,7 +133,7 @@ const PairCodeBody = z
     code: z.string().min(1),
     devicePublicKey: z.string().min(1),
     clientType: ClientTypeSchema,
-    deviceId: LegacyDeviceIdSchema,
+    deviceId: DeviceIdSchema,
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -161,7 +153,7 @@ const PairCompleteBody = z
     nonce: z.string().min(1),
     devicePublicKey: z.string().min(1),
     clientType: ClientTypeSchema,
-    deviceId: LegacyDeviceIdSchema,
+    deviceId: DeviceIdSchema,
     label: z.string().min(1).optional(),
   })
   .strict();
@@ -514,10 +506,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         throw new Error('bootstrapAccount succeeded but no account private key is available');
       }
       const label = parsed.data.label ?? surfaceKind;
-      const surfaceId =
-        (parsed.data.deviceId !== undefined
-          ? deps.registry.surfaceIdForDevice(parsed.data.deviceId)
-          : undefined) ?? ulid();
+      const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
       const credential = await mintSurfaceCredential({
         userPrivateKey: accountPrivateKey,
         surfaceId,
@@ -530,7 +519,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         surfaceKind,
         label,
         issuedAt: Math.floor(now() / 1000),
-        ...(parsed.data.deviceId !== undefined ? { deviceId: parsed.data.deviceId } : {}),
+        deviceId: parsed.data.deviceId,
       });
       deps.logger.info(
         { accountId: account.accountId, surfaceId, surfaceKind },
@@ -630,10 +619,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       throw new Error('account exists but no account private key is available');
     }
     const label = parsed.data.label ?? surfaceKind;
-    const surfaceId =
-      (parsed.data.deviceId !== undefined
-        ? deps.registry.surfaceIdForDevice(parsed.data.deviceId)
-        : undefined) ?? ulid();
+    const surfaceId = deps.registry.surfaceIdForDevice(parsed.data.deviceId) ?? ulid();
     // Bad client input (expired/unknown nonce, malformed device key) → 400.
     // Anything else (I/O failure, internal bug) is NOT a bad request: rethrow
     // so it surfaces as a real 500 via the app error handler rather than being
@@ -660,7 +646,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       surfaceKind,
       label,
       issuedAt: Math.floor(now() / 1000),
-      ...(parsed.data.deviceId !== undefined ? { deviceId: parsed.data.deviceId } : {}),
+      deviceId: parsed.data.deviceId,
     });
     deps.logger.info({ surfaceId: result.surfaceId, surfaceKind }, 'surface paired');
     return reply.code(200).send({

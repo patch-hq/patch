@@ -5,11 +5,7 @@
 // Searches every chat on every host — names and the full text of what was said
 // — from the database's search, so a chat on an offline host is found like any other.
 // Past the first CHAT_SEARCH_MAX_DEPTH hits there is no next page. `exclude` leaves whole filter groups
-// out of the hits; `counts` always says how many each group holds. Clients
-// that predate `exclude` send `includeArchived` / `includeHidden`, which map
-// onto it; their `fullText` is ignored, every search being full text.
-//
-// Every host is still named in `hosts[]` for those older clients. Auth is
+// out of the hits; `counts` always says how many each group holds. Auth is
 // exactly the other chat routes': a live surface credential.
 
 import type { FastifyInstance } from 'fastify';
@@ -24,14 +20,12 @@ import {
   type ChatSection,
 } from '@patch/wire';
 import type { Registry } from './registry.js';
-import type { HostLink } from './host-link.js';
 import { runQuery, type QueryDeps } from './chat-query-run.js';
 import { toSearchHit } from './chat-search-hits.js';
 import { authed } from './http/authed.js';
 
 export interface ChatSearchRoutesDeps extends QueryDeps {
   registry: Registry;
-  hostLink: Pick<HostLink, 'onlineHostIds'>;
 }
 
 interface SearchQuery {
@@ -39,9 +33,6 @@ interface SearchQuery {
   limit?: string;
   offset?: string;
   exclude?: string;
-  includeArchived?: string;
-  includeHidden?: string;
-  fullText?: string;
 }
 
 class BadQuery extends Error {}
@@ -55,33 +46,18 @@ function intParam(raw: string | undefined, name: string, fallback: number, max: 
   return n;
 }
 
-function flagParam(raw: string | undefined, name: string): boolean {
-  if (raw === undefined || raw === '') return false;
-  if (!['true', 'false', '1', '0'].includes(raw))
-    throw new BadQuery(`${name} must be true or false`);
-  return raw === 'true' || raw === '1';
-}
-
-/** The groups left out: `exclude` when sent, else what an older client's two flags imply; nothing when neither is sent. */
+/** The groups left out: those `exclude` names; nothing when it is not sent. */
 function excludedOf(q: SearchQuery): Set<ChatSearchFilter> {
-  if (q.exclude !== undefined) {
-    return new Set(
-      q.exclude
-        .split(',')
-        .filter((f) => f !== '')
-        .map((f) => {
-          const parsed = ChatSearchFilter.safeParse(f);
-          if (!parsed.success) throw new BadQuery(`exclude has an unknown filter: ${f}`);
-          return parsed.data;
-        }),
-    );
-  }
-  const excluded = new Set<ChatSearchFilter>();
-  if (q.includeArchived !== undefined && !flagParam(q.includeArchived, 'includeArchived'))
-    excluded.add('archived');
-  if (q.includeHidden !== undefined && !flagParam(q.includeHidden, 'includeHidden'))
-    excluded.add('hidden');
-  return excluded;
+  return new Set(
+    (q.exclude ?? '')
+      .split(',')
+      .filter((f) => f !== '')
+      .map((f) => {
+        const parsed = ChatSearchFilter.safeParse(f);
+        if (!parsed.success) throw new BadQuery(`exclude has an unknown filter: ${f}`);
+        return parsed.data;
+      }),
+  );
 }
 
 const FILTERS = [
@@ -110,7 +86,6 @@ export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchR
       try {
         limit = intParam(q.limit, 'limit', CHAT_SEARCH_DEFAULT_LIMIT, CHAT_SEARCH_MAX_LIMIT);
         offset = intParam(q.offset, 'offset', 0, CHAT_SEARCH_MAX_DEPTH - 1);
-        flagParam(q.fullText, 'fullText');
         excluded = excludedOf(q);
       } catch (err) {
         if (!(err instanceof BadQuery)) throw err;
@@ -147,21 +122,8 @@ export function registerChatSearchRoutes(app: FastifyInstance, deps: ChatSearchR
         nextOffset: found.nextCursor !== null && end < CHAT_SEARCH_MAX_DEPTH ? end : null,
         counts,
         indexing: null,
-        hosts: hostIds().map((hostId) => ({
-          hostId,
-          hostName: deps.registry.hostName(hostId) ?? null,
-          state: 'searched',
-        })),
       };
       return reply.code(200).send(body);
     }),
   );
-
-  function hostIds(): string[] {
-    const ids = deps.registry.registeredHostIds();
-    for (const linked of deps.hostLink.onlineHostIds()) {
-      if (!ids.includes(linked)) ids.push(linked);
-    }
-    return ids;
-  }
 }

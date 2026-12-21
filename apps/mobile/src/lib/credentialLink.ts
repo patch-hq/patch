@@ -164,7 +164,7 @@ export async function openCredentialLink(url: string, adopted: () => void): Prom
       useUiStore
         .getState()
         .pushError(errorCopy.title('pairingLinkUnchecked'), { detail: 'Try the link again.' });
-    } else if (verdict.kind === 'expired' || verdict.kind === 'server too old') {
+    } else if (verdict.kind === 'expired') {
       // A link carries no device key, so its credential cannot be renewed.
       useUiStore.getState().pushError(errorCopy.title('pairingLinkExpired'), {
         detail: 'Make a new one on your computer.',

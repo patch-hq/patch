@@ -6,18 +6,15 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   AUTH_CLOSE_REASONS,
-  cannotRenewDetail,
   signedOutReason,
   SESSION_EXPIRED,
   CLOSE_AUTH_FAILED,
   credentialDeviceKey,
   needsDeviceKey,
-  RENEWAL_PROTOCOL,
   renewalRefused,
   sendRenewing,
   verdictOfClose,
   verdictOfFrame,
-  WIRE_PROTOCOL_VERSION,
 } from '../src/index.js';
 
 function jwt(claims: object): string {
@@ -67,24 +64,9 @@ describe('verdictOfFrame', () => {
     expect(verdictOfFrame({ type: 'auth.ok' })).toEqual({ kind: 'accepted' });
   });
 
-  it('reads auth.expired from a server that renews as expired', () => {
-    expect(
-      verdictOfFrame({
-        type: 'auth.expired',
-        reason: 'credential expired',
-        protocol: RENEWAL_PROTOCOL,
-      }),
-    ).toEqual({ kind: 'expired' });
-  });
-
-  // A phone that updates before its server: the pairing stays, the server needs updating.
-  it('reads auth.expired from a server too old to renew as that, never a refusal', () => {
-    expect(
-      verdictOfFrame({ type: 'auth.expired', reason: 'credential expired', protocol: 11 }),
-    ).toEqual({ kind: 'server too old', protocol: 11 });
+  it('reads auth.expired as expired', () => {
     expect(verdictOfFrame({ type: 'auth.expired', reason: 'credential expired' })).toEqual({
-      kind: 'server too old',
-      protocol: 0,
+      kind: 'expired',
     });
   });
 
@@ -97,10 +79,6 @@ describe('verdictOfFrame', () => {
 
   it('reads anything else as no verdict', () => {
     expect(verdictOfFrame({ type: 'chat.state' })).toBeNull();
-  });
-
-  it('is spoken by this build', () => {
-    expect(WIRE_PROTOCOL_VERSION).toBeGreaterThanOrEqual(RENEWAL_PROTOCOL);
   });
 });
 
@@ -120,25 +98,9 @@ describe('device key', () => {
   });
 
   it('is needed when the credential has no key, or one this device does not hold', () => {
-    expect(needsDeviceKey(jwt({}), 'mine', RENEWAL_PROTOCOL)).toBe(true);
-    expect(needsDeviceKey(jwt({ surface_pubkey: 'theirs' }), 'mine', RENEWAL_PROTOCOL)).toBe(true);
-    expect(needsDeviceKey(jwt({ surface_pubkey: 'mine' }), 'mine', RENEWAL_PROTOCOL)).toBe(false);
-  });
-
-  it('is never asked of a server too old to take it', () => {
-    expect(needsDeviceKey(jwt({}), 'mine', RENEWAL_PROTOCOL - 1)).toBe(false);
-    expect(needsDeviceKey(jwt({}), 'mine', undefined)).toBe(false);
-  });
-});
-
-describe('cannotRenewDetail', () => {
-  it('says plainly that the server needs updating and the device stays signed in', () => {
-    expect(cannotRenewDetail('phone')).toBe(
-      "This server is too old to renew this phone's sign-in. Update the Patch server; the phone stays signed in and reconnects once it has.",
-    );
-  });
-  it('leaves protocol numbers to the log', () => {
-    expect(cannotRenewDetail('device')).not.toMatch(/protocol|\d/);
+    expect(needsDeviceKey(jwt({}), 'mine')).toBe(true);
+    expect(needsDeviceKey(jwt({ surface_pubkey: 'theirs' }), 'mine')).toBe(true);
+    expect(needsDeviceKey(jwt({ surface_pubkey: 'mine' }), 'mine')).toBe(false);
   });
 });
 

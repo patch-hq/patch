@@ -3257,7 +3257,13 @@ describe('chatStore applyEvents — batched replay application', () => {
     // `auth.ok` is a real wire frame the chat store has no case for. An
     // unconditional set() would hand every subscriber fresh chats/timelines
     // identities and re-render the whole sidebar for nothing.
-    const authOk = { type: 'auth.ok' as const, accountId: 'a', surfaceId: 's', hosts: [] };
+    const authOk = {
+      type: 'auth.ok' as const,
+      accountId: 'a',
+      surfaceId: 's',
+      protocol: 15,
+      hosts: [],
+    };
     useChatStore.getState().applyEvents([authOk, authOk]);
     unsub();
     expect(commits).toBe(0);

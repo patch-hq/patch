@@ -42,12 +42,6 @@ describe('assessHostHealth', () => {
 });
 
 describe('offline wording', () => {
-  it('does not flag a low battery reported by an older host', () => {
-    expect(assessHostHealth({ ...base, power: { onBattery: true, percent: 5 } }).reasons).toEqual(
-      [],
-    );
-  });
-
   it('words the reasons a host dropped', () => {
     expect(describeHostOffline('Mac', 'battery')).toBe('Mac is offline');
     expect(describeHostOffline('Mac', 'asleep')).toBe('Mac went to sleep');

@@ -114,7 +114,6 @@ describe('ManagerHome', () => {
     expect(handover?.[1]).toMatchObject({
       hostId: 'h2',
       epoch: 1,
-      nextSeq: 8,
       nextSeqs: { thread_manager: 8 },
       fromHostName: 'Laptop',
       toHostName: 'Server',

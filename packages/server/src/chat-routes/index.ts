@@ -46,8 +46,6 @@ export interface ChatRoutesDeps {
   defaultModel?: () => string | undefined;
   /** What a host last reported for one backend's accounts; lets a model-less spawn skip a provider with nothing able to run. */
   accountReport?: (hostId: string, backendId: string) => ReportedBackend | undefined;
-  /** Whether a host honours Clear (`host.host.managerClear`); an older host would rotate with carry-over. */
-  hostTakesClear: (hostId: string) => boolean;
   spawnErrorWaitMs?: number;
   /** Sends a `chat.state` the server produced to every surface. */
   broadcastChatState?: (event: ChatStateEvent) => void;

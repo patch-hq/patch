@@ -42,7 +42,6 @@ async function play(page: Page, handoff: boolean): Promise<void> {
         height: 720,
         url: 'https://accounts.example.com/signin',
         title: 'Sign in',
-        inputVersion: 2,
         canGoBack: false,
         canGoForward: false,
       });

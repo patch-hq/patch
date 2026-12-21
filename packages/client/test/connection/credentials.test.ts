@@ -4,7 +4,6 @@ import {
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   MIN_SERVER_PROTOCOL,
-  RENEWAL_PROTOCOL,
   SESSION_EXPIRED,
 } from '@patch/wire';
 import { FakeSocket } from '../../src/testing/fakeSocket.js';
@@ -58,7 +57,7 @@ describe('an expired credential', () => {
     socket.receive({
       type: 'auth.expired',
       reason: 'credential expired',
-      protocol: RENEWAL_PROTOCOL,
+      protocol: MIN_SERVER_PROTOCOL,
     });
     socket.close(CLOSE_AUTH_FAILED, 'whatever the close says');
     return socket;
@@ -91,7 +90,7 @@ describe('an expired credential', () => {
     first.receive({
       type: 'auth.expired',
       reason: 'credential expired',
-      protocol: RENEWAL_PROTOCOL,
+      protocol: MIN_SERVER_PROTOCOL,
     });
     first.close(CLOSE_AUTH_FAILED, 'x');
     const second = FakeSocket.instances.length;
@@ -100,7 +99,7 @@ describe('an expired credential', () => {
     FakeSocket.last.receive({
       type: 'auth.expired',
       reason: 'credential expired',
-      protocol: RENEWAL_PROTOCOL,
+      protocol: MIN_SERVER_PROTOCOL,
     });
     FakeSocket.last.close(CLOSE_AUTH_FAILED, 'x');
     expect(h.platform.credential.renew).toHaveBeenCalledOnce();
@@ -147,27 +146,6 @@ describe('an expired credential', () => {
     finish({ kind: 'renewed' });
     await vi.advanceTimersByTimeAsync(0);
     expect(FakeSocket.instances).toHaveLength(1);
-  });
-
-  it('on a server too old to renew the pairing stays, it is said once, and the dial slows', () => {
-    const h = harness();
-    const socket = h.greeted();
-    socket.receive({
-      type: 'auth.expired',
-      reason: 'credential expired',
-      protocol: RENEWAL_PROTOCOL - 1,
-    });
-    socket.close(CLOSE_AUTH_FAILED, 'x');
-    expect(h.platform.report.error).toHaveBeenCalledWith(expect.anything(), {
-      detail: expect.stringContaining('device'),
-      condition: 'serverTooOld',
-    });
-    expect(h.platform.credential.refused).not.toHaveBeenCalled();
-    expect(h.states.at(-1)).toBe('offline');
-    vi.advanceTimersByTime(TOO_OLD_RETRY_MS - 1);
-    expect(FakeSocket.instances).toHaveLength(1);
-    vi.advanceTimersByTime(1);
-    expect(FakeSocket.instances).toHaveLength(2);
   });
 });
 

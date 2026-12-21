@@ -577,11 +577,10 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       // The server confirms the hello with `auth.ok`. That transitions us
       // online: reset backoff, flush the offline buffer, notify the host.
       if (!online && event.type === 'auth.ok') {
-        if ((event.protocol ?? 0) < MIN_SERVER_PROTOCOL) {
-          // There is no second way of talking to an older server: say so, and
-          // keep trying, so the link comes up the moment the server is updated.
+        if (event.protocol < MIN_SERVER_PROTOCOL) {
+          // Say so and keep trying, so the link comes up the moment the server is updated.
           log.error(
-            { serverProtocol: event.protocol ?? null, required: MIN_SERVER_PROTOCOL },
+            { serverProtocol: event.protocol, required: MIN_SERVER_PROTOCOL },
             'server-link: this server is older than this host supports; update the server',
           );
           socket.close();

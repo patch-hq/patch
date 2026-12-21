@@ -140,12 +140,6 @@ describe('chat search route', () => {
       });
       expect(res.hits[0]).toMatchObject({ nameMatch: true, messageMatches: 0, snippet: null });
       expect('mirrored' in res.hits[0]!).toBe(false);
-      // Every host is named, as searched.
-      expect(res.hosts).toEqual([
-        { hostId: 'd1', hostName: null, state: 'searched' },
-        { hostId: 'mac', hostName: 'MacBook', state: 'searched' },
-        { hostId: 'pi', hostName: null, state: 'searched' },
-      ]);
       expect(link.sent.slice(sentBefore).filter((s) => s.event.type.includes('search'))).toEqual(
         [],
       );

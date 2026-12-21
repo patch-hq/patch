@@ -48,7 +48,6 @@ export function buildChatsArea(
     dropHeld,
     idGenerator,
     accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
-    hostTakesClear: (hostId) => hub.hostManagerClear(hostId),
     broadcastChatState: (event) => hub.broadcastChatState(event),
     // Read per request so a change in Settings reaches the next spawn.
     defaultModel: () => settings.current().defaultModel ?? DEFAULT_SETTINGS.defaultModel,
@@ -85,7 +84,7 @@ export function buildChatsArea(
     logger: log.child({ component: 'read-marks' }),
   });
   app.addHook('onClose', async () => stopReadMarkPush());
-  registerChatSearchRoutes(app, { registry, hostLink, store: core.store });
+  registerChatSearchRoutes(app, { registry, store: core.store });
   // Where a tool-output body comes from once a reader opens that row of a replay.
   const blobDeps = {
     logger: log.child({ component: 'blob-routes' }),

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  describeUpdateRefusal,
-  failureText,
-  legacyUpdateFields,
-  projectStatus,
-} from '../../src/update/project.js';
+import { describeUpdateRefusal, updateFlags, projectStatus } from '../../src/update/project.js';
 import { emptyRecord, type UpdateRecord } from '../../src/update/record.js';
 import { UPDATE_STUCK_AFTER_MS as STUCK_AFTER_MS } from '@patch/wire';
 
@@ -59,14 +54,14 @@ describe('projectStatus', () => {
   });
 });
 
-describe('legacyUpdateFields, for surfaces that predate the record', () => {
+describe('updateFlags', () => {
   it('an available update with nothing wrong', () => {
-    expect(legacyUpdateFields({ ...emptyRecord(), wanted: '2' }, 0)).toEqual({
+    expect(updateFlags({ ...emptyRecord(), wanted: '2' })).toEqual({
       updateAvailable: true,
     });
   });
   it('a build that is not ready yet is pending, not refused', () => {
-    const f = legacyUpdateFields(
+    const f = updateFlags(
       failed({
         outcome: {
           result: 'failed',
@@ -78,18 +73,17 @@ describe('legacyUpdateFields, for surfaces that predate the record', () => {
           attemptId: 'a',
         },
       }),
-      1,
     );
     expect(f.updatePending).toBe(true);
     expect(f.updateRefused).toBeUndefined();
   });
   it('a failure is a refusal with words', () => {
-    expect(legacyUpdateFields(failed(), 1).updateRefused).toBe('Update failed: boom');
+    expect(updateFlags(failed()).updateRefused).toBe('Update failed: boom');
   });
   it('an outcome for an older wish is ignored', () => {
-    expect(legacyUpdateFields(failed({ wanted: '3.0.0' }), 1).updateRefused).toBeUndefined();
+    expect(updateFlags(failed({ wanted: '3.0.0' })).updateRefused).toBeUndefined();
   });
-  it('a hold is waiting for calls, and stuck by call when it drags on', () => {
+  it('a hold is waiting for calls', () => {
     const rec = failed({
       outcome: {
         result: 'held',
@@ -99,30 +93,18 @@ describe('legacyUpdateFields, for surfaces that predate the record', () => {
         attemptId: 'a',
       },
     });
-    const f = legacyUpdateFields(rec, STUCK_AFTER_MS + 1);
+    const f = updateFlags(rec);
     expect(f.updateWaitingForCalls).toBe(true);
-    expect(f.updateStuck).toMatchObject({ reason: 'call', latestVersion: '2.0.0' });
-    expect(f.updateStuck?.error).toBeUndefined();
-  });
-  it('an install failure that drags on is stuck with its error', () => {
-    expect(legacyUpdateFields(failed(), STUCK_AFTER_MS + 1).updateStuck).toMatchObject({
-      reason: 'install',
-      error: 'boom',
-    });
   });
 });
 
 describe('words for a person', () => {
   it('out of disk', () => {
-    expect(failureText('write failed: ENOSPC')).toBe('this computer is out of disk space');
     expect(describeUpdateRefusal('No space left on device')).toContain('out of disk space');
   });
   it('a missing build', () => {
     expect(describeUpdateRefusal('no artifact for darwin-arm64')).toContain(
       "hasn't finished building",
     );
-  });
-  it('long text is cut to one line', () => {
-    expect(failureText(`a\n${'b'.repeat(300)}`).length).toBeLessThanOrEqual(200);
   });
 });

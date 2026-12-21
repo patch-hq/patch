@@ -137,9 +137,6 @@ export class Connection {
       reconnecting: () => this.setState('reconnecting'),
       redialNow: () => this.reconnectNow(),
       redialLater: () => this.redial.schedule(),
-      serverTooOld: () => {
-        this.serverTooOld = true;
-      },
     });
     this.batcher = new Batcher({
       committed: (batch) => {
@@ -433,7 +430,7 @@ export class Connection {
     this.redial.greeted();
     signalLinkBack();
     credentialPlatform()
-      .ensureDeviceKey(ok.protocol)
+      .ensureDeviceKey()
       .catch((error: unknown) =>
         console.error('[patch] could not register this device key:', (error as Error).message),
       );
