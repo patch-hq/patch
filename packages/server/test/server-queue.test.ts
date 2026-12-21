@@ -12,7 +12,6 @@ import type { ChatState } from '../src/chat-state.js';
 import { markAway, stateRig } from './helpers/chat-state-rig.js';
 import { observe } from './helpers/observe.js';
 import { ServerQueue, type ServerQueueDeps } from '../src/server-queue.js';
-import { QueueTracker } from '../src/queue-tracker.js';
 import { createHostFacts, hostSnapshot } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });

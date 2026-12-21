@@ -3509,8 +3509,6 @@ describe('Host ChatRunner', () => {
             createdAt: 1,
             updatedAt: 2,
           }),
-        writeSeq: () => undefined,
-        readSeq: () => undefined,
       };
       const daemon = new Daemon({
         hostId: 'd1',

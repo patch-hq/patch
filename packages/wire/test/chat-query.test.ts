@@ -5,8 +5,6 @@ import {
   ChatQuery,
   ChatQueryRequest,
   ChatStateEvent,
-  decode,
-  encode,
   type ChatQuery as ChatQueryType,
 } from '../src/index.js';
 
