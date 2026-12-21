@@ -40,6 +40,7 @@ import { FrameRouter } from './link/router.js';
 import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { FolderRegistry } from './folders.js';
+import { assembleAvailability } from './assemble/availability.js';
 import { assembleAccounts } from './assemble/accounts.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
@@ -416,6 +417,7 @@ async function startHost(
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
       daemon.parks.lookForConnection();
+      availability.reachability.noteLinkUp();
     },
     onFrame: router.route,
     onPersonChangeApplied: (event) => {
@@ -524,7 +526,18 @@ async function startHost(
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
+  // Q1 for the turn runner (Part 2 consumes `availability.canRun`). Until it does, a change in
+  // what the ledger holds is told to the old credit parks, which re-check for themselves.
+  const availability = assembleAvailability({
+    state: accountState,
+    adapters: providerAdapters,
+    accountService,
+    darkWake,
+    isLinkOnline: port.isLinkOnline,
+    realProviders: config.sdkBackend === 'real',
+  });
   accountState.ledger.onLift(() => daemon.parks.creditSeen());
+  lifecycle.own('provider reachability', 'work', () => availability.reachability.close());
   voiceWiring.attach(daemon);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,

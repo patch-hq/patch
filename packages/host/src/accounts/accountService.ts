@@ -23,6 +23,7 @@ export function createAccountService(o: {
   const choose = (chat: ChatAccountAsk, starting = false) =>
     chooser.choose({
       scope: adapter(chat.model).accountScope(chat.model),
+      model: chat.model,
       pin: chat.preferredAccountId,
       sessionAccount: chat.sessionAccountId,
       starting,
@@ -42,7 +43,14 @@ export function createAccountService(o: {
       const provider = adapter(chat.model);
       if (
         spentAccountId !== undefined &&
-        recordRefusal(ledger, spentAccountId, message, limit, provider.unstatedResetHoldMs)
+        recordRefusal(
+          ledger,
+          spentAccountId,
+          message,
+          limit,
+          provider.unstatedResetHoldMs,
+          chat.model,
+        )
       ) {
         provider.refused?.(spentAccountId);
       }

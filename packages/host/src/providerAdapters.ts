@@ -39,6 +39,8 @@ export interface TurnAccountHint {
   chatId: string;
   preferredAccountId?: string;
   sessionAccountId?: string;
+  /** The account `canRun` answered `go` with: the turn starts on it and nothing is chosen again. */
+  chosenAccountId?: string;
   /** Only asking where this chat would run (a spawn's check): no round-robin moves on. */
   check?: boolean;
 }
@@ -52,6 +54,8 @@ export interface ProviderAdapter {
   resolveCredential(model: string | undefined, turn?: TurnAccountHint): Promise<CredentialResult>;
   /** The accounts a chat on `model` draws from: a chooser scope (`accounts/accountChoice.ts`). */
   accountScope(model: string | undefined): string;
+  /** What a chat on `model` waits for when this host holds no account for it; undefined: it runs without one. */
+  noAccounts?(model: string | undefined): string | undefined;
   /** A turn was refused on this account for want of credit. */
   refused?(accountId: string): void;
   /** How long a refusal that states no reset holds, where no usage reading can lift it. */

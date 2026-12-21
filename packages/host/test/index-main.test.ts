@@ -2837,7 +2837,15 @@ describe('src/index.ts main() — full host boot', () => {
         },
         homeFiles: {
           'account-availability.json': JSON.stringify([
-            { accountId: 't1', reason: 'limit reached', at: Date.now(), until, kind: 'limit' },
+            {
+              accountId: 't1',
+              reason: 'limit reached',
+              at: Date.now(),
+              until,
+              kind: 'limit',
+              source: 'refusal',
+              pool: 'session',
+            },
           ]),
         },
       },
@@ -3033,6 +3041,8 @@ describe('src/index.ts main() — full host boot', () => {
               until: now + 5 * 3_600_000,
               reason: 'weekly',
               kind: 'limit',
+              source: 'refusal',
+              pool: 'week',
               at: now,
             },
             {
@@ -3040,6 +3050,8 @@ describe('src/index.ts main() — full host boot', () => {
               until: now + 2 * 3_600_000,
               reason: 'session',
               kind: 'limit',
+              source: 'refusal',
+              pool: 'session',
               at: now,
             },
           ]),

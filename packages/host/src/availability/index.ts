@@ -1,0 +1,121 @@
+// Q1 — "can this model run right now?" — answered from three owners that each learn their own facts:
+// accounts (the ledger, through the chooser), provider reachability (failures and answers) and the host
+// (wake, folder). `canRun` only reads; `onChange` fires when any answer may have changed.
+
+import { harnessTraitsForModel } from '../harnesses.js';
+import { isEndpointModel } from '@patch/wire';
+import {
+  waitText,
+  type AccountChooser,
+  type AccountDirectory,
+  type Wait,
+} from '../accounts/accountChoice.js';
+import type { AccountLedger } from '../accounts/ledger.js';
+import {
+  adapterForModel,
+  type AccountService,
+  type CredentialResult,
+  type ProviderAdapters,
+} from '../providerAdapters.js';
+import type { HostAvailability } from './hostState.js';
+import type { ProviderReachability } from './reachability.js';
+import type { RunAnswer, RunRequest } from './types.js';
+
+export { HostAvailability } from './hostState.js';
+export { ProviderReachability, passingCause } from './reachability.js';
+export type { RunAnswer, RunRequest, WaitReason } from './types.js';
+
+export interface Availability {
+  canRun(req: RunRequest): Promise<RunAnswer>;
+  /** The credential a turn starts under on the account `canRun` answered `go` with. */
+  credentialFor(req: RunRequest, accountId: string | undefined): Promise<CredentialResult>;
+  onChange(listener: () => void): () => void;
+  readonly reachability: ProviderReachability;
+}
+
+export function createAvailability(o: {
+  chooser: AccountChooser;
+  directory: Pick<AccountDirectory, 'held'>;
+  ledger: AccountLedger;
+  adapters: ProviderAdapters;
+  accounts: Pick<AccountService, 'limitInfo' | 'routing'>;
+  reachability: ProviderReachability;
+  host: HostAvailability;
+}): Availability {
+  const adapter = (model: string | undefined) => adapterForModel(o.adapters, model);
+
+  /** What a chat waiting on credit is shown: the account, its window and reset, the provider's words. */
+  const limitWait = (w: Wait, model: string | undefined): RunAnswer => {
+    const info = o.accounts.limitInfo(w.accountId);
+    const routing = o.accounts.routing(model);
+    const text = waitText(w);
+    return {
+      kind: 'wait',
+      reason: {
+        kind: 'limit',
+        text,
+        needsPerson: w.kind === 'out',
+        capped: w.kind === 'cap',
+        limit: {
+          accountId: w.accountId,
+          accountLabel: w.label,
+          scope: w.kind === 'cap' ? 'monthly_spending_cap' : (info?.scope ?? 'unknown'),
+          ...(info?.utilization !== undefined ? { utilization: info.utilization } : {}),
+          ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
+          ...(info?.overageBlocked ? { overageBlocked: true } : {}),
+          ...(info?.overageReason !== undefined ? { overageReason: info.overageReason } : {}),
+          ...(routing !== undefined ? { routing } : {}),
+          message: o.ledger.blocking(w.accountId, model)?.reason ?? text,
+        },
+      },
+      ...(w.resetsAt !== undefined ? { until: w.resetsAt } : {}),
+    };
+  };
+
+  return {
+    reachability: o.reachability,
+    credentialFor: (req, accountId) =>
+      adapter(req.model).resolveCredential(req.model, {
+        chatId: req.chatId,
+        ...(accountId !== undefined ? { chosenAccountId: accountId } : {}),
+      }),
+    async canRun(req) {
+      const host = await o.host.answer(req.folder);
+      if (host) return host;
+      const reach = o.reachability.answer(harnessTraitsForModel(req.model).apiOrigin);
+      if (reach) return reach;
+      if (isEndpointModel(req.model)) return { kind: 'go', accountId: undefined };
+      const provider = adapter(req.model);
+      const scope = provider.accountScope(req.model);
+      if (o.directory.held(scope).length === 0) {
+        const text = provider.noAccounts?.(req.model);
+        return text === undefined
+          ? { kind: 'go', accountId: undefined }
+          : { kind: 'wait', reason: { kind: 'signedOut', backend: scope, text } };
+      }
+      const choice = o.chooser.choose({
+        scope,
+        model: req.model,
+        pin: req.pinnedAccountId,
+        sessionAccount: req.preferredAccountId,
+      });
+      if ('account' in choice) return { kind: 'go', accountId: choice.account.id };
+      if ('waitingOn' in choice) return limitWait(choice.waitingOn, req.model);
+      const { kind, reason } = choice.refused;
+      if (kind === 'absent')
+        return { kind: 'never', error: { code: 'account_not_found', message: reason } };
+      return {
+        kind: 'wait',
+        reason: { kind: 'signedOut', backend: scope, text: reason },
+      };
+    },
+    onChange(listener) {
+      const offs = [
+        o.reachability.onChange(listener),
+        o.host.onChange(listener),
+        o.ledger.onChange(listener),
+      ];
+      return () => offs.forEach((off) => off());
+    },
+  };
+}
