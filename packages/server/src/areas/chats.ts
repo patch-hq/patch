@@ -32,6 +32,7 @@ export function buildChatsArea(
 ): void {
   const { log, registry, accountDir, idGenerator, chatState, hostLink } = core;
   const { hub, serverQueue, settings, drafts, artifacts } = deps;
+  const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
   registerChatRoutes(app, {
     artifactsDir: artifacts.artifactsDir,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
@@ -44,7 +45,7 @@ export function buildChatsArea(
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
-    dropHeld: (chatId) => serverQueue.clear(chatId),
+    dropHeld,
     idGenerator,
     accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
     hostTakesClear: (hostId) => hub.hostManagerClear(hostId),
@@ -62,6 +63,7 @@ export function buildChatsArea(
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
+    dropHeld,
   });
   chatState.onSectionsMoved(
     (moved) => void hub.sendToAll({ type: 'chats.moved', count: moved.length }),
