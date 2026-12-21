@@ -45,7 +45,7 @@ export function useJobLookups(
     folder === '' || hostId === '' ? null : `${hostId}\n${folder}`,
     async () => {
       const r = await api.skills(folder, hostId);
-      return { skills: r.skills ?? [], paths: r.paths };
+      return { skills: r.skills, paths: r.paths };
     },
     NO_SKILLS,
   );

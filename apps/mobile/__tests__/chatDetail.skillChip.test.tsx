@@ -73,6 +73,8 @@ beforeEach(async () => {
   // The first import of the chat screen compiles it cold.
 }, 60_000);
 
+/** The rest of an `/api/skills` answer, which always carries every field. */
+const NO_DETAILS = { paths: {}, descriptions: {}, frontmatter: {} };
 const SKILL_PATH = '/home/tom/project/.claude/skills/process-bits/SKILL.md';
 
 function chip(name: string): React.ReactElement {
@@ -86,6 +88,7 @@ function chip(name: string): React.ReactElement {
 describe('Skill chips in sent messages', () => {
   it('rewrites a known /skill anywhere in a sent message into a skill link, and leaves other /words alone', async () => {
     skillsMock.mockResolvedValue({
+      ...NO_DETAILS,
       skills: ['process-bits'],
       paths: { 'process-bits': SKILL_PATH },
     });
@@ -110,6 +113,7 @@ describe('Skill chips in sent messages', () => {
 
   it('the markdown link rule draws a skill link as the chip', async () => {
     skillsMock.mockResolvedValue({
+      ...NO_DETAILS,
       skills: ['process-bits'],
       paths: { 'process-bits': SKILL_PATH },
     });
@@ -129,6 +133,7 @@ describe('Skill chips in sent messages', () => {
 
   it('shows the readable name and opens SKILL.md in the editor on tap', async () => {
     skillsMock.mockResolvedValue({
+      ...NO_DETAILS,
       skills: ['process-bits'],
       paths: { 'process-bits': SKILL_PATH },
     });
@@ -144,7 +149,7 @@ describe('Skill chips in sent messages', () => {
   });
 
   it('says why on tap when the host has no file for the skill', async () => {
-    skillsMock.mockResolvedValue({ skills: ['process-bits'], paths: {} });
+    skillsMock.mockResolvedValue({ ...NO_DETAILS, skills: ['process-bits'] });
     const r = renderRN(chip('process-bits'));
     await actAsync(flush);
     actSync(() => findHost(r.root, byTestId('msg-skill-chip')).props.onPress());
@@ -165,6 +170,7 @@ describe('Skill chips in sent messages', () => {
 
   it('one skills lookup serves every chip in the chat', async () => {
     skillsMock.mockResolvedValue({
+      ...NO_DETAILS,
       skills: ['process-bits'],
       paths: { 'process-bits': SKILL_PATH },
     });
@@ -186,7 +192,7 @@ describe('Skill chips in sent messages', () => {
     actSync(() => findHost(r.root, byTestId('msg-skill-chip')).props.onPress());
     expect(routerMock.push).not.toHaveBeenCalled();
     await actAsync(async () => {
-      answer({ skills: ['process-bits'], paths: { 'process-bits': SKILL_PATH } });
+      answer({ ...NO_DETAILS, skills: ['process-bits'], paths: { 'process-bits': SKILL_PATH } });
       await flush();
     });
     expect(routerMock.push).toHaveBeenCalledTimes(1);

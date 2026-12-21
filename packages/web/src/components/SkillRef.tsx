@@ -43,7 +43,7 @@ export function useSkillTarget(
         });
   return {
     target,
-    description: skillName ? data?.descriptions?.[skillName] || undefined : undefined,
+    description: skillName ? data?.descriptions[skillName] || undefined : undefined,
     open: () => {
       if (!target || 'reason' in target) return;
       void openFile(target);

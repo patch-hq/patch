@@ -34,7 +34,7 @@ export interface IssueReportingStatus {
   pending: number;
   filed: number;
   /** Newest first. */
-  issues?: FiledIssue[];
+  issues: FiledIssue[];
   lastError: string | null;
 }
 
@@ -191,9 +191,7 @@ export const settingsApi = {
   // name; `descriptions` carries each skill's frontmatter `description:`,
   // keyed by name; `frontmatter` carries the WHOLE parsed frontmatter block
   // per skill, keyed by name then by field — what the preview panel shows
-  // beyond the description (spec/01 § GET /api/skills). Absent while the
-  // host has not answered, when nothing links to a skill's source or shows
-  // a description or preview rather than invent one.
+  // beyond the description (spec/01 § GET /api/skills).
   // Per HOST, same as `models` above: skills are per-host (a folder's
   // `.claude/skills`, or a host-level skill that only lives on one
   // host), so the caller must say which — omitting it let the request
@@ -202,8 +200,8 @@ export const settingsApi = {
   skills: (folder: string, hostId: string) =>
     request<{
       skills: string[];
-      paths?: Record<string, string>;
-      descriptions?: Record<string, string>;
-      frontmatter?: Record<string, Record<string, string>>;
+      paths: Record<string, string>;
+      descriptions: Record<string, string>;
+      frontmatter: Record<string, Record<string, string>>;
     }>(`/api/skills?folder=${encodeURIComponent(folder)}&hostId=${encodeURIComponent(hostId)}`),
 };

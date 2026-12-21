@@ -175,6 +175,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     lastUserActivity: Date.now(),
     readSeq: -1,
     preview: null,
@@ -189,6 +190,7 @@ function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
     jobId: null,
     model: null,
     effort: null,
+    ...(overrides.lastUpdated !== undefined ? { lastActivityAt: overrides.lastUpdated } : {}),
     ...overrides,
   };
 }
@@ -217,6 +219,9 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
           pinnedAt: c.pinnedAt,
           disabled: false,
           lastUpdated: c.lastUpdated,
+          lastActivityAt: c.lastActivityAt,
+          lastUserActivity: c.lastUserActivity,
+          snoozedUntil: c.snoozedUntil,
           lastMessageSeq: c.lastMessageSeq,
           readSeq: c.readSeq,
         })),
@@ -1025,14 +1030,6 @@ describe('AppShell', () => {
     const b = makeRow('nc-b', { lastUpdated: 200, lastUserActivity: 200 });
     await renderShell('/', [a, b]);
     await waitFor(() => expect(useChatStore.getState().chats['nc-b']).toBeDefined());
-    // The cold-start payload strips lastUserActivity, which the sidebar sorts by.
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['nc-a']: { ...s.chats['nc-a']!, lastUserActivity: 100 },
-        ['nc-b']: { ...s.chats['nc-b']!, lastUserActivity: 200 },
-      },
-    }));
     await waitFor(() =>
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['nc-b', 'nc-a']),
     );
@@ -1045,14 +1042,6 @@ describe('AppShell', () => {
     const b = makeRow('kc-b', { lastUpdated: 200, lastUserActivity: 200 });
     await renderShell('/chats/does-not-exist', [a, b]);
     await waitFor(() => expect(useChatStore.getState().chats['kc-b']).toBeDefined());
-    // The cold-start payload strips lastUserActivity, which the sidebar sorts by.
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['kc-a']: { ...s.chats['kc-a']!, lastUserActivity: 100 },
-        ['kc-b']: { ...s.chats['kc-b']!, lastUserActivity: 200 },
-      },
-    }));
     await waitFor(() =>
       expect(useSelectionStore.getState().order.slice(0, 2)).toEqual(['kc-b', 'kc-a']),
     );

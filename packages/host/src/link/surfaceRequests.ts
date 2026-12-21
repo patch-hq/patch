@@ -62,7 +62,7 @@ export async function handleSkillsRequest(
       paths[name] ??= file;
     }
     const names = Object.keys(paths).sort();
-    // Each skill's whole frontmatter by field; `descriptions` stays for older surfaces. Unreadable or field-less files are left out.
+    // Each skill's whole frontmatter by field, and each description on its own. Unreadable or field-less files are left out.
     const descriptions: Record<string, string> = {};
     const frontmatter: Record<string, Record<string, string>> = {};
     for (const name of names) {

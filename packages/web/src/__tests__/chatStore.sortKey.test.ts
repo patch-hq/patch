@@ -35,11 +35,6 @@ describe('sidebar sort key from REST snapshots', () => {
     expect(useChatStore.getState().chats['a']!.lastUserActivity).toBe(2_000);
   });
 
-  it('a server that omits the field reads as lastUpdated', () => {
-    useChatStore.getState().hydrate([row('a', undefined, 7_000)]);
-    expect(useChatStore.getState().chats['a']!.lastUserActivity).toBe(7_000);
-  });
-
   it('mergeChats carries it too', () => {
     useChatStore.getState().hydrate([]);
     useChatStore.getState().mergeChats([row('b', 3_000)]);

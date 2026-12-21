@@ -618,7 +618,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         ) : hidden ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{timeLabel(activityAt(row))}</span>
+            <span className="when-time mono">{timeLabel(row.lastActivityAt)}</span>
             <button
               type="button"
               className="restore-btn"
@@ -632,7 +632,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         ) : deleted ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{timeLabel(activityAt(row))}</span>
+            <span className="when-time mono">{timeLabel(row.lastActivityAt)}</span>
             <button
               type="button"
               className="restore-btn"
@@ -711,13 +711,8 @@ export const ChatRowView = memo(function ChatRowView({
  */
 export function whenLabel(row: ChatRow, archivedAt?: number): string {
   return archivedAt === undefined
-    ? timeLabel(activityAt(row))
+    ? timeLabel(row.lastActivityAt)
     : `Archived ${formatDateTime(archivedAt)}`;
-}
-
-/** The row's time: when the chat last did something. `lastUpdated` also moves on hide and snooze, so it is only the time while a row has none. */
-function activityAt(row: ChatRow): number {
-  return row.lastActivityAt ?? row.lastUpdated;
 }
 
 function timeLabel(ms: number): string {

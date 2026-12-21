@@ -76,6 +76,7 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     lastUserActivity: Date.now(),
     jobId: null,
     model: null,
@@ -88,8 +89,9 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
   // onto `lastUserActivity` by default keeps every recency-ordered fixture
   // sorting the way it always did; a test about the two diverging sets
   // `lastUserActivity` explicitly, which wins over the mirror.
-  if (overrides.lastUpdated !== undefined && overrides.lastUserActivity === undefined) {
-    merged.lastUserActivity = overrides.lastUpdated;
+  if (overrides.lastUpdated !== undefined) {
+    if (overrides.lastUserActivity === undefined) merged.lastUserActivity = overrides.lastUpdated;
+    if (overrides.lastActivityAt === undefined) merged.lastActivityAt = overrides.lastUpdated;
   }
   return merged;
 }
@@ -1748,12 +1750,14 @@ describe('Sidebar', () => {
         folder: '~/pa',
         lastUserActivity: 200,
         lastUpdated: 100,
+        lastActivityAt: 100,
       }),
       rowFixture({
         chatId: 'att-second',
         folder: '~/pa',
         lastUserActivity: 100,
         lastUpdated: 200,
+        lastActivityAt: 200,
       }),
     ]);
     renderInRouter();
@@ -1775,6 +1779,7 @@ describe('Sidebar', () => {
           folder: '~/pa',
           lastUserActivity: 100,
           lastUpdated: 300,
+          lastActivityAt: 300,
         }),
       ]);
     });

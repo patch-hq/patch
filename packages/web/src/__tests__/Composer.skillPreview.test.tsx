@@ -15,6 +15,7 @@ import { useChatStore, usePresenceStore } from '@patch/client';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
+import { skillsAnswer } from './helpers/skillsAnswer.js';
 
 /** The composer always sits inside the app's router (its model control can open a new chat). */
 const render = (ui: ComponentProps<typeof MemoryRouter>['children']) =>
@@ -71,12 +72,13 @@ describe('Composer — skill list and chip preview', () => {
   }
 
   it('shows a second, muted description line on a skill row, not just a built-in', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plant'],
-      paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
-      descriptions: { plant: 'Sow what is in season.' },
-      frontmatter: { plant: { description: 'Sow what is in season.' } },
-    });
+    vi.spyOn(api, 'skills').mockResolvedValue(
+      skillsAnswer(['plant'], {
+        paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
+        descriptions: { plant: 'Sow what is in season.' },
+        frontmatter: { plant: { description: 'Sow what is in season.' } },
+      }),
+    );
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '/plant' } });
@@ -87,12 +89,13 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('scrolls the highlighted row into view on ↑/↓', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plant', 'plan-travel'],
-      paths: {},
-      descriptions: {},
-      frontmatter: {},
-    });
+    vi.spyOn(api, 'skills').mockResolvedValue(
+      skillsAnswer(['plant', 'plan-travel'], {
+        paths: {},
+        descriptions: {},
+        frontmatter: {},
+      }),
+    );
     const spy = vi.spyOn(Element.prototype, 'scrollIntoView');
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
@@ -109,14 +112,15 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('the chip preview shows the rest of the frontmatter beyond the description', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['sync'],
-      paths: { sync: '/proj/.claude/skills/sync/SKILL.md' },
-      descriptions: { sync: 'Sync everything.' },
-      frontmatter: {
-        sync: { name: 'sync', description: 'Sync everything.', 'user-invocable': 'true' },
-      },
-    });
+    vi.spyOn(api, 'skills').mockResolvedValue(
+      skillsAnswer(['sync'], {
+        paths: { sync: '/proj/.claude/skills/sync/SKILL.md' },
+        descriptions: { sync: 'Sync everything.' },
+        frontmatter: {
+          sync: { name: 'sync', description: 'Sync everything.', 'user-invocable': 'true' },
+        },
+      }),
+    );
     renderComposer();
     await hoverChip('sync');
 
@@ -128,11 +132,12 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('a skill with no description shows just its name in the row and the preview — no filler text', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['bare'],
-      paths: { bare: '/proj/.claude/skills/bare/SKILL.md' },
-      frontmatter: { bare: { 'user-invocable': 'true' } },
-    });
+    vi.spyOn(api, 'skills').mockResolvedValue(
+      skillsAnswer(['bare'], {
+        paths: { bare: '/proj/.claude/skills/bare/SKILL.md' },
+        frontmatter: { bare: { 'user-invocable': 'true' } },
+      }),
+    );
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '/bare' } });
@@ -147,10 +152,11 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('a skill with no frontmatter at all shows nothing in its chip preview beyond its name and Edit link', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plain'],
-      paths: { plain: '/proj/.claude/skills/plain/SKILL.md' },
-    });
+    vi.spyOn(api, 'skills').mockResolvedValue(
+      skillsAnswer(['plain'], {
+        paths: { plain: '/proj/.claude/skills/plain/SKILL.md' },
+      }),
+    );
     renderComposer();
     const panel = await hoverChip('plain');
     expect(screen.queryByTestId('composer-skill-preview-desc')).toBeNull();
@@ -160,7 +166,7 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('a built-in command gets a one-line description and no Edit link or fields', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({ skills: [] });
+    vi.spyOn(api, 'skills').mockResolvedValue(skillsAnswer([]));
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '/cl' } });
@@ -173,7 +179,7 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('/goal is offered as a built-in command with a description', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({ skills: [] });
+    vi.spyOn(api, 'skills').mockResolvedValue(skillsAnswer([]));
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: '/go' } });
@@ -182,11 +188,12 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('the Edit link opens the skill file through the chat on its folder', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plant'],
-      paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
-      descriptions: { plant: 'Sow what is in season.' },
-    });
+    vi.spyOn(api, 'skills').mockResolvedValue(
+      skillsAnswer(['plant'], {
+        paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
+        descriptions: { plant: 'Sow what is in season.' },
+      }),
+    );
     renderComposer();
     await hoverChip('plant');
 
@@ -205,12 +212,13 @@ describe('Composer — skill list and chip preview', () => {
   });
 
   it('older host answering with only descriptions (no frontmatter field) still shows the description', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plant'],
-      paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
-      descriptions: { plant: 'Sow what is in season.' },
-      // no `frontmatter` field at all — an older host.
-    });
+    vi.spyOn(api, 'skills').mockResolvedValue(
+      skillsAnswer(['plant'], {
+        paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
+        descriptions: { plant: 'Sow what is in season.' },
+        // no `frontmatter` field at all — an older host.
+      }),
+    );
     renderComposer();
     const panel = await hoverChip('plant');
     expect(screen.getByTestId('composer-skill-preview-desc').textContent).toBe(

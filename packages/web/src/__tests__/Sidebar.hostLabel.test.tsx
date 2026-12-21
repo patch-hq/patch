@@ -31,6 +31,7 @@ function seedChat(chatId: string, name: string, hostId = 'd1'): void {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: 5,
     preview: null,
