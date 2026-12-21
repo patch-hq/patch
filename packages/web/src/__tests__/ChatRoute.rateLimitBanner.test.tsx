@@ -70,6 +70,7 @@ function seed(resumeAt: number | null, block: Partial<import('@patch/wire').Owed
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
     },
@@ -299,6 +300,7 @@ describe('ChatRoute — the limit bubble', () => {
         chatStatus: { state: 'running', since: 0 },
         folder: '/tmp/foo',
         lastUpdated: 1,
+        lastActivityAt: 1,
         permissionMode: 'bypassPermissions' as const,
       });
     });

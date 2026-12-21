@@ -103,6 +103,7 @@ function seedChat(
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       ...(opts.jobId !== undefined ? { jobId: opts.jobId } : {}),
     },
   ]);
@@ -190,6 +191,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -217,6 +219,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: 1,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -244,6 +247,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: 1,
         disabled: true,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     render(
@@ -1537,6 +1541,7 @@ describe('ChatRoute regression', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 0,
+        lastActivityAt: 0,
       },
     ]);
     useChatStore.setState((s) => ({

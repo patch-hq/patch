@@ -36,6 +36,7 @@ function seed(jobId: string | null): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       jobId,
       lastUserActivity: Date.UTC(2026, 9, 21, 12, 53),
     },

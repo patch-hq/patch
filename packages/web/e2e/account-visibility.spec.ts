@@ -73,6 +73,7 @@ test('a live chat’s header names the account its latest turn ran on', async ({
     chatId: 'chat_bus',
     chatStatus: { state: 'running', since: 0 },
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     permissionMode: 'auto',
     account: { id: 'a2', label: 'personal' },
   });
@@ -98,6 +99,7 @@ test('a live chat with two accounts gets an account dropdown styled like the app
     chatId: 'chat_bus',
     chatStatus: { state: 'idle', since: 0 },
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     permissionMode: 'auto',
     account: { id: 'a1', label: 'work' },
     preferredAccountId: null,
@@ -139,6 +141,7 @@ test('a live chat with two accounts gets an account dropdown styled like the app
     chatId: 'chat_bus',
     chatStatus: { state: 'idle', since: 0 },
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     permissionMode: 'auto',
     preferredAccountId: 'a2',
   });
@@ -169,6 +172,7 @@ test('a turn that moved account because the last ran out says so, in local time'
     role: 'system',
     content: 'Switched from work to personal — work is out of credit',
     seq: 9001,
+    line: { type: 'account_switch', from: 'work', to: 'personal', until },
     accountSwitch: { from: 'work', to: 'personal', until },
   });
   const line = page
@@ -223,6 +227,7 @@ test('the chat’s account list offers a Bedrock account only on its own host, a
     chatId: 'chat_bus',
     chatStatus: { state: 'idle', since: 0 },
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     permissionMode: 'auto',
     account: { id: 'a1', label: 'work' },
     preferredAccountId: null,

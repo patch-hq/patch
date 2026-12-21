@@ -166,6 +166,7 @@ describe('voiceController', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
       {
         chatId: 'c2',
@@ -179,6 +180,7 @@ describe('voiceController', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       },
     ]);
     __setAudioOpenerForTests(stubOpener);

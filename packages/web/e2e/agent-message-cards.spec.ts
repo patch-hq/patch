@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { activeTab } from './support/layout';
+import { userTurnLine } from '@patch/wire/rows';
 
 // Messages a chat exchanges with other agents are cards in the transcript:
 // "Sent to <chat>" for a `patch_send_to` this chat made, "From <chat>" for a
@@ -129,6 +130,7 @@ test.describe('messages exchanged with other agents', () => {
       role: 'user',
       origin: 'machine',
       content: '2 chats finished in the last 30 min.',
+      line: userTurnLine({ content: '2 chats finished in the last 30 min.', origin: 'machine' }),
       seq: 9303,
       createdAt: Date.now(),
     });

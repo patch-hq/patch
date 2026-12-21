@@ -42,6 +42,7 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     snoozedUntil: null,
     lastUpdated: 1,
+    lastActivityAt: 1,
     lastSeq: 1,
     lastMessageSeq: 1,
     readSeq: 1,
@@ -298,6 +299,7 @@ describe('chatStore — the count reaches the row', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 10,
+      lastActivityAt: 10,
       backgroundTasks: 2,
     });
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(2);
@@ -314,6 +316,7 @@ describe('chatStore — the count reaches the row', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 11,
+      lastActivityAt: 11,
     });
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(2);
 
@@ -324,6 +327,7 @@ describe('chatStore — the count reaches the row', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 12,
+      lastActivityAt: 12,
       backgroundTasks: 0,
     });
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(0);
@@ -343,6 +347,7 @@ describe('chatStore — the count reaches the row', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         backgroundTasks: 1,
         lastMessageSeq: 3,
         readSeq: -1,
@@ -377,6 +382,7 @@ describe('Sidebar row', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         backgroundTasks: 1,
       },
     ]);

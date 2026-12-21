@@ -63,6 +63,7 @@ describe('Sidebar with no chats', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         lastUserActivity: 1,
         jobId: null,
         model: null,

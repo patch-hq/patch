@@ -48,6 +48,7 @@ function seed(
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }

@@ -142,6 +142,7 @@ test.describe('sidebar row tools — keyboard', () => {
               pinned: false,
               pinnedAt: null,
               lastUpdated: 1,
+              lastActivityAt: 1,
               hostId: 'd1',
               permissionMode: 'auto',
               jobId: null,

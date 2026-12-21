@@ -71,6 +71,7 @@ test.describe('unknown chat', () => {
           pinned: false,
           pinnedAt: null,
           lastUpdated: 0,
+          lastActivityAt: 0,
           jobId: null,
         },
       }),
@@ -123,6 +124,7 @@ test.describe('unknown chat', () => {
           pinned: false,
           pinnedAt: null,
           lastUpdated: 0,
+          lastActivityAt: 0,
           jobId: null,
         },
       });

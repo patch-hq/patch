@@ -91,6 +91,7 @@ describe('groupChats: snoozed chats stay in their project', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     return { ...useChatStore.getState().chats[id]!, ...over };
@@ -126,6 +127,7 @@ describe('chat.state carries the records to every surface', () => {
         chatStatus: { state: 'idle', since: 0 },
         permissionMode: 'auto',
         lastUpdated: 1,
+        lastActivityAt: 1,
         status: 'active',
         folder: '/p',
         ...extra,
@@ -146,6 +148,7 @@ describe('chat.state carries the records to every surface', () => {
         chatStatus: { state: 'idle', since: 0 },
         permissionMode: 'auto',
         lastUpdated: 1,
+        lastActivityAt: 1,
         status: 'active',
         folder: '/p',
         ...extra,

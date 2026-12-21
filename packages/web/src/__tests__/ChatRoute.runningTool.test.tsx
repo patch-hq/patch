@@ -41,6 +41,7 @@ function seed(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
       pendingWake: null,
@@ -212,6 +213,7 @@ describe('running tool call', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 1,
+      lastActivityAt: 1,
     });
     useChatStore.getState().applyEvent({ type: 'chat.stopped', chatId: 'c1' } as never);
     expect(useChatStore.getState().chats['c1']!.chatStatus?.state).toBe('running');

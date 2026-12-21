@@ -81,6 +81,7 @@ function seedChat(chatId: string): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }

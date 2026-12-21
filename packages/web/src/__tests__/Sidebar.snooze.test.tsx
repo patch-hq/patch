@@ -29,6 +29,7 @@ function seed(snoozedUntil: number | null, snoozeShown = false): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: NOW,
+      lastActivityAt: NOW,
       ...(snoozedUntil !== null ? { snoozedUntil } : {}),
       ...(snoozeShown ? { snoozeShown } : {}),
     },
@@ -44,6 +45,7 @@ function seed(snoozedUntil: number | null, snoozeShown = false): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: NOW,
+      lastActivityAt: NOW,
     },
   ]);
 }
@@ -120,6 +122,7 @@ describe('chatStore — snoozedUntil', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     store.applyEvent({
@@ -128,6 +131,7 @@ describe('chatStore — snoozedUntil', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 2,
+      lastActivityAt: 2,
       status: 'active',
       folder: '~/p',
       snoozedUntil: NOW + 1000,
@@ -140,6 +144,7 @@ describe('chatStore — snoozedUntil', () => {
       chatId: 'c1',
       chatStatus: { state: 'running', since: 0 },
       lastUpdated: 3,
+      lastActivityAt: 3,
       status: 'active',
       folder: '~/p',
     });
@@ -151,6 +156,7 @@ describe('chatStore — snoozedUntil', () => {
       chatId: 'c1',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 4,
+      lastActivityAt: 4,
       status: 'active',
       folder: '~/p',
       snoozedUntil: null,

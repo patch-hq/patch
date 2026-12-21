@@ -44,6 +44,7 @@ const chatOf = (chatId: string, name: string, state: string, over: object = {}):
   pinnedAt: null,
   disabled: false,
   lastUpdated: Date.now() - 360_000,
+  lastActivityAt: Date.now() - 360_000,
   lastUserActivity: Date.now() - 360_000,
   jobId: null,
   backgroundTasks: null,

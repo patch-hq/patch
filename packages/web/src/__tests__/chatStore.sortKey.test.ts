@@ -16,6 +16,7 @@ const row = (chatId: string, lastUserActivity: number | undefined, lastUpdated =
   pinnedAt: null,
   disabled: false,
   lastUpdated,
+  lastActivityAt: lastUpdated,
   jobId: null,
   ...(lastUserActivity !== undefined ? { lastUserActivity } : {}),
 });

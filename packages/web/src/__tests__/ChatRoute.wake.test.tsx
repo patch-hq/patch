@@ -48,6 +48,7 @@ function seed(pendingWake: ChatRow['pendingWake']): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
       pendingWake,
@@ -229,6 +230,7 @@ describe('ChatRoute — pending self-wake bar', () => {
         chatId: 'c1',
         chatStatus: { state: 'running', since: 0 },
         lastUpdated: NOW + 60_000,
+        lastActivityAt: NOW + 60_000,
         pendingWake: null,
         todos: [],
       });

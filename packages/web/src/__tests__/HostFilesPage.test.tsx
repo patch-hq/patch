@@ -57,6 +57,7 @@ function seedChat(chatId: string, folder: string, hostId = 'd1'): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
 }
