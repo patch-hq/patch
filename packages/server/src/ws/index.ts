@@ -164,6 +164,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
               viewPosition: deps.viewPosition,
               newChatDrafts: deps.newChatDrafts,
               tasks: deps.tasks,
+              agentReports: deps.agentReports,
               newChatAttachments: deps.newChatAttachments,
               accountFeed: true,
               getAppVersion: deps.getAppVersion,

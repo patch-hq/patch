@@ -56,6 +56,8 @@ export function isRelayablePath(path: string): boolean {
   // relays (stop/send have their own host-to-host path). The account-wide chat
   // list is how the CLI turns a name or id prefix into a chat id for those.
   if (bare === '/api/chats') return true;
+  // spec/09 § `patch_report` — the agent's report, the chat named by the host.
+  if (bare === '/api/reports/agent') return true;
   if (/^\/api\/chats\/[^/]+\/(archive|hide|move|rename|pin)$/.test(bare)) return true;
   // An agent lists and archives its own chat's artifacts (`patch_artifact_list` / `patch_artifact_archive`).
   if (/^\/api\/chats\/[^/]+\/artifacts(\/archive)?$/.test(bare)) return true;

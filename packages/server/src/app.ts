@@ -41,6 +41,7 @@ import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
+import type { ReportStore } from './reports.js';
 import type { DraftAttachmentStore } from './draft-attachments.js';
 import type { FolderRegistry } from './folder-registry.js';
 import type { JobsInterface } from './jobs/types.js';
@@ -120,6 +121,7 @@ export interface BuildOptions {
   /** Inject a new-chat-draft store (tests); otherwise constructed from dataDir. */
   newChatDrafts?: NewChatDraftStore;
   tasks?: TaskStore;
+  agentReports?: ReportStore;
   /** Inject draft-attachment stores (tests); otherwise constructed from dataDir. */
   composerAttachments?: DraftAttachmentStore;
   newChatAttachments?: DraftAttachmentStore;

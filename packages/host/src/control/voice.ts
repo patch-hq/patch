@@ -11,9 +11,10 @@ import {
   playCallAudio,
   notify,
   phone,
-  surface,
+  report,
 } from '@patch/wire/control';
-import { refuse } from './errors.js';
+import type { ServerApiRpc } from '../accountsClient.js';
+import { Refusal, linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
 import { ClipSourceError, loadClip } from '../audio/clipSource.js';
@@ -34,6 +35,8 @@ export interface VoiceDeps {
   playCallClip: (chatId: string, pcm24: Int16Array) => Promise<ClipOutcome>;
   /** Backs `patch_switch_call`: move the open app call on a chat to another chat. */
   switchOpenCall: (fromChatId: string, chat: string, message?: string) => Promise<MoveCallOutcome>;
+  /** One REST call to the server over the link: `patch_report` keeps its report there. */
+  serverApi: ServerApiRpc;
 }
 
 /** Alerting from a snoozed chat is delivered; this tells the chat it is snoozed so it keeps alerting for what the user must see. */
@@ -147,20 +150,40 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     return { ok: true };
   });
 
-  // The one way into the sidebar an agent elects for itself: a judgement that this is worth the
-  // user's morning, not a blocked request or a question.
-  kit.route(app, surface, async ({ body: { summary, callerChatId } }) => {
+  // The one way into the sidebar an agent elects for itself (spec/09 § `patch_report`): a report
+  // worth the user's morning, not a blocked request or a question. The server keeps the report
+  // first; nothing else happens if it cannot.
+  kit.route(app, report, async ({ body: { title, body, callerChatId } }) => {
     limit(`report:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
-    await daemon.lifecycle.declareStatus(callerChatId, 'report', summary);
+    let ans;
+    try {
+      ans = await deps.serverApi({
+        method: 'POST',
+        path: '/api/reports/agent',
+        body: { chatId: callerChatId, title, body },
+      });
+    } catch (err) {
+      throw linkFailure(err, 502);
+    }
+    const kept = ans.body as { id?: string; error?: string } | undefined;
+    if (ans.status >= 400 || typeof kept?.id !== 'string') {
+      throw new Refusal(ans.status >= 400 && ans.status < 500 ? 400 : 502, {
+        error: 'report_refused',
+        message: kept?.error ?? `server answered ${ans.status}`,
+      });
+    }
+    await daemon.lifecycle.declareStatus(callerChatId, 'report', title);
     emitWire({
       type: 'notify',
       chatId: callerChatId,
-      message: `${state.name ?? 'A chat'}: ${summary}`,
+      message: `${state.name ?? 'A chat'}: ${title}`,
       priority: 'normal',
+      kind: 'report',
+      reportId: kept.id,
     });
-    app.log.info({ chatId: callerChatId, summary }, 'patch_surface: worth the user seeing');
-    return { ok: true };
+    app.log.info({ chatId: callerChatId, reportId: kept.id, title }, 'patch_report: kept');
+    return { ok: true, id: kept.id };
   });
 
   kit.route(app, placeCall, async ({ body: { callerChatId, chatId, message } }) => {

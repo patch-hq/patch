@@ -7,6 +7,7 @@ import type { DraftAttachmentStore } from '../draft-attachments.js';
 import type { NewChatDraftStore } from '../new-chat-drafts.js';
 import type { ReadMarkStore } from '../read-marks.js';
 import type { TaskStore } from '../tasks.js';
+import type { ReportStore } from '../reports.js';
 import type { ViewPositionStore } from '../view-position.js';
 
 /** A change to more chats than this is told as one feed reset, not a `chat.state` each. */
@@ -22,6 +23,7 @@ export interface StoreFanoutDeps {
   roster?: Pick<Roster, 'feedPosition'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'onChange'>;
   tasks?: Pick<TaskStore, 'onChange' | 'state'>;
+  agentReports?: Pick<ReportStore, 'onChange' | 'state'>;
   composerAttachments?: Pick<DraftAttachmentStore, 'onChange'>;
   newChatAttachments?: Pick<DraftAttachmentStore, 'onChange'>;
 }
@@ -37,7 +39,7 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
   const send = (event: Parameters<SurfaceConnections['sendToAll']>[0]): void => {
     deps.connections.sendToAll(event);
   };
-  const { tasks } = deps;
+  const { tasks, agentReports } = deps;
   const unsubs = [
     deps.composerDrafts?.onChange((change) =>
       send(
@@ -84,6 +86,7 @@ export function fanOutStoreChanges(deps: StoreFanoutDeps): () => void {
       }
     }),
     tasks && tasks.onChange(() => send(tasks.state())),
+    agentReports && agentReports.onChange(() => send(agentReports.state())),
     deps.composerAttachments?.onChange((c) =>
       send({
         type: 'composer_draft.attachments_changed',

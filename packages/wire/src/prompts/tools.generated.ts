@@ -1021,6 +1021,15 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ],
     },
     {
+      name: 'patch_report',
+      description:
+        "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox and as this chat's Triage card until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
+      blurb:
+        'Hands the user a report to read on its own, brings this chat back into view and notifies them.',
+      signature: 'title: string, body: string',
+      params: [],
+    },
+    {
       name: 'patch_screen_act',
       description:
         'Act on a control by its `ref` from patch_screen_look: "press" (a button, checkbox, menu item), "focus", "set_value" (`value` into a field), "show_menu", or "raise" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system\'s own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
@@ -1331,15 +1340,6 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       description: "List this chat's subscriptions.",
       blurb: "Lists this chat's subscriptions.",
       signature: '(no params)',
-      params: [],
-    },
-    {
-      name: 'patch_surface',
-      description:
-        "Bring this chat back into the user's view and tell them, when nothing is blocked and nothing is asked. It takes the chat out of Hidden/Archived, puts one line on its row in the sidebar, and sends a notification — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter. A job that did what it always does and found nothing unusual should say NOTHING and stay hidden. Write the summary as the finding itself ('the backup has been failing silently since Tuesday'), not as a description of the run ('backup check complete').",
-      blurb:
-        'Brings this chat back into view with a one-line finding on its row, and notifies the user.',
-      signature: 'summary: string',
       params: [],
     },
     {

@@ -23,6 +23,7 @@ import type { HostIngest } from './host-ingest.js';
 import type { HostLink } from './host-link.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
+import type { ReportStore } from './reports.js';
 import type { ClientBuildInfo, PresenceTracker } from './presence.js';
 import type { QueueTracker } from './queue-tracker.js';
 import type { Registry } from './registry.js';
@@ -106,6 +107,7 @@ export interface WsHubDeps {
   /** Server-owned new-chat drafts (spec/14 § New chat drafts). */
   newChatDrafts?: NewChatDraftStore;
   tasks?: TaskStore;
+  agentReports?: ReportStore;
   /**
    * The files attached to unsent drafts (spec/14 § Composer → Attachments), one
    * store per draft kind. Their changes fan out like the draft text's do.
