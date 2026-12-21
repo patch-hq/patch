@@ -101,7 +101,9 @@ describe('useNow', () => {
     let active = true;
     const view = mount(() => useNow(active, 500));
     expect(view.current()).toBe(1_000_000);
-    act(() => vi.advanceTimersByTime(1500));
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
     expect(view.current()).toBe(1_001_500);
     active = false;
     view.unmount();
@@ -125,7 +127,9 @@ describe('useBrowserWatch', () => {
       useBrowserWatch(() => connection as never, 'c1', true, tabId, viewport),
     );
     expect(sent.map((e) => e.watch)).toEqual([true]);
-    act(() => vi.advanceTimersByTime(5000));
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
     expect(sent).toHaveLength(2);
     viewport = { width: 390, height: 800, scale: 2 };
     tabId = 't1';
