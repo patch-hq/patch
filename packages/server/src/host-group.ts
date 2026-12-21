@@ -111,17 +111,14 @@ export class HostGroup {
     return events;
   }
 
-  /** The chats an outage mattered to: a turn in flight or a message held, or a live chat used since `activeSince`. */
-  async touchedByOutage(hostId: string, activeSince: number): Promise<string[]> {
+  /** The chats an outage interrupted: a turn in flight or a message held. */
+  async touchedByOutage(hostId: string): Promise<string[]> {
     const ids = new Set(this.midTurn(hostId));
     for (const [chatId, entry] of this.s.entries()) {
       if (entry.hostId === hostId && this.s.owed(chatId)) ids.add(chatId);
     }
     for await (const rows of this.s.roster.busyOnHost(hostId)) {
       for (const row of rows) if (this.s.owed(row.chatId)) ids.add(row.chatId);
-    }
-    for await (const rows of this.s.roster.recentOnHost(hostId, activeSince)) {
-      for (const row of rows) if (row.status === 'active') ids.add(row.chatId);
     }
     return [...ids];
   }

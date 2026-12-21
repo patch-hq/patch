@@ -65,24 +65,30 @@ check(
 
 check(
   'O3',
-  "host back after a real outage: statuses return and one 'host was offline' entry is in the chat record",
+  "host back after a real outage: statuses return, the chat cut mid-turn has one 'host was offline' entry and the idle chat none",
   TODOIST.hostOffline,
   async (c) => {
     const { st } = c;
-    const { s, chat } = await c.newChat();
-    await sendAndSettle(s, chat, 'warm up', 'L0');
+    const { s, chat: idleChat } = await c.newChat();
+    await sendAndSettle(s, idleChat, 'warm up', 'L0');
+    const busyChat = await st.spawnChat();
+    s.follow(busyChat);
+    s.send(busyChat, '[hold:o3] busy', 'L1');
+    await waitStatus(s, busyChat, 'running');
     await st.killHost();
-    await waitStatus(s, chat, 'host_offline', 30_000);
+    await waitStatus(s, busyChat, 'host_offline', 30_000);
     await sleep(65_000); // a drop under a minute writes no line (O3c)
     await st.startHost();
-    await waitStatus(s, chat, 'idle', 45_000);
+    await waitStatus(s, idleChat, 'idle', 45_000);
+    await waitStatus(s, busyChat, ['idle', 'failed'], 45_000);
     await sleep(1_500);
-    const page = await s.history(chat);
-    const offlineLines = mentioning(page.entries, /"hostOffline"/);
-    c.note('status run', s.statusRun(chat));
-    c.note("entries mentioning 'was offline'", offlineLines);
-    expect(s.statusRun(chat).at(-1)).toBe('idle');
-    expect(offlineLines.length, "exactly one 'host was offline' entry in the record").toBe(1);
+    const busyLines = mentioning((await s.history(busyChat)).entries, /"hostOffline"/);
+    const idleLines = mentioning((await s.history(idleChat)).entries, /"hostOffline"/);
+    c.note('status run', s.statusRun(busyChat));
+    c.note("entries mentioning 'was offline'", busyLines);
+    expect(s.statusRun(idleChat).at(-1)).toBe('idle');
+    expect(busyLines.length, "exactly one 'host was offline' entry in the busy chat").toBe(1);
+    expect(idleLines, "no 'host was offline' entry in the idle chat").toEqual([]);
   },
 );
 
@@ -115,12 +121,13 @@ check(
   async (c) => {
     const { st } = c;
     const { s, chat } = await c.newChat();
-    await sendAndSettle(s, chat, 'warm up', 'L0');
+    s.send(chat, '[hold:o3c] busy', 'L0');
+    await waitStatus(s, chat, 'running');
     await st.killHost();
     await waitStatus(s, chat, 'host_offline', 30_000);
     await sleep(3_000);
     await st.startHost();
-    await waitStatus(s, chat, 'idle', 45_000);
+    await waitStatus(s, chat, ['idle', 'failed'], 45_000);
     await sleep(1_500);
     const page = await s.history(chat);
     const offlineLines = mentioning(page.entries, /"hostOffline"/);
