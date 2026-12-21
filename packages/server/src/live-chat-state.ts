@@ -252,6 +252,10 @@ export class LiveChatState implements ChatState {
     return this.edits.setDeleted(chatId, deleted);
   }
 
+  changeByPerson(chatId: string, event: WireEvent): Promise<ChatStateEvent | null> {
+    return this.edits.changeByPerson(chatId, event);
+  }
+
   setMessageCount(chatId: string, count: number): Promise<void> {
     return this.edits.setMessageCount(chatId, count);
   }

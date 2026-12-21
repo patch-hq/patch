@@ -1,6 +1,6 @@
 // How a host's frames change a chat's row. Pure: the row before, the frame and the time in; the row after out.
 
-import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { ChatStateEvent, PersonField, WireEvent } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 
 type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
@@ -70,11 +70,24 @@ export function lifecycleStamps(
 
 type State = Extract<WireEvent, { type: 'chat.state' }>;
 
+const FIELD_KEYS: Record<PersonField, readonly (keyof ChatSummary)[]> = {
+  status: ['status', 'archivedAt', 'deletedAt'],
+  pinned: ['pinned', 'pinnedAt'],
+  snoozedUntil: ['snoozedUntil'],
+  hidden: ['hidden'],
+};
+
 /**
  * The row a host's `chat.state` makes of the one before. A field the frame leaves out is unchanged; one it
- * carries as `null` is cleared. Server-owned fields (links, job, status, feed position) are never the host's.
+ * carries as `null` is cleared. Server-owned fields (links, job, feed position) are never the host's. The `held`
+ * fields are a person's change the host had not applied when it made the frame: they keep the row's value.
  */
-export function rowOnState(was: ChatSummary, e: State, now: number): ChatSummary {
+export function rowOnState(
+  was: ChatSummary,
+  e: State,
+  now: number,
+  held: ReadonlySet<PersonField>,
+): ChatSummary {
   const status = e.status ?? was.status;
   const lastMessageSeq = Math.max(was.lastMessageSeq ?? -1, e.lastMessageSeq ?? -1);
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
@@ -82,7 +95,7 @@ export function rowOnState(was: ChatSummary, e: State, now: number): ChatSummary
   const { archivedAt: _archived, deletedAt: _deleted, ...kept } = was;
   void _archived;
   void _deleted;
-  return {
+  const next: ChatSummary = {
     ...kept,
     name: e.name ?? was.name,
     preview: e.preview ?? was.preview,
@@ -126,6 +139,14 @@ export function rowOnState(was: ChatSummary, e: State, now: number): ChatSummary
     context: e.context !== undefined ? e.context : was.context,
     ...(e.session !== undefined ? { session: e.session } : {}),
   };
+  const out: Record<string, unknown> = { ...next };
+  for (const field of held) {
+    for (const key of FIELD_KEYS[field]) {
+      if (was[key] === undefined) delete out[key];
+      else out[key] = was[key];
+    }
+  }
+  return out as unknown as ChatSummary;
 }
 
 /** The `chat.state` a surface needs to draw this row as the server holds it. */

@@ -419,6 +419,10 @@ async function startHost(
       daemon.parks.lookForConnection();
     },
     onFrame: router.route,
+    onPersonChangeApplied: (event) => {
+      const { chatId } = event as { chatId: string };
+      if (daemon.chatState.get(chatId)) daemon.emitState(chatId);
+    },
     onDisconnected: greeting.onDisconnected,
   });
   lifecycle.own('server link', 'transport', () => link.close());

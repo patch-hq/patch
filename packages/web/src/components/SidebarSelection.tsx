@@ -124,9 +124,7 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
       label: 'Hide',
       icon: <EyeOff size={14} aria-hidden />,
       run: each((chatId) => {
-        useChatStore.getState().patchRow(chatId, { hidden: true });
         void api.hideChat(chatId, true).catch((err) => {
-          useChatStore.getState().patchRow(chatId, { hidden: false });
           useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: err as Error });
         });
       }),
@@ -148,13 +146,11 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
 }
 
 /**
- * Archive chats: its tabs close, each row flips optimistically and reverts with
- * a toast if the host refuses (NO FALLBACK: a failure is toasted, never swallowed).
+ * Archive chats: their tabs close, and a refusal is toasted (NO FALLBACK: a failure is never swallowed).
  */
 function archiveChats(chatIds: readonly string[]): void {
-  markArchived(chatIds);
+  leaveChats(chatIds);
   const ui = useUiStore.getState();
-  const store = useChatStore.getState();
   for (const chatId of chatIds) {
     void api
       .archiveChat(chatId, true)
@@ -163,17 +159,9 @@ function archiveChats(chatIds: readonly string[]): void {
         if (note) ui.pushOk('Archived', note);
       })
       .catch((err) => {
-        store.patchRow(chatId, { status: 'active' });
         ui.pushError(errorCopy.failed('archive'), { detail: err as Error });
       });
   }
-}
-
-/** Close the chats' tabs and show their rows archived. */
-function markArchived(chatIds: readonly string[]): void {
-  leaveChats(chatIds);
-  const store = useChatStore.getState();
-  for (const chatId of chatIds) store.patchRow(chatId, { status: 'archived' });
 }
 
 /** Archive `chatIds` once the user has confirmed a move of that many chats (and the loss of any open goal). */
@@ -299,8 +287,8 @@ export function archiveAllInProject(name: string, folder: string, hostId: string
         }
         throw err;
       }
-      // The chats this window holds leave their tabs and flip now; the rest were never on screen.
-      markArchived(
+      // The chats this window holds leave their tabs; the rest were never on screen.
+      leaveChats(
         chatsInProject(Object.values(useChatStore.getState().chats), folder, hostId).map(
           (c) => c.chatId,
         ),

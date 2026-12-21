@@ -12,7 +12,7 @@
 // no banner.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { api } from '../api/rest.js';
@@ -106,30 +106,26 @@ describe('ChatRoute — archived chat panel', () => {
     expect(screen.queryByTestId('composer-readonly')).not.toBeInTheDocument();
   });
 
-  it('Unarchive optimistically flips to active and persists via the API', async () => {
+  it('Unarchive asks the server, which shows the chat active', async () => {
     seed('archived');
     renderChat();
     fireEvent.click(screen.getByTestId('unarchive-btn'));
-    // Optimistic: status is now active, so the banner is gone.
-    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
     await waitFor(() => {
       expect(api.archiveChat).toHaveBeenCalledWith('c1', false);
     });
+    act(() => useChatStore.getState().patchRow('c1', { status: 'active' }));
     expect(screen.queryByTestId('archived-banner')).not.toBeInTheDocument();
   });
 
-  it('Unarchive reverts to archived + surfaces a toast on API failure (NO FALLBACK)', async () => {
+  it('Unarchive surfaces a toast on API failure and leaves the chat archived (NO FALLBACK)', async () => {
     vi.mocked(api.archiveChat).mockRejectedValueOnce(new Error('network down'));
     seed('archived');
     renderChat();
     fireEvent.click(screen.getByTestId('unarchive-btn'));
-    // Optimistic flip first.
-    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
-    // Then reverts on failure and the error is surfaced.
     await waitFor(() => {
-      expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
+      expect(useUiStore.getState().errors[0]?.message).toContain('Unarchive failed');
     });
-    expect(useUiStore.getState().errors[0]?.message).toContain('Unarchive failed');
+    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
   });
 });
 

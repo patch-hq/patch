@@ -1030,7 +1030,7 @@ describe('Sidebar', () => {
     expect(nav.querySelector('a[href="/app/settings"]')).toBeTruthy();
   });
 
-  it('archive button archives an active chat and reverts + toasts on API failure', async () => {
+  it('archive button archives an active chat and toasts on API failure', async () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'arch1', folder: '~/proj' })]);
     vi.spyOn(api, 'archiveChat').mockRejectedValueOnce(new Error('offline'));
     renderInRouter();
@@ -1039,9 +1039,9 @@ describe('Sidebar', () => {
       expect(api.archiveChat).toHaveBeenCalled();
     });
     await waitFor(() => {
-      expect(useChatStore.getState().chats['arch1']?.status).toBe('active');
+      expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
     });
-    expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
+    expect(useChatStore.getState().chats['arch1']?.status).toBe('active');
   });
 
   it('archive of a ghost row the server does not know (404) drops the row instead of reverting', async () => {
@@ -1071,12 +1071,10 @@ describe('Sidebar', () => {
     // Custom modal, not native confirm().
     expect(confirmSpy).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByTestId('confirm-ok'));
-    // Both chats flip to archived and each fires the REST archive.
+    // Each chat fires the REST archive; the server shows the result.
     await vi.waitFor(() => {
-      expect(useChatStore.getState().chats['p1']?.status).toBe('archived');
+      expect(archiveSpy).toHaveBeenCalledWith('p1', true);
     });
-    expect(useChatStore.getState().chats['p2']?.status).toBe('archived');
-    expect(archiveSpy).toHaveBeenCalledWith('p1', true);
     expect(archiveSpy).toHaveBeenCalledWith('p2', true);
     confirmSpy.mockRestore();
   });
@@ -1101,7 +1099,6 @@ describe('Sidebar', () => {
       message: 'Archived',
       detail: 'Cancelled 1 running watch.',
     });
-    expect(useChatStore.getState().chats['w1']?.status).toBe('archived');
   });
 
   it('a folder header + button starts a new chat preselected to that folder', () => {
@@ -1174,10 +1171,8 @@ describe('Sidebar', () => {
     expect(await screen.findByTestId('confirm-modal')).toHaveTextContent('ALL 40 chats');
     fireEvent.click(screen.getByTestId('confirm-ok'));
     await vi.waitFor(() => {
-      expect(useChatStore.getState().chats['a1']?.status).toBe('archived');
+      expect(bulkSpy).toHaveBeenCalled();
     });
-    expect(useChatStore.getState().chats['a2']?.status).toBe('archived');
-    expect(useChatStore.getState().chats['a3']?.status).toBe('archived');
     expect(countSpy).toHaveBeenCalledWith({
       query: projectQuery('/home/tom/projects/all'),
       limit: 0,
@@ -1211,10 +1206,8 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/narrow'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await vi.waitFor(() => {
-      expect(useChatStore.getState().chats['b1']?.status).toBe('archived');
+      expect(archiveSpy).toHaveBeenCalledWith('b1', true);
     });
-    expect(useChatStore.getState().chats['b2']?.status).toBe('active');
-    expect(useChatStore.getState().chats['b3']?.status).toBe('active');
     expect(archiveSpy).not.toHaveBeenCalledWith('b2', true);
     expect(archiveSpy).not.toHaveBeenCalledWith('b3', true);
   });
@@ -1237,10 +1230,9 @@ describe('Sidebar', () => {
     await vi.waitFor(() => {
       expect(screen.getByTestId('confirm-modal')).toHaveTextContent('ALL 5 chats');
     });
-    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
     fireEvent.click(screen.getByTestId('confirm-ok'));
     await vi.waitFor(() => {
-      expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
+      expect(bulkSpy).toHaveBeenCalledTimes(2);
     });
     expect(bulkSpy).toHaveBeenLastCalledWith({
       action: 'archive',
@@ -1315,10 +1307,6 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/snz'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-30-minutes'));
     const expected = Date.now() + 30 * 60_000;
-    expect(useChatStore.getState().chats['s1']?.snoozedUntil).toBe(expected);
-    expect(useChatStore.getState().chats['s2']?.snoozedUntil).toBe(expected);
-    expect(useChatStore.getState().chats['s3']?.snoozedUntil).toBe(expected);
-    expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.snoozedUntil).toBeNull();
     // One set id for the whole project, so its Back state clears together.
     const setIds = snoozeSpy.mock.calls.map((c) => c[2]);
     expect(setIds[0]).toEqual(expect.any(String));
@@ -1349,7 +1337,7 @@ describe('Sidebar', () => {
     expect(snoozeSpy.mock.calls.every((c) => c[3] === true)).toBe(true);
   });
 
-  it('whole-project snooze reverts just the failing chat and toasts', async () => {
+  it('whole-project snooze toasts the chat that failed', async () => {
     useChatStore
       .getState()
       .hydrate([
@@ -1368,8 +1356,6 @@ describe('Sidebar', () => {
     expect(useUiStore.getState().errors.find((e) => e.level === 'error')?.message).toContain(
       'Snooze failed',
     );
-    expect(useChatStore.getState().chats['t2']?.snoozedUntil).toBeNull();
-    expect(useChatStore.getState().chats['t1']?.snoozedUntil).not.toBeNull();
   });
 
   it('has no whole-project snooze control on the nameless-folder header', () => {
@@ -1466,9 +1452,9 @@ describe('Sidebar', () => {
     expect(pinBtn.getAttribute('aria-pressed')).toBe('true');
   });
 
-  // E4: clicking the sidebar pin control fires the pin request, flips the row to
-  // pinned (so it moves into the Pinned section), and reverts + toasts on failure.
-  it('clicking the sidebar pin toggles pin: optimistic flip + REST call, pinned row sorts to Pinned', async () => {
+  // E4: clicking the sidebar pin control fires the pin request; the server's `chat.state` moves the row into
+  // the Pinned section, and a refusal is toasted.
+  it('clicking the sidebar pin sends the pin request, and the pinned row sorts to Pinned', async () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'topin', folder: '~/proj', pinned: false })]);
@@ -1478,7 +1464,7 @@ describe('Sidebar', () => {
     expect(screen.queryByTestId('pinned-section')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('pin-btn-topin'));
     expect(spy).toHaveBeenCalledWith('topin', true);
-    expect(useChatStore.getState().chats['topin']?.pinned).toBe(true);
+    act(() => useChatStore.getState().patchRow('topin', { pinned: true, pinnedAt: 1 }));
     // The now-pinned row shows in the Pinned section.
     await waitFor(() => {
       expect(screen.getByTestId('pinned-section')).toBeInTheDocument();
@@ -1487,16 +1473,15 @@ describe('Sidebar', () => {
     spy.mockRestore();
   });
 
-  it('sidebar pin reverts + toasts when the REST call fails', async () => {
+  it('sidebar pin toasts when the REST call fails', async () => {
     useChatStore.getState().hydrate([rowFixture({ chatId: 'pinfail', folder: '~/proj' })]);
     vi.spyOn(api, 'pinChat').mockRejectedValueOnce(new Error('offline'));
     renderInRouter();
     fireEvent.click(screen.getByTestId('pin-btn-pinfail'));
-    expect(useChatStore.getState().chats['pinfail']?.pinned).toBe(true);
     await waitFor(() => {
-      expect(useChatStore.getState().chats['pinfail']?.pinned).toBe(false);
+      expect(useUiStore.getState().errors.some((e) => e.message.includes('Pin failed'))).toBe(true);
     });
-    expect(useUiStore.getState().errors.some((e) => e.message.includes('Pin failed'))).toBe(true);
+    expect(useChatStore.getState().chats['pinfail']?.pinned).toBe(false);
   });
 
   it('the pin control does not appear on the special Manager row', () => {

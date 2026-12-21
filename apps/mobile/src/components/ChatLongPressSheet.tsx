@@ -148,7 +148,6 @@ function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): Rea
  * one place that decides what "archive" does. */
 export function toggleArchive(row: ChatRowT): void {
   const archived = row.status !== 'archived';
-  useChatStore.getState().patchRow(row.chatId, { status: archived ? 'archived' : 'active' });
   void api
     .archiveChat(row.chatId, archived)
     .then((res) => {
@@ -156,7 +155,6 @@ export function toggleArchive(row: ChatRowT): void {
       if (note) useUiStore.getState().pushOk('Archived', note);
     })
     .catch((e: Error) => {
-      useChatStore.getState().patchRow(row.chatId, { status: !archived ? 'archived' : 'active' });
       useUiStore
         .getState()
         .pushError(archived ? errorCopy.failed('archive') : errorCopy.failed('unarchive'), {
@@ -168,11 +166,7 @@ export function toggleArchive(row: ChatRowT): void {
 /** Pin/unpin toggle — same reasoning as `toggleArchive`. */
 export function togglePin(row: ChatRowT): void {
   const pinned = !row.pinned;
-  useChatStore.getState().setPinned(row.chatId, pinned);
   void api.pinChat(row.chatId, pinned).catch((e: Error) => {
-    // Back to what it was, pin time included: a refused unpin must not turn
-    // into a fresh pin that jumps to the top of Pinned.
-    useChatStore.getState().setPinned(row.chatId, row.pinned, row.pinnedAt);
     useUiStore.getState().pushError(pinned ? errorCopy.failed('pin') : errorCopy.failed('unpin'), {
       detail: e,
     });
@@ -193,15 +187,12 @@ export function deleteChatRow(row: ChatRowT): void {
 }
 
 /**
- * Unsnooze with an honest revert. Snoozing itself has one path only
+ * Unsnooze, toasting a refusal. Snoozing itself has one path only
  * (`applySnoozeSet` in lib/snoozeApply), which also moves you on from the open
  * chat; this one only brings a chat back, so it has nowhere to navigate.
  */
 export function unsnoozeChat(chatId: string): void {
-  const previous = useChatStore.getState().chats[chatId]?.snoozedUntil ?? null;
-  useChatStore.getState().setSnoozed(chatId, null);
   void api.snoozeChat(chatId, null).catch((e: Error) => {
-    useChatStore.getState().setSnoozed(chatId, previous);
     useUiStore.getState().pushError(errorCopy.failed('unsnooze'), { detail: e });
   });
 }
@@ -209,26 +200,20 @@ export function unsnoozeChat(chatId: string): void {
 /**
  * Show a hidden chat (spec/04 § Hidden): `hidden: false` moves it into the
  * active list without sending it anything. The one implementation the sheet,
- * the swipe tray, the ⋯ menu and the Hidden bar all call. Optimistic, with an
- * honest revert and a toast when the host refuses it — never a silent no-op.
+ * the swipe tray, the ⋯ menu and the Hidden bar all call. A refusal is toasted — never a silent no-op.
  */
 export function showHiddenChat(chatId: string): void {
-  useChatStore.getState().setHidden(chatId, false);
   void api.hideChat(chatId, false).catch((e: Error) => {
-    useChatStore.getState().setHidden(chatId, true);
     useUiStore.getState().pushError(errorCopy.failed('show'), { detail: e });
   });
 }
 
 /**
  * Hide a running chat (spec/04 § Hidden): it keeps running but leaves the
- * list, and the host tells the agent it is now in hidden mode. Optimistic,
- * with an honest revert and a toast when the host refuses.
+ * list, and the host tells the agent it is now in hidden mode. A refusal is toasted.
  */
 export function hideChat(chatId: string): void {
-  useChatStore.getState().setHidden(chatId, true);
   void api.hideChat(chatId, true).catch((e: Error) => {
-    useChatStore.getState().setHidden(chatId, false);
     useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: e });
   });
 }

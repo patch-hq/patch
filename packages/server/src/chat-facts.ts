@@ -1,7 +1,7 @@
 // What the server knows of a chat beyond its row, and how the row's status reads it. Only a chat with
 // something going on has facts held; any other is at rest, and says so by holding none.
 
-import type { ChatStateEvent, ChatStatusInfo } from '@patch/wire';
+import type { ChatStateEvent, ChatStatusInfo, PersonField } from '@patch/wire';
 import type { Logger } from 'pino';
 import {
   AT_REST,
@@ -20,12 +20,19 @@ export interface StatusLookups {
   owed: (chatId: string) => boolean;
   accountState: AccountStateLookup;
   awayOf: (hostId: string) => AwayHost | null;
+  /** The fields of a chat a person's change to which the host, stamped `applied`, had not yet applied. */
+  unapplied: (
+    hostId: string,
+    chatId: string,
+    applied: { epoch: string; through: number } | undefined,
+  ) => ReadonlySet<PersonField>;
 }
 
 export const NO_LOOKUPS: StatusLookups = {
   owed: () => false,
   accountState: () => undefined,
   awayOf: () => null,
+  unapplied: () => new Set(),
 };
 
 const AT_REST_HOST = JSON.stringify(AT_REST);

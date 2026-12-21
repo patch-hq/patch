@@ -85,8 +85,6 @@ export function needsGoal(row: SnoozeRow): boolean {
 }
 
 export interface SnoozeDeps {
-  /** Show a chat's new wake time at once, before the host has confirmed it. */
-  setLocal(chatId: string, until: number | null): void;
   request(
     chatId: string,
     until: number | null,
@@ -118,9 +116,8 @@ function newSetId(): string {
 }
 
 /**
- * Snooze every target: flip them locally, ask the host for each, put a chat back
- * and say so if the host refuses, and toast with an Undo that restores each
- * chat's previous wake time. A set until-done goes busy chats first, one at a
+ * Snooze every target: ask for each, say so if one is refused, and toast with an Undo that restores
+ * each chat's previous wake time. A set until-done goes busy chats first, one at a
  * time, so the host sees a busy set before an idle chat joins it.
  */
 export async function runSnooze(deps: SnoozeDeps, req: SnoozeRequest): Promise<void> {
@@ -130,14 +127,11 @@ export async function runSnooze(deps: SnoozeDeps, req: SnoozeRequest): Promise<v
   const previous = new Map(targets.map((c) => [c.chatId, c.snoozedUntil]));
 
   deps.leave(targets.map((c) => c.chatId));
-  for (const c of targets) deps.setLocal(c.chatId, until);
   deps.toast(`${name} snoozed until ${formatWakeAt(until)}`, () => {
     for (const c of targets) {
       const was = previous.get(c.chatId) ?? null;
       const restore = was !== null && was > Date.now() ? was : null;
-      deps.setLocal(c.chatId, restore);
       deps.request(c.chatId, restore).catch((e: Error) => {
-        deps.setLocal(c.chatId, until);
         deps.error(errorCopy.failed('unsnooze'), e.message);
       });
     }
@@ -145,7 +139,6 @@ export async function runSnooze(deps: SnoozeDeps, req: SnoozeRequest): Promise<v
 
   const send = (c: SnoozeRow): Promise<void> =>
     deps.request(c.chatId, until, setId, waitForSet).then(undefined, (e: Error) => {
-      deps.setLocal(c.chatId, previous.get(c.chatId) ?? null);
       deps.error(errorCopy.failed('snooze'), e.message);
     });
   if (waitForSet) {

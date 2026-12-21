@@ -45,6 +45,8 @@ export interface ChatState {
   /** Server-owned changes of a row. Each resolves once the roster holds it. */
   rehome(chatId: string, hostId: string, folder: string): Promise<ChatStateEvent | null>;
   setDeleted(chatId: string, deleted: boolean): Promise<void>;
+  /** Applies a person's archive, pin, snooze or hide to the row; resolves to the `chat.state` to broadcast, null if nothing moved. */
+  changeByPerson(chatId: string, event: WireEvent): Promise<ChatStateEvent | null>;
   setMessageCount(chatId: string, count: number): Promise<void>;
   linkContinuation(newChatId: string, oldChatId: string): Promise<ChatStateEvent[]>;
   recordSpawnLocalId(chatId: string, localId: string): Promise<void>;

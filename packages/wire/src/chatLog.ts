@@ -281,6 +281,24 @@ export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.held_input_expired',
 ]);
 
+/**
+ * The chat fields only a person changes, and the inbox request that changes each (spec/01 § Host inbox). The
+ * server applies the request to its row at once; a host's `chat.state` carries the field only once the host has
+ * applied the request.
+ */
+export const PERSON_CHANGE_FIELD = {
+  'chat.archive_request': 'status',
+  'chat.pin_request': 'pinned',
+  'chat.snooze_request': 'snoozedUntil',
+  'chat.hide_request': 'hidden',
+} as const;
+
+export type PersonField = (typeof PERSON_CHANGE_FIELD)[keyof typeof PERSON_CHANGE_FIELD];
+
+export function personFieldOf(event: { type: string }): PersonField | undefined {
+  return (PERSON_CHANGE_FIELD as Record<string, PersonField>)[event.type];
+}
+
 export function isInboxEvent(event: { type: string }): boolean {
   return HOST_INBOX_EVENT_TYPES.has(event.type);
 }

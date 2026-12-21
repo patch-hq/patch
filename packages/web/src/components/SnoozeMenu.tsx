@@ -8,7 +8,7 @@
 
 import type { JSX } from 'react';
 import { Clock, CircleCheck } from 'lucide-react';
-import { type ChatRow, isSnoozed, useChatStore } from '@patch/client';
+import { type ChatRow, isSnoozed } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { errorCopy, formatWakeAt } from '@patch/wire';
@@ -25,17 +25,13 @@ export function SnoozeMenu({
   iconSize: number;
   label?: string;
 }): JSX.Element {
-  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const snoozed = isSnoozed(row);
   async function unsnooze(): Promise<void> {
-    const previous = row.snoozedUntil;
-    patchRow(row.chatId, { snoozedUntil: null });
     try {
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
-      patchRow(row.chatId, { snoozedUntil: previous });
       pushError(errorCopy.failed('unsnooze'), { detail: err as Error });
     }
   }

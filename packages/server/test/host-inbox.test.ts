@@ -131,3 +131,74 @@ describe('the host inbox', () => {
     expect(inbox.pending('d1')).toHaveLength(1);
   });
 });
+
+describe('the host inbox: what a host has yet to apply of a person’s change', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-inbox-'));
+  });
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const open = (compactAfter?: number) =>
+    new HostInbox({ dataDir: dir, logger, ...(compactAfter ? { compactAfter } : {}) });
+  const archive = (chatId: string, archived = true): WireEvent =>
+    ({ type: 'chat.archive_request', chatId, archived }) as WireEvent;
+
+  it('holds a field until a stamp of this inbox reaches the change, then forgets it', () => {
+    const inbox = open();
+    const { position } = inbox.append('d1', 's', archive('c1'));
+    const epoch = inbox.epochOf('d1');
+    expect([...inbox.unapplied('d1', 'c1', undefined)]).toEqual(['status']);
+    expect([...inbox.unapplied('d1', 'c1', { epoch, through: position - 1 })]).toEqual(['status']);
+    expect([...inbox.unapplied('d1', 'c1', { epoch: 'other', through: 99 })]).toEqual(['status']);
+    expect(inbox.unapplied('d1', 'c1', { epoch, through: position }).size).toBe(0);
+    expect(inbox.unapplied('d1', 'c1', undefined).size).toBe(0);
+    expect(inbox.unapplied('d1', 'c2', undefined).size).toBe(0);
+  });
+
+  it('holds per host and per chat, by the latest change', () => {
+    const inbox = open();
+    inbox.append('d1', 's', archive('c1'));
+    const later = inbox.append('d1', 's', archive('c1', false)).position;
+    inbox.append('d2', 's', archive('c1'));
+    const epoch = inbox.epochOf('d1');
+    expect(inbox.unapplied('d1', 'c1', { epoch, through: later - 1 }).size).toBe(1);
+    expect(inbox.unapplied('d1', 'c1', { epoch, through: later }).size).toBe(0);
+    expect(inbox.unapplied('d2', 'c1', undefined).size).toBe(1);
+  });
+
+  it('does not hold what is not a person’s change', () => {
+    const inbox = open();
+    inbox.append('d1', 's', input('L1'));
+    expect(inbox.unapplied('d1', 'c1', undefined).size).toBe(0);
+  });
+
+  it('holds what is still owed after a restart, and forgets what was acknowledged and compacted away', () => {
+    const first = open(2);
+    first.append('d1', 's', archive('c1'));
+    for (let i = 0; i < 6; i++) first.append('d1', 's', input(`L${i}`));
+    const owed = first.append('d1', 's', archive('c2')).position;
+    first.ack('d1', first.epochOf('d1'), owed - 1);
+    const restarted = open(2);
+    // Acknowledged means the host's stamp is already past it, so nothing need be held.
+    expect(restarted.unapplied('d1', 'c1', undefined).size).toBe(0);
+    expect([...restarted.unapplied('d1', 'c2', undefined)]).toEqual(['status']);
+  });
+
+  it('tells listeners of a person’s change once it is kept, and nothing else', () => {
+    const inbox = open();
+    const heard: string[] = [];
+    inbox.onPersonChange((host, e) => heard.push(`${host}:${e.type}`));
+    inbox.append('d1', 's', input('L1'));
+    inbox.append('d1', 's', archive('c1'));
+    expect(heard).toEqual(['d1:chat.archive_request']);
+  });
+
+  it('forgets a removed host', () => {
+    const inbox = open();
+    inbox.append('d1', 's', archive('c1'));
+    inbox.forget('d1');
+    expect(inbox.unapplied('d1', 'c1', undefined).size).toBe(0);
+  });
+});

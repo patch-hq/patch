@@ -8,24 +8,20 @@
 
 import type { JSX } from 'react';
 import { Clock } from 'lucide-react';
-import { type ChatRow, isSnoozed, useChatStore } from '@patch/client';
+import { type ChatRow, isSnoozed } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { errorCopy, formatWakeAt } from '@patch/wire';
 
 export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
 
   if (!isSnoozed(row)) return null;
 
   async function unsnooze(): Promise<void> {
-    const was = row.snoozedUntil;
-    patchRow(row.chatId, { snoozedUntil: null });
     try {
       await api.snoozeChat(row.chatId, null);
     } catch (err) {
-      patchRow(row.chatId, { snoozedUntil: was });
       pushError(errorCopy.failed('unsnooze'), { detail: err as Error });
     }
   }
