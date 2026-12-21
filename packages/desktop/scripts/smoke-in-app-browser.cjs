@@ -52,7 +52,12 @@ electron.shell.openExternal = (url) => {
 
 app.whenReady().then(async () => {
   const m = require('../dist/main.js');
-  const { TOOLBAR_HEIGHT, panelWidthFor, PANEL_WIDTH_FRACTION, PANEL_MAX_FRACTION } = require('../dist/in-app-browser.js');
+  const {
+    TOOLBAR_HEIGHT,
+    panelWidthFor,
+    PANEL_WIDTH_FRACTION,
+    PANEL_MAX_FRACTION,
+  } = require('../dist/in-app-browser.js');
 
   // Register the production IPC wiring (patch:iab:* toolbar channels live in
   // registerIpc, invoked by bootstrap) so the toolbar-button emits below drive
@@ -160,7 +165,11 @@ app.whenReady().then(async () => {
     const target = Math.round(width * 0.6);
     ipcMain.emit('patch:panel:resize', {}, { width: target });
     const page = iab.getPageView().getBounds();
-    assert.equal(page.width, target, `page width ${page.width} did not follow the drag to ${target}`);
+    assert.equal(
+      page.width,
+      target,
+      `page width ${page.width} did not follow the drag to ${target}`,
+    );
     assert.equal(iab.getToolbarView().getBounds().width, target, 'toolbar did not follow the drag');
   });
   check('dragged-share-survives-a-window-resize', () => {
@@ -169,7 +178,11 @@ app.whenReady().then(async () => {
     win.emit('resize');
     const page = iab.getPageView().getBounds();
     // ~60% of the NEW width, not the default fraction and not the old pixel width.
-    assert.equal(page.width, Math.round(1000 * 0.6), `share did not survive resize (${page.width})`);
+    assert.equal(
+      page.width,
+      Math.round(1000 * 0.6),
+      `share did not survive resize (${page.width})`,
+    );
   });
   check('drag-past-the-max-fraction-is-clamped', () => {
     const iab = m.getInAppBrowser();
@@ -184,7 +197,11 @@ app.whenReady().then(async () => {
     ipcMain.emit('patch:panel:reset-width');
     const { width } = win.getContentBounds();
     const page = iab.getPageView().getBounds();
-    assert.equal(page.width, panelWidthFor(width, PANEL_WIDTH_FRACTION), 'reset did not restore the default share');
+    assert.equal(
+      page.width,
+      panelWidthFor(width, PANEL_WIDTH_FRACTION),
+      'reset did not restore the default share',
+    );
   });
 
   // --- 5. opening another link reuses the SAME panel (no stacking) -------

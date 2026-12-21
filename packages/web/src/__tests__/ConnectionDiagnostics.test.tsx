@@ -7,7 +7,7 @@
 // network, they distinguish the failure modes, the screen takes over only when
 // the surface has never connected, and the report is copyable.
 
-import { usePresenceStore } from '@patch/client';
+import { configureConnection, usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import {
@@ -20,6 +20,9 @@ import { saveCredential, clearCredential } from '../lib/credential.js';
 import type { Connection } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';
 import { decodeCompat, resetWireCompatStats } from '@patch/wire';
+import { webConnectionPlatform } from '../connection/platform.js';
+
+configureConnection(webConnectionPlatform);
 
 // A shape-valid surface credential (3-part JWT with a surface_id claim).
 const CRED = `x.${btoa(JSON.stringify({ surface_id: 'srf_1', surface_kind: 'web' }))}.y`;

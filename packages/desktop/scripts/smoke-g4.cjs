@@ -110,9 +110,12 @@ app.whenReady().then(async () => {
     if (!probe.managerRow) errors.push('menubar missing Manager row');
     if (!probe.managerCall) errors.push('menubar missing Manager call (phone) button');
     if (!probe.managerMic) errors.push('menubar missing Manager mic button');
-    if (probe.managerInput !== 'Manager…') errors.push(`menubar input placeholder ${probe.managerInput}`);
-    if (probe.hasConnectionHeader) errors.push('menubar shows a connection-state header (should be stripped)');
-    if (probe.hasOpenPatchLink) errors.push('menubar shows an "Open patch" link (should be stripped)');
+    if (probe.managerInput !== 'Manager…')
+      errors.push(`menubar input placeholder ${probe.managerInput}`);
+    if (probe.hasConnectionHeader)
+      errors.push('menubar shows a connection-state header (should be stripped)');
+    if (probe.hasOpenPatchLink)
+      errors.push('menubar shows an "Open patch" link (should be stripped)');
     win.destroy();
   } catch (e) {
     fail('g4-12-menubar-content', e.message);
@@ -120,7 +123,9 @@ app.whenReady().then(async () => {
 
   // ---- G4-10: raiseMainWindow foregrounds a BACKGROUNDED window ----
   try {
-    const baseline = main.getDesktopEventLog().filter((e) => e.type === 'incoming-call:raise').length;
+    const baseline = main
+      .getDesktopEventLog()
+      .filter((e) => e.type === 'incoming-call:raise').length;
     const win = main.ensureMainWindow();
     await new Promise((resolve) => {
       if (!win.webContents.isLoading()) return resolve();
@@ -201,7 +206,10 @@ app.whenReady().then(async () => {
     // every window. globalShortcut delivery is unaffected by this — that's the
     // whole point of an OS-level binding.
     for (const w of BrowserWindow.getAllWindows()) {
-      try { w.hide(); w.blur(); } catch {}
+      try {
+        w.hide();
+        w.blur();
+      } catch {}
     }
     await new Promise((r) => setTimeout(r, 300));
     const noPatchWindowFocused = !BrowserWindow.getFocusedWindow();
@@ -308,10 +316,20 @@ app.whenReady().then(async () => {
     // Hard assertions. osKeystrokeDelivered is REQUIRED: the chords must be
     // exercised by a GENUINE OS-global keystroke reaching the globalShortcut
     // binding (no direct-handler fallback) — that is the whole point of G4-14.
-    if (!osDelivered) errors.push('genuine OS-global keystroke did NOT trigger the registered globalShortcut bindings (note fired=' + osNoteFired + ', call fired=' + osCallFired + ') — OS keystroke delivery blocked on this host');
-    if (!noPatchWindowFocused) errors.push('a Patch window held focus when hotkeys fired (unfocused precondition not met)');
-    if (!overlayVisible) errors.push('voice-note overlay did NOT activate from the global hotkey handler');
-    if (!overlayIsVoiceRoute) errors.push(`voice-note overlay is not the live /voice-overlay route (url=${overlayUrl})`);
+    if (!osDelivered)
+      errors.push(
+        'genuine OS-global keystroke did NOT trigger the registered globalShortcut bindings (note fired=' +
+          osNoteFired +
+          ', call fired=' +
+          osCallFired +
+          ') — OS keystroke delivery blocked on this host',
+      );
+    if (!noPatchWindowFocused)
+      errors.push('a Patch window held focus when hotkeys fired (unfocused precondition not met)');
+    if (!overlayVisible)
+      errors.push('voice-note overlay did NOT activate from the global hotkey handler');
+    if (!overlayIsVoiceRoute)
+      errors.push(`voice-note overlay is not the live /voice-overlay route (url=${overlayUrl})`);
     if (!noteEventFired) errors.push('no hotkey:voice:start desktop event fired');
     if (!noteTargetsManager) errors.push('voice-note IPC did not target Manager');
     if (!mainNowVisible) errors.push('voice-call hotkey did NOT raise the main window');

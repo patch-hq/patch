@@ -5,6 +5,7 @@ import {
   registerBrowserEvents,
   registerDelivery,
   registerDraftEvents,
+  registerOutage,
   registerPresenceEvents,
   registerTaskEvents,
   registerViewPositionEvents,
@@ -18,7 +19,6 @@ import { registerChatEvents, registerPhoneFollow } from './chatEvents';
 import { registerHostToolEvents } from './hostToolEvents';
 import { ignoredByPhone } from './ignored';
 import { mobileConnectionPlatform } from './platform';
-import { registerOutage } from './outage';
 import { registerPhoneReports } from './phoneReports';
 import { registerPresenceEffects } from './presenceEffects';
 import { registerVoiceApp } from './voiceApp';

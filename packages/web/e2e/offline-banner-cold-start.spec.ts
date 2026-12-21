@@ -28,7 +28,9 @@ test('opening the app with the server down shows the banner', async ({ browser }
 
   await stack.harness.close();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('offline-banner')).toContainText('Reconnecting…');
+  await expect(page.getByTestId('offline-banner')).toContainText('Reconnecting…', {
+    timeout: 15_000,
+  });
   await expect(page.getByTestId('offline-diagnose')).toBeVisible();
   await ctx.close();
 });

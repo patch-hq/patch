@@ -20,7 +20,12 @@ app.whenReady().then(async () => {
   const noteReg = !!okNote && globalShortcut.isRegistered(HOTKEY);
 
   // Hide+blur every window: model the app being unfocused.
-  for (const w of BrowserWindow.getAllWindows()) { try { w.hide(); w.blur(); } catch {} }
+  for (const w of BrowserWindow.getAllWindows()) {
+    try {
+      w.hide();
+      w.blur();
+    } catch {}
+  }
   await new Promise((r) => setTimeout(r, 300));
   const noPatchWindowFocused = !BrowserWindow.getFocusedWindow();
 
@@ -38,7 +43,8 @@ app.whenReady().then(async () => {
   for (let attempt = 0; attempt < 12 && !fired; attempt++) {
     cc = spawnSync('cliclick', ['kd:ctrl', 'kp:space', 'ku:ctrl'], { timeout: 4000 });
     for (let i = 0; i < 8 && !fired; i++) {
-      if (main.getDesktopEventLog().filter((e) => e.type === 'hotkey:voice:start').length > before) fired = true;
+      if (main.getDesktopEventLog().filter((e) => e.type === 'hotkey:voice:start').length > before)
+        fired = true;
       else await new Promise((r) => setTimeout(r, 100));
     }
   }
@@ -54,15 +60,18 @@ app.whenReady().then(async () => {
   // webContents. We can't intercept retroactively, but the production handler
   // hardcodes thread:'manager' (verified in source); confirm overlay exists+route.
 
-  console.log('SMOKE_NOTE_RESULT ' + JSON.stringify({
-    cliclickStatus: cc.status,
-    noteHotkeyRegisteredOsWide: noteReg,
-    noPatchWindowFocusedWhenTriggered: noPatchWindowFocused,
-    osKeystrokeFiredHandler: fired,
-    voiceNoteOverlayActivated: overlayVisible,
-    voiceNoteOverlayIsLiveVoiceRoute: overlayIsVoiceRoute,
-    voiceNoteOverlayUrl: overlayUrl,
-  }));
+  console.log(
+    'SMOKE_NOTE_RESULT ' +
+      JSON.stringify({
+        cliclickStatus: cc.status,
+        noteHotkeyRegisteredOsWide: noteReg,
+        noPatchWindowFocusedWhenTriggered: noPatchWindowFocused,
+        osKeystrokeFiredHandler: fired,
+        voiceNoteOverlayActivated: overlayVisible,
+        voiceNoteOverlayIsLiveVoiceRoute: overlayIsVoiceRoute,
+        voiceNoteOverlayUrl: overlayUrl,
+      }),
+  );
   globalShortcut.unregisterAll();
   const pass = noteReg && noPatchWindowFocused && fired && overlayVisible && overlayIsVoiceRoute;
   app.exit(pass ? 0 : 1);

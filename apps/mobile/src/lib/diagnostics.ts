@@ -11,14 +11,13 @@
 // the STATUS is the signal (503 = host offline, 401 = credential rejected),
 // which a throw-on-non-2xx client destroys.
 
-import { usePresenceStore } from '@patch/client';
+import { type CheckId, usePresenceStore } from '@patch/client';
 import { loadCredential, decodeSurfaceClaims } from './credential';
 import { apiUrl, getRoute, routeLabel } from '../config';
 import { mobileBuildInfo } from './buildInfo';
 import { wireCompatStats } from '@patch/wire';
 
 type CheckStatus = 'pass' | 'fail';
-export type CheckId = 'credential' | 'server' | 'agent' | 'websocket' | 'protocol';
 
 export interface DiagnosticCheck {
   id: CheckId;

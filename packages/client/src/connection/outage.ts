@@ -2,8 +2,9 @@
 // open used to flash "Reconnecting…" for the second the reconnect took: the banner waits out a grace period, and
 // a longer outage is called a lost server. The true state is never delayed; `connection` flips on the close itself.
 
-import { type Connection, connectionPlatform, type LinkState } from '@patch/client';
-import { useOutageStore } from '../stores/outageStore';
+import type { Connection, LinkState } from './connection.js';
+import { connectionPlatform } from '../platform.js';
+import { useOutageStore } from '../stores/outageStore.js';
 
 /** How long the link must be down, with the app in the foreground, before the amber banner says so (spec/12 § Surface connection state model). */
 export const DISCONNECT_GRACE_MS = 3000;
@@ -19,18 +20,15 @@ export function registerOutage(conn: Connection): void {
   let lostTimer: ReturnType<typeof setTimeout> | null = null;
   let stopActive: (() => void) | null = null;
 
-  const stillDown = (): boolean => active && state !== 'connected';
-
   /** Start the grace if the app is on screen and it is not already running or spent; backgrounded, the resume arms it afresh. */
   const arm = (): void => {
     if (!active || outageTimer !== null || outage().outageVisible) return;
     outageTimer = setTimeout(() => {
       outageTimer = null;
-      if (!stillDown()) return;
       outage().set({ outageVisible: true, serverLost: false });
       lostTimer = setTimeout(() => {
         lostTimer = null;
-        if (stillDown()) outage().set({ outageVisible: true, serverLost: true });
+        outage().set({ outageVisible: true, serverLost: true });
       }, SERVER_LOST_MS - DISCONNECT_GRACE_MS);
     }, DISCONNECT_GRACE_MS);
   };

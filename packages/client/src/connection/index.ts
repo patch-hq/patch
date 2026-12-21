@@ -8,3 +8,4 @@ export * from './reconnect.js';
 export * from './registry.js';
 export * from './signal.js';
 export * from './directions.js';
+export * from './outage.js';

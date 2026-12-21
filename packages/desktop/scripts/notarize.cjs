@@ -40,10 +40,14 @@ module.exports = async function afterSign(context) {
   console.log(`[notarize] submitting ${appPath}`);
   const auth = ['--key', key, '--key-id', keyId, '--issuer', issuer];
   const result = JSON.parse(
-    execFileSync('xcrun', ['notarytool', 'submit', zip, ...auth, '--wait', '--output-format', 'json'], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'inherit'],
-    }),
+    execFileSync(
+      'xcrun',
+      ['notarytool', 'submit', zip, ...auth, '--wait', '--output-format', 'json'],
+      {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'inherit'],
+      },
+    ),
   );
   execFileSync('rm', ['-f', zip]);
   if (result.status !== 'Accepted') {
@@ -64,7 +68,9 @@ module.exports = async function afterSign(context) {
       break;
     } catch (err) {
       if (attempt === 5) throw err;
-      console.warn(`[notarize] stapling failed (try ${attempt} of 5); trying again in ${attempt * 10}s`);
+      console.warn(
+        `[notarize] stapling failed (try ${attempt} of 5); trying again in ${attempt * 10}s`,
+      );
       execFileSync('sleep', [String(attempt * 10)]);
     }
   }

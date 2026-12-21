@@ -13,34 +13,17 @@
 // re-taking the window each time would be an overlay the user cannot leave.
 // The banners' Diagnose action is how it comes back.
 
-import { usePresenceStore } from '@patch/client';
+import { diagnosticsBlocking, diagnosticsHeadline, usePresenceStore } from '@patch/client';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { getRoute } from '../config';
 import * as Clipboard from 'expo-clipboard';
-import {
-  runDiagnostics,
-  formatReport,
-  type DiagnosticsReport,
-  type CheckId,
-} from '../lib/diagnostics';
+import { runDiagnostics, formatReport, type DiagnosticsReport } from '../lib/diagnostics';
 import { useUiStore } from '../stores/uiStore';
 import { getWs } from '../api/ws';
 import { radii, space, textMin, typography, useTheme } from '../lib/theme';
-
-/** Attempts a never-connected surface gets before the screen takes over. */
-const BLOCKING_ATTEMPT_THRESHOLD = 2;
-
-/** Headline named after the FIRST failing check — the most upstream cause. */
-const HEADLINES: Record<CheckId, string> = {
-  credential: "This phone isn't paired to your patch account",
-  server: "Can't reach the patch server",
-  agent: "Can't reach the agent",
-  websocket: 'The live connection is down',
-  protocol: 'This surface is older than the agent',
-};
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -95,7 +78,7 @@ export function ConnectionDiagnostics({
         ? 'Everything looks reachable'
         : failed.tls === true
           ? "Can't trust the patch server's certificate"
-          : HEADLINES[failed.id];
+          : diagnosticsHeadline(failed.id);
 
   const button = {
     paddingHorizontal: space.lg,
@@ -253,11 +236,10 @@ export function ConnectionDiagnosticsGate(): React.ReactElement | null {
 
   // No offline flash on load: the first `connecting` attempt gets the quiet
   // indicator, never this.
-  const blocking =
-    connection !== 'connected' &&
-    !everConnected &&
-    failedAttempts >= BLOCKING_ATTEMPT_THRESHOLD &&
-    !blockingClosed;
+  const blocking = diagnosticsBlocking(
+    { connection, everConnected, failedAttempts },
+    blockingClosed,
+  );
 
   if (!blocking && !open) return null;
 

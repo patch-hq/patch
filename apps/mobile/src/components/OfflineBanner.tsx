@@ -5,27 +5,13 @@
 // app does not flash it. Per spec/15 § Offline / error states.
 
 import React from 'react';
-import { useOutageStore } from '../stores/outageStore';
 import { useUiStore } from '../stores/uiStore';
-import { usePresenceStore, usePreference } from '@patch/client';
-import { offlineBannerText } from '../lib/connection';
+import { useConnectionBanner } from '@patch/client';
 import { Banner } from './ui/Banner';
-
-/** The reconnecting banner's text, or null while the link is fine (also read by the chat's status lines). */
-export function useOfflineBanner(): { label: string; restarting: boolean } | null {
-  const conn = usePresenceStore((s) => s.connection);
-  const outageVisible = useOutageStore((s) => s.outageVisible);
-  const serverLost = useOutageStore((s) => s.serverLost);
-  const restarting = usePresenceStore((s) => s.restarting);
-  // "Update automatically" off: the restart is not into a new version, so say only Restarting.
-  const autoUpdate = usePreference((p) => p.autoUpdateHosts !== false);
-  const label = offlineBannerText(conn, outageVisible, serverLost, restarting, autoUpdate);
-  return label === null ? null : { label, restarting: restarting !== null };
-}
 
 export function OfflineBanner(): React.ReactElement | null {
   const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
-  const banner = useOfflineBanner();
+  const banner = useConnectionBanner();
   if (banner === null) return null;
   return (
     <Banner
