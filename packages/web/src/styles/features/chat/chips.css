@@ -109,17 +109,9 @@
   }
 }
 .chip-popover {
-  position: absolute;
-  top: 100%;
-  z-index: var(--z-dropdown);
-  width: min(480px, calc(100% - 16px));
+  width: min(480px, calc(100vw - 16px));
   max-height: 60vh;
-  overflow-y: auto;
   padding: 6px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
 }
 .chip-popover-head {
   display: flex;

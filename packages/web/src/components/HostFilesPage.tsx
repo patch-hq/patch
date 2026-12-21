@@ -6,6 +6,7 @@
 // folder and the draft live in `uiStore.hostBrowse`, so the tab survives being
 // closed and reopened where it was left.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import { hostNameOf, usePresenceStore, type HostFileEntry } from '@patch/client';
 import { type JSX, Fragment, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -116,14 +117,7 @@ export function PlacesMenu({
     queryFn: async () => api.hostFilesList(hostId),
   });
   const homePath = home?.path ?? null;
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  useCloseOnEscape(open, () => setOpen(false));
   const places: Array<{ label: string; path: string }> = [];
   if (homePath) places.push({ label: 'Home', path: homePath });
   for (const r of roots) places.push({ label: baseName(r) || r, path: r });
@@ -318,13 +312,7 @@ function HostSearchPanel({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
-  useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') onClose();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useCloseOnEscape(true, onClose);
 
   function run(): void {
     const query = q.trim();

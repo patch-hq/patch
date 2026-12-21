@@ -36,13 +36,10 @@ export function useDismissOnClickOff(
   // the listener subscribed to `open` alone by reading both through a ref.
   const latest = useRef({ regions, onDismiss });
   latest.current = { regions, onDismiss };
+  useCloseOnEscape(open, onDismiss);
 
   useEffect(() => {
     if (!open) return;
-    function onKeyDown(e: KeyboardEvent): void {
-      if (e.key === 'Escape') latest.current.onDismiss();
-    }
-    window.addEventListener('keydown', onKeyDown);
     function onPointerDown(e: PointerEvent): void {
       // An event that reaches a listener on `document` was dispatched at a node
       // inside this document, so `target` is always a Node here — no defensive
@@ -54,8 +51,21 @@ export function useDismissOnClickOff(
     }
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown, true);
     };
+  }, [open]);
+}
+
+/** Call `onClose` when Escape is pressed anywhere in the window while `open`. For panels that stay open on a click elsewhere. */
+export function useCloseOnEscape(open: boolean, onClose: () => void): void {
+  const latest = useRef(onClose);
+  latest.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(e: KeyboardEvent): void {
+      if (e.key === 'Escape') latest.current();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 }

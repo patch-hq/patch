@@ -56,4 +56,10 @@ describe('ui structure', () => {
       using(/className=["'][^"']*\b(?:limit-btn|si-btn|ask-human-done|vp-approve|vp-deny)\b/, []),
     ).toEqual([]);
   });
+
+  it('only Popover places a pop-up against its anchor', () => {
+    expect(using(/usePopupPlacement/, ['components/Popover.tsx', 'lib/popupPlacement.ts'])).toEqual(
+      [],
+    );
+  });
 });

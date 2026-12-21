@@ -23,8 +23,6 @@ import {
 import { useUiStore } from '../stores/uiStore.js';
 import { ModelPicker } from './ModelPicker.js';
 import { PopupSelect } from './PopupSelect.js';
-import { usePopupPlacement } from '../lib/popupPlacement.js';
-import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { getActiveWs } from '../api/ws.js';
 import { openPath } from '../lib/open.js';
 
@@ -160,14 +158,6 @@ export function ModelControl({
     },
   });
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);
-  // The pop-up is PORTALLED to the body (the `crumb` variant), so it is not
-  // inside the anchor and has to be a
-  // click-off region in its own right — without it a pointer-down on the list
-  // reads as a press outside, and the list closes before the click can ever
-  // reach an option.
-  const modelPopupRef = useRef<HTMLDivElement | null>(null);
-  const modelPlacement = usePopupPlacement(modelAnchorRef, modelOpen);
-  useDismissOnClickOff(modelOpen, [modelAnchorRef, modelPopupRef], () => setModelOpen(false));
   // The catalogue is per HOST — offering this surface's last-loaded list for
   // a chat on another host would show models that host cannot run. Loaded on
   // mount, not on open, because the pill itself reads the catalogue's name.
@@ -238,8 +228,6 @@ export function ModelControl({
         open={modelOpen}
         onToggle={() => setModelOpen((v) => !v)}
         anchorRef={modelAnchorRef}
-        popupRef={modelPopupRef}
-        placement={modelPlacement}
         testId={testId}
         triggerLabel={triggerLabel}
         {...(triggerLabel === undefined ? { icon: <Cpu size={18} aria-hidden /> } : {})}

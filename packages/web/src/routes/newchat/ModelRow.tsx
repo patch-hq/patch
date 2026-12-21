@@ -2,7 +2,6 @@ import { useRef, type JSX, type KeyboardEvent, type RefObject } from 'react';
 import { compactModelLabel } from '@patch/wire';
 import { ModelPicker } from '../../components/ModelPicker.js';
 import { modelSpentReason } from '../../lib/credit.js';
-import type { PopupPlacement } from '../../lib/popupPlacement.js';
 import type { ModelChoice } from './useModelChoice.js';
 
 interface ModelRowProps {
@@ -10,17 +9,10 @@ interface ModelRowProps {
   open: boolean;
   setOpen: (open: boolean) => void;
   anchorRef: RefObject<HTMLDivElement | null>;
-  placement: PopupPlacement;
 }
 
 /** The account default first, then the head of the live catalogue, and the pill that opens the full list. */
-export function ModelRow({
-  model: m,
-  open,
-  setOpen,
-  anchorRef,
-  placement,
-}: ModelRowProps): JSX.Element {
+export function ModelRow({ model: m, open, setOpen, anchorRef }: ModelRowProps): JSX.Element {
   const choose = (id: string): void => {
     m.chooseModel(id);
     setOpen(false);
@@ -89,7 +81,6 @@ export function ModelRow({
           open={open}
           onToggle={() => setOpen(!open)}
           anchorRef={anchorRef}
-          placement={placement}
           testId="new-chat-model"
           disabled={m.signedOut && !m.hostHasCreditSource}
           active={!modelIsQuick && m.effectiveModel !== null}

@@ -210,22 +210,6 @@
   margin: -6px 0 0;
   color: var(--ink-3);
 }
-.limit-menu-wrap {
-  position: relative;
-}
-.limit-menu {
-  position: absolute;
-  left: 0;
-  z-index: var(--z-dropdown);
-  min-width: 100%;
-  overflow-y: auto;
-}
-.limit-menu.place-down {
-  top: calc(100% + 4px);
-}
-.limit-menu.place-up {
-  bottom: calc(100% + 4px);
-}
 .limit-menu button {
   padding: 8px 12px;
   font-size: var(--text-min);

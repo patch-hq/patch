@@ -8,6 +8,7 @@ import { problemText } from '@patch/client';
 // so). A third party's tool or server shows where it came from. What Patch cannot see is marked as
 // not visible, and a capture that failed says why: nothing is shown as empty and fine.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import type { ChatContextAnswer } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -42,16 +43,7 @@ export function ContextPanel(): JSX.Element | null {
   useEffect(() => {
     if (target !== null && target.chatId !== focusedChat) close(null);
   }, [target, focusedChat, close]);
-  useEffect(() => {
-    if (target === null) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      close(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [target, close]);
+  useCloseOnEscape(target !== null, () => close(null));
 
   if (target === null || target.chatId !== focusedChat) return null;
   return (

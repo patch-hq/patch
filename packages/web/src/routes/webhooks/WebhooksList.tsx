@@ -2,7 +2,7 @@
 // list, tick boxes and a Groups menu to set several webhooks' groups at once, and the way into
 // Chat access and a new webhook (spec/14 § Jobs view — Webhooks).
 
-import { useMemo, useState, type JSX } from 'react';
+import { useMemo, useRef, useState, type JSX } from 'react';
 import { ChevronRight, Plus } from 'lucide-react';
 import { api } from '../../api/rest.js';
 import { openRef } from '../../lib/open.js';
@@ -21,6 +21,7 @@ export function WebhooksList(): JSX.Element {
   const setGroup = useWebhooksView((s) => s.setGroup);
   const [ticked, setTicked] = useState<string[]>([]);
   const [menu, setMenu] = useState(false);
+  const groupsButton = useRef<HTMLButtonElement>(null);
   const [editing, setEditing] = useState(false);
   const [naming, setNaming] = useState<string | null>(null);
 
@@ -165,6 +166,7 @@ export function WebhooksList(): JSX.Element {
           <span className="wh-sp" />
           <div className="wh-rel">
             <button
+              ref={groupsButton}
               type="button"
               className="btn"
               aria-haspopup="menu"
@@ -176,6 +178,7 @@ export function WebhooksList(): JSX.Element {
             </button>
             {menu ? (
               <GroupsMenu
+                anchorRef={groupsButton}
                 groups={groups}
                 ticked={ticked}
                 onSet={(g, inside) => setMembers.mutate({ id: g.id, inside })}
