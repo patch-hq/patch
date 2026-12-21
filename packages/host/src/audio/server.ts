@@ -70,10 +70,10 @@ import { startCallHeartbeat, type CallHeartbeat } from './call-heartbeat.js';
 import type { WhisperBackend } from './whisper.js';
 import type { TtsBackend, TtsSpeaker } from './tts.js';
 import type { TurnDetector } from './smartTurn.js';
-import { GeminiLiveSession } from './gemini-live.js';
+import { openGeminiLive } from './gemini-live.js';
 import { HandsFreeGate } from './hands-free-gate.js';
 import { FollowUpWindow } from './follow-up.js';
-import { CascadeSession, optionalTurnDetector } from './cascade.js';
+import { openCascadeCall, optionalTurnDetector } from './cascade.js';
 import { chatModel } from './cascade-model.js';
 import { claudeSubscriptionModel, type ClaudeSubscriptionModelOptions } from './cascade-claude.js';
 import { continuedMessage, hostBackMessage, type VoiceAgentLink } from './voiceAgent.js';
@@ -81,11 +81,11 @@ import { voiceAgentChoiceRefusal } from './voiceCatalog.js';
 import { isManagerCall } from './chatLookup.js';
 import type { ManagerVoiceTools } from './managerVoice.js';
 import type { VoiceToolbox } from './voiceTools.js';
-import { OpenAIRealtimeSession, type OpenAIWsCtor } from './openai-realtime.js';
-import { OpenAIDirectSession, isDirectSession } from './openai-direct.js';
+import { openOpenAIRealtime, type OpenAIWsCtor } from './openai-realtime.js';
+import { openOpenAIDirect, isDirectSession } from './openai-direct.js';
 import { CallClips } from './callClips.js';
 import {
-  ElevenLabsAgentSession,
+  openElevenLabsAgent,
   type ElevenLabsWsCtor,
   type ElevenLabsFetch,
 } from './elevenlabs-agent.js';
@@ -250,7 +250,7 @@ export interface AudioServerOptions {
   /** The engine that speaks on this host. Absent: Kokoro. */
   getTtsBackend?: () => TtsBackendId;
   /**
-   * GEMINI_API_KEY. Required to construct a `GeminiLiveSession` — absent (or
+   * GEMINI_API_KEY. Required to open a Gemini Live call — absent (or
    * empty) on a surface configured for `backend: 'gemini'` rejects the
    * connection with `audio.error {code: 'voice_key_missing'}` rather than
    * silently falling back to `local` (NO SILENT FALLBACK). Read at each
@@ -259,7 +259,7 @@ export interface AudioServerOptions {
    */
   geminiApiKey?: KeySource;
   /**
-   * OPENAI_REALTIME_API_KEY. Required to construct an `OpenAIRealtimeSession`
+   * OPENAI_REALTIME_API_KEY. Required to open an OpenAI Realtime call
    * — absent on a surface configured for `backend: 'openai'` rejects the
    * connection with `audio.error {code: 'voice_key_missing'}` (NO SILENT
    * FALLBACK). Read at each session's start, like `geminiApiKey`.
@@ -290,7 +290,7 @@ export interface AudioServerOptions {
   elevenlabsWsCtor?: typeof import('ws').default;
   elevenlabsWsUrl?: string;
   /**
-   * ELEVEN_LABS_API_KEY. Required to construct an `ElevenLabsAgentSession` —
+   * ELEVEN_LABS_API_KEY. Required to open an ElevenLabs Agents call —
    * absent on a surface configured for `backend: 'elevenlabs'` rejects the
    * connection with `audio.error {code: 'voice_key_missing'}` (NO SILENT FALLBACK).
    */
@@ -1473,7 +1473,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           const vad = buildVad();
           if (vad === null) return null;
           const stt = opts.resolveSpeechToText ? opts.resolveSpeechToText(sttEngine) : opts.whisper;
-          return new CascadeSession(init, {
+          return openCascadeCall(init, {
             logger: sessionLog,
             sendAudio: sendAudioFn,
             sendBinary: hostedSendBinary,
@@ -1530,7 +1530,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
             ...managerDeps,
           };
           if (backend === 'gemini') {
-            return new GeminiLiveSession(init, {
+            return openGeminiLive(init, {
               ...common,
               apiKey: readKey(opts.geminiApiKey)!,
               // refuseChoice() has refused a session with no model.
@@ -1548,21 +1548,17 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
           ) {
             // The surface opens the provider session itself; the host mints its secret.
             const { sendBinary: _relayAudio, onSessionEnded: _relayLimit, ...direct } = common;
-            return new OpenAIDirectSession(
-              init,
-              {
-                ...direct,
-                apiKey: readKey(opts.openaiApiKey)!,
-                model: setup!.model!,
-                extra,
-                ...(opts.openaiFetch ? { fetchImpl: opts.openaiFetch } : {}),
-                ...(opts.openaiSecretsUrl ? { secretsUrl: opts.openaiSecretsUrl } : {}),
-              },
-              carry,
-            );
+            return openOpenAIDirect(init, {
+              ...direct,
+              apiKey: readKey(opts.openaiApiKey)!,
+              model: setup!.model!,
+              extra,
+              ...(opts.openaiFetch ? { fetchImpl: opts.openaiFetch } : {}),
+              ...(opts.openaiSecretsUrl ? { secretsUrl: opts.openaiSecretsUrl } : {}),
+            });
           }
           if (backend === 'openai') {
-            return new OpenAIRealtimeSession(init, {
+            return openOpenAIRealtime(init, {
               ...common,
               apiKey: readKey(opts.openaiApiKey)!,
               model: setup!.model!,
@@ -1572,7 +1568,7 @@ export async function startAudioServer(opts: AudioServerOptions): Promise<AudioS
               ...(opts.openaiWsUrl ? { wsUrl: opts.openaiWsUrl } : {}),
             });
           }
-          return new ElevenLabsAgentSession(init, {
+          return openElevenLabsAgent(init, {
             ...common,
             apiKey: readKey(opts.elevenLabsApiKey)!,
             agents: opts.elevenLabsAgents!,

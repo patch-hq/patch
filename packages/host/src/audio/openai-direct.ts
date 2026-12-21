@@ -10,22 +10,14 @@
 // surface reports into the chat, and counts the usage it reports for the call's
 // cost. Interruption, truncation and echo cancellation are the provider's and
 // the browser's own.
-//
-// NO SILENT FALLBACK. A secret that cannot be minted, or an error the provider
-// reports, is the same `openai_unavailable` the relayed session gives.
 
-import type { Logger } from 'pino';
 import type {
   AudioDirectErrorEvent,
   AudioDirectToolCallEvent,
   AudioDirectTranscriptEvent,
   AudioDirectUsageEvent,
-  AudioEvent,
-  AudioSessionMode,
-  VoiceHandoff,
 } from '@patch/wire/audio';
-import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
-import { limitAudioError, providerLimitFrom } from './providerLimits.js';
+import { ProviderLimitError, providerLimitFrom } from './providerLimits.js';
 import {
   realtimeSession,
   realtimeUsageTokens,
@@ -34,34 +26,16 @@ import {
 import { cutText } from './spokenReply.js';
 import { addTokens, ZERO_TOKENS, type EngineCosting, type EngineTokens } from './voiceCost.js';
 import type { SessionInit, SessionState } from './session.js';
-import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
-import { voiceAgentInstructions, type VoiceAgentLink } from './voiceAgent.js';
-import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
-import type { VoiceToolbox } from './voiceTools.js';
-import { ChatLookupError } from './chatLookup.js';
-import {
-  managerHostedInstruction,
-  MANAGER_QUICK_TOOLS,
-  MANAGER_QUICK_TOOL_NAMES,
-  type ManagerVoiceTools,
-} from './managerVoice.js';
+import type { VoiceSessionLike, VoiceTurnWriter } from './voice-session-like.js';
+import type { CallDeps, EngineAdapter } from './engineAdapter.js';
+import { VoiceCall } from './voiceCall.js';
 
 /** How long the client secret may be used to open the session, in seconds. */
 export const CLIENT_SECRET_TTL_SECONDS = 120;
 
 const CLIENT_SECRETS_URL = 'https://api.openai.com/v1/realtime/client_secrets';
 
-export interface OpenAIDirectDeps {
-  logger: Logger;
-  sendAudio: (ev: AudioEvent) => void;
-  /** Where this session's spoken exchanges are written into the chat. */
-  timeline: VoiceTimeline;
-  /** The voice agent's tools the host answers, and the chat's start context. */
-  link: VoiceAgentLink;
-  /** The account's voice instructions (spec/07 § Voice instructions). */
-  instructions: string;
-  /** How the voice sounds, as the user wrote it; goes in the instructions after them. */
-  tone?: string;
+export interface OpenAIDirectDeps extends CallDeps {
   /** How it sounds, as `session` fields (`soundConfig` of the OpenAI engine description). */
   soundConfig?: Record<string, unknown>;
   /** The account's OpenAI Realtime key. It never leaves the host. */
@@ -69,19 +43,10 @@ export interface OpenAIDirectDeps {
   model: string;
   voice?: string;
   transcribeModel?: string;
-  handoff?: VoiceHandoff;
-  toolbox: VoiceToolbox;
-  /** Set only on a call to the Manager (spec/07 § A call to the Manager). */
-  manager?: ManagerVoiceTools;
-  /** What follows the voice instructions: the owner's prompt on an app. */
-  extra?: string[];
-  /** The call could not go on: the audio server ends the surface's session. */
-  onFatal?: (message: string) => void;
   /** Test seam. */
   fetchImpl?: typeof fetch;
   /** Test seam: override the client secrets URL. */
   secretsUrl?: string;
-  now?: () => number;
 }
 
 /** The frames a surface running its own provider session sends the host. */
@@ -98,20 +63,13 @@ export interface DirectSession {
 }
 
 export function isDirectSession(s: VoiceSessionLike): s is VoiceSessionLike & DirectSession {
-  return 'onDirectFrame' in s;
+  return s instanceof VoiceCall && s.takesDirect();
 }
 
-export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
-  private readonly init: SessionInit;
-  private readonly deps: OpenAIDirectDeps;
-  private readonly call: VoiceAgentCall;
-  private state: SessionState = 'connecting';
-  private mode: AudioSessionMode;
-  private closed = false;
-  private fatal = false;
-  private attached = false;
+class OpenAIDirectAdapter implements EngineAdapter {
+  readonly label = 'openai-direct';
+  readonly errorCode = 'openai_unavailable';
   private tokens: EngineTokens = ZERO_TOKENS;
-  private turns = 0;
   /** The user's words in the chat, one message per spoken item. */
   private readonly userTurns = new Map<string, VoiceTurnWriter>();
   /** The voice's words in the chat, one message per reply. */
@@ -121,150 +79,41 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
    * so the chat reads in order (what was said, then what was answered).
    */
   private userPending = false;
-  private heldReplies = new Map<string, AudioDirectTranscriptEvent>();
+  private readonly heldReplies = new Map<string, AudioDirectTranscriptEvent>();
 
-  constructor(init: SessionInit, deps: OpenAIDirectDeps, carry?: CallCarry) {
-    this.init = init;
-    this.deps = deps;
-    this.mode = init.mode ?? 'call';
-    this.call = new VoiceAgentCall({
-      link: deps.link,
-      sessionId: init.sessionId,
-      chatId: init.chatId,
-      source: {
-        kind: 'voice-app',
-        surfaceKind: init.surfaceKind as 'web' | 'desktop' | 'mobile',
-        sessionId: init.sessionId,
-      },
-      logger: deps.logger,
-      toolbox: deps.toolbox,
-      ...(carry ? { carry } : {}),
-      sendAudio: deps.sendAudio,
-      ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
-    });
-  }
-
-  getMode(): AudioSessionMode {
-    return this.mode;
-  }
-
-  /** The surface applies the mode to the provider session itself; the host only keeps it. */
-  setMode(next: AudioSessionMode): void {
-    this.mode = next;
-  }
-
-  getState(): SessionState {
-    return this.state;
-  }
-
-  getCurrentChatId(): string {
-    return this.call.chatId;
-  }
-
-  setFocus(chatId: string): void {
-    this.call.setChat(chatId);
-  }
-
-  stats(): { micFrames: number; micSeconds: number; vadEvents: number; turns: number } {
-    return { micFrames: 0, micSeconds: 0, vadEvents: 0, turns: this.turns };
-  }
-
-  engineCosting(): EngineCosting {
-    return { backend: 'openai', model: this.deps.model, tokens: this.tokens, stt: null };
-  }
-
-  setLine(up: boolean): void {
-    this.call.setLine(up);
-  }
-
-  unspoken(): string {
-    return this.call.unspoken();
-  }
-
-  pushMessage(
-    text: string,
-    opts: { handoffSettled?: boolean; afterHangup?: string } = {},
-  ): boolean {
-    this.call.push(text, opts);
-    return true;
-  }
-
-  private reportError(message: string): void {
-    this.deps.logger.error({ sessionId: this.init.sessionId, message }, 'openai-direct: error');
-    this.deps.sendAudio({
-      type: 'audio.error',
-      code: 'openai_unavailable',
-      message,
-      sessionId: this.init.sessionId,
-    });
-  }
-
-  private die(message: string): void {
-    if (this.fatal || this.closed) return;
-    this.fatal = true;
-    this.reportError(message);
-    this.deps.onFatal?.(message);
-  }
-
-  /** The account is out of credits: say so, in the provider's name, and end the call. */
-  private dieLimit(limit: HostVoiceLimit): void {
-    if (this.fatal || this.closed) return;
-    this.fatal = true;
-    this.deps.logger.error(
-      { sessionId: this.init.sessionId, limit },
-      'openai-direct: out of credits',
-    );
-    this.deps.sendAudio(limitAudioError(limit, this.init.sessionId));
-    this.deps.onFatal?.(providerLimitMessage(limit));
-  }
+  constructor(
+    private readonly host: VoiceCall,
+    private readonly deps: OpenAIDirectDeps,
+  ) {}
 
   /** What the provider refused or failed with: the limit it means, or the failure as it is. */
   private fail(code: string | undefined, message: string): void {
-    const limit = providerLimitFrom('openai', { errorCode: code, text: message });
-    if (limit) this.dieLimit(limit);
-    else this.die(message);
+    this.host.failure.failWith(
+      providerLimitFrom('openai', { errorCode: code, text: message }),
+      message,
+    );
   }
 
-  private instructions(startContext: string): string {
-    return voiceAgentInstructions({
-      instructions: this.deps.manager
-        ? managerHostedInstruction(
-            this.deps.manager.voicePrompt?.(),
-            this.deps.manager.managerPrompt?.(),
-          )
-        : this.deps.instructions,
-      extra: [...(this.deps.extra ?? [])],
-      ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
-      startContext,
-    });
+  async open(): Promise<void> {
+    try {
+      await this.mint();
+    } catch (err) {
+      const limit = providerLimitFrom('openai', { text: (err as Error).message });
+      throw limit ? new ProviderLimitError(limit) : err;
+    }
   }
 
-  onSessionStart(): void {
-    if (this.state !== 'connecting') return;
-    void this.mint().catch((err: Error) => this.fail(undefined, err.message));
+  openFailed(err: Error): string {
+    return err.message;
   }
 
   /** Mint the client secret with everything the voice is told fixed in it, and hand it to the surface. */
   private async mint(): Promise<void> {
-    // The chat as it stands, at the end of the instructions. A chat that cannot be read fails loudly.
-    const startContext = await this.call.startContext();
-    await this.call.loadTools();
-    if (this.closed) return;
-    const manager = this.deps.manager !== undefined;
-    const tools: DeclaredTool[] = this.call.tools({
-      provider: 'openai',
-      // A Manager call is an ordinary call with the Manager's extra tools on top.
-      handoff: this.deps.handoff ?? 'auto',
-      lookBack: true,
-      switchChat: true,
-      ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
-    });
-    const instructions = this.instructions(startContext);
+    const instructions = this.host.instructions(await this.host.readChat());
+    if (this.host.closed) return;
+    const tools = this.host.declareTools({ provider: 'openai' });
     // The full text, so what the voice was told can be read back from the log.
-    this.deps.logger.info(
-      { sessionId: this.init.sessionId, instructions },
-      'openai-direct: instructions',
-    );
+    this.host.log('instructions', { instructions });
     const session = realtimeSession({
       instructions,
       tools,
@@ -274,7 +123,6 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
         : {}),
       ...(this.deps.soundConfig !== undefined ? { soundConfig: this.deps.soundConfig } : {}),
     });
-    const now = this.deps.now ?? Date.now;
     const res = await (this.deps.fetchImpl ?? fetch)(this.deps.secretsUrl ?? CLIENT_SECRETS_URL, {
       method: 'POST',
       headers: {
@@ -291,7 +139,7 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
       expires_at?: number;
       error?: { message?: string; code?: string };
     };
-    if (this.closed) return;
+    if (this.host.closed) return;
     if (!res.ok || typeof body.value !== 'string') {
       this.fail(
         body.error?.code,
@@ -301,19 +149,40 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     }
     this.deps.sendAudio({
       type: 'audio.direct_session',
-      sessionId: this.init.sessionId,
+      sessionId: this.host.sessionId,
       provider: 'openai',
       model: this.deps.model,
       clientSecret: body.value,
       expiresAt:
         typeof body.expires_at === 'number'
           ? body.expires_at * 1000
-          : now() + CLIENT_SECRET_TTL_SECONDS * 1000,
+          : this.host.now() + CLIENT_SECRET_TTL_SECONDS * 1000,
     });
   }
 
+  takeMic(): never {
+    throw new Error('this call runs between the surface and OpenAI; the host takes no audio');
+  }
+
+  speakAbout(text: string): void {
+    this.deps.sendAudio({
+      type: 'audio.direct_say',
+      sessionId: this.host.sessionId,
+      text,
+      verbatim: false,
+    });
+  }
+
+  isIdle(): boolean {
+    return this.host.getState() === 'listening';
+  }
+
+  reloadTools(): string {
+    return 'the voice keeps the tools it started the call with; the next call has the new ones';
+  }
+
   onDirectFrame(frame: DirectSurfaceFrame): void {
-    if (this.closed || this.fatal) return;
+    if (this.host.closed || this.host.failure.fatal) return;
     switch (frame.type) {
       case 'audio.state':
         this.onState(frame.state);
@@ -322,7 +191,8 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
         void this.onToolCall(frame);
         return;
       case 'audio.direct_transcript':
-        this.onTranscript(frame);
+        if (frame.role === 'user') this.onUserWords(frame);
+        else this.onReplyWords(frame);
         return;
       case 'audio.direct_usage':
         this.tokens = addTokens(this.tokens, realtimeUsageTokens(frame.usage as RealtimeUsage));
@@ -335,28 +205,10 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
 
   /** The surface says where the conversation stands: the session is set up, or someone is talking. */
   private onState(next: SessionState): void {
-    this.state = next;
+    this.host.noteState(next);
     if (next === 'transcribing') this.userPending = true;
-    if (next !== 'connecting' && !this.attached) {
-      this.attached = true;
-      this.call.attach({
-        speakAbout: (text) =>
-          this.deps.sendAudio({
-            type: 'audio.direct_say',
-            sessionId: this.init.sessionId,
-            text,
-            verbatim: false,
-          }),
-        isIdle: () => this.state === 'listening',
-        // The provider's own audio buffer reports when the voice stops speaking.
-        playbackLeftMs: () => 0,
-        unspoken: () => '',
-        reloadTools: () =>
-          'the voice keeps the tools it started the call with; the next call has the new ones',
-      });
-      return;
-    }
-    this.call.flush();
+    if (next !== 'connecting' && !this.host.live) this.host.attachCall();
+    else this.host.call.flush();
   }
 
   /** The voice agent's own tools, answered here; the answer goes back to the surface for the provider. */
@@ -367,52 +219,20 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     } catch {
       /* the tool reports the missing arguments itself */
     }
-    const manager = this.deps.manager;
-    const output =
-      manager && MANAGER_QUICK_TOOL_NAMES.has(frame.name)
-        ? await this.managerTool(manager, frame.name, args)
-        : await this.call.runTool(frame.name, args);
-    if (this.closed || this.fatal) return;
+    const { result } = await this.host.callTool(frame.name, args);
+    if (this.host.closed || this.host.failure.fatal) return;
     this.deps.sendAudio({
       type: 'audio.direct_tool_result',
-      sessionId: this.init.sessionId,
+      sessionId: this.host.sessionId,
       callId: frame.callId,
-      output: JSON.stringify({ result: output }),
+      output: JSON.stringify({ result }),
     });
-  }
-
-  /** A Manager call's own quick tools (spec/07 § A call to the Manager), answered at once. */
-  private async managerTool(
-    manager: ManagerVoiceTools,
-    name: string,
-    args: Record<string, unknown>,
-  ): Promise<string> {
-    this.deps.logger.info(
-      { sessionId: this.init.sessionId, tool: name, args },
-      'openai-direct: manager tool',
-    );
-    try {
-      return await manager.quick(
-        name,
-        args,
-        this.init.deviceId !== undefined ? { deviceId: this.init.deviceId } : {},
-      );
-    } catch (err) {
-      const reason = (err as Error).message;
-      if (!(err instanceof ChatLookupError)) this.reportError(`${name} failed: ${reason}`);
-      return reason;
-    }
-  }
-
-  private onTranscript(frame: AudioDirectTranscriptEvent): void {
-    if (frame.role === 'user') this.onUserWords(frame);
-    else this.onReplyWords(frame);
   }
 
   private onUserWords(frame: AudioDirectTranscriptEvent): void {
     let turn = this.userTurns.get(frame.itemId);
     if (turn === undefined && frame.text !== '') {
-      turn = this.deps.timeline.beginTurn(this.call.chatId, 'user');
+      turn = this.deps.timeline.beginTurn(this.host.call.chatId, 'user');
       this.userTurns.set(frame.itemId, turn);
     }
     turn?.set(frame.text);
@@ -420,10 +240,14 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     turn?.finish();
     this.userTurns.delete(frame.itemId);
     if (frame.text !== '') {
-      this.turns += 1;
+      this.host.countTurn();
       // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-      this.deps.link.answerPermission(this.call.chatId, frame.text);
+      this.deps.link.answerPermission(this.host.call.chatId, frame.text);
     }
+    this.releaseHeldReplies();
+  }
+
+  private releaseHeldReplies(): void {
     this.userPending = false;
     for (const held of this.heldReplies.values()) this.onReplyWords(held);
     this.heldReplies.clear();
@@ -437,7 +261,7 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     let turn = this.replyTurns.get(frame.itemId);
     if (turn === undefined) {
       if (frame.text === '') return;
-      turn = this.deps.timeline.beginTurn(this.call.chatId, 'assistant');
+      turn = this.deps.timeline.beginTurn(this.host.call.chatId, 'assistant');
       this.replyTurns.set(frame.itemId, turn);
     }
     turn.set(frame.cut === true ? cutText(frame.text) : frame.text);
@@ -447,21 +271,12 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
     }
   }
 
-  async onMicFrame(): Promise<void> {
-    throw new Error('this call runs between the surface and OpenAI; the host takes no audio');
-  }
-
-  /** Not a note engine — this class only backs `role: 'voice-call'`. */
-  async finalizeNote(): Promise<boolean> {
-    return false;
+  interruptReply(): never {
+    throw new Error('a direct call is not behind the hands-free gate');
   }
 
   async injectTranscript(text: string): Promise<void> {
     this.say(text, false);
-  }
-
-  interruptReply(): void {
-    throw new Error('a direct call is not behind the hands-free gate');
   }
 
   /** An out-of-band reply that reads `text` out and is not kept as conversation. */
@@ -470,28 +285,30 @@ export class OpenAIDirectSession implements VoiceSessionLike, DirectSession {
   }
 
   private say(text: string, verbatim: boolean): void {
-    if (this.closed || !this.attached) return;
+    if (!this.host.live) return;
     this.deps.sendAudio({
       type: 'audio.direct_say',
-      sessionId: this.init.sessionId,
+      sessionId: this.host.sessionId,
       text,
       verbatim,
     });
   }
 
-  /** What the next session needs to carry this call on. */
-  carry(): CallCarry {
-    return this.call.carry();
+  engineCosting(): EngineCosting {
+    return { backend: 'openai', model: this.deps.model, tokens: this.tokens, stt: null };
   }
 
-  async close(reason: string): Promise<void> {
-    if (this.closed) return;
-    this.deps.logger.info({ sessionId: this.init.sessionId, reason }, 'openai-direct: closing');
-    this.userPending = false;
-    for (const held of this.heldReplies.values()) this.onReplyWords(held);
-    this.heldReplies.clear();
+  settle(): void {
+    this.releaseHeldReplies();
     for (const turn of [...this.userTurns.values(), ...this.replyTurns.values()]) turn.finish();
-    this.call.close(reason);
-    this.closed = true;
   }
+
+  close(): void {}
+}
+
+export function openOpenAIDirect(
+  init: SessionInit,
+  deps: OpenAIDirectDeps,
+): VoiceCall<OpenAIDirectAdapter> {
+  return new VoiceCall(init, deps, (host) => new OpenAIDirectAdapter(host, deps));
 }

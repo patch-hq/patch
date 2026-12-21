@@ -1,70 +1,42 @@
-// Hosted voice tier: ElevenLabs Agents (spec/07 § Voice — a config matrix,
-// `backend: elevenlabs`). The third hosted tier beside gemini-live.ts and
-// openai-realtime.ts, built the same way: the HOST relays the surface's mic PCM
-// to one ElevenLabs Agents conversation over a server-side WebSocket and
-// streams the agent's audio back down the surface's existing audio WSS. No
-// surface talks to ElevenLabs or holds a key.
+// ElevenLabs Agents as a voice agent engine (spec/07 § Voice, the `elevenlabs`
+// backend). The host relays the surface's mic PCM to one ElevenLabs Agents
+// conversation over a server-side WebSocket and streams the agent's audio back
+// down the surface's audio socket, so no surface holds a key. Everything about
+// the call itself is the shared VoiceCall; this file is the Agents protocol.
 //
-// The agent IS the voice agent and passes work to the chat's agent with the
-// voice agent's tools (voiceAgent.ts), registered as CLIENT tools and answered
-// here by the host with `client_tool_result` through the shared
-// VoiceAgentCall, exactly as on the other providers.
+// An ElevenLabs agent is a stored object (prompt, LLM, tools, voice), and its
+// tools cannot be overridden per conversation. So Patch keeps ONE permanent agent
+// per kind of call (elevenlabs-registry.ts), created on the first call and updated
+// in place when the voice agent setup changes. Each call opens a conversation on
+// it and overrides only the prompt, which carries the chat's start context.
+// Nothing is deleted afterwards, so ElevenLabs keeps every conversation and its
+// charge breakdown.
 //
-// An ElevenLabs agent is a stored object (prompt, LLM, tools, voice), and its tools cannot
-// be overridden per conversation. So Patch keeps ONE permanent agent per kind of call
-// (elevenlabs-registry.ts), created on the first call and updated in place when the voice
-// agent setup changes — its LLM, voice and sound, the user's voice instructions, the client
-// tools. Each call opens a conversation on it and overrides only the prompt, which carries
-// the chat's start context. Nothing is deleted afterwards, so ElevenLabs keeps every
-// conversation and its charge breakdown.
+// Audio: the agent is created with 16 kHz PCM in (what surfaces send) and 24 kHz
+// PCM out (what the surfaces play). The formats the conversation reports back are
+// checked; a mismatch fails the session rather than playing garbled audio.
 //
-// Audio: the agent is created with 16 kHz PCM in (what surfaces send, so no
-// resampling) and 24 kHz PCM out (what the surfaces' TTS sinks play). The
-// formats the conversation reports back are checked; a mismatch fails the
-// session rather than playing garbled audio.
+// In hands-free the audio server's gate holds the mic and hands this session
+// only the words of an addressed utterance (`injectTranscript`).
 //
-// Hands-free (spec/07 § Session modes) is not decided here: ElevenLabs answers
-// any audio it hears, so the audio server's shared gate (hands-free-gate.ts)
-// holds the mic and hands this session only the words of an addressed
-// utterance (`injectTranscript`).
-//
-// Barge-in (spec/07 § Barge-in): ElevenLabs keeps the agent's record of its
-// own reply on its side and cuts it there when the user interrupts (it reports
-// the cut as `agent_response_correction`); there is no client message to set
-// where. The reply written into the chat is cut on the host to what the user
-// heard: the time since its first audio chunk went to the surface.
-//
-// NO SILENT FALLBACK. Provisioning failure, a failed connect, a provider error
-// or close, a format mismatch: reported as `audio.error {code:
-// 'elevenlabs_unavailable'}`; a closed or never-opened conversation is fatal
-// and ends the surface session (`onFatal`).
+// Barge-in: ElevenLabs keeps the agent's record of its reply on its side and cuts
+// it there when the user interrupts, then reports what was heard
+// (`agent_response_correction`). The chat's message waits for that and is cut to it.
 
-import { ProviderLimitError, limitAudioError, providerLimitFrom } from './providerLimits.js';
+import { ProviderLimitError, providerLimitFrom } from './providerLimits.js';
 import { isRecoverableClose } from './providerClose.js';
-import { Keepalive } from './keepalive.js';
-import { providerLimitMessage, type HostVoiceLimit } from '@patch/wire';
-import type { Logger } from 'pino';
 import { WebSocket as WsImpl, type WebSocket as WsSocket } from 'ws';
-import type { AudioEvent, AudioSessionMode, VoiceHandoff } from '@patch/wire/audio';
 import { mergeConfig } from '@patch/wire/audio';
-import type { VoiceTimeline, VoiceSessionLike } from './voice-session-like.js';
-import { SpokenReply, unspokenOf } from './spokenReply.js';
+import type { SpokenReply } from './spokenReply.js';
 import { ZERO_TOKENS, type EngineCosting } from './voiceCost.js';
-import type { SessionInit, SessionState } from './session.js';
-import { isNoiseTranscript, voiceAgentInstructions, type VoiceAgentLink } from './voiceAgent.js';
-import { VoiceAgentCall, type CallCarry, type DeclaredTool } from './voiceAgentCall.js';
-import type { VoiceToolbox } from './voiceTools.js';
-import type { ElevenLabsAgentRegistry } from './elevenlabs-registry.js';
-import { ChatLookupError } from './chatLookup.js';
-import {
-  managerHostedInstruction,
-  MANAGER_QUICK_TOOLS,
-  MANAGER_QUICK_TOOL_NAMES,
-  type ManagerVoiceTools,
-} from './managerVoice.js';
+import type { SessionInit } from './session.js';
+import { isNoiseTranscript } from './voiceAgent.js';
+import type { CallCarry, DeclaredTool } from './voiceAgentCall.js';
+import type { ElevenLabsAgentRegistry, ElevenLabsFetch } from './elevenlabs-registry.js';
+import type { CallDeps, EngineAdapter } from './engineAdapter.js';
+import { pcmFromBase64, VoiceCall } from './voiceCall.js';
 
 export { ELEVENLABS_API_BASE, type ElevenLabsFetch } from './elevenlabs-registry.js';
-import type { ElevenLabsFetch } from './elevenlabs-registry.js';
 const INPUT_FORMAT = 'pcm_16000';
 const OUTPUT_FORMAT = 'pcm_24000';
 
@@ -115,49 +87,22 @@ const AUDIO_TAG = /\[[a-z][a-z ]*\]\s*/gi;
 
 export type ElevenLabsWsCtor = new (url: string) => WsSocket;
 
-export interface ElevenLabsAgentDeps {
-  logger: Logger;
-  /** What the call is told beyond the voice instructions, before the tone: speaking aloud, the speaker's prompt (spec/07 § Voice instructions). */
-  extra?: string[];
-  sendAudio: (ev: AudioEvent) => void;
+export interface ElevenLabsAgentDeps extends CallDeps {
   sendBinary: (pcm: Int16Array) => void;
-  /** Where this session's spoken exchanges are written into the chat. */
-  timeline: VoiceTimeline;
-  /** The voice agent's tools the host answers, and the chat's start context. */
-  link: VoiceAgentLink;
-  /** The account's voice instructions (spec/07 § Voice instructions), read at the session's start. */
-  instructions: string;
-  /** How the voice sounds, as the user wrote it; goes in the instructions after them. */
-  tone?: string;
+  onSessionEnded: (carry: CallCarry) => void;
   /** How it sounds, as `conversation_config` fields (`soundConfig` of the ElevenLabs engine description). */
   soundConfig?: Record<string, unknown>;
   /** The permanent agents this host's calls run on. */
   agents: ElevenLabsAgentRegistry;
-  /** ELEVEN_LABS_API_KEY. The caller refuses to construct this class without one. */
+  /** ELEVEN_LABS_API_KEY. The caller refuses to construct this without one. */
   apiKey: string;
   /** The agent's LLM, from the voice agent setup. */
   llm: string;
-  /** Who does the work (spec/07 § The fast voice and the chat's agent). Defaults to `auto`. */
-  handoff?: VoiceHandoff;
-  /** The MCP servers' tools and the Patch tool groups turned off, for every call. */
-  toolbox: VoiceToolbox;
-  /** Set only on a call to the Manager (spec/07 § A call to the Manager); see gemini-live.ts. */
-  manager?: ManagerVoiceTools;
   /** An ElevenLabs voice id; absent uses the platform default voice. */
   voice?: string;
-  /** The conversation is gone for good; the audio server ends the surface session. */
-  onFatal?: (message: string) => void;
-  /**
-   * The provider ended this session at its own session limit. The call goes on:
-   * the audio server closes this session and starts a new one from `carry`
-   * (spec/07 § A provider's session limit).
-   */
-  onSessionEnded: (carry: CallCarry) => void;
-  /** Set when this session carries on a call whose last provider session ended. */
-  carry?: CallCarry;
-  /** Test seams. */
   /** Override of {@link SETUP_TIMEOUT_MS}. */
   setupTimeoutMs?: number;
+  /** Test seams. */
   wsCtor?: ElevenLabsWsCtor;
   fetchImpl?: ElevenLabsFetch;
   apiBase?: string;
@@ -186,33 +131,11 @@ interface AgentEvent {
   error?: string | { message?: string };
 }
 
-export class ElevenLabsAgentSession implements VoiceSessionLike {
-  private readonly init: SessionInit;
-  private readonly deps: ElevenLabsAgentDeps;
-  private state: SessionState = 'connecting';
-  /** The call's chat, tools and pushes (spec/07 § The voice agent and the chat's agent). */
-  private readonly call: VoiceAgentCall;
-  private mode: AudioSessionMode;
+class ElevenLabsAgentAdapter implements EngineAdapter {
+  readonly label = 'elevenlabs-agent';
+  readonly errorCode = 'elevenlabs_unavailable';
   private ws?: WsSocket;
-  private setupDone = false;
-  // No idle limit is documented for this provider, so the beat is a WebSocket ping:
-  // no tokens, no credits, no model input (nothing billed per idle hour).
-  private readonly keepalive = new Keepalive(() => {
-    try {
-      this.ws?.ping();
-    } catch (err) {
-      this.deps.logger.warn(
-        { sessionId: this.init.sessionId, err: (err as Error).message },
-        'elevenlabs-keepalive: ping failed',
-      );
-    }
-  });
-  private closed = false;
-  private fatal = false;
-  private micQueue: Buffer[] = [];
   private setupStage = 'reading the chat';
-  private setupTimer?: ReturnType<typeof setTimeout>;
-  private setupWaiter?: { resolve: () => void; reject: (err: Error) => void };
   /** When ElevenLabs' VAD last fell quiet while the user was speaking. */
   private vadQuietSince?: number;
   private openedAt?: number;
@@ -221,85 +144,16 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   /** The agent's reply to a noise-only transcript is dropped. */
   private suppressReply = false;
   private audioOpen = false;
-  /** The chat as it stood when the call started; at the end of the agent's prompt. */
-  private startContext = '';
-  // --- the reply as the user hears it (spec/07 § Barge-in) ---
-  /** The reply being spoken now. */
-  private reply?: SpokenReply;
-  /** The reply before it: over for ElevenLabs, maybe still playing on the surface. */
-  private lastReply?: SpokenReply;
   /** A reply the user cut off, waiting for ElevenLabs to say what was heard of it. */
   private interrupted?: SpokenReply;
-  private micFrames = 0;
-  private micSamples = 0;
-  private turns = 0;
 
-  constructor(init: SessionInit, deps: ElevenLabsAgentDeps) {
-    this.init = init;
-    this.deps = deps;
-    this.mode = init.mode ?? 'call';
-    this.call = new VoiceAgentCall({
-      link: deps.link,
-      sessionId: init.sessionId,
-      chatId: init.chatId,
-      source:
-        init.surfaceKind === 'device'
-          ? { kind: 'voice-device', deviceId: init.deviceId ?? 'unknown' }
-          : {
-              kind: 'voice-app',
-              surfaceKind: init.surfaceKind as 'web' | 'desktop' | 'mobile',
-              sessionId: init.sessionId,
-            },
-      logger: deps.logger,
-      toolbox: deps.toolbox,
-      ...(deps.carry ? { carry: deps.carry } : {}),
-      sendAudio: deps.sendAudio,
-      ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
-    });
-  }
-
-  getMode(): AudioSessionMode {
-    return this.mode;
-  }
-
-  setMode(next: AudioSessionMode): void {
-    if (this.mode === next) return;
-    this.mode = next;
-    this.deps.logger.info(
-      { sessionId: this.init.sessionId, mode: next },
-      'elevenlabs-agent: mode changed',
-    );
-  }
-
-  getState(): SessionState {
-    return this.state;
-  }
-
-  getCurrentChatId(): string {
-    return this.call.chatId;
-  }
-
-  /** The host moved the call to another chat (switch chat). */
-  setFocus(chatId: string): void {
-    this.call.setChat(chatId);
-  }
-
-  stats(): {
-    micFrames: number;
-    micSeconds: number;
-    vadEvents: number;
-    turns: number;
-  } {
-    return {
-      micFrames: this.micFrames,
-      micSeconds: Number((this.micSamples / 16000).toFixed(1)),
-      vadEvents: 0,
-      turns: this.turns,
-    };
-  }
+  constructor(
+    private readonly host: VoiceCall,
+    private readonly deps: ElevenLabsAgentDeps,
+  ) {}
 
   engineCosting(): EngineCosting {
-    const end = this.closedAt ?? Date.now();
+    const end = this.closedAt ?? this.host.now();
     return {
       backend: 'elevenlabs',
       model: this.deps.llm,
@@ -308,41 +162,6 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       agentSeconds: this.openedAt === undefined ? 0 : Math.max(0, (end - this.openedAt) / 1000),
       ...(this.conversationId !== undefined ? { conversationIds: [this.conversationId] } : {}),
     };
-  }
-
-  private setState(next: SessionState): void {
-    if (this.state === next) return;
-    this.state = next;
-    this.deps.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
-  }
-
-  private reportError(message: string): void {
-    this.deps.logger.error({ sessionId: this.init.sessionId, message }, 'elevenlabs-agent: error');
-    this.deps.sendAudio({
-      type: 'audio.error',
-      code: 'elevenlabs_unavailable',
-      message,
-      sessionId: this.init.sessionId,
-    });
-  }
-
-  private die(message: string): void {
-    if (this.fatal || this.closed) return;
-    this.fatal = true;
-    this.reportError(message);
-    this.deps.onFatal?.(message);
-  }
-
-  /** The account is out of credits: say so, in the provider's name, and end the call. */
-  private dieLimit(limit: HostVoiceLimit): void {
-    if (this.fatal || this.closed) return;
-    this.fatal = true;
-    this.deps.logger.error(
-      { sessionId: this.init.sessionId, limit },
-      'elevenlabs-agent: out of credits',
-    );
-    this.deps.sendAudio(limitAudioError(limit, this.init.sessionId));
-    this.deps.onFatal?.(providerLimitMessage(limit));
   }
 
   // --- the permanent agent ---------------------------------------------------
@@ -361,30 +180,11 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     };
   }
 
-  private async provision(): Promise<{ url: string; prompt: string }> {
-    const manager = this.deps.manager;
-    await this.call.loadTools();
-    const tools = this.call
-      .tools({
-        provider: 'elevenlabs',
-        handoff: this.deps.handoff ?? 'auto',
-        lookBack: true,
-        switchChat: true,
-        ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
-      })
-      .map((t) => this.clientTool(t));
-    const promptFor = (extra: string[], startContext: string): string =>
-      voiceAgentInstructions({
-        instructions: manager
-          ? managerHostedInstruction(manager.voicePrompt?.(), manager.managerPrompt?.())
-          : this.deps.instructions,
-        extra,
-        ...(this.deps.tone !== undefined ? { tone: this.deps.tone } : {}),
-        startContext,
-      });
+  private async provision(startContext: string): Promise<{ url: string; prompt: string }> {
+    const tools = this.host.declareTools({ provider: 'elevenlabs' }).map((t) => this.clientTool(t));
     // This call's prompt, in full, so what the voice was told can be read back from the log.
-    const prompt = promptFor(this.deps.extra ?? [], this.startContext);
-    this.deps.logger.info({ sessionId: this.init.sessionId, prompt }, 'elevenlabs-agent: prompt');
+    const prompt = this.host.instructions(startContext);
+    this.host.log('prompt', { prompt });
     const api = {
       apiKey: this.deps.apiKey,
       ...(this.deps.fetchImpl ? { fetchImpl: this.deps.fetchImpl } : {}),
@@ -392,7 +192,8 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     };
     // The stored prompt is the setup's own (instructions and tone); the chat and the call's
     // extras are per call and go in as an override.
-    const storedPrompt = promptFor([], '');
+    const storedPrompt = this.host.instructions('', []);
+    const manager = this.deps.manager !== undefined;
     const agentId = await this.deps.agents.ensure(api, {
       key: manager ? 'manager' : 'voice',
       name: manager ? 'patch-voice-manager' : 'patch-voice',
@@ -431,29 +232,29 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
 
   // --- session lifecycle -----------------------------------------------------
 
-  onSessionStart(): void {
-    if (this.state !== 'connecting') return;
+  async open(): Promise<void> {
     const limit = this.deps.setupTimeoutMs ?? SETUP_TIMEOUT_MS;
-    this.setupTimer = setTimeout(() => {
-      this.die(
+    const timer = setTimeout(() => {
+      this.host.failure.die(
         `ElevenLabs agent did not start within ${Math.round(limit / 1000)}s (stalled ${this.setupStage})`,
       );
     }, limit);
-    void this.connect()
-      .catch((err: Error) => {
-        if (err instanceof ProviderLimitError) this.dieLimit(err.limit);
-        else this.die(`ElevenLabs Agents session failed to open: ${err.message}`);
-      })
-      .finally(() => clearTimeout(this.setupTimer));
+    try {
+      await this.connect();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  openFailed(err: Error): string {
+    return `ElevenLabs Agents session failed to open: ${err.message}`;
   }
 
   private async connect(): Promise<void> {
-    // spec/07 § Keeping voice and text as one conversation — the chat as it stands goes at the
-    // end of the agent's prompt. A chat that cannot be read fails the session.
-    this.startContext = await this.call.startContext();
+    const startContext = await this.host.readChat();
     this.setupStage = 'finding the agent';
-    const { url, prompt } = await this.provision();
-    if (this.closed) return;
+    const { url, prompt } = await this.provision(startContext);
+    if (this.host.closed) return;
     this.setupStage = 'opening the conversation socket';
     const Ctor = this.deps.wsCtor ?? (WsImpl as unknown as ElevenLabsWsCtor);
     const ws = new Ctor(url);
@@ -462,69 +263,58 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
       ws.once('open', () => resolve());
       ws.once('error', (err: Error) => reject(err));
     });
-    this.openedAt = Date.now();
+    this.openedAt = this.host.now();
     ws.on('message', (data: Buffer | string) => this.onWsMessage(data));
     ws.on('close', (code: number, reason: Buffer | string) => this.onWsClose(code, reason));
-    ws.on('error', (err: Error) => {
-      this.deps.logger.warn(
-        { sessionId: this.init.sessionId, err: err.message },
-        'elevenlabs-agent: ws error',
-      );
-    });
-    const configured = new Promise<void>((resolve, reject) => {
-      this.setupWaiter = { resolve, reject };
-    });
+    ws.on('error', (err: Error) => this.host.log('ws error', { err: err.message }, 'warn'));
+    const configured = this.host.awaitSetup();
     this.setupStage = 'waiting for the agent to initiate';
     this.sendJson({
       type: 'conversation_initiation_client_data',
       conversation_config_override: { agent: { prompt: { prompt } } },
     });
     await configured;
-    if (this.closed) return;
-    this.setupDone = true;
-    this.keepalive.start();
-    this.setState('listening');
-    const queued = this.micQueue;
-    this.micQueue = [];
-    for (const b of queued) this.sendMic(b);
-    this.call.attach({
-      // `contextual_update` informs the agent without prompting a reply.
-      // `user_message` is a turn the agent answers.
-      speakAbout: (text) => this.sendJson({ type: 'user_message', text }),
-      isIdle: () => this.setupDone && !this.audioOpen && this.state === 'listening',
-      playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
-      unspoken: () => unspokenOf(this.lastReply, this.reply),
-      // The agent and its tools are created for the call before it connects; the conversation
-      // socket has no message to change them.
-      reloadTools: () => 'ElevenLabs cannot change tools during a call; the next call has them',
-    });
+    this.host.markReady();
   }
 
   private sendJson(msg: unknown): void {
-    if (!this.ws || this.closed) return;
+    if (!this.ws || this.host.closed) return;
     try {
       this.ws.send(JSON.stringify(msg));
     } catch (err) {
-      this.reportError(`send to ElevenLabs Agents failed: ${(err as Error).message}`);
+      this.host.failure.report(`send to ElevenLabs Agents failed: ${(err as Error).message}`);
     }
   }
 
-  private sendMic(b: Buffer): void {
-    this.sendJson({ user_audio_chunk: b.toString('base64') });
+  // No idle limit is documented for this provider, so the beat is a WebSocket ping:
+  // no tokens, no credits, no model input.
+  keepaliveBeat(): void {
+    try {
+      this.ws?.ping();
+    } catch (err) {
+      this.host.log('keepalive ping failed', { err: (err as Error).message }, 'warn');
+    }
   }
 
-  async onMicFrame(pcm: Int16Array): Promise<void> {
-    if (this.closed || this.fatal) return;
-    this.micFrames += 1;
-    this.micSamples += pcm.length;
-    if (pcm.length === 0) return;
-    // Copy now — `pcm` may be a view onto a pooled buffer.
-    const b = Buffer.from(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));
-    if (!this.setupDone) {
-      this.micQueue.push(b);
-      return;
-    }
-    this.sendMic(b);
+  takeMic(pcm: Int16Array): () => void {
+    // Copied now: `pcm` may be a view onto a pooled buffer.
+    const chunk = Buffer.from(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));
+    return () => this.sendJson({ user_audio_chunk: chunk.toString('base64') });
+  }
+
+  // `user_message` is a turn the agent answers; `contextual_update` would inform it silently.
+  speakAbout(text: string): void {
+    this.sendJson({ type: 'user_message', text });
+  }
+
+  isIdle(): boolean {
+    return !this.audioOpen && this.host.getState() === 'listening';
+  }
+
+  // The agent and its tools are created for the call before it connects; the conversation
+  // socket has no message to change them.
+  reloadTools(): string {
+    return 'ElevenLabs cannot change tools during a call; the next call has them';
   }
 
   // --- provider events -------------------------------------------------------
@@ -534,20 +324,20 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     try {
       ev = JSON.parse(typeof data === 'string' ? data : data.toString('utf8')) as AgentEvent;
     } catch (err) {
-      this.reportError(`unparseable frame from ElevenLabs Agents: ${(err as Error).message}`);
+      this.host.failure.report(
+        `unparseable frame from ElevenLabs Agents: ${(err as Error).message}`,
+      );
       return;
     }
     switch (ev.type) {
       case 'conversation_initiation_metadata': {
         const m = ev.conversation_initiation_metadata_event ?? {};
         if (m.conversation_id) this.conversationId = m.conversation_id;
-        const w = this.setupWaiter;
-        this.setupWaiter = undefined;
         if (
           m.agent_output_audio_format !== OUTPUT_FORMAT ||
           m.user_input_audio_format !== INPUT_FORMAT
         ) {
-          w?.reject(
+          this.host.setupFailed(
             new Error(
               `ElevenLabs conversation audio is ${m.user_input_audio_format ?? '?'} in / ` +
                 `${m.agent_output_audio_format ?? '?'} out, expected ${INPUT_FORMAT} / ${OUTPUT_FORMAT}`,
@@ -555,7 +345,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
           );
           return;
         }
-        w?.resolve();
+        this.host.setupDone();
         return;
       }
       case 'ping':
@@ -568,7 +358,7 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
         this.onAgentResponse(ev.agent_response_event?.agent_response ?? '');
         return;
       case 'audio':
-        this.onAudio(ev.audio_event ?? {});
+        this.onAudio(ev.audio_event?.audio_base_64);
         return;
       case 'agent_response_complete':
         this.endAudio(false);
@@ -586,20 +376,8 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
         return;
       case 'client_tool_call': {
         const call = ev.client_tool_call ?? {};
-        if (!call.tool_call_id) return;
-        if (this.deps.manager && call.tool_name && MANAGER_QUICK_TOOL_NAMES.has(call.tool_name)) {
-          void this.handleManagerTool(
-            this.deps.manager,
-            call.tool_call_id,
-            call.tool_name,
-            call.parameters,
-          );
-        } else if (call.tool_name !== undefined && this.call.handles(call.tool_name)) {
-          void this.handleVoiceTool(call.tool_call_id, call.tool_name, call.parameters);
-        } else {
-          this.toolResult(call.tool_call_id, `Unknown tool ${call.tool_name ?? ''}`, true);
-          this.reportError(`ElevenLabs agent called an unknown tool: ${call.tool_name ?? '?'}`);
-        }
+        if (call.tool_call_id)
+          void this.handleToolCall(call.tool_call_id, call.tool_name ?? '', call.parameters);
         return;
       }
       case 'error': {
@@ -607,17 +385,10 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
           typeof ev.error === 'string' ? ev.error : (ev.error?.message ?? ev.message ?? 'unknown');
         const message = `ElevenLabs Agents error: ${detail}`;
         const limit = providerLimitFrom('elevenlabs', { text: detail });
-        if (this.setupWaiter) {
-          const w = this.setupWaiter;
-          this.setupWaiter = undefined;
-          w.reject(limit ? new ProviderLimitError(limit) : new Error(message));
-          return;
-        }
-        if (limit) {
-          this.dieLimit(limit);
-          return;
-        }
-        this.reportError(message);
+        if (this.host.awaitingSetup) {
+          this.host.setupFailed(limit ? new ProviderLimitError(limit) : new Error(message));
+        } else if (limit) this.host.failure.dieLimit(limit);
+        else this.host.failure.report(message);
         return;
       }
       default:
@@ -632,25 +403,21 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     this.endAudio(false);
     if (isNoiseTranscript(text)) {
       // ElevenLabs transcribes noise as "..." — not a turn, not a bubble, and the voice's
-      // answer to it is dropped (as in gemini-live.ts).
+      // answer to it is dropped.
       this.suppressReply = true;
-      this.setState('listening');
-      this.call.flush();
+      this.host.setState('listening');
+      this.host.call.flush();
       return;
     }
-    this.deps.sendAudio({
-      type: 'audio.transcript_final',
-      sessionId: this.init.sessionId,
-      text,
-    });
-    this.turns += 1;
+    this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
+    this.host.countTurn();
     // ElevenLabs gives the user's words once, whole: that is when they reach the chat.
-    const turn = this.deps.timeline.beginTurn(this.call.chatId, 'user');
+    const turn = this.deps.timeline.beginTurn(this.host.call.chatId, 'user');
     turn.set(text);
     turn.finish();
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.deps.link.answerPermission(this.call.chatId, text);
-    this.setState('thinking');
+    this.deps.link.answerPermission(this.host.call.chatId, text);
+    this.host.setState('thinking');
   }
 
   private onAgentResponse(raw: string): void {
@@ -667,30 +434,16 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   /** The reply being spoken now, begun on its first words or audio. */
   private spokenReply(): SpokenReply {
     this.settleInterrupted(undefined);
-    this.reply ??= new SpokenReply(() =>
-      this.deps.timeline.beginTurn(this.call.chatId, 'assistant'),
-    );
-    return this.reply;
+    return this.host.replies.spoken();
   }
 
-  private onAudio(a: NonNullable<AgentEvent['audio_event']>): void {
-    if (this.suppressReply) return;
-    if (a.audio_base_64) {
-      const buf = Buffer.from(a.audio_base_64, 'base64');
-      const pcm = new Int16Array(buf.byteLength >>> 1);
-      new Uint8Array(pcm.buffer).set(buf.subarray(0, pcm.byteLength));
-      if (pcm.length > 0) {
-        this.spokenReply().audio(pcm.length);
-        this.audioOpen = true;
-        if (this.state !== 'speaking') this.setState('speaking');
-        this.deps.sendAudio({
-          type: 'audio.tts_chunk',
-          sessionId: this.init.sessionId,
-          samples: pcm.length,
-        });
-        this.deps.sendBinary(pcm);
-      }
-    }
+  private onAudio(audio: string | undefined): void {
+    if (this.suppressReply || !audio) return;
+    const pcm = pcmFromBase64(audio);
+    if (pcm.length === 0) return;
+    this.spokenReply();
+    this.audioOpen = true;
+    this.host.playChunk(pcm);
   }
 
   /**
@@ -700,36 +453,19 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
    */
   private endAudio(bargedIn: boolean): void {
     if (bargedIn) {
-      const target = this.reply ?? this.lastReply;
-      this.lastReply = undefined;
       // What was heard is ElevenLabs' to say (`agent_response_correction`): the
       // message waits for it rather than guessing from the audio.
-      const heardMs = target?.stop() ?? null;
-      if (heardMs !== null) {
-        this.interrupted = target;
-        this.deps.logger.info(
-          {
-            sessionId: this.init.sessionId,
-            heardMs: Math.round(heardMs),
-            audioMs: Math.round(target!.audioMs()),
-          },
-          'elevenlabs-agent: reply cut off',
-        );
-      }
-    } else if (this.reply) {
-      this.reply.end();
-      this.lastReply = this.reply;
-    }
-    this.reply = undefined;
+      this.interrupted = this.host.replies.stop() ?? this.interrupted;
+    } else this.host.replies.finish();
     if (!this.audioOpen) return;
     this.audioOpen = false;
     this.deps.sendAudio({
       type: 'audio.tts_end',
-      sessionId: this.init.sessionId,
+      sessionId: this.host.sessionId,
       ...(bargedIn ? { bargedIn: true } : {}),
     });
-    if (!bargedIn) this.setState('listening');
-    this.call.flush();
+    if (!bargedIn) this.host.setState('listening');
+    this.host.call.flush();
   }
 
   /**
@@ -742,9 +478,10 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     if (!target) return;
     this.interrupted = undefined;
     if (corrected === undefined) {
-      this.deps.logger.warn(
-        { sessionId: this.init.sessionId },
-        'elevenlabs-agent: no correction came for the interrupted reply; its text stands, marked as cut',
+      this.host.log(
+        'no correction came for the interrupted reply; its text stands, marked as cut',
+        {},
+        'warn',
       );
       target.cutAs(target.text());
       return;
@@ -756,54 +493,55 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
   private onVadScore(score: number): void {
     if (score >= VAD_SPEECH) {
       this.vadQuietSince = undefined;
-      if (this.state === 'listening') this.setState('transcribing');
+      if (this.host.getState() === 'listening') this.host.setState('transcribing');
       return;
     }
-    if (this.state !== 'transcribing') return;
-    const now = Date.now();
+    if (this.host.getState() !== 'transcribing') return;
+    const now = this.host.now();
     this.vadQuietSince ??= now;
     if (now - this.vadQuietSince >= VAD_QUIET_MS) {
       this.vadQuietSince = undefined;
-      this.setState('listening');
+      this.host.setState('listening');
     }
   }
 
-  /**
-   * Hands-free: the shared gate heard the user speak over the reply (ElevenLabs hears
-   * no mic there). The Agents socket has no message that cancels a reply in progress,
-   * so playback is cut as an interruption cuts it and what the agent still says of
-   * that reply is dropped until the next turn is handed to it.
-   */
-  interruptReply(): void {
-    if (this.state !== 'speaking' && this.lastReply?.playing() !== true) return;
+  private sendBargeIn(): void {
     this.deps.sendAudio({
       type: 'audio.barge_in',
-      sessionId: this.init.sessionId,
-      at: Date.now(),
+      sessionId: this.host.sessionId,
+      at: this.host.now(),
     });
+  }
+
+  /**
+   * Hands-free: the shared gate heard the user speak over the reply. The Agents socket
+   * has no message that cancels a reply in progress, so playback is cut as an interruption
+   * cuts it and what the agent still says of that reply is dropped until the next turn.
+   */
+  interruptReply(): void {
+    if (!this.host.replyAudible) return;
+    this.sendBargeIn();
     this.endAudio(true);
     this.suppressReply = true;
-    this.setState('listening');
+    this.host.setState('listening');
   }
 
   private onInterruption(): void {
     // Barge-in: the agent has stopped; stop what the surface is still playing.
     this.suppressReply = false;
-    if (this.state === 'speaking' || this.lastReply?.playing() === true) {
-      this.deps.sendAudio({
-        type: 'audio.barge_in',
-        sessionId: this.init.sessionId,
-        at: Date.now(),
-      });
-    }
+    if (this.host.replyAudible) this.sendBargeIn();
     this.endAudio(true);
     // The user is speaking over it.
-    this.setState('transcribing');
+    this.host.setState('transcribing');
   }
 
   // --- tools -------------------------------------------------------------------
 
-  private toolResult(callId: string, result: string, isError: boolean): void {
+  private async handleToolCall(callId: string, name: string, params: unknown): Promise<void> {
+    const args =
+      typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {};
+    const { result, isError } = await this.host.callTool(name, args);
+    if (this.host.closed || this.host.failure.fatal) return;
     this.sendJson({
       type: 'client_tool_result',
       tool_call_id: callId,
@@ -812,134 +550,54 @@ export class ElevenLabsAgentSession implements VoiceSessionLike {
     });
   }
 
-  private argOf(params: unknown, key: string): string {
-    if (typeof params === 'object' && params !== null) {
-      const v = (params as Record<string, unknown>)[key];
-      if (typeof v === 'string') return v;
-    }
-    return typeof params === 'string' ? params : '';
-  }
-
-  /** The voice agent's own tools (voiceAgent.ts), answered through the shared call. */
-  private async handleVoiceTool(callId: string, name: string, params: unknown): Promise<void> {
-    const args =
-      typeof params === 'object' && params !== null ? (params as Record<string, unknown>) : {};
-    const result = await this.call.runTool(name, args);
-    if (this.closed || this.fatal) return;
-    this.toolResult(callId, result, false);
-  }
-
-  /** Where a quick tool is being called from: the device this conversation is on, if it is one. */
-  private quickContext(): { deviceId?: string } {
-    return this.init.deviceId !== undefined ? { deviceId: this.init.deviceId } : {};
-  }
-
-  /**
-   * A Manager call's own quick tools (spec/07 § A call to the Manager), answered at once.
-   */
-  private async handleManagerTool(
-    manager: ManagerVoiceTools,
-    callId: string,
-    name: string,
-    params: unknown,
-  ): Promise<void> {
-    this.deps.logger.info(
-      { sessionId: this.init.sessionId, tool: name, params },
-      'elevenlabs-agent: manager tool',
-    );
-    let result: string;
-    let isError = false;
-    try {
-      result = await manager.quick(name, params, this.quickContext());
-    } catch (err) {
-      result = (err as Error).message;
-      if (!(err instanceof ChatLookupError)) {
-        isError = true;
-        this.reportError(`${name} failed: ${result}`);
-      }
-    }
-    if (this.closed || this.fatal) return;
-    this.toolResult(callId, result, isError);
-  }
-
-  // --- other VoiceSessionLike surface ------------------------------------------
-
-  unspoken(): string {
-    return this.call.unspoken();
-  }
-
-  pushMessage(
-    text: string,
-    opts: { handoffSettled?: boolean; afterHangup?: string } = {},
-  ): boolean {
-    this.call.push(text, opts);
-    return true;
-  }
-
-  setLine(up: boolean): void {
-    this.call.setLine(up);
-  }
-
-  /** Not a note engine — this class only backs `role: 'voice-call'` (audio/server.ts). */
-  async finalizeNote(): Promise<boolean> {
-    return false;
-  }
+  // --- the rest -----------------------------------------------------------------
 
   async injectTranscript(text: string): Promise<void> {
-    if (this.closed || !this.setupDone) return;
+    if (!this.host.live) return;
     this.suppressReply = false;
     this.sendJson({ type: 'user_message', text });
   }
 
   /** ElevenLabs Agents have no say-this-verbatim message; refuse loudly rather than paraphrase. */
   async speak(): Promise<void> {
-    this.reportError('speak() is not supported on the ElevenLabs Agents backend');
+    this.host.failure.report('speak() is not supported on the ElevenLabs Agents backend');
   }
 
   private onWsClose(code: number, reason: Buffer | string): void {
-    if (this.closed) return;
-    this.keepalive.stop();
+    if (this.host.closed) return;
     const why = typeof reason === 'string' ? reason : reason?.toString('utf8');
     const hitLimit = code === 1000 && /max call duration/i.test(why ?? '');
-    if (hitLimit && !this.setupWaiter && !this.fatal) {
-      this.deps.logger.info(
-        { sessionId: this.init.sessionId },
-        'elevenlabs-agent: call limit reached',
-      );
-      this.deps.onSessionEnded(this.call.carry());
+    if (hitLimit && !this.host.awaitingSetup) {
+      this.host.log('call limit reached');
+      this.host.failure.sessionEnded();
       return;
     }
     const message = `ElevenLabs Agents closed the session (code ${code}${why ? `: ${why}` : ''})`;
     const limit = providerLimitFrom('elevenlabs', { wsCode: code, text: why });
-    if (this.setupWaiter) {
-      const w = this.setupWaiter;
-      this.setupWaiter = undefined;
-      w.reject(limit ? new ProviderLimitError(limit) : new Error(message));
-      return;
-    }
-    if (limit) this.dieLimit(limit);
-    else if (isRecoverableClose({ wsCode: code, text: why }))
-      this.deps.onSessionEnded(this.call.carry());
-    else this.die(message);
+    if (this.host.awaitingSetup) {
+      this.host.setupFailed(limit ? new ProviderLimitError(limit) : new Error(message));
+    } else if (!limit && isRecoverableClose({ wsCode: code, text: why })) {
+      this.host.failure.sessionEnded();
+    } else this.host.failure.failWith(limit, message);
   }
 
-  async close(reason: string): Promise<void> {
-    if (this.closed) return;
-    this.deps.logger.info({ sessionId: this.init.sessionId, reason }, 'elevenlabs-agent: closing');
+  settle(): void {
     this.settleInterrupted(undefined);
-    this.reply?.flush();
-    this.lastReply?.flush();
-    this.call.close(reason);
-    this.closed = true;
-    this.keepalive.stop();
-    this.closedAt = Date.now();
-    const w = this.setupWaiter;
-    this.setupWaiter = undefined;
-    w?.reject(new Error('session closed'));
+  }
+
+  close(): void {
+    this.closedAt = this.host.now();
     try {
       this.ws?.close();
     } catch {
       /* already closed */
     }
   }
+}
+
+export function openElevenLabsAgent(
+  init: SessionInit,
+  deps: ElevenLabsAgentDeps,
+): VoiceCall<ElevenLabsAgentAdapter> {
+  return new VoiceCall(init, deps, (host) => new ElevenLabsAgentAdapter(host, deps));
 }

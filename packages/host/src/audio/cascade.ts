@@ -21,14 +21,9 @@
 // every provider.
 
 import type { Logger } from 'pino';
-import type {
-  AudioEvent,
-  AudioSessionMode,
-  SpeechToTextEngine,
-  VoiceHandoff,
-} from '@patch/wire/audio';
+import type { AudioSessionMode, SpeechToTextEngine } from '@patch/wire/audio';
 import { defaultTtsVoice, modeRequiresAddress } from '@patch/wire/audio';
-import { providerLimitMessage, type HostVoiceLimit, type TtsBackendId } from '@patch/wire';
+import type { TtsBackendId } from '@patch/wire';
 import type { Vad } from './vad.js';
 import type { WhisperBackend, LiveTranscriptStream } from './whisper.js';
 import type { TtsBackend, TtsReply } from './tts.js';
@@ -38,8 +33,7 @@ import { FollowUpWindow } from './follow-up.js';
 import { TURN_COMPLETE } from '@patch/wire/smart-turn';
 import type { SessionInit, SessionState } from './session.js';
 import { DEFAULT_ADDRESS_WORD, isAddressed } from '@patch/wire/audio';
-import type { VoiceSessionLike, VoiceTimeline, VoiceTurnWriter } from './voice-session-like.js';
-import { SpokenReply, unspokenOf } from './spokenReply.js';
+import type { VoiceTurnWriter } from './voice-session-like.js';
 import {
   addTokens,
   GROQ_MIN_BILLED_SECONDS,
@@ -47,27 +41,15 @@ import {
   type EngineCosting,
   type EngineTokens,
 } from './voiceCost.js';
-import {
-  END_CALL_TOOL_NAME,
-  heardPart,
-  isNoiseTranscript,
-  voiceAgentInstructions,
-  type VoiceAgentLink,
-} from './voiceAgent.js';
-import { VoiceAgentCall, type DeclaredTool } from './voiceAgentCall.js';
-import type { VoiceToolbox } from './voiceTools.js';
-import { audioErrorFor, limitAudioError, ProviderLimitError } from './providerLimits.js';
+import { END_CALL_TOOL_NAME, heardPart, isNoiseTranscript } from './voiceAgent.js';
+import type { DeclaredTool } from './voiceAgentCall.js';
+import { audioErrorFor, ProviderLimitError } from './providerLimits.js';
 import { ProviderRefusal } from './providerRefusal.js';
 import { extractSentences, stripMarkdownForSpeech } from './speechText.js';
-import { ChatLookupError } from './chatLookup.js';
-import {
-  MANAGER_QUICK_TOOLS,
-  MANAGER_QUICK_TOOL_NAMES,
-  managerHostedInstruction,
-  type ManagerVoiceTools,
-} from './managerVoice.js';
 import type { ChatMessage, CascadeModel, ModelToolCall } from './cascade-model.js';
 import type { VoiceProvider } from './toolSchemas.js';
+import type { CallDeps, EngineAdapter } from './engineAdapter.js';
+import { VoiceCall } from './voiceCall.js';
 
 /** Audio kept from before the VAD fires, so the first word is not clipped. */
 const PREROLL_MS = 400;
@@ -84,20 +66,8 @@ const PAUSE_RECHECK_MS = 400;
 /** Rounds of tool calls one reply may take before it is stopped as a loop. */
 const MAX_TOOL_ROUNDS = 6;
 
-export interface CascadeDeps {
-  logger: Logger;
-  sendAudio: (ev: AudioEvent) => void;
+export interface CascadeDeps extends CallDeps {
   sendBinary: (pcm: Int16Array) => void;
-  timeline: VoiceTimeline;
-  link: VoiceAgentLink;
-  toolbox: VoiceToolbox;
-  /** What the call is told beyond the voice instructions, before the tone. */
-  extra?: string[];
-  instructions: string;
-  tone?: string;
-  handoff?: VoiceHandoff;
-  /** Set only on a call to the Manager (spec/07 § A call to the Manager). */
-  manager?: ManagerVoiceTools;
   makeVad: () => Vad;
   /** Speech to text: the engine chosen in `setups.local.stt`. */
   stt: WhisperBackend;
@@ -114,8 +84,6 @@ export interface CascadeDeps {
   subscription?: boolean;
   /** Smart Turn, when this host has it: a pause that sounds unfinished is waited out. */
   turnDetector?: TurnDetector | null;
-  onFatal?: (message: string) => void;
-  now?: () => number;
 }
 
 type Phase = 'idle' | 'responding';
@@ -132,144 +100,99 @@ class StageError extends Error {
   }
 }
 
-export class CascadeSession implements VoiceSessionLike {
+export class CascadeAdapter implements EngineAdapter {
+  readonly label = 'cascade';
+  readonly errorCode = 'local_unavailable';
   private readonly init: SessionInit;
   private readonly d: CascadeDeps;
   private readonly now: () => number;
-  private readonly call: VoiceAgentCall;
   private readonly vad: Vad;
-  private mode: AudioSessionMode;
-  private state: SessionState = 'connecting';
-  private closed = false;
-  private fatal = false;
   private readonly followUp: FollowUpWindow;
-  // --- mic ---
+  /** Mic frames are handled one at a time, in order. */
   private chain: Promise<void> = Promise.resolve();
   private preroll: Int16Array[] = [];
   private prerollMs = 0;
   private inSpeech = false;
   private utterance: Int16Array[] = [];
   private utteranceMs = 0;
-  /** How far into the utterance the last speech frame ends. */
+  /** How far into the utterance the VAD last heard speech. */
   private speechEndMs = 0;
-  /** When the VAD last reported the end of speech, for how long the turn waited to be sure. */
   private vadEndedAt = 0;
   private liveStream?: LiveTranscriptStream;
   private lastPartial = '';
-  /** The utterance being spoken, in the chat from its first words (once they are for Patch). */
+  /** The user's words this utterance, in the chat once they are for Patch. */
   private userTurn?: VoiceTurnWriter;
-  /** The VAD has reported the end: we wait for Smart Turn (when present) to say the user has finished. */
+  /** Silence since the VAD ended the utterance, while Smart Turn decides whether it is over. */
   private pausedMs: number | null = null;
   private pauseChecking = false;
   private nextPauseCheckMs = 0;
-  private micFrames = 0;
-  private micSamples = 0;
-  private vadEvents = 0;
-  private turns = 0;
-  // --- the conversation with the model ---
+  private vadEventCount = 0;
   private system = '';
   private history: ChatMessage[] = [];
   private tools: DeclaredTool[] = [];
-  private ready = false;
-  /** The voice speech is made in: the one chosen, else the engine's default, settled when the call connects. */
   private voice: string | undefined;
-  /** The voice called end_call: the goodbye it said is the last thing this call speaks. */
   private hangingUp = false;
   private phase: Phase = 'idle';
-  /** What to answer next, in order: the user's utterances and pushes that arrived during a reply. */
   private turnQueue: Array<() => Promise<void>> = [];
   private abort = new AbortController();
-  /** The reply being spoken, while its speech is open. */
   private speech?: TtsReply;
-  private reply?: SpokenReply;
-  private lastReply?: SpokenReply;
-  /** Audio of the reply being spoken that was sent to the surface. */
-  private replySamples = 0;
   private utteranceEndedAt = 0;
   private firstAudioLogged = false;
-  /** What the mic carried while a reply could be heard: why a barge-in did or did not happen. */
   private overReply: { ms: number; peak: number; maxProb: number; voicedMs: number } | null = null;
-  // --- cost ---
   private tokens: EngineTokens = ZERO_TOKENS;
   private sttRequests = 0;
   private sttSeconds = 0;
   private sttBilled = 0;
   private ttsChars = 0;
-  /** The model the replies were spoken by, where the engine says (its price depends on it). */
   private ttsModel: string | undefined;
   private ttsSamples = 0;
-  private readonly startedAt: number;
 
-  constructor(init: SessionInit, deps: CascadeDeps) {
-    this.init = init;
+  constructor(
+    private readonly host: VoiceCall,
+    deps: CascadeDeps,
+  ) {
+    this.init = host.init;
     this.d = deps;
-    this.now = deps.now ?? Date.now;
+    this.now = host.now;
     this.followUp = new FollowUpWindow({
-      ms: (init.followUpSeconds ?? 0) * 1000,
+      ms: (this.init.followUpSeconds ?? 0) * 1000,
       send: (seconds) =>
-        deps.sendAudio({ type: 'audio.follow_up', sessionId: init.sessionId, seconds }),
+        deps.sendAudio({ type: 'audio.follow_up', sessionId: this.init.sessionId, seconds }),
       now: this.now,
     });
-    this.startedAt = this.now();
-    this.mode = init.mode ?? 'call';
     this.vad = deps.makeVad();
-    this.call = new VoiceAgentCall({
-      link: deps.link,
-      sessionId: init.sessionId,
-      chatId: init.chatId,
-      source: {
-        kind: 'voice-app',
-        surfaceKind: init.surfaceKind as 'web' | 'desktop' | 'mobile',
-        sessionId: init.sessionId,
-      },
-      logger: deps.logger,
-      toolbox: deps.toolbox,
-      sendAudio: deps.sendAudio,
-      ...(init.callReason !== undefined ? { callReason: init.callReason } : {}),
-    });
   }
 
-  // --- VoiceSessionLike ------------------------------------------------------
-
-  getMode(): AudioSessionMode {
-    return this.mode;
-  }
-  setMode(next: AudioSessionMode): void {
-    this.mode = next;
-  }
-  getState(): SessionState {
-    return this.state;
-  }
-  getCurrentChatId(): string {
-    return this.call.chatId;
-  }
-  setFocus(chatId: string): void {
-    this.call.setChat(chatId);
-  }
-  stats() {
-    return {
-      micFrames: this.micFrames,
-      micSeconds: Number((this.micSamples / 16000).toFixed(1)),
-      vadEvents: this.vadEvents,
-      turns: this.turns,
-    };
-  }
-  async finalizeNote(): Promise<boolean> {
-    return false;
-  }
-  unspoken(): string {
-    return this.call.unspoken();
+  private get call(): VoiceCall['call'] {
+    return this.host.call;
   }
 
-  pushMessage(
-    text: string,
-    opts: { handoffSettled?: boolean; afterHangup?: string } = {},
-  ): boolean {
-    this.call.push(text, opts);
-    return true;
+  private get state(): SessionState {
+    return this.host.getState();
   }
-  setLine(up: boolean): void {
-    this.call.setLine(up);
+
+  private get mode(): AudioSessionMode {
+    return this.host.getMode();
+  }
+
+  private get closed(): boolean {
+    return this.host.closed;
+  }
+
+  private setState(next: SessionState): void {
+    this.host.setState(next);
+  }
+
+  private log(event: string, fields: Record<string, unknown> = {}): void {
+    this.host.log(event, fields);
+  }
+
+  vadEvents(): number {
+    return this.vadEventCount;
+  }
+
+  stateChanged(next: SessionState): void {
+    this.followUp.setSpeaking(next === 'speaking');
   }
 
   engineCosting(): EngineCosting {
@@ -298,69 +221,32 @@ export class CascadeSession implements VoiceSessionLike {
 
   // --- start ----------------------------------------------------------------
 
-  private setState(next: SessionState): void {
-    if (this.state === next) return;
-    this.state = next;
-    this.followUp.setSpeaking(next === 'speaking');
-    this.d.sendAudio({ type: 'audio.state', sessionId: this.init.sessionId, state: next });
-  }
-
-  private log(event: string, fields: Record<string, unknown> = {}): void {
-    this.d.logger.info(
-      {
-        sessionId: this.init.sessionId,
-        t: this.now() - this.startedAt,
-        state: this.state,
-        openHandoffs: this.call.openHandoffs(),
-        pushes: this.call.pendingPushes(),
-        ...fields,
-      },
-      `cascade: ${event}`,
-    );
-  }
-
-  onSessionStart(): void {
-    if (this.state !== 'connecting') return;
+  async open(): Promise<void> {
     // A cold speech-to-text engine loads while the call opens, not in the user's first silence.
     void this.d.stt.warm?.().catch((err: Error) => this.stageFailed('whisper_unavailable', err));
-    void this.connect().catch((err: Error) => {
-      this.log('failed to start', { err: err.message });
-      this.die('local_unavailable', `Local voice could not start: ${err.message}`, err);
-    });
-  }
-
-  private async connect(): Promise<void> {
     this.voice = this.d.voice ?? (await this.defaultVoice());
-    const manager = this.d.manager;
-    this.system = voiceAgentInstructions({
-      instructions: manager
-        ? managerHostedInstruction(manager.voicePrompt?.(), manager.managerPrompt?.())
-        : this.d.instructions,
-      extra: this.d.extra ?? [],
-      ...(this.d.tone !== undefined ? { tone: this.d.tone } : {}),
-      startContext: await this.call.startContext(),
-    });
-    await this.call.loadTools();
+    this.system = this.host.instructions(await this.host.readChat());
     this.declareTools();
     this.log('instructions', { chars: this.system.length, instructions: this.system });
     if (this.closed) return;
-    this.ready = true;
-    this.setState('listening');
-    this.call.attach({
-      speakAbout: (text) => {
-        this.enqueue(async () => {
-          this.addHistory({ role: 'user', content: text });
-          await this.respond({ relay: true });
-        });
-      },
-      isIdle: () => this.isIdle(),
-      playbackLeftMs: () => Math.max(this.reply?.leftMs() ?? 0, this.lastReply?.leftMs() ?? 0),
-      unspoken: () => unspokenOf(this.lastReply, this.reply),
-      reloadTools: () => {
-        this.declareTools();
-        return null;
-      },
+    this.host.markReady();
+  }
+
+  openFailed(err: Error): string {
+    this.log('failed to start', { err: err.message });
+    return `Local voice could not start: ${err.message}`;
+  }
+
+  speakAbout(text: string): void {
+    this.enqueue(async () => {
+      this.addHistory({ role: 'user', content: text });
+      await this.respond({ relay: true });
     });
+  }
+
+  reloadTools(): null {
+    this.declareTools();
+    return null;
   }
 
   /** The engine's own first voice, read from its list; a list that cannot be read or is empty ends the call saying so. */
@@ -373,22 +259,13 @@ export class CascadeSession implements VoiceSessionLike {
   }
 
   private declareTools(): void {
-    const manager = this.d.manager;
-    this.tools = this.call.tools({
-      provider: this.d.modelProvider,
-      handoff: this.d.handoff ?? 'auto',
-      lookBack: true,
-      switchChat: true,
-      ...(manager ? { quick: MANAGER_QUICK_TOOLS } : {}),
-    });
+    this.tools = this.host.declareTools({ provider: this.d.modelProvider });
   }
 
-  private isIdle(): boolean {
+  isIdle(): boolean {
     // The voice has said goodbye and called end_call: it is quiet once nothing more is being spoken.
-    if (this.hangingUp) return !this.closed && this.speech === undefined;
+    if (this.hangingUp) return this.speech === undefined;
     return (
-      !this.closed &&
-      this.ready &&
       this.phase === 'idle' &&
       this.turnQueue.length === 0 &&
       !this.inSpeech &&
@@ -415,52 +292,33 @@ export class CascadeSession implements VoiceSessionLike {
       'cascade: stage failed',
     );
     if (err instanceof ProviderLimitError) {
-      this.dieLimit(err.limit);
+      this.host.failure.dieLimit(err.limit);
       return;
     }
     this.d.sendAudio(audioErrorFor(err, code, message, this.init.sessionId));
   }
 
-  private die(code: 'local_unavailable', message: string, err?: unknown): void {
-    if (this.fatal || this.closed) return;
-    if (err instanceof ProviderLimitError) {
-      this.dieLimit(err.limit);
-      return;
-    }
-    this.fatal = true;
-    this.d.sendAudio({ type: 'audio.error', code, message, sessionId: this.init.sessionId });
-    this.d.onFatal?.(message);
-  }
-
-  private dieLimit(limit: HostVoiceLimit): void {
-    if (this.fatal || this.closed) return;
-    this.fatal = true;
-    this.d.logger.error({ sessionId: this.init.sessionId, limit }, 'cascade: out of credits');
-    this.d.sendAudio(limitAudioError(limit, this.init.sessionId));
-    this.d.onFatal?.(providerLimitMessage(limit));
-  }
-
   // --- mic: VAD, utterances, barge-in ----------------------------------------
 
-  async onMicFrame(pcm: Int16Array): Promise<void> {
-    if (this.closed) return;
-    this.micFrames += 1;
-    this.micSamples += pcm.length;
-    // The frame is a caller-owned view: copy it before anything awaits.
+  /** The frame is a caller-owned view: copied now, before anything awaits. */
+  takeMic(pcm: Int16Array): (() => Promise<void>) | null {
+    if (!this.host.live) return null;
     const copy = pcm.slice();
-    this.chain = this.chain
-      .then(() => this.step(copy))
-      .catch((err: Error) => {
-        this.stageFailed('local_unavailable', err);
-      });
-    return this.chain;
+    return () => {
+      this.chain = this.chain
+        .then(() => this.step(copy))
+        .catch((err: Error) => {
+          this.stageFailed('local_unavailable', err);
+        });
+      return this.chain;
+    };
   }
 
   private async step(frame: Int16Array): Promise<void> {
-    if (this.closed || !this.ready) return;
+    if (!this.host.live) return;
     const ms = (frame.length / 16000) * 1000;
     const r = await this.vad.feed(frame, ms);
-    if (r.event !== null) this.vadEvents += 1;
+    if (r.event !== null) this.vadEventCount += 1;
     this.noteMicOverReply(frame, ms, r.prob);
     if (r.event === 'utterance_start') {
       if (this.inSpeech) {
@@ -496,11 +354,7 @@ export class CascadeSession implements VoiceSessionLike {
 
   /** Whether anything of a reply can still be heard on the surface. */
   private replyAudible(): boolean {
-    return (
-      this.phase === 'responding' ||
-      this.reply?.playing() === true ||
-      this.lastReply?.playing() === true
-    );
+    return this.phase === 'responding' || this.host.replies.anyPlaying();
   }
 
   /**
@@ -702,7 +556,7 @@ export class CascadeSession implements VoiceSessionLike {
       this.setState('listening');
       return;
     }
-    this.turns += 1;
+    this.host.countTurn();
     const written = turn ?? this.d.timeline.beginTurn(this.call.chatId, 'user');
     written.set(text);
     written.finish();
@@ -797,29 +651,10 @@ export class CascadeSession implements VoiceSessionLike {
       return `The arguments to ${call.name} were not a JSON object: ${call.args}`;
     }
     this.log('tool call', { id: call.id, name: call.name, args });
-    if (this.call.handles(call.name)) {
-      if (call.name === END_CALL_TOOL_NAME) this.hangingUp = true;
-      const result = await this.call.runTool(call.name, args);
-      this.log(`tool answered (${call.name})`, { chars: result.length, result });
-      return result;
-    }
-    const manager = this.d.manager;
-    if (manager && MANAGER_QUICK_TOOL_NAMES.has(call.name)) {
-      try {
-        return await manager.quick(call.name, args, {
-          ...(this.init.deviceId !== undefined ? { deviceId: this.init.deviceId } : {}),
-        });
-      } catch (err) {
-        if (!(err instanceof ChatLookupError)) {
-          this.d.logger.error(
-            { sessionId: this.init.sessionId, err: (err as Error).message, tool: call.name },
-            'cascade: a manager tool failed',
-          );
-        }
-        return `That failed: ${(err as Error).message}`;
-      }
-    }
-    return `There is no tool called ${call.name}.`;
+    if (call.name === END_CALL_TOOL_NAME) this.hangingUp = true;
+    const { result } = await this.host.callTool(call.name, args);
+    this.log(`tool answered (${call.name})`, { chars: result.length, result });
+    return result;
   }
 
   /** One request to the model: its words go to speech as sentences complete; returns the tools it called. */
@@ -874,19 +709,8 @@ export class CascadeSession implements VoiceSessionLike {
 
   // --- speech ---------------------------------------------------------------
 
-  private spokenReply(): SpokenReply {
-    this.reply ??= new SpokenReply(
-      () => this.d.timeline.beginTurn(this.call.chatId, 'assistant'),
-      this.now,
-    );
-    return this.reply;
-  }
-
   private finishReply(): void {
-    if (!this.reply) return;
-    this.reply.end();
-    this.lastReply = this.reply;
-    this.reply = undefined;
+    this.host.replies.finish();
     this.d.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId });
   }
 
@@ -915,7 +739,6 @@ export class CascadeSession implements VoiceSessionLike {
       try {
         for await (const chunk of tts.audio) {
           if (signal.aborted || this.closed) break;
-          if (this.state !== 'speaking') this.setState('speaking');
           if (!this.firstAudioLogged) {
             this.firstAudioLogged = true;
             this.log('first audio', {
@@ -925,13 +748,7 @@ export class CascadeSession implements VoiceSessionLike {
             });
           }
           this.ttsSamples += chunk.pcm.length;
-          this.spokenReply().audio(chunk.pcm.length);
-          this.d.sendAudio({
-            type: 'audio.tts_chunk',
-            sessionId: this.init.sessionId,
-            samples: chunk.pcm.length,
-          });
-          this.d.sendBinary(chunk.pcm);
+          this.host.playChunk(chunk.pcm);
         }
       } catch (err) {
         throw new StageError('tts_unavailable', err);
@@ -944,7 +761,7 @@ export class CascadeSession implements VoiceSessionLike {
     return {
       say: (sentence) => {
         const spoken = stripMarkdownForSpeech(sentence);
-        const reply = this.spokenReply();
+        const reply = this.host.replies.spoken();
         reply.append(reply.hasText() ? ` ${sentence.trim()}` : sentence.trim());
         if (spoken.trim() === '' || isNoiseTranscript(spoken)) return;
         this.ttsChars += spoken.length;
@@ -967,26 +784,14 @@ export class CascadeSession implements VoiceSessionLike {
     this.abort.abort();
     void this.speech?.cancel();
     this.turnQueue = [];
-    const audible = (this.reply?.audioMs() ?? 0) > 0 || this.lastReply?.playing() === true;
-    if (audible) {
-      this.d.sendAudio({ type: 'audio.barge_in', sessionId: this.init.sessionId, at: this.now() });
-      this.d.sendAudio({ type: 'audio.tts_end', sessionId: this.init.sessionId, bargedIn: true });
-    }
-    const target = this.reply ?? this.lastReply;
-    this.reply = undefined;
-    this.lastReply = undefined;
-    if (target) {
-      const heardMs = target.cut();
-      if (heardMs !== null) {
-        this.log('reply cut off', {
-          heardMs: Math.round(heardMs),
-          audioMs: Math.round(target.audioMs()),
-        });
-        // The model's own record of the reply is what the user heard of it.
-        const last = this.history[this.history.length - 1];
-        if (last?.role === 'assistant' && typeof last.content === 'string') {
-          last.content = heardPart(last.content, heardMs, target.audioMs());
-        }
+    // The surface is told of a barge-in only when reply audio has reached it.
+    if (this.host.replies.audible()) this.host.announceBargeIn();
+    const cut = this.host.replies.cut();
+    if (cut) {
+      // The model's own record of the reply is what the user heard of it.
+      const last = this.history[this.history.length - 1];
+      if (last?.role === 'assistant' && typeof last.content === 'string') {
+        last.content = heardPart(last.content, cut.heardMs, cut.audioMs);
       }
     }
   }
@@ -994,19 +799,19 @@ export class CascadeSession implements VoiceSessionLike {
   // --- the dev/test seams and the rest of the interface ------------------------
 
   async injectTranscript(text: string): Promise<void> {
-    if (this.closed || !this.ready) return;
+    if (!this.host.live) return;
     if (this.phase === 'responding') this.bargeIn();
     await this.userSaid(text);
   }
 
-  interruptReply(): void {
+  interruptReply(): never {
     throw new Error(
       'the Local pipeline runs its own voice detection and is not behind the hands-free gate',
     );
   }
 
   async speak(text: string): Promise<void> {
-    if (this.closed || !this.ready) return;
+    if (!this.host.live) return;
     const speech = this.openSpeech(this.abort.signal);
     speech.say(text);
     speech.end();
@@ -1014,23 +819,21 @@ export class CascadeSession implements VoiceSessionLike {
     this.finishReply();
   }
 
-  async close(reason: string): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
+  async close(): Promise<void> {
     this.followUp.close();
     // End stops at once: no more audio, no more model, no more speech to text.
     this.abort.abort();
     void this.speech?.cancel();
     this.liveStream?.close();
     this.turnQueue = [];
-    this.call.close(reason);
-    this.reply?.flush();
-    this.lastReply?.flush();
     await this.chain.catch(() => undefined);
     this.flushMicOverReply('closed');
     await this.vad.close().catch(() => undefined);
-    this.log('closing', { reason });
   }
+}
+
+export function openCascadeCall(init: SessionInit, deps: CascadeDeps): VoiceCall<CascadeAdapter> {
+  return new VoiceCall(init, deps, (host) => new CascadeAdapter(host, deps));
 }
 
 /**

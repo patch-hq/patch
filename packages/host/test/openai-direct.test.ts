@@ -1,11 +1,12 @@
 // OpenAI Realtime run by the surface: the host mints the client secret and
 // keeps the chat. The provider is a stubbed fetch — nothing here reaches OpenAI.
 
+import type { VoiceCall } from '../src/audio/voiceCall.js';
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import type { AudioEvent } from '@patch/wire/audio';
-import { OpenAIDirectSession, type OpenAIDirectDeps } from '../src/audio/openai-direct.js';
+import { openOpenAIDirect, type OpenAIDirectDeps } from '../src/audio/openai-direct.js';
 import type { SessionInit } from '../src/audio/session.js';
 import {
   fakeVoiceAgentLink,
@@ -80,7 +81,7 @@ function setup(
 }
 
 async function opened(
-  s: OpenAIDirectSession,
+  s: VoiceCall,
   events: AudioEvent[],
 ): Promise<Extract<AudioEvent, { type: 'audio.direct_session' }>> {
   s.onSessionStart();
@@ -94,7 +95,7 @@ async function opened(
 describe('minting the client secret', () => {
   test('fixes the start context, instructions, voice and tools in the secret, and keeps the account key off the surface', async () => {
     const { deps, events, requests } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     const frame = await opened(s, events);
     expect(requests).toHaveLength(1);
     const req = requests[0]!;
@@ -131,7 +132,7 @@ describe('minting the client secret', () => {
         status: 401,
       })) as unknown as typeof fetch;
     const { deps, events, onFatal } = setup(refuse);
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     s.onSessionStart();
     await vi.waitFor(() => expect(onFatal).toHaveBeenCalled());
     const err = events.find((e) => e.type === 'audio.error') as Extract<
@@ -152,7 +153,7 @@ describe('minting the client secret', () => {
         { status: 429 },
       )) as unknown as typeof fetch;
     const { deps, events } = setup(refuse);
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     s.onSessionStart();
     await vi.waitFor(() => expect(events.some((e) => e.type === 'audio.error')).toBe(true));
     const err = events.find((e) => e.type === 'audio.error') as Extract<
@@ -165,12 +166,12 @@ describe('minting the client secret', () => {
 });
 
 describe('tools, pushes, transcript and cost', () => {
-  const state = (s: OpenAIDirectSession, st: 'listening' | 'transcribing' | 'speaking'): void =>
+  const state = (s: VoiceCall, st: 'listening' | 'transcribing' | 'speaking'): void =>
     s.onDirectFrame({ type: 'audio.state', sessionId: 'sess-1', state: st });
 
   test('a tool call from the surface runs on the host and its answer goes back', async () => {
     const { deps, events, passed } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     state(s, 'listening');
     s.onDirectFrame({
@@ -198,7 +199,7 @@ describe('tools, pushes, transcript and cost', () => {
 
   test('a push waits until the voice is idle, then goes down as text to speak about', async () => {
     const { deps, events } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     state(s, 'listening');
     state(s, 'speaking');
@@ -215,7 +216,7 @@ describe('tools, pushes, transcript and cost', () => {
 
   test('speak reads the text out verbatim once the call is up', async () => {
     const { deps, events } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     await s.speak('before it is up');
     expect(events.some((e) => e.type === 'audio.direct_say')).toBe(false);
@@ -230,7 +231,7 @@ describe('tools, pushes, transcript and cost', () => {
 
   test('the chat reads in order: the voice’s words wait for the user’s', async () => {
     const { deps, events, timeline } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     state(s, 'listening');
     state(s, 'transcribing');
@@ -257,7 +258,7 @@ describe('tools, pushes, transcript and cost', () => {
 
   test('a reply the user cut off is written as what was heard, marked as cut', async () => {
     const { deps, events, timeline } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     state(s, 'listening');
     const reply = (text: string, extra: { final: boolean; cut?: boolean }) =>
@@ -277,7 +278,7 @@ describe('tools, pushes, transcript and cost', () => {
 
   test('usage the surface reports is the call’s cost', async () => {
     const { deps, events } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     s.onDirectFrame({
       type: 'audio.direct_usage',
@@ -297,7 +298,7 @@ describe('tools, pushes, transcript and cost', () => {
 
   test('a provider error the surface reports ends the call', async () => {
     const { deps, events, onFatal } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
+    const s = openOpenAIDirect(init(), deps);
     await opened(s, events);
     s.onDirectFrame({
       type: 'audio.direct_error',
@@ -310,7 +311,7 @@ describe('tools, pushes, transcript and cost', () => {
 
   test('the host takes no audio', async () => {
     const { deps } = setup();
-    const s = new OpenAIDirectSession(init(), deps);
-    await expect(s.onMicFrame()).rejects.toThrow(/takes no audio/);
+    const s = openOpenAIDirect(init(), deps);
+    await expect(s.onMicFrame(new Int16Array(1))).rejects.toThrow(/takes no audio/);
   });
 });

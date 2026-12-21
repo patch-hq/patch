@@ -3,11 +3,12 @@
 // cost, provider limits and End. Speech to text, the model and text to speech
 // are fakes; nothing here touches a network or spends anything.
 
+import type { VoiceCall } from '../src/audio/voiceCall.js';
 import { describe, test, expect, vi } from 'vitest';
 import pino from 'pino';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import type { AudioEvent } from '@patch/wire/audio';
-import { CascadeSession, optionalTurnDetector, type CascadeDeps } from '../src/audio/cascade.js';
+import { openCascadeCall, optionalTurnDetector, type CascadeDeps } from '../src/audio/cascade.js';
 import type {
   CascadeModel,
   ChatMessage,
@@ -158,7 +159,7 @@ function setup(
   const model = new FakeModel(rounds);
   const tts = new FakeTts();
   const onFatal = vi.fn();
-  const session = new CascadeSession(init(initOver), {
+  const session = openCascadeCall(init(initOver), {
     logger,
     sendAudio: (e) => events.push(e),
     sendBinary: (p) => binary.push(p),
@@ -186,7 +187,7 @@ async function open(s: ReturnType<typeof setup>): Promise<void> {
 }
 
 /** The user says something: loud frames, then the quiet that ends it. */
-async function speak(session: CascadeSession, loudFrames = 10): Promise<void> {
+async function speak(session: VoiceCall, loudFrames = 10): Promise<void> {
   for (let i = 0; i < loudFrames; i++) await session.onMicFrame(loud());
   for (let i = 0; i < 20; i++) await session.onMicFrame(quiet());
 }
