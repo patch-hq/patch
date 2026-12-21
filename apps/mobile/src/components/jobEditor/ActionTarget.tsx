@@ -4,14 +4,14 @@ import { ChevronDown } from 'lucide-react-native';
 import {
   hostNameOf,
   usePresenceStore,
-  usePreferencesStore,
   withAction,
   withActionKind,
   withChatMode,
   withModel,
   type JobDraft,
 } from '@patch/client';
-import { errorCopy, folderName, lockableAccounts } from '@patch/wire';
+import { errorCopy, folderName } from '@patch/wire';
+import { useAccountChoice } from '../../lib/useAccountChoice';
 import { useRosterRows } from '../../stores/rosterIndex';
 import { useFolderStore } from '../../stores/folderStore';
 import { useUiStore } from '../../stores/uiStore';
@@ -128,29 +128,27 @@ function ChatRecipient({ draft, update }: SectionProps) {
 }
 
 function ModelFields({ draft, update, models }: SectionProps & Pick<Props, 'models'>) {
-  const shared = usePreferencesStore((s) => s.shared?.secrets);
   const { action } = draft;
-  if (action.type !== 'spawn' && action.type !== 'continue') return null;
-  const model = action.model ?? '';
-  const account = action.preferredAccountId ?? '';
-  // A saved model or account stays offered when the lists do not hold it, so editing
-  // another field cannot unpin it.
+  const spawns = action.type === 'spawn' || action.type === 'continue';
+  const model = spawns ? (action.model ?? '') : '';
+  const account = spawns ? (action.preferredAccountId ?? '') : '';
+  const { options, choosable } = useAccountChoice({
+    pinnedId: account,
+    ranOnId: null,
+    model,
+    hostId: spawns ? action.hostId || null : null,
+  }).choice;
+  if (!spawns) return null;
+  // A saved model stays offered when the list does not hold it, so editing another field cannot change it.
   const modelOptions = [
     { id: '', label: 'Host default' },
     ...(model && !models.some((m) => m.id === model) ? [{ id: model, label: model }] : []),
     ...models,
   ];
-  const held = lockableAccounts(shared, model, action.hostId || null).map((a) => ({
-    id: a.id,
-    label: a.label,
+  const accountOptions = options.map((o) => ({
+    id: o.id ?? '',
+    label: o.detail ? `${o.label} · ${o.detail}` : o.label,
   }));
-  const accountOptions = [
-    { id: '', label: 'By strategy' },
-    ...(account && !held.some((a) => a.id === account)
-      ? [{ id: account, label: `${account} (not held)` }]
-      : []),
-    ...held,
-  ];
   return (
     <>
       <Field label="Model">
@@ -167,7 +165,7 @@ function ModelFields({ draft, update, models }: SectionProps & Pick<Props, 'mode
           />
         )}
       </Field>
-      {accountOptions.length > 2 ? (
+      {choosable ? (
         <Field label="Start on account">
           <OptionPicker
             testID="job-spawn-account"

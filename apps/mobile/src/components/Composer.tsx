@@ -235,7 +235,6 @@ export function Composer({
           <Toolbar
             settings={settings}
             setup={setup}
-            hostId={hostId}
             chatHostId={row?.hostId ? row.hostId : null}
             running={isRunning(row)}
             linkDown={link.linkDown}

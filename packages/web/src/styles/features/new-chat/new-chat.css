@@ -157,6 +157,11 @@
   text-align: right;
   white-space: nowrap;
 }
+.new-chat-setup-hint {
+  font-size: var(--text-min);
+  color: var(--ink-3);
+  margin-left: var(--space-xs);
+}
 .new-chat-setup-label.top {
   /* The project cell is taller than its chips (the path line sits under them),
      so the label lines up with the chips, not the middle of the cell. Padding

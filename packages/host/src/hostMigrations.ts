@@ -1,0 +1,34 @@
+// One-time changes to what this host has stored. Each runs once, in order; `host.json` keeps how many have run,
+// and a migration is recorded only after it has finished, so one interrupted by a crash runs again whole.
+
+import type { Daemon } from './chatRunner.js';
+import type { HostStateStore } from './hostState.js';
+
+export interface MigrationInput {
+  daemon: Daemon;
+  secrets: Record<'claude' | 'codex', readonly { id: string; auto?: boolean | undefined }[]>;
+}
+
+/**
+ * A pin is a person's choice (spec/10 § Choosing an account), but the new-chat screen used to pin on its own.
+ * Clear every pin except those to an account outside the order (`auto` off), which only a person could have chosen.
+ */
+function clearAutomaticPins({ daemon, secrets }: MigrationInput): void {
+  const personal = new Set(
+    [...secrets.claude, ...secrets.codex].filter((a) => a.auto === false).map((a) => a.id),
+  );
+  for (const meta of daemon.metaStore.list()) {
+    const pin = meta.preferredAccountId;
+    if (pin !== undefined && !personal.has(pin))
+      daemon.settings.setPreferredAccount(meta.chatId, null);
+  }
+}
+
+const MIGRATIONS: readonly ((input: MigrationInput) => void)[] = [clearAutomaticPins];
+
+export function runHostMigrations(store: HostStateStore, input: MigrationInput): void {
+  for (let done = store.get().migrations ?? 0; done < MIGRATIONS.length; done++) {
+    MIGRATIONS[done]!(input);
+    store.update({ migrations: done + 1 });
+  }
+}

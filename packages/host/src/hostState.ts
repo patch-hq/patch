@@ -159,6 +159,8 @@ const HostStateFile = z
      * granted.
      */
     computerUseAlwaysAllowed: z.boolean().optional(),
+    /** How many of the host's one-time migrations have run (`hostMigrations.ts`). Absent means none. */
+    migrations: z.number().int().nonnegative().optional(),
     /** Screen control's mode on this host (spec/02 § Screen control). Absent means Always ask. */
     screenControl: ScreenMode.optional(),
   })

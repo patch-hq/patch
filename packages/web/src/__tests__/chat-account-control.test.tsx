@@ -38,19 +38,17 @@ describe('AccountControl', () => {
     expect(screen.getByTestId('chat-account')).not.toHaveAttribute('title');
   });
 
-  it('reads Auto with the account the chat is on, and the list says what each choice does', () => {
+  it('reads Automatic with the account the chat is on, and lists Automatic first', () => {
     render(<AccountControl chatId="c1" />);
-    expect(screen.getByTestId('chat-account')).toHaveTextContent('Auto (work)');
+    expect(screen.getByTestId('chat-account')).toHaveTextContent('Automatic · on work');
     act(() => seed({ id: 'a1', label: 'Default' }));
-    expect(screen.getByTestId('chat-account')).toHaveTextContent('Auto (Default)');
+    expect(screen.getByTestId('chat-account')).toHaveTextContent('Automatic · on Default');
     fireEvent.click(screen.getByTestId('chat-account'));
     const options = screen.getAllByRole('option');
-    expect(options[0]).toHaveTextContent('Switch automatically');
-    expect(options[0]).toHaveTextContent('Current: Default');
-    expect(options.slice(1).every((o) => o.textContent?.startsWith('Always '))).toBe(true);
+    expect(options.map((o) => o.textContent)).toEqual(['Automatic✓', 'Default', 'work']);
   });
 
-  it('offers a Bedrock account only for a chat on its own host, as pay per use', () => {
+  it('offers a Bedrock account only for a chat on its own host', () => {
     const bedrock = (hostId: string) => ({
       hostId,
       awsProfile: 'work-bedrock',
@@ -82,9 +80,9 @@ describe('AccountControl', () => {
     render(<AccountControl chatId="c1" />);
     fireEvent.click(screen.getByTestId('chat-account'));
     const labels = screen.getAllByRole('option').map((o) => o.textContent);
-    expect(labels).toContain('Always Work Bedrock (pay per use)');
+    expect(labels).toContain('Work Bedrock');
     expect(labels.some((l) => l?.includes('Client X'))).toBe(false);
-    expect(labels).toContain('Always work');
+    expect(labels).toContain('work');
   });
 
   it('offers an ACP agent’s own accounts for a chat on that agent, so it can be locked', () => {
@@ -116,10 +114,10 @@ describe('AccountControl', () => {
     expect(labels.some((l) => l.includes('Other agent') || l.includes('Default'))).toBe(false);
   });
 
-  it('says Auto, not a bare "Account", before any turn has run', () => {
+  it('says Automatic, not a bare "Account", before any turn has run', () => {
     seed(null);
     render(<AccountControl chatId="c1" />);
-    expect(screen.getByTestId('chat-account')).toHaveTextContent(/^Auto$/);
+    expect(screen.getByTestId('chat-account')).toHaveTextContent(/^Automatic$/);
   });
 
   it('names a locked account without Auto', () => {

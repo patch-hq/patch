@@ -1,4 +1,4 @@
-// Duplicate a chat: a new chat on the same host, folder, model and account.
+// Duplicate a chat: a new chat on the same host, folder and model. The account is not copied: a pin is only ever a person's choice.
 // The transcript is not copied — the host has no way to clone a session — so
 // this is "another chat like this one", opened empty beside the original.
 import { submitChange, type ChatRow } from '@patch/client';
@@ -12,7 +12,6 @@ export async function duplicateChat(row: ChatRow): Promise<void> {
     folder: row.folder,
     ...(row.name ? { name: `${row.name} (copy)` } : {}),
     ...(row.model ? { model: row.model } : {}),
-    ...(row.preferredAccountId ? { preferredAccountId: row.preferredAccountId } : {}),
   });
   openRef({ kind: 'chat', chatId }, 'group');
 }
