@@ -81,7 +81,10 @@ export interface SessionObserver {
   /** True when the failure parked the chat: what is still owed waits for the park to lift. */
   failed(failure: SessionFailure): MaybeAsync<boolean>;
   /** The process kept dying before starting anything: these messages are kept, not run, until the owner delivers them again. */
-  gaveUp(entries: LedgerEntry[], exit: { code: number | null; signal: string | null }): void;
+  gaveUp(
+    entries: LedgerEntry[],
+    exit: { code: number | null; signal: string | null; detail?: string },
+  ): void;
   requiresAction(): void;
   /** The process could not be started: the messages that asked for it are withdrawn and the owner says why. */
   startFailed(entries: LedgerEntry[], error: Error): void;
@@ -569,7 +572,11 @@ export class ChatSession {
     return undefined;
   }
 
-  private onExit(exit: { code: number | null; signal: string | null }): MaybeAsync<void> {
+  private onExit(exit: {
+    code: number | null;
+    signal: string | null;
+    detail?: string;
+  }): MaybeAsync<void> {
     const { ledger } = this.deps;
     const requested = this.closing !== undefined && this.closing !== 'failed';
     this.current = undefined;

@@ -43,7 +43,7 @@ export type SessionEvent =
   | { type: 'requiresAction' }
   | { type: 'failed'; failure: SessionFailure }
   /** The process is gone, however it ended. */
-  | { type: 'exited'; code: number | null; signal: string | null };
+  | { type: 'exited'; code: number | null; signal: string | null; detail?: string };
 
 /** What an agent takes while it is working; what it cannot take waits in the chat's ledger until the agent is idle. */
 export interface Takes {

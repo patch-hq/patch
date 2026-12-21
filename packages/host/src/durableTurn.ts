@@ -145,6 +145,11 @@ export class ClaudeRunner {
     return this.runner.untilGone();
   }
 
+  /** The last of what the agent wrote to stderr: why it died, when it left no exit code. */
+  stderrTail(): string {
+    return this.runner.stderrTail();
+  }
+
   /** The query is over: end claude and its runner if the SDK let go while they were still going. */
   release(): void {
     if (!isDetachingDurableTurns()) this.runner.close();
