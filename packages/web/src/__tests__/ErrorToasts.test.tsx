@@ -1,7 +1,8 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen, fireEvent, act } from '@testing-library/react';
 import { ErrorToasts } from '../components/ErrorToasts.js';
-import { TOAST_TTL_MS, useUiStore } from '../stores/uiStore.js';
+import { TOAST_TTL_MS } from '@patch/client';
+import { useUiStore } from '../stores/uiStore.js';
 import { testTitle } from './helpers/errorTitle.js';
 
 afterEach(() => {

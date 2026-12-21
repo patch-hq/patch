@@ -15,7 +15,8 @@ import {
   byTestId,
   queryHost,
 } from './testUtils/render';
-import { ErrorToasts, TOAST_TTL_MS } from '../src/components/ErrorToasts';
+import { ErrorToasts } from '../src/components/ErrorToasts';
+import { TOAST_TTL_MS } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { testTitle } from './helpers/errorTitle';
 

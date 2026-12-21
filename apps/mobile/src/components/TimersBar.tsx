@@ -3,7 +3,7 @@
 // clock from `endsAt`. The sound of one going off is the phone's own
 // notification (the server pushes it), so this only shows state and stops it.
 
-import { formatDuration, useTimersStore } from '@patch/client';
+import { timerView, useTimersStore } from '@patch/client';
 import React, { useEffect, useState, type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Pause, Play, X } from 'lucide-react-native';
@@ -13,10 +13,7 @@ import { space, textMin, useTheme } from '../lib/theme';
 function TimerRow({ timer, now }: { timer: Timer; now: number }): ReactElement {
   const colors = useTheme();
   const act = useTimersStore((s) => s.act);
-  const ringing = timer.state === 'ringing';
-  const paused = timer.state === 'paused';
-  const name = timer.label !== '' ? timer.label : timer.kind === 'alarm' ? 'Alarm' : 'Timer';
-  const left = paused ? timer.leftMs! : timer.endsAt - now;
+  const { name, ringing, paused, face } = timerView(timer, now);
   const tint = ringing ? colors.amber : colors.ink2;
   return (
     <View
@@ -26,7 +23,7 @@ function TimerRow({ timer, now }: { timer: Timer; now: number }): ReactElement {
     >
       <Text style={{ color: tint, fontSize: textMin }}>{name}</Text>
       <Text testID="timer-left" style={{ color: tint, fontSize: textMin }}>
-        {ringing ? 'Done' : formatDuration(left, 'clock')}
+        {face}
       </Text>
       {!ringing && timer.kind === 'timer' && (
         <Pressable

@@ -85,9 +85,6 @@ export interface UiError {
 }
 
 /** How long an info or ok toast stays up. Errors stay until dismissed. */
-export const TOAST_TTL_MS = 4000;
-/** Toasts shown at once; older ones wait behind. */
-export const TOAST_STACK_MAX = 3;
 
 interface UiState {
   errors: UiError[];

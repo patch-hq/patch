@@ -681,7 +681,7 @@ export interface ErrorToast {
   message: string;
   /**
    * `error` persists until dismissed; `info` and `ok` leave on their own after
-   * `TOAST_TTL_MS`, paused while hovered (spec/14 § Toasts). `ok` has no ×.
+   * `TOAST_TTL_MS` (in @patch/client), paused while hovered (spec/14 § Toasts). `ok` has no ×.
    */
   level: 'error' | 'info' | 'ok';
   /** Re-run the failed thing: drawn as the toast's action, labelled Retry. */
@@ -703,11 +703,6 @@ export interface ErrorToast {
   /** The HTTP status of the failure it reports, if any: a condition raised later takes it down. */
   status?: number;
 }
-
-/** How long an info or ok toast stays up. Errors stay until dismissed. */
-export const TOAST_TTL_MS = 4000;
-/** Toasts shown at once; older ones wait behind them. */
-export const TOAST_STACK_MAX = 3;
 
 /** The goal editor opened on a chat; `text` pre-fills a new goal, `onConfirmed` runs once it is set. */
 export interface GoalEditorTarget {
