@@ -58,7 +58,6 @@ describe('a subagent that hits a usage limit', () => {
             accessToken: 'tok',
             accountId: 'a1',
           }),
-          label: () => 'Work',
           limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
         }),
         { accounts: ['a1'], now: () => NOW },
@@ -85,7 +84,7 @@ describe('a subagent that hits a usage limit', () => {
     const msg = fromAgent()[0]!;
     expect(msg).toContain('OUT OF CREDIT');
     expect(msg).not.toContain('FAILED');
-    expect(msg).toContain('Work');
+    expect(msg).toContain('a1');
     // Told in the account's zone (London in this suite), zone named.
     expect(msg).toMatch(/resumes automatically at .*\d\d:\d\d (GMT|BST)/);
     expect(daemon.delegates.list(parentChatId)).toEqual([

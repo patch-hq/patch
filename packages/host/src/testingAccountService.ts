@@ -63,6 +63,8 @@ export function withAvailability(
     reachable?: (origin: string) => Promise<boolean>;
     now?: () => number;
     accounts?: string[];
+    /** The provider adapters the owners consult; a stub by default. */
+    adapters?: ProviderAdapters;
   } = {},
 ): { accountService: AccountService; availability: Availability } {
   const state = o.state ?? testAccountState(o.accounts, { ...(o.now ? { now: o.now } : {}) });
@@ -70,7 +72,9 @@ export function withAvailability(
     accountScope: () => 'claude',
     resolveCredential: accountService.resolveCredential,
   } as unknown as ProviderAdapter;
-  const adapters = { claude: adapter, codex: adapter, acp: adapter } as unknown as ProviderAdapters;
+  const adapters =
+    o.adapters ??
+    ({ claude: adapter, codex: adapter, acp: adapter } as unknown as ProviderAdapters);
   const availability = createAvailability({
     chooser: state.chooser,
     directory: state.directory,

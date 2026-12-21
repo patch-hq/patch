@@ -108,7 +108,7 @@ describe('a limit failure', () => {
     const last = lastOwed(events);
     expect(last?.resumeAt).toBe(RESETS_AT);
     expect(last?.scope).toBe('week');
-    expect(last?.accountLabel).toBe('Default');
+    expect(last?.accountLabel).toBe('a1');
     expect(last?.resetsAt).toBe(RESETS_AT);
     // The provider's sentence, kept where a diagnosis needs it.
     expect(last?.message).toContain('spend limit');

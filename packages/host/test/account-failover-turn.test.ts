@@ -11,7 +11,11 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { limitError } from './limitErrors.js';
-import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import {
+  fakeAccountService,
+  testAccountState,
+  withAvailability,
+} from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -40,6 +44,7 @@ function setup(script: Array<'spent' | 'crash' | 'ok'>) {
       return gen();
     },
   });
+  const state = testAccountState(['a1', 'a2'], { now: () => NOW });
   const daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(home),
@@ -50,17 +55,17 @@ function setup(script: Array<'spent' | 'crash' | 'ok'>) {
           ranOn.push(turn?.chosenAccountId);
           return { ok: true as const, accessToken: 'tok', accountId: turn?.chosenAccountId };
         },
-        label: (_m, id) => id,
-        spent: (_m, id) => ({ spent: id === 'a1' }),
+        label: (id) => id,
+        spent: (id) => ({ spent: id === 'a1' }),
       }),
-      { accounts: ['a1', 'a2'], now: () => NOW },
+      { state, now: () => NOW },
     ),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
     generateChatId: () => 'chat-1',
   });
-  return { daemon, events, folder, ranOn, prompts };
+  return { daemon, events, folder, ranOn, prompts, state };
 }
 
 /** The turn has ended or is waiting, and nothing is still being worked. */
@@ -120,11 +125,11 @@ describe('a spent account moves the chat on and the turn runs again', () => {
 
 describe('a failure that is not about credit does not spend an account', () => {
   it('ends the turn with its own error and marks nothing', async () => {
-    const { daemon, events, folder } = setup(['crash']);
+    const { daemon, events, folder, state } = setup(['crash']);
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await settled(daemon, chatId);
-    expect(daemon.availability.accounts.snapshot()).toEqual([]);
+    expect(state.ledger.entries()).toEqual([]);
     expect(events.filter((e) => e.type === 'chat.error')).toHaveLength(1);
     expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
     daemon.shutdown();

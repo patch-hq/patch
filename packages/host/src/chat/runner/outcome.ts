@@ -33,6 +33,8 @@ export type Verdict =
       /** Nothing named the cause: logged raw and tagged, to be found and named. */
       unclassified?: true;
       history?: HistoryWriteError;
+      /** The chat is told and stays re-runnable, not errored: the person fixes the credential and sends again. */
+      idle?: true;
     };
 
 export interface JudgeFacts {
@@ -95,7 +97,7 @@ export async function judge(err: unknown, f: JudgeFacts): Promise<Verdict> {
   }
   if (traits.credentialRejection?.matches(message)) {
     const said = f.rejected(message);
-    return { kind: 'ends', code: said.code, message: said.message };
+    return { kind: 'ends', code: said.code, message: said.message, idle: true };
   }
   if (err instanceof PermissionModeDowngradedError) return ends('permission_mode_downgraded');
   if (traits.sessionLost(err)) {

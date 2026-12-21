@@ -61,6 +61,7 @@ export function createAvailability(o: {
     const info = o.accounts.limitInfo(w.accountId);
     const routing = o.accounts.routing(model);
     const text = waitText(w);
+    const refused = o.ledger.blocking(w.accountId, model);
     return {
       kind: 'wait',
       reason: {
@@ -77,7 +78,7 @@ export function createAvailability(o: {
           ...(info?.overageBlocked ? { overageBlocked: true } : {}),
           ...(info?.overageReason !== undefined ? { overageReason: info.overageReason } : {}),
           ...(routing !== undefined ? { routing } : {}),
-          message: o.ledger.blocking(w.accountId, model)?.reason ?? text,
+          message: refused?.source === 'refusal' ? refused.reason : text,
         },
       },
       ...(w.resetsAt !== undefined ? { until: w.resetsAt } : {}),

@@ -231,7 +231,8 @@ export class ChatEvents {
   backgroundFailure(chatId: string, what: string, err: unknown): void {
     const message = `${what}: ${err instanceof Error ? err.message : String(err)}`;
     this.host.logger.warn({ chatId, err }, message);
-    if (!this.host.chatState.has(chatId)) return;
+    // A chat removed while it ran has nowhere to show it.
+    if (!this.host.chatState.has(chatId) || !this.host.metaStore.read(chatId)) return;
     this.emit({
       type: 'chat.error',
       chatId,

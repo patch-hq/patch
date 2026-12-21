@@ -8,7 +8,7 @@ import { HostStateStore } from '../src/hostState.js';
 import { runHostMigrations } from '../src/hostMigrations.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const account = (id: string, auto: boolean) => ({ id, label: id, connected: true, auto });
 
@@ -20,7 +20,7 @@ async function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

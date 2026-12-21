@@ -8,13 +8,16 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatBranchesEvent, WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
-import { AccountAvailability } from '../src/availability/index.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import {
+  fakeAccountService,
+  testAccountState,
+  withAvailability,
+} from '../src/testingAccountService.js';
 import { limitError } from './limitErrors.js';
 import { readBack } from './helpers/readBack.js';
 import { sideAt } from './forkPointFromLog.js';
@@ -34,11 +37,8 @@ function world(opts: { accounts?: string[]; reachable?: () => Promise<boolean> }
   const home = mkdtempSync(join(tmpdir(), 'patch-runner-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-runner-f-')));
   mkdirSync(folder, { recursive: true });
-  const marksPath = join(
-    mkdtempSync(join(tmpdir(), 'patch-runner-m-')),
-    'account-availability.json',
-  );
   const clock = { now: NOW };
+  const state = testAccountState(opts.accounts ?? ['a1'], { now: () => clock.now });
   const script: Step[] = [];
   const runs: { prompt: string; model: string | undefined }[] = [];
   const backend: SdkBackend = withSessions({
@@ -55,11 +55,6 @@ function world(opts: { accounts?: string[]; reachable?: () => Promise<boolean> }
   });
   const hosts: Daemon[] = [];
   const start = (events: WireEvent[] = []) => {
-    const marks = new AccountAvailability({
-      path: marksPath,
-      logger: { warn: () => {}, error: () => {} },
-      now: () => clock.now,
-    });
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
@@ -71,11 +66,10 @@ function world(opts: { accounts?: string[]; reachable?: () => Promise<boolean> }
             accessToken: 'tok',
             accountId: turn?.chosenAccountId,
           }),
-          label: (_m, id) => id,
+          label: (id) => id,
         }),
         {
-          accounts: opts.accounts ?? ['a1'],
-          availability: marks,
+          state,
           now: () => clock.now,
           ...(opts.reachable ? { reachable: opts.reachable } : {}),
         },
@@ -86,7 +80,7 @@ function world(opts: { accounts?: string[]; reachable?: () => Promise<boolean> }
       generateChatId: () => 'chat-1',
     });
     hosts.push(daemon);
-    return { daemon, marks, events };
+    return { daemon, ledger: state.ledger, events };
   };
   return { folder, script, runs, clock, start };
 }
@@ -107,17 +101,14 @@ async function chatOn(w: World, model = MODEL_A) {
 describe('a turn refused for want of credit', () => {
   it('waits with the real reason, however soon a probe reads the account as fine, and is never stuck running', async () => {
     const w = world();
-    const { daemon, marks, events, chatId } = await chatOn(w);
+    const { daemon, ledger, events, chatId } = await chatOn(w);
     w.script.push(limitError(NEEDS_CREDITS, { resetsAt: NOW + 3_600_000 }));
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('limit'));
 
     // The probe measures the session and week windows only, both healthy, 650ms after the refusal.
     w.clock.now += 650;
-    marks.noteReading(
-      { id: 'a1' },
-      { at: w.clock.now, measured: ['session', 'week', 'unscoped'], blocked: {} },
-    );
+    ledger.creditSeen('a1', w.clock.now, ['session', 'week', 'unscoped']);
     await settle();
 
     expect(waits(daemon, chatId)).toBe('limit');
@@ -177,19 +168,16 @@ describe('a turn refused for want of credit', () => {
 });
 
 describe('a turn whose credential was refused', () => {
-  it('waits for a sign-in, and goes on when the account has one', async () => {
+  it('ends with the rejection written once, and tells Settings', async () => {
     const w = world();
-    const { daemon, marks, events, chatId } = await chatOn(w);
+    const { daemon, events, chatId } = await chatOn(w);
     w.script.push(new Error('API Error: 401 authentication_error: invalid bearer token'));
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-    await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('signedOut'));
+    await vi.waitFor(() => expect(errors(events)).toHaveLength(1));
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(true);
-    expect(errors(events)).toEqual([]);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
-
-    marks.noteSignedIn('a1');
-    await vi.waitFor(() => expect(w.runs).toHaveLength(2));
-    await vi.waitFor(() => expect(daemon.sessionTurns.owes(chatId)).toBe(false));
+    await vi.waitFor(() => expect(daemon.chatState.get(chatId)?.activity).toBe('idle'));
+    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+    expect(w.runs).toHaveLength(1);
   });
 });
 
@@ -290,10 +278,7 @@ describe('a side branch that waits', () => {
       return run(o);
     };
     const events: WireEvent[] = [];
-    const marks = new AccountAvailability({
-      path: join(mkdtempSync(join(tmpdir(), 'patch-runner-sm-')), 'm.json'),
-      logger: { warn: () => {}, error: () => {} },
-    });
+    const state = testAccountState(['a1']);
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-runner-sh-'))),
@@ -307,7 +292,7 @@ describe('a side branch that waits', () => {
             accountId: turn?.chosenAccountId,
           }),
         }),
-        { accounts: ['a1'], availability: marks },
+        { state },
       ),
       emit: (e) => events.push(e),
       logger: silent,
@@ -327,7 +312,7 @@ describe('a side branch that waits', () => {
     const branchId = events
       .filter((e): e is ChatBranchesEvent => e.type === 'chat.branches')
       .at(-1)!.branches[1]!.branchId;
-    return { daemon, marks, chatId, branchId, credit, prompts, events };
+    return { daemon, ledger: state.ledger, chatId, branchId, credit, prompts, events };
   }
 
   it('waits on its own branch, leaves the chat alone, and carries on there when the account is signed back in', async () => {

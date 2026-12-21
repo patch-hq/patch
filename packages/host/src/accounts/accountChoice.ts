@@ -124,6 +124,13 @@ export class AccountChooser {
     const held = source.held(req.scope);
     if (req.chosen !== undefined) {
       const account = held.find((a) => a.id === req.chosen);
+      if (
+        account &&
+        req.starting &&
+        req.pin === undefined &&
+        source.strategy(req.scope) === 'round-robin'
+      )
+        this.#lastStart.set(req.scope, account.id);
       return account !== undefined
         ? { account }
         : { refused: { kind: 'absent', reason: `Account ${req.chosen} is no longer held here.` } };

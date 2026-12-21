@@ -21,11 +21,6 @@ function build(): ClaudeAccounts {
     sdkBackend: 'mock',
     claudeCredentialsPath: undefined,
     credentialOk: true,
-    availability: new AccountAvailability({
-      path: join(home, 'account-availability.json'),
-      logger: { warn: () => {}, error: () => {} },
-      now: () => Date.now(),
-    }),
   });
 }
 

@@ -22,7 +22,6 @@ const go = (accountId: string | undefined): RunAnswer => ({ kind: 'go', accountI
 function facts(over: Partial<JudgeFacts> & { after?: RunAnswer; reachable?: boolean } = {}) {
   const calls = {
     refusals: [] as string[],
-    rejected: [] as string[],
     failures: [] as string[],
     forgot: 0,
     signedOut: 0,
@@ -33,12 +32,9 @@ function facts(over: Partial<JudgeFacts> & { after?: RunAnswer; reachable?: bool
     stopStated: false,
     historyFailure: undefined,
     availability: {
-      accounts: {
-        noteRefusal: (a: { id: string }) => {
-          calls.refusals.push(a.id);
-          return true;
-        },
-        noteCredentialRejected: (a: { id: string }) => void calls.rejected.push(a.id),
+      noteRefusal: (id: string) => {
+        calls.refusals.push(id);
+        return true;
       },
       reachability: {
         noteFailure: async (origin: string) => {
@@ -50,7 +46,10 @@ function facts(over: Partial<JudgeFacts> & { after?: RunAnswer; reachable?: bool
     ask: async () => over.after ?? go('a2'),
     went: go('a1'),
     session: { has: () => true, forget: () => void calls.forgot++ },
-    signedOut: () => void calls.signedOut++,
+    rejected: () => {
+      calls.signedOut++;
+      return { code: 'claude_unauthenticated' as const, message: 'sign in' };
+    },
     ...over,
   };
   return { f, calls };
@@ -112,11 +111,10 @@ describe('Q3: what came back', () => {
     expect(await judge(limitError('limit'), f)).toEqual({ kind: 'again' });
   });
 
-  it('a rejected credential is handed to the account and told to Settings', async () => {
-    const { f, calls } = facts({ after: { kind: 'wait', reason: { kind: 'network' } } });
+  it('a rejected credential is told to Settings and ends the turn with the rejection', async () => {
+    const { f, calls } = facts();
     const v = await judge(new Error('authentication_error: invalid bearer token'), f);
-    expect(v).toEqual({ kind: 'again' });
-    expect(calls.rejected).toEqual(['a1']);
+    expect(v).toMatchObject({ kind: 'ends', message: 'sign in' });
     expect(calls.signedOut).toBe(1);
   });
 

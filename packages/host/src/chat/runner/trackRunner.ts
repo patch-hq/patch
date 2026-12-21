@@ -309,7 +309,7 @@ export class TrackRunner {
       seq: run.events.nextSeq(),
       ...(run.userMessageSeq !== undefined ? { causeSeq: run.userMessageSeq } : {}),
     };
-    if (!this.o.side()) {
+    if (!this.o.side() && !v.idle) {
       const detail = { code: v.code, message: v.message, at: host.now() };
       host.chatState.setLastError(chatId, detail);
       host.metaStore.update(chatId, (m) => ({ ...m, lastError: detail, updatedAt: detail.at }));

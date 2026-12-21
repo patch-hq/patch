@@ -22,11 +22,14 @@ import { AccountLedger } from '../src/accounts/ledger.js';
 import { acpProvider } from '../src/acpProvider.js';
 import { codexProvider } from '../src/codexProvider.js';
 import { Daemon } from '../src/chatRunner.js';
-import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import {
+  fakeAccountService,
+  testAccountState,
+  withAvailability,
+} from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const NOW = Date.UTC(2026, 10, 23, 15);
@@ -151,7 +154,7 @@ describe('no provider starts a turn on a spent account', () => {
 });
 
 describe('a turn with nowhere to run does not start', () => {
-  function setup(credential: OAuthCheckResult) {
+  function setup(mark: (ledger: AccountLedger) => void) {
     const home = mkdtempSync(join(tmpdir(), 'patch-spent-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-spent-folder-')));
     const events: WireEvent[] = [];
@@ -165,55 +168,43 @@ describe('a turn with nowhere to run does not start', () => {
         return gen();
       },
     });
-    const asked: Array<string | undefined> = [];
+    const state = testAccountState(['a', 'b'], { now: () => NOW });
+    mark(state.ledger);
     let id = 0;
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(backend),
-      accountService: fakeAccountService({
-        resolveCredential: async () => credential,
-        nextAfterExhausted: (_chatId, spent) => {
-          asked.push(spent);
-          return undefined;
-        },
-        hostOutOfCredit: () => true,
-      }),
-
+      ...withAvailability(fakeAccountService(), { state, now: () => NOW }),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => NOW,
       generateChatId: () => `chat-${++id}`,
     });
-    return { daemon, events, folder, calls, asked };
+    return { daemon, events, folder, calls };
   }
 
   it('every account spent: parked as a limit until the earliest reset, and no model is asked', async () => {
-    const resetsAt = NOW + 2 * HOUR;
-    const { daemon, events, folder, calls, asked } = setup({
-      ok: false,
-      reason: waitText({ accountId: 'b', label: 'B', kind: 'limit', resetsAt, pinned: false }),
-      limit: { accountId: 'b', resetsAt },
+    const { daemon, events, folder, calls } = setup((ledger) => {
+      ledger.mark('a', refusal(NOW + 5 * HOUR));
+      ledger.mark('b', refusal(NOW + 2 * HOUR));
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(calls.n).toBe(0);
-    // The limit is blamed on the account it waits on.
-    expect(asked).toEqual(['b']);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
     const block = lastOwed(events, chatId);
     expect(block?.accountId).toBe('b');
-    expect(block?.resetsAt).toBe(resetsAt);
+    expect(block?.resetsAt).toBe(NOW + 2 * HOUR);
   });
 
   it('out of credit with no reset: stopped, no timer, and no model is asked', async () => {
-    const { daemon, events, folder, calls } = setup({
-      ok: false,
-      reason: waitText({ accountId: 'a', label: 'A', kind: 'out', pinned: false }),
-      limit: { accountId: 'a', kind: 'out' },
+    const { daemon, events, folder, calls } = setup((ledger) => {
+      ledger.mark('a', { kind: 'out', source: 'refusal', reason: 'out of credit' });
+      ledger.mark('b', { kind: 'out', source: 'refusal', reason: 'out of credit' });
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(calls.n).toBe(0);
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
     expect(lastOwed(events, chatId)?.resumeAt).toBeUndefined();
