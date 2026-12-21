@@ -6,7 +6,7 @@ import {
   usePresenceStore,
   type CredentialPlatform,
 } from '../../src/index.js';
-import { isNotReached } from '../../src/rest/hold.js';
+import { isNotReached, linkSuspect } from '../../src/rest/hold.js';
 import { platformBase } from '../memory.js';
 
 const credential: CredentialPlatform = {
@@ -46,6 +46,20 @@ describe('isNotReached', () => {
 });
 
 describe('a request with no answer', () => {
+  it('while the socket reads connected, asks the link to prove itself, and goes again when it does', async () => {
+    const suspect = vi.fn(() => link('reconnecting'));
+    const off = linkSuspect.subscribe(suspect);
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce(answer({ ok: true }));
+    const done = request('/api/x');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(suspect).toHaveBeenCalledOnce();
+    link('connected');
+    await expect(done).resolves.toEqual({ ok: true });
+    off();
+  });
+
   it('holds until the link comes back, then goes again, and the caller sees no failure', async () => {
     fetchMock
       .mockRejectedValueOnce(new TypeError('Network request failed'))

@@ -5,7 +5,7 @@
 A chat is one agent session pinned to a host and a folder on that host. Analogous to running an agent CLI inside that folder on that host, except the session is persistent, routable, and observable from other surfaces.
 
 - Identity: `chatId` (ULID, prefix-matchable like Happy's session IDs).
-- Host: `hostId`, chosen at spawn alongside the folder and fixed for the chat's life. Moving to another host starts a new linked chat there (§ Moving to another host). A chat on an offline host stays visible and readable, and a message sent to it is held by the server, on disk so a server restart does not lose it, and delivered when the host reconnects (`12-error-and-offline.md` § Host-offline UX). Spawning a new chat on an offline host is refused up front instead, since its folder cannot be validated (§ Spawn).
+- Host: `hostId`, chosen at spawn alongside the folder and fixed for the chat's life. Moving to another host starts a new linked chat there (§ Moving to another host). A chat on an offline host stays visible and readable, and a message sent to it is held by the server, on disk so a server restart does not lose it, and delivered when the host reconnects (`12-error-and-offline.md` § Host-offline UX). A new chat for an offline host is accepted too (§ Spawn).
 - Name: short human-readable label for the sidebar. AI-summarised from the chat's first user message — as soon as that message is accepted (not once the turn settles), the host fires a cheap one-shot model query over it (a Codex/ChatGPT chat is titled on its own model, like its goal check, since a Codex-only host has no Claude account) and stores the resulting 2–6-word Title-Case summary in `meta.json.name`. Triggered ONCE per chat, asynchronously and non-blocking, so a long-running turn never delays the title landing, and only for ordinary chats (special threads keep their fixed names). A job-spawned chat gets exactly this one user message and no other, so that single trigger gets two real attempts (a short delay apart) before giving up — a transient error or empty first reply must not permanently strand it as "New chat" with no later message able to retry it. Until a title lands — or once both attempts fail/return empty — `name` stays `null` and the surface shows "New chat" (never the folder basename: two chats in one folder would then carry the same title, and it reads as a real name rather than as "not named yet"); the title comes only from the summariser, so a raw `[Attachments]` path stays out of it. Renameable from any surface: a rename stores the name in `meta.json.name`, and clearing it to empty stores `null` so the surface goes back to "New chat". Because the summariser is only triggered over a chat whose `name` is still `null`, a rename is never overwritten — including one made before generation lands. Special threads are not renameable.
   **Ambiguous titles.** When a title is shared by chats on more than one host, a list row names its host (the host's name, as on the chat bar) beneath the title, on web and phone; a title unique to one host, or repeated only within one host, carries no host.
 - Current status: what a chat IS to the user, carried on `chat.state` as `statusKind` + a one-line `statusSummary` (not shown in the sidebar; other surfaces such as notifications and the snooze sheet still use it). Three kinds put a chat in the list and one keeps it out — `question` (blocked on the user: an answer, a decision, or a thing only a person can do in the world), `report` (not blocked, but the agent has elected to say this is worth seeing) and `complete` (finished, nothing outstanding — a hidden job that ends `complete` does not come into the list; it stays in Hidden, § Chat model). A permission prompt is the fourth way into the list but is not a kind: it is a live request derived from `pendingPermissions`.
@@ -33,8 +33,9 @@ A chat is one agent session pinned to a host and a folder on that host. Analogou
 Caller provides:
 
 - `hostId` — the host to run on. Required. A spawn naming an unregistered host
-  is an error, and one naming an offline host is rejected up front with the host
-  named.
+  is an error. One naming an offline host is accepted: the server holds the spawn
+  in that host's inbox, the chat exists at once under the `chatId` the device chose
+  (optional; the server allocates one without it), and the host starts it on return.
 - `folder` — absolute path on that host. Paths are scoped to their host: the same
   string on two hosts means two different directories.
 - `model` — optional, and from that host's catalogue (`02-host.md` § Model
@@ -547,7 +548,7 @@ the same gesture made after choosing the host.
 - Each host publishes its own folder registry and recent list, and a host's
   folders are only ever offered while that host is chosen, so two hosts sharing
   a path string stay two directories.
-- An offline host is listed, marked offline, and cannot be chosen.
+- An offline host is listed, marked offline, and can be chosen: the chat starts when it returns.
 - Changing the host keeps the chosen folder only if the new host has a folder at
   that path; otherwise the folder clears.
 - The picker defaults to the last used (host, folder) pair, and a draft keeps

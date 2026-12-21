@@ -654,8 +654,8 @@ This is not a fallback, which the principles forbid (`principles.md`). A
 fallback invents a value the sender did not send. This discards a value the
 reader cannot use, or carries one it cannot interpret, and says so: every kind
 is counted per process (`wireCompatStats()` — `unknownFields`, `unknownTypes`,
-`unknownValues`, `unreadable`) and reported by the connection diagnostics
-screen (`12-error-and-offline.md` § Connection diagnostics screen). The server
+`unknownValues`, `unreadable`) and reported by the Connection page
+(`12-error-and-offline.md` § Connection page). The server
 logs each kind once per sender (`wire-ingress.ts`), not once per frame.
 
 Refused frames are said once, not per frame. A host link tells the user once

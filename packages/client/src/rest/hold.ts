@@ -1,4 +1,8 @@
+import { createSignal } from '../connection/signal.js';
 import { usePresenceStore } from '../stores/presenceStore.js';
+
+/** A request got no answer while the socket still reads connected: the link has to prove itself now. */
+export const linkSuspect = createSignal<void>();
 
 const NOT_REACHED =
   /network request failed|fetch failed|failed to fetch|load failed|network connection was lost|unknownhost|unable to resolve host|enotfound|eai_again|econnrefused|econnreset|etimedout|ehostunreach|enetunreach|connection refused|connection reset|software caused connection abort|\bssl\b|handshake|network is unreachable|internet connection appears to be offline/i;
@@ -40,6 +44,7 @@ export async function holdUntilReached<T>(
       return await send();
     } catch (e) {
       if (!isNotReached(e)) throw e;
+      if (usePresenceStore.getState().connection === 'connected') linkSuspect.emit();
       await nextLinkUp(signal);
     }
   }
