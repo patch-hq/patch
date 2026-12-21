@@ -58,7 +58,9 @@
       var fit = avail > 0 ? Math.min(1, avail / w) : 1;
       var gap = 2 * (parseFloat(getComputedStyle(sizer).marginTop) || 0);
       var h = Math.max(0, stage.clientHeight - gap) / fit;
-      var capped = view.device === 'desktop' && !page;
+      // A sandboxed design (the shared view) can't be read, so it can't be told apart from a page.
+      var d = frame.contentDocument;
+      var capped = view.device === 'desktop' && !page && d !== null;
       if (capped) h = Math.min(h, w);
       view.scale = fit * view.zoom;
       wrap.style.width = w + 'px';
@@ -67,9 +69,7 @@
       sizer.style.width = w * view.scale + 'px';
       sizer.style.height = h * view.scale + 'px';
       wrap.dataset.scale = String(view.scale);
-      // The frame's document is unreadable when the design is sandboxed (the shared view).
-      var d = frame.contentDocument;
-      if (capped && d && d.documentElement.scrollHeight > d.documentElement.clientHeight + 1) {
+      if (capped && d.documentElement.scrollHeight > d.documentElement.clientHeight + 1) {
         page = true;
         return layout();
       }
