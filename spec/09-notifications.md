@@ -140,19 +140,32 @@ While a chat has open cards it needs the user, exactly as a declared `question` 
 
 The tool's description steers agents: a decision card for anything the user will not answer within the minute, `AskUserQuestion` only for a quick question while the user is plainly present, and never a decision asked in prose. One decision per card, a title that is the question itself, context only as long as it takes to decide, the draft itself rather than a description of it, and refs for PRs, files and Pads so the context stays readable.
 
-## `patch_surface` — bring the chat back, with a push
+## `patch_report` — a report the user reads on its own
 
-The third and only agent-elected way into the sidebar (`04-chats-and-folders.md` § Chat model):
+The third and only agent-elected way into the sidebar (`04-chats-and-folders.md` § Chat model), and the way an agent hands the user a finished piece of work to read without the working that led to it: the morning email digest, the overnight bug hunt, the week's listings.
 
 ```typescript
-patch_surface({
-  summary: string, // ≤200 chars
+patch_report({
+  title: string, // ≤120 chars, one line: the finding itself
+  body: string, // ≤8000 chars of markdown: the report, written to be read with nothing else on screen
 });
+// → { id }
 ```
 
-A permission is a request the platform is holding and a question is the chat being stuck; surfacing is a judgement. Of twenty jobs that ran overnight, this is one of the one or two worth a person's morning. It takes the chat out of Archived and puts `summary` on its row, and it **sends a normal push** (`"<chat>: <summary>"`, routed like any message, held back while the user is active at a computer). Bringing a chat back and telling the user are one act, so the agent never needs a separate `patch_notify`. It was called `patch_report` and was silent; the name was unclear and the silence meant a hidden chat could come back with nobody told.
+A permission is a request the platform is holding and a question is the chat being stuck; a report is a judgement. Of twenty jobs that ran overnight, it is one of the one or two worth a person's morning. One call does four things:
 
-Because the agent elects it, the bar belongs in each job's own prompt: a run that did what it always does and found nothing unusual says nothing and stays hidden. `summary` is the finding itself ("the backup has been failing silently since Tuesday"), not a description of the run ("backup check complete"). Use `patch_notify` instead only to interrupt without surfacing the chat, or at a higher importance when it is urgent now.
+- Keeps the report. The host relays it to the server (`POST /api/reports/agent`, the chat named by the host, never by the model), which stores it (`01-server.md` § Reports) and answers its id. A server that cannot store it fails the call and nothing else happens.
+- Declares the chat's status `report` with `title` as its summary (`04-chats-and-folders.md` § Chat model): it takes the chat out of Archived and shows it through Hidden and Snooze while the report stands.
+- Sends a normal push, `"<chat>: <title>"`, routed like any message and held back while the user is active at a computer. It carries `kind: 'report'` and `reportId`: a tap on a phone opens that report (`15-design-mobile.md` § Reports); a computer opens the chat. The agent never needs a separate `patch_notify`.
+- Shows in the transcript as the report itself (`14-design-web.md` § Reports), so the chat's working stays above it and the report reads apart from it.
+
+The report then stands in the Inbox (`14-design-web.md` § Inbox) and as the chat's Triage card until the user is done with it (§ Done below).
+
+Because the agent elects it, the bar belongs in each job's own prompt: a run that did what it always does and found nothing unusual says nothing and stays hidden. `title` is the finding itself ("the backup has been failing silently since Tuesday"), not a description of the run ("backup check complete"); `body` is what the user needs and nothing about how the agent got there. Use `patch_notify` instead only to interrupt without a report, or at a higher importance when it is urgent now. A question goes in `patch_decide`, never in a report.
+
+It replaces `patch_surface`, which put one line on the chat's row and pushed it; that tool is gone, and a call to it is an unknown tool.
+
+Done. A report is open until the user is done with it, then done for good; nothing reopens it. Done is one fact on the server, so every surface agrees: Done on its Inbox card, and handling the chat's Triage card (a reply that reached the agent, or Mark read), each mark every open report of that chat done (`POST /api/reports/:id/done`, `POST /api/reports/done {chatId}`). Opening the chat clears the row's `report` status as before but leaves the report open in the Inbox: reading the transcript is not reading the report.
 
 ## `patch_call` — the phone-call escalation tool
 
@@ -435,7 +448,7 @@ The message names the chat and what is being asked: the question text itself for
 
 ## Snoozed chats
 
-A snoozed chat (`04-chats-and-folders.md` § Snooze) produces no notification of any kind on any channel — push/FCM, desktop, the in-app toast and the bell — for completion, `patch_surface`, `patch_call` and errors. Three things get through: a chat that needs the user is shown while it does (`snoozeShown`), and its notifications — a permission or `AskUserQuestion`, a declared question or report, an error given up on — are delivered as for any chat; and what the agent itself chooses to send, `patch_notify` and `patch_ask_human`, is delivered, bell included, with the result saying `snoozed: true` so the chat knows to keep alerting for anything the user needs to see. An `urgent` one also shows the chat as needing you, without ending the snooze. The rule is applied once, where every notification is routed (the server's notification router, the bell's log and the call orchestrator), by looking the chat up at the moment the notification would be sent. A dropped notification is not queued and is not replayed when the snooze ends; the Back state replaces it (`04-chats-and-folders.md` § Back). A permission prompt that expires still expires, and finished chats (`06-threads-manager-speakers.md` § Finished chats) skips snoozed chats.
+A snoozed chat (`04-chats-and-folders.md` § Snooze) produces no notification of any kind on any channel — push/FCM, desktop, the in-app toast and the bell — for completion, `patch_report`, `patch_call` and errors. Three things get through: a chat that needs the user is shown while it does (`snoozeShown`), and its notifications — a permission or `AskUserQuestion`, a declared question or report, an error given up on — are delivered as for any chat; and what the agent itself chooses to send, `patch_notify` and `patch_ask_human`, is delivered, bell included, with the result saying `snoozed: true` so the chat knows to keep alerting for anything the user needs to see. An `urgent` one also shows the chat as needing you, without ending the snooze. The rule is applied once, where every notification is routed (the server's notification router, the bell's log and the call orchestrator), by looking the chat up at the moment the notification would be sent. A dropped notification is not queued and is not replayed when the snooze ends; the Back state replaces it (`04-chats-and-folders.md` § Back). A permission prompt that expires still expires, and finished chats (`06-threads-manager-speakers.md` § Finished chats) skips snoozed chats.
 
 ## Batch check-in
 

@@ -1,0 +1,39 @@
+{
+ "screens": [
+  {
+   "id": "inbox",
+   "name": "Inbox: questions and reports",
+   "path": "index.html"
+  },
+  {
+   "id": "triage",
+   "name": "Triage: a report in the queue",
+   "path": "triage.html"
+  },
+  {
+   "id": "chat",
+   "name": "In the chat: working, then the report",
+   "path": "chat.html"
+  },
+  {
+   "id": "phone-inbox",
+   "name": "Phone: Inbox",
+   "path": "phone-inbox.html"
+  },
+  {
+   "id": "phone-report",
+   "name": "Phone: opened from the notification",
+   "path": "phone-report.html"
+  },
+  {
+   "id": "phone-triage",
+   "name": "Phone: Triage",
+   "path": "phone-triage.html"
+  },
+  {
+   "id": "phone-chat",
+   "name": "Phone: in the chat",
+   "path": "phone-chat.html"
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+/* Agent reports — only what the real stylesheet does not already have. */
+
+/* Inbox: every card is a report, so no chip; the chat it came from leads. */
+.report-card .report-from { color: var(--ink-2); font-weight: 600; }
+.report-card .inbox-title { font-size: var(--text-lg, 18px); }
+.report-card .inbox-card-head .triage-open { margin: -4px -6px -4px 0; }
+.report-done-head { background: none; border: 0; cursor: pointer; padding: 12px 0 0; font: inherit; }
+.report-done-head svg { color: var(--ink-3); }
+
+/* Triage: the report's own title above its body. */
+.report-in-triage .report-title { margin: 4px 0 6px; font-size: var(--text-md); font-weight: 600; color: var(--ink); }
+
+/* In the chat: the report is one block in the transcript, the same card as the Inbox. */
+.report-block { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; padding: 14px 16px;
+  border: 1px solid var(--accent-soft); border-radius: var(--radius); background: var(--bg-elevated); }
+
+@media (max-width: 760px) {
+  .sb, .sidebar-backdrop { display: none !important; }
+}
+.report-in-triage .report-title, .report-block .inbox-title { font-size: var(--text-lg, 18px); }
+.inbox-list .inbox-group { padding: 8px 0 0; }
+.inbox-list .dc-deck { margin: 0; }
+.inbox-list > *, .inbox-list .dc-deck > * { flex-shrink: 0; } .inbox-list .decision { max-height: none; }
+/* Triage's reply box: the input (add, dictate) and send, nothing else. */
+.composer.is-compact .composer-row { flex-direction: row; align-items: center; gap: 8px; }
+.composer.is-compact .composer-field { flex: 1; min-width: 0; }
+.triage-list { padding-top: 16px; }
