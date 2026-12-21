@@ -75,7 +75,7 @@ describe('needs the user', () => {
   it('a declared report shows a snoozed chat without ending the snooze', async () => {
     const { daemon, id } = await chat();
     await daemon.snooze.set(id, T0 + 60_000);
-    await daemon.lifecycle.declareStatus(id, 'report', 'Found it');
+    await daemon.lifecycle.declareReport(id, 'Found it');
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(T0 + 60_000);
     daemon.shutdown();
@@ -84,7 +84,7 @@ describe('needs the user', () => {
   it('a report stands only until the chat is opened, then the snoozed chat drops back', async () => {
     const { daemon, id } = await chat();
     await daemon.snooze.set(id, T0 + 60_000);
-    await daemon.lifecycle.declareStatus(id, 'report', 'Found it');
+    await daemon.lifecycle.declareReport(id, 'Found it');
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
     daemon.lifecycle.reportSeen(id);
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(false);
@@ -96,7 +96,9 @@ describe('needs the user', () => {
   it('opening the chat leaves a question standing', async () => {
     const { daemon, id } = await chat();
     await daemon.snooze.set(id, T0 + 60_000);
-    await daemon.lifecycle.declareStatus(id, 'question', 'Which one?');
+    daemon.decisions.post(id, [
+      { card: { kind: 'todo', title: 'Needs you', items: ['Which one?'] }, images: [] },
+    ]);
     daemon.lifecycle.reportSeen(id);
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
     daemon.shutdown();

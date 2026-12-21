@@ -4,71 +4,10 @@
 // inside a collapsed tool row (spec/14 § Main chat panel — Action requests).
 
 import type { JSX } from 'react';
-import { CardActions } from './CardActions.js';
-import { useState } from 'react';
-import { Check, Copy, Hand } from 'lucide-react';
-import { splitActionText } from '@patch/wire';
-import { useChatStore, isAskOutstanding, pressAskDone, pressAskReject } from '@patch/client';
+import { Hand } from 'lucide-react';
+import { ActionText } from './ActionText.js';
 
-export function ActionText({ text }: { text: string }): JSX.Element {
-  return (
-    <>
-      {splitActionText(text).map((seg, i) => {
-        if (seg.kind === 'link') {
-          return (
-            <a
-              key={i}
-              className="ask-human-link"
-              data-testid="ask-human-link"
-              href={seg.href}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {seg.text}
-            </a>
-          );
-        }
-        if (seg.kind === 'code') return <CopyCode key={i} code={seg.text} />;
-        return <span key={i}>{seg.text}</span>;
-      })}
-    </>
-  );
-}
-
-function CopyCode({ code }: { code: string }): JSX.Element {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      className="ask-human-code"
-      data-testid="ask-human-code"
-      data-copied={copied}
-      aria-label={`Copy code ${code}`}
-      onClick={() => {
-        void navigator.clipboard.writeText(code).then(() => setCopied(true));
-      }}
-    >
-      <code>{code}</code>
-      {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
-    </button>
-  );
-}
-
-export function AskHumanCard({
-  task,
-  why,
-  chatId,
-}: {
-  task: string;
-  why?: string;
-  chatId?: string;
-}): JSX.Element {
-  // Done only on the card for the ask still outstanding: the chat's declared
-  // status text is the task it was given.
-  const outstanding = useChatStore((s) => {
-    const row = chatId ? s.chats[chatId] : undefined;
-    return isAskOutstanding(row) && row?.statusSummary === task;
-  });
+export function AskHumanCard({ task, why }: { task: string; why?: string }): JSX.Element {
   return (
     <div
       className="ask-human-card"
@@ -87,26 +26,6 @@ export function AskHumanCard({
           </p>
         ) : null}
       </div>
-      {outstanding && chatId ? (
-        <CardActions>
-          <button
-            type="button"
-            className="btn btn-lg btn-primary"
-            data-testid="ask-human-done"
-            onClick={() => pressAskDone(chatId)}
-          >
-            I&rsquo;ve done it
-          </button>
-          <button
-            type="button"
-            className="btn btn-lg"
-            data-testid="ask-human-reject"
-            onClick={() => pressAskReject(chatId)}
-          >
-            Reject
-          </button>
-        </CardActions>
-      ) : null}
     </div>
   );
 }

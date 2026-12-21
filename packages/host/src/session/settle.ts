@@ -111,7 +111,6 @@ export function settleChat(host: SettleHost, run: TurnRun): boolean {
   if (policy.parks) host.parks.settled(chatId);
   // The drain is over, so this frame reports the whole drain ending (spec/09 § Whose turn it was).
   host.turnOrigins.settle(chatId);
-  host.lifecycle.clearAnsweredQuestion(chatId);
   host.chatState.setActivity(chatId, 'idle');
   if (policy.broadcast) host.emitState(chatId);
   // A first title that failed every attempt cleared its guard; the settled turn is the next chance.

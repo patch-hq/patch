@@ -144,6 +144,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
           'goal-stringency',
           'prompt:goal.judge.core',
           'prompt:goal.judge.guidance',
+          'needs-you-reminder',
         ],
       },
     ],

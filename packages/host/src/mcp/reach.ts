@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { PhoneCommand } from '@patch/wire';
 import * as contract from '@patch/wire/control';
-import { definedOnly, isoToMs, type ToolCtx } from './ctx.js';
+import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerReach(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run, call, caller } = ctx;
 
   server.registerTool(
     'patch_notify',
@@ -62,10 +62,11 @@ export function registerReach(ctx: ToolCtx): void {
     'patch_ask_human',
     {
       _meta: {
-        blurb: 'Says the agent is blocked until the user does something themselves, in the world.',
+        blurb:
+          'Posts a to-do list card for things only the user can do. Kept for older instructions.',
       },
       description:
-        "Say you are BLOCKED until the user does something themselves, in the world: grant a permission the OS will only take by hand, plug something in, sign a form, take a photo. Not for a decision (ask a question) and not for approving a tool (that already prompts) — this is for work only they can do. It pushes to their phone, pulls this chat out of Hidden (or Archived), and leaves the task ON the chat's row until they act on it — so a hidden job cannot sit blocked where nobody is looking, and a missed notification does not lose the request. Say the task as an instruction they could follow without reading the chat ('grant Screen Recording to Foreman Observer in System Settings'), and put the consequence in `why` ('until then I am judging your day from window titles alone'). If this chat has a goal, the goal goes to needs-you (not judged impossible) until they reply, and `until` schedules a goal-owned wake for when it resumes. Having called it, decide for yourself whether to wait or carry on with what is still possible. If the result says snoozed:true the chat is snoozed: the user is not watching it, and was still pushed. When you can see the action has happened (the user did it, or you checked), call it again with done:true and no task to clear the request: the chat's row stops waiting and, if it is snoozed, it drops back into its snooze.",
+        "Same as a 'todo' card in patch_decide; kept for older instructions. task is the card's title and items its lines (without items, task is the one line); why is its context. done:true withdraws your open todo cards.",
       inputSchema: {
         task: z.string().min(1).optional(),
         items: z
@@ -75,27 +76,30 @@ export function registerReach(ctx: ToolCtx): void {
           .describe('The separate things the user must do, one line each.'),
         done: z.boolean().optional(),
         why: z.string().min(1).optional(),
-        until: z
-          .string()
-          .optional()
-          .describe('ISO time the blocker clears by itself; an armed goal resumes then.'),
+        until: z.string().optional().describe('No longer supported: use patch_wake_me.'),
       },
     },
     async ({ task, items, why, until, done }) => {
+      if (until !== undefined) {
+        throw new Error('patch_ask_human: until is no longer supported; use patch_wake_me');
+      }
+      const body = { callerChatId: caller.chatId };
       if (done === true) {
-        if (task !== undefined || items !== undefined || why !== undefined || until !== undefined) {
-          throw new Error('patch_ask_human: done:true takes no task, items, why or until');
+        if (task !== undefined || items !== undefined || why !== undefined) {
+          throw new Error('patch_ask_human: done:true takes no task, items or why');
         }
-        return run(contract.askHumanDone, { body: { callerChatId: caller.chatId } });
+        const { decisions } = await call(contract.decisions, { body });
+        const open = decisions.filter((d) => d.kind === 'todo' && d.status === 'open');
+        return run(contract.decisions, { body: { ...body, withdraw: open.map((d) => d.id) } });
       }
       if (task === undefined) throw new Error('patch_ask_human: task is required');
-      const resumeAt =
-        until === undefined
-          ? undefined
-          : isoToMs(until, 'patch_ask_human: until must be an ISO time');
-      return run(contract.askHuman, {
-        body: definedOnly({ task, callerChatId: caller.chatId, why, items, resumeAt }),
-      });
+      const card = {
+        kind: 'todo' as const,
+        title: items ? task : 'Needs you',
+        items: items ?? [task],
+        ...(why !== undefined ? { context: why } : {}),
+      };
+      return run(contract.decide, { body: { ...body, cards: [card] } });
     },
   );
 

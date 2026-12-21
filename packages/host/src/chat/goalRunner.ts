@@ -26,7 +26,14 @@ import type { JudgeAsked } from '../context/capture.js';
 import { KeyedTimers } from './keyedTimers.js';
 
 export type GoalRunnerHost = ChatPart<
-  'pending' | 'goalJudge' | 'contextCapture' | 'lifecycle' | 'turnControl' | 'pump' | 'chatLog',
+  | 'pending'
+  | 'goalJudge'
+  | 'contextCapture'
+  | 'decisions'
+  | 'lifecycle'
+  | 'turnControl'
+  | 'pump'
+  | 'chatLog',
   'evaluateGoal' | 'goalStrictness'
 >;
 
@@ -294,11 +301,17 @@ export class GoalRunner {
     text: string,
     items: string[],
   ): void {
-    void this.host.lifecycle
-      .declareStatus(chatId, kind, text, items)
-      .catch((err: unknown) =>
-        this.host.events.backgroundFailure(chatId, 'goal: declaring the chat status failed', err),
-      );
+    const shown =
+      kind === 'report'
+        ? this.host.lifecycle.declareReport(chatId, text)
+        : Promise.resolve(
+            void this.host.decisions.post(chatId, [
+              { card: { kind: 'todo', title: text, items }, images: [] },
+            ]),
+          );
+    void shown.catch((err: unknown) =>
+      this.host.events.backgroundFailure(chatId, 'goal: showing what it needs failed', err),
+    );
   }
 
   /** The host continuing the goal on its own behalf, not the user (spec/09). `fromUser` stays unset, so a hidden chat stays hidden. */

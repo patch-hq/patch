@@ -136,31 +136,6 @@ describe('Snooze until complete', () => {
     daemon.shutdown();
   });
 
-  it('a question shows a snoozed goal chat without ending the snooze, and answering it drops the chat back', async () => {
-    const { backend, release } = gated();
-    const { daemon, folder } = setup(backend);
-    const id = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(id, 'ship it');
-    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-    await daemon.lifecycle.declareStatus(id, 'question', 'Which account should I use?');
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
-    release();
-    await daemon.pump.sendInput({
-      chatId: id,
-      message: 'the work one',
-      localId: 'L1',
-      origin: 'user',
-    });
-    await sleep(80);
-    expect(daemon.chatState.get(id)?.declaredStatus).toBe(null);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(false);
-    await daemon.goals.setProse(id, null);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(null);
-    daemon.shutdown();
-  });
-
   it('a report shows a snoozed chat that still has work and does not end the snooze, until the person writes back', async () => {
     const { backend, release } = gated();
     release();
@@ -168,7 +143,7 @@ describe('Snooze until complete', () => {
     const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(id, 'ship it');
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-    await daemon.lifecycle.declareStatus(id, 'report', 'Reply arrived');
+    await daemon.lifecycle.declareReport(id, 'Reply arrived');
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
     await daemon.pump.sendInput({ chatId: id, message: 'thanks', localId: 'L1', origin: 'user' });
@@ -211,25 +186,6 @@ describe('Snooze until complete', () => {
     daemon.shutdown();
   }, 20_000);
 
-  it('the goal question is cleared when the user answers and the chat runs again', async () => {
-    const { backend, release } = gated();
-    const { daemon, folder } = setup(backend);
-    const id = await daemon.spawner.spawn({ folder });
-    await daemon.goals.setProse(id, 'ship it');
-    await daemon.lifecycle.declareStatus(id, 'question', 'Goal waiting on you: Apple');
-    release();
-    await daemon.pump.sendInput({
-      chatId: id,
-      message: 'the answer',
-      localId: 'M1',
-      origin: 'user',
-    });
-    await sleep(40);
-    const st = daemon.chatState.get(id)!;
-    expect(st.declaredStatus).toBe(null);
-    daemon.shutdown();
-  });
-
   it('stays snoozed through a one-shot wake and wakes when the wake is cancelled', async () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
@@ -247,7 +203,9 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(id, 'wait for Apple');
-    await daemon.lifecycle.declareStatus(id, 'question', 'waiting on Apple');
+    daemon.decisions.post(id, [
+      { card: { kind: 'todo', title: 'Needs you', items: ['waiting on Apple'] }, images: [] },
+    ]);
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     await sleep(40);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -539,8 +497,8 @@ describe('Snooze until complete', () => {
       await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
       await sleep(150);
       const st = daemon.chatState.get(id)!;
-      expect(st.declaredStatus?.kind).toBe('question');
-      expect(st.declaredStatus?.items).toEqual(['Apple to reply']);
+      expect(daemon.decisions.hasOpenCard(id)).toBe(true);
+      expect(st.decisions?.[0]?.items?.map((i) => i.text)).toEqual(['Apple to reply']);
       expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
       expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
       daemon.shutdown();

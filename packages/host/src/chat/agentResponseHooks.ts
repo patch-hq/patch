@@ -99,11 +99,11 @@ export class AgentResponseHooks {
         .slice(0, 300);
       state.consecutiveHookBlocks = 0;
       void this.host.lifecycle
-        .declareStatus(event.chatId, 'report', summary)
+        .declareReport(event.chatId, summary)
         .catch((err: unknown) =>
           this.host.events.backgroundFailure(
             event.chatId,
-            'hook loop guard: declareStatus failed',
+            'hook loop guard: declareReport failed',
             err,
           ),
         );

@@ -5,6 +5,7 @@ import { isPersonsMessage } from './turnRequest.js';
 
 export type AdmissionHost = ChatPart<
   | 'chatLog'
+  | 'decisions'
   | 'delegates'
   | 'hostFacts'
   | 'lifecycle'
@@ -91,6 +92,7 @@ export class Admission {
       host.metaStore.update(chatId, (m) => ({ ...m, lastUserActivity: state.lastUserActivity }));
     }
     state.disabledTools = req.disabledTools;
+    if (req.source?.kind === 'pad') host.decisions.settlePad(chatId, req.source.padId);
     // The facts go before the ack so the server never reads the chat idle between the ack and the turn.
     if (!host.pump.pumping.has(chatId)) host.recovery.accept(chatId);
     host.hostFacts.emit(chatId);

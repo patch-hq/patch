@@ -1,0 +1,266 @@
+// A chat that needs the user is pushed to once, then reminded at the interval the user set until they open it or
+// it stops waiting; never while snoozed (spec/09 § Waiting on you). Real roster and database; the interval is a
+// few milliseconds so the reminders really fire.
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import pino from 'pino';
+import type { NotifyEvent, WireEvent } from '@patch/wire';
+import { NeedsYouNotifier } from '../src/notifications/needs-you.js';
+import { NEEDS_YOU } from '../src/notifications/needs-you-ops.js';
+import { stateRig, type StateRig } from './helpers/chat-state-rig.js';
+import { hostSnapshot } from './support/turn-facts.js';
+
+const quiet = pino({ level: 'silent' });
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const MS = (ms: number): number => ms / 60_000;
+
+const item = (id: string, text: string, done = false) => ({ id, text, done });
+const todo = (...items: ReturnType<typeof item>[]) => [
+  { id: 'card1', kind: 'todo', title: 'Things to do', items, createdAt: 1 },
+];
+
+function frame(chatId: string, over: Record<string, unknown> = {}): WireEvent {
+  return {
+    type: 'chat.state',
+    chatId,
+    hostId: 'h1',
+    folder: '/p',
+    permissionMode: 'auto',
+    lastUpdated: 1,
+    status: 'active',
+    name: 'Christmas list',
+    ...over,
+  } as WireEvent;
+}
+
+const running: NeedsYouNotifier[] = [];
+afterEach(() => {
+  for (const notifier of running.splice(0)) notifier.close();
+});
+
+async function rigWith(minutes: () => number, rig?: StateRig) {
+  const r = rig ?? (await stateRig());
+  const pushed: NotifyEvent[] = [];
+  const bell: NotifyEvent[] = [];
+  const build = () => {
+    const made = new NeedsYouNotifier({
+      db: r.store.db,
+      chats: r.state,
+      router: { route: async (e: NotifyEvent) => void pushed.push(e) },
+      openRequests: async () => [],
+      bell: (e) => void bell.push(e),
+      isSnoozed: (row) => row.snoozedUntil !== null && row.snoozedUntil > Date.now(),
+      reminderMinutes: minutes,
+      logger: quiet,
+      now: Date.now,
+    });
+    running.push(made);
+    return made;
+  };
+  const notifier = build();
+  notifier.start();
+  const tell = async (chatId: string, facts: Parameters<typeof hostSnapshot>[1], over = {}) => {
+    await r.observe({ type: 'chat.spawned', hostId: 'h1', chatId, folder: '/p' });
+    await r.observe(hostSnapshot(chatId, facts));
+    const f = frame(chatId, over);
+    await r.observe(f);
+    await r.state.settled();
+    notifier.observe(f);
+  };
+  const asks = (chatId: string, decisions: ReturnType<typeof todo>, over = {}) =>
+    tell(chatId, { declaredQuestion: true }, { decisions, ...over });
+  const answered = (chatId: string) => tell(chatId, {});
+  return { rig: r, notifier, build, pushed, bell, asks, answered, tell };
+}
+
+const list = todo(item('i1', 'Pay the label'), item('i2', 'Post the parcel'), item('i3', 'Rebook'));
+
+describe('a chat that needs the user', () => {
+  it('is pushed to once with its first item and how many more, and the bell hears it', async () => {
+    const t = await rigWith(() => 30);
+    await t.asks('c1', list);
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    expect(t.pushed[0]).toMatchObject({
+      chatId: 'c1',
+      kind: 'ask',
+      needsYou: true,
+      message: 'Christmas list needs you: Pay the label, and 2 more',
+    });
+    expect(t.bell).toHaveLength(1);
+    await t.asks('c1', list);
+    await pause(50);
+    expect(t.pushed).toHaveLength(1);
+  });
+
+  it('is pushed again for a new ask, and not when an item is ticked', async () => {
+    const t = await rigWith(() => 30);
+    await t.asks('c1', list);
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    await t.asks('c1', todo(item('i1', 'Pay the label', true), item('i2', 'Post the parcel')));
+    await pause(50);
+    expect(t.pushed).toHaveLength(1);
+    await t.asks('c1', todo(item('i2', 'Post the parcel'), item('i4', 'Wrap it')));
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(2));
+    await t.answered('c1');
+    await pause(50);
+    expect(t.pushed).toHaveLength(2);
+  });
+
+  it('is reminded at the interval with what is left, and the bell hears only the first', async () => {
+    const t = await rigWith(() => MS(40));
+    await t.asks('c1', list);
+    await vi.waitFor(() => expect(t.pushed.length).toBeGreaterThanOrEqual(3), { timeout: 2000 });
+    expect(t.pushed[1]!.message).toBe('Christmas list still needs you: Pay the label, and 2 more');
+    expect(t.bell).toHaveLength(1);
+  });
+
+  it('is reminded no more once it is answered', async () => {
+    const t = await rigWith(() => MS(40));
+    await t.asks('c1', list);
+    await vi.waitFor(() => expect(t.pushed.length).toBeGreaterThanOrEqual(2));
+    await t.answered('c1');
+    await pause(30);
+    const seen = t.pushed.length;
+    await pause(200);
+    expect(t.pushed).toHaveLength(seen);
+  });
+
+  it('is reminded no more once the user opens it, and pushed to again for something new', async () => {
+    const t = await rigWith(() => MS(40));
+    await t.asks('c1', list);
+    await vi.waitFor(() => expect(t.pushed.length).toBeGreaterThanOrEqual(2), { timeout: 1000 });
+    t.notifier.opened('c1');
+    await pause(30);
+    const seen = t.pushed.length;
+    await pause(200);
+    expect(t.pushed).toHaveLength(seen);
+    await t.asks('c1', todo(item('i1', 'Pay the label'), item('i9', 'New thing')));
+    await vi.waitFor(() => expect(t.pushed.length).toBeGreaterThan(seen));
+    expect(t.pushed[seen]!.message).toBe('Christmas list needs you: New thing, and 1 more');
+  });
+
+  it('is pushed to once and never reminded when the interval is off, until it is turned on', async () => {
+    let minutes = 0;
+    const t = await rigWith(() => minutes);
+    await t.asks('c1', list);
+    await pause(150);
+    expect(t.pushed).toHaveLength(1);
+    minutes = MS(40);
+    t.notifier.reminderChanged();
+    await vi.waitFor(() => expect(t.pushed.length).toBeGreaterThanOrEqual(2), { timeout: 1000 });
+  });
+
+  it('is never pushed to while snoozed, and is when the snooze ends', async () => {
+    const t = await rigWith(() => MS(40));
+    await t.asks('c1', list, { snoozedUntil: Date.now() + 100_000 });
+    await pause(150);
+    expect(t.pushed).toEqual([]);
+    expect(t.bell).toEqual([]);
+    await t.asks('c1', list, { snoozedUntil: null });
+    await vi.waitFor(() => expect(t.pushed.length).toBeGreaterThanOrEqual(1));
+    expect(t.pushed[0]!.message).toBe('Christmas list needs you: Pay the label, and 2 more');
+  });
+
+  it('stops being reminded when it is snoozed, and is told afresh when the snooze ends', async () => {
+    const t = await rigWith(() => MS(60));
+    await t.asks('c1', list);
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    await t.asks('c1', list, { snoozedUntil: Date.now() + 100_000 });
+    await pause(200);
+    expect(t.pushed).toHaveLength(1);
+    await t.asks('c1', list, { snoozedUntil: null });
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(2));
+  });
+
+  it('keeps its reminders while its host is away, and is not told again when the host returns', async () => {
+    const t = await rigWith(() => 30);
+    await t.asks('c1', list);
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(1));
+    await t.rig.markAway('h1', 'restarting');
+    t.notifier.observe(frame('c1'));
+    await t.rig.markAway('h1', null);
+    t.notifier.observe(frame('c1'));
+    await pause(50);
+    expect(t.pushed).toHaveLength(1);
+  });
+
+  it('is not pushed to when it is archived, or is a special thread', async () => {
+    const t = await rigWith(() => 30);
+    await t.asks('c1', list, { status: 'archived' });
+    await t.asks('thread_manager', list);
+    await pause(50);
+    expect(t.pushed).toEqual([]);
+  });
+});
+
+describe('the saved rows', () => {
+  it('survive a restart: the chat is not told again and its reminder still comes', async () => {
+    const first = await rigWith(() => 30);
+    await first.asks('c1', list);
+    await vi.waitFor(() => expect(first.pushed).toHaveLength(1));
+    first.notifier.close();
+
+    const second = await rigWith(() => MS(300), first.rig);
+    second.notifier.observe(frame('c1'));
+    await pause(100);
+    expect(second.pushed).toEqual([]);
+    await vi.waitFor(() => expect(second.pushed).toHaveLength(1), { timeout: 1000 });
+    second.notifier.close();
+  });
+
+  it('remember that the user opened the chat', async () => {
+    const first = await rigWith(() => 30);
+    await first.asks('c1', list);
+    await vi.waitFor(() => expect(first.pushed).toHaveLength(1));
+    first.notifier.opened('c1');
+    await pause(30);
+    first.notifier.close();
+
+    const second = await rigWith(() => MS(40), first.rig);
+    second.notifier.observe(frame('c1'));
+    await pause(200);
+    expect(second.pushed).toEqual([]);
+    second.notifier.close();
+  });
+
+  it('are made again when one cannot be read: the chat is told afresh and the server carries on', async () => {
+    const first = await rigWith(() => 30);
+    await first.asks('c1', list);
+    await vi.waitFor(() => expect(first.pushed).toHaveLength(1));
+    first.notifier.close();
+    await first.rig.store.db.write(NEEDS_YOU.put, { chatId: 'c1', asks: 'not json', pushedAt: 1 });
+
+    const second = await rigWith(() => 30, first.rig);
+    second.notifier.observe(frame('c1'));
+    await vi.waitFor(() => expect(second.pushed).toHaveLength(1));
+    second.notifier.close();
+  });
+
+  it('are dropped when the chat was answered while the server was down', async () => {
+    const first = await rigWith(() => MS(60));
+    await first.asks('c1', list);
+    await vi.waitFor(() => expect(first.pushed).toHaveLength(1));
+    first.notifier.close();
+    await first.answered('c1');
+
+    const second = await rigWith(() => MS(60), first.rig);
+    await pause(250);
+    expect(second.pushed).toEqual([]);
+    second.notifier.close();
+  });
+});
+
+describe('many chats at once', () => {
+  it('each get one push, in order, from one timer', async () => {
+    const t = await rigWith(() => 30);
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    const before = timers.mock.calls.length;
+    for (let i = 0; i < 200; i++) await t.asks(`c${i}`, todo(item(`i${i}`, `question ${i}?`)));
+    await vi.waitFor(() => expect(t.pushed).toHaveLength(200), { timeout: 20_000 });
+    expect(t.pushed.map((e) => e.chatId)).toEqual(Array.from({ length: 200 }, (_, i) => `c${i}`));
+    const schedulerTimers = timers.mock.calls.slice(before).filter(([, ms]) => (ms ?? 0) > 5_000);
+    expect(schedulerTimers.length).toBeLessThanOrEqual(200);
+    timers.mockRestore();
+    t.notifier.close();
+  });
+});

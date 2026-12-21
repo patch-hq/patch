@@ -7,7 +7,6 @@ const NOTIFY_QUICK_REPLY_MAX = 40;
 
 // Last in every body, so a missing field is reported in the order the callers have always seen.
 const caller = { callerChatId: z.string().min(1) };
-const CallerBody = z.object(caller).strict();
 
 const EndCallBody = z
   .object({
@@ -36,16 +35,6 @@ const PlayAudioBody = z
     source: z.string().min(1),
     /** When omitted, the calling chat's call. */
     chatId: z.string().min(1).optional(),
-    ...caller,
-  })
-  .strict();
-
-const AskHumanBody = z
-  .object({
-    task: z.string().min(1),
-    why: z.string().min(1).optional(),
-    resumeAt: z.number().int().positive().optional(),
-    items: z.array(z.string().min(1)).max(20).optional(),
     ...caller,
   })
   .strict();
@@ -116,20 +105,6 @@ export const phone = route({
   path: '/internal/phone',
   body: PhoneBody,
   result: z.object({ ok: z.boolean(), note: z.string() }),
-});
-
-export const askHuman = route({
-  method: 'POST',
-  path: '/internal/ask_human',
-  body: AskHumanBody,
-  result: alert,
-});
-
-export const askHumanDone = route({
-  method: 'POST',
-  path: '/internal/ask_human_done',
-  body: CallerBody,
-  result: z.object({ ok: z.boolean() }),
 });
 
 export const report = route({

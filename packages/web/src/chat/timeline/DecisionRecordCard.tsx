@@ -5,6 +5,12 @@ import type { DecisionRecord } from '@patch/wire';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { SystemContextText } from './messageParts.js';
 
+const KIND_LABEL: Record<DecisionRecord['kind'], string> = {
+  answer: 'Answer',
+  decision: 'Decision',
+  ticked: 'Ticked',
+};
+
 export function DecisionRecordCard({
   record,
   sent,
@@ -24,7 +30,7 @@ export function DecisionRecordCard({
         data-queued={queued ? 'true' : undefined}
       >
         <div className="r-head">
-          <span className="r-kind">{record.kind === 'answer' ? 'Answer' : 'Decision'}</span>
+          <span className="r-kind">{KIND_LABEL[record.kind]}</span>
           <span className="r-title">{record.title}</span>
           {queued ? (
             <span className="r-queued" data-testid="decision-record-queued">

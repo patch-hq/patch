@@ -51,6 +51,7 @@ import type { HooksInterface } from './hooks/types.js';
 import type { HookRunner } from './hooks/runner.js';
 import type { CronScheduler } from './jobs/cron.js';
 import type { RecurrenceScheduler } from './jobs/recurrence.js';
+import type { NeedsYouNotifier } from './notifications/needs-you.js';
 import type { NotificationRouter, PushBackend } from './notifications/router.js';
 import type { NotificationLog } from './notifications/log.js';
 import type { CallOrchestrator } from './notifications/call-orchestrator.js';
@@ -174,6 +175,7 @@ export interface BuiltApp {
   cronScheduler: CronScheduler;
   recurrenceScheduler: RecurrenceScheduler;
   notificationRouter: NotificationRouter;
+  needsYou: NeedsYouNotifier;
   notificationLog: NotificationLog;
   callOrchestrator: CallOrchestrator;
   batchStore: BatchStore;
@@ -287,6 +289,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     cronScheduler: scheduling.cronScheduler,
     recurrenceScheduler: scheduling.recurrenceScheduler,
     notificationRouter: notifications.router,
+    needsYou: notifications.needsYou,
     notificationLog: core.notificationLog,
     callOrchestrator: notifications.callOrchestrator,
     batchStore: notifications.batchStore,

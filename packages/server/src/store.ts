@@ -14,8 +14,14 @@ const SEARCH_MODULE = moduleUrls(join(import.meta.dirname, 'db'), import.meta.fi
   'search-ops',
 ])[0]!;
 
+const NEEDS_YOU_MODULE = moduleUrls(
+  join(import.meta.dirname, 'notifications'),
+  import.meta.filename,
+  ['needs-you-ops'],
+)[0]!;
+
 /** Every module a worker of the account database loads. */
-export const STORE_MODULES = [...RECORD_MODULES, SEARCH_MODULE];
+export const STORE_MODULES = [...RECORD_MODULES, SEARCH_MODULE, NEEDS_YOU_MODULE];
 
 export const DATABASE_FILE = 'patch.db';
 /** Where blob bodies live, under the account folder. The backup reads the same place. */

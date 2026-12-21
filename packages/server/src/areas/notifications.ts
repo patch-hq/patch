@@ -4,15 +4,16 @@ import { BatchStore } from '../batch/store.js';
 import { registerBatchRoutes } from '../batch/routes.js';
 import { registerDevDiagRoutes } from '../dev-diag.js';
 import type { JobsInterface } from '../jobs/types.js';
-import { AwaitingPermissionNotifier } from '../notifications/awaiting-permission.js';
 import { BatchNotifier } from '../notifications/batch.js';
 import { CallOrchestrator } from '../notifications/call-orchestrator.js';
 import { ChatCompletionNotifier } from '../notifications/chat-complete.js';
 import { registerNotificationLogRoutes } from '../notifications/log-routes.js';
+import { NeedsYouNotifier } from '../notifications/needs-you.js';
 import { NotificationRouter } from '../notifications/router.js';
 import { registerDeviceLogRoutes, type DeviceLogPuller } from '../device-log-routes.js';
 import { registerNotificationRoutes } from '../notifications/routes.js';
 import { deliverVoiceResult } from '../notifications/voice-result.js';
+import { pendingRequests } from '../pending-requests.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
@@ -21,6 +22,7 @@ export interface NotificationsArea {
   router: NotificationRouter;
   callOrchestrator: CallOrchestrator;
   chatCompletionNotifier: ChatCompletionNotifier;
+  needsYou: NeedsYouNotifier;
   batchStore: BatchStore;
   batchNotifier: BatchNotifier;
   /** Raises something the server itself has to say, on the bell and to the devices that should hear it. */
@@ -131,14 +133,23 @@ export function buildNotificationsArea(
   });
   hostLink.onEvent((event) => chatCompletionNotifier.observe(event));
 
-  // A turn that stops on a permission decision or a question never reaches
-  // `idle`, so the completion notifier never sees it.
-  const awaitingPermissionNotifier = new AwaitingPermissionNotifier({
+  // A chat that needs the user is pushed to, and reminded, until it is dealt with.
+  const needsYou = new NeedsYouNotifier({
+    db: core.store.db,
     chats: chatState,
     router,
-    logger: log.child({ component: 'awaiting-permission' }),
+    openRequests: (chatId, row) => pendingRequests(core.store.records, chatId, row),
+    bell: (event) =>
+      notificationLog.add({ chatId: event.chatId, message: event.message, importance: 'normal' }),
+    isSnoozed: (row) => core.store.roster.isSnoozed(row),
+    reminderMinutes: () => settings.current().needsYouReminderMinutes,
+    logger: log.child({ component: 'needs-you' }),
+    now,
   });
-  hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
+  needsYou.start();
+  app.addHook('onClose', async () => needsYou.close());
+  hostLink.onEvent((event) => needsYou.observe(event));
+  settings.onChanged(() => needsYou.reminderChanged());
 
   // What an agent or host raised: logged on the bell, then routed.
   const routeNotify = async (event: NotifyEvent, agentSent: boolean): Promise<void> => {
@@ -165,10 +176,9 @@ export function buildNotificationsArea(
     });
   hostLink.onEvent((event) => {
     if (event.type === 'notify') {
-      notifyUser(
-        event,
-        event.kind === undefined || event.kind === 'message' || event.kind === 'ask',
-      );
+      // What a chat asks of the user is pushed from its status, not from the host's call.
+      if (event.kind === 'ask') return;
+      notifyUser(event, event.kind === undefined || event.kind === 'message');
       return;
     }
     // An answer a call was owed lands once it has ended, by the same rules as any other interrupt.
@@ -242,6 +252,7 @@ export function buildNotificationsArea(
     router,
     callOrchestrator,
     chatCompletionNotifier,
+    needsYou,
     batchStore,
     batchNotifier,
     notify: (event) => notifyUser(event, false),

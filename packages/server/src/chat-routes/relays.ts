@@ -95,11 +95,6 @@ const SnoozeBody = z
     message: 'waitForSet needs a setId',
   });
 
-const notAsking = (row: ChatSummary) =>
-  row.statusKind === 'question' && row.statusDeclared === true
-    ? null
-    : { status: 409, body: { error: 'this chat is not waiting on an action' } };
-
 export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   relay(app, deps, {
     path: '/api/chats/:id/stop',
@@ -134,17 +129,6 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
   relay(app, deps, {
     path: '/api/chats/:id/snooze/back-clear',
     frame: (chatId) => ({ type: 'chat.snooze_back_clear_request', chatId }),
-  });
-  // The user did, or declined, what the chat's `patch_ask_human` asked; a stale answer is told so.
-  relay(app, deps, {
-    path: '/api/chats/:id/ask-done',
-    refuse: notAsking,
-    frame: (chatId) => ({ type: 'chat.ask_done_request', chatId }),
-  });
-  relay(app, deps, {
-    path: '/api/chats/:id/ask-reject',
-    refuse: notAsking,
-    frame: (chatId) => ({ type: 'chat.ask_done_request', chatId, rejected: true }),
   });
   relay(app, deps, {
     path: '/api/chats/:id/pin',

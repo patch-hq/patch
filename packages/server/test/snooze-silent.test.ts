@@ -160,15 +160,8 @@ describe('snoozed chats are silent, end to end', () => {
         priority: 'normal',
         message: 'look',
       });
-      await link.emit({
-        type: 'notify',
-        chatId: 'c1',
-        channel: 'push',
-        kind: 'ask',
-        message: 'needs you',
-      });
       await settle();
-      expect(sent.length).toBe(2);
+      expect(sent.length).toBe(1);
     } finally {
       await built.app.close();
     }
@@ -183,7 +176,6 @@ describe('snoozed chats are silent, end to end', () => {
         type: 'notify',
         chatId: 'c1',
         channel: 'push',
-        kind: 'ask',
         message: 'hi',
       });
       await settle();

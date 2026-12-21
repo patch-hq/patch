@@ -7,6 +7,7 @@ import {
   CONTEXT_NOTES_LABELS,
   DEFAULT_CLEANUP_PERIOD_DAYS,
   MANAGER_WAKE_INTERVAL_CHOICES,
+  NEEDS_YOU_REMINDER_CHOICES,
 } from '../../events.js';
 import { GOAL_STRICTNESS_LABELS, strictnessFromSetting } from '../../goals.js';
 import { permissionModeStartNote } from '../../permissionModeCopy.js';
@@ -96,6 +97,15 @@ export const AGENT_ENTRIES = {
     path: 'goalModel',
     label: 'Judge model',
     hint: 'Judges every chat, whatever model the chat runs.',
+  }),
+  'needs-you-reminder': choice({
+    path: 'needsYouReminderMinutes',
+    label: 'Remind me when a chat needs me',
+    hint: 'Until I answer or open it. Never while it is snoozed.',
+    options: NEEDS_YOU_REMINDER_CHOICES.map((value) => ({
+      value,
+      label: value === 0 ? 'Off' : `Every ${minutesLabel(value)}`,
+    })),
   }),
   'goal-stringency': choice({
     path: 'goalStringency',
