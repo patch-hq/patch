@@ -18,7 +18,7 @@ import type { JSX } from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { Phone, Mic, Send } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { useChatList, useChatStore } from '@patch/client';
+import { relativeTime, useChatList, useChatStore } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { startVoiceNote } from '../lib/voiceController.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -198,7 +198,9 @@ export function MenubarRoute(): JSX.Element {
               <span className="menubar-name">{deriveChatTitle(c.name)}</span>
               <span className="menubar-preview">{c.folder}</span>
             </span>
-            <span className="menubar-when">{relativeTime(c.lastUpdated)}</span>
+            <span className="menubar-when">
+              {relativeTime(c.lastUpdated, { style: 'compact' })}
+            </span>
           </button>
           <button
             type="button"
@@ -249,12 +251,4 @@ function statusClass(state: string | undefined): string {
   if (state === 'waiting_for_user') return 'badge-permission';
   if (state === 'running') return 'badge-working';
   return '';
-}
-
-function relativeTime(ms: number): string {
-  const delta = Date.now() - ms;
-  if (delta < 60_000) return 'now';
-  if (delta < 3_600_000) return `${Math.floor(delta / 60_000)}m`;
-  if (delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h`;
-  return `${Math.floor(delta / 86_400_000)}d`;
 }

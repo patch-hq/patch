@@ -157,7 +157,7 @@ describe('Settings → Notifications → idle detection', () => {
 
 describe('Settings → Devices → computer presence', () => {
   it('says what each state is in words', () => {
-    expect(presenceLine({ state: 'active', idleMs: 4000 })).toBe('Active, last input 4s ago');
+    expect(presenceLine({ state: 'active', idleMs: 4000 })).toBe('Active, last input just now');
     expect(presenceLine({ state: 'active', idleMs: 125_000 })).toBe('Active, last input 2m ago');
     expect(presenceLine({ state: 'idle', idleMs: 90_000 })).toBe('Away: idle, last input 1m ago');
     expect(presenceLine({ state: 'away', away: 'locked' })).toBe('Away: screen locked');

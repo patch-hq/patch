@@ -67,16 +67,6 @@ export function leftMs(t: ScreenTimer, nowMs: number, skewMs: number): number {
   return Math.max(0, t.endsAt - (nowMs + skewMs));
 }
 
-/** "6:24", "0:05", "1:02:03": whole seconds, rounded up so it never shows 0:00 while running. */
-export function formatLeft(ms: number): string {
-  const total = Math.ceil(ms / 1000);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const ss = String(s).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
-}
-
 /** The share of the ring still to run, 0 to 1. */
 export function fractionLeft(t: ScreenTimer, nowMs: number, skewMs: number): number {
   return Math.min(1, Math.max(0, leftMs(t, nowMs, skewMs) / t.totalMs));

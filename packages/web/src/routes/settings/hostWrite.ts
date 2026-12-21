@@ -8,7 +8,7 @@
 // it, rather than appearing to do nothing and applying hours later (NO
 // FALLBACK).
 
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { relativeTime, usePresenceStore, type HostPresence } from '@patch/client';
 import { useEffect, useRef, useState } from 'react';
 import type { HostSettingsEvent, WireEvent } from '@patch/wire';
 import { getActiveWs } from '../../api/ws.js';
@@ -24,15 +24,9 @@ import { errorCopy, type ErrorTitle } from '@patch/wire';
  */
 export const CLAUDE_ACK_TIMEOUT_MS = 5_000;
 
-/** "4s ago" / "3m ago" for a host's last heartbeat; "never" when it has none. */
+/** How long ago a host's last heartbeat was; "never" when it has none. */
 export function agoLabel(at: number | null): string {
-  if (at === null) return 'never';
-  const secs = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (secs < 60) return `${secs}s ago`;
-  // Pick the unit from the ROUNDED count, so 59m40s reads "1h ago", not "60m ago".
-  if (Math.round(secs / 60) < 60) return `${Math.round(secs / 60)}m ago`;
-  if (Math.round(secs / 3600) < 24) return `${Math.round(secs / 3600)}h ago`;
-  return `${Math.round(secs / 86_400)}d ago`;
+  return at === null ? 'never' : relativeTime(at);
 }
 
 /**

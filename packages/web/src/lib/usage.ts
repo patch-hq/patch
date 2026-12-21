@@ -16,7 +16,6 @@
 // October 2026, after which the two agree.)
 
 import { formatDateTime, formatWhen } from './formatDateTime.js';
-import { count } from '@patch/wire';
 import {
   SCOPE_LABEL,
   SCOPE_ORDER,
@@ -50,37 +49,6 @@ export function describeLimitReached(
   return resetsAt !== undefined
     ? `This ${providerLabel} account has no usage left until ${formatResetLocal(resetsAt, now)}`
     : `This ${providerLabel} account has no usage left`;
-}
-
-/**
- * How long until an instant, IN WORDS — `58 minutes`, `1 hour 3 minutes`.
- *
- * Separate from `formatUntil` on purpose. That one is chrome: it sits in a
- * settings row where `in 3 h` is fine because the row is already dense with
- * figures. This one is a sentence someone reads while they are stuck, and
- * `1 h` is a unit symbol, not something you say. Minutes are kept alongside
- * hours for the same reason — "1 hour" for anything between one and two hours
- * is a worse answer than the truth.
- */
-export function formatDurationWords(ms: number): string {
-  if (ms <= 0) return 'any moment now';
-  const totalMinutes = Math.ceil(ms / 60_000);
-  if (totalMinutes < 60) {
-    // Under a minute is still a wait, and "0 minutes" is not a duration.
-    return totalMinutes <= 1 ? 'less than a minute' : count(totalMinutes, 'minute');
-  }
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (hours >= 24) {
-    const days = Math.floor(hours / 24);
-    const restHours = hours % 24;
-    return restHours === 0
-      ? count(days, 'day')
-      : `${count(days, 'day')} ${count(restHours, 'hour')}`;
-  }
-  return minutes === 0
-    ? count(hours, 'hour')
-    : `${count(hours, 'hour')} ${count(minutes, 'minute')}`;
 }
 
 /**

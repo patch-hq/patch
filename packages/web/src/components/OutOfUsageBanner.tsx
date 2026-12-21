@@ -28,6 +28,7 @@ import {
   linkedChatError,
   getModelCatalog,
   loadModels,
+  formatDuration,
 } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { OpenableLink } from './OpenableLink.js';
@@ -42,7 +43,7 @@ import {
 } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { LimitMenu } from './LimitMenu.js';
-import { formatDurationWords, formatReset, formatResetDetail, listLabels } from '../lib/usage.js';
+import { formatReset, formatResetDetail, listLabels } from '../lib/usage.js';
 import { openPath } from '../lib/open.js';
 
 export function OutOfUsageBanner({
@@ -115,7 +116,7 @@ export function OutOfUsageBanner({
         {soonest?.resetsAt !== undefined ? (
           <span data-testid="out-of-usage-reset" title={formatResetDetail(soonest.resetsAt)}>
             {soonest.label} resets at {formatReset(soonest.resetsAt, now)}
-            {soonest.resetsAt > now ? ` (${formatDurationWords(soonest.resetsAt - now)})` : ''}.
+            {soonest.resetsAt > now ? ` (${formatDuration(soonest.resetsAt - now, 'words')})` : ''}.
           </span>
         ) : (
           // NO FALLBACK on the time: an invented reset is worse than none,

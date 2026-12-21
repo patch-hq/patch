@@ -7,7 +7,7 @@
 // be is three levels, with the exact cut-off under Advanced; recent voices show
 // each one's score and who it matched.
 
-import { problemText, saveSettings, usePreference } from '@patch/client';
+import { problemText, relativeTime, saveSettings, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
@@ -66,13 +66,6 @@ function levelOf(threshold: number): MatchLevel {
 
 function saveProfiles(next: VoiceProfile[]): Promise<boolean> {
   return saveSettings('voice profiles', { voiceProfiles: next });
-}
-
-function ago(at: number): string {
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  return `${Math.round(s / 3600)} h ago`;
 }
 
 /** The rows of the Who is speaking section. */
@@ -247,7 +240,7 @@ function RecentVoicesList({ profiles }: { profiles: VoiceProfile[] }): JSX.Eleme
         const who = profiles.find((p) => p.id === v.matchedProfileId)?.name;
         return (
           <Row key={v.id} title={who ?? 'No match'} testid={`voice-recent-${v.id}`}>
-            <span className="set-sub">{ago(v.at)}</span>
+            <span className="set-sub">{relativeTime(v.at)}</span>
             <span
               className={`vs-score${who !== undefined ? ' ok' : ''}`}
               data-testid={`voice-recent-${v.id}-score`}
@@ -426,7 +419,7 @@ function RecentVoices({
         <Row
           key={v.id}
           title={v.text ? `"${v.text}"` : '(no words caught)'}
-          sub={`${ago(v.at)} · ${v.seconds} s · ${
+          sub={`${relativeTime(v.at)} · ${v.seconds} s · ${
             nameOf(v.matchedProfileId)
               ? `taken for ${nameOf(v.matchedProfileId)}`
               : 'not recognised'

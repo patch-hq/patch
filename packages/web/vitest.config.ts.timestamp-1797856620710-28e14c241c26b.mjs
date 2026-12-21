@@ -1,0 +1,73 @@
+// vitest.config.ts
+import { defineConfig } from "file:///Users/Thomas.Chambers/projects/portfolio/projects/patch-wt-part2/node_modules/.pnpm/vitest@2.1.9_@types+node@22.19.17_jsdom@29.1.1_@noble+hashes@1.8.0__lightningcss@1.32.0_terser@5.46.2/node_modules/vitest/dist/config.js";
+import react from "file:///Users/Thomas.Chambers/projects/portfolio/projects/patch-wt-part2/node_modules/.pnpm/@vitejs+plugin-react@4.7.0_vite@6.4.2_@types+node@22.19.17_jiti@2.6.1_lightningcss@1.32_020740872672eaec6c36c865a8fd40b8/node_modules/@vitejs/plugin-react/dist/index.js";
+
+// build-info.ts
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+var __vite_injected_original_import_meta_url = "file:///Users/Thomas.Chambers/projects/portfolio/projects/patch-wt-part2/packages/web/build-info.ts";
+var REPO_ROOT = join(dirname(fileURLToPath(__vite_injected_original_import_meta_url)), "..", "..");
+function readBuildInfo() {
+  return JSON.parse(
+    execFileSync("node", [join(REPO_ROOT, "scripts", "version.mjs"), "--json"], {
+      encoding: "utf8"
+    })
+  );
+}
+function buildInfoDefines(info) {
+  return {
+    __PATCH_VERSION__: JSON.stringify(info.version),
+    __PATCH_GIT_SHA__: JSON.stringify(info.gitSha),
+    __PATCH_BUILT_AT__: JSON.stringify(info.builtAt)
+  };
+}
+
+// vitest.config.ts
+process.env.TZ = "UTC";
+var vitest_config_default = defineConfig({
+  plugins: [react()],
+  resolve: { dedupe: ["react", "react-dom", "zustand"] },
+  // Same `__PATCH_*__` literals the real build injects, so src/lib/buildInfo.ts
+  // resolves under test instead of throwing ReferenceError.
+  define: buildInfoDefines(readBuildInfo()),
+  test: {
+    name: "@patch/web",
+    environment: "jsdom",
+    globals: false,
+    include: ["src/**/*.test.{ts,tsx}"],
+    setupFiles: ["./src/__tests__/setup.ts"],
+    // A few real-timer `waitFor` UI tests (e.g. AppShell's ⌘N route-mount +
+    // rAF-deferred focus) settle slowly when the worker is starved under
+    // full-suite parallel load, flaking intermittently even though the behaviour
+    // is correct. Retry on failure so load — not logic — never decides the
+    // result; a genuinely broken test still fails every attempt.
+    retry: 2,
+    // Room for the widened `asyncUtilTimeout` (src/__tests__/setup.ts) to play
+    // out: a test with two slow-path `waitFor`s must fail on its own assertion,
+    // not be cut off by the 5s default and reported as a timeout instead.
+    testTimeout: 1e4,
+    coverage: {
+      provider: "v8",
+      all: true,
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: [
+        "**/*.d.ts",
+        "**/__tests__/**",
+        "src/main.tsx",
+        "src/dev-harness.tsx",
+        "src/vite-env.d.ts"
+      ],
+      thresholds: {
+        statements: 100,
+        branches: 100,
+        functions: 100,
+        lines: 100
+      }
+    }
+  }
+});
+export {
+  vitest_config_default as default
+};
+//# sourceMappingURL=data:application/json;base64,ewogICJ2ZXJzaW9uIjogMywKICAic291cmNlcyI6IFsidml0ZXN0LmNvbmZpZy50cyIsICJidWlsZC1pbmZvLnRzIl0sCiAgInNvdXJjZXNDb250ZW50IjogWyJjb25zdCBfX3ZpdGVfaW5qZWN0ZWRfb3JpZ2luYWxfZGlybmFtZSA9IFwiL1VzZXJzL1Rob21hcy5DaGFtYmVycy9wcm9qZWN0cy9wb3J0Zm9saW8vcHJvamVjdHMvcGF0Y2gtd3QtcGFydDIvcGFja2FnZXMvd2ViXCI7Y29uc3QgX192aXRlX2luamVjdGVkX29yaWdpbmFsX2ZpbGVuYW1lID0gXCIvVXNlcnMvVGhvbWFzLkNoYW1iZXJzL3Byb2plY3RzL3BvcnRmb2xpby9wcm9qZWN0cy9wYXRjaC13dC1wYXJ0Mi9wYWNrYWdlcy93ZWIvdml0ZXN0LmNvbmZpZy50c1wiO2NvbnN0IF9fdml0ZV9pbmplY3RlZF9vcmlnaW5hbF9pbXBvcnRfbWV0YV91cmwgPSBcImZpbGU6Ly8vVXNlcnMvVGhvbWFzLkNoYW1iZXJzL3Byb2plY3RzL3BvcnRmb2xpby9wcm9qZWN0cy9wYXRjaC13dC1wYXJ0Mi9wYWNrYWdlcy93ZWIvdml0ZXN0LmNvbmZpZy50c1wiO2ltcG9ydCB7IGRlZmluZUNvbmZpZyB9IGZyb20gJ3ZpdGVzdC9jb25maWcnO1xuaW1wb3J0IHJlYWN0IGZyb20gJ0B2aXRlanMvcGx1Z2luLXJlYWN0JztcbmltcG9ydCB7IHJlYWRCdWlsZEluZm8sIGJ1aWxkSW5mb0RlZmluZXMgfSBmcm9tICcuL2J1aWxkLWluZm8nO1xuXG4vLyBUZXN0cyB0aGF0IGZvcm1hdCB0aW1lcyBhc3NlcnQgVVRDOyBmb3JrZWQgd29ya2VycyBpbmhlcml0IHRoaXMuXG5wcm9jZXNzLmVudi5UWiA9ICdVVEMnO1xuXG5leHBvcnQgZGVmYXVsdCBkZWZpbmVDb25maWcoe1xuICBwbHVnaW5zOiBbcmVhY3QoKV0sXG4gIHJlc29sdmU6IHsgZGVkdXBlOiBbJ3JlYWN0JywgJ3JlYWN0LWRvbScsICd6dXN0YW5kJ10gfSxcbiAgLy8gU2FtZSBgX19QQVRDSF8qX19gIGxpdGVyYWxzIHRoZSByZWFsIGJ1aWxkIGluamVjdHMsIHNvIHNyYy9saWIvYnVpbGRJbmZvLnRzXG4gIC8vIHJlc29sdmVzIHVuZGVyIHRlc3QgaW5zdGVhZCBvZiB0aHJvd2luZyBSZWZlcmVuY2VFcnJvci5cbiAgZGVmaW5lOiBidWlsZEluZm9EZWZpbmVzKHJlYWRCdWlsZEluZm8oKSksXG4gIHRlc3Q6IHtcbiAgICBuYW1lOiAnQHBhdGNoL3dlYicsXG4gICAgZW52aXJvbm1lbnQ6ICdqc2RvbScsXG4gICAgZ2xvYmFsczogZmFsc2UsXG4gICAgaW5jbHVkZTogWydzcmMvKiovKi50ZXN0Lnt0cyx0c3h9J10sXG4gICAgc2V0dXBGaWxlczogWycuL3NyYy9fX3Rlc3RzX18vc2V0dXAudHMnXSxcbiAgICAvLyBBIGZldyByZWFsLXRpbWVyIGB3YWl0Rm9yYCBVSSB0ZXN0cyAoZS5nLiBBcHBTaGVsbCdzIFx1MjMxOE4gcm91dGUtbW91bnQgK1xuICAgIC8vIHJBRi1kZWZlcnJlZCBmb2N1cykgc2V0dGxlIHNsb3dseSB3aGVuIHRoZSB3b3JrZXIgaXMgc3RhcnZlZCB1bmRlclxuICAgIC8vIGZ1bGwtc3VpdGUgcGFyYWxsZWwgbG9hZCwgZmxha2luZyBpbnRlcm1pdHRlbnRseSBldmVuIHRob3VnaCB0aGUgYmVoYXZpb3VyXG4gICAgLy8gaXMgY29ycmVjdC4gUmV0cnkgb24gZmFpbHVyZSBzbyBsb2FkIFx1MjAxNCBub3QgbG9naWMgXHUyMDE0IG5ldmVyIGRlY2lkZXMgdGhlXG4gICAgLy8gcmVzdWx0OyBhIGdlbnVpbmVseSBicm9rZW4gdGVzdCBzdGlsbCBmYWlscyBldmVyeSBhdHRlbXB0LlxuICAgIHJldHJ5OiAyLFxuICAgIC8vIFJvb20gZm9yIHRoZSB3aWRlbmVkIGBhc3luY1V0aWxUaW1lb3V0YCAoc3JjL19fdGVzdHNfXy9zZXR1cC50cykgdG8gcGxheVxuICAgIC8vIG91dDogYSB0ZXN0IHdpdGggdHdvIHNsb3ctcGF0aCBgd2FpdEZvcmBzIG11c3QgZmFpbCBvbiBpdHMgb3duIGFzc2VydGlvbixcbiAgICAvLyBub3QgYmUgY3V0IG9mZiBieSB0aGUgNXMgZGVmYXVsdCBhbmQgcmVwb3J0ZWQgYXMgYSB0aW1lb3V0IGluc3RlYWQuXG4gICAgdGVzdFRpbWVvdXQ6IDEwXzAwMCxcbiAgICBjb3ZlcmFnZToge1xuICAgICAgcHJvdmlkZXI6ICd2OCcsXG4gICAgICBhbGw6IHRydWUsXG4gICAgICBpbmNsdWRlOiBbJ3NyYy8qKi8qLnt0cyx0c3h9J10sXG4gICAgICBleGNsdWRlOiBbXG4gICAgICAgICcqKi8qLmQudHMnLFxuICAgICAgICAnKiovX190ZXN0c19fLyoqJyxcbiAgICAgICAgJ3NyYy9tYWluLnRzeCcsXG4gICAgICAgICdzcmMvZGV2LWhhcm5lc3MudHN4JyxcbiAgICAgICAgJ3NyYy92aXRlLWVudi5kLnRzJyxcbiAgICAgIF0sXG4gICAgICB0aHJlc2hvbGRzOiB7XG4gICAgICAgIHN0YXRlbWVudHM6IDEwMCxcbiAgICAgICAgYnJhbmNoZXM6IDEwMCxcbiAgICAgICAgZnVuY3Rpb25zOiAxMDAsXG4gICAgICAgIGxpbmVzOiAxMDAsXG4gICAgICB9LFxuICAgIH0sXG4gIH0sXG59KTtcbiIsICJjb25zdCBfX3ZpdGVfaW5qZWN0ZWRfb3JpZ2luYWxfZGlybmFtZSA9IFwiL1VzZXJzL1Rob21hcy5DaGFtYmVycy9wcm9qZWN0cy9wb3J0Zm9saW8vcHJvamVjdHMvcGF0Y2gtd3QtcGFydDIvcGFja2FnZXMvd2ViXCI7Y29uc3QgX192aXRlX2luamVjdGVkX29yaWdpbmFsX2ZpbGVuYW1lID0gXCIvVXNlcnMvVGhvbWFzLkNoYW1iZXJzL3Byb2plY3RzL3BvcnRmb2xpby9wcm9qZWN0cy9wYXRjaC13dC1wYXJ0Mi9wYWNrYWdlcy93ZWIvYnVpbGQtaW5mby50c1wiO2NvbnN0IF9fdml0ZV9pbmplY3RlZF9vcmlnaW5hbF9pbXBvcnRfbWV0YV91cmwgPSBcImZpbGU6Ly8vVXNlcnMvVGhvbWFzLkNoYW1iZXJzL3Byb2plY3RzL3BvcnRmb2xpby9wcm9qZWN0cy9wYXRjaC13dC1wYXJ0Mi9wYWNrYWdlcy93ZWIvYnVpbGQtaW5mby50c1wiOy8vIEJ1aWxkIHByb3ZlbmFuY2UgZm9yIHRoZSBTUEEsIHJlYWQgYXQgQ09ORklHIHRpbWUgKG5vdCBydW50aW1lKSBzbyB0aGUgdmFsdWVzXG4vLyBhcmUgYmFrZWQgaW50byB0aGUgYnVuZGxlIGFzIGxpdGVyYWxzLlxuLy9cbi8vIFNoYXJlZCBieSB2aXRlLmNvbmZpZy50cyAodGhlIHJlYWwgYnVpbGQpIGFuZCB2aXRlc3QuY29uZmlnLnRzIChzbyB0aGUgc2FtZVxuLy8gYF9fUEFUQ0hfKl9fYCBnbG9iYWxzIGV4aXN0IHVuZGVyIHRlc3QpLiBXaXRob3V0IHRoZSB2aXRlc3QgaGFsZiwgaW1wb3J0aW5nXG4vLyBzcmMvbGliL2J1aWxkSW5mby50cyBpbiBhIHRlc3Qgd291bGQgdGhyb3cgUmVmZXJlbmNlRXJyb3IgXHUyMDE0IGFuZCB3ZSBkb24ndCB3YW50IGFcbi8vIHJ1bnRpbWUgZmFsbGJhY2sgcGFwZXJpbmcgb3ZlciBhIG1pc3NpbmcgZGVmaW5lLCBiZWNhdXNlIGEgYnVuZGxlIHRoYXQgY2FuJ3Rcbi8vIHNheSB3aGF0IGl0IGlzIGlzIHRoZSB3aG9sZSBidWcgd2UncmUgZml4aW5nLlxuXG5pbXBvcnQgeyBleGVjRmlsZVN5bmMgfSBmcm9tICdub2RlOmNoaWxkX3Byb2Nlc3MnO1xuaW1wb3J0IHsgZmlsZVVSTFRvUGF0aCB9IGZyb20gJ25vZGU6dXJsJztcbmltcG9ydCB7IGRpcm5hbWUsIGpvaW4gfSBmcm9tICdub2RlOnBhdGgnO1xuXG5leHBvcnQgaW50ZXJmYWNlIEJ1aWxkSW5mbyB7XG4gIHZlcnNpb246IHN0cmluZztcbiAgZ2l0U2hhOiBzdHJpbmc7XG4gIGJ1aWx0QXQ6IHN0cmluZztcbn1cblxuY29uc3QgUkVQT19ST09UID0gam9pbihkaXJuYW1lKGZpbGVVUkxUb1BhdGgoaW1wb3J0Lm1ldGEudXJsKSksICcuLicsICcuLicpO1xuXG4vKiogQXNrIHRoZSBtb25vcmVwbydzIHNpbmdsZSBzb3VyY2Ugb2YgdHJ1dGggKHNjcmlwdHMvdmVyc2lvbi5tanMpLiAqL1xuZXhwb3J0IGZ1bmN0aW9uIHJlYWRCdWlsZEluZm8oKTogQnVpbGRJbmZvIHtcbiAgcmV0dXJuIEpTT04ucGFyc2UoXG4gICAgZXhlY0ZpbGVTeW5jKCdub2RlJywgW2pvaW4oUkVQT19ST09ULCAnc2NyaXB0cycsICd2ZXJzaW9uLm1qcycpLCAnLS1qc29uJ10sIHtcbiAgICAgIGVuY29kaW5nOiAndXRmOCcsXG4gICAgfSksXG4gICkgYXMgQnVpbGRJbmZvO1xufVxuXG4vKiogYGRlZmluZWAgZW50cmllcyBpbmplY3RpbmcgdGhlIHByb3ZlbmFuY2UgYXMgY29tcGlsZS10aW1lIGxpdGVyYWxzLiAqL1xuZXhwb3J0IGZ1bmN0aW9uIGJ1aWxkSW5mb0RlZmluZXMoaW5mbzogQnVpbGRJbmZvKTogUmVjb3JkPHN0cmluZywgc3RyaW5nPiB7XG4gIHJldHVybiB7XG4gICAgX19QQVRDSF9WRVJTSU9OX186IEpTT04uc3RyaW5naWZ5KGluZm8udmVyc2lvbiksXG4gICAgX19QQVRDSF9HSVRfU0hBX186IEpTT04uc3RyaW5naWZ5KGluZm8uZ2l0U2hhKSxcbiAgICBfX1BBVENIX0JVSUxUX0FUX186IEpTT04uc3RyaW5naWZ5KGluZm8uYnVpbHRBdCksXG4gIH07XG59XG4iXSwKICAibWFwcGluZ3MiOiAiO0FBQWdhLFNBQVMsb0JBQW9CO0FBQzdiLE9BQU8sV0FBVzs7O0FDUWxCLFNBQVMsb0JBQW9CO0FBQzdCLFNBQVMscUJBQXFCO0FBQzlCLFNBQVMsU0FBUyxZQUFZO0FBWHFPLElBQU0sMkNBQTJDO0FBbUJwVCxJQUFNLFlBQVksS0FBSyxRQUFRLGNBQWMsd0NBQWUsQ0FBQyxHQUFHLE1BQU0sSUFBSTtBQUduRSxTQUFTLGdCQUEyQjtBQUN6QyxTQUFPLEtBQUs7QUFBQSxJQUNWLGFBQWEsUUFBUSxDQUFDLEtBQUssV0FBVyxXQUFXLGFBQWEsR0FBRyxRQUFRLEdBQUc7QUFBQSxNQUMxRSxVQUFVO0FBQUEsSUFDWixDQUFDO0FBQUEsRUFDSDtBQUNGO0FBR08sU0FBUyxpQkFBaUIsTUFBeUM7QUFDeEUsU0FBTztBQUFBLElBQ0wsbUJBQW1CLEtBQUssVUFBVSxLQUFLLE9BQU87QUFBQSxJQUM5QyxtQkFBbUIsS0FBSyxVQUFVLEtBQUssTUFBTTtBQUFBLElBQzdDLG9CQUFvQixLQUFLLFVBQVUsS0FBSyxPQUFPO0FBQUEsRUFDakQ7QUFDRjs7O0FEaENBLFFBQVEsSUFBSSxLQUFLO0FBRWpCLElBQU8sd0JBQVEsYUFBYTtBQUFBLEVBQzFCLFNBQVMsQ0FBQyxNQUFNLENBQUM7QUFBQSxFQUNqQixTQUFTLEVBQUUsUUFBUSxDQUFDLFNBQVMsYUFBYSxTQUFTLEVBQUU7QUFBQTtBQUFBO0FBQUEsRUFHckQsUUFBUSxpQkFBaUIsY0FBYyxDQUFDO0FBQUEsRUFDeEMsTUFBTTtBQUFBLElBQ0osTUFBTTtBQUFBLElBQ04sYUFBYTtBQUFBLElBQ2IsU0FBUztBQUFBLElBQ1QsU0FBUyxDQUFDLHdCQUF3QjtBQUFBLElBQ2xDLFlBQVksQ0FBQywwQkFBMEI7QUFBQTtBQUFBO0FBQUE7QUFBQTtBQUFBO0FBQUEsSUFNdkMsT0FBTztBQUFBO0FBQUE7QUFBQTtBQUFBLElBSVAsYUFBYTtBQUFBLElBQ2IsVUFBVTtBQUFBLE1BQ1IsVUFBVTtBQUFBLE1BQ1YsS0FBSztBQUFBLE1BQ0wsU0FBUyxDQUFDLG1CQUFtQjtBQUFBLE1BQzdCLFNBQVM7QUFBQSxRQUNQO0FBQUEsUUFDQTtBQUFBLFFBQ0E7QUFBQSxRQUNBO0FBQUEsUUFDQTtBQUFBLE1BQ0Y7QUFBQSxNQUNBLFlBQVk7QUFBQSxRQUNWLFlBQVk7QUFBQSxRQUNaLFVBQVU7QUFBQSxRQUNWLFdBQVc7QUFBQSxRQUNYLE9BQU87QUFBQSxNQUNUO0FBQUEsSUFDRjtBQUFBLEVBQ0Y7QUFDRixDQUFDOyIsCiAgIm5hbWVzIjogW10KfQo=
