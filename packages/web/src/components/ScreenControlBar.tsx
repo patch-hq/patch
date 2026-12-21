@@ -111,7 +111,7 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
         </button>
         <button
           type="button"
-          className="bv-icon"
+          className="icon-btn bv-icon"
           aria-label="Stop"
           title="Stop"
           data-testid="screen-control-stop"
@@ -140,7 +140,7 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
       <span className="browser-bar-sep" aria-hidden />
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Watch"
         title="Watch"
         data-testid="screen-control-watch"
@@ -151,7 +151,7 @@ export function ScreenControlBar({ chatId }: { chatId: string }): JSX.Element | 
       </button>
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Stop"
         title="Stop"
         data-testid="screen-control-stop"

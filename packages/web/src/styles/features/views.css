@@ -56,10 +56,6 @@
 }
 .view-icon-btn {
   padding: 6px;
-  border: 0;
-  background: none;
-  color: var(--ink-3);
-  cursor: pointer;
 }
 .view-heading {
   margin: var(--space-lg) 0 0;

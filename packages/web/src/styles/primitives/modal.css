@@ -85,16 +85,7 @@
   margin: 0;
   font-size: var(--text-lg);
 }
-.cheat-sheet-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  color: var(--ink-3);
-  line-height: 1;
-}
+
 .cheat-sheet-table {
   width: 100%;
   border-collapse: collapse;

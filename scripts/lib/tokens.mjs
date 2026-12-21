@@ -1,7 +1,7 @@
-// Design tokens: one source (packages/web/src/styles/tokens/tokens.json), three
+// Design tokens: one source (packages/web/src/styles/tokens/tokens.json), several
 // outputs. Web gets CSS custom properties, the phone gets a palette module and the
 // desktop's first-run page gets the handful of colours it paints before the app
-// exists.
+// exists. The glyphs web and phone both draw share their path data.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +11,8 @@ export const OUTPUTS = {
   web: 'packages/web/src/styles/tokens/tokens.generated.css',
   mobile: 'apps/mobile/src/lib/palette.generated.ts',
   setup: 'packages/desktop/src/setup/palette.generated.css',
+  webIcons: 'packages/web/src/components/iconPaths.generated.ts',
+  mobileIcons: 'apps/mobile/src/lib/iconPaths.generated.ts',
 };
 
 const HEADER = `Generated from ${SOURCE} by scripts/gen-tokens.mjs. Do not edit.`;
@@ -108,6 +110,13 @@ ${obj(space)}
 `;
 }
 
+function iconsTs({ icons }) {
+  const lines = Object.entries(icons).map(
+    ([name, paths]) => `export const ${name}Paths: readonly string[] = ${JSON.stringify(paths)};`,
+  );
+  return `// ${HEADER}\n\n${lines.join('\n')}\n`;
+}
+
 export function readTokens(root) {
   return JSON.parse(readFileSync(join(root, SOURCE), 'utf8'));
 }
@@ -117,5 +126,7 @@ export function generate(tokens) {
     [OUTPUTS.web]: webCss(tokens),
     [OUTPUTS.mobile]: mobileTs(tokens),
     [OUTPUTS.setup]: setupCss(tokens),
+    [OUTPUTS.webIcons]: iconsTs(tokens),
+    [OUTPUTS.mobileIcons]: iconsTs(tokens),
   };
 }

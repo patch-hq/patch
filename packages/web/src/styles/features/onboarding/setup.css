@@ -139,19 +139,9 @@
   border-radius: 2px;
 }
 .gs-x {
-  display: inline-grid;
-  place-items: center;
-  border: 0;
-  background: none;
-  color: var(--ink-3);
   padding: var(--space-xs);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
-.gs-x:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+
 .gs-backdrop {
   position: fixed;
   inset: 0;

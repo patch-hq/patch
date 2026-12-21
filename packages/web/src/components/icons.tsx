@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import type { JSX } from 'react';
+import { deleteBinPaths } from './iconPaths.generated';
 
 /**
  * Shared delete / close glyphs — the single source of truth for the app's
@@ -30,7 +31,8 @@ export function CloseIcon({
 
 /**
  * Destructive-delete glyph — a friendlier "bin" than the flat lucide Trash2:
- * a lidded can with a jaunty raised lid, a little handle, and two ribs. A more
+ * a lidded can with a jaunty raised lid, a little handle, and two ribs. The
+ * shape is shared with the phone (tokens.json `icons`). A more
  * fun, more legible mark for a delete action. Bespoke SVG on purpose (not
  * lucide) — the `data-icon` marker makes that explicit.
  */
@@ -55,15 +57,9 @@ export function DeleteIcon({
       data-icon="delete-bin"
       className={className}
     >
-      {/* Lid — a full-width bar across the top */}
-      <line x1="4" y1="6.5" x2="20" y2="6.5" />
-      {/* Lid handle — a friendly rounded tab */}
-      <path d="M9.5 6.5V5a1.5 1.5 0 0 1 1.5 -1.5h2A1.5 1.5 0 0 1 14.5 5v1.5" />
-      {/* Can body — gently tapering with a rounded base */}
-      <path d="M6 6.5l1.2 12a2 2 0 0 0 2 1.8h5.6a2 2 0 0 0 2 -1.8l1.2 -12" />
-      {/* Ribs */}
-      <line x1="10" y1="10.5" x2="10.3" y2="16.5" />
-      <line x1="14" y1="10.5" x2="13.7" y2="16.5" />
+      {deleteBinPaths.map((d) => (
+        <path key={d} d={d} />
+      ))}
     </svg>
   );
 }

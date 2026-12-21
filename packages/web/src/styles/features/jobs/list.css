@@ -132,20 +132,9 @@
   z-index: 1;
 }
 .jr-more {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  color: var(--ink-3);
-  background: none;
-  border: 0;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  --icon-btn-size: 32px;
 }
-.jr-more:hover {
-  color: var(--ink);
-  background: var(--line-soft);
-}
+
 
 .dot {
   flex: none;

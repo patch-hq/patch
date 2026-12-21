@@ -81,3 +81,29 @@
 .btn-ghost.btn-danger:hover {
   background: var(--danger-tint);
 }
+
+/* A square button that holds one glyph: close, more, undo. The surrounding row
+   sets the size with --icon-btn-size when 28px is too big for it; the glyph
+   takes its colour from `color`, so a control on a coloured ground sets that. */
+.icon-btn {
+  --icon-btn-size: 28px;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: var(--icon-btn-size);
+  height: var(--icon-btn-size);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--bg-soft);
+  color: var(--ink);
+}
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}

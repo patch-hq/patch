@@ -93,7 +93,7 @@ export function ViewPane({ viewId }: { viewId: string }): JSX.Element {
           </button>
           <button
             type="button"
-            className="view-icon-btn"
+            className="icon-btn view-icon-btn"
             aria-label="Delete view"
             title="Delete view"
             onClick={() => {

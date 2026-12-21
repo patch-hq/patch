@@ -42,7 +42,7 @@ export function ChatSearchField({
       />
       <button
         type="button"
-        className="chat-search-clear"
+        className="icon-btn chat-search-clear"
         data-testid="chat-search-clear"
         aria-label="Close search"
         onClick={close}

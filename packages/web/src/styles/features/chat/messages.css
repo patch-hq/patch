@@ -439,16 +439,8 @@ button.msg-skill-chip:hover {
    shown on hover of the turn and ALWAYS on keyboard focus / touch, so it is
    never hover-only. */
 .msg-edit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  background: transparent;
+  --icon-btn-size: 20px;
   color: var(--ink-faint);
-  border-radius: var(--radius-xs);
-  cursor: pointer;
   opacity: 0;
   transition: opacity 0.12s ease;
 }
@@ -460,10 +452,6 @@ button.msg-skill-chip:hover {
   .msg-edit {
     opacity: 1;
   }
-}
-.msg-edit:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
 }
 /* The pencil belongs to the turn it edits and sits in a gutter to its LEFT
    (spec/14 § Main chat panel), not on a line of its own beneath the bubble —
@@ -540,27 +528,11 @@ button.msg-skill-chip:hover {
 }
 .track-prev,
 .track-next {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  background: transparent;
+  --icon-btn-size: 20px;
   color: inherit;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
 }
-.track-prev:hover:not(:disabled),
-.track-next:hover:not(:disabled) {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-.track-prev:disabled,
-.track-next:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
+
+
 .track-count {
   font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
@@ -646,20 +618,10 @@ button.msg-skill-chip:hover {
 /* spec/15 § Composer → Attachments — × discards a message whose upload
    failed. Same shape as the queued message's ×. */
 .upload-discard {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border: none;
-  background: transparent;
+  --icon-btn-size: 20px;
   color: inherit;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
 }
-.upload-discard:hover {
-  background: var(--bg-soft);
-}
+
 
 /* spec/14 § Messages — the per-message meta strip. Facts ABOUT the turn, not
    of it, so it is hidden at rest and revealed on hover or keyboard focus of

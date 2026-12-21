@@ -514,7 +514,7 @@ function DecisionCard({
         </button>
         <button
           type="button"
-          className="dc-icon"
+          className="icon-btn dc-icon"
           aria-label="Previous decision"
           data-testid="decision-prev"
           disabled={position.index === 0}
@@ -524,7 +524,7 @@ function DecisionCard({
         </button>
         <button
           type="button"
-          className="dc-icon"
+          className="icon-btn dc-icon"
           aria-label="Next decision"
           data-testid="decision-next"
           disabled={position.index >= position.count - 1}
@@ -594,7 +594,7 @@ function DecisionCard({
               {!editing ? (
                 <button
                   type="button"
-                  className="dc-icon"
+                  className="icon-btn dc-icon"
                   aria-label="Edit draft"
                   title="Edit"
                   data-testid="decision-draft-edit"

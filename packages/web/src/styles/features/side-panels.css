@@ -30,21 +30,9 @@
   color: var(--ink);
 }
 .tools-sidebar-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  color: var(--ink-2);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  --icon-btn-size: 24px;
 }
-.tools-sidebar-close:hover {
-  color: var(--ink);
-  background: var(--bg-soft);
-}
+
 
 /* spec/14 § Side threads panel — resizable column on the right of the chat,
    like the Tools sidebar above, but drag-resizable (§ Layout — "All column
@@ -80,23 +68,10 @@
   align-self: stretch;
 }
 .stp-panel-close {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 22px;
-  height: 22px;
+  --icon-btn-size: 22px;
   margin: 0 var(--space-sm) 0 var(--space-xs);
-  color: var(--ink-3);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-xs);
-  cursor: pointer;
 }
-.stp-panel-close:hover {
-  color: var(--ink);
-  background: var(--bg-soft);
-}
+
 .stp-body {
   flex: 1;
   min-height: 0;

@@ -111,7 +111,7 @@ export function ToolsPanel(): JSX.Element | null {
           <h2 className="tools-sidebar-title">Tools</h2>
           <button
             type="button"
-            className="tools-sidebar-close"
+            className="icon-btn tools-sidebar-close"
             data-testid="tools-panel-close"
             aria-label="Close Tools"
             title="Close Tools"

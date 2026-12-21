@@ -89,7 +89,7 @@ export const JobRow = memo(function JobRow({
           />
           <button
             type="button"
-            className="jr-more"
+            className="icon-btn jr-more"
             aria-label="Job actions"
             aria-haspopup="menu"
             data-testid={`job-more-${job.id}`}

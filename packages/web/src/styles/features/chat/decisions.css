@@ -39,20 +39,9 @@
   margin-right: auto;
 }
 .dc-icon {
-  width: 32px;
-  height: 32px;
-  display: inline-grid;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  color: var(--ink-3);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  --icon-btn-size: 32px;
 }
-.dc-icon:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+
 .dc-dismiss {
   margin-right: var(--space-xs);
   min-height: 32px;

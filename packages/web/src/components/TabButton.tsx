@@ -185,7 +185,7 @@ export const TabButton = memo(function TabButton({
       <button
         type="button"
         tabIndex={-1}
-        className="pane-tab-close"
+        className="icon-btn pane-tab-close"
         data-testid={`tab-close-${tab.id}`}
         aria-label={subject ? 'Close group' : 'Close tab'}
         title={shortcutTitle(subject ? 'Close group' : 'Close tab', closeGlyphs)}

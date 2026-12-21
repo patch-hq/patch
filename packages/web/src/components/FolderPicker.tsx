@@ -148,7 +148,7 @@ export function FolderPicker({
         <div className="fp-crumb" data-testid="folder-browser-crumb">
           <button
             type="button"
-            className="fp-icon-btn"
+            className="icon-btn fp-icon-btn"
             data-testid="folder-browser-back"
             aria-label={atRoots ? 'Back to projects' : 'Up a level'}
             onClick={() => {
@@ -168,7 +168,7 @@ export function FolderPicker({
           {browsedDir ? (
             <button
               type="button"
-              className="fp-icon-btn"
+              className="icon-btn fp-icon-btn"
               data-testid="folder-browser-new"
               aria-label="New folder"
               title="New folder"

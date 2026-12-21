@@ -84,7 +84,7 @@ function GettingStartedBody(): JSX.Element | null {
         </div>
         <button
           type="button"
-          className="gs-x"
+          className="icon-btn gs-x"
           data-testid="getting-started-hide"
           aria-label="Hide Getting started"
           onClick={(e) => {
@@ -187,7 +187,7 @@ function GuideStepRow({
           </button>
           <button
             type="button"
-            className="gs-x"
+            className="icon-btn gs-x"
             data-testid={`guide-drop-${id}`}
             aria-label={`Drop ${title}`}
             onClick={onDrop}

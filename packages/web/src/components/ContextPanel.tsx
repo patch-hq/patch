@@ -65,7 +65,7 @@ export function ContextPanel(): JSX.Element | null {
           <h2 className="tools-sidebar-title">What the agent received</h2>
           <button
             type="button"
-            className="tools-sidebar-close"
+            className="icon-btn tools-sidebar-close"
             data-testid="context-panel-close"
             aria-label="Close"
             title="Close"
