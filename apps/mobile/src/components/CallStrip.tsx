@@ -37,7 +37,7 @@ import {
 import { callElapsedMs } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore';
-import type { MenuAnchor } from './AnchoredMenu';
+import type { Anchor } from '../lib/popoverPlace';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
 import { useChatStore, useExperimental, useNow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
@@ -127,7 +127,7 @@ export function CallStrip(): React.ReactElement | null {
   const current = useCurrentCallOutput();
   const outputPending = useVoiceStore((s) => s.callOutputPending) !== null;
   const outputButton = React.useRef<ViewInstance>(null);
-  const [outputMenu, setOutputMenu] = React.useState<MenuAnchor | null>(null);
+  const [outputMenu, setOutputMenu] = React.useState<Anchor | null>(null);
   const phase = useVoiceStore((s) => s.callPhase);
   const mode = useVoiceStore((s) => s.callMode);
   const error = useVoiceStore((s) => s.callError);

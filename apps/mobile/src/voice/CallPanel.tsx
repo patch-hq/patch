@@ -20,7 +20,7 @@ import { fonts, useTheme } from '../lib/theme';
 import { useVoiceStore } from '../stores/voiceStore';
 import { placeCall } from './placeCall';
 import { Waveform } from '../components/CallParts';
-import type { MenuAnchor } from '../components/AnchoredMenu';
+import type { Anchor } from '../lib/popoverPlace';
 import {
   CallOutputMenu,
   OUTPUT_ICON,
@@ -191,7 +191,7 @@ function OutputButton(): React.ReactElement | null {
   const current = useCurrentCallOutput();
   const pending = useVoiceStore((s) => s.callOutputPending) !== null;
   const button = React.useRef<ViewInstance>(null);
-  const [menu, setMenu] = React.useState<MenuAnchor | null>(null);
+  const [menu, setMenu] = React.useState<Anchor | null>(null);
   if (current === null) return null;
   const Icon = OUTPUT_ICON[current.kind];
   return (

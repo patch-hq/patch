@@ -3,8 +3,8 @@
 // catalogue as a list.
 //
 // A pill + list, a tick on the model in force, the catalogue's own
-// loading/error state shown in place of the options: a Modal with a tap-anywhere backdrop, as every other
-// dismissible surface on this app uses (see `AnchoredMenu`). Open state is
+// loading/error state shown in place of the options: a Popover, as every other
+// dismissible list on this app. Open state is
 // owned here because, unlike web's new-chat row, this screen has no sibling
 // pop-up to stay mutually exclusive with.
 //
@@ -20,14 +20,16 @@
 // 6hf6qqRgf568HmPc).
 
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown, Cpu } from 'lucide-react-native';
+import { Pressable, ScrollView, Text } from 'react-native';
+import { ChevronDown, Cpu } from 'lucide-react-native';
 import { compactModelLabel } from '../lib/modelLabel';
 import { recentModelPicks } from '../lib/newChatSetup';
 import { useChatStore, useHostModels } from '@patch/client';
 import { AnchoredMenu } from './AnchoredMenu';
-import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { usePopoverPlace } from '../lib/popoverPlace';
+import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { Popover } from './ui/Popover';
+import { PressableRow } from './ui/PressableRow';
 
 export function ModelPicker({
   hostId,
@@ -63,7 +65,7 @@ export function ModelPicker({
   recents?: boolean;
 }): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
+  const place = usePopoverPlace().atEdge('bottom', 'full');
   const [open, setOpen] = React.useState(false);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const compact = variant === 'compact';
@@ -170,133 +172,96 @@ export function ModelPicker({
         />
       ) : null}
 
-      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        {/* Tap anywhere outside to dismiss; nothing is chosen by dismissing. */}
-        <Pressable
-          style={{ flex: 1 }}
-          onPress={() => setOpen(false)}
-          accessibilityLabel="Dismiss model list"
-        >
-          <View
-            testID="model-picker-list"
-            style={{
-              position: 'absolute',
-              bottom: insets.bottom + space.xxxl + space.md,
-              left: space.md,
-              right: space.md,
-              maxHeight: 360,
-              backgroundColor: colors.paperRaised,
-              borderRadius: radii.md,
-              borderWidth: 1,
-              borderColor: colors.divider,
-              paddingVertical: space.xs,
-              elevation: 8,
-              shadowColor: fixed.shadow,
-              shadowOpacity: 0.18,
-              shadowRadius: 12,
-              shadowOffset: { width: 0, height: 4 },
-            }}
-          >
-            {/* The catalogue's own state stands in the options' place — NO
+      <Popover
+        testID="model-picker-list"
+        name="ModelPicker"
+        visible={open}
+        onClose={() => setOpen(false)}
+        place={{ ...place, maxHeight: Math.min(360, place.maxHeight) }}
+        dismissLabel="Dismiss model list"
+      >
+        {/* The catalogue's own state stands in the options' place — NO
                 FALLBACK, so a failed read is read out rather than papered over
                 with a list this host may not serve. */}
-            {note !== undefined && catalog.status !== 'error' ? (
-              <Text
-                testID="model-picker-note"
-                style={{
-                  color: colors.ink3,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.xs,
-                  fontSize: textMin,
+        {note !== undefined && catalog.status !== 'error' ? (
+          <Text
+            testID="model-picker-note"
+            style={{
+              color: colors.ink3,
+              paddingHorizontal: space.md,
+              paddingVertical: space.xs,
+              fontSize: textMin,
+            }}
+          >
+            {note}
+          </Text>
+        ) : null}
+        {catalog.status === 'error' ? (
+          <Text
+            testID="new-chat-model-error"
+            style={{
+              color: colors.red,
+              paddingHorizontal: space.md,
+              paddingVertical: space.sm,
+              fontSize: textMin,
+            }}
+          >
+            {`Couldn't load models: ${catalog.error}`}
+          </Text>
+        ) : null}
+        {catalog.status === 'error' ? (
+          <Pressable
+            testID="new-chat-model-retry"
+            onPress={catalog.reload}
+            accessibilityRole="button"
+            accessibilityLabel="Retry loading models"
+            style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}
+          >
+            <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
+              Retry
+            </Text>
+          </Pressable>
+        ) : catalog.status !== 'ready' ? (
+          <Text
+            testID="new-chat-model-loading"
+            style={{
+              color: colors.ink3,
+              paddingHorizontal: space.md,
+              paddingVertical: space.sm,
+              fontSize: textMin,
+            }}
+          >
+            Loading models…
+          </Text>
+        ) : catalog.models.length === 0 ? (
+          <Text
+            testID="new-chat-model-empty"
+            style={{
+              color: colors.ink3,
+              paddingHorizontal: space.md,
+              paddingVertical: space.sm,
+              fontSize: textMin,
+            }}
+          >
+            No models on this host.
+          </Text>
+        ) : (
+          <ScrollView>
+            {catalog.models.map((m) => (
+              <PressableRow
+                key={m.id}
+                testID={`new-chat-model-option-${m.id}`}
+                label={m.label}
+                current={m.id === selected}
+                onPress={() => {
+                  setOpen(false);
+                  onSelect(m.id);
                 }}
-              >
-                {note}
-              </Text>
-            ) : null}
-            {catalog.status === 'error' ? (
-              <Text
-                testID="new-chat-model-error"
-                style={{
-                  color: colors.red,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.sm,
-                  fontSize: textMin,
-                }}
-              >
-                {`Couldn't load models: ${catalog.error}`}
-              </Text>
-            ) : null}
-            {catalog.status === 'error' ? (
-              <Pressable
-                testID="new-chat-model-retry"
-                onPress={catalog.reload}
-                accessibilityRole="button"
-                accessibilityLabel="Retry loading models"
-                style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}
-              >
-                <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
-                  Retry
-                </Text>
-              </Pressable>
-            ) : catalog.status !== 'ready' ? (
-              <Text
-                testID="new-chat-model-loading"
-                style={{
-                  color: colors.ink3,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.sm,
-                  fontSize: textMin,
-                }}
-              >
-                Loading models…
-              </Text>
-            ) : catalog.models.length === 0 ? (
-              <Text
-                testID="new-chat-model-empty"
-                style={{
-                  color: colors.ink3,
-                  paddingHorizontal: space.md,
-                  paddingVertical: space.sm,
-                  fontSize: textMin,
-                }}
-              >
-                No models on this host.
-              </Text>
-            ) : (
-              <ScrollView>
-                {catalog.models.map((m) => {
-                  const active = m.id === selected;
-                  return (
-                    <Pressable
-                      key={m.id}
-                      testID={`new-chat-model-option-${m.id}`}
-                      onPress={() => {
-                        setOpen(false);
-                        onSelect(m.id);
-                      }}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        paddingVertical: space.sm,
-                        paddingHorizontal: space.md,
-                        backgroundColor: pressed ? colors.accentTint : 'transparent',
-                      })}
-                    >
-                      <Text
-                        numberOfLines={1}
-                        style={{ color: active ? colors.leaf : colors.ink, flex: 1, fontSize: 15 }}
-                      >
-                        {m.label}
-                      </Text>
-                      {active ? <Check size={16} color={colors.leaf} /> : null}
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            )}
-          </View>
-        </Pressable>
-      </Modal>
+              />
+            ))}
+          </ScrollView>
+        )}
+      </Popover>
     </>
   );
 }

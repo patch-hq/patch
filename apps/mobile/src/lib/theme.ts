@@ -156,6 +156,17 @@ export const radii = {
   pill: 999,
 } as const;
 
+/** The lift of a floating card (menu, picker) over the screen. */
+export const shadows = {
+  popover: {
+    elevation: 8,
+    shadowColor: fixed.shadow,
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+  },
+} as const;
+
 /** The smallest tap area any control gets, in dp (Android's minimum touch target), at every font scale. */
 export const TAP_TARGET = 48;
 

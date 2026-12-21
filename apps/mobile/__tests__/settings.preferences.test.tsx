@@ -1309,7 +1309,7 @@ describe('Dictation page: one engine per device', () => {
     expect(queryHost(r.root, byTestId('dictation-live-popover'))).toBeNull();
     act(() => mark.props.onPress());
     expect(findHost(r.root, byTestId('dictation-live-popover'))).toBeTruthy();
-    act(() => findHost(r.root, byTestId('dictation-live-popover-backdrop')).props.onPress());
+    act(() => findHost(r.root, byTestId('dictation-live-popover-scrim')).props.onPress());
     expect(queryHost(r.root, byTestId('dictation-live-popover'))).toBeNull();
   });
 

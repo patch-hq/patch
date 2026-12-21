@@ -3,7 +3,7 @@
 import React from 'react';
 import { BackHandler, Modal, Pressable, useWindowDimensions, View } from 'react-native';
 import { registerOverlay } from '../../lib/stallWatchdog';
-import { useTheme } from '../../lib/theme';
+import { space, useTheme } from '../../lib/theme';
 
 export type OverlayPlace = 'bottom' | 'center' | 'free';
 
@@ -65,7 +65,7 @@ export function Overlay({
       style={{
         flex: 1,
         justifyContent: place === 'bottom' ? 'flex-end' : place === 'center' ? 'center' : undefined,
-        padding: place === 'center' ? 24 : 0,
+        padding: place === 'center' ? space.xl : 0,
         backgroundColor: dim ? colors.shade : undefined,
       }}
     >

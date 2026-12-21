@@ -6,10 +6,10 @@
 
 import { useExperimental, useBatchStore, useBatchView } from '@patch/client';
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import type { ViewInstance } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { Check, Layers } from 'lucide-react-native';
+import { Layers } from 'lucide-react-native';
 import { useUiStore } from '../stores/uiStore';
 import {
   applySidebarView,
@@ -19,7 +19,10 @@ import {
   type SidebarGrouping,
   type SidebarView,
 } from '@patch/client';
-import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
+import { fonts, radii, space, useTheme } from '../lib/theme';
+import { type Anchor, usePopoverPlace } from '../lib/popoverPlace';
+import { Popover } from './ui/Popover';
+import { PressableRow } from './ui/PressableRow';
 
 const FADE_WIDTH = 32;
 const ICON_WIDTH = 40;
@@ -34,7 +37,7 @@ export function useEffectiveGrouping(): SidebarGrouping {
 
 export function SidebarViewRow(): React.ReactElement {
   const colors = useTheme();
-  const { height: windowHeight } = useWindowDimensions();
+  const { beside } = usePopoverPlace();
   const batchOn = useExperimental('experimentalBatch');
   const tasksOn = useExperimental('experimentalTasks');
   const { shown: batchShown } = useBatchView();
@@ -48,7 +51,7 @@ export function SidebarViewRow(): React.ReactElement {
   const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
 
   const iconRef = React.useRef<ViewInstance>(null);
-  const [anchor, setAnchor] = React.useState<{ y: number; h: number } | null>(null);
+  const [anchor, setAnchor] = React.useState<Anchor | null>(null);
   const close = (): void => setAnchor(null);
 
   const chips = SIDEBAR_VIEW_OPTIONS.filter((o) => batchOn || o.value !== 'batch');
@@ -129,7 +132,11 @@ export function SidebarViewRow(): React.ReactElement {
         testID="chats-grouping-button"
         accessibilityRole="button"
         accessibilityLabel="Group by"
-        onPress={() => iconRef.current?.measureInWindow((_x, y, _w, h) => setAnchor({ y, h }))}
+        onPress={() =>
+          iconRef.current?.measureInWindow((x, y, width, height) =>
+            setAnchor({ x, y, width, height }),
+          )
+        }
         style={{
           width: ICON_WIDTH,
           height: ICON_HEIGHT,
@@ -140,63 +147,28 @@ export function SidebarViewRow(): React.ReactElement {
       >
         <Layers size={24} color={colors.ink2} />
       </Pressable>
-      <Modal visible={anchor !== null} transparent animationType="fade" onRequestClose={close}>
-        <Pressable style={{ flex: 1 }} onPress={close} accessibilityLabel="Dismiss group menu">
-          {anchor === null ? null : (
-            <View
-              testID="chats-grouping-menu"
-              style={{
-                position: 'absolute',
-                top: Math.min(anchor.y + anchor.h, windowHeight - 200),
-                right: space.sm + space.xs,
-                minWidth: 200,
-                backgroundColor: colors.bgElevated,
-                borderRadius: radii.md,
-                borderWidth: 1,
-                borderColor: colors.lineSoft,
-                paddingVertical: space.xs,
-                elevation: 8,
-                shadowColor: fixed.shadow,
-                shadowOpacity: 0.18,
-                shadowRadius: 12,
-                shadowOffset: { width: 0, height: 4 },
+      {anchor === null ? null : (
+        <Popover
+          testID="chats-grouping-menu"
+          name="ViewRow grouping"
+          onClose={close}
+          place={beside(anchor, 'right')}
+          dismissLabel="Dismiss group menu"
+        >
+          {groupings.map((o) => (
+            <PressableRow
+              key={o.value}
+              testID={`chats-grouping-${o.value}`}
+              label={o.label}
+              current={o.value === grouping}
+              onPress={() => {
+                close();
+                setGrouping(o.value);
               }}
-            >
-              {groupings.map((o) => (
-                <Pressable
-                  key={o.value}
-                  testID={`chats-grouping-${o.value}`}
-                  accessibilityRole="menuitem"
-                  accessibilityState={{ selected: o.value === grouping }}
-                  onPress={() => {
-                    close();
-                    setGrouping(o.value);
-                  }}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    paddingVertical: space.md,
-                    paddingHorizontal: space.lg,
-                    backgroundColor: pressed ? colors.accentTint : 'transparent',
-                  })}
-                >
-                  <Text
-                    style={{
-                      fontSize: 15,
-                      fontFamily: o.value === grouping ? fonts.bodyBold : fonts.body,
-                      color: colors.ink,
-                    }}
-                  >
-                    {o.label}
-                  </Text>
-                  {o.value === grouping ? <Check size={18} color={colors.leaf} /> : null}
-                </Pressable>
-              ))}
-            </View>
-          )}
-        </Pressable>
-      </Modal>
+            />
+          ))}
+        </Popover>
+      )}
     </View>
   );
 }

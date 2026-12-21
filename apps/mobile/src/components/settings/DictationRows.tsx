@@ -3,7 +3,7 @@
 
 import { useAccountKeys, type SettingsResponse } from '@patch/client';
 import React from 'react';
-import { Modal, Pressable, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
+import { Pressable, Text, useWindowDimensions, View, type ViewInstance } from 'react-native';
 import { AudioLines } from 'lucide-react-native';
 import { pickerIds, pickerLabels, pickerProviders } from '@patch/wire/providerPickers';
 import { SpeechToTextEngine } from '@patch/wire/audio';
@@ -18,6 +18,7 @@ import {
 } from '@patch/wire/audio';
 import type { Open } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../lib/theme';
+import { Overlay } from '../ui/Overlay';
 import { Row } from '../ui/Row';
 import { saveSettings } from '@patch/client';
 import { SetupLine } from './SetupLine';
@@ -49,46 +50,41 @@ function LiveMark(): React.ReactElement {
       >
         <AudioLines size={14} color={colors.red} />
       </Pressable>
-      <Modal
-        transparent
-        statusBarTranslucent
-        animationType="fade"
+      <Overlay
+        testID="dictation-live-popover"
+        name="dictation hint"
         visible={at !== null}
-        onRequestClose={() => setAt(null)}
+        onClose={() => setAt(null)}
+        place="free"
+        dim={false}
       >
-        <Pressable
-          testID="dictation-live-popover-backdrop"
-          style={{ flex: 1 }}
-          onPress={() => setAt(null)}
-        >
-          {at !== null ? (
-            <View
-              testID="dictation-live-popover"
+        {at !== null ? (
+          <View
+            testID="dictation-live-popover"
+            style={{
+              position: 'absolute',
+              left: Math.min(Math.max(space.md, at.x - bubble / 2), width - bubble - space.md),
+              bottom: height - at.y + space.xs,
+              width: bubble,
+              alignItems: 'center',
+            }}
+          >
+            <Text
               style={{
-                position: 'absolute',
-                left: Math.min(Math.max(space.md, at.x - bubble / 2), width - bubble - space.md),
-                bottom: height - at.y + space.xs,
-                width: bubble,
-                alignItems: 'center',
+                ...typography.meta,
+                color: colors.paperRaised,
+                backgroundColor: colors.ink,
+                borderRadius: radii.md,
+                overflow: 'hidden',
+                paddingHorizontal: space.sm,
+                paddingVertical: space.xs,
               }}
             >
-              <Text
-                style={{
-                  ...typography.meta,
-                  color: colors.paperRaised,
-                  backgroundColor: colors.ink,
-                  borderRadius: radii.md,
-                  overflow: 'hidden',
-                  paddingHorizontal: space.sm,
-                  paddingVertical: space.xs,
-                }}
-              >
-                {LIVE_HINT}
-              </Text>
-            </View>
-          ) : null}
-        </Pressable>
-      </Modal>
+              {LIVE_HINT}
+            </Text>
+          </View>
+        ) : null}
+      </Overlay>
     </>
   );
 }
