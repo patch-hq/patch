@@ -1,6 +1,6 @@
 {
-  "minProtocol": 16,
-  "since": "protocol 16",
+  "minProtocol": 17,
+  "since": "protocol 17",
   "paths": {
     "ack:": {"kind":"event"},
     "ack:chatId": {"kind":"string","optional":true},
@@ -4192,7 +4192,6 @@
     "settings.changed:settings.limitBehaviour": {"kind":"enum","values":["resume_at_reset","other_account","switch_provider"]},
     "settings.changed:settings.linkSummaryPrompt": {"kind":"string","optional":true},
     "settings.changed:settings.managerContextWindow": {"kind":"number"},
-    "settings.changed:settings.managerFolder": {"kind":"string","optional":true},
     "settings.changed:settings.managerWake": {"kind":"enum","values":["off","each","batched"],"optional":true},
     "settings.changed:settings.managerWakeIntervalMinutes": {"kind":"number","optional":true},
     "settings.changed:settings.meetingAnalyseSeconds": {"kind":"number"},
@@ -4592,7 +4591,6 @@
     "settings.snapshot:settings.limitBehaviour": {"kind":"enum","values":["resume_at_reset","other_account","switch_provider"]},
     "settings.snapshot:settings.linkSummaryPrompt": {"kind":"string","optional":true},
     "settings.snapshot:settings.managerContextWindow": {"kind":"number"},
-    "settings.snapshot:settings.managerFolder": {"kind":"string","optional":true},
     "settings.snapshot:settings.managerWake": {"kind":"enum","values":["off","each","batched"],"optional":true},
     "settings.snapshot:settings.managerWakeIntervalMinutes": {"kind":"number","optional":true},
     "settings.snapshot:settings.meetingAnalyseSeconds": {"kind":"number"},
