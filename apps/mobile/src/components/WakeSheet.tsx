@@ -13,7 +13,7 @@ import { Sheet } from './ui/Sheet';
 import { SheetActions, SheetButton } from './ui/SheetActions';
 import { SheetHeader } from './ui/SheetHeader';
 import { errorCopy } from '@patch/wire';
-import { parseCustomSnooze } from '@patch/client';
+import { parseCustomSnooze, SnoozeTimeError } from '@patch/client';
 
 export function WakeSheet({
   chatId,
@@ -42,7 +42,9 @@ export function WakeSheet({
       }
       onClose();
     } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('save wake'), { detail: e as Error });
+      const title =
+        e instanceof SnoozeTimeError ? errorCopy.title(e.key) : errorCopy.failed('save wake');
+      useUiStore.getState().pushError(title, { detail: e as Error });
       setSaving(false);
     }
   };

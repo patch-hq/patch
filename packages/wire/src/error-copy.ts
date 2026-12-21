@@ -261,6 +261,8 @@ const TITLES = {
   dictationFailed: 'Dictation failed',
   noRecentDiff: 'No recent diff',
   timeInPast: 'Time in the past',
+  timeMalformed: 'Time not understood',
+  timeNotReal: 'Time does not exist',
   keepDictatingOff: 'Can’t keep dictating',
   cantAttach: 'Can’t attach files',
   loopIncomplete: 'Loop incomplete',

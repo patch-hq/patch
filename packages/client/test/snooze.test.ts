@@ -8,6 +8,7 @@ import {
   chooseSnooze,
   describeSnoozeTarget,
   parseCustomSnooze,
+  SnoozeTimeError,
   snoozeDeps,
   snoozeTargetRows,
   useSnoozeChoices,
@@ -108,6 +109,17 @@ describe('parseCustomSnooze', () => {
     expect(parseCustomSnooze('2026-10-16T09:30', now)).toBe(want);
   });
   it('rejects malformed, impossible and past input', () => {
+    const key = (text: string): unknown => {
+      try {
+        parseCustomSnooze(text, now);
+      } catch (e) {
+        return e instanceof SnoozeTimeError ? e.key : e;
+      }
+      return null;
+    };
+    expect(key('tomorrow')).toBe('timeMalformed');
+    expect(key('2026-02-31 09:00')).toBe('timeNotReal');
+    expect(key('2000-01-01 00:00')).toBe('timeInPast');
     expect(() => parseCustomSnooze('tomorrow', now)).toThrow(/YYYY-MM-DD/);
     expect(() => parseCustomSnooze('2026-02-31 09:00', now)).toThrow(/does not exist/);
     expect(() => parseCustomSnooze('2026-10-15 11:00', now)).toThrow(/future/);
