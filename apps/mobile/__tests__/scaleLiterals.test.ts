@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
 
-const BASELINE = { fontSize: 121, borderRadius: 62 };
+const BASELINE = { fontSize: 121, borderRadius: 61 };
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
@@ -29,7 +29,7 @@ const count = (prop: string): number =>
 describe('scale literals only shrink', () => {
   for (const [prop, max] of Object.entries(BASELINE)) {
     it(`${prop} literals outside the theme`, () => {
-      expect(count(prop)).toBe(max);
+      expect(count(prop)).toBeLessThanOrEqual(max);
     });
   }
 });
