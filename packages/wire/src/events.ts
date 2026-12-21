@@ -5271,6 +5271,21 @@ export const ChatStopRequestEvent = z
   .strict();
 export type ChatStopRequestEvent = z.infer<typeof ChatStopRequestEvent>;
 
+/**
+ * Retired: a per-command cancel that no surface sends any more. Stop
+ * (`chat.stop_request`) is the only way to end a running command. The type stays
+ * so a build that still sends it is accepted and ignored rather than refused.
+ */
+export const ChatToolCancelRequestEvent = z
+  .object({
+    type: z.literal('chat.tool_cancel_request'),
+    chatId: z.string().min(1),
+    /** The `callId` of the running `chat.tool_call` to cancel. */
+    callId: z.string().min(1),
+  })
+  .strict();
+export type ChatToolCancelRequestEvent = z.infer<typeof ChatToolCancelRequestEvent>;
+
 export const ChatResumeRequestEvent = z
   .object({
     type: z.literal('chat.resume_request'),
@@ -11912,6 +11927,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatContinueRequestEvent,
   ChatHeldInputExpiredEvent,
   ChatHostOfflineSpanEvent,
+  ChatToolCancelRequestEvent,
   ChatUnqueueRequestEvent,
   ChatResumeNowRequestEvent,
   ChatPromoteRequestEvent,
@@ -12281,6 +12297,7 @@ export const EVENT_SCHEMAS = {
   'chat.continue_request': ChatContinueRequestEvent,
   'chat.held_input_expired': ChatHeldInputExpiredEvent,
   'chat.host_offline_span': ChatHostOfflineSpanEvent,
+  'chat.tool_cancel_request': ChatToolCancelRequestEvent,
   'chat.unqueue_request': ChatUnqueueRequestEvent,
   'chat.resume_now_request': ChatResumeNowRequestEvent,
   'chat.promote_request': ChatPromoteRequestEvent,
