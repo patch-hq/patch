@@ -82,7 +82,6 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
       seq: number;
       role: string;
       content: string;
-      systemContext?: unknown;
     }>;
     expect(Math.min(...messages.map((m) => m.seq))).toBeGreaterThanOrEqual(40);
     expect(messages.find((m) => m.role === 'system')?.content).toBe(
@@ -91,7 +90,6 @@ describe("changing the Manager's home (spec/06 § Changing home)", () => {
     // An ordinary visible message, not a hidden system reminder.
     const user = messages.find((m) => m.role === 'user');
     expect(user?.content).toBe('Recent conversation: user: hello');
-    expect(user?.systemContext).toBeUndefined();
     expect(prompts[0]).not.toContain('<system-reminder>');
 
     // Nothing is carried into later messages.

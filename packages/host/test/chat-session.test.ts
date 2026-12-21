@@ -245,24 +245,6 @@ describe('ledger', () => {
     expect(l.has('m0')).toBe(false);
     expect(l.has(`m${KEPT_FINISHED + 4}`)).toBe(true);
   });
-
-  it('migrates what an older host recorded, once', () => {
-    const path = join(dir, 'session.json');
-    const migrate = vi.fn(() => [
-      {
-        localId: 'old',
-        uuid: uuidOf('old'),
-        mode: 'normal' as const,
-        content: 'owed',
-        turn: {},
-      },
-    ]);
-    expect(new Ledger(path, 'b0', () => now, migrate).in('accepted').map((e) => e.localId)).toEqual(
-      ['old'],
-    );
-    new Ledger(path, 'b0', () => now, migrate);
-    expect(migrate).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('spec hash', () => {

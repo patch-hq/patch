@@ -196,8 +196,7 @@ guard reads the ids in the chat's log and the ledger, so any repeat of an id it 
 however it arrives (a surface's retry, the server's re-send after a restart), is
 acknowledged and never run again.
 
-A process that cannot be reattached (its runner is gone, or it is a per-turn runner of
-a host from before sessions, which is ended) does not fail its turn. What the ledger
+A process that cannot be reattached (its runner is gone, or it is a per-turn runner, which is ended) does not fail its turn. What the ledger
 shows it had not started goes to a new process; what it had started is already in the
 provider's session, so that session is reopened and the agent is asked to carry on with
 one visible `Continue`, ahead of whatever waits, and the original message is never sent
@@ -1229,10 +1228,6 @@ installation), and two parts of it belong to the account, not to one host:
   last write to reach the server wins; a new file whose name collides is kept
   as `name-2.md`. Nothing polls: sync runs on connect, after a turn, and when
   the server announces a change.
-- A host that predates sharing hands over its own MCP list and `settings.json`
-  once (`host.handoff`). The server adds what the account lacks; where the
-  account already has a server of that name, the account wins and the host's
-  differing recipe is kept as `name-<host>`, disabled.
 
 A provider setting the user has chosen in Settings → Providers (`10-auth.md` § Settings) is written into `settings.json` by the host, keeping every other key. Settings never changes a key the user has not chosen.
 
@@ -1562,7 +1557,7 @@ Two more sources feed the same `mcpServers` option, both merged in by the host r
 - The host's own list (Settings → MCP, `harnessMcpServers` in `host.json`) — servers the USER told Patch to add, editable through Patch's own settings tools, never by hand-editing a file. Only the `enabled` entries reach a chat.
 - Claude Code's own config — servers the user already told the `claude` CLI to add, outside Patch entirely: `~/.claude/settings.json` → `mcpServers`, `~/.claude.json`'s global and per-project `mcpServers`, and a project's `.mcp.json`, the last gated on that project already appearing in `~/.claude.json`'s `enabledMcpjsonServers` (i.e. a human has trust-approved it on this host at some point — an unapproved `.mcp.json` entry is not one Claude's own process would run unattended either, so Patch doesn't run it unattended). Read-only, same as the "no mutation" rule above.
 
-A server in the host's list is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; a host from before tokens were the account's hands its own over once, by address, with its servers (`host.handoff`), then deletes its `secrets.json`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` (the voice has its tools) and `voiceOff` (the tool names turned off for it); `enabled` is the agent's switch. Servers Claude Code's own config names are the agent's only.
+A server in the host's list is either a command the host starts or a remote Streamable HTTP server (`url`). Its bearer token, if it takes one, is the account's, saved write-only on Settings → Tools by address (`mcpTokens`, in the encrypted shared secrets) and sent to every host in the snapshot. A chat's agent reaches a remote server directly, with the token sent as `Authorization: Bearer`; the host's own clients (MCP Apps, the voice's tools, `07-voice-app.md` § Voice tools) connect through one shared client (`mcpClient.ts`). Each entry also carries `voice` (the voice has its tools) and `voiceOff` (the tool names turned off for it); `enabled` is the agent's switch. Servers Claude Code's own config names are the agent's only.
 
 Merge order into a chat's `mcpServers`: `patch`, then Claude Code's own discovered servers, then the host's enabled list — a name in both wins from the host's list, since that is the one the user can see and edit inside Patch.
 

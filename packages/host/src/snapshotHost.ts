@@ -32,7 +32,6 @@ import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
 import { createSharedSettingsApplier } from './sharedSettingsTable.js';
 import { ProviderKeyStore } from './providerKeys.js';
-import { handOffToAccount } from './handoff.js';
 import { overlayClaudeSettings } from './claudeSettingsOverlay.js';
 
 // Applying the account's settings snapshot (the table is sharedSettingsTable.ts).
@@ -180,14 +179,6 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   };
   const applySnapshot = async (snapshot: SettingsSnapshotEvent): Promise<string | undefined> => {
     const errors: string[] = [];
-    handOffToAccount({
-      hostId: d.hostId,
-      patchHome: d.patchHome,
-      logger,
-      claudeHome: d.claudeHome,
-      store: hostStateStore,
-      send: d.send,
-    });
     const part = async (name: string, run: () => void | Promise<void>): Promise<void> => {
       try {
         await run();

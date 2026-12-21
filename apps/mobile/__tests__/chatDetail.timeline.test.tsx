@@ -268,6 +268,7 @@ describe('permission-mode change line', () => {
       role: 'system',
       content: 'Permission mode \u2192 acceptEdits',
       permissionModeChange: 'acceptEdits',
+      line: { type: 'approval_mode', mode: 'acceptEdits' },
     });
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('line-approval_mode'))).toHaveLength(1);
@@ -283,6 +284,7 @@ describe('permission-mode change line', () => {
       role: 'system',
       content: 'Permission mode \u2192 plan',
       permissionModeChange: 'plan',
+      line: { type: 'approval_mode', mode: 'plan' },
     } as const;
     useChatStore.getState().applyEvent(ev);
     useChatStore.getState().applyEvent(ev);
@@ -390,6 +392,13 @@ describe('raw task-notification turn', () => {
       seq: 1,
       role: 'user',
       content: RAW_NOTIFICATION,
+      line: {
+        type: 'background_task',
+        task: 'command',
+        description: 'Build web package to compile CSS',
+        status: 'completed',
+        exitCode: 0,
+      },
     });
     const r = renderRN(<ChatDetailScreen />);
     expect(findHost(r.root, byTestId('line-background_task'))).toBeDefined();
@@ -409,6 +418,12 @@ describe('raw task-notification turn', () => {
       seq: 1,
       role: 'user',
       content: '<task-notification>\n<status>killed</status>\n</task-notification>',
+      line: {
+        type: 'trigger',
+        source: 'automated',
+        detail: 'Background task',
+        body: '<task-notification>\n<status>killed</status>\n</task-notification>',
+      },
     });
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Background task')).toBe(true);
@@ -1482,6 +1497,7 @@ describe('account switch line', () => {
       role: 'system',
       content: 'Switched from Default to work — Default is out of credit',
       accountSwitch: { from: 'Default', to: 'work' },
+      line: { type: 'account_switch', from: 'Default', to: 'work' },
     });
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('line-account_switch'))).toHaveLength(1);
@@ -1589,6 +1605,7 @@ describe('voice call lines', () => {
       seq: 2,
       role: 'system',
       content: '[call] Call 0:52 · Gemini Flash · $0.017',
+      line: { type: 'call', text: 'Call 0:52 · Gemini Flash · $0.017' },
     });
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('line-call'))).toHaveLength(1);
@@ -1605,6 +1622,13 @@ describe("another chat's answer to a call", () => {
       seq: 2,
       role: 'system',
       content: '[call] [reply from Angle grinder; chat c-grinder] Wear goggles.',
+      line: {
+        type: 'call_reply',
+        chatId: 'c-grinder',
+        title: 'Angle grinder',
+        text: 'Wear goggles.',
+        failed: false,
+      },
     });
     const r = renderRN(<ChatDetailScreen />);
     const card = findHost(r.root, byTestId('call-reply'));
@@ -1724,6 +1748,11 @@ describe('messages exchanged with other agents', () => {
       role: 'user',
       content: '2 chats finished in the last 30 min.',
       origin: 'machine',
+      line: {
+        type: 'trigger',
+        source: 'finished_chats',
+        body: '2 chats finished in the last 30 min.',
+      },
     });
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, byTestId('inbound-row'))).toHaveLength(1);

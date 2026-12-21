@@ -25,7 +25,6 @@ import {
   ChatErrorCode,
   ACCOUNT_PROVIDERS,
   ModelEndpoints,
-  RecordedHarnessId,
   endpointModelId,
   parseEndpointModel,
 } from '../src/index.js';
@@ -140,11 +139,10 @@ describe('model endpoints', () => {
     expect(parseEndpointModel('openai/endpoint/Bad_Id/x')).toBeUndefined();
   });
 
-  it('there is no local provider; its old records still parse', () => {
+  it('there is no local provider', () => {
     expect(PROVIDERS.map((p) => p.id)).not.toContain('local');
     expect(() => providerByName('ollama')).toThrow('unknown provider');
     expect(HarnessId.safeParse('local').success).toBe(false);
-    expect(RecordedHarnessId.parse('local')).toBe('local');
   });
 
   it('refuses two endpoints with one id', () => {

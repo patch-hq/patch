@@ -89,7 +89,6 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
       label: 'Document edited',
       text: expect.stringContaining('notes.md'),
     });
-    expect(userMsg).not.toHaveProperty('systemContext');
     expect(userMsg && 'content' in userMsg ? userMsg.content : undefined).toBe('carry on');
   });
 

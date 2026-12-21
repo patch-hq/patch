@@ -54,7 +54,6 @@ import {
   MessageMarkdown,
   MessageReadButton,
   SideThreadMarker,
-  SystemContextDisclosures,
   formatMessageTime,
   retriedLabel,
 } from './messageParts.js';
@@ -562,9 +561,6 @@ export function MessageEntry({
             <span data-testid="msg-meta-retries">{retriedLabel(attemptCount - 1)}</span>
           ) : null}
         </div>
-      ) : null}
-      {entry.systemContext && entry.systemContext.length > 0 ? (
-        <SystemContextDisclosures items={entry.systemContext} />
       ) : null}
       {settledTurn ? (
         <ContextMenu

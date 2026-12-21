@@ -60,7 +60,7 @@ export class TurnEvents {
     );
   }
 
-  notice(content: string, line: SystemLine | null, extra: Partial<ChatMessageEvent> = {}): void {
+  notice(content: string, line: SystemLine, extra: Partial<ChatMessageEvent> = {}): void {
     this.events.notice(this.run.chatId, content, line, extra, this.run.ctx);
   }
 

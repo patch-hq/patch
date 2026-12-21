@@ -771,6 +771,7 @@ describe('chat REST routes', () => {
           title,
           url: `/api/chats/c-art/artifact/${artifactId}`,
           path: `${artifactId}.html`,
+          ref: { kind: 'artifact', chatId: 'c-art', artifactId },
           updatedAt: seq * 10,
           seq,
         });
@@ -811,6 +812,7 @@ describe('chat REST routes', () => {
         title: 'Page',
         url: '/api/chats/c-one/artifact/a-1?sig=abc',
         path: 'a.html',
+        ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
         seq: 1,
       });
@@ -854,6 +856,7 @@ describe('chat REST routes', () => {
           title: artifactId,
           url: `/api/chats/c-arch/artifact/${artifactId}`,
           path: `${artifactId}.html`,
+          ref: { kind: 'artifact', chatId: 'c-arch', artifactId },
           updatedAt,
           seq,
         });
@@ -920,6 +923,7 @@ describe('chat REST routes', () => {
           title: 'aa',
           url: '/api/chats/c-skew/artifact/aa',
           path: 'aa.html',
+          ref: { kind: 'artifact', chatId: 'c-skew', artifactId: 'aa' },
           updatedAt,
           seq,
         });

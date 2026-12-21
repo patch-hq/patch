@@ -177,7 +177,6 @@ function table(d: SharedSettingsDeps): Entry[] {
         }),
       log: ['watch check-in settings changed', 'watchCheckInMinutes'],
     },
-    { take: ['chatNameInterval'] },
     { take: ['autoJobs'], apply: () => daemon.setAutoJobs(s.autoJobs) },
     { take: ['limitBehaviour'] },
     { take: ['autoUpdateHosts'] },

@@ -145,6 +145,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     title: 'Bristol bus times',
     url: '/api/chats/c1/artifact/d41d8cd98f00b204e9800998ecf8427e',
     path: 'out/buses.html',
+    ref: { kind: 'artifact', chatId: 'c1', artifactId: 'd41d8cd98f00b204e9800998ecf8427e' },
     updatedAt: 1700000000,
     seq: 4,
   },
@@ -578,12 +579,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     hostId: 'host-a',
     roots: ['/work/proj'],
     recent: [],
-  },
-  'host.handoff': {
-    type: 'host.handoff',
-    hostId: 'host-a',
-    harnessMcpServers: [],
-    claudeSettingsJson: '{"model":"opus"}',
   },
   'host.memory_sync': { type: 'host.memory_sync', hostId: 'host-a', since: 0, scope: 'account' },
   'host.memory_up': {
@@ -1381,6 +1376,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
         title: 't',
         url: '/a',
         path: 'p',
+        ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a' },
         updatedAt: 1,
         seq: 4,
       },
@@ -1533,21 +1529,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     sessionId: 'term-1',
     cols: 48,
     rows: 20,
-  },
-  'patch.link_summary.request': {
-    type: 'patch.link_summary.request',
-    requestId: 'ls1',
-    hostId: 'host-a',
-    prompt: 'Summarise it.',
-    url: 'https://example.com/a',
-    text: 'Page text.',
-  },
-  'patch.link_summary.response': {
-    type: 'patch.link_summary.response',
-    requestId: 'ls1',
-    hostId: 'host-a',
-    ok: true,
-    summary: 'A page.',
   },
   'patch.host_files.request': {
     type: 'patch.host_files.request',
@@ -2295,15 +2276,14 @@ describe('codec', () => {
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
-  test('a chat.error outside any stream has no seq, and goes out as -1 for peers below protocol 14', () => {
+  test('a chat.error outside any stream carries no seq', () => {
     const ev: WireEvent = {
       type: 'chat.error',
       chatId: 'pending-spawn',
       error: { code: 'folder_not_found', message: 'folder does not exist: /tmp/nope' },
     };
-    expect(JSON.parse(encode(ev))).toMatchObject({ seq: -1 });
+    expect(JSON.parse(encode(ev))).not.toHaveProperty('seq');
     expect(decode(encode(ev))).toEqual(ev);
-    expect(decode(JSON.stringify({ ...ev, seq: -1 }))).toEqual(ev);
   });
 
   test('chat.message still rejects a seq of -1', () => {
@@ -2323,76 +2303,6 @@ describe('codec', () => {
       seq: -2,
     };
     expect(() => decode(JSON.stringify(tooNegative))).toThrow(WireDecodeError);
-  });
-
-  describe('chat.message systemContext (spec/02 § System-reminder disclosure)', () => {
-    test('round-trips a user turn carrying one captured reminder', () => {
-      const ev: WireEvent = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'carry on',
-        seq: 4,
-        systemContext: [
-          {
-            source: 'patch',
-            label: 'Turn interrupted by restart',
-            text: 'This turn was already running when the host restarted, so it was cut off partway through.',
-          },
-        ],
-      };
-      expect(decode(encode(ev))).toEqual(ev);
-    });
-
-    test('round-trips more than one captured reminder, in order', () => {
-      const ev: WireEvent = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'go',
-        seq: 5,
-        systemContext: [
-          { source: 'patch', label: 'Broadcast digest', text: 'Recent broadcasts…' },
-          { source: 'patch', label: 'Todo list updated', text: 'The user edited…' },
-        ],
-      };
-      const decoded = decode(encode(ev));
-      expect(decoded).toEqual(ev);
-      expect((decoded as typeof ev).systemContext?.map((i) => i.label)).toEqual([
-        'Broadcast digest',
-        'Todo list updated',
-      ]);
-    });
-
-    test('an older chat.message with no systemContext still decodes fine (additive/optional)', () => {
-      const raw = { type: 'chat.message', chatId: 'c1', role: 'user', content: 'hi', seq: 6 };
-      const decoded = decode(JSON.stringify(raw)) as WireEvent & { systemContext?: unknown };
-      expect(decoded.systemContext).toBeUndefined();
-    });
-
-    test('rejects an empty systemContext array rather than an omitted field', () => {
-      const bad = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'hi',
-        seq: 7,
-        systemContext: [],
-      };
-      expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-    });
-
-    test('rejects a systemContext item with an unrecognised source', () => {
-      const bad = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'hi',
-        seq: 8,
-        systemContext: [{ source: 'made-up', label: 'x', text: 'y' }],
-      };
-      expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-    });
   });
 
   test('chat.history_request accepts after=-1 (holds nothing yet) and refuses -2', () => {
@@ -2665,15 +2575,6 @@ describe('codec', () => {
       chatId: 'c1',
       requestId: 'req-1',
       request: { tool: 'Bash', args: {} },
-    };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  test('decode throws on chat.error missing seq', () => {
-    const bad = {
-      type: 'chat.error',
-      chatId: 'c1',
-      error: { code: 'sdk_error', message: 'boom' },
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });

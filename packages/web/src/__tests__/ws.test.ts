@@ -720,7 +720,6 @@ describe('Connection dispatch — host refusals addressed to no chat (pending-sp
       type: 'chat.error',
       chatId: 'pending-spawn',
       error: { code: 'invalid_frame', message: 'host.update: host d1 did not update — reason' },
-      seq: -1,
     });
     expect(
       useUiStore.getState().errors.some((e) => (e.detail ?? '').includes('did not update')),

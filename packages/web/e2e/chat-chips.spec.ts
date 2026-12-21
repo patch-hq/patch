@@ -31,6 +31,7 @@ async function publishMany(page: Page, agents: number, artifacts: number): Promi
           title: `Artifact number ${i}`,
           url: `/api/chats/chat_status/artifact/many-${i}`,
           path: `out/many-${i}.html`,
+          ref: { kind: 'artifact', chatId: 'chat_status', artifactId: `many-${i}` },
           updatedAt: Date.now(),
           seq: 100 + i,
         });

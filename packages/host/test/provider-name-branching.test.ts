@@ -109,19 +109,13 @@ describe('no provider-name branching outside the adapters', () => {
 const CORE = [
   'packages/host/src/chatRunner.ts',
   'packages/host/src/chatState.ts',
-  'packages/host/src/meta.ts',
   'packages/host/src/chatLog.ts',
   'packages/host/src/readTrack.ts',
   'packages/host/src/recordEntries.ts',
 ];
 
-/**
- * What the core still names, by file — only the old field names meta still reads
- * (`claudeSessionId`, `claudeSessionAccountId`). Lower it when that reader goes; never raise it.
- */
-const CORE_BASELINE: Record<string, number> = {
-  'packages/host/src/meta.ts': 2,
-};
+/** What the core still names, by file. Lower it when a name goes; never raise it. */
+const CORE_BASELINE: Record<string, number> = {};
 
 const CORE_PATTERNS: readonly RegExp[] = [
   /\b\w*(?:Claude|Codex|Acp|Gemini)\w*\b/g,

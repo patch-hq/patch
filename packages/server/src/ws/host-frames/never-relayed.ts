@@ -26,7 +26,6 @@ export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
   'patch.chat_move.response',
   'patch.aws_profile_check.response',
   'host.account_spend',
-  'host.handoff',
   'host.memory_sync',
   'host.memory_up',
   'host.record_import',

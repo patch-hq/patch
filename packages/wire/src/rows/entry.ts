@@ -2,7 +2,6 @@ import type {
   ArtifactTabRef,
   AttachmentRef,
   QueueDelivery,
-  SystemContextItem,
   SystemLine,
   TurnFailure,
 } from '../index.js';
@@ -39,8 +38,6 @@ export interface Entry {
   errorCode?: string;
   /** What a `line` entry says, or what a user turn Patch started itself is (a trigger). */
   line?: SystemLine;
-  /** Legacy: leading `<system-reminder>` blocks captured out of `content`. */
-  systemContext?: SystemContextItem[];
   tool?: string;
   toolArgs?: unknown;
   toolResult?: unknown;

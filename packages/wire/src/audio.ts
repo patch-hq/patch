@@ -1117,20 +1117,6 @@ export const AudioFollowUpEvent = z
 export type AudioFollowUpEvent = z.infer<typeof AudioFollowUpEvent>;
 
 /**
- * Host -> surface: the voice agent moved the call to another chat with its
- * switch chat tool (spec/07 § A call stays on its chat). The call carries on;
- * the surface's call bar names the new chat from here on.
- */
-export const AudioChatSwitchedEvent = z
-  .object({
-    type: z.literal('audio.chat_switched'),
-    sessionId: z.string().min(1),
-    chatId: z.string().min(1),
-  })
-  .strict();
-export type AudioChatSwitchedEvent = z.infer<typeof AudioChatSwitchedEvent>;
-
-/**
  * Host -> surface: the voice agent passed a request to the chat's agent and it
  * is queued (pass to agent answered "received"). The device plays the passed
  * to agent sound (spec/07 § Call sounds).
@@ -1609,7 +1595,6 @@ export const AudioEvent = z.discriminatedUnion('type', [
   AudioErrorEvent,
   AudioHeartbeatEvent,
   AudioCallLogEvent,
-  AudioChatSwitchedEvent,
   AudioPassedToAgentEvent,
   AudioCallSwitchedEvent,
   AudioVideoFrameEvent,
@@ -1643,7 +1628,6 @@ export const AUDIO_EVENT_SCHEMAS = {
   'audio.error': AudioErrorEvent,
   'audio.heartbeat': AudioHeartbeatEvent,
   'audio.call_log': AudioCallLogEvent,
-  'audio.chat_switched': AudioChatSwitchedEvent,
   'audio.passed_to_agent': AudioPassedToAgentEvent,
   'audio.call_switched': AudioCallSwitchedEvent,
   'audio.video_frame': AudioVideoFrameEvent,

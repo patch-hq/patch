@@ -930,8 +930,6 @@ export class ChatLog {
    * is. Returns the sha. Already-stored content is left alone: the sha IS the
    * bytes, so a second write would be byte-identical.
    *
-   * A blob written before the sidecar existed has none, and is JSON — see
-   * `blobMime`. That is a format version, not a guess.
    */
   private putBlob(chatId: string, raw: Buffer, mediaType = 'application/json'): string {
     const sha = createHash('sha256').update(raw).digest('hex');
@@ -1021,18 +1019,13 @@ export class ChatLog {
     return { bytes: this.fs.readFileSync(path) as Buffer, mime: this.blobMime(path) };
   }
 
-  /**
-   * The media type recorded beside a blob. Blobs written before the sidecar
-   * existed have no `.meta` and are always the JSON of a tool result, which is
-   * what the old `writeBlob` wrote and the only thing it wrote.
-   */
+  /** The media type recorded beside a blob; a blob with no sidecar is an error. */
   private blobMime(path: string): string {
-    const metaPath = `${path}.meta`;
-    if (!this.fs.existsSync(metaPath)) return 'application/json';
-    const parsed = JSON.parse(this.fs.readFileSync(metaPath, 'utf8') as string) as {
+    const parsed = JSON.parse(this.fs.readFileSync(`${path}.meta`, 'utf8') as string) as {
       mime?: unknown;
     };
-    return typeof parsed.mime === 'string' ? parsed.mime : 'application/json';
+    if (typeof parsed.mime !== 'string') throw new Error(`blob sidecar ${path}.meta names no mime`);
+    return parsed.mime;
   }
 
   // -------------------------------------------------------------------------

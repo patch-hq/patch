@@ -2289,9 +2289,7 @@ describe('/chats/new', () => {
       type: 'chat.error',
       chatId: ghostId,
       error: { code: 'no_model_catalogue', message: 'no model catalogue on d1' },
-      seq: -1,
     });
-    expect(useChatStore.getState().chats[ghostId]).toBeDefined();
 
     const fetchMock = vi.fn(
       async () =>
@@ -2336,7 +2334,6 @@ describe('/chats/new', () => {
         type: 'chat.error',
         chatId: ghostId,
         error: { code: 'no_model_catalogue', message: 'no model catalogue on d1' },
-        seq: -1,
       });
     });
     expect(useChatStore.getState().chats[ghostId]).toBeUndefined();
@@ -2932,7 +2929,6 @@ describe('/chats/new', () => {
         type: 'chat.error',
         chatId: ZOMBIE_CHAT_ID,
         error: { code: 'no_model_catalogue', message: HOST_PARAGRAPH },
-        seq: -1,
       });
     });
 
