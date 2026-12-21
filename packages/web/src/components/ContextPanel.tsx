@@ -28,6 +28,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { OpenableLink } from './OpenableLink.js';
+import { Tag } from './Tag.js';
 
 type Ruling = ChatContextAnswer['judgeRulings'][number];
 
@@ -167,14 +168,6 @@ function ContextBody({
   );
 }
 
-function Chip({ chip, testid }: { chip: GradeChip; testid: string }): JSX.Element {
-  return (
-    <span className={`vs-chip${chip.tone === 'ok' ? ' on' : ''}`} data-testid={testid}>
-      {chip.label}
-    </span>
-  );
-}
-
 /** One thing the agent was handed: what it is, who owns it, how well Patch knows it, and where to read it. */
 function ItemRow({ chatId, item }: { chatId: string; item: ContextItem }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -196,10 +189,13 @@ function ItemRow({ chatId, item }: { chatId: string; item: ContextItem }): JSX.E
           <span className="tool-row-name">{item.label}</span>
         </button>
         <span className="ctx-chips">
-          <span className="vs-chip" data-testid={`context-item-${item.id}-owner`}>
-            {ownerLabel(item.owner)}
-          </span>
-          <Chip chip={chip} testid={`context-item-${item.id}-grade`} />
+          <Tag data-testid={`context-item-${item.id}-owner`}>{ownerLabel(item.owner)}</Tag>
+          <Tag
+            tone={chip.tone === 'ok' ? 'accent' : undefined}
+            data-testid={`context-item-${item.id}-grade`}
+          >
+            {chip.label}
+          </Tag>
         </span>
       </div>
       {item.error !== undefined ? (
@@ -310,10 +306,10 @@ function RulingRow({
           <span className="tool-row-name">{new Date(ruling.at).toLocaleString()}</span>
         </button>
         <span className="ctx-chips">
-          <span className="vs-chip">{ruling.strictness}</span>
-          <span className="vs-chip on" data-testid={`context-ruling-${id}-grade`}>
+          <Tag>{ruling.strictness}</Tag>
+          <Tag tone="accent" data-testid={`context-ruling-${id}-grade`}>
             {ruling.error === undefined ? 'Exact' : 'Unavailable'}
-          </span>
+          </Tag>
         </span>
       </div>
       <code className="tool-row-def">

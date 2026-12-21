@@ -698,11 +698,8 @@ button.cb-chat:focus-visible {
   position: absolute;
   top: 6px;
   left: 6px;
-  padding: 1px var(--space-sm);
-  border-radius: var(--radius-pill);
   background: var(--voice);
   color: var(--on-accent);
-  font-size: var(--text-min);
 }
 .meeting-btn.mm-live {
   background: var(--voice);

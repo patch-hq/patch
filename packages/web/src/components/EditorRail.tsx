@@ -23,6 +23,7 @@ import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
 import { Modal } from './Modal.js';
 import { isPlainEnter } from '../lib/submitChord.js';
+import { Tag } from './Tag.js';
 
 /**
  * Pull in the self-hosted Monaco bootstrap (installs `MonacoEnvironment` and
@@ -669,9 +670,9 @@ export function DiffPanel({
       data-view={wholeFile ? 'file' : 'diff'}
     >
       <header className="diff-panel-header">
-        <span className="diff-panel-tool" data-testid="diff-panel-tool">
+        <Tag tone="accent" className="diff-panel-tool" data-testid="diff-panel-tool">
           {diff.tool}
-        </span>
+        </Tag>
         <span className="diff-panel-path" data-testid="diff-panel-path">
           {diff.filePath}
         </span>

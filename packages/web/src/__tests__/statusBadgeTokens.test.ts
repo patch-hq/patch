@@ -8,6 +8,8 @@
 // Asserts on the raw source rather than a brace-parsing helper, for the reasons
 // scrollbarStyles.test.ts documents (nested @media blocks mis-parse).
 
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { readAppCss } from '../styles/readAppCss.js';
 
@@ -72,8 +74,11 @@ describe('permission-coloured surfaces', () => {
   // The chat header's pill is the SAME state as the sidebar dot. Left on
   // --waiting it would give one state two different colours across two surfaces.
   it('the chat-header waiting-on-you pill uses the permission token, not --waiting', () => {
-    const pill = css.match(/\.waiting-pill\s*\{[^}]*\}/);
+    const pill = css.match(/\.tag-permission\s*\{[^}]*\}/);
     expect(pill).not.toBeNull();
+    expect(readFileSync(resolve(__dirname, '../components/ChatBar.tsx'), 'utf8')).toMatch(
+      /<Tag\s+tone="permission"[^>]*waiting-pill/,
+    );
     expect(pill![0]).toContain('background: var(--permission-tint);');
     expect(pill![0]).toContain('color: var(--permission);');
     expect(pill![0]).not.toContain('--waiting');

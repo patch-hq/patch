@@ -9,6 +9,7 @@ import { openRef } from '../../lib/open.js';
 import { useChatRowsOf } from '@patch/client';
 import { useJobsQuery } from '../jobs/list/useJobsQuery.js';
 import { useGroupList, useWebhookWrite } from './hooks.js';
+import { Tag } from '../../components/Tag.js';
 
 /** The webhook or group a Listening tab is about; a webhook also hears the groups it is in. */
 export type ListeningOn =
@@ -87,7 +88,7 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
         <div className="wh-w" key={r.id} data-testid="wh-listener">
           <div className="wh-w-top">
             <span className="wh-w-name">{r.name}</span>
-            <span className="wh-kind">{r.kind}</span>
+            <Tag>{r.kind}</Tag>
             <span className="wh-sp" />
             <button
               type="button"

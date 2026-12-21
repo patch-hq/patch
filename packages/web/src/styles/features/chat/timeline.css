@@ -6,16 +6,6 @@
    give one state two different colours on two surfaces of the same screen. */
 .waiting-pill {
   align-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
-  background: var(--permission-tint);
-  color: var(--permission);
-  padding: 3px 10px 3px var(--space-sm);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-min);
-  font-weight: 500;
 }
 
 /* The transcript scrolls; its content is capped to a comfortable reading
@@ -308,16 +298,6 @@
   stroke-width: 1.75;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-.inbound-chip {
-  flex: none;
-  font-size: var(--text-min);
-  line-height: 18px;
-  padding: 0 var(--space-sm);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--bg-elevated);
-  color: var(--ink-3);
 }
 .inbound-name {
   flex: none;

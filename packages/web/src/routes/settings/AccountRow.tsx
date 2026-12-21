@@ -11,6 +11,7 @@ import { accountMenu } from './accountMenu.js';
 import { BedrockLines } from './bedrockAccounts.js';
 import { UsageBars } from './UsageBars.js';
 import type { ProviderEntry, SharedRow } from './providers.js';
+import { Tag } from '../../components/Tag.js';
 
 export function AccountRow({
   entry,
@@ -67,7 +68,7 @@ export function AccountRow({
       <div className="set-acct-body">
         <span className="set-row-title">
           {row.label}
-          {row.bedrock ? <span className="acct-kind">Bedrock</span> : null}
+          {row.bedrock ? <Tag className="acct-kind">Bedrock</Tag> : null}
         </span>
         {sub.length > 0 ? <span className="set-sub">{sub.join(' · ')}</span> : null}
         {stateLine !== null ? (

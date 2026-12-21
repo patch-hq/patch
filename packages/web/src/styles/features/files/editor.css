@@ -16,14 +16,8 @@
 }
 .diff-panel-tool {
   font-family: var(--font-mono);
-  font-size: var(--text-min);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-  padding: 2px var(--space-sm);
-  border-radius: var(--radius-pill);
-  font-weight: 500;
 }
 .diff-panel-path {
   font-family: var(--font-mono);

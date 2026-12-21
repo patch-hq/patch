@@ -22,6 +22,7 @@
   font: inherit;
   font-size: var(--text-min);
   white-space: nowrap;
+  text-decoration: none;
   cursor: pointer;
 }
 .chip:hover:not(:disabled) {

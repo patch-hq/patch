@@ -169,13 +169,6 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.je-chip {
-  padding: 2px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-soft);
-  color: var(--text-muted);
-  font-weight: 400;
-}
 
 /* More options */
 .je-more {
@@ -495,12 +488,7 @@
   align-items: center;
 }
 .je-fieldchip {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--text-sm);
-  background: var(--bg-soft);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  padding: 3px 10px;
+  font-family: var(--font-mono);
 }
 .je-picker {
   margin-top: var(--space-sm);
