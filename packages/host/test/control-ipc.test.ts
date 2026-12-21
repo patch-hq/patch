@@ -3609,7 +3609,6 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
     hostVersion: '9.9.9',
     updateAvailable: false,
     permissionModeDefault: 'default' as const,
-    runsManager: true,
     backends: [
       { id: 'claude-code', label: 'Claude Code', version: null, state: 'present' as const },
     ],

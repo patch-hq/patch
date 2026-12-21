@@ -2,7 +2,6 @@ import { AcpRegistry } from '../acpRegistry.js';
 import { CodexAccounts } from '../codexAccounts.js';
 import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { Daemon } from '../chatRunner.js';
-import { ChatMoveError } from '../chatMove.js';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import { CLAUDE_BACKEND_ID } from '../host.js';
@@ -274,44 +273,5 @@ export async function handleFoldersBrowseRequest(
       ok: false,
       error: { code, message: (err as Error).message },
     });
-  }
-}
-
-export function handleChatMoveRequest(
-  event: import('@patch/wire').PatchChatMoveRequestEvent,
-  daemon: Daemon,
-  sender: (e: WireEvent) => void,
-  logger: Logger,
-  hostId: string,
-): void {
-  const base = {
-    type: 'patch.chat_move.response' as const,
-    requestId: event.requestId,
-    hostId,
-    chatId: event.chatId,
-    op: event.op,
-  };
-  try {
-    // The only thing a server still asks: retire an old copy.
-    if (event.op === 'retire' && event.force === true) {
-      // Stopping running work takes a moment: answer when done.
-      void daemon.lifecycle
-        .retireTakenOverChat(event.chatId)
-        .then(() => sender({ ...base, ok: true }))
-        .catch(refuse);
-      return;
-    }
-    throw new ChatMoveError(
-      'unsupported',
-      `this host no longer copies chats between hosts (${event.op}); moving starts a new linked chat`,
-    );
-  } catch (err) {
-    refuse(err);
-  }
-  function refuse(err: unknown): void {
-    const code = err instanceof ChatMoveError ? err.code : 'internal';
-    const message = (err as Error).message;
-    logger.warn({ op: event.op, chatId: event.chatId, code, err: message }, 'chat move refused');
-    sender({ ...base, ok: false, error: { code, message } });
   }
 }

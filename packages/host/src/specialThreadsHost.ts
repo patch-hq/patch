@@ -1,11 +1,11 @@
-// The Manager's chat: created only where the account runs it, and announced to the server.
+// The Manager's chat: taken up or let go as the server says where it lives (`chat.moved`), and announced to the server.
 
-import type { WireEvent } from '@patch/wire';
+import type { ChatMovedEvent, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { Daemon } from './chatRunner.js';
 import type { HostSettings } from './hostSettings.js';
 import type { MetaStore } from './meta.js';
-import { ensureSpecialThreads, SPECIAL_THREAD_IDS, specialThreadFolder } from './specialThreads.js';
+import { ensureSpecialThread, isSpecialThreadId } from './specialThreads.js';
 
 export interface SpecialThreadsHostDeps {
   hostId: string;
@@ -23,7 +23,8 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
   const { settings, logger } = deps;
 
   const applyModel = (): void => {
-    if (settings.specialThreadModel === undefined || !settings.runsManager) return;
+    if (settings.specialThreadModel === undefined || !deps.daemon().chatState.has('thread_manager'))
+      return;
     const model = settings.specialThreadModel;
     deps
       .daemon()
@@ -33,18 +34,6 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
         (err: unknown) =>
           logger.warn({ model, err: (err as Error).message }, 'special thread model refused'),
       );
-  };
-
-  /** The Manager's prompt and folder, onto the Manager chat if this host runs it. */
-  const applyManagerSettings = (): void => {
-    if (!settings.runsManager) return;
-    const { specialThread } = deps.daemon();
-    if (settings.managerFolder === undefined) return;
-    specialThread.setFolder(
-      settings.managerFolder === ''
-        ? specialThreadFolder(deps.patchHome, 'thread_manager')
-        : settings.managerFolder,
-    );
   };
 
   /** Tell the server about one chat: that it exists, and its current state. */
@@ -71,27 +60,34 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
 
   return {
     applyModel,
-    applyManagerSettings,
     announceChat,
-    create(): void {
+    /** The server says where a chat lives now: this host takes it up, or lets it go. */
+    async handleMoved(event: ChatMovedEvent): Promise<void> {
       const daemon = deps.daemon();
-      ensureSpecialThreads({
-        patchHome: deps.patchHome,
-        metaStore: deps.metaStore,
-        chatState: daemon.chatState,
-        now: () => Date.now(),
-        logger,
-        permissionModeDefault: daemon.permissionMode.default(),
-      });
-      applyModel();
-      applyManagerSettings();
-    },
-    announce(): void {
-      const daemon = deps.daemon();
-      for (const id of Object.values(SPECIAL_THREAD_IDS)) {
-        const state = daemon.chatState.get(id);
-        if (state) announceChat(state);
+      if (event.toHostId !== deps.hostId) {
+        await daemon.lifecycle.leaveChat(event.chatId);
+        return;
       }
+      if (!isSpecialThreadId(event.chatId)) {
+        throw new Error(`chat.moved: ${event.chatId} is not a chat that moves by its id`);
+      }
+      ensureSpecialThread(
+        {
+          patchHome: deps.patchHome,
+          metaStore: deps.metaStore,
+          chatState: daemon.chatState,
+          now: () => Date.now(),
+          logger,
+          permissionModeDefault: daemon.permissionMode.default(),
+        },
+        event.chatId,
+        event.folder,
+      );
+      daemon.specialThread.continueFrom(event.chatId, event.nextSeq);
+      // A chat this host already holds moves folder in place.
+      if (event.folder !== undefined) daemon.specialThread.setFolder(event.folder);
+      applyModel();
+      announceChat(daemon.chatState.require(event.chatId));
     },
   };
 }

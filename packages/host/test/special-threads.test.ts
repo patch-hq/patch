@@ -23,7 +23,7 @@ import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { ChatStateMap } from '../src/chatState.js';
 import {
-  ensureSpecialThreads,
+  ensureSpecialThread,
   voicePrefixForSource,
   specialThreadFolder,
   SPECIAL_THREAD_IDS,
@@ -84,14 +84,17 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
     now: () => Date.now(),
   });
   daemon.startup.hydrate();
-  ensureSpecialThreads({
-    patchHome: cwd,
-    metaStore,
-    chatState: daemon.chatState,
-    now: () => Date.now(),
-    logger: silent,
-    permissionModeDefault: 'auto',
-  });
+  ensureSpecialThread(
+    {
+      patchHome: cwd,
+      metaStore,
+      chatState: daemon.chatState,
+      now: () => Date.now(),
+      logger: silent,
+      permissionModeDefault: 'auto',
+    },
+    'thread_manager',
+  );
 
   const jobs = new MemoryJobsStore({ now: () => Date.now() });
   const app = await buildControl(
@@ -299,7 +302,7 @@ describe('D1 folder-name mapping', () => {
   });
 });
 
-describe('ensureSpecialThreads: falls back to defaults for a pre-existing meta missing optional fields', () => {
+describe('ensureSpecialThread: falls back to defaults for a pre-existing meta missing optional fields', () => {
   it('defaults pinned/pinnedAt/status/archivedAt when an old-format meta.json omits them', () => {
     const home = mkTmp('d1-home-');
     const cwd = mkTmp('d1-cwd-');
@@ -315,14 +318,17 @@ describe('ensureSpecialThreads: falls back to defaults for a pre-existing meta m
       updatedAt: 1,
     });
     const chatState = new ChatStateMap();
-    ensureSpecialThreads({
-      patchHome: cwd,
-      metaStore,
-      chatState,
-      now: () => 500,
-      logger: silent,
-      permissionModeDefault: 'auto',
-    });
+    ensureSpecialThread(
+      {
+        patchHome: cwd,
+        metaStore,
+        chatState,
+        now: () => 500,
+        logger: silent,
+        permissionModeDefault: 'auto',
+      },
+      'thread_manager',
+    );
     const state = chatState.get('thread_manager');
     expect(state?.pinned).toBe(true); // falls back to id === 'thread_manager'
     expect(state?.pinnedAt).toBe(500);

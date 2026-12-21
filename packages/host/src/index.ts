@@ -610,7 +610,6 @@ async function startHost(
     forward,
     logger,
   });
-  if (settings.runsManager) specialThreads.create();
 
   const snapshot = createSnapshotHost({
     hostId: selfHostId,

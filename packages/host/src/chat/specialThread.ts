@@ -249,42 +249,6 @@ export class SpecialThread {
     });
   }
 
-  /** This host takes over a special thread: its record carries on from `nextSeq`, a divider names both hosts, and the approved summary goes as a message. */
-  async handOver(
-    chatId: string,
-    handover: {
-      nextSeq: number;
-      fromHostName: string;
-      toHostName: string;
-      message: string;
-      folderReset?: string;
-    },
-  ): Promise<void> {
-    this.continueFrom(chatId, handover.nextSeq);
-    const at = this.host.now();
-    const say = (content: string): void =>
-      this.host.events.emit({
-        type: 'chat.message',
-        chatId,
-        role: 'system',
-        content,
-        line: { type: 'notice', text: content },
-        seq: this.host.events.nextSeq(chatId),
-        createdAt: at,
-      });
-    say(`Home moved · ${handover.fromHostName} to ${handover.toHostName}`);
-    if (handover.folderReset !== undefined) {
-      say(`Folder back to the default · ${handover.folderReset} is on ${handover.fromHostName}`);
-    }
-    if (handover.message.trim() === '') return;
-    await this.host.pump.sendInput({
-      chatId,
-      message: handover.message,
-      localId: `handover-${chatId}-${at}`,
-      fromUser: true,
-    });
-  }
-
   /** The chat's numbering moves forward to `nextSeq`, never back, and is saved at once. */
   continueFrom(chatId: string, nextSeq: number): void {
     const state = this.host.chatState.require(chatId);

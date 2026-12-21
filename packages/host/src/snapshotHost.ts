@@ -54,7 +54,7 @@ export interface SnapshotHostDeps {
   providerAdapters: ProviderAdapters;
   webBotAuth: Parameters<typeof createSharedSettingsApplier>[0]['webBotAuth'];
   setDefaultModel: (model: string) => void;
-  specialThreads: Pick<SpecialThreadsHost, 'applyModel' | 'applyManagerSettings'>;
+  specialThreads: Pick<SpecialThreadsHost, 'applyModel'>;
   harness: Pick<Harness, 'apply' | 'refreshMcpTools'>;
   voice: Pick<VoiceHost, 'speech' | 'logGaps'>;
   daemon: () => Daemon;
@@ -143,7 +143,6 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     acpRegistry,
     setDefaultModel,
     applySpecialThreadModel: () => specialThreads.applyModel(),
-    applyManagerSettings: () => specialThreads.applyManagerSettings(),
     applyHarnessConfig: () => harness.apply(),
     refreshMcpTools: () => void harness.refreshMcpTools(),
     applySpeechEngine: () => voice.speech()?.stt.repick(),

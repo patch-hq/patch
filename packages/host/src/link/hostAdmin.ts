@@ -1,4 +1,4 @@
-// Frames a surface sends to administer this host: rename, handover, settings, installs, accounts, components, folders, updates.
+// Frames a surface sends to administer this host: rename, settings, installs, accounts, components, folders, updates.
 
 import type { HostInfoEvent, WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
@@ -8,27 +8,20 @@ import type { ClaudeProvision } from '../claudeProvision.js';
 import { ComponentNotOfferedError, type ComponentManager } from '../components.js';
 import { expandHome } from '../expandHome.js';
 import type { Harness } from '../harness.js';
-import type { Daemon } from '../chatRunner.js';
 import { CLAUDE_BACKEND_ID } from '../host.js';
 import type { HostSettings } from '../hostSettings.js';
-import type { HostStateStore } from '../hostState.js';
 import { describeUpdateRefusal } from '../update/project.js';
 import type { UpdateService } from '../update/service.js';
 import type { SleepGuard } from '../sleepGuard.js';
-import type { SpecialThreadsHost } from '../specialThreadsHost.js';
 import { chatErrorFrame } from './chatCommands.js';
 import { HostOpError, LINK_FOLDER_POLICY, refuseHostOp, type HostOps } from './hostOps.js';
 import { type FrameTable, rows } from './router.js';
-import type { SpecialThreadId } from '../specialThreads.js';
 
 export interface HostAdminDeps {
   hostId: string;
   logger: Logger;
   settings: HostSettings;
-  hostState: Pick<HostStateStore, 'get' | 'update'>;
   describe: () => HostInfoEvent;
-  daemon: () => Pick<Daemon, 'specialThread'>;
-  specialThreads: Pick<SpecialThreadsHost, 'create' | 'announce'>;
   harness: Pick<Harness, 'refreshMcpTools'>;
   sleepGuard: Pick<SleepGuard, 'holdWhilePluggedIn' | 'releasePluggedInHold'>;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'add' | 'refresh' | 'report'>;
@@ -48,7 +41,7 @@ type BackendFrame =
   | 'host.backend_install';
 
 export function createHostAdmin(deps: HostAdminDeps): FrameTable {
-  const { hostId, logger, settings, hostState, harness } = deps;
+  const { hostId, logger, settings, harness } = deps;
   const reply = (send: (e: WireEvent) => void): void => send(deps.describe());
   const invalid = (send: (e: WireEvent) => void, message: string): void =>
     send(chatErrorFrame('pending-spawn', 'invalid_frame', message));
@@ -90,33 +83,6 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
       settings.set({ hostName: event.hostName });
       logger.info({ hostName: settings.hostName }, 'host renamed');
       reply(send);
-    },
-    'host.manager_handover': (event) => {
-      // Acted on once per change; the epoch names a change and is not compared.
-      if (event.epoch === hostState.get().managerEpoch) {
-        logger.info({ epoch: event.epoch }, 'manager: handover already acted on');
-        return;
-      }
-      hostState.update({ managerEpoch: event.epoch });
-      if (!settings.runsManager) settings.set({ runsManager: true });
-      deps.specialThreads.create();
-      deps.specialThreads.announce();
-      // Every special thread continues from the server's high-water mark.
-      const manager: SpecialThreadId = 'thread_manager';
-      const { specialThread } = deps.daemon();
-      for (const [chatId, nextSeq] of Object.entries(event.nextSeqs)) {
-        if (chatId !== manager) specialThread.continueFrom(chatId, nextSeq);
-      }
-      specialThread
-        .handOver(manager, {
-          nextSeq: event.nextSeqs[manager] ?? 0,
-          fromHostName: event.fromHostName,
-          toHostName: event.toHostName,
-          message: event.message,
-          ...(event.folderReset !== undefined ? { folderReset: event.folderReset } : {}),
-        })
-        .catch((err: unknown) => logger.error({ err }, 'manager: handover failed'));
-      logger.info({ epoch: event.epoch, nextSeqs: event.nextSeqs }, 'manager: home moved here');
     },
     'host.settings': (event, send) => {
       // Only what stays with this host.

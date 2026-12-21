@@ -17,7 +17,6 @@ import type { HostStateFile, HostStateStore } from './hostState.js';
  */
 const KEPT = {
   hostName: 'own',
-  runsManager: 'own',
   ttsBackend: 'own',
   keepAwakeOnAc: 'own',
   autoJobs: 'defaulted',
@@ -120,7 +119,6 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
     ...pick(DEFAULT_SHARED_SETTINGS, FROM_DEFAULTS),
     ...derivedFrom(DEFAULT_SHARED_SETTINGS),
     hostName,
-    runsManager: false,
     ttsBackend: 'kokoro',
     managerContextWindow: 200,
     webBotAuthEnabled: false,
