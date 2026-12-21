@@ -25,6 +25,7 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { composerMicFor } from '../lib/composerMic.js';
 import { api } from '../api/rest.js';
+import { skillsAnswer } from './helpers/skillsAnswer.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import * as imageResizeModule from '../lib/imageResize.js';
 import * as voiceRecorderModule from '../lib/voiceRecorder.js';
@@ -485,7 +486,7 @@ describe('Composer', () => {
         'fetch',
         vi.fn(
           async () =>
-            new Response(JSON.stringify({ skills: ['plant', 'plan-travel', 'deploy'] }), {
+            new Response(JSON.stringify(skillsAnswer(['plant', 'plan-travel', 'deploy'])), {
               status: 200,
               headers: { 'content-type': 'application/json' },
             }),
@@ -602,7 +603,7 @@ describe('Composer', () => {
     it('does not fetch skills when no folder is given, or the query is unchanged for the same folder', async () => {
       const fetchSpy = vi.fn(
         async () =>
-          new Response(JSON.stringify({ skills: ['plant'] }), {
+          new Response(JSON.stringify(skillsAnswer(['plant'])), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           }),
@@ -622,8 +623,8 @@ describe('Composer', () => {
     it('re-fetches on each re-open, so a list that changed on the host shows up', async () => {
       const apiSkillsSpy = vi
         .spyOn(api, 'skills')
-        .mockResolvedValueOnce({ skills: ['plant'] })
-        .mockResolvedValueOnce({ skills: ['plant', 'brand-new-skill'] });
+        .mockResolvedValueOnce(skillsAnswer(['plant']))
+        .mockResolvedValueOnce(skillsAnswer(['plant', 'brand-new-skill']));
       render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
@@ -641,10 +642,10 @@ describe('Composer', () => {
     });
 
     it('keeps the already-loaded list on screen while a re-open re-fetches', async () => {
-      let resolveSecond!: (v: { skills: string[] }) => void;
+      let resolveSecond!: (v: Awaited<ReturnType<typeof api.skills>>) => void;
       const apiSkillsSpy = vi
         .spyOn(api, 'skills')
-        .mockResolvedValueOnce({ skills: ['plant'] })
+        .mockResolvedValueOnce(skillsAnswer(['plant']))
         .mockImplementationOnce(
           () =>
             new Promise((r) => {
@@ -663,7 +664,7 @@ describe('Composer', () => {
       expect(screen.getByTestId('composer-skill-menu')).toBeInTheDocument();
       expect(screen.getByTestId('composer-skill-option-plant')).toBeInTheDocument();
       expect(screen.queryByTestId('composer-skill-empty')).toBeNull();
-      resolveSecond({ skills: ['plant', 'deploy'] });
+      resolveSecond(skillsAnswer(['plant', 'deploy']));
       await waitFor(() => {
         expect(screen.getByTestId('composer-skill-option-deploy')).toBeInTheDocument();
       });
@@ -673,7 +674,7 @@ describe('Composer', () => {
     it('typing further within a single open does not re-fetch', async () => {
       const apiSkillsSpy = vi
         .spyOn(api, 'skills')
-        .mockResolvedValue({ skills: ['plant', 'plan-travel', 'deploy'] });
+        .mockResolvedValue(skillsAnswer(['plant', 'plan-travel', 'deploy']));
       render(<Composer chatId="c1" hostId="d1" folder="/proj" onSend={() => {}} />);
       const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
       fireEvent.change(input, { target: { value: '/' } });
@@ -688,14 +689,14 @@ describe('Composer', () => {
     });
 
     it('a fetch that resolves after the folder changed again is ignored (stale-response guard)', async () => {
-      let resolveFirst!: (v: { skills: string[] }) => void;
+      let resolveFirst!: (v: Awaited<ReturnType<typeof api.skills>>) => void;
       const apiSkillsSpy = vi.spyOn(api, 'skills').mockImplementation((folder: string) => {
         if (folder === '/proj-a') {
           return new Promise((r) => {
             resolveFirst = r;
           });
         }
-        return Promise.resolve({ skills: ['b-skill'] });
+        return Promise.resolve(skillsAnswer(['b-skill']));
       });
       const { rerender } = render(
         <Composer chatId="c1" hostId="d1" folder="/proj-a" onSend={() => {}} />,
@@ -710,7 +711,7 @@ describe('Composer', () => {
         expect(screen.getByTestId('composer-skill-option-b-skill')).toBeInTheDocument();
       });
       // The stale first response now resolves — must not clobber the fresh list.
-      resolveFirst({ skills: ['a-skill'] });
+      resolveFirst(skillsAnswer(['a-skill']));
       await new Promise((r) => setTimeout(r, 0));
       expect(screen.getByTestId('composer-skill-option-b-skill')).toBeInTheDocument();
       expect(screen.queryByTestId('composer-skill-option-a-skill')).toBeNull();
@@ -748,7 +749,7 @@ describe('Composer', () => {
         'fetch',
         vi.fn(
           async () =>
-            new Response(JSON.stringify({ skills: ['plant'] }), {
+            new Response(JSON.stringify(skillsAnswer(['plant'])), {
               status: 200,
               headers: { 'content-type': 'application/json' },
             }),
@@ -830,7 +831,7 @@ describe('Composer', () => {
         'fetch',
         vi.fn(
           async () =>
-            new Response(JSON.stringify({ skills: ['plant', 'plan-travel', 'deploy'] }), {
+            new Response(JSON.stringify(skillsAnswer(['plant', 'plan-travel', 'deploy'])), {
               status: 200,
               headers: { 'content-type': 'application/json' },
             }),

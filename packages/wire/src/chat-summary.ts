@@ -121,15 +121,13 @@ export interface ChatSummary {
    */
   hidden: boolean;
   lastUpdated: number;
-  /** When the chat last really did something, from the host's `chat.state`; `lastUpdated` also moves on hide and snooze. Absent from an older host. */
-  lastActivityAt?: number;
+  /** When the chat last really did something, from the host's `chat.state`; `lastUpdated` also moves on hide and snooze. */
+  lastActivityAt: number;
   /**
    * ms epoch of the user's own last activity on this chat, mirrored from the
    * host's `chat.state` (spec/14 § Sidebar ordering). Drives sidebar
    * ordering instead of `lastUpdated` — an agent reply, a status change, a
-   * job tick or a finished turn never moves it. Falls back to `lastUpdated`
-   * when a host predating the field omits it, which is no worse than the
-   * sort behaviour before this field existed.
+   * job tick or a finished turn never moves it.
    */
   lastUserActivity: number;
   /** ms epoch the chat was created, when the host reports it (sidebar Created sort). */
@@ -214,31 +212,5 @@ export interface ChatSummary {
   feedPos?: number;
 }
 
-/** What a client does not rely on in a roster row: an older server leaves each out, or no client reads it (spec/12 § Compatibility). */
-type MayBeAbsent =
-  | 'effort'
-  | 'branches'
-  | 'activeBranchId'
-  | 'goalSet'
-  | 'reminder'
-  | 'decisions'
-  | 'todos'
-  | 'disabled'
-  | 'hidden'
-  | 'jobId'
-  | 'model'
-  | 'context'
-  | 'lastUserActivity'
-  | 'runningSince'
-  | 'snoozedUntil'
-  | 'snoozeRecords'
-  | 'backgroundTasks'
-  | 'runningAgents'
-  | 'statusSummary'
-  | 'statusKind'
-  | 'statusDeclared'
-  | 'statusItems';
-
 /** A chat as the REST roster routes send it: the stored summary, with the account's read mark. */
-export type ChatSummaryRow = Omit<ChatSummary, MayBeAbsent> &
-  Partial<Pick<ChatSummary, MayBeAbsent>> & { readSeq?: number };
+export type ChatSummaryRow = ChatSummary & { readSeq?: number };

@@ -36,7 +36,7 @@ export interface ChatRow {
   disabled: boolean;
   lastUpdated: number;
   /** ms epoch the chat last really did something; a row shows this, not `lastUpdated`, which also moves on hide and snooze. */
-  lastActivityAt?: number;
+  lastActivityAt: number;
   /**
    * ms epoch of the user's own last activity on this chat — when they last
    * sent a message, or chat creation if they never have (spec/14 § Sidebar

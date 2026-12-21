@@ -27,8 +27,6 @@ export function registerCatalogRoutes(
   calls: HostCalls,
 ): void {
   // The folder's `.claude/skills`, for the job editor's picker, the transcript's Skill link and `/` autocomplete.
-  // `paths`, `descriptions` and `frontmatter` pass through only when the host named them: absent means "this host
-  // cannot tell", which a surface must not read as "there are none".
   app.get(
     '/api/skills',
     authed(deps.registry, async (req, reply, auth) => {
@@ -50,14 +48,14 @@ export function registerCatalogRoutes(
           hostId,
         }),
       );
-      return respond(reply, result, { folder_not_found: 404 }, 'skills error', (r) =>
-        reply.code(200).send({
-          skills: r.skills ?? [],
-          ...(r.paths ? { paths: r.paths } : {}),
-          ...(r.descriptions ? { descriptions: r.descriptions } : {}),
-          ...(r.frontmatter ? { frontmatter: r.frontmatter } : {}),
-        }),
-      );
+      return respond(reply, result, { folder_not_found: 404 }, 'skills error', (r) => {
+        const { skills, paths, descriptions, frontmatter } = r;
+        if (!skills || !paths || !descriptions || !frontmatter)
+          return reply
+            .code(502)
+            .send({ error: 'internal', message: 'the host\u2019s skills answer is incomplete' });
+        return reply.code(200).send({ skills, paths, descriptions, frontmatter });
+      });
     }),
   );
 

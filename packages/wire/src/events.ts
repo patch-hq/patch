@@ -8651,15 +8651,14 @@ export const PatchSkillsResponseEvent = z
     type: z.literal('patch.skills.response'),
     requestId: z.string().min(1),
     ok: z.boolean(),
-    /** Skill names (the `.claude/skills/<name>` dirs), sorted. */
+    /** Skill names (the `.claude/skills/<name>` dirs), sorted. With `paths`, `descriptions` and `frontmatter`, present whenever `ok`. */
     skills: z.array(z.string()).optional(),
     /**
      * The absolute host-side file defining each skill, keyed by skill name —
      * the `SKILL.md` of a directory-shaped skill, or the flat `<name>.md`. This
      * is what lets a surface link straight to a skill's source (spec/14 § Jobs
      * view) rather than guess which of the two layouts, in which of the two
-     * directories, a given name came from. Optional because a host running an
-    XX
+     * directories, a given name came from.
      */
     paths: z.record(z.string()).optional(),
     /**

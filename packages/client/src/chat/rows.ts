@@ -43,6 +43,7 @@ export function emptyRow(chatId: string, folder: string): ChatRow {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     preview: null,
     lastReply: null,
@@ -80,10 +81,10 @@ export function sameRow(a: ChatRow | undefined, b: ChatRow): boolean {
 
 /** The sidebar sort key only moves forward: an older snapshot must not drag a row back down. */
 function snapshotUserActivity(
-  r: { lastUserActivity?: number; lastUpdated: number },
+  r: { lastUserActivity?: number },
   existing: ChatRow | undefined,
 ): number {
-  return Math.max(r.lastUserActivity ?? r.lastUpdated, existing?.lastUserActivity ?? 0);
+  return Math.max(r.lastUserActivity ?? 0, existing?.lastUserActivity ?? 0);
 }
 
 /** The server says nothing is in flight on the chat (spec/05 § Chat status). */

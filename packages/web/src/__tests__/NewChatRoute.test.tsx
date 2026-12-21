@@ -94,6 +94,7 @@ function makeRow(
     disabled: false,
     lastUpdated,
     lastUserActivity: lastUpdated,
+    lastActivityAt: lastUpdated,
     readSeq: -1,
     preview: null,
     goalSet: null,

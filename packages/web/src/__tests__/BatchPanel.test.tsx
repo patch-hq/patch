@@ -38,6 +38,7 @@ function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow 
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: 5,
     preview: null,

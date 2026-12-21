@@ -38,9 +38,9 @@ function load(hostId: string, folder: string, now: number, fresh: boolean): Prom
   const hit = cache.get(key);
   if (!fresh && hit && now - hit.at < FRESH_MS) return hit.promise;
   const promise = api.skills(folder, hostId).then((r) => ({
-    names: new Set(r.skills ?? []),
+    names: new Set(r.skills),
     paths: r.paths,
-    descriptions: r.descriptions ?? {},
+    descriptions: r.descriptions,
   }));
   // A failed lookup is not kept: the next chip to ask tries again.
   promise.catch(() => {

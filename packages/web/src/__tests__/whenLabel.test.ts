@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { whenLabel } from '../components/SidebarChatRow.js';
 import { type ChatRow } from '@patch/client';
 
-const row = { lastUpdated: Date.now() - 3 * 3_600_000 } as ChatRow;
+const row = { lastActivityAt: Date.now() - 3 * 3_600_000 } as ChatRow;
 
 describe('whenLabel', () => {
   it('names an archive date as archived', () => {
