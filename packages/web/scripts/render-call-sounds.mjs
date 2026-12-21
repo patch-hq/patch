@@ -1,5 +1,7 @@
 #!/usr/bin/env node
-// Render the call sounds (spec/07 § Call sounds) to WAV files for the phone.
+// Render the call sounds (spec/07 § Call sounds) to WAV files for the phone, and
+// the notification sounds (spec/09 § Notification sounds) for the phone and the
+// desktop shell.
 //
 // The web app synthesises them in the page from src/lib/callSoundSynth.ts. The
 // phone plays files, so this renders that same module in Chromium's
@@ -9,33 +11,48 @@
 //
 //   node packages/web/scripts/render-call-sounds.mjs
 //
-// Run it after changing callSoundSynth.ts; the files are committed.
+// A notification sound is rendered from src/lib/notificationSoundSynth.ts the
+// same way, once into apps/mobile/assets/sounds (patch_<name>.wav, played by the
+// Android channels) and once into packages/desktop/build/sounds (<name>.wav,
+// played by the shell's main process). The timer rings TIMER_FILE_RINGS times
+// in its file: Android plays a channel's sound once, and the desktop raises a
+// ringing timer again every ten seconds, so the alarm sounds the whole time.
+//
+// Run it after changing either module; the files are committed.
 
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const synth = join(here, '../src/lib/callSoundSynth.ts');
+const notificationSynth = join(here, '../src/lib/notificationSoundSynth.ts');
 const out = join(here, '../../../apps/mobile/assets/sounds');
+const desktopOut = join(here, '../../desktop/build/sounds');
 const SAMPLE_RATE = 22050;
+const NOTIFICATION_SAMPLE_RATE = 44100;
+const TIMER_FILE_RINGS = 6;
 
-const bundle = await build({
-  entryPoints: [synth],
-  bundle: true,
-  write: false,
-  format: 'iife',
-  globalName: 'callSoundSynth',
-  target: 'es2020',
-});
+const bundle = async (entry, globalName) =>
+  (
+    await build({
+      entryPoints: [entry],
+      bundle: true,
+      write: false,
+      format: 'iife',
+      globalName,
+      target: 'es2020',
+    })
+  ).outputFiles[0].text;
 
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
   await page.setContent('<!doctype html><title>render</title>');
-  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  await page.addScriptTag({ content: await bundle(synth, 'callSoundSynth') });
+  await page.addScriptTag({ content: await bundle(notificationSynth, 'notificationSoundSynth') });
   const rendered = await page.evaluate(async (rate) => {
     const { CALL_SOUND_NAMES, renderCallSound } = window.callSoundSynth;
     const result = {};
@@ -49,6 +66,28 @@ try {
     const file = join(out, `call_${name.replace(/-/g, '_')}.wav`);
     writeFileSync(file, wav(samples, SAMPLE_RATE));
     console.log(`${file}  ${(samples.length / SAMPLE_RATE).toFixed(2)}s`);
+  }
+  const notifications = await page.evaluate(
+    async ({ rate, timerRings }) => {
+      const { NOTIFICATION_SOUND_NAMES, renderNotificationSound } = window.notificationSoundSynth;
+      const result = {};
+      for (const name of NOTIFICATION_SOUND_NAMES) {
+        const buf = await renderNotificationSound(name, rate, name === 'timer' ? timerRings : 1);
+        result[name] = Array.from(buf.getChannelData(0));
+      }
+      return result;
+    },
+    { rate: NOTIFICATION_SAMPLE_RATE, timerRings: TIMER_FILE_RINGS },
+  );
+  mkdirSync(desktopOut, { recursive: true });
+  for (const [name, samples] of Object.entries(notifications)) {
+    const file = wav(samples, NOTIFICATION_SAMPLE_RATE);
+    writeFileSync(join(out, `patch_${name}.wav`), file);
+    writeFileSync(join(desktopOut, `${name}.wav`), file);
+    const peak = samples.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    console.log(
+      `patch_${name}.wav / ${name}.wav  ${(samples.length / NOTIFICATION_SAMPLE_RATE).toFixed(2)}s  peak ${peak.toFixed(2)}`,
+    );
   }
 } finally {
   await browser.close();

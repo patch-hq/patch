@@ -272,7 +272,25 @@ Drop rule: the phone drops a normal or silent push for the chat it is showing �
 
 Every push is sent at FCM **high priority**, whatever the rung. Normal priority is deferred while an idle Android phone is in Doze, and a phone idle in a pocket is the very case push exists for; the rung is carried by the channel, not by message priority.
 
-Each rung is **interpreted per surface** — it is a statement about how much this matters, not an instruction about a mechanism, and every surface honours it in its own terms. On Android that means a notification channel, because a channel is the only thing there that controls sound and vibration (message priority merely decides how promptly the device wakes): a silent push carries the LOW-importance `patch_quiet` channel with sound and vibration off, a normal one the `patch_messages` channel (high importance, default sound), and an urgent one the `patch_urgent_alert` channel, which plays the app's bundled urgent sound (`res/raw/patch_urgent.wav`). A question — a chat blocked on `patch_ask_human` — has a sound of its own whatever the rung (unless it is urgent or silent): the `patch_question` channel plays `res/raw/patch_question.wav` on the phone, a distinct system sound on the desktop toast, and a lower chime in a browser tab, so a chat waiting on you is told apart from news without looking. A phone on an APK older than that channel shows an urgent push with the ordinary sound. On the desktop the same three rungs are a silent toast, an ordinary toast, and a toast with a more urgent system sound. The rung crosses surfaces; the mechanism never leaves the surface that needs it, and no agent ever names one.
+Each rung is **interpreted per surface** — it is a statement about how much this matters, not an instruction about a mechanism, and every surface honours it in its own terms. On Android that means a notification channel, because a channel is the only thing there that controls sound and vibration (message priority merely decides how promptly the device wakes): a silent push carries the LOW-importance `patch_quiet` channel with sound and vibration off, a normal one the `patch_messages_v2` channel, an urgent one `patch_urgent_v2`, a question `patch_question_v2` and a ringing timer `patch_timer`, each playing its bundled sound (§ Notification sounds). On the desktop the rungs are a toast with no sound, or a toast with that rung's sound. The rung crosses surfaces; the mechanism never leaves the surface that needs it, and no agent ever names one.
+
+### Notification sounds
+
+Patch has its own sound for each kind of notification that makes one, and every surface plays the same one: there are no system sounds, which differ from device to device. Each is soft — bells and marimba notes with rounded edges, nothing square or buzzing — and none is louder than half of full scale. They were chosen by ear from `design/notification-sounds/`.
+
+| Sound    | When                                                               | What it is                                                     |
+| -------- | ------------------------------------------------------------------ | -------------------------------------------------------------- |
+| normal   | a `normal` notification                                            | one short, high bell                                           |
+| urgent   | an `urgent` notification (§ When the urgent sound plays)           | a rising three-note marimba, twice                             |
+| question | a chat blocked on `patch_ask_human`, unless it is urgent or silent | two rising bells, like a voice asking                          |
+| timer    | a timer or alarm going off (`16-…` § Timers and alarms)            | a kitchen-timer bell, ringing until stopped                    |
+| ring     | an agent's call (§ `patch_call`)                                   | the agent-calling call sound (`07-voice-app.md` § Call sounds) |
+
+A `silent` notification makes no sound anywhere. The sounds are drawn once, in WebAudio (`packages/web/src/lib/notificationSoundSynth.ts`), and rendered to WAV files for the surfaces that play files (`packages/web/scripts/render-call-sounds.mjs`). The timer's file rings for about ten seconds.
+
+- **Android** — each sound is a raw resource (`res/raw/patch_<name>.wav`) played by its notification channel. Android fixes a channel's sound when the channel is made, so a new sound takes a new channel id and the app deletes the channel it replaces. A phone on an APK older than a channel shows that push on Android's fallback channel, with the default sound.
+- **Desktop app** — every toast is shown silent and the shell's main process plays the sound file beside it (`afplay` on macOS, `paplay` on Linux), so it is heard even when Notification Centre mutes the toast. A sound that cannot play is logged as `notification:sound-error`, never replaced by another.
+- **Browser tab** — a web Notification cannot choose its sound, so it is raised silent and the page plays the sound itself.
 
 A push from an **archived** chat un-archives it, one-way, exactly as blocking on a permission does (`04-chats-and-folders.md` § Chat model). The tap target of a push is its source chat, so a notification from a chat that stays archived points somewhere the user has no reason to look.
 

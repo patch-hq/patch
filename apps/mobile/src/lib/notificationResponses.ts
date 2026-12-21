@@ -134,7 +134,9 @@ export async function registerDynamicCategoryIfNeeded(
 const REPRESENTED_KEY = 'represented';
 
 /** The channel a re-presented notification posts to when the push did not name one. */
-const DEFAULT_CHANNEL = 'patch_messages';
+/** The channel an ordinary push is shown on (push.ts creates it; spec/09 § Notification sounds). */
+export const MESSAGES_CHANNEL = 'patch_messages_v2';
+const DEFAULT_CHANNEL = MESSAGES_CHANNEL;
 
 /** A push the app will replace with a copy drawn against the right buttons. */
 export function awaitsRepresentation(data: Record<string, unknown>): boolean {

@@ -59,19 +59,33 @@ describe('initPush — happy path', () => {
     const Notifications = await import('./stubs/expo-notifications');
     const { api } = await import('../src/api/rest');
     const { initPush } = await import('../src/lib/push');
+    // A phone upgrading from an APK that made the old channels, whose sounds Android has fixed.
+    for (const old of ['patch_urgent', 'patch_urgent_alert', 'patch_question', 'patch_messages']) {
+      await Notifications.setNotificationChannelAsync(old, { name: old });
+    }
     await initPush();
-    expect(Notifications.__getChannel('patch_messages')).toMatchObject({ name: 'Messages' });
+    // spec/09 § Notification sounds — each sounding rung has its own bundled sound.
+    expect(Notifications.__getChannel('patch_messages_v2')).toMatchObject({
+      name: 'Messages',
+      sound: 'patch_normal.wav',
+    });
     expect(Notifications.__getChannel('patch_call')).toMatchObject({ name: 'Manager calls' });
-    // spec/09 § Reaching the user — urgent is normal with the bundled urgent sound.
-    expect(Notifications.__getChannel('patch_urgent_alert')).toMatchObject({
+    expect(Notifications.__getChannel('patch_urgent_v2')).toMatchObject({
       name: 'Urgent',
       sound: 'patch_urgent.wav',
     });
-    expect(Notifications.__getChannel('patch_question')).toMatchObject({
+    expect(Notifications.__getChannel('patch_question_v2')).toMatchObject({
       name: 'Questions',
       sound: 'patch_question.wav',
     });
-    expect(Notifications.__getChannel('patch_urgent')).toBeUndefined();
+    expect(Notifications.__getChannel('patch_timer')).toMatchObject({
+      name: 'Timers',
+      sound: 'patch_timer.wav',
+    });
+    expect(Notifications.__getChannel('patch_quiet')).toMatchObject({ sound: null });
+    for (const old of ['patch_urgent', 'patch_urgent_alert', 'patch_question', 'patch_messages']) {
+      expect(Notifications.__getChannel(old)).toBeUndefined();
+    }
     expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]', false, false);
     // Second call is a no-op (already registered).
     await initPush();

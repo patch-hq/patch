@@ -20,7 +20,7 @@
 
 import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
 import { APP_NAME } from './app-id';
 import {
@@ -112,7 +112,13 @@ import { KOKORO_WARM_INTERVAL_MS, LocalTtsController, SherpaKokoroEngine } from 
 import { SystemPresence } from './system-presence';
 import { loadFirstRun, type SetupChoice } from './first-run-api';
 import { NotificationsMaster } from './notificationsMaster';
-import { toastSound, type NotifyPriority } from './toastSound';
+import {
+  soundFile,
+  soundPlayer,
+  toastSound,
+  type NotifyPriority,
+  type ToastSoundName,
+} from './toastSound';
 import { RING_REPEAT_MS, TimerRinger, type RingingTimer } from './timer-ring';
 import {
   MeetingDetector,
@@ -1163,8 +1169,9 @@ function showMeetingToast(phase: 'started', appName: string): void {
   const n = new Notification({
     title: `Meeting started — ${appName}`,
     body: 'Click to start a Patch meeting',
-    ...toastSound('normal'),
+    silent: true,
   });
+  playToastSound('normal');
   n.on('click', () => {
     logDesktopEvent({ type: 'notification:click', payload: { kind: `meeting-${phase}` } });
     if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow();
@@ -1332,6 +1339,36 @@ function registerGlobalHotkeys(): void {
  * SPA proxies those through the preload bridge.
  */
 let lastNotification: Notification | null = null;
+
+/**
+ * Play one of Patch's notification sounds (build/sounds) from the main process.
+ * A sound that cannot play is logged as `notification:sound-error`, never
+ * swapped for another. Returns the player, so a ringing timer can be silenced.
+ */
+function playToastSound(name: ToastSoundName): ChildProcess | undefined {
+  try {
+    const file = soundFile(name, {
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      devDir: __dirname,
+    });
+    const { cmd, args } = soundPlayer(process.platform, file);
+    const player = spawn(cmd, args, { stdio: 'ignore' });
+    player.on('error', (err) =>
+      logDesktopEvent({
+        type: 'notification:sound-error',
+        payload: { sound: name, error: err.message },
+      }),
+    );
+    return player;
+  } catch (err) {
+    logDesktopEvent({
+      type: 'notification:sound-error',
+      payload: { sound: name, error: (err as Error).message },
+    });
+    return undefined;
+  }
+}
 const liveToasts = new Set<Notification>();
 
 /** The most recently shown native notification (test/smoke introspection). */
@@ -1364,25 +1401,16 @@ function showNativeNotification(opts: {
   // The master switch is off: raise nothing (the renderer's bell still has it).
   if (notificationsMaster().isOff()) return;
   const extras = buildNotificationExtras(opts.actions, process.platform);
-  const { silent, sound } = toastSound(opts.priority, opts.kind);
+  // Every toast is silent: Patch plays its own sound beside it (spec/09 §
+  // Notification sounds), heard even when Notification Centre mutes the toast.
   const n = new Notification({
     title: opts.title,
     body: opts.body,
-    silent,
-    ...(sound ? { sound } : {}),
+    silent: true,
     ...extras,
   });
-  // The toast's own sound depends on the user's macOS Notification Centre
-  // settings and is silently dropped when they mute it; an urgent one or a
-  // question must be heard, so play the system sound directly as well.
-  if (sound && process.platform === 'darwin') {
-    const player = spawn('afplay', [`/System/Library/Sounds/${sound}.aiff`], {
-      stdio: 'ignore',
-    });
-    player.on('error', (err) =>
-      logDesktopEvent({ type: 'notification:sound-error', payload: { error: err.message } }),
-    );
-  }
+  const sound = toastSound(opts.priority, opts.kind);
+  if (sound) playToastSound(sound);
   n.on('click', () => {
     logDesktopEvent({
       type: 'notification:click',
@@ -1439,12 +1467,19 @@ function showNativeNotification(opts: {
 /**
  * A ringing timer with the window hidden (spec/16 § Timers and alarms): the
  * page's own timers are throttled there, so the ring is raised from here as a
- * native notification with the urgent sound and a Stop button (macOS), raised
- * again every few seconds until the timer stops. The renderer forwards every
+ * native notification with the timer sound and a Stop button (macOS), raised
+ * again every few seconds until the timer stops. The timer's file rings for
+ * about as long as the gap, so the alarm sounds the whole time; stopping the
+ * timer stops the sound. The renderer forwards every
  * `timers.changed` (`patch:timers`); Stop goes back to it (`patch:timer-stop`)
  * because it owns the credential to cancel the timer on the server.
  */
 const timerToasts = new Map<string, Notification>();
+const timerSounds = new Map<string, ChildProcess>();
+const silenceTimer = (id: string): void => {
+  timerSounds.get(id)?.kill();
+  timerSounds.delete(id);
+};
 const timerRinger = new TimerRinger({
   windowVisible: () =>
     mainWindow !== null &&
@@ -1454,10 +1489,11 @@ const timerRinger = new TimerRinger({
   show: ({ id, title, body }) => {
     if (notificationsMaster().isOff()) return;
     timerToasts.get(id)?.close();
+    silenceTimer(id);
     const n = new Notification({
       title,
       body,
-      ...toastSound('urgent'),
+      silent: true,
       ...(process.platform === 'darwin'
         ? { actions: [{ type: 'button' as const, text: 'Stop' }] }
         : {}),
@@ -1474,8 +1510,11 @@ const timerRinger = new TimerRinger({
     });
     timerToasts.set(id, n);
     n.show();
+    const player = playToastSound('timer');
+    if (player) timerSounds.set(id, player);
   },
   withdraw: (id) => {
+    silenceTimer(id);
     timerToasts.get(id)?.close();
     timerToasts.delete(id);
   },
