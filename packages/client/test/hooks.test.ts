@@ -3,8 +3,11 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   usePresenceStore,
+  usePreferencesStore,
   useBrowserWatch,
   useLinkDown,
+  useOfflineLabel,
+  offlineLabel,
   useNow,
   usePendingConfirm,
 } from '../src/index.js';
@@ -36,6 +39,59 @@ describe('useLinkDown', () => {
     expect(view.current()).toBe(true);
     act(() => usePresenceStore.getState().setConnection('connected'));
     expect(view.current()).toBe(false);
+    view.unmount();
+  });
+});
+
+describe('offlineLabel', () => {
+  it('says nothing while the link is up', () => {
+    expect(offlineLabel(false, true, null)).toBeNull();
+    expect(offlineLabel(false, false, null)).toBeNull();
+  });
+  it('says Offline when the device has no internet, whatever else is known', () => {
+    expect(offlineLabel(true, false, null)).toBe('Offline');
+    expect(offlineLabel(true, false, { version: '1.2.3' })).toBe('Offline');
+  });
+  it('says the restart the server announced, with its version when it gave one', () => {
+    expect(offlineLabel(true, true, { version: null })).toBe('Restarting');
+    expect(offlineLabel(true, true, { version: '1.2.3' })).toBe('Restarting into 1.2.3');
+  });
+  it('says the server cannot be reached when the device is online and nothing was announced', () => {
+    expect(offlineLabel(true, true, null)).toBe('Can’t reach Patch');
+  });
+});
+
+describe('useOfflineLabel', () => {
+  afterEach(() => {
+    usePresenceStore.setState({ connection: 'connecting', hasInternet: true, restarting: null });
+    usePreferencesStore.setState({ preferences: null });
+  });
+
+  it('reads the label from the presence store', () => {
+    const view = mount(useOfflineLabel);
+    expect(view.current()).toBeNull();
+    act(() => usePresenceStore.getState().setConnection('reconnecting'));
+    expect(view.current()).toBe('Can’t reach Patch');
+    act(() => usePresenceStore.getState().setHasInternet(false));
+    expect(view.current()).toBe('Offline');
+    act(() => {
+      usePresenceStore.getState().setHasInternet(true);
+      usePresenceStore.getState().setRestarting({ version: '2.0.0', at: 1 });
+    });
+    expect(view.current()).toBe('Restarting into 2.0.0');
+    view.unmount();
+  });
+
+  it('leaves the version out when hosts do not auto-update', () => {
+    usePreferencesStore.setState({
+      preferences: { autoUpdateHosts: false } as never,
+    });
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      restarting: { version: '2.0.0', at: 1 },
+    });
+    const view = mount(useOfflineLabel);
+    expect(view.current()).toBe('Restarting');
     view.unmount();
   });
 });

@@ -118,7 +118,7 @@ describe('sidebar chat search', () => {
     window.localStorage.clear();
     useChatStore.getState()._reset();
     useLayoutStore.setState(useLayoutStore.getInitialState(), true);
-    usePresenceStore.setState({ hosts: {} });
+    usePresenceStore.setState({ hosts: {}, connection: 'connected' });
     useUiStore.setState({
       searchOpen: true,
       searchQuery: '',
@@ -270,12 +270,24 @@ describe('sidebar chat search', () => {
     expect(hitIds()).toEqual(['tea1']);
   });
 
-  it('shows a failed search as a visible error row with the message', async () => {
+  it('holds a search while the link is down, calmly, and shows no error', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    search.mockReturnValue(new Promise(() => {}));
+    renderSidebar();
+    type('bus');
+    await settle();
+    expect(screen.getByTestId('chat-search-waiting')).toHaveTextContent(
+      'Searches when you’re back online',
+    );
+    expect(screen.queryByTestId('chat-search-error')).toBeNull();
+  });
+
+  it('shows a failed search as a visible error row with the plain sentence', async () => {
     search.mockRejectedValue(new Error('HTTP 502'));
     renderSidebar();
     type('bus');
     await settle();
-    expect(screen.getByTestId('chat-search-error')).toHaveTextContent('HTTP 502');
+    expect(screen.getByTestId('chat-search-error')).toHaveTextContent(/^Search failed$/);
     expect(hitIds()).toEqual([]);
   });
 
