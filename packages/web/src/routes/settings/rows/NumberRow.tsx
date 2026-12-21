@@ -1,7 +1,7 @@
 // A number. Typed into a draft, committed on Enter or on leaving the field;
 // a value out of range is said inline and the saved one comes back.
 
-import { useState, type JSX } from 'react';
+import type { JSX } from 'react';
 import { validateNumber, type NumberEntry, type Unit } from '@patch/wire/settings';
 import { Toggle } from '../../../components/Toggle.js';
 import { Row } from '../ui.js';
@@ -28,8 +28,7 @@ export function NumberRow(state: EntryState<NumberEntry>): JSX.Element {
     (next) => next === saved,
   );
   const unit = entry.unit === undefined ? null : UNIT_WORDS[entry.unit];
-  const slider = entry.control?.web === 'slider';
-  const off = entry.off !== undefined && !slider ? entry.off : null;
+  const off = entry.off ?? null;
   const isOff = off !== null && saved === off.value;
   return (
     <Row
@@ -48,9 +47,7 @@ export function NumberRow(state: EntryState<NumberEntry>): JSX.Element {
           onChange={(on) => void save(on ? onValue(entry) : off.value)}
         />
       ) : null}
-      {slider ? (
-        <NumberSlider {...state} entry={entry} saved={saved} unit={unit} />
-      ) : isOff ? (
+      {isOff ? (
         <span className="set-unit" data-testid={`${id}-off`}>
           {off.label}
         </span>
@@ -89,43 +86,4 @@ function onValue(entry: NumberEntry): number {
     throw new Error(`settings: ${entry.path} has an off value, so it needs a default or a min`);
   }
   return value;
-}
-
-function NumberSlider({
-  id,
-  entry,
-  saved,
-  unit,
-  disabled,
-  save,
-}: EntryState<NumberEntry> & { saved: number; unit: string | null }): JSX.Element {
-  const [dragging, setDragging] = useState<number | null>(null);
-  const shown = dragging ?? saved;
-  const finish = (): void => {
-    if (dragging !== null && dragging !== saved) void save(dragging).then(() => setDragging(null));
-    else setDragging(null);
-  };
-  return (
-    <span className="set-slider">
-      <input
-        type="range"
-        aria-label={entry.label}
-        data-testid={id}
-        min={entry.min}
-        max={entry.max}
-        step={entry.step ?? 1}
-        value={shown}
-        disabled={disabled}
-        onChange={(e) => setDragging(Number(e.target.value))}
-        onPointerUp={finish}
-        onKeyUp={finish}
-        onBlur={finish}
-      />
-      <span className="set-unit" data-testid={`${id}-value`}>
-        {entry.off?.value === shown
-          ? entry.off.label
-          : `${shown}${unit === null ? '' : ` ${unit}`}`}
-      </span>
-    </span>
-  );
 }

@@ -58,7 +58,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     group: 'Setup',
     intro:
       'Keys for voice, speech and the other outside services Patch uses. Shared by every host.',
-    sections: [{ entries: ['provider-keys', 'anthropic-workspace'] }],
+    sections: [{ entries: ['provider-keys'] }],
   },
   {
     id: 'mcp',

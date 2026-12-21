@@ -33,7 +33,7 @@ import { ProviderAccounts, AcpAgents } from './ProvidersRows.js';
 import { ClaudeSettingsEditor, ProviderOwnSettings } from './ProviderSettingsGroups.js';
 import { ReportProblemGroups } from './ReportProblemGroups.js';
 import { ServerBackupsRows, ServerInfoRows, ServerMoveRow } from './ServerRows.js';
-import { AnthropicWorkspaceRow, ProviderKeysRows } from './ServicesRows.js';
+import { ProviderKeysRows } from './ServicesRows.js';
 import { ShortcutsGroups } from './ShortcutsGroups.js';
 import { SpeakersRows } from './SpeakersRows.js';
 import { ThisMacInstall } from './ThisMacInstall.js';
@@ -41,7 +41,7 @@ import { TvGroup } from './TvGroup.js';
 import { ReleaseChannelRow, UpdatesHostsRows, UpdatesStatusRows } from './UpdatesRows.js';
 import { ElevenLabsModelRow, VoiceAgentRows } from './VoiceAgentGroup.js';
 import { VoiceDevicesRows } from './VoiceDevicesRows.js';
-import { TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
+import { CallSoundVolumeRow, TtsVoiceRow, VoiceUsageRows } from './VoiceRows.js';
 
 type Custom = ComponentType | { group: ComponentType };
 
@@ -66,7 +66,6 @@ export const CUSTOM_ROWS = {
   'devices-tv': { group: TvGroup },
 
   'provider-keys': ProviderKeysRows,
-  'anthropic-workspace': AnthropicWorkspaceRow,
 
   'mcp-builtin': { group: McpBuiltinGroup },
   'mcp-servers': { group: McpServersGroup },
@@ -93,6 +92,7 @@ export const CUSTOM_ROWS = {
   'voice-devices': VoiceDevicesRows,
   'voice-profiles': SpeakersRows,
   'voice-usage': VoiceUsageRows,
+  'call-sound-volume': CallSoundVolumeRow,
   'tts-voice': TtsVoiceRow,
   'tts-elevenlabs-model': speechModel,
 

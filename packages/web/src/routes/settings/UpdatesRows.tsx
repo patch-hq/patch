@@ -9,6 +9,7 @@ import type { JSX } from 'react';
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { VersionReport } from '@patch/wire';
+import { DEV_CHANNEL_WARNING } from '@patch/wire/settings';
 import { api } from '../../api/rest.js';
 import { getDesktopBridge, type DesktopUpdaterState } from '../../lib/desktopBridge.js';
 import { relativeIso } from '../../lib/relativeTime.js';
@@ -95,8 +96,6 @@ function isNewer(candidate: string, running: string): boolean {
   return false;
 }
 
-export const DEV_CHANNEL_WARNING =
-  'Development builds are unstable and can break things. You get every build as soon as it is made, not just tagged releases.';
 export const UPDATE_ALL_HINT = 'Chats run in their own processes and keep running.';
 
 /** The version, whether an update is running or due, "Update everything" when updates are manual, and Check now. */

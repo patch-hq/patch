@@ -701,15 +701,15 @@ describe('Agents calling you and Calls', () => {
     await waitFor(() => expect(server.writes).toContainEqual({ pauseWhenQuietMinutes: 10 }));
   });
 
-  it('Call sounds: shows the volume and writes it on release', async () => {
+  it('Call sounds: shows the volume, writes it once it settles and plays a sample', async () => {
     const server = setup();
     renderSettings('/settings/voice');
     const slider = await screen.findByTestId('call-sound-volume');
-    expect(screen.getByTestId('call-sound-volume-value')).toHaveTextContent('33');
+    expect(screen.getByTestId('call-sound-volume-value')).toHaveTextContent('33%');
     fireEvent.change(slider, { target: { value: '0' } });
-    expect(server.writes).toEqual([]);
-    fireEvent.keyUp(slider);
+    expect(screen.getByTestId('call-sound-volume-value')).toHaveTextContent('Off');
     await waitFor(() => expect(server.writes).toContainEqual({ callSoundVolume: 0 }));
+    await waitFor(() => expect(playCallSound).toHaveBeenCalledWith('connected'));
   });
 });
 

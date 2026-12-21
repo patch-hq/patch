@@ -26,3 +26,4 @@ export {
 export type { ExperimentalState, ResolvedEntry, ResolvedSection, Validation } from './helpers.js';
 export { readPath, readValue, writePath, writeValue } from './read-write.js';
 export type * from './types.js';
+export { DEV_CHANNEL_WARNING } from './copy.js';

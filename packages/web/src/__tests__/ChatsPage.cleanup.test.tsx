@@ -43,6 +43,6 @@ describe('Settings → Chats → Cleanup', () => {
     expect(screen.queryByTestId('cleanup-period-days')).toBeNull();
     expect(screen.getByTestId('cleanup-period-days-off')).toHaveTextContent('Never');
     fireEvent.click(screen.getByTestId('cleanup-period-days-on'));
-    expect(spy).toHaveBeenLastCalledWith({ cleanupPeriodDays: 1 });
+    expect(spy).toHaveBeenLastCalledWith({ cleanupPeriodDays: 30 });
   });
 });

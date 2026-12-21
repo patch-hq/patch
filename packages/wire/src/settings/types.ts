@@ -101,7 +101,6 @@ export interface NumberEntry extends Labelled {
   default?: number | undefined;
   /** One value that means "off", shown as its own switch beside the field (cleanup 0 = Never). */
   off?: { value: number; label: string } | undefined;
-  control?: { web?: 'field' | 'slider'; phone?: 'field' | 'slider' } | undefined;
 }
 
 export interface TextEntry extends Labelled {

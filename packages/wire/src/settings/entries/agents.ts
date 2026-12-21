@@ -3,7 +3,11 @@
 
 import { AUTO_JOB_LABEL } from '../../autoJobs.js';
 import { HANDS_FREE_FOLLOW_UP_CHOICES } from '../../audio.js';
-import { CONTEXT_NOTES_LABELS, MANAGER_WAKE_INTERVAL_CHOICES } from '../../events.js';
+import {
+  CONTEXT_NOTES_LABELS,
+  DEFAULT_CLEANUP_PERIOD_DAYS,
+  MANAGER_WAKE_INTERVAL_CHOICES,
+} from '../../events.js';
 import { GOAL_STRICTNESS_LABELS, strictnessFromSetting } from '../../goals.js';
 import { permissionModeStartNote } from '../../permissionModeCopy.js';
 import { choice, custom, local, model, number, prompt, text, time, toggle } from '../define.js';
@@ -72,6 +76,7 @@ export const AGENT_ENTRIES = {
     label: 'Delete old chats and worktrees after',
     unit: 'days',
     min: 1,
+    default: DEFAULT_CLEANUP_PERIOD_DAYS,
     off: { value: 0, label: 'Never' },
   }),
   'group-sort-select': local({ label: 'Order projects by', platforms: webAndDesktop }),

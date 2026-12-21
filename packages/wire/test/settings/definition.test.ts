@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CALL_SOUND_VOLUME_SLIDER,
   DIRECT_CALL_END_BAND_MAX,
   DIRECT_CALL_END_BAND_MIN,
   DIRECT_CALL_TURN_COMPLETE_MAX,
@@ -130,7 +129,6 @@ describe('number bounds', () => {
     ['stt-logprob', undefined, STT_LOGPROB_THRESHOLD_MAX],
     ['flux-eot-threshold', FLUX_EOT_THRESHOLD_MIN, FLUX_EOT_THRESHOLD_MAX],
     ['flux-eot-timeout', FLUX_EOT_TIMEOUT_MS_MIN, FLUX_EOT_TIMEOUT_MS_MAX],
-    ['call-sound-volume', CALL_SOUND_VOLUME_SLIDER.min, CALL_SOUND_VOLUME_SLIDER.max],
   ];
 
   it.each(bounds)('%s takes the wire constants', (id, min, max) => {

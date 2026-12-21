@@ -26,12 +26,13 @@ export function ProviderKeysRows(): JSX.Element {
           reachable={reachable}
         />
       ))}
+      <AnthropicWorkspaceRow />
     </>
   );
 }
 
 /** An organisation-level Anthropic key works only once a workspace is named. */
-export function AnthropicWorkspaceRow(): JSX.Element | null {
+function AnthropicWorkspaceRow(): JSX.Element | null {
   const key = usePreferencesStore((s) =>
     knownProviderKeys(s.shared?.secrets.providerKeys ?? []).find((k) => k.id === 'anthropic'),
   );

@@ -60,14 +60,7 @@ export const VOICE_ENTRIES = {
     label: 'Pause when quiet for',
     options: PAUSE_WHEN_QUIET_CHOICES.map((value) => ({ value, label: offOrCount('min')(value) })),
   }),
-  'call-sound-volume': number({
-    path: 'callSoundVolume',
-    label: CALL_SOUND_VOLUME_SLIDER.label,
-    unit: '%',
-    step: CALL_SOUND_VOLUME_SLIDER.step,
-    off: { value: CALL_SOUND_VOLUME_SLIDER.min, label: CALL_SOUND_VOLUME_SLIDER.minLabel ?? 'Off' },
-    control: { web: 'slider', phone: 'slider' },
-  }),
+  'call-sound-volume': custom({ label: CALL_SOUND_VOLUME_SLIDER.label }),
 
   'direct-vad-threshold': number({
     path: 'directCallVadThreshold',

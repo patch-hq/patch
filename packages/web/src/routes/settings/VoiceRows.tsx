@@ -2,9 +2,12 @@
 // and what voice has used.
 
 import { usePresenceStore, usePreference, saveSettings } from '@patch/client';
+import { playCallSound } from '../../lib/callSound.js';
+import { SoundSlider, sliderText } from './VoiceAgentGroup.js';
 import type { JSX } from 'react';
 import {
   TTS_BACKEND_LABEL,
+  CALL_SOUND_VOLUME_SLIDER as SLIDER,
   TTS_VOICE_SETTING,
   TtsBackendId,
   count,
@@ -146,5 +149,32 @@ export function VoiceUsageRows(): JSX.Element {
     <UsageRowsFor usages={usages} />
   ) : (
     <Row title="No voice usage reported yet" testid="voice-usage-none" />
+  );
+}
+
+/** How loud a call's sounds play; letting go of the slider plays a sample at the new level. */
+export function CallSoundVolumeRow(): JSX.Element {
+  const volume = usePreference((p) => p.callSoundVolume);
+  return (
+    <Row
+      title={SLIDER.label}
+      sub="Connecting, agent thinking, agent working and the rest. Release the slider to hear it."
+      testid="call-sound-volume-row"
+    >
+      <SoundSlider
+        label={SLIDER.label}
+        value={volume}
+        min={SLIDER.min}
+        max={SLIDER.max}
+        step={SLIDER.step}
+        format={(n) => sliderText(SLIDER, n)}
+        testid="call-sound-volume"
+        onCommit={(next) =>
+          void saveSettings('call sound volume', { callSoundVolume: next }).then((saved) => {
+            if (saved) playCallSound('connected');
+          })
+        }
+      />
+    </Row>
   );
 }
