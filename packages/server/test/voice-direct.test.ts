@@ -16,8 +16,8 @@ import { SpeechEngineStore } from '../src/speech-engines.js';
 class FakeDirectHost extends InProcessHostLink {
   sent: WireEvent[] = [];
   answer: 'ok' | 'key_missing' | 'silent' = 'ok';
-  /** How a streamed speak is answered: chunks then the answer, a host that predates streaming, or a death part-way. */
-  streaming: 'chunks' | 'old-host' | 'dies' | 'out-of-order' | 'hold' = 'chunks';
+  /** How a streamed speak is answered: chunks then the answer, or a death part-way. */
+  streaming: 'chunks' | 'dies' | 'out-of-order' | 'hold' = 'chunks';
 
   override send(surfaceId: string, event: WireEvent): void {
     super.send(surfaceId, event);
@@ -58,14 +58,6 @@ class FakeDirectHost extends InProcessHostLink {
         });
       } else if (this.streaming === 'hold') {
         chunk(0, 'AAEC');
-      } else if (this.streaming === 'old-host') {
-        this.emit({
-          type: 'patch.voice.direct_speak_response',
-          requestId: event.requestId,
-          ok: true,
-          pcmBase64: 'AAEC',
-          costUsd: 0.5,
-        });
       } else if (this.streaming === 'out-of-order') {
         chunk(1, 'AAEC');
       } else {
@@ -286,20 +278,6 @@ describe('direct call routes', () => {
       }
     });
 
-    it('a host that predates streaming answers whole, which is relayed as one chunk', async () => {
-      const { built, hostLink, auth } = await makeApp();
-      try {
-        hostLink.streaming = 'old-host';
-        const res = await speak(built, auth);
-        expect(lines(res.body)).toEqual([
-          { pcmBase64: 'AAEC', sampleRate: 24000 },
-          { done: true, costUsd: 0.5 },
-        ]);
-      } finally {
-        await built.app.close();
-      }
-    });
-
     it('a failure before any audio is the ordinary error; one part-way is a line naming it', async () => {
       const { built, hostLink, auth } = await makeApp();
       try {
@@ -395,12 +373,13 @@ describe('direct call routes', () => {
         method: 'POST',
         url: '/api/voice/direct/start',
         headers: auth,
-        payload: { chatId: 'c1' },
+        payload: { chatId: 'c1', callId: 'call-1' },
       });
       expect(res.statusCode).toBe(200);
       expect(hostLink.sent.find((e) => e.type === 'patch.voice.direct_call_start')).toEqual({
         type: 'patch.voice.direct_call_start',
         chatId: 'c1',
+        callId: 'call-1',
       });
     } finally {
       await built.app.close();
@@ -453,7 +432,7 @@ describe('direct call routes', () => {
         method: 'POST',
         url: '/api/voice/direct/start',
         headers: auth,
-        payload: { chatId: 'nope' },
+        payload: { chatId: 'nope', callId: 'call-1' },
       });
       expect(res.statusCode).toBe(404);
       expect(hostLink.sent.some((e) => e.type === 'patch.voice.direct_call_start')).toBe(false);

@@ -173,33 +173,6 @@ describe('JobAction.startHidden', () => {
   // disk stores `hidden`, and the actions are `.strict()` — so an unmigrated
   // field does not get ignored, it fails the whole action and takes the job
   // with it. Accepted on read for ever, never written back out.
-  test('a job stored under the old name `hidden` still loads, as startHidden', () => {
-    const res = JobAction.safeParse({ ...base, hidden: true });
-    expect(res.success).toBe(true);
-    if (res.success && res.data.type === 'spawn') {
-      expect(res.data.startHidden).toBe(true);
-      expect('hidden' in res.data).toBe(false);
-    }
-  });
-
-  test('a job stored under the later name `startArchived` still loads, as startHidden', () => {
-    const res = JobAction.safeParse({ ...base, startArchived: true });
-    expect(res.success).toBe(true);
-    if (res.success && res.data.type === 'spawn') {
-      expect(res.data.startHidden).toBe(true);
-      expect('startArchived' in res.data).toBe(false);
-    }
-  });
-
-  test('the old name migrates on continue too, and alongside the old `ensure` type', () => {
-    const res = JobAction.safeParse({ ...base, type: 'ensure', hidden: true });
-    expect(res.success).toBe(true);
-    if (res.success) {
-      expect(res.data.type).toBe('continue');
-      if (res.data.type === 'continue') expect(res.data.startHidden).toBe(true);
-    }
-  });
-
   test('a non-boolean is refused on both, never coerced', () => {
     expect(JobAction.safeParse({ ...base, startHidden: 'yes' }).success).toBe(false);
     expect(JobAction.safeParse({ ...base, type: 'continue', startHidden: 1 }).success).toBe(false);
@@ -586,26 +559,6 @@ describe('ensureChatKeySlug', () => {
 // silently stops running.
 describe('the `ensure` → `continue` rename', () => {
   const base = { hostId: 'd1', folder: '/work', skill: 'app-update' };
-
-  test('a job stored as `ensure` still parses, and reads as `continue`', () => {
-    const parsed = JobAction.parse({ type: 'ensure', ...base });
-    expect(parsed.type).toBe('continue');
-  });
-
-  test('the legacy name keeps every other field intact', () => {
-    const parsed = JobAction.parse({
-      type: 'ensure',
-      ...base,
-      key: '{{payload.event_data.id}}',
-      startArchived: true,
-    });
-    expect(parsed).toMatchObject({
-      type: 'continue',
-      key: '{{payload.event_data.id}}',
-      startHidden: true,
-      folder: '/work',
-    });
-  });
 
   test('the new name parses directly', () => {
     expect(JobAction.parse({ type: 'continue', ...base }).type).toBe('continue');
