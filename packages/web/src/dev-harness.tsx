@@ -837,6 +837,22 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 0,
   },
+  // A sent message naming a skill at its start and mid-sentence (spec/14 §
+  // Skill chips in sent messages) — drives skill-chip-sent.spec.ts. Same
+  // folder as `chat_skill`, so `?fileStub=skill` has the plant SKILL.md.
+  {
+    chatId: 'chat_skill_sent',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'skill-sent-fixture',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
   // A tool result carrying an Anthropic image content block (spec/14 § Tool
   // calls) — drives the "renders as a picture, not raw base64" e2e.
   {
@@ -2614,6 +2630,16 @@ useChatStore.setState((s) => ({
         callId: 'call-skill-1',
         at: 0,
       },
+    ],
+    chat_skill_sent: [
+      {
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        content: '/plant what is the tree in the garden photo? Same as /tree-history would say?',
+        at: 0,
+      },
+      { seq: 1, kind: 'message', role: 'assistant', content: 'Looking at the photo now.', at: 0 },
     ],
     chat_tool_image: [
       {

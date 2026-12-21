@@ -6,6 +6,9 @@ import { copyableText } from '../../../lib/messageText';
 import { editSource, editTurn, retrySource, retryTurn } from '../../../lib/turnForks';
 import { fonts, radii, space, useTheme } from '../../../lib/theme';
 import { ChatMarkdown } from '../../ChatMarkdown';
+import { SkillChipChatContext } from '../../SkillChip';
+import { useChatSkillFiles } from '../../../lib/useSkillFiles';
+import { linkSkillTokens } from '@patch/client';
 import { Composer } from '../../Composer';
 import { MessageLongPress, type QueuedActions } from '../../MessageActions';
 import { MessageAttachments } from './MessageAttachments';
@@ -119,7 +122,11 @@ export function MessageBody({
         </Text>
       ) : hasText ? (
         /* v8 ignore next */
-        <ChatMarkdown content={entry.content ?? ''} color={colors.ink} selectable={false} />
+        isUser ? (
+          <UserMarkdown chatId={chatId} content={entry.content ?? ''} color={colors.ink} />
+        ) : (
+          <ChatMarkdown content={entry.content ?? ''} color={colors.ink} selectable={false} />
+        )
       ) : null}
       {entry.localAttachments && entry.localAttachments.length > 0 ? (
         <MessageAttachments
@@ -132,5 +139,45 @@ export function MessageBody({
         <MessageAttachments chatId={chatId} attachments={entry.attachments} onGreen={false} />
       ) : null}
     </MessageLongPress>
+  );
+}
+
+/**
+ * A sent message's words, with each skill it names drawn as a chip (spec/15 §
+ * Skill chips in sent messages). The skills list is only asked for when the
+ * text has a `/word` in it at all.
+ */
+function UserMarkdown({
+  chatId,
+  content,
+  color,
+}: {
+  chatId: string;
+  content: string;
+  color: string;
+}): React.ReactElement {
+  const mayNameSkill = /(^|\s)\/[A-Za-z]/.test(content);
+  return mayNameSkill ? (
+    <SkilledMarkdown chatId={chatId} content={content} color={color} />
+  ) : (
+    <ChatMarkdown content={content} color={color} selectable={false} />
+  );
+}
+
+function SkilledMarkdown({
+  chatId,
+  content,
+  color,
+}: {
+  chatId: string;
+  content: string;
+  color: string;
+}): React.ReactElement {
+  const { files } = useChatSkillFiles(chatId);
+  const linked = files ? linkSkillTokens(content, files.names) : content;
+  return (
+    <SkillChipChatContext.Provider value={chatId}>
+      <ChatMarkdown content={linked} color={color} selectable={false} />
+    </SkillChipChatContext.Provider>
   );
 }

@@ -339,6 +339,36 @@
   border-color: var(--accent-soft);
 }
 
+/* spec/14 § Skill chips in sent messages — a skill named in a sent message, as a
+   pill with its readable name, inline with the words around it. */
+.msg-skill-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: baseline;
+  padding: 0 10px 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--accent-soft);
+  background: var(--bg-elevated);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.msg-skill-chip svg {
+  flex: none;
+}
+button.msg-skill-chip {
+  cursor: pointer;
+}
+button.msg-skill-chip:hover {
+  border-color: var(--accent);
+}
+button.msg-skill-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 /* spec/04 ## Message queueing — a user turn parked behind the running turn.
    Dimmed + a dashed bubble outline to read as "pending, not yet sent to the
    agent", with a Queued chip and a remove (×) affordance. */

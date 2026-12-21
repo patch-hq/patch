@@ -7,7 +7,8 @@ import type { JSX } from 'react';
 import { createContext, useContext } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
-import { useChatIdIn, useChatStore } from '@patch/client';
+import { skillLabel, useChatIdIn, useChatStore } from '@patch/client';
+import { Sparkles } from 'lucide-react';
 import { openFile } from '../lib/openFile.js';
 import { resolveSkillLink, type SkillLinkTarget } from '../routes/jobs/editor/pickers.js';
 
@@ -50,22 +51,41 @@ export function useSkillTarget(
   };
 }
 
-/** `/name` in a user message: a link when the file is reachable, plain text otherwise. */
+/**
+ * A skill named in a sent message: a pill with the skill's readable name
+ * (spec/14 § Skill chips in sent messages). It opens the skill's file when the
+ * file is reachable; otherwise it is drawn but inert, its tooltip the reason.
+ */
 export function SkillRef({ name }: { name: string }): JSX.Element {
   const chatId = useContext(SkillRefChatContext) ?? '';
   const { target, description, open } = useSkillTarget(chatId, name);
+  const body = (
+    <>
+      <Sparkles size={15} aria-hidden="true" />
+      {skillLabel(name)}
+    </>
+  );
   if (target && !('reason' in target)) {
     return (
       <button
         type="button"
-        className="link-btn msg-skill-link"
+        className="msg-skill-chip"
         data-testid="msg-skill-link"
         title={description}
+        aria-label={`Open skill ${skillLabel(name)}`}
         onClick={open}
       >
-        /{name}
+        {body}
       </button>
     );
   }
-  return <span title={target && 'reason' in target ? target.reason : description}>/{name}</span>;
+  return (
+    <span
+      className="msg-skill-chip"
+      data-testid="msg-skill-chip-inert"
+      title={target && 'reason' in target ? target.reason : description}
+    >
+      {body}
+    </span>
+  );
 }

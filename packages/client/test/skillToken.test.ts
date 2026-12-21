@@ -7,6 +7,7 @@ import {
   activeSlashToken,
   chipEndingAt,
   findChipTokens,
+  skillLabel,
   spliceCompletion,
 } from '../src/lib/skillToken.js';
 
@@ -116,5 +117,17 @@ describe('spliceCompletion', () => {
       text: 'please /plant  now',
       cursor: 14,
     });
+  });
+});
+
+describe('skillLabel (spec/14 § Skill chips in sent messages)', () => {
+  it('turns a skill name into words with a capital first letter', () => {
+    expect(skillLabel('process-bits')).toBe('Process bits');
+    expect(skillLabel('plant')).toBe('Plant');
+    expect(skillLabel('new_feature')).toBe('New feature');
+    expect(skillLabel('pipeline-1-spec-check')).toBe('Pipeline 1 spec check');
+  });
+  it('keeps capitals the name already has', () => {
+    expect(skillLabel('read-PDF')).toBe('Read PDF');
   });
 });
