@@ -8,14 +8,16 @@ import type { ChatSummary } from '@patch/wire';
 import { pendingRequests } from '../src/pending-requests.js';
 import { openStore } from './records/fixture.js';
 
-const ask = (requestId: string, tool: string, branchId?: string): WireEvent =>
+const MAIN = 'c1-b0';
+
+const ask = (requestId: string, tool: string, branchId = MAIN): WireEvent =>
   ({
     type: 'chat.permission_request',
     chatId: 'c1',
     requestId,
     seq: 0,
     request: { tool, args: {} },
-    ...(branchId !== undefined ? { branchId } : {}),
+    branchId,
   }) as WireEvent;
 
 async function world(state: string) {
@@ -26,7 +28,7 @@ async function world(state: string) {
     chatId: 'c1',
     hostId: 'host-b',
     folder: '/work/c1',
-    activeBranchId: null,
+    activeBranchId: MAIN,
     branches: [],
     chatStatus: { state },
   } as unknown as ChatSummary;
@@ -39,9 +41,19 @@ const ids = (events: WireEvent[]): string[] =>
 describe('pendingRequests', () => {
   it('keeps a question open and an approval only while the chat waits on it', async () => {
     const idle = await world('idle');
-    expect(ids(await pendingRequests(idle.records, 'c1', idle.row))).toEqual(['q1']);
+    expect(ids(await pendingRequests(idle.records, 'c1', idle.row, MAIN))).toEqual(['q1']);
     const waiting = await world('waiting_for_user');
-    expect(ids(await pendingRequests(waiting.records, 'c1', waiting.row))).toEqual(['q1', 'p1']);
+    expect(ids(await pendingRequests(waiting.records, 'c1', waiting.row, MAIN))).toEqual([
+      'q1',
+      'p1',
+    ]);
+  });
+
+  it("lists a branch's questions by the branch they were asked on", async () => {
+    const w = await world('idle');
+    await w.records.append([{ ...ask('q2', 'AskUserQuestion', 'c1-b1'), seq: 1 } as WireEvent]);
+    expect(ids(await pendingRequests(w.records, 'c1', w.row, MAIN))).toEqual(['q1']);
+    expect(ids(await pendingRequests(w.records, 'c1', w.row, 'c1-b1'))).toEqual(['q2']);
   });
 
   it('answers once a request is resolved', async () => {
@@ -54,7 +66,7 @@ describe('pendingRequests', () => {
         approve: true,
       } as WireEvent,
     ]);
-    expect(ids(await pendingRequests(w.records, 'c1', w.row))).toEqual(['p1']);
+    expect(ids(await pendingRequests(w.records, 'c1', w.row, MAIN))).toEqual(['p1']);
   });
 
   it('is empty for a chat with nothing open', async () => {

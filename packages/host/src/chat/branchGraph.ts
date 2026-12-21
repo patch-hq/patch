@@ -52,47 +52,11 @@ export class BranchGraph {
 
   constructor(private readonly host: BranchGraphHost) {}
 
-  /** The chat's track graph, creating the root branch on first use from the chat's current session. */
+  /** The chat's track graph, as its meta holds it. */
   graph(chatId: string): { branches: PersistedBranch[]; activeBranchId: string } {
-    const { graph, created } = this.derive(chatId);
-    if (created) {
-      this.host.metaStore.update(chatId, (m) => ({
-        ...m,
-        branches: graph.branches,
-        activeBranchId: graph.activeBranchId,
-        updatedAt: this.host.now(),
-      }));
-    }
-    return graph;
-  }
-
-  /** The same graph without making it: for a reader that must not write a chat it only looks at. */
-  peek(chatId: string): { branches: PersistedBranch[]; activeBranchId: string } {
-    return this.derive(chatId).graph;
-  }
-
-  private derive(chatId: string): {
-    graph: { branches: PersistedBranch[]; activeBranchId: string };
-    created: boolean;
-  } {
     const meta = this.host.metaStore.read(chatId);
     if (!meta) throw new ChatNotFoundError(chatId);
-    if (meta.branches && meta.branches.length > 0 && meta.activeBranchId) {
-      return {
-        graph: { branches: meta.branches, activeBranchId: meta.activeBranchId },
-        created: false,
-      };
-    }
-    const sessionId = this.host.chatState.get(chatId)?.sessionId;
-    const root: PersistedBranch = {
-      branchId: `${chatId}-b0`,
-      parentBranchId: null,
-      forkFromSeq: null,
-      label: 'main',
-      createdAt: meta.createdAt,
-      ...(sessionId ? { sessionId } : {}),
-    };
-    return { graph: { branches: [root], activeBranchId: root.branchId }, created: true };
+    return { branches: meta.branches, activeBranchId: meta.activeBranchId };
   }
 
   /** The graph as the wire event surfaces render the track switcher from. */
@@ -419,8 +383,7 @@ export class BranchGraph {
       host.logger.error({ chatId, branchId, err }, 'send back: could not record the row');
     }
     // Live only when the parent is the active track, the chat's one live view; any other track gets the row on its next replay.
-    const active = host.metaStore.read(chatId)?.activeBranchId ?? parentBranchId;
-    if (parentBranchId === active) host.events.emit(row);
+    if (parentBranchId === host.events.branchIdFor(chatId)) host.events.emit(row);
     return { ok: true };
   }
 
@@ -433,7 +396,7 @@ export class BranchGraph {
   }
 
   private find(chatId: string, branchId: string): PersistedBranch | undefined {
-    return this.host.metaStore.read(chatId)?.branches?.find((b) => b.branchId === branchId);
+    return this.host.metaStore.read(chatId)?.branches.find((b) => b.branchId === branchId);
   }
 
   private addBranch(
@@ -453,7 +416,7 @@ export class BranchGraph {
   private patchBranch(chatId: string, branchId: string, patch: Partial<PersistedBranch>): void {
     this.host.metaStore.update(chatId, (m) => ({
       ...m,
-      branches: (m.branches ?? []).map((b) => (b.branchId === branchId ? { ...b, ...patch } : b)),
+      branches: m.branches.map((b) => (b.branchId === branchId ? { ...b, ...patch } : b)),
       updatedAt: this.host.now(),
     }));
   }

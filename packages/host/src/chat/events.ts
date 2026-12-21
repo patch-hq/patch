@@ -162,7 +162,9 @@ export class ChatEvents {
 
   /** The track the chat writes to: the active branch, which the chat's branch graph alone decides. */
   branchIdFor(chatId: string): string {
-    return this.host.metaStore.read(chatId)?.activeBranchId ?? `${chatId}-b0`;
+    const meta = this.host.metaStore.read(chatId);
+    if (!meta) throw new ChatNotFoundError(chatId);
+    return meta.activeBranchId;
   }
 
   historyFailure(chatId: string, track?: string): HistoryWriteError | undefined {

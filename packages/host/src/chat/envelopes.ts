@@ -180,13 +180,9 @@ export class EnvelopeHandler {
         sessionStartedAt: host.now(),
         ...(cur.sessionAccountId !== undefined ? { sessionAccountId: cur.sessionAccountId } : {}),
         // `sessionId` mirrors the active branch's, so a fork learns its own.
-        ...(m.branches && m.activeBranchId
-          ? {
-              branches: m.branches.map((b) =>
-                b.branchId === m.activeBranchId ? { ...b, sessionId: sessionId } : b,
-              ),
-            }
-          : {}),
+        branches: m.branches.map((b) =>
+          b.branchId === m.activeBranchId ? { ...b, sessionId: sessionId } : b,
+        ),
         updatedAt: host.now(),
       }));
     }

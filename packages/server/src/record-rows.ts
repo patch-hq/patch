@@ -50,7 +50,7 @@ export type Row =
       blob: BlobBody | null;
     }
   | { kind: 'turn'; chatId: string; boundary: TurnBoundary }
-  | { kind: 'question'; chatId: string; request: PermissionRequest; branchId: string | null }
+  | { kind: 'question'; chatId: string; request: PermissionRequest; branchId: string }
   | { kind: 'answer'; chatId: string; response: PermissionResponse }
   | { kind: 'reach'; chatId: string; seq: number }
   | { kind: 'parent'; chatId: string; parent: string };
@@ -106,17 +106,8 @@ function externalized(event: Record<string, unknown>): { body: string; blob: Blo
   return { body: JSON.stringify(event), blob: null };
 }
 
-export interface RowContext {
-  /** The chat's active branch, which a question naming no branch is on. */
-  activeBranchId?: string;
-}
-
 /** The row an entry becomes, or null when the record keeps nothing of it. `chatId` is the chat the entry is in. */
-export function toRow(
-  entry: Record<string, unknown>,
-  chatId: string,
-  ctx: RowContext = {},
-): Row | null {
+export function toRow(entry: Record<string, unknown>, chatId: string): Row | null {
   const { turn, question, answer, reach, parent } = entry as {
     turn?: WireEvent;
     question?: PermissionRequest;
@@ -128,8 +119,7 @@ export function toRow(
     return TURN_BOUNDARY_TYPES.has(turn.type) ? turnRow(turn, chatId) : null;
   }
   if (question?.type === 'chat.permission_request') {
-    const branchId = (entry as { branchId?: unknown }).branchId;
-    return questionRow(question, chatId, typeof branchId === 'string' ? branchId : null);
+    return questionRow(question, chatId, (entry as { branchId?: string }).branchId);
   }
   if (answer?.type === 'chat.permission_response') return answerRow(answer, chatId);
   if (typeof reach === 'number') return { kind: 'reach', chatId, seq: reach };
@@ -139,7 +129,7 @@ export function toRow(
   if (TURN_BOUNDARY_TYPES.has(event.type)) return turnRow(event, chatId);
   if (event.type === 'chat.permission_request') {
     if (event.request.tool !== QUESTION_TOOL) return null;
-    return questionRow(event, chatId, event.branchId ?? ctx.activeBranchId ?? null);
+    return questionRow(event, chatId, event.branchId);
   }
   if (event.type === 'chat.permission_response') return answerRow(event, chatId);
   const seq = (entry as { seq?: unknown }).seq;
@@ -175,7 +165,14 @@ function turnRow(event: WireEvent, chatId: string): Row {
   return { kind: 'turn', chatId, boundary: withoutRoute(event) as TurnBoundary };
 }
 
-function questionRow(request: PermissionRequest, chatId: string, branchId: string | null): Row {
+function questionRow(
+  request: PermissionRequest,
+  chatId: string,
+  branchId: string | undefined,
+): Row {
+  if (branchId === undefined) {
+    throw new Error(`question ${request.requestId} in chat ${chatId} names no branch`);
+  }
   return { kind: 'question', chatId, request: withoutRoute(request), branchId };
 }
 

@@ -41,14 +41,13 @@ export class Admission {
     if (req.own === true) return undefined;
     const { chatId } = req;
     if (host.delegates.isDelegate(chatId)) return undefined;
-    const target = host.events.branchIdFor(chatId);
-    const activeBranchId = host.metaStore.read(chatId)?.activeBranchId ?? target;
+    const activeBranchId = host.events.branchIdFor(chatId);
     if (req.branchId !== undefined && req.branchId !== activeBranchId) return undefined;
     return isPersonsMessage(req)
       ? host.turnControl.releaseForMessage(
           chatId,
           // A message to one branch must not cancel what another is parked on.
-          (b) => (b.branchId ?? activeBranchId) === target,
+          (b) => (b.branchId ?? activeBranchId) === activeBranchId,
         )
       : 0;
   }

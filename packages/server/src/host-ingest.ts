@@ -192,10 +192,7 @@ export class HostIngest {
     while (this.waiting.length > 0) {
       const batch = this.waiting.splice(0);
       try {
-        const { outcomes } = await this.opts.records.append(
-          batch.map((b) => b.event),
-          (e) => ({ activeBranchId: this.held(e)?.activeBranchId ?? undefined }),
-        );
+        const { outcomes } = await this.opts.records.append(batch.map((b) => b.event));
         await this.countMessages(batch, outcomes);
         batch.forEach((b, i) => b.resolve(this.result(b.event, outcomes[i]!)));
       } catch (err) {
@@ -278,12 +275,11 @@ function offTheLiveTrack(
   event: WireEvent,
   row: {
     branches: readonly { branchId: string; sideThread?: true }[];
-    activeBranchId: string | null;
+    activeBranchId: string;
   },
 ): boolean {
   const branchId = entryBranch(event);
   if (branchId === undefined || branchId === row.activeBranchId) return false;
   const branch = row.branches.find((b) => b.branchId === branchId);
-  if (branch !== undefined) return branch.sideThread === true;
-  return row.activeBranchId !== null;
+  return branch === undefined || branch.sideThread === true;
 }

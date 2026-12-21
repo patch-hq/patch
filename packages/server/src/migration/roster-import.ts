@@ -5,7 +5,7 @@ import { existsSync, statSync } from 'node:fs';
 import type { Database } from '../db/database.js';
 import { parsePersisted } from '../persisted-json.js';
 import { Roster } from '../roster.js';
-import type { ChatSummary } from '@patch/wire';
+import { rootBranch, rootBranchId, type ChatSummary } from '@patch/wire';
 import { IMPORT } from './ops.js';
 import { IMPORT_VERIFY } from './read-ops.js';
 import { readChunks } from './lines.js';
@@ -19,6 +19,16 @@ export interface RosterImport {
   /** Server-only chat status facts the roster has nowhere to keep; they are rebuilt as hosts attach. */
   facts: number;
 }
+
+/** An index from before every chat named its main branch has none on a chat that was never forked. */
+const withRootBranch = (row: ChatSummary): ChatSummary =>
+  row.activeBranchId
+    ? row
+    : {
+        ...row,
+        activeBranchId: rootBranchId(row.chatId),
+        branches: [rootBranch(row.chatId, row.createdAt ?? row.lastUpdated)],
+      };
 
 /** Replaces the roster with the index's: one row per `c` line, gone at its `x` line. */
 export async function importRoster(db: Database, indexPath: string): Promise<RosterImport> {
@@ -36,7 +46,7 @@ export async function importRoster(db: Database, indexPath: string): Promise<Ros
           throw new Error(`the chat index holds a chat with no id: ${line.slice(0, 200)}`);
         }
         result.ids.add(entry.c.chatId);
-        queued.push(roster.upsert(entry.c));
+        queued.push(roster.upsert(withRootBranch(entry.c)));
       } else if (typeof entry.x === 'string') {
         result.ids.delete(entry.x);
         queued.push(roster.remove(entry.x));

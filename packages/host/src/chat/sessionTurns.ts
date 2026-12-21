@@ -356,7 +356,7 @@ export class SessionTurns {
    */
   async resume(chatId: string): Promise<Set<string>> {
     const { host } = this;
-    const { branches, activeBranchId } = host.branches.peek(chatId);
+    const { branches, activeBranchId } = host.branches.graph(chatId);
     const carried = new Set<string>();
     for (const { branchId } of branches) {
       // The active branch is always picked up: it is where a host from before sessions left what it owed.
@@ -432,11 +432,11 @@ export class SessionTurns {
   // ---- which branch, and what that means --------------------------------------
 
   private activeBranch(chatId: string): string {
-    return this.host.branches.peek(chatId).activeBranchId;
+    return this.host.branches.graph(chatId).activeBranchId;
   }
 
   private known(chatId: string, branchId: string): boolean {
-    return this.host.branches.peek(chatId).branches.some((b) => b.branchId === branchId);
+    return this.host.branches.graph(chatId).branches.some((b) => b.branchId === branchId);
   }
 
   /** A branch that is not the chat's active one: its turns are logged to its own track and are no business of the chat's. */
@@ -446,7 +446,7 @@ export class SessionTurns {
 
   /** Where a branch's ledger and runner live: the chat's root branch under the names a chat had before branches had their own. */
   private rootBranch(chatId: string): string {
-    const root = this.host.branches.peek(chatId).branches.find((b) => b.parentBranchId === null);
+    const root = this.host.branches.graph(chatId).branches.find((b) => b.parentBranchId === null);
     if (root === undefined) throw new Error(`chat ${chatId} has no root branch`);
     return root.branchId;
   }
@@ -493,7 +493,7 @@ export class SessionTurns {
   private create(chatId: string, branchId: string): ChatSession {
     const { host } = this;
     const turns = this.turnsOf(chatId, branchId);
-    const { activeBranchId } = host.branches.peek(chatId);
+    const { activeBranchId } = host.branches.graph(chatId);
     adoptUnstampedLedger(
       chatDirOf(host.metaStore, chatId),
       this.rootBranch(chatId),
@@ -796,7 +796,7 @@ export class SessionTurns {
 
   /** A side branch is named from its first message once it has run, unless it already has a name. */
   private nameBranch(chatId: string, branchId: string): void {
-    const branch = this.host.branches.peek(chatId).branches.find((b) => b.branchId === branchId);
+    const branch = this.host.branches.graph(chatId).branches.find((b) => b.branchId === branchId);
     if (branch !== undefined && !branch.name)
       this.host.branches.generateName(
         chatId,

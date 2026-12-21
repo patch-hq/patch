@@ -32,9 +32,8 @@ const notFound = (chatId: string): ReadOutcome<never> => ({
 });
 
 /** The track a read is laid out on: the chat's active branch. */
-function trackOf(row: ChatSummary): { track?: TrackAsk } {
-  const branchId = row.activeBranchId ?? undefined;
-  return branchId !== undefined ? { track: { branches: row.branches, branchId } } : {};
+function trackOf(row: ChatSummary): { track: TrackAsk } {
+  return { track: { branches: row.branches, branchId: row.activeBranchId } };
 }
 
 const clamp = (limit: number | undefined, fallback: number): number =>
@@ -114,7 +113,7 @@ export async function peekChat(
   const [page, lastMessages, pending] = await Promise.all([
     deps.records.page(chatId, { limit: clamp(limit, PEEK_DEFAULT_LIMIT), ...trackOf(row) }),
     latestMessages(deps, chatId, trackOf(row).track),
-    pendingRequests(deps.records, chatId, row),
+    pendingRequests(deps.records, chatId, row, row.activeBranchId),
   ]);
   const chat_state: Record<string, unknown> = {
     chatId: row.chatId,
@@ -168,7 +167,7 @@ export async function chatHistory(
       limit: clamp(limit, HISTORY_DEFAULT_LIMIT),
       ...(row ? trackOf(row) : {}),
     }),
-    pendingRequests(deps.records, chatId, row),
+    pendingRequests(deps.records, chatId, row, row?.activeBranchId),
   ]);
   const result: { events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number } = {
     events: page.entries,

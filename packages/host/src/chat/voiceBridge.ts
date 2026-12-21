@@ -310,7 +310,7 @@ export class VoiceBridge {
     const state = this.host.chatState.get(chatId);
     const meta = this.host.metaStore.read(chatId);
     if (!state || !meta) throw new ChatNotFoundError(chatId);
-    const branchId = meta.activeBranchId ?? this.host.events.branchIdFor(chatId);
+    const branchId = meta.activeBranchId;
     return {
       state,
       meta,

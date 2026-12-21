@@ -221,8 +221,31 @@ const EXPORT_BASELINE = `
   ) WITHOUT ROWID;
 `;
 
+/**
+ * Every chat names its main branch: a row that has none gets the root, and a question that names no branch is on
+ * the one the entry before it was, or the root when it has none. Rows and questions that already name theirs are left.
+ */
+const ROOT_BRANCHES = `
+  UPDATE chats SET row_json = json_set(
+    row_json,
+    '$.activeBranchId', chat_id || '-b0',
+    '$.branches', json_array(json_object(
+      'branchId', chat_id || '-b0', 'parentBranchId', NULL, 'forkFromSeq', NULL, 'label', 'main',
+      'createdAt', COALESCE(created_at, last_updated, 0)
+    ))
+  ) WHERE json_extract(row_json, '$.activeBranchId') IS NULL
+    OR json_array_length(row_json, '$.branches') = 0;
+  UPDATE side SET json = json_set(json, '$.branchId', COALESCE(NULLIF((
+    SELECT e.branch FROM events AS e
+    WHERE e.chat_id = side.chat_id AND e.seq < json_extract(side.json, '$.request.seq')
+    ORDER BY e.seq DESC LIMIT 1
+  ), ''), chat_id || '-b0'))
+  WHERE kind = 'q' AND json_extract(json, '$.branchId') IS NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, up: (db) => db.exec(CHATS + CHATS_FTS + EVENTS + MESSAGES + IMPORT) },
   { version: 2, up: (db) => db.exec(CHAT_LOOKUPS) },
   { version: 3, up: (db) => db.exec(EXPORT_BASELINE) },
+  { version: 4, up: (db) => db.exec(ROOT_BRANCHES) },
 ];

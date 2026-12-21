@@ -409,7 +409,7 @@ export class SpecialThread {
   private recordMessages(chatId: string): RecordedMessage[] {
     const meta = this.host.metaStore.read(chatId);
     if (!meta) return [];
-    const branchId = meta.activeBranchId ?? this.host.events.branchIdFor(chatId);
+    const branchId = meta.activeBranchId;
     return readTrack(this.host.chatLog, chatId, meta, branchId, -1).flatMap(({ event }) =>
       event.type === 'chat.message' &&
       (event.role === 'user' || event.role === 'assistant') &&

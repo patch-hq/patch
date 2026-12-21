@@ -204,7 +204,7 @@ export interface ChatSummary {
   session?: ChatStateEvent['session'];
   /** Latest host-reported branch graph, retained for server-copy takeover. */
   branches: ChatBranch[];
-  activeBranchId: string | null;
+  activeBranchId: string;
   /**
    * The chat's status as this server derives it (spec/12 § Chat status).
    * Optional only so a registry file written before it existed still loads.

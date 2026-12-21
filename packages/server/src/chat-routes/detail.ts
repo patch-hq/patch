@@ -69,11 +69,11 @@ export function registerDetailRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
           .code(400)
           .send({ error: 'limit must be an integer 1..200', got: req.query.limit });
       }
-      const branchId = req.query?.branchId || (row.activeBranchId ?? undefined);
+      const branchId = req.query?.branchId || row.activeBranchId;
       const page = await deps.records.page(req.params.id, {
         after: (since ?? 0) - 1,
         limit: limit ?? HISTORY_PAGE_MAX,
-        ...(branchId !== undefined ? { track: { branches: row.branches, branchId } } : {}),
+        track: { branches: row.branches, branchId },
       });
       if (!page.more) return reply.code(200).send({ events: page.entries });
       return reply.code(200).send({ events: page.entries, nextFromSeq: lastSeq(page.entries) + 1 });

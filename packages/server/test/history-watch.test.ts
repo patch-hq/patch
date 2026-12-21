@@ -2,14 +2,18 @@
 // cannot keep up is dropped rather than buffered without bound (spec/03 § Chat history).
 
 import { describe, expect, it, vi } from 'vitest';
-import { decode, type WireEvent } from '@patch/wire';
+import { decode, rootBranch, rootBranchId, type WireEvent } from '@patch/wire';
 import type { ConnectedSurface } from '../src/areas/connections.js';
 import type { ChatSummary } from '@patch/wire';
 import { CATCH_UP_BUFFER, ChatHistory } from '../src/ws/history.js';
 import { fanOut, SLOW_SURFACE_BYTES } from '../src/ws/host-frames/fan-out.js';
 import { message, openStore } from './records/fixture.js';
 
-const row = { chatId: 'c', branches: [], activeBranchId: null } as unknown as ChatSummary;
+const row = {
+  chatId: 'c',
+  branches: [rootBranch('c', 0)],
+  activeBranchId: rootBranchId('c'),
+} as unknown as ChatSummary;
 
 function surface(over: Record<string, unknown> = {}) {
   const sent: WireEvent[] = [];

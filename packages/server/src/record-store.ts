@@ -20,7 +20,7 @@ import { RECORD_WRITE } from './record-apply.js';
 import { RECORD_FORK, type ForkContext } from './record-fork.js';
 import { RECORD_READ, type PageAsk, type TrackWhere } from './record-read.js';
 import type { UserMessageRow } from './record-activity.js';
-import { toRow, type Outcome, type Row, type RowContext } from './record-rows.js';
+import { toRow, type Outcome, type Row } from './record-rows.js';
 
 /** Which branch's track a history read is for (spec/04 § Branching). */
 export interface TrackAsk {
@@ -118,16 +118,9 @@ export class RecordStore {
    * Takes events into the record. Resolves after the commit is durable; rejects, and keeps nothing, if it
    * could not be. The caller broadcasts only what came back `new` or `updated`.
    */
-  async append(
-    events: WireEvent[],
-    contextOf: (event: WireEvent) => RowContext = () => ({}),
-  ): Promise<AppendResult> {
+  async append(events: WireEvent[]): Promise<AppendResult> {
     const rows = events.map((e) =>
-      toRow(
-        e as unknown as Record<string, unknown>,
-        (e as { chatId?: string }).chatId ?? '',
-        contextOf(e),
-      ),
+      toRow(e as unknown as Record<string, unknown>, (e as { chatId?: string }).chatId ?? ''),
     );
     const sent = rows.filter((r): r is Row => r !== null && r.chatId !== '');
     if (sent.length === 0) return { outcomes: rows.map(() => 'ignored'), acks: [] };

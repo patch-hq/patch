@@ -1,7 +1,13 @@
 // How a host's frames change a chat's row. Pure: the row before, the frame and the time in; the row after out.
 
-import type { ChatStateEvent, PersonField, WireEvent } from '@patch/wire';
-import type { ChatSummary } from '@patch/wire';
+import { rootBranch, rootBranchId } from '@patch/wire';
+import type {
+  ChatBranchesEvent,
+  ChatStateEvent,
+  ChatSummary,
+  PersonField,
+  WireEvent,
+} from '@patch/wire';
 
 type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
 
@@ -40,9 +46,21 @@ export function spawnedRow(event: Spawned, jobId: string | null, now: number): C
     backgroundTasks: null,
     runningAgents: null,
     context: null,
-    branches: [],
-    activeBranchId: null,
+    branches: [rootBranch(event.chatId, now)],
+    activeBranchId: rootBranchId(event.chatId),
     chatStatus: { state: 'idle', since: now },
+  };
+}
+
+/** The `chat.branches` a surface learns a chat's tracks from, as the server holds them. */
+export function branchesEventOf(
+  row: Pick<ChatSummary, 'chatId' | 'branches' | 'activeBranchId'>,
+): ChatBranchesEvent {
+  return {
+    type: 'chat.branches',
+    chatId: row.chatId,
+    activeBranchId: row.activeBranchId,
+    branches: row.branches,
   };
 }
 

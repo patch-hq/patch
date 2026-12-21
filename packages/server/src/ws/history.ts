@@ -4,6 +4,7 @@ import type { ConnectedSurface } from '../areas/connections.js';
 import type { Logger } from 'pino';
 import type { ChatState } from '../chat-state.js';
 import type { RecordStore } from '../record-store.js';
+import { branchesEventOf } from '../chat-row.js';
 import { pendingRequests } from '../pending-requests.js';
 import type { QueueTracker } from '../queue-tracker.js';
 
@@ -94,23 +95,24 @@ export class ChatHistory {
 
   /**
    * One page of a chat's record, every request still open on it, its waiting
-   * messages, then what it has running, its reply so far and its branches, so a surface that
+   * messages, then what it has running, its reply so far, so a surface that
    * reloads draws what a live one shows. Resolves with the highest seq the page holds.
    */
   private async send(conn: ConnectedSurface, ask: HistoryAsk): Promise<number> {
     const row = await this.deps.chatState.open(ask.chatId);
-    const branches = row?.branches ?? [];
-    const activeBranchId = row?.activeBranchId ?? undefined;
-    const branchId = ask.branchId ?? activeBranchId;
+    if (row === undefined) throw new Error(`history asked of unknown chat ${ask.chatId}`);
+    const branchId = ask.branchId ?? row.activeBranchId;
     const [page, pending] = await Promise.all([
       this.deps.records.page(ask.chatId, {
         ...(ask.after !== undefined ? { after: ask.after } : {}),
         ...(ask.before !== undefined ? { before: ask.before } : {}),
         limit: ask.limit ?? HISTORY_PAGE_DEFAULT,
-        ...(branchId !== undefined ? { track: { branches, branchId } } : {}),
+        track: { branches: row.branches, branchId },
       }),
       pendingRequests(this.deps.records, ask.chatId, row, branchId),
     ]);
+    // Before the history, so a surface knows the active branch when it folds the pending requests.
+    conn.socket.send(encode(branchesEventOf(row)));
     conn.socket.send(
       encode({
         type: 'chat.history',
@@ -140,11 +142,6 @@ export class ChatHistory {
           delta: reply.text,
           offset: 0,
         }),
-      );
-    }
-    if (row !== undefined && activeBranchId !== undefined && branches.length > 0) {
-      conn.socket.send(
-        encode({ type: 'chat.branches', chatId: ask.chatId, activeBranchId, branches }),
       );
     }
     return Math.max(-1, ...page.entries.map((e) => (e as { seq?: number }).seq ?? -1));

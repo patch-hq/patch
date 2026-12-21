@@ -18,6 +18,7 @@ import {
   EffortLevel,
   HarnessId,
   PermissionMode,
+  rootBranch,
   GoalTriggerKind,
   ReminderEvery,
   SnoozeRecord,
@@ -214,10 +215,8 @@ export const ChatMeta = z
     /**
      * The chat's track graph (spec/04 § Branching). A chat is a graph, not a
      * line: editing a user turn forks a new track from it. Oldest-first, root
-     * (`parentBranchId: null`) at index 0. Optional for back-compat — a meta
-     * written before branching existed gets its root branch synthesised on
-     * first read (see `BranchGraph.graph`), never a second source of
-     * truth.
+     * (`parentBranchId: null`) at index 0. A chat has its root from creation;
+     * a meta written without one gets it on read (`withRootBranch`).
      */
     branches: z
       .array(
@@ -270,7 +269,7 @@ export const ChatMeta = z
           })
           .strict(),
       )
-      .optional(),
+      .min(1),
     /**
      * spec/04 § Handoff budget — the provider-switch handoff in flight or last
      * run: its idempotency key and where it got to (planned → sent →
@@ -338,7 +337,7 @@ export const ChatMeta = z
      */
     managerPromptNoted: z.boolean().optional(),
     /** Which track the chat IS right now (spec/04 § Branching). */
-    activeBranchId: z.string().min(1).optional(),
+    activeBranchId: z.string().min(1),
     /** Per-chat monotonic sequence — next value to stamp. Strictly increasing. */
     nextSeq: z.number().int().nonnegative(),
     /** Pinned chats appear above the folder list (spec/04). */
@@ -645,7 +644,19 @@ export function createMetaStore(patchHome: string): MetaStore {
       const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
       rest['pendingTurn'] = kept;
     }
-    return renameLegacyKeys(migrateGoalMeta(rest));
+    return renameLegacyKeys(migrateGoalMeta(withRootBranch(rest)));
+  }
+
+  /** A meta written before every chat had a branch graph gets its main track here, the one place it is made. */
+  function withRootBranch(meta: Record<string, unknown>): Record<string, unknown> {
+    if (
+      typeof meta['activeBranchId'] === 'string' &&
+      Array.isArray(meta['branches']) &&
+      meta['branches'].length > 0
+    )
+      return meta;
+    const root = rootBranch(String(meta['chatId']), Number(meta['createdAt']));
+    return { ...meta, activeBranchId: root.branchId, branches: [root] };
   }
 
   /**

@@ -148,10 +148,11 @@ export class HostFrames {
    * answers by not acknowledging it. Settles when the record has answered.
    */
   readonly handle = (
-    event: WireEvent,
+    sent: WireEvent,
     fromHostId: string | null,
   ): HostFrameVerdict | Promise<HostFrameVerdict> => {
     const { deps } = this;
+    const event = this.branched(sent);
     if (fromHostId !== null) deps.presence.heardFrom(fromHostId);
     const intake = this.intake[event.type] as
       | ((e: WireEvent, from: string | null) => 'consumed' | void)
@@ -166,6 +167,13 @@ export class HostFrames {
       },
     );
   };
+
+  /** A host from before every request named its branch leaves it off a request on the chat's active one. */
+  private branched(event: WireEvent): WireEvent {
+    if (event.type !== 'chat.permission_request' || event.branchId !== undefined) return event;
+    const row = this.deps.chatState.held(event.chatId);
+    return row === undefined ? event : { ...event, branchId: row.activeBranchId };
+  }
 
   private show(event: WireEvent): void {
     const surfaceEvent = forSurfaces(event);
