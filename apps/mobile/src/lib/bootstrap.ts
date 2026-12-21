@@ -28,7 +28,7 @@ import { loadPreferences } from './preferences';
 import { ensurePermission } from './permissionGate';
 import { canRingFullScreen } from './ringModule';
 import { reaimAtVoiceAddress } from '../voice/reaim';
-import { errorCopy, whenReached } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 
 let _booted = false;
 /** Unsubscribes the incoming-call bridge, so a re-pair does not stack a second one. */
@@ -100,7 +100,7 @@ export async function bootstrap(): Promise<void> {
   // and rewrites the cache, which is how a chat deleted or renamed elsewhere
   // stops being shown.
   try {
-    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
+    const list = await api.listChats({ snoozed: 'include' });
     useChatStore.getState().hydrate(list.chats.map(rowFromServer));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
@@ -117,7 +117,7 @@ export async function bootstrap(): Promise<void> {
   // abort bootstrap — the picker still works via the custom-path field and the
   // WS snapshot on connect.
   try {
-    const { hosts } = await whenReached(() => api.folders());
+    const { hosts } = await api.folders();
     useFolderStore.getState().setAllFolders(hosts);
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadProjectsFailed'), { detail: e as Error });
@@ -159,7 +159,7 @@ async function bootstrapVoiceApp(): Promise<void> {
     useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
   }
   try {
-    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
+    const list = await api.listChats({ snoozed: 'include' });
     useChatStore.getState().hydrate(list.chats.map(rowFromServer));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });

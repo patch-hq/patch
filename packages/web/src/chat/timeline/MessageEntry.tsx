@@ -20,7 +20,7 @@ import {
   hostNameOf,
   outbox,
   useChatStore,
-  useLinkWait,
+  useLinkDown,
   usePresenceStore,
 } from '@patch/client';
 import { MessageEditor } from '../../components/composer/MessageEditor.js';
@@ -113,7 +113,7 @@ export function MessageEntry({
   attemptAt?: number;
   onAttemptAt?(seq: number, idx: number, lastSeq: number): void;
 }): JSX.Element {
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   // A queued entry on a chat paused for credit says so.
   const pauseKey = useChatStore((s) => {
     const p = entry.queued ? creditPause(s.chats[chatId] ?? {}) : null;

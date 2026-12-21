@@ -1,8 +1,13 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { linkWait } from '@patch/wire';
-import { useBrowserWatch, useLinkWait, useNow, usePendingConfirm } from '../src/index.js';
+import {
+  usePresenceStore,
+  useBrowserWatch,
+  useLinkDown,
+  useNow,
+  usePendingConfirm,
+} from '../src/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,13 +28,13 @@ function mount<T>(hook: () => T): { current: () => T; unmount: () => void; reren
   };
 }
 
-describe('useLinkWait', () => {
-  it('follows the link wait as it changes', () => {
-    const view = mount(useLinkWait);
+describe('useLinkDown', () => {
+  it('is true while the link is down, not while the first connect is still starting', () => {
+    const view = mount(useLinkDown);
     expect(view.current()).toBe(false);
-    act(() => linkWait.set(true));
+    act(() => usePresenceStore.getState().setConnection('reconnecting'));
     expect(view.current()).toBe(true);
-    act(() => linkWait.set(false));
+    act(() => usePresenceStore.getState().setConnection('connected'));
     expect(view.current()).toBe(false);
     view.unmount();
   });

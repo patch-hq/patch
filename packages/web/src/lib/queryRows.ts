@@ -1,5 +1,4 @@
 // The snoozed chats the sidebar folds into their project.
-import { whenReached } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { rowFromServer, useChatStore } from '@patch/client';
 
@@ -7,13 +6,11 @@ import { rowFromServer, useChatStore } from '@patch/client';
 export async function loadSnoozedChats(): Promise<void> {
   let cursor: string | undefined;
   do {
-    const page = await whenReached(() =>
-      api.queryChats({
-        query: { section: 'snoozed' },
-        limit: 200,
-        ...(cursor !== undefined ? { cursor } : {}),
-      }),
-    );
+    const page = await api.queryChats({
+      query: { section: 'snoozed' },
+      limit: 200,
+      ...(cursor !== undefined ? { cursor } : {}),
+    });
     useChatStore.getState().mergeChats(page.chats.map(rowFromServer));
     cursor = page.nextCursor ?? undefined;
   } while (cursor !== undefined);

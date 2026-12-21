@@ -1,5 +1,6 @@
 // Owns the hosts, their accounts, and the connection state the presence store reports.
 
+import { hostsCopy } from '../copy/copies.js';
 import type { HostAccountEvent } from '@patch/wire';
 import type { Connection } from '../connection/connection.js';
 import { createSignal } from '../connection/signal.js';
@@ -29,6 +30,7 @@ export function registerPresenceEvents(conn: Connection): void {
     authenticated: (ok) => {
       presence().setIdentity(ok.accountId, ok.surfaceId);
       presence().setHosts(ok.hosts);
+      hostsCopy().set(ok.hosts);
     },
   });
 

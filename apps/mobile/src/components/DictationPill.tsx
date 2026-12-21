@@ -16,7 +16,7 @@ import { Mic, Send, X, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
 import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
-import { useLinkWait } from '@patch/client';
+import { useLinkDown } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
 
@@ -35,7 +35,7 @@ export function DictationPill(): React.ReactElement | null {
   const covered = useDictationSessionStore(
     (s) => s.session !== null && (s.shown[s.session.target.key] ?? 0) === 0,
   );
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   // Dragged anywhere on screen; it stays where it was put for the app's life.

@@ -127,6 +127,8 @@ export interface DraftsPlatform {
 
 export interface PlatformAdapter {
   storage: KeyValueStorage;
+  /** Where device copies of served files live, when `storage` is too small for them (web's localStorage). */
+  copyStorage?: KeyValueStorage;
   toast: ToastPort;
   /** A server path (`/api/...`) as the address this surface reaches it at; read per call. */
   serverUrl(path: string): string;

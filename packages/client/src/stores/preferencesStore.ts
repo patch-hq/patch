@@ -12,7 +12,6 @@ import {
   ACCOUNT_PROVIDERS,
   errorCopy,
   modelAccountConnected,
-  whenReached,
   withDisplayLabels,
   type ExperimentalFeatureKey,
   type PromptOverridesPatch,
@@ -24,9 +23,6 @@ import type { AccountPreferences, SettingsResponse } from '../rest/endpoints/set
 import type { SharedState } from '../rest/endpoints/types.js';
 
 const STORAGE_KEY = 'patch.settings.last.v1';
-
-/** A read that has not answered by now is a failure, not a spinner forever. */
-const SETTINGS_TIMEOUT_MS = 10_000;
 
 /** The rest of the settings payload: this account, its linked devices and push, the daemon. */
 export type SettingsDetails = Omit<SettingsResponse, 'preferences' | 'shared'>;
@@ -120,12 +116,8 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
   load() {
     // Overlapping callers share one read, so a greeting and a Retry make one request.
     reading ??= (async () => {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), SETTINGS_TIMEOUT_MS);
       try {
-        const { preferences, shared, ...details } = await whenReached(() =>
-          api.settings(ctrl.signal),
-        );
+        const { preferences, shared, ...details } = await api.settings();
         // A response without them is a server that does not serve preferences, which is worth
         // saying out loud rather than storing `undefined` as though it were the account's answer.
         if (!preferences) throw new Error('server returned no account preferences');
@@ -138,16 +130,12 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
           ...(stale ? {} : { preferences, ...(shared ? { shared: showAgreedNames(shared) } : {}) }),
         });
       } catch (e) {
-        const error = ctrl.signal.aborted
-          ? `no answer from the server after ${SETTINGS_TIMEOUT_MS / 1000}s`
-          : (e as Error).message;
+        const error = (e as Error).message;
         set({ error });
         platform().toast.error(errorCopy.title('loadSettingsFailed'), {
           detail: error,
           retry: () => void get().load(),
         });
-      } finally {
-        clearTimeout(timer);
       }
     })().finally(() => (reading = null));
     return reading;

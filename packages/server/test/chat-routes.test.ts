@@ -114,49 +114,51 @@ describe('chat REST routes', () => {
 
   // A chat the server never registered is 404 whether or not every host has reported
   // (the registry is persisted, so a registered chat survives a restart).
-  it('POST /api/chats for an offline host is refused at once, naming the host, and nothing is left to run later', async () => {
-    // spec/04 § Spawn. It used to be forwarded: the link buffered it, the
-    // route answered "did not confirm, try again" after its wait, and each
-    // retry buffered another. When the host came back it started them all.
+  it('POST /api/chats for an offline host holds the spawn: answered at once, the chat exists under the id the device chose, a repeat makes no second one', async () => {
+    // spec/04 § Spawn. The inbox keeps the frame for the host; the chat's row stands until the host returns.
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink, spawnErrorWaitMs: 5_000 });
     try {
       hostLink.setStatus('offline');
+      const spawn = () =>
+        built.app.inject({
+          method: 'POST',
+          url: '/api/chats',
+          headers: { authorization: `Bearer ${jwt}` },
+          payload: {
+            hostId: 'd1',
+            folder: '/tmp/x',
+            prompt: 'do the thing',
+            chatId: 'device-chosen-id',
+            localId: 'device-chosen-id',
+          },
+        });
       const started = Date.now();
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats',
-        headers: { authorization: `Bearer ${jwt}` },
-        payload: { hostId: 'd1', folder: '/tmp/x', prompt: 'do the thing' },
-      });
-      expect(res.statusCode).toBe(503);
-      expect(res.json()).toMatchObject({ error: 'host_offline', hostId: 'd1' });
-      expect(res.json().message).toContain('d1');
+      const first = await spawn();
+      expect(first.statusCode).toBe(202);
+      expect(first.json()).toMatchObject({ chatId: 'device-chosen-id', folder: '/tmp/x' });
       expect(Date.now() - started).toBeLessThan(2_000);
-      expect(hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request')).toEqual([]);
-    } finally {
-      await built.app.close();
-    }
-  });
+      const frames = () => hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request');
+      expect(frames()).toHaveLength(1);
+      expect(frames()[0]!.event).toMatchObject({ chatId: 'device-chosen-id' });
 
-  it('POST /api/chats for a host that is updating says so instead of offline', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      hostLink.setStatus('offline');
-      built.chatState.connect({
-        awayOf: (hostId) => ({ kind: 'restarting', since: 1, hostName: hostId }),
-      });
-      const res = await built.app.inject({
-        method: 'POST',
-        url: '/api/chats',
+      const repeat = await spawn();
+      expect(repeat.statusCode).toBe(202);
+      expect(repeat.json()).toMatchObject({ chatId: 'device-chosen-id' });
+      expect(frames()).toHaveLength(1);
+
+      const row = await built.app.inject({
+        method: 'GET',
+        url: '/api/chats/device-chosen-id',
         headers: { authorization: `Bearer ${jwt}` },
-        payload: { hostId: 'd1', folder: '/tmp/x', prompt: 'do the thing' },
       });
-      expect(res.statusCode).toBe(503);
-      expect(res.json().message).toBe('d1 is updating, so the chat was not started');
+      expect(row.statusCode).toBe(200);
+      expect(row.json()).toMatchObject({
+        chatId: 'device-chosen-id',
+        hostId: 'd1',
+        folder: '/tmp/x',
+      });
     } finally {
       await built.app.close();
     }

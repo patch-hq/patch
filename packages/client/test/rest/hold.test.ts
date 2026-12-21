@@ -1,0 +1,76 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ApiError,
+  configureClient,
+  request,
+  usePresenceStore,
+  type CredentialPlatform,
+} from '../../src/index.js';
+import { isNotReached } from '../../src/rest/hold.js';
+import { platformBase } from '../memory.js';
+
+const credential: CredentialPlatform = {
+  load: () => 'c',
+  renew: async () => ({ kind: 'renewed' }),
+  ensureDeviceKey: async () => true,
+  refused: vi.fn(),
+};
+const answer = (body: unknown, status = 200): Response =>
+  new Response(JSON.stringify(body), { status });
+const link = (s: 'connected' | 'reconnecting'): void =>
+  usePresenceStore.getState().setConnection(s);
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  configureClient({ ...platformBase, credential });
+  fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  link('connected');
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe('isNotReached', () => {
+  it.each([
+    new TypeError('Network request failed'),
+    new TypeError('fetch failed: java.net.UnknownHostException: Unable to resolve host'),
+    new TypeError('Failed to fetch'),
+    new Error('The network connection was lost.'),
+    new Error('read ECONNRESET'),
+  ])('%s has no answer', (e) => expect(isNotReached(e)).toBe(true));
+
+  it('an answer, whatever its status, and any other error are not', () => {
+    expect(isNotReached(new ApiError(502, 'fetch failed', null))).toBe(false);
+    expect(isNotReached(new Error('boom'))).toBe(false);
+    expect(isNotReached(null)).toBe(false);
+  });
+});
+
+describe('a request with no answer', () => {
+  it('holds until the link comes back, then goes again, and the caller sees no failure', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce(answer({ ok: true }));
+    link('reconnecting');
+    const done = request('/api/x');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    link('connected');
+    await expect(done).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('is released by its own signal, not by the clock', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    link('reconnecting');
+    const stop = new AbortController();
+    const done = request('/api/x', { signal: stop.signal });
+    stop.abort(new Error('not sent within an hour'));
+    await expect(done).rejects.toThrow('not sent within an hour');
+  });
+
+  it('is still an error when the server answers with one', async () => {
+    fetchMock.mockResolvedValue(answer({ error: 'nope' }, 500));
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 500 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

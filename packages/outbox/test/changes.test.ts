@@ -1,0 +1,182 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  CHANGES_IN_FLIGHT,
+  HOLD_MS,
+  NOT_SENT_IN_AN_HOUR,
+  Outbox,
+  notSentReason,
+  phaseOf,
+  type ChangeEntry,
+  type OutboxPorts,
+} from '../src/index.js';
+
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+interface Call {
+  entry: ChangeEntry;
+  signal: AbortSignal;
+  resolve(): void;
+  reject(reason: string): void;
+}
+
+/** An outbox over storage that survives being "killed", whose change requests the test answers. */
+function world(clock: { now: number } = { now: Date.now() }) {
+  const store = new Map<string, string>();
+  const calls: Call[] = [];
+  const make = (overrides: Partial<OutboxPorts> = {}): Outbox =>
+    new Outbox({
+      storage: {
+        set: (k, v) => void store.set(k, v),
+        delete: (k) => void store.delete(k),
+        entries: (prefix) => [...store].filter(([k]) => k.startsWith(prefix)),
+      },
+      corrupt: () => undefined,
+      promote: () => Promise.resolve({}),
+      upload: () => Promise.reject(new Error('no files here')),
+      send: () => undefined,
+      sendChange: (entry, signal) =>
+        new Promise<void>((resolve, reject) => {
+          calls.push({ entry, signal, resolve, reject: (m) => reject(new Error(m)) });
+          signal.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+      now: () => clock.now,
+      ...overrides,
+    });
+  return { make, store, calls, clock };
+}
+
+const pin = (chatId: string, pinned: boolean) => ({
+  name: 'chat.pin',
+  lane: chatId,
+  body: { chatId, pinned },
+});
+
+afterEach(() => vi.useRealTimers());
+
+describe('changes', () => {
+  it('is stored before submit returns, sent, and removed when the server takes it', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.submit(pin('c1', true));
+    expect(w.store.has(`outbox/c1/${id}`)).toBe(true);
+    expect(w.calls).toHaveLength(1);
+    w.calls[0]!.resolve();
+    await settle();
+    expect(w.store.size).toBe(0);
+    expect(box.list()).toEqual([]);
+  });
+
+  it('survives the app being killed while it was held, and is sent again from storage', async () => {
+    const w = world();
+    await w.make().submit(pin('c1', true));
+    const reborn = w.make();
+    await reborn.resume();
+    expect(w.calls).toHaveLength(2);
+    expect(w.calls[1]!.entry.body).toEqual({ chatId: 'c1', pinned: true });
+  });
+
+  it('sends a lane in order and lanes in parallel', async () => {
+    const w = world();
+    const box = w.make();
+    await box.submit({ name: 'chat.rename', lane: 'c1', body: { name: 'a' } });
+    await box.submit({ name: 'chat.snooze', lane: 'c1', body: { until: 5 } });
+    await box.submit(pin('c2', true));
+    expect(w.calls.map((c) => c.entry.name)).toEqual(['chat.rename', 'chat.pin']);
+    w.calls[0]!.resolve();
+    await settle();
+    expect(w.calls.map((c) => c.entry.name)).toEqual(['chat.rename', 'chat.pin', 'chat.snooze']);
+  });
+
+  it('a change that replaces another waiting one leaves only the last value', async () => {
+    const w = world();
+    const box = w.make();
+    await box.submit({ name: 'chat.rename', lane: 'c1', body: { name: 'first' } });
+    await box.submit({ ...pin('c1', true), replaces: true });
+    await box.submit({ ...pin('c1', false), replaces: true });
+    await box.submit({ ...pin('c1', true), replaces: true });
+    expect(box.list().map((e) => (e as ChangeEntry).body)).toEqual([
+      { name: 'first' },
+      { chatId: 'c1', pinned: true },
+    ]);
+  });
+
+  it('a refusal is not sent, with the server reason, until the user sends it again', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.submit(pin('c1', true));
+    w.calls[0]!.reject('chat is gone');
+    await settle();
+    const entry = box.get('c1', id)!;
+    expect(phaseOf(entry)).toBe('notSent');
+    expect(notSentReason(entry)).toBe('chat is gone');
+    box.retry('c1', id);
+    expect(w.calls).toHaveLength(2);
+  });
+
+  it('never sends a change past its hour, and says why', async () => {
+    const w = world();
+    const box = w.make();
+    const first = await box.submit(pin('c1', true));
+    const second = await box.submit({ name: 'chat.rename', lane: 'c1', body: { name: 'x' } });
+    w.clock.now += HOLD_MS + 1;
+    expect(phaseOf(box.get('c1', second)!, w.clock.now)).toBe('notSent');
+    w.calls[0]!.reject('boom');
+    await settle();
+    expect(w.calls).toHaveLength(1);
+    expect(notSentReason(box.get('c1', second)!)).toBe(NOT_SENT_IN_AN_HOUR);
+    expect(box.get('c1', first)!.failure?.message).toBe('boom');
+  });
+
+  it('ends the hold of a request still unanswered when its hour is up', async () => {
+    vi.useFakeTimers();
+    const w = world({ now: Date.now() });
+    const box = w.make({ now: () => Date.now() });
+    const id = await box.submit(pin('c1', true));
+    await vi.advanceTimersByTimeAsync(HOLD_MS + 1);
+    expect(w.calls[0]!.signal.aborted).toBe(true);
+    expect(box.get('c1', id)!.failure?.message).toBe(NOT_SENT_IN_AN_HOUR);
+  });
+
+  it('sending again starts a new hour', async () => {
+    const w = world();
+    const box = w.make();
+    const id = await box.submit(pin('c1', true));
+    w.calls[0]!.reject('no');
+    await settle();
+    w.clock.now += HOLD_MS * 2;
+    box.retry('c1', id);
+    expect(phaseOf(box.get('c1', id)!, w.clock.now)).toBe('sending');
+  });
+
+  it('reports what waits, what is not sent and when the next hour ends', async () => {
+    const w = world();
+    const box = w.make();
+    await box.submit(pin('c1', true));
+    await box.submit(pin('c2', true));
+    const behind = await box.submit({ name: 'chat.rename', lane: 'c1', body: { name: 'x' } });
+    w.calls[1]!.reject('no');
+    await settle();
+    expect(box.stats()).toEqual({
+      waiting: 2,
+      notSent: 1,
+      nextExpiry: Math.floor(box.get('c1', behind)!.at / 1000) + HOLD_MS,
+    });
+  });
+
+  it('keeps at most a few requests open however many lanes are waiting, and finishes them all', async () => {
+    const w = world();
+    const box = w.make();
+    const lanes = 5_000;
+    for (let i = 0; i < lanes; i++) await box.submit(pin(`c${i}`, true));
+    expect(w.calls).toHaveLength(CHANGES_IN_FLIGHT);
+    let done = 0;
+    while (done < lanes) {
+      const open = w.calls.slice(done);
+      for (const c of open) c.resolve();
+      done += open.length;
+      await settle();
+    }
+    expect(box.list()).toEqual([]);
+    expect(w.store.size).toBe(0);
+  });
+});

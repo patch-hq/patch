@@ -8,11 +8,11 @@
 import { api } from '../api/rest';
 import { rowFromServer, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
-import { errorCopy, whenReached } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 
 export async function refreshRoster(): Promise<void> {
   try {
-    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
+    const list = await api.listChats({ snoozed: 'include' });
     useChatStore.getState().hydrate(list.chats.map(rowFromServer));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });

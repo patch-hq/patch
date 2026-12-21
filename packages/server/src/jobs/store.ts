@@ -270,6 +270,8 @@ export class JobStore implements JobsInterface {
   }
 
   create(body: JobCreateBody): Job {
+    const existing = body.id === undefined ? undefined : this.get(body.id);
+    if (existing) return existing;
     // Semantic gate (cron / JSONata) — the SINGLE source of truth shared by
     // every CRUD surface (REST, host UDS, RPC bridge). Throws on bad input.
     assertValidJobBody(body);
@@ -277,7 +279,7 @@ export class JobStore implements JobsInterface {
     const now = this.nowMs();
     assertRecurrenceCanFire(body.trigger, new Date(now));
     this.assertFollowable(undefined, body.trigger);
-    const id = `j_${this.idGenerator()}`;
+    const id = body.id ?? `j_${this.idGenerator()}`;
     const plan = this.planTrigger(id, body.name, undefined, body.trigger);
     const job: Job = {
       id,

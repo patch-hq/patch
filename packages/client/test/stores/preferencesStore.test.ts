@@ -92,25 +92,6 @@ describe('load', () => {
     await usePreferencesStore.getState().load();
     expect(usePreferencesStore.getState().error).toBe('server returned no account preferences');
   });
-
-  it('a read that never answers fails with a message instead of hanging', async () => {
-    vi.useFakeTimers();
-    try {
-      settings.mockImplementationOnce(
-        (signal) =>
-          new Promise((_, reject) =>
-            signal?.addEventListener('abort', () => reject(new Error('aborted'))),
-          ),
-      );
-      const pending = usePreferencesStore.getState().load();
-      await vi.advanceTimersByTimeAsync(10_000);
-      await pending;
-      expect(usePreferencesStore.getState().preferences).toBeNull();
-      expect(usePreferencesStore.getState().error).toMatch(/no answer from the server after 10s/);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });
 
 describe('across starts', () => {

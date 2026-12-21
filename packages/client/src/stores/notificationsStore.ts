@@ -3,7 +3,6 @@
 // NO FALLBACK: a failed load leaves `error` set for the bell or drawer to show, rather
 // than presenting an empty list as the truth.
 
-import { whenReached } from '@patch/wire';
 import { create } from 'zustand';
 import { api } from '../rest/endpoints/index.js';
 import type { NotificationEntry } from '../rest/endpoints/glance.js';
@@ -23,7 +22,7 @@ export const useNotificationsStore = create<NotificationsState>((set) => ({
   error: null,
   async load() {
     try {
-      const r = await whenReached(() => api.getNotifications());
+      const r = await api.getNotifications();
       set({ items: r.items, unread: r.unread, error: null });
     } catch (e) {
       set({ error: (e as Error).message });
