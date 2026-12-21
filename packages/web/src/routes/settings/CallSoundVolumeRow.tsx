@@ -2,7 +2,7 @@
 // play (spec/07 § Call sounds). Letting go of the slider plays a sample at the
 // new level.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { CALL_SOUND_VOLUME_SLIDER as SLIDER } from '@patch/wire';
 import { playCallSound } from '../../lib/callSound.js';
@@ -11,8 +11,7 @@ import { patchShared } from './sharedWrite.js';
 import { SoundSlider, sliderText } from './VoiceAgentGroup.js';
 
 export function CallSoundVolumeRow(): JSX.Element {
-  const volume = usePreferencesStore((s) => s.preferences.callSoundVolume);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const volume = usePreference((p) => p.callSoundVolume);
   return (
     <Row
       title={SLIDER.label}
@@ -26,7 +25,6 @@ export function CallSoundVolumeRow(): JSX.Element {
         max={SLIDER.max}
         step={SLIDER.step}
         format={(n) => sliderText(SLIDER, n)}
-        disabled={!loaded}
         testid="call-sound-volume"
         onCommit={(next) =>
           void patchShared('call sound volume', { callSoundVolume: next }).then((saved) => {

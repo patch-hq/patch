@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import React, { useReducer } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
@@ -27,12 +27,7 @@ interface FormProps {
 
 /** The editor with its own state and a Cancel / confirm footer; the sheet and the snooze step both wrap it. */
 export function GoalEditorForm(props: FormProps): React.ReactElement {
-  const colors = useTheme();
-  const stringency = usePreferencesStore((s) =>
-    s.loaded ? s.preferences.goalStringency : undefined,
-  );
-  if (stringency === undefined)
-    return <Text style={{ color: colors.ink3, fontSize: textMin }}>Settings have not loaded</Text>;
+  const stringency = usePreference((p) => p.goalStringency);
   return <LoadedForm {...props} strictness={strictnessFromSetting(stringency)} />;
 }
 

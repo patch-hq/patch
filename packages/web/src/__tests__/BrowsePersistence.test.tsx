@@ -230,7 +230,7 @@ describe('FilesPage — tree position restored on reopen', () => {
   beforeEach(() => {
     localStorage.clear();
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.setState({ browseByChat: {}, filePickerOpen: false, fileDiff: null });
   });
   afterEach(() => {

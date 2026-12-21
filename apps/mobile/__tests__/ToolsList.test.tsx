@@ -13,7 +13,7 @@ import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
 beforeEach(() => {
-  useToolsStore.getState()._reset();
+  useToolsStore.setState({ disabledByChat: {} });
 });
 
 describe('ToolsList', () => {

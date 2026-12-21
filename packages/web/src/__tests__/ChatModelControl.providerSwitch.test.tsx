@@ -5,6 +5,7 @@
 // Manager changes provider in place.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render as rtlRender, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -16,7 +17,6 @@ import {
   type ChatRow,
   useChatStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
   setModelCatalog,
   resetModelCatalog,
 } from '@patch/client';
@@ -79,7 +79,7 @@ function seed(r: ChatRow): void {
 
 function render(r: ChatRow): ReturnType<typeof rtlRender> {
   seed(r);
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   openRef(chat('c1'));
   return rtlRender(
     <MemoryRouter initialEntries={['/chats/c1']}>
@@ -103,7 +103,7 @@ describe('model control — provider switch starts a linked chat', () => {
     continueChat.mockReset();
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    usePreferencesStore.setState({ preferences: { ...DEFAULT_PREFERENCES }, loaded: true });
+    usePreferencesStore.setState({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     resetModelCatalog();
     setModelCatalog({
       status: 'ready',

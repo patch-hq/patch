@@ -52,7 +52,7 @@ import {
 } from '@patch/wire';
 import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
-import { useChatStore, usePreferencesStore } from '@patch/client';
+import { useChatStore, usePreference } from '@patch/client';
 import { Disclosure, Note, Pills, Row } from './ui.js';
 import { NumberInput } from './NumberInput.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -194,8 +194,8 @@ function LocalTtsDownload(): JSX.Element | null {
 }
 
 function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
-  const setup = usePreferencesStore((s) => s.preferences.directCall);
-  const tones = usePreferencesStore((s) => s.preferences.voiceTones);
+  const setup = usePreference((p) => p.directCall);
+  const tones = usePreference((p) => p.voiceTones);
   const steps = directCallSteps(report, setup, tones);
   const id = 'direct';
   const change = (c: DirectCallChange): void =>
@@ -295,7 +295,6 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
             stored={steps.sound}
             voice={steps.voice.value as string}
             catalog={undefined}
-            disabled={false}
             testid={id}
             onChange={(sound) => change({ step: 'sound', sound })}
           />
@@ -324,7 +323,6 @@ export function DirectCallRows(): JSX.Element {
 
 function ThresholdSlider({
   value,
-  disabled,
   min,
   max,
   step,
@@ -333,7 +331,6 @@ function ThresholdSlider({
   onCommit,
 }: {
   value: number;
-  disabled: boolean;
   min: number;
   max: number;
   step: number;
@@ -356,7 +353,6 @@ function ThresholdSlider({
         max={max}
         step={step}
         value={shown}
-        disabled={disabled}
         aria-label={label}
         data-testid={testid}
         onChange={(e) => setDraft(Number(e.target.value))}
@@ -377,8 +373,7 @@ function ThresholdSlider({
  */
 /** How Deepgram Flux ends a turn (spec/07 § Direct calls): its own end-of-turn parameters. */
 export function FluxRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const prefs = usePreference((p) => p);
   const flux = directCallFluxSettings(prefs);
   const eager = flux.eagerEotThreshold;
   return (
@@ -391,7 +386,6 @@ export function FluxRows(): JSX.Element {
       >
         <ThresholdSlider
           value={flux.eotThreshold}
-          disabled={!loaded}
           min={FLUX_EOT_THRESHOLD_MIN}
           max={FLUX_EOT_THRESHOLD_MAX}
           step={0.05}
@@ -408,7 +402,6 @@ export function FluxRows(): JSX.Element {
       >
         <Toggle
           checked={eager !== undefined}
-          disabled={!loaded}
           ariaLabel="Flux eager end of turn"
           testid="flux-eager-enabled"
           onChange={(on) =>
@@ -420,7 +413,6 @@ export function FluxRows(): JSX.Element {
         {eager !== undefined ? (
           <ThresholdSlider
             value={eager}
-            disabled={!loaded}
             min={FLUX_EAGER_EOT_THRESHOLD_MIN}
             max={FLUX_EAGER_EOT_THRESHOLD_MAX}
             step={0.05}
@@ -444,7 +436,6 @@ export function FluxRows(): JSX.Element {
           max={FLUX_EOT_TIMEOUT_MS_MAX}
           ariaLabel="Flux silence limit (milliseconds)"
           testid="flux-eot-timeout"
-          disabled={!loaded}
           onCommit={(next) =>
             void patchShared('Flux silence limit', { directCallFluxEotTimeoutMs: next })
           }
@@ -456,8 +447,7 @@ export function FluxRows(): JSX.Element {
 }
 
 export function DirectCallSpeechRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const prefs = usePreference((p) => p);
   // Flux ends turns itself and tells when speech starts: the quiet timer, Smart Turn and the speech-length rows do not apply.
   if (prefs.directCall?.stt.engine === 'deepgram-flux') return <FluxRows />;
   const { interruptMinSpeechMs, pauseMs, endBand } = directCallVadSettings(prefs);
@@ -476,7 +466,6 @@ export function DirectCallSpeechRows(): JSX.Element {
           min={0}
           ariaLabel="Speech to interrupt"
           testid="direct-interrupt"
-          disabled={!loaded}
           onCommit={(next) =>
             void patchShared('interrupt speech', { directCallInterruptMinSpeechMs: next })
           }
@@ -491,7 +480,6 @@ export function DirectCallSpeechRows(): JSX.Element {
       >
         <ThresholdSlider
           value={endBand}
-          disabled={!loaded}
           min={DIRECT_CALL_END_BAND_MIN}
           max={DIRECT_CALL_END_BAND_MAX}
           step={0.05}
@@ -511,7 +499,6 @@ export function DirectCallSpeechRows(): JSX.Element {
           min={0}
           ariaLabel="Pause before checking"
           testid="direct-pause"
-          disabled={!loaded}
           onCommit={(next) =>
             void patchShared('pause before checking', { directCallPauseMs: next })
           }
@@ -525,7 +512,6 @@ export function DirectCallSpeechRows(): JSX.Element {
       >
         <Toggle
           checked={turnEndQuietEnabled}
-          disabled={!loaded}
           ariaLabel="Wait before replying"
           testid="direct-turn-end-enabled"
           onChange={(on) =>
@@ -540,7 +526,6 @@ export function DirectCallSpeechRows(): JSX.Element {
               min={0}
               ariaLabel="Wait before replying (milliseconds)"
               testid="direct-turn-end"
-              disabled={!loaded}
               onCommit={(next) =>
                 void patchShared('wait before replying', { directCallTurnEndQuietMs: next })
               }
@@ -559,8 +544,7 @@ export function DirectCallSpeechRows(): JSX.Element {
  * that counts, Smart Turn's finished threshold, and the no-speech confidence.
  */
 export function SpeechDetectionRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const prefs = usePreference((p) => p);
   const { threshold, minSpeechMs } = directCallVadSettings(prefs);
   const turnComplete = directCallTurnComplete(prefs);
   const noSpeech = sttNoSpeechThreshold(prefs);
@@ -575,7 +559,6 @@ export function SpeechDetectionRows(): JSX.Element {
       >
         <ThresholdSlider
           value={threshold}
-          disabled={!loaded}
           min={DIRECT_CALL_VAD_THRESHOLD_MIN}
           max={DIRECT_CALL_VAD_THRESHOLD_MAX}
           step={0.05}
@@ -591,7 +574,6 @@ export function SpeechDetectionRows(): JSX.Element {
           min={0}
           ariaLabel="Shortest speech"
           testid="direct-vad-min-speech"
-          disabled={!loaded}
           onCommit={(next) => void patchShared('shortest speech', { directCallMinSpeechMs: next })}
         />
         <span className="set-unit">ms</span>
@@ -604,7 +586,6 @@ export function SpeechDetectionRows(): JSX.Element {
       >
         <ThresholdSlider
           value={turnComplete}
-          disabled={!loaded}
           min={DIRECT_CALL_TURN_COMPLETE_MIN}
           max={DIRECT_CALL_TURN_COMPLETE_MAX}
           step={0.01}
@@ -624,7 +605,6 @@ export function SpeechDetectionRows(): JSX.Element {
           max={STT_NO_SPEECH_THRESHOLD_MAX}
           ariaLabel="No-speech confidence"
           testid="stt-no-speech"
-          disabled={!loaded}
           onCommit={(next) =>
             void patchShared('no-speech confidence', { sttNoSpeechThreshold: next })
           }
@@ -640,7 +620,6 @@ export function SpeechDetectionRows(): JSX.Element {
           max={STT_LOGPROB_THRESHOLD_MAX}
           ariaLabel="Word confidence"
           testid="stt-logprob"
-          disabled={!loaded}
           onCommit={(next) => void patchShared('word confidence', { sttLogprobThreshold: next })}
         />
       </Row>
@@ -650,7 +629,7 @@ export function SpeechDetectionRows(): JSX.Element {
 
 /** The thresholds and timings behind speech detection, folded away: the defaults suit most people. */
 export function FineTuning(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
   return (
     <Disclosure
       title="Fine tuning"

@@ -263,11 +263,11 @@ describe('teardown() — the next account starts from nothing', () => {
     const { teardown } = await import('../src/lib/bootstrap');
     await prefs.loadPreferences();
     expect(addressWordOrNull()).toBe('jarvis');
-    expect(usePreferencesStore.getState().loaded).toBe(true);
+    expect(usePreferencesStore.getState().preferences).not.toBeNull();
 
     teardown();
 
-    expect(usePreferencesStore.getState().loaded).toBe(false);
+    expect(usePreferencesStore.getState().preferences).toBeNull();
     expect(addressWordOrNull()).toBeNull();
     expect(prefs.voiceConfigOrNull()).toBeNull();
   });

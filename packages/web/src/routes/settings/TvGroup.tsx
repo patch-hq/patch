@@ -4,6 +4,7 @@
 
 import type { JSX } from 'react';
 import { useState } from 'react';
+import { usePreferencesStore } from '@patch/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { tvSetupCommands } from '@patch/wire/device-control';
 import { api } from '../../api/rest.js';
@@ -28,7 +29,7 @@ function AddTv({ onClose }: { onClose: () => void }): JSX.Element {
     try {
       const res = await api.addDevice('tv', label.trim());
       setToken(res.token);
-      void qc.invalidateQueries({ queryKey: ['settings'] });
+      void usePreferencesStore.getState().load();
       void qc.invalidateQueries({ queryKey: ['tv'] });
     } catch (e) {
       setError((e as Error).message);

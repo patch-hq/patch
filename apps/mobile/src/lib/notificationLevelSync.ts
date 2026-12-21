@@ -13,7 +13,7 @@ export function startNotificationLevelSync(): void {
   if (unsubscribe) return;
   unsubscribe = usePreferencesStore.subscribe((state) => {
     const own = state.details?.devices.find((d) => d.isCurrent);
-    if (!state.loaded || !own || applying) return;
+    if (!state.preferences || !own || applying) return;
     const wantOff = state.preferences.deviceNotifications[own.surfaceId] === 'off';
     if (wantOff === notificationsOff()) return;
     applying = true;

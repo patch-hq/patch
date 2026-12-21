@@ -4,7 +4,7 @@
 // write-only value, Revoke asks first, and an organisation-level Anthropic key
 // takes a workspace ID.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -21,7 +21,7 @@ import {
 import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import { reportHost, resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => {
@@ -99,7 +99,7 @@ describe('mobile Settings → Connected services → provider keys (shared, spec
   });
 
   it('says it is loading until the shared settings arrive', async () => {
-    usePreferencesStore.getState()._reset();
+    putSettings(null);
     const r = await openKeys();
     expect(queryHost(r.root, byTestId('providers-keys-loading'))).not.toBeNull();
   });

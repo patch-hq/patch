@@ -9,7 +9,7 @@
 // its detail and removal live on Hosts, a host's settings.json and permission
 // mode on Agent, and its memory entries on Memories.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -73,7 +73,7 @@ function openRow(hostId: string): void {
 /** Turn the voice experiment on, so a host shows its optional components. */
 function withVoice(): void {
   usePreferencesStore.setState({
-    preferences: { ...usePreferencesStore.getState().preferences, experimentalCalls: true },
+    preferences: { ...requirePreferences(), experimentalCalls: true },
   });
 }
 

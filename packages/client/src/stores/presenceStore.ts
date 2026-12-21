@@ -105,9 +105,6 @@ export function hostAccount(
  * `null` until the default has reached that host, in which case a model-less
  * spawn there is an error the host raises (`no_model_catalogue`) rather than
  * something the surface papers over.
- *
- * This used to report the host's own LAST-USED model, which was derived from
- * whatever chat last ran there and drifted accordingly.
  */
 export function hostDefaultModel(
   hosts: Record<string, HostPresence>,

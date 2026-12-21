@@ -3,7 +3,7 @@
 // after` is an account-wide setting; the idle-detection grant is a button
 // because the browser asks only on a user gesture.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { setActiveWs } from '../api/ws.js';
@@ -73,7 +73,7 @@ describe('Settings → Notifications → Send to my phone after', () => {
 
   it('writes the choice as a shared setting', async () => {
     browserWith(null);
-    const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+    const server = preferencesServer(() => requirePreferences() as never);
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     loadShared({ settings: { sendToPhoneAfter: '1m' } });
     renderSettings('/settings/notifications');
@@ -214,7 +214,7 @@ describe('Settings → Devices → computer presence', () => {
 describe('Settings → Notifications → devices', () => {
   function setup(levels: Record<string, 'all' | 'urgent' | 'off'> = {}) {
     browserWith(null);
-    const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+    const server = preferencesServer(() => requirePreferences() as never);
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     loadShared({ settings: { deviceNotifications: levels } });
     renderSettings('/settings/notifications');

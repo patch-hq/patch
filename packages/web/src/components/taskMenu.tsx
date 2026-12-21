@@ -6,12 +6,12 @@
 import { ListTodo } from 'lucide-react';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { choose, type ChoiceOption } from '../stores/choiceStore.js';
-import { newTaskId, sendTaskOp, useTasksStore, usePreferencesStore } from '@patch/client';
+import { newTaskId, sendTaskOp, useTasksStore, requirePreferences } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 /** Is the Tasks experimental switch on? For code that is not a hook. */
 export function tasksOn(): boolean {
-  return usePreferencesStore.getState().preferences.experimentalTasks;
+  return requirePreferences().experimentalTasks;
 }
 
 /** Name of the area a "New task…" creates when there is none yet. */

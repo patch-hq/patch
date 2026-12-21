@@ -1,17 +1,17 @@
 // The snooze sheet's rows at the account's morning and evening hours (Settings → Chats).
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference, requirePreferences } from '@patch/client';
 import { errorCopy, snoozeChoices, type SnoozeChoice } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 
 export function currentChoices(): SnoozeChoice[] {
-  const p = usePreferencesStore.getState().preferences;
+  const p = requirePreferences();
   return snoozeChoices({ morningHour: p.snoozeMorningHour, eveningHour: p.snoozeEveningHour });
 }
 
 /** The rows to draw; re-rendered when the account's hours change. */
 export function useSnoozeChoices(): SnoozeChoice[] {
-  usePreferencesStore((s) => s.preferences.snoozeMorningHour + s.preferences.snoozeEveningHour);
+  usePreference((p) => p.snoozeMorningHour + p.snoozeEveningHour);
   return currentChoices();
 }
 

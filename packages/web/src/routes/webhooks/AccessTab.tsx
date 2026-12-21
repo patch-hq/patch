@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorCopy } from '@patch/wire';
 import type { WebhookAccess } from '@patch/wire/jobs';
 import { api } from '../../api/rest.js';
-import { useChatRows } from '@patch/client';
+import { useChatList, useChatRowsOf } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { describeApiError } from '../jobs/editor/describeApiError.js';
 import { PageHead } from './PageHead.js';
@@ -17,11 +17,12 @@ const MODES = ['Any chat', 'Chats I allow'] as const;
 export function AccessTab(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const chats = useChatRows();
+  const chats = useChatList();
   const { data, error } = useQuery({
     queryKey: ['webhook-access'],
     queryFn: () => api.getWebhookAccess(),
   });
+  const listedRows = useChatRowsOf(data?.chatIds ?? []);
   const put = useMutation({
     mutationFn: (next: WebhookAccess) => api.putWebhookAccess(next),
     onSuccess: (next) => qc.setQueryData(['webhook-access'], next),
@@ -35,8 +36,8 @@ export function AccessTab(): JSX.Element {
     );
   }
   const access = data;
-  const listed = (access?.chatIds ?? []).map((id) => ({ id, row: chats[id] }));
-  const addable = Object.values(chats)
+  const listed = (access?.chatIds ?? []).map((id, i) => ({ id, row: listedRows[i] }));
+  const addable = chats
     .filter(
       (c) =>
         !(access?.chatIds ?? []).includes(c.chatId) &&

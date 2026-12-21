@@ -3,7 +3,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { renewalProofMessage } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, renewalProofMessage } from '@patch/wire';
 import type { ChatJobTick } from '@patch/wire/jobs';
 import {
   ApiError,
@@ -170,14 +170,14 @@ describe('asking the user', () => {
 });
 
 describe('the keys the account holds', () => {
-  beforeEach(() => usePreferencesStore.getState()._reset());
+  beforeEach(() => usePreferencesStore.getState().forget());
 
   it('are unknown until the settings have loaded', () => {
     expect(accountKeys()).toBeNull();
     expect(mount(useAccountKeys).current()).toBeNull();
     usePreferencesStore.getState().apply({
       version: 1,
-      settings: usePreferencesStore.getState().preferences,
+      settings: DEFAULT_SHARED_SETTINGS,
       secrets: { providerKeys: [{ id: 'groq', set: true }] },
       hosts: [],
     } as never);

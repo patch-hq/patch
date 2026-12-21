@@ -1,15 +1,11 @@
 // The Waiting page lists timer wakes and event-triggered one-off jobs per chat.
 
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
-import {
-  type ChatRow,
-  useChatStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 import { deriveWaiting } from '../lib/waiting.js';
 import { WaitingPage } from '../components/WaitingPage.js';
 
@@ -75,7 +71,7 @@ describe('WaitingPage', () => {
     listJobs.mockReset();
     useChatStore.setState({ chats: {} });
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalWaiting: true },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalWaiting: true },
     });
   });
   afterEach(cleanup);
@@ -90,7 +86,7 @@ describe('WaitingPage', () => {
   };
 
   it('says it is off until the experimental switch is on', () => {
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     mount();
     expect(screen.getByTestId('waiting-off').textContent).toContain('Experimental features');
     expect(listJobs).not.toHaveBeenCalled();

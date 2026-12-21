@@ -9,7 +9,7 @@ import {
   errorCopy,
   splitQuoteLines,
 } from '@patch/wire';
-import { type ChatEventEntry, useChatStore, usePreferencesStore } from '@patch/client';
+import { type ChatEventEntry, useChatStore, usePreference } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
 import { linkSkillTokens } from '../../lib/skillToken.js';
@@ -299,7 +299,7 @@ export function SystemContextDisclosures({ items }: { items: SystemContextItem[]
 
 /** Claude Code's OWN provider-level context this chat has received. */
 export function ProviderContextPanel({ chatId }: { chatId: string }): JSX.Element | null {
-  const verbosity = usePreferencesStore((s) => s.preferences.providerContextVerbosity);
+  const verbosity = usePreference((p) => p.providerContextVerbosity);
   const context = useChatStore((s) => s.providerContext[chatId]);
   const entries = Object.entries(context ?? {}).sort(([, a], [, b]) => a.firstSeq - b.firstSeq);
   if (entries.length === 0 || verbosity === 'off') return null;

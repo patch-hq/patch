@@ -7,8 +7,7 @@ import {
 } from '../editor/pickers.js';
 
 describe('resolveSkillLink', () => {
-  const CHATS = [{ chatId: 'c1', folder: '/p', hostId: 'd1' }];
-  const base = { hostId: 'd1', folder: '/p', chats: CHATS };
+  const base = { hostId: 'd1', folder: '/p', chatId: 'c1' };
 
   it('is silent (not an explanation) when no skill is chosen', () => {
     expect(resolveSkillLink({ ...base, skill: '', paths: { a: '/p/a.md' } })).toBeNull();
@@ -21,28 +20,17 @@ describe('resolveSkillLink', () => {
       resolveSkillLink({
         hostId: 'd1',
         folder: '/project',
-        chats: [{ chatId: 'c1', folder: '/project', hostId: 'd1' }],
+        chatId: 'c1',
         skill: 'a',
         paths: { a: '/project-other/.claude/skills/a.md' },
       }),
     ).toEqual({ reason: 'skill lives outside this folder' });
   });
 
-  it('picks the chat on the SAME host when two chats share a folder path', () => {
-    // The same path exists on two hosts; only the action's own host can
-    // open the file the job actually runs.
+  it('says so when no chat is open in the folder to open the file through', () => {
     expect(
-      resolveSkillLink({
-        ...base,
-        hostId: 'd2',
-        chats: [
-          { chatId: 'c1', folder: '/p', hostId: 'd1' },
-          { chatId: 'c2', folder: '/p', hostId: 'd2' },
-        ],
-        skill: 'a',
-        paths: { a: '/p/a.md' },
-      }),
-    ).toEqual({ chatId: 'c2', path: 'a.md', name: 'a.md' });
+      resolveSkillLink({ ...base, chatId: undefined, skill: 'a', paths: { a: '/p/a.md' } }),
+    ).toEqual({ reason: 'no chat in this folder to open it through' });
   });
 
   // Todoist 6hfrrmrhG6GM3V36 — `paths` undefined (an old host with no

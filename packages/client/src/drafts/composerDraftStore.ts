@@ -11,9 +11,12 @@ import { hasDraftText } from './text.js';
 
 export const COMPOSER_DRAFT_PREFIX = 'patch.composerDraft:';
 export const COMPOSER_PENDING_KEY = 'patch.composerDraftPending';
+export const COMPOSER_IMPORTED_KEY = 'patch.composerDraftImported';
 
 const sync = createDraftSync<string>({
   pendingKey: COMPOSER_PENDING_KEY,
+  importedKey: COMPOSER_IMPORTED_KEY,
+  removing: (chatId): boolean => useComposerDraftStore.getState().drafts[chatId] === undefined,
   event: (chatId): WireEvent => {
     const text = useComposerDraftStore.getState().drafts[chatId];
     return text === undefined
@@ -116,6 +119,7 @@ export const useComposerDraftStore = create<ComposerDraftStore>((set, get) => {
 
     applyDraftList(entries) {
       const incoming = new Set(entries.map((e) => e.chatId));
+      sync.reconcile(incoming);
       const drafts = { ...get().drafts };
       for (const { chatId, text, updatedAt } of entries) {
         if (sync.isFocused(chatId)) sync.hold(chatId, text, updatedAt);

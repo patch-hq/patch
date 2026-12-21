@@ -23,7 +23,6 @@ const LAST_KEY = 'patch.handover.last';
 const HANDLED_KEY = 'patch.handover.handledAt';
 const LOG_KEY = 'patch.handover.log';
 const PUSHES_KEY = 'patch.handover.pushes';
-const ENABLED_KEY = 'patch.handover.enabled';
 const TASK_ERROR_KEY = 'patch.handover.taskError';
 export const LOG_LIMIT = 30;
 
@@ -79,16 +78,6 @@ export function readHandledAt(): number {
 
 export function writeHandledAt(updatedAt: number): void {
   if (updatedAt > readHandledAt()) store().set(HANDLED_KEY, updatedAt);
-}
-
-/** "Open where I left off on other devices", as last loaded; null until it ever has been. */
-export function readSyncEnabled(): boolean | null {
-  const v = store().getBoolean(ENABLED_KEY);
-  return v === undefined ? null : v;
-}
-
-export function writeSyncEnabled(on: boolean): void {
-  store().set(ENABLED_KEY, on);
 }
 
 /** The same words the call pill uses for another device (RemoteCallPill). */

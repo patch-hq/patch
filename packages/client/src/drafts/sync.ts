@@ -19,36 +19,48 @@ export interface Held<T> {
 export interface DraftSyncOptions {
   /** Where the ids still owed are kept, so a reload does not forget them. */
   pendingKey: string;
+  /** Where the ids imported from an older place are kept until the server has been heard on them. */
+  importedKey: string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
+  /** Whether `event(id)` is a removal. */
+  removing(id: string): boolean;
 }
 
-export function createDraftSync<T>({ pendingKey, event }: DraftSyncOptions) {
+export function createDraftSync<T>({ pendingKey, importedKey, event, removing }: DraftSyncOptions) {
   const pending = new Set<string>();
-  whenConfigured(() => readPending(pendingKey).forEach((id) => pending.add(id)));
+  const imported = new Set<string>();
+  whenConfigured(() => {
+    readIds(pendingKey).forEach((id) => pending.add(id));
+    readIds(importedKey).forEach((id) => imported.add(id));
+  });
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const editedAt = new Map<string, number>();
   const focused = new Set<string>();
   const held = new Map<string, Held<T>>();
   const lastEdit = (id: string): number => editedAt.get(id) ?? 0;
 
-  const savePending = (): void => {
+  const saveIds = (key: string, ids: Set<string>): void => {
     try {
-      platform().storage.set(pendingKey, JSON.stringify([...pending]));
+      platform().storage.set(key, JSON.stringify([...ids]));
     } catch (err) {
       platform().toast.error(errorCopy.title('draftNotSaved'), { detail: err as Error });
     }
   };
+  const savePending = (): void => saveIds(pendingKey, pending);
 
   const settle = (id: string): void => {
     if (pending.delete(id)) savePending();
+    if (imported.delete(id)) saveIds(importedKey, imported);
   };
 
   const flush = (id: string): void => {
     if (!pending.has(id)) return;
     try {
       deliveryPlatform().send(event(id));
-      settle(id);
+      // A removal is owed until the server says it is done: written into a connection that has already
+      // dropped, it is lost, and the draft would come back from the server's list.
+      if (!removing(id)) settle(id);
     } catch (err) {
       if ((err as Error).message === NOT_CONNECTED_MESSAGE) return;
       platform().toast.error(errorCopy.title('draftNotSavedToServer'), { detail: err as Error });
@@ -60,32 +72,46 @@ export function createDraftSync<T>({ pendingKey, event }: DraftSyncOptions) {
     timers.delete(id);
   };
 
+  /** A local edit of `id` the server has yet to hear: after the debounce, or at once. */
+  const owe = (id: string, immediately = false): void => {
+    editedAt.set(id, Date.now());
+    if (imported.delete(id)) saveIds(importedKey, imported);
+    if (!pending.has(id)) {
+      pending.add(id);
+      savePending();
+    }
+    cancel(id);
+    if (immediately) flush(id);
+    else
+      timers.set(
+        id,
+        setTimeout(() => {
+          timers.delete(id);
+          flush(id);
+        }, DRAFT_SEND_DEBOUNCE_MS),
+      );
+  };
+
   return {
     isFocused: (id: string): boolean => focused.has(id),
     owes: (id: string): boolean => pending.has(id),
     editedAt: lastEdit,
 
-    /** A local edit of `id` the server has yet to hear: after the debounce, or at once. */
-    owe(id: string, immediately = false): void {
-      editedAt.set(id, Date.now());
-      if (!pending.has(id)) {
-        pending.add(id);
-        savePending();
-      }
-      cancel(id);
-      if (immediately) flush(id);
-      else
-        timers.set(
-          id,
-          setTimeout(() => {
-            timers.delete(id);
-            flush(id);
-          }, DRAFT_SEND_DEBOUNCE_MS),
-        );
-    },
+    owe,
 
     /** The server has told us where `id` stands, so what we owed for it is answered. */
     settle,
+
+    /**
+     * The server has listed every draft it holds, `answered`. A draft imported from an older place that it
+     * does not hold is owed to it; one it holds is the server's to say, so the server's copy stands.
+     */
+    reconcile(answered: ReadonlySet<string>): void {
+      const unanswered = [...imported].filter((id) => !answered.has(id));
+      imported.clear();
+      saveIds(importedKey, imported);
+      for (const id of unanswered) owe(id);
+    },
 
     /** An edit made after `updatedAt` is still owed: a server update older than it must not replace it. */
     owesNewerEdit: (id: string, updatedAt: number): boolean =>
@@ -124,16 +150,18 @@ export function createDraftSync<T>({ pendingKey, event }: DraftSyncOptions) {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       pending.clear();
+      imported.clear();
       editedAt.clear();
       focused.clear();
       held.clear();
       platform().storage.remove(pendingKey);
+      platform().storage.remove(importedKey);
     },
   };
 }
 
-/** A list that cannot be read is told of and read as empty: it is only a record of what to send again. */
-function readPending(key: string): string[] {
+/** A list that cannot be read is told of and read as empty: it only records what to send again or what to settle. */
+function readIds(key: string): string[] {
   try {
     const raw = platform().storage.getString(key);
     const parsed: unknown = raw === undefined ? [] : JSON.parse(raw);

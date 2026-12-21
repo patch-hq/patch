@@ -17,13 +17,12 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
   useBatchStore,
 } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api, ApiError } from '../api/rest.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import * as newWindow from '../lib/newWindow.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession, OpenAudioSessionOpts } from '../lib/audioSession.js';
@@ -131,7 +130,7 @@ function selectUnreadView(): void {
 
 /** What opening a chat does: it is the focused tab, and the chat claims itself as read. */
 function attend(chatId: string | null): void {
-  if (chatId === null) useLayoutStore.getState()._reset();
+  if (chatId === null) useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   else openRef(chat(chatId));
   focusChat(chatId);
   if (chatId !== null) serverRead(chatId);
@@ -140,9 +139,9 @@ function attend(chatId: string | null): void {
 describe('Sidebar', () => {
   const shown = () => focusedRef(useLayoutStore.getState());
   beforeEach(() => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
     useSidebarStore.setState({ sectionCounts: null, folderRoster: [] });
@@ -369,7 +368,7 @@ describe('Sidebar', () => {
   });
 
   it('hides the Manager row and ignores a persisted Batch mode while experimental features are off', () => {
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     useBatchStore.setState({ mode: 'batch' });
     useChatStore.getState().hydrate([
       {
@@ -547,8 +546,6 @@ describe('Sidebar', () => {
     fireEvent.mouseUp(screen.getByTestId('row-mic-thread_manager'));
     useVoiceStore.getState().endNote();
 
-    // Call (reads the account's call mode, so the settings must have loaded).
-    usePreferencesStore.setState({ loaded: true });
     __setAudioOpenerForTests(stubOpener);
     const host = fakeHost();
     fireEvent.click(screen.getByTestId('row-call'));
@@ -557,7 +554,6 @@ describe('Sidebar', () => {
 
     host.mockRestore();
     __setAudioOpenerForTests(null);
-    usePreferencesStore.setState({ loaded: false });
   });
 
   // The host emits the special thread with a lowercase folder-NAME ("manager").

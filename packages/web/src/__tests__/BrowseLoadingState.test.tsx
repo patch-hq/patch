@@ -86,7 +86,7 @@ type RecursiveListing = { entries: Array<{ name: string; type: 'file' | 'dir'; d
 describe('file browser — loading states', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.getState().clearToasts();
     useUiStore.setState({
       filePickerOpen: false,

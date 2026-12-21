@@ -2,7 +2,6 @@
 // its own level, the master switch meaning "all devices", and this phone's own
 // level driving its local push registration.
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
@@ -42,7 +41,6 @@ beforeEach(() => {
     .mockImplementation(async (patch) => ({
       preferences: { ...settingsFixture().preferences, ...patch },
     }));
-  usePreferencesStore.getState()._reset();
 });
 afterEach(() => {
   for (const r of mounted.splice(0)) act(() => r.unmount());

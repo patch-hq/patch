@@ -1,7 +1,8 @@
 // Dictation mode (spec/07 § Dictation mode): right-click the composer mic →
 // Keep dictating, and it stays open; each finished utterance is sent as its
 // own message.
-import { usePresenceStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, fireEvent, act } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
@@ -20,7 +21,7 @@ describe('composer dictation mode', () => {
   let ready: Promise<void>;
 
   beforeEach(() => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     reportAccount('d1', true);
@@ -152,8 +153,7 @@ describe('composer dictation mode', () => {
 
   it('cuts utterances at the pause set in Settings', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON, dictationPauseSeconds: 8 },
-      loaded: true,
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON, dictationPauseSeconds: 8 },
     });
     mount();
     keepDictating();
@@ -163,7 +163,7 @@ describe('composer dictation mode', () => {
       minSpeechMs: 200,
     });
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
   });
 
@@ -224,17 +224,16 @@ describe('composer dictation mode', () => {
     cleanupUnmount();
     usePreferencesStore.setState({
       preferences: {
-        ...DEFAULT_PREFERENCES,
+        ...DEFAULT_SHARED_SETTINGS,
         ...EXPERIMENTAL_ON,
         dictationTurnDetection: false,
       },
-      loaded: true,
     });
     mount();
     keepDictating();
     expect(factory.mock.calls[1]![0].turnCheck).toBeUndefined();
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
   });
 

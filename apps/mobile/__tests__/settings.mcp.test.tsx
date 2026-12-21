@@ -4,7 +4,7 @@
 // WHOLE list to the server, validated first; there is no host to pick, and a
 // host that cannot run a server is named only as a problem.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -65,7 +65,7 @@ beforeEach(() => {
   vi.mocked(api.setPreferences)
     .mockReset()
     .mockImplementation(async (p) => ({
-      preferences: { ...usePreferencesStore.getState().preferences, ...p },
+      preferences: { ...requirePreferences(), ...p },
     }));
   __clearLastAlert();
   __resetRouterMock();
@@ -144,12 +144,6 @@ describe('MCP page', () => {
     });
     findHost(r.root, byTestId('mcp-add')).props.onPress();
     expect(routerMock.push).toHaveBeenLastCalledWith({ pathname: '/settings/mcp-server' });
-  });
-
-  it('says settings have not loaded, and offers no Add server', () => {
-    putSettings(null);
-    const r = render(<McpPage />);
-    expect(queryHost(r.root, byTestId('mcp-add'))).toBeNull();
   });
 });
 
@@ -240,15 +234,10 @@ describe('MCP server editor', () => {
     expect(api.setPreferences).not.toHaveBeenCalled();
   });
 
-  it('says why it cannot edit: server gone, settings not loaded', () => {
-    let r = render(<McpServerEditor name="gone" />);
+  it('says why it cannot edit: the server is gone', () => {
+    const r = render(<McpServerEditor name="gone" />);
     expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
       'gone is no longer listed',
-    );
-    putSettings(null);
-    r = render(<McpServerEditor name={null} />);
-    expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
-      'Settings haven’t loaded yet',
     );
   });
 });
@@ -324,7 +313,7 @@ describe('tools for the voice', () => {
   it('saves the server’s token with the form, write-only, by address', async () => {
     vi.mocked(api.setMcpToken).mockResolvedValue({
       version: 2,
-      settings: usePreferencesStore.getState().preferences,
+      settings: requirePreferences(),
       secrets: { claude: [], codex: [], providerKeys: [], mcpTokens: [home.url] },
       hosts: [],
     } as never);

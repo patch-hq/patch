@@ -8,7 +8,7 @@
 // flip button swaps front and back at once. It lives below the call bar and
 // above the composer and the system navigation bar, so it covers neither.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import React from 'react';
 import { PanResponder, Pressable, Text, View } from 'react-native';
 import { CameraView } from 'expo-camera';
@@ -44,7 +44,7 @@ export function CallCamera(): React.ReactElement | null {
 
 function CameraPreview(): React.ReactElement | null {
   const video = useVoiceStore((s) => s.callVideo);
-  const sharpness = usePreferencesStore((s) => s.preferences.videoSharpness ?? 'low');
+  const sharpness = usePreference((p) => p.videoSharpness ?? 'low');
   const [area, setArea] = React.useState<{ width: number; height: number } | null>(null);
   const [corner, setCorner] = React.useState<PreviewCorner>('top-right');
   const [size, setSize] = React.useState<PreviewSize>('small');

@@ -608,7 +608,7 @@ describe('address word', () => {
   });
 
   it('records null when the preferences have not loaded', () => {
-    usePreferencesStore.getState()._reset();
+    usePreferencesStore.getState().forget();
     startVoiceCall('c1', 'hands-free');
     expect(useVoiceStore.getState().callAddressWord).toBeNull();
   });

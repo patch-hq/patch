@@ -95,7 +95,7 @@ beforeEach(() => {
   __clearLastAlert();
   __setLocalSearchParams({});
   useChatStore.getState()._reset();
-  useFolderStore.getState()._reset();
+  useFolderStore.setState(useFolderStore.getInitialState(), true);
   // Every folder list and every browse is scoped to ONE host (spec/04
   // § Folders / § Browsing), so the roster carries the single registered host
   // these screens address. Without it `defaultHostId` is null and the screen

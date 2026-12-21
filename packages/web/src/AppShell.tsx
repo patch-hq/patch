@@ -90,7 +90,7 @@ import {
   permissionResponses,
   useChatStore,
   useBatchView,
-  usePreferencesStore,
+  requirePreferences,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
@@ -103,7 +103,7 @@ import { loadChatIndex } from './lib/chatIndex.js';
 
 /** A shortcut for an experimental feature does nothing until that feature's switch in Settings → Experimental features is on. */
 function experimentalOn(key: ExperimentalFeatureKey): boolean {
-  return usePreferencesStore.getState().preferences[key];
+  return requirePreferences()[key];
 }
 import { useVoiceStore } from './stores/voiceStore.js';
 import { activePadMic } from './lib/padMic.js';
@@ -255,20 +255,6 @@ export function AppShell(): JSX.Element {
   useDocumentTitleSync();
   useFrontChatReport();
 
-  // The account preferences the voice layer reads without an await — the
-  // address word a quiet call gates utterances on (spec/07 § Session modes).
-  // Settings re-reads them on its own poll; this is the boot load, so a call
-  // opened before Settings was ever visited still carries the right word.
-  useEffect(() => {
-    void usePreferencesStore
-      .getState()
-      .load()
-      .then(() => {
-        const { error } = usePreferencesStore.getState();
-        if (error !== null) pushError(errorCopy.title('loadSettingsFailed'), { detail: error });
-      });
-  }, [pushError]);
-
   // Info and ok toasts do not follow the person to another view; an error stays
   // until it is dismissed (spec/14 § Toasts).
   useEffect(
@@ -361,7 +347,7 @@ export function AppShell(): JSX.Element {
       offs.push(
         bridge.onMeetingSignal(({ phase }) => {
           // Experimental: with Meeting mode off the shell's call detection is ignored.
-          if (!usePreferencesStore.getState().preferences.experimentalMeetings) return;
+          if (!requirePreferences().experimentalMeetings) return;
           if (phase === 'ended') {
             const capturing = useMeetingStore.getState().capturingChatId;
             if (capturing) endMeeting(capturing);

@@ -4,7 +4,7 @@
 // that act on them run on the server, so they are read from and written back
 // to it.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -127,8 +127,7 @@ const FOLLOW_UP_LABELS = Object.fromEntries(
 ) as Record<FollowUpOption, string>;
 
 export function ManagerOptions(): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const preferences = usePreference((p) => p);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const [addressWord, setAddressWord] = useState(preferences.addressWord);
@@ -163,7 +162,6 @@ export function ManagerOptions(): JSX.Element {
             options={['off', 'each', 'batched'] as const}
             labels={WAKE_LABELS}
             value={preferences.managerWake}
-            disabled={!loaded}
             testid="manager-wake-mode"
             onChange={(next) => write({ managerWake: next })}
           />
@@ -171,7 +169,7 @@ export function ManagerOptions(): JSX.Element {
         <Row title="Every">
           <BatchIntervalSlider
             value={preferences.managerWakeIntervalMinutes}
-            disabled={!loaded || preferences.managerWake !== 'batched'}
+            disabled={preferences.managerWake !== 'batched'}
             testid="manager-wake-interval"
             onCommit={(next) => write({ managerWakeIntervalMinutes: next })}
           />
@@ -184,7 +182,6 @@ export function ManagerOptions(): JSX.Element {
           <PositiveNumberInput
             ariaLabel="Start a fresh session after (messages)"
             value={preferences.managerContextWindow}
-            disabled={!loaded}
             integer
             testid="manager-context-window"
             onCommit={(next) => write({ managerContextWindow: next })}
@@ -217,7 +214,6 @@ export function ManagerOptions(): JSX.Element {
             id="special-thread-model"
             aria-label="Manager model"
             value={preferences.specialThreadModel}
-            disabled={!loaded}
             data-testid="special-thread-model"
             onChange={(e) => write({ specialThreadModel: e.target.value })}
           >
@@ -231,7 +227,6 @@ export function ManagerOptions(): JSX.Element {
         <Row title="Start a fresh session daily">
           <Toggle
             checked={preferences.rotationEnabled}
-            disabled={!loaded}
             onChange={(next) => write({ rotationEnabled: next })}
             testid="rotation-enabled"
           />
@@ -242,7 +237,6 @@ export function ManagerOptions(): JSX.Element {
             type="time"
             aria-label="Fresh session at"
             value={preferences.rotationTime}
-            disabled={!loaded}
             data-testid="rotation-time"
             onChange={(e) => write({ rotationTime: e.target.value })}
           />
@@ -257,7 +251,6 @@ export function ManagerOptions(): JSX.Element {
             aria-label="Address word"
             className="set-word"
             value={addressWord}
-            disabled={!loaded}
             data-testid="manager-address-word"
             onChange={(e) => setAddressWord(e.target.value)}
             onBlur={() => {
@@ -276,7 +269,6 @@ export function ManagerOptions(): JSX.Element {
             options={FOLLOW_UP_OPTIONS}
             labels={FOLLOW_UP_LABELS}
             value={String(preferences.handsFreeFollowUpSeconds) as FollowUpOption}
-            disabled={!loaded}
             testid="hands-free-follow-up"
             onChange={(next) =>
               write({

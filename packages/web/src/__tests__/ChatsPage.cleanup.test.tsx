@@ -1,5 +1,5 @@
 // Settings → Chats → Cleanup: the cleanupPeriodDays shared setting.
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { SettingsFrame } from './helpers/settingsFrame.js';
@@ -15,8 +15,7 @@ describe('Settings → Chats → Cleanup', () => {
   it('shows the period and writes only a positive whole number', () => {
     const spy = vi.spyOn(write, 'patchShared').mockResolvedValue(undefined as never);
     usePreferencesStore.setState({
-      loaded: true,
-      preferences: { ...usePreferencesStore.getState().preferences, cleanupPeriodDays: 30 },
+      preferences: { ...requirePreferences(), cleanupPeriodDays: 30 },
     });
     render(
       <SettingsFrame>
@@ -39,8 +38,7 @@ describe('Settings → Chats → Cleanup', () => {
     const spy = vi.spyOn(write, 'patchShared').mockResolvedValue(undefined as never);
     const setDays = (d: number): void =>
       usePreferencesStore.setState({
-        loaded: true,
-        preferences: { ...usePreferencesStore.getState().preferences, cleanupPeriodDays: d },
+        preferences: { ...requirePreferences(), cleanupPeriodDays: d },
       });
     setDays(30);
     const { unmount } = render(

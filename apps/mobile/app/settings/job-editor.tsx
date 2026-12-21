@@ -1,4 +1,10 @@
-import { defaultHostId, usePresenceStore, hostNameOf, usePreferencesStore } from '@patch/client';
+import {
+  defaultHostId,
+  usePresenceStore,
+  hostNameOf,
+  usePreferencesStore,
+  usePreference,
+} from '@patch/client';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 // Full mobile job editor (spec/15 § Job editor). Parity with the
 // web editor (packages/web/src/routes/JobEditorRoute.tsx): name + enable,
@@ -182,7 +188,7 @@ export default function JobEditor(): React.ReactElement {
   const isNew = !id || id === 'new';
 
   // Schedules are read in the account's zone unless the user picks another.
-  const accountTimeZone = usePreferencesStore((st) => st.preferences.timezone ?? '');
+  const accountTimeZone = usePreference((p) => p.timezone ?? '');
   const [form, setForm] = React.useState<FormState>(() => defaultForm(accountTimeZone));
   // The form as last loaded or saved, serialised: leaving with a form that
   // differs from it asks first. The auto-seeds below (folder, host) move the

@@ -1,7 +1,8 @@
 // Pause (spec/07 § Pause): a soft hang-up that leaves the call on the bar, the
 // silence timeout, headphones out/in, and the reason an agent rang opening the call.
 
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { playCallSound } from '../lib/callSound.js';
 vi.mock('../lib/callSound.js', () => ({ playCallSound: vi.fn(), syncCallSoundLoop: vi.fn() }));
@@ -70,8 +71,7 @@ async function up(...args: Parameters<typeof startVoiceCall>): Promise<void> {
 
 function quietAfter(minutes: 0 | 2 | 5 | 10 | 30): void {
   usePreferencesStore.setState({
-    preferences: { ...DEFAULT_PREFERENCES, pauseWhenQuietMinutes: minutes },
-    loaded: true,
+    preferences: { ...DEFAULT_SHARED_SETTINGS, pauseWhenQuietMinutes: minutes },
   });
 }
 

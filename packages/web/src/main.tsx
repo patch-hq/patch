@@ -13,6 +13,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppShell } from './AppShell.js';
+import { SettingsGate } from './components/SettingsGate.js';
 import { AppErrorBoundary } from './components/AppErrorBoundary.js';
 import { PairingScreen } from './components/PairingScreen.js';
 import {
@@ -76,7 +77,11 @@ function Boot(): JSX.Element {
       />
     );
   }
-  return <AppShell />;
+  return (
+    <SettingsGate>
+      <AppShell />
+    </SettingsGate>
+  );
 }
 
 const root = document.getElementById('root');

@@ -7,9 +7,10 @@ import {
   defaultHostId,
   hostNameOf,
   loadLastNewChat,
-  useChatRows,
+  useChatList,
   usePresenceStore,
   useNewChatDraftStore,
+  usePreferencesStore,
 } from '@patch/client';
 
 // How many projects the Project row offers as chips (spec/14 §8): the head of
@@ -30,7 +31,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   const updateDraft = useNewChatDraftStore((s) => s.update);
   const draftFolder = useNewChatDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
   const draftHostId = useNewChatDraftStore((s) => s.drafts[draftId]?.hostId);
-  const chats = useChatRows();
+  const chats = useChatList();
   const [lastNewChat] = useState(loadLastNewChat);
 
   // The chats this screen is allowed to infer a PROJECT from — every folder it
@@ -43,7 +44,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   // are NOT filtered here — they are user designations and join the list later.
   const projectChats = useMemo(
     () =>
-      Object.values(chats).filter(
+      chats.filter(
         (c) =>
           c.folder && c.hostId && !isReservedSpecialThread(c.chatId) && !isJunkFolder(c.folder),
       ),
@@ -149,10 +150,9 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
     updateDraft(draftId, { hostId: pickerHostId ?? undefined });
   }, [pickerHostId, draftId, updateDraft]);
   // Configured project folders (Settings → Project folders) — offered first in
-  // the picker (spec/04 § Folders). Cached with the same settings query key.
+  // the picker (spec/04 § Folders).
   // They predate per-host folders and name the default host's paths.
-  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.settings() });
-  const configuredFolders = settings?.projectFolders ?? [];
+  const configuredFolders = usePreferencesStore((s) => s.details?.projectFolders) ?? [];
   // Picker option list for the chosen host: configured first, then that
   // host's own registered roots, then its recents (de-duped).
   const optionsForHost = useCallback(

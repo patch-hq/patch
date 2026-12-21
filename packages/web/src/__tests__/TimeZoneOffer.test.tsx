@@ -2,7 +2,7 @@
 // first surface sets it, a device somewhere else offers to switch, and "Not
 // now" holds for that zone until the device moves to another.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
@@ -32,7 +32,7 @@ beforeEach(() => {
   vi.spyOn(api, 'setPreferences').mockImplementation(async (patch) => {
     saved.push(patch);
     const preferences = {
-      ...usePreferencesStore.getState().preferences,
+      ...requirePreferences(),
       ...patch,
     } as AccountPreferences;
     return { preferences };
@@ -50,7 +50,7 @@ describe('TimeZoneOffer', () => {
     render(<TimeZoneOffer />);
     await waitFor(() => expect(saved).toEqual([{ timezone: 'Europe/London' }]));
     expect(screen.queryByTestId('timezone-offer')).toBeNull();
-    expect(usePreferencesStore.getState().preferences.timezone).toBe('Europe/London');
+    expect(requirePreferences().timezone).toBe('Europe/London');
   });
 
   it('a device in the account zone shows nothing', () => {

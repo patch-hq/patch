@@ -8,17 +8,13 @@
 // is a direct Unsnooze.
 
 import { goalSetOf } from '@patch/client/testing';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { JSX } from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { ChatBar } from '../components/ChatBar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
-import {
-  type ChatRow,
-  useChatStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedRef } from '../model/select.js';
@@ -168,7 +164,9 @@ describe('ChatBar — snooze', () => {
   });
 
   it("offers the account's morning hour and wakes at it", async () => {
-    usePreferencesStore.getState().set({ ...DEFAULT_PREFERENCES, snoozeMorningHour: 7 });
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, snoozeMorningHour: 7 },
+    });
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 7, 25, 12, 0, 0).getTime());
     seed(row());
     render(<ChatBar row={row()} />);
@@ -182,7 +180,7 @@ describe('ChatBar — snooze', () => {
         false,
       ),
     );
-    usePreferencesStore.getState().set(DEFAULT_PREFERENCES);
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   });
 
   it('hides This evening once the evening hour has passed', () => {

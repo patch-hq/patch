@@ -8,6 +8,7 @@ import {
   usePreferencesStore,
   loadModels,
   useModelCatalog,
+  usePreference,
 } from '@patch/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backendIdForModel, errorCopy, lockableAccounts, providerForModel } from '@patch/wire';
@@ -134,7 +135,7 @@ export function useModelChoice({
     if (next) setModel(next.id);
   }, [model, hostModel, catalogModels, credit]);
 
-  const accountDefaultModel = usePreferencesStore((st) => st.preferences.defaultModel);
+  const accountDefaultModel = usePreference((p) => p.defaultModel);
   const updatePreferences = usePreferencesStore((st) => st.update);
   function makeDefaultModel(): void {
     if (effectiveModel === null) return;

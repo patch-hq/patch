@@ -14,13 +14,7 @@ import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { PromptModal } from '../components/PromptModal.js';
-import {
-  type ChatRow,
-  useChatStore,
-  usePresenceStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -30,7 +24,7 @@ import { groupsOf } from '../model/tree.js';
 import { chat, groupRefs } from './layoutFixtures.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api } from '../api/rest.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
@@ -87,10 +81,10 @@ const shown = (): string[] =>
 describe('sidebar row context menu', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.setState({
@@ -459,10 +453,10 @@ describe('sidebar row context menu', () => {
 describe('sidebar row context menu over a multi-selection', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.setState({

@@ -1,6 +1,7 @@
 // Dictation and calls are experimental: the mic and call buttons only appear
 // while Settings → Experimental features is on.
-import { usePresenceStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
@@ -16,7 +17,7 @@ describe('composer dictation and call buttons', () => {
   });
 
   it('keep calls behind experimental features, but dictation is for everyone', () => {
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect(screen.getByTestId('voice-note-btn')).toBeInTheDocument();
     expect(screen.queryByTestId('call-btn')).toBeNull();
@@ -24,7 +25,7 @@ describe('composer dictation and call buttons', () => {
 
   it('are shown once experimental features are on', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect(screen.getByTestId('voice-note-btn')).toBeInTheDocument();

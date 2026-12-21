@@ -27,7 +27,7 @@ import {
   useChatStore,
   usePresenceStore,
   addressWordOrNull,
-  usePreferencesStore,
+  requirePreferences,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -145,7 +145,7 @@ async function openCallSession(
   opts: { callReason?: string; video?: 'camera' },
 ): Promise<void> {
   const addressWord = addressWordOrNull();
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   const followUpSeconds = prefs.handsFreeFollowUpSeconds;
   const current = (): boolean => agent?.line === l && l.isCurrent(attempt);
   try {

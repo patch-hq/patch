@@ -10,11 +10,9 @@
 // settings poll that keeps the preferences store in step with the server, and
 // the nav.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { api } from '../api/rest.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import {
   ADVANCED_GROUP,
@@ -113,31 +111,9 @@ export function SettingsRoute({ page, host, prompt, tabId }: SettingsRouteProps)
       ...(nextHost === undefined ? {} : { host: nextHost }),
     });
 
-  const {
-    data: settings,
-    error,
-    refetch,
-  } = useQuery({ queryKey: ['settings'], queryFn: () => api.settings(), refetchInterval: 15_000 });
-
-  // One source of truth for the account preferences: whatever this poll last
-  // saw. The store is what the Manager, Agent and Voice pages' controls and a
-  // quiet voice call all read, so it must not drift from the server behind them.
-  const setPreferences = usePreferencesStore((s) => s.set);
-  const preferences = settings?.preferences;
-  useEffect(() => {
-    if (preferences) setPreferences(preferences);
-  }, [preferences, setPreferences]);
-
-  if (error) {
-    return (
-      <div className="route-error" data-testid="settings-error">
-        Failed to load settings: {(error as Error).message}
-        <button type="button" className="btn btn-lg" onClick={() => refetch()}>
-          Retry
-        </button>
-      </div>
-    );
-  }
+  // The preferences stay current through `settings.changed`; what only a read gives (linked
+  // devices, push, the daemon) is read when the page opens.
+  useEffect(() => void usePreferencesStore.getState().load(), []);
 
   const Current = PAGE_COMPONENTS[current ?? DEFAULT_SETTINGS_PAGE];
   return (
@@ -181,7 +157,7 @@ function SettingsNav({
   onSelect: (p: SettingsPageId) => void;
 }): JSX.Element {
   const behind = useBehind();
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
   const pages = visibleSettingsPages(prefs);
   // Advanced pages stay folded until asked for — or until one is on screen.
   const [advancedOpen, setAdvancedOpen] = useState(false);

@@ -2,7 +2,7 @@
 // editor that shows the slots the code fills in, a word diff against the default, Reset, and the
 // server's refusal inline. An edit is one stored override per prompt id in the shared settings.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -45,7 +45,7 @@ const typeSearch = (r: R, text: string): Promise<void> =>
 /** The server's answer to a save: the overrides merged by id, null deleting. */
 function serverMerges(): void {
   vi.mocked(api.setPreferences).mockImplementation(async (patch) => {
-    const merged = { ...usePreferencesStore.getState().preferences.promptOverrides };
+    const merged = { ...requirePreferences().promptOverrides };
     for (const [id, o] of Object.entries(patch.promptOverrides ?? {})) {
       if (o === null) delete merged[id];
       else merged[id] = o;
@@ -61,7 +61,6 @@ const override = (id: string, text: string) => ({
 beforeEach(() => {
   __resetRouterMock();
   __setLocalSearchParams({});
-  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences).mockReset();
   serverMerges();

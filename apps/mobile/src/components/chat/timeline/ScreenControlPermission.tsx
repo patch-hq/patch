@@ -14,6 +14,7 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
+  requirePreferences,
 } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 import { space } from '../../../lib/theme';
@@ -51,7 +52,7 @@ function useHostScreen(hostId: string, poll: boolean): ScreenUseStatus | undefin
 }
 
 function turnOnComputerUse(): void {
-  if (usePreferencesStore.getState().preferences.experimentalComputerUse === true) return;
+  if (requirePreferences().experimentalComputerUse === true) return;
   void usePreferencesStore
     .getState()
     .update({ experimentalComputerUse: true })

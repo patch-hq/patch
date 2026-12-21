@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
 import { ContextMenu, type ContextMenuAnchor } from '../../components/ContextMenu.js';
 import { openRef } from '../../lib/open.js';
-import { useChatRows } from '@patch/client';
+import { useChatRowsOf } from '@patch/client';
 import { useJobsQuery } from '../jobs/list/useJobsQuery.js';
 import { useGroupList, useWebhookWrite } from './hooks.js';
 
@@ -41,7 +41,8 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
     queryFn: () => api.listWebhookSubscriptions(),
   });
   const { groups } = useGroupList();
-  const chats = useChatRows();
+  const subscriptions = subs.data?.subscriptions ?? [];
+  const subChats = useChatRowsOf(subscriptions.map((s) => s.chatId));
   const [menu, setMenu] = useState<{ row: Row; anchor: ContextMenuAnchor } | null>(null);
   const unsubscribe = useWebhookWrite('remove', (id: string) => api.unsubscribeWebhook(id));
   const groupName = (id: string | undefined): string | undefined =>
@@ -56,14 +57,14 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
     const group = (job.trigger as { group?: string }).group;
     return [{ id: job.id, name: job.name, kind: 'Job', detail: through(via, group) }];
   });
-  const subRows: Row[] = (subs.data?.subscriptions ?? []).flatMap((s) => {
+  const subRows: Row[] = subscriptions.flatMap((s, i) => {
     const via = listensOn({ address: s.webhook?.id, group: s.group?.id }, on);
     if (via === null) return [];
     return [
       {
         id: s.id,
         chatId: s.chatId,
-        name: chats[s.chatId]?.name ?? 'Chat',
+        name: subChats[i]?.name ?? 'Chat',
         kind: 'Chat',
         detail: [s.description, through(via, s.group?.id)].filter(Boolean).join(', '),
       },

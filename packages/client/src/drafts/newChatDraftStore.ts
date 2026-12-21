@@ -16,6 +16,7 @@ import { hasDraftText } from './text.js';
 
 export const NEW_CHAT_DRAFTS_KEY = 'patch.newChatDrafts.v1';
 export const NEW_CHAT_PENDING_KEY = 'patch.newChatDraftPending';
+export const NEW_CHAT_IMPORTED_KEY = 'patch.newChatDraftImported';
 
 export interface NewChatDraftFailure {
   sentence: string;
@@ -42,13 +43,20 @@ type Entry = NewChatDraftBody & { updatedAt: number };
 
 const sync = createDraftSync<NewChatDraft>({
   pendingKey: NEW_CHAT_PENDING_KEY,
+  importedKey: NEW_CHAT_IMPORTED_KEY,
   event(id): WireEvent {
-    const draft = useNewChatDraftStore.getState().drafts[id];
-    return draft && hasDraftText(draft.text)
+    const draft = keptText(id);
+    return draft
       ? { type: 'new_chat_draft.set', draft: toBody(draft) }
       : { type: 'new_chat_draft.remove', id };
   },
+  removing: (id) => keptText(id) === undefined,
 });
+
+function keptText(id: string): NewChatDraft | undefined {
+  const draft = useNewChatDraftStore.getState().drafts[id];
+  return draft && hasDraftText(draft.text) ? draft : undefined;
+}
 
 function toBody(d: NewChatDraft): NewChatDraftBody {
   return {
@@ -256,6 +264,7 @@ export const useNewChatDraftStore = create<NewChatDraftStore>((set, get) => {
 
     applyList(entries) {
       const incoming = new Set(entries.map((e) => e.id));
+      sync.reconcile(incoming);
       const drafts = { ...get().drafts };
       for (const e of entries) {
         const draft = fromServer(e, drafts[e.id]);

@@ -64,7 +64,6 @@ export interface LayoutState extends Layout {
   resize(splitId: string, index: number, delta: number): void;
   setDirty(tabId: string, dirty: boolean): void;
   clearSeq(tabId: string): void;
-  _reset(): void;
 }
 
 const layoutOf = ({ root, focusedGroupId, workspaces, history }: LayoutState): Layout => ({
@@ -165,7 +164,6 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
     resize: (splitId, index, delta) => set({ root: resize(get().root, splitId, index, delta) }),
     setDirty: (tabId, dirty) => editTab(tabId, (t) => setDirty(t, dirty)),
     clearSeq: (tabId) => editTab(tabId, ({ pendingSeq: _, ...t }) => t),
-    _reset: () => set(emptyLayout()),
   };
 });
 

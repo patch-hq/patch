@@ -9,7 +9,6 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
 } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { seedChats } from '@patch/client/testing';
@@ -18,7 +17,7 @@ import { groupRefs } from './layoutFixtures.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
-import { HistoryLedger } from '@patch/wire';
+import { HistoryLedger, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -84,10 +83,10 @@ async function reply(card: HTMLElement, text: string): Promise<void> {
 
 beforeEach(() => {
   localStorage.clear();
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   resetTriageSession();
   usePreferencesStore.setState({
-    preferences: { ...DEFAULT_PREFERENCES, experimentalTriage: true },
+    preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTriage: true },
   });
   ws.send.mockClear();
   ws.requestHistory.mockClear();
@@ -257,7 +256,7 @@ describe('TriagePage', () => {
 
   it('says how to turn it on, and shows no cards, while the switch is off', () => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, experimentalTriage: false },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTriage: false },
     });
     mount();
     expect(screen.getByTestId('triage-off').textContent).toContain('Experimental features');

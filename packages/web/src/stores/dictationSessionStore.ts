@@ -68,7 +68,6 @@ interface DictationSessionStore {
   setTargetVisible(kind: DictationTarget['kind'], key: string, visible: boolean): void;
   setControls(token: number, controls: DictationControls): void;
   end(token: number): void;
-  _reset(): void;
 }
 
 let nextToken = 1;
@@ -114,7 +113,6 @@ export const useDictationSessionStore = create<DictationSessionStore>((set) => (
     ),
   setControls: (token, controls) => set((s) => patch(s, token, { controls })),
   end: (token) => set((s) => (s.session?.token === token ? { session: null } : {})),
-  _reset: () => set({ session: null }),
 }));
 
 /**

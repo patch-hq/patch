@@ -79,7 +79,7 @@ export function sameRow(a: ChatRow | undefined, b: ChatRow): boolean {
 }
 
 /** The sidebar sort key only moves forward: an older snapshot must not drag a row back down. */
-export function snapshotUserActivity(
+function snapshotUserActivity(
   r: { lastUserActivity?: number; lastUpdated: number },
   existing: ChatRow | undefined,
 ): number {

@@ -3,7 +3,7 @@
 // for this device reads it, live words streaming back as it goes; Send puts the
 // words into the chat as a message. Nothing is sent but by Send.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { sendMessage } from '../lib/outbox.js';
 import { DictationEngineSchema, type DictationEngine } from '@patch/wire/audio';
 import { api } from '../api/rest.js';
@@ -32,7 +32,7 @@ export interface DictationHooks {
  * never read by another one.
  */
 export async function startDictation(chatId: string, hooks: DictationHooks): Promise<Dictation> {
-  const engine = ownDictationEngine(usePreferencesStore.getState().preferences);
+  const engine = ownDictationEngine(requirePreferences());
   if (engine === 'local') {
     throw new Error(
       'Parakeet on this computer runs in the desktop app. Choose another engine for this screen in Settings → Dictation.',

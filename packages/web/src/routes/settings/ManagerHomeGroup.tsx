@@ -5,7 +5,7 @@
 // the handover before anything changes: the server's draft of the recent
 // conversation, which the user edits or clears, and only "Move" sends it.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -158,8 +158,7 @@ export const DEFAULT_MANAGER_FOLDER_LABEL = '~/.patch/threads/manager';
  * the home host before it saves it; its refusal is shown under the field.
  */
 function ManagerFolderRow(): JSX.Element {
-  const folder = usePreferencesStore((s) => s.preferences.managerFolder);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const folder = usePreference((p) => p.managerFolder);
   const [draft, setDraft] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -194,7 +193,6 @@ function ManagerFolderRow(): JSX.Element {
               type="button"
               className="set-link"
               data-testid="manager-folder-change"
-              disabled={!loaded}
               onClick={() => {
                 setProblem(null);
                 setDraft(folder);

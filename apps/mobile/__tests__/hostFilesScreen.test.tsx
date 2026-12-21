@@ -55,7 +55,7 @@ describe('Host Files screen', () => {
     // reset; give their re-run listings something that never settles.
     listSpy.mockReturnValue(new Promise(() => undefined));
     usePresenceStore.setState({ hosts: {} });
-    useFolderStore.getState()._reset();
+    useFolderStore.setState(useFolderStore.getInitialState(), true);
     reportHost();
   });
 

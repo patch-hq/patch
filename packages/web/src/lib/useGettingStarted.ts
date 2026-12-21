@@ -1,7 +1,7 @@
 // Getting started state: each step with whether it is done or dropped, and
 // whether the card shows. Dismissals are account preferences, so they follow
 // the person across devices.
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, usePreference } from '@patch/client';
 import { useCallback } from 'react';
 import { GUIDE_STEPS, isGuideItemDone, type GuideProgress, type GuideStep } from './guide.js';
 import { usePairedPhone } from './usePairedPhone.js';
@@ -28,9 +28,8 @@ export interface GettingStartedState {
 }
 
 export function useGettingStarted(): GettingStartedState {
-  const loaded = usePreferencesStore((s) => s.loaded);
-  const hidden = usePreferencesStore((s) => s.preferences.introDismissed);
-  const dropped = usePreferencesStore((s) => s.preferences.guideStepsDismissed);
+  const hidden = usePreference((p) => p.introDismissed);
+  const dropped = usePreference((p) => p.guideStepsDismissed);
   const update = usePreferencesStore((s) => s.update);
   const base = useGuideProgress();
   // The phone's pairing and the second machine are read only while the card can show.
@@ -66,7 +65,7 @@ export function useGettingStarted(): GettingStartedState {
     progress,
     doneCount,
     total: open.length,
-    visible: loaded && !hidden && doneCount < open.length,
+    visible: !hidden && doneCount < open.length,
     dismissStep,
     hideForGood,
   };

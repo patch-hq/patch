@@ -3,12 +3,8 @@
 // Settings is one tab whose page is data on its ref. The harness opens that
 // tab in the layout and renders the route in it, as the app does.
 
-import {
-  usePresenceStore,
-  DEFAULT_PREFERENCES,
-  usePreferencesStore,
-  resetModelCatalog,
-} from '@patch/client';
+import { usePresenceStore, usePreferencesStore, resetModelCatalog } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { vi } from 'vitest';
 import { render } from '@testing-library/react';
 import { useState, type JSX } from 'react';
@@ -119,7 +115,11 @@ export function makeFetch(overrides: Record<string, unknown> = {}, handler?: Han
       });
     }
     if (u.includes('/api/settings') && (init?.method ?? 'GET') === 'GET') {
-      return json({ ...SETTINGS_PAYLOAD, ...overrides });
+      return json({
+        ...SETTINGS_PAYLOAD,
+        preferences: usePreferencesStore.getState().preferences,
+        ...overrides,
+      });
     }
     if (u.includes('/api/models')) return json({ models: [] });
     if (u.includes('/api/secrets')) return json({ secrets: [] });
@@ -230,7 +230,7 @@ export function preferencesServer(current: () => Record<string, unknown>): {
  * host chosen in the switcher, no host reported, both links up and no socket.
  */
 export function resetSettingsState(): void {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.getState().clearToasts();
   // Clear any confirm/prompt left pending by a prior test (resolves its promise).
   useUiStore.getState().resolveConfirm(false);
@@ -238,13 +238,14 @@ export function resetSettingsState(): void {
   // Settings tests start with the experimental features on, so Manager is in the nav.
   usePreferencesStore.setState({
     preferences: {
-      ...DEFAULT_PREFERENCES,
+      ...DEFAULT_SHARED_SETTINGS,
       ...EXPERIMENTAL_ON,
       experimentalInbox: true,
       experimentalTriage: true,
     },
-    loaded: true,
     shared: null,
+    details: null,
+    error: null,
   });
   clearHosts();
   resetModelCatalog();

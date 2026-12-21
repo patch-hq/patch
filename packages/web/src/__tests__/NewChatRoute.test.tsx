@@ -44,6 +44,8 @@ import {
   resetModelCatalog,
   getModelCatalog,
   type ModelOption,
+  requirePreferences,
+  usePreferencesStore,
 } from '@patch/client';
 import { seedChats } from '@patch/client/testing';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
@@ -57,7 +59,7 @@ import { useMeetingStore } from '../stores/meetingStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
 import { setActiveWs } from '../api/ws.js';
-import { loadLastNewChat, saveLastNewChat, usePreferencesStore } from '@patch/client';
+import { loadLastNewChat, saveLastNewChat } from '@patch/client';
 import { startMeeting } from '../lib/meetingControl.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 import { fakeHost } from './helpers/calls.js';
@@ -149,11 +151,23 @@ function chosenModelLabel(): string | null | undefined {
   return screen.getByTestId('new-chat-model').querySelector('.model-pill-label')?.textContent;
 }
 
+function seedProjectFolders(projectFolders: string[]): void {
+  usePreferencesStore.setState({
+    details: {
+      account: null,
+      devices: [],
+      push: { tokenCount: 0 },
+      daemon: { registered: true, status: 'online', lastConnectedAt: null },
+      projectFolders,
+    },
+  });
+}
+
 describe('/chats/new', () => {
   beforeEach(() => {
-    usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), ...EXPERIMENTAL_ON },
+    });
     seedModelCatalog();
     // Start from an empty roster — a host account left signed OUT by one test
     // otherwise blocks every screen that follows it.
@@ -171,7 +185,7 @@ describe('/chats/new', () => {
     useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     // A fully-connected surface: WS up + host online. Voice-start needs the
     // host online (audio can't be queued — spec/12); text sends don't.
     usePresenceStore.getState().setConnection('connected');
@@ -561,8 +575,6 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     usePresenceStore.getState().setConnection('connected');
-    // A call button reads the account's call mode, so the settings must have loaded.
-    usePreferencesStore.setState({ loaded: true });
     const opened: string[] = [];
     const host = fakeHost();
     __setAudioOpenerForTests((async (o: { chatId: string }) => {
@@ -587,7 +599,6 @@ describe('/chats/new', () => {
     endVoiceCall({ silent: true });
     host.mockRestore();
     __setAudioOpenerForTests(null);
-    usePreferencesStore.setState({ loaded: false });
   });
 
   it('send, send, call on a new chat make one chat, and the image and both texts go into it', async () => {
@@ -628,7 +639,6 @@ describe('/chats/new', () => {
       throw new Error(`unexpected fetch: ${u}`);
     });
     vi.stubGlobal('fetch', fetchMock);
-    usePreferencesStore.setState({ loaded: true });
     vi.stubGlobal(
       'URL',
       Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL() {} }),
@@ -682,7 +692,6 @@ describe('/chats/new', () => {
     endVoiceCall({ silent: true });
     host.mockRestore();
     __setAudioOpenerForTests(null);
-    usePreferencesStore.setState({ loaded: false });
   });
 
   it('a meeting STARTS the chat: creates it, navigates into it, starts the meeting on the new chatId', async () => {
@@ -698,9 +707,9 @@ describe('/chats/new', () => {
     );
     usePresenceStore.getState().setConnection('connected');
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), ...EXPERIMENTAL_ON },
+    });
     render(
       <QueryClientProvider client={qc}>
         <NewChatTab />
@@ -763,15 +772,13 @@ describe('/chats/new', () => {
       parent: '/home/tom/projects',
       entries: [{ name: 'patch', path: '/home/tom/projects/portfolio/patch' }],
     };
+    seedProjectFolders(projectFolders);
     const fetchMock = vi.fn(async (path: string) => {
       const json = (body: unknown): Response =>
         new Response(JSON.stringify(body), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
-      if (path.startsWith('/api/settings')) {
-        return json({ projectFolders });
-      }
       if (path.startsWith('/api/folders/browse')) {
         return json(path.includes('dir=') ? portfolio : roots);
       }
@@ -853,17 +860,13 @@ describe('/chats/new', () => {
   it('two projects with one name are told apart by their paths', async () => {
     // Two configured folders share the basename `portfolio` — the picker must
     // show the extra path so the user can tell them apart.
+    seedProjectFolders(['/home/tom/projects/portfolio', '/home/tom/work/portfolio']);
     const fetchMock = vi.fn(async (path: string) => {
       const json = (body: unknown): Response =>
         new Response(JSON.stringify(body), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
-      if (path.startsWith('/api/settings')) {
-        return json({
-          projectFolders: ['/home/tom/projects/portfolio', '/home/tom/work/portfolio'],
-        });
-      }
       if (path.startsWith('/api/folders/browse')) {
         return json({ dir: null, parent: null, entries: [] });
       }
@@ -1153,10 +1156,10 @@ describe('/chats/new', () => {
   it('offers "Set as default" only for a model other than the account default, and saves it', async () => {
     stubPickerFetch({ folders: [] });
     const update = vi.fn().mockResolvedValue(undefined);
-    usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, defaultModel: ACCOUNT_DEFAULT_MODEL },
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), defaultModel: ACCOUNT_DEFAULT_MODEL },
       update,
-    }));
+    });
     renderPicker();
 
     await screen.findByTestId(`model-quick-${ACCOUNT_DEFAULT_MODEL}`);
@@ -1898,6 +1901,7 @@ describe('/chats/new', () => {
 
   it('offers the account as chips — Auto, then each connected account — and sends the choice with the spawn', async () => {
     setSharedAccounts({ claude: [{ connected: true }, { connected: true }] });
+    seedProjectFolders(['/home/tom/x']);
     const fetchMock = vi.fn(async (path: string, _init?: RequestInit) => {
       const json = (body: unknown): Response =>
         new Response(JSON.stringify(body), {
@@ -1905,7 +1909,6 @@ describe('/chats/new', () => {
           headers: { 'content-type': 'application/json' },
         });
       if (path.startsWith('/api/chats')) return json({ chatId: 'c-acct', folder: '~/x' });
-      if (path.startsWith('/api/settings')) return json({ projectFolders: ['/home/tom/x'] });
       if (path.startsWith('/api/models')) return json({ models: getModelCatalog().models });
       throw new Error(`unexpected fetch: ${path}`);
     });
@@ -1999,7 +2002,6 @@ describe('/chats/new', () => {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
-      if (path.startsWith('/api/settings')) return json({ projectFolders: [] });
       if (path.startsWith('/api/folders/browse'))
         return json({ dir: null, parent: null, entries: [] });
       if (path.startsWith('/api/folders')) return json({ hosts: [] });
@@ -2986,7 +2988,6 @@ describe('/chats/new', () => {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
-      if (path.startsWith('/api/settings')) return json({ projectFolders: [] });
       if (path.startsWith('/api/folders/browse')) {
         return json(path.includes('dir=') ? portfolio : roots);
       }
@@ -3300,9 +3301,9 @@ describe('/chats/new model picker treatment', () => {
 // here, without a folder selected.
 describe('/chats/new terminal', () => {
   beforeEach(() => {
-    usePreferencesStore.setState((st) => ({
-      preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), ...EXPERIMENTAL_ON },
+    });
     useChatStore.getState()._reset();
     useChatStore.getState().show('c-act');
     useChatStore.getState().show('c-model');

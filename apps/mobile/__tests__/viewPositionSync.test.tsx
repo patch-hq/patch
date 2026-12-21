@@ -29,7 +29,6 @@ import {
   pushPayload,
   readHandledAt,
   readLog,
-  readSyncEnabled,
   receiveHandoverPush,
   writeLast,
 } from '../src/lib/handover';
@@ -329,7 +328,6 @@ describe('ViewPositionSync', () => {
     actSync(() => noteUserInput());
     actSync(() => vi.advanceTimersByTime(VIEW_POSITION_DEBOUNCE_MS + 1));
     expect(send).not.toHaveBeenCalled();
-    expect(readSyncEnabled()).toBe(false);
   });
 
   // ---- Reporting ----

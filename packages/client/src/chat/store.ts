@@ -38,7 +38,7 @@ interface ChatSnapshot {
 }
 
 export interface ChatState extends OptimisticActions, PermissionActions, HistoryState {
-  /** The roster, committed in place: a changed row is a new object, the container is not. Select a row, or `useChatRows`. */
+  /** The roster, committed in place: a changed row is a new object, the container is not. Select a row (`useChatRow`, `useChatRowsOf`) or the list (`useChatList`). */
   chats: Record<string, ChatRow>;
   /** Moves whenever any row does. */
   rowsVersion: number;
@@ -167,7 +167,7 @@ export const useChatStore = create<ChatState>((set, get) => {
     for (const id of Object.keys(timelines)) {
       if (isShown(id) && recent[0] !== id) recent = [id, ...recent.filter((r) => r !== id)];
     }
-    recent = recent.slice(0, chatPlatform().recentChats ?? RESIDENT_CHATS);
+    recent = recent.slice(0, RESIDENT_CHATS);
     const evicted = Object.keys(timelines).filter((id) => !isResident(id));
     if (evicted.length === 0) return timelines;
     const kept = { ...timelines };

@@ -4,7 +4,7 @@
 // Every row is a shared setting (spec/01 § Settings): written to the server,
 // which sends it to every host. A row settles on the server's answer.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import {
   QUESTION_EXPIRY_SECONDS_MAX,
@@ -55,8 +55,7 @@ export function AgentPage(): JSX.Element {
  * deploys and purchases, until someone happened to pick something else.
  */
 function DefaultModelRow(): JSX.Element {
-  const value = usePreferencesStore((s) => s.preferences.defaultModel);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const value = usePreference((p) => p.defaultModel);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const { options, problem } = useModelOptions(value);
@@ -79,7 +78,6 @@ function DefaultModelRow(): JSX.Element {
         id="default-model"
         aria-label="Model for new chats"
         value={value}
-        disabled={!loaded}
         data-testid="default-model"
         onChange={(e) => {
           void update({ defaultModel: e.target.value }).catch((err: Error) =>
@@ -106,8 +104,7 @@ function DefaultModelRow(): JSX.Element {
  * under the row says where a chat starts on Ask first instead.
  */
 function PermissionModeRow(): JSX.Element {
-  const value = usePreferencesStore((s) => s.preferences.permissionModeDefault);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const value = usePreference((p) => p.permissionModeDefault);
   return (
     <Row
       title="Permission mode"
@@ -118,7 +115,6 @@ function PermissionModeRow(): JSX.Element {
         aria-label="Permission mode"
         data-testid="permission-default"
         value={value}
-        disabled={!loaded}
         onChange={(e) =>
           void patchShared('permission mode', {
             permissionModeDefault: e.target.value as PermissionMode,
@@ -144,9 +140,8 @@ function PermissionModeRow(): JSX.Element {
  */
 function QuestionsGroup(): JSX.Element {
   const pushError = useUiStore((s) => s.pushError);
-  const questionExpiry = usePreferencesStore((s) => s.preferences.questionExpiry);
-  const questionExpirySeconds = usePreferencesStore((s) => s.preferences.questionExpirySeconds);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const questionExpiry = usePreference((p) => p.questionExpiry);
+  const questionExpirySeconds = usePreference((p) => p.questionExpirySeconds);
 
   function setSeconds(raw: string): void {
     const n = parseInt(raw, 10);
@@ -172,7 +167,6 @@ function QuestionsGroup(): JSX.Element {
       <Row title="Expire unanswered questions">
         <Toggle
           checked={questionExpiry}
-          disabled={!loaded}
           onChange={() => void patchShared('question expiry', { questionExpiry: !questionExpiry })}
           testid="question-expiry-toggle"
         />
@@ -206,8 +200,7 @@ function QuestionExpiredPromptRow(): JSX.Element {
 
 /** Whether an agent may act on chats other than its own; today that is snoozing them. */
 function AgentControlGroup(): JSX.Element {
-  const allowed = usePreferencesStore((s) => s.preferences.agentsControlChats);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const allowed = usePreference((p) => p.agentsControlChats);
   return (
     <Group label="Control" testid="settings-agent-control">
       <Row
@@ -216,7 +209,6 @@ function AgentControlGroup(): JSX.Element {
       >
         <Toggle
           checked={allowed}
-          disabled={!loaded}
           onChange={() =>
             void patchShared('agent control of chats', { agentsControlChats: !allowed })
           }
@@ -229,7 +221,7 @@ function AgentControlGroup(): JSX.Element {
 
 /** How an agent is nudged while its background task runs (spec/02 § Background tasks). */
 function BackgroundTasksGroup(): JSX.Element {
-  const p = usePreferencesStore((s) => s.preferences);
+  const p = usePreference((p) => p);
   return (
     <Group label="Background tasks" testid="settings-background-tasks">
       <Row title="Check in every">
@@ -258,8 +250,7 @@ function JobsGroup(): JSX.Element {
 
 /** Account-wide chat preferences. */
 function ChatsGroup(): JSX.Element {
-  const preferences = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const preferences = usePreference((p) => p);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const write = (patch: Parameters<typeof update>[0]): void => {
@@ -280,7 +271,6 @@ function ChatsGroup(): JSX.Element {
           options={ContextNotesVerbosity.options}
           labels={CONTEXT_NOTES_LABELS}
           value={preferences.providerContextVerbosity}
-          disabled={!loaded}
           testid="provider-context-verbosity"
           onChange={(next) => write({ providerContextVerbosity: next })}
         />

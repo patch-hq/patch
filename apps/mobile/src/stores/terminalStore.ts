@@ -109,7 +109,6 @@ interface TerminalState {
   interrupt(message: string, hostId?: string): void;
   /** Forget a session (its screen is gone). */
   remove(sessionId: string): void;
-  _reset(): void;
 }
 
 function patch(
@@ -278,6 +277,4 @@ export const useTerminalStore = create<TerminalState>((set) => ({
       delete next[sessionId];
       return { sessions: next };
     }),
-
-  _reset: () => set({ sessions: {} }),
 }));

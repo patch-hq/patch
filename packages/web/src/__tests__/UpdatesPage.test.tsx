@@ -3,7 +3,7 @@
 // reports. Off: nothing moves until "Update everything". The user never manages
 // parts one by one, and a failed check never reads as fine.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -278,7 +278,7 @@ describe('UpdatesPage', () => {
   });
 
   it('the toggle writes the one shared setting', async () => {
-    const server = preferencesServer(() => usePreferencesStore.getState().preferences as never);
+    const server = preferencesServer(() => requirePreferences() as never);
     loadShared({ settings: { autoUpdateHosts: true } });
     const inner = stubFetch(null).getMockImplementation()!;
     vi.stubGlobal(

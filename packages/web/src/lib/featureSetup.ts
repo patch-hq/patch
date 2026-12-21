@@ -9,7 +9,7 @@
 // `openFeatureSetup` is the entry point everything calls: the composer mic, a
 // call, read aloud, Getting started's "Set up dictation".
 
-import { type HostPresence, usePreferencesStore } from '@patch/client';
+import { type HostPresence, requirePreferences } from '@patch/client';
 import type { VoiceGap } from '@patch/wire/audio';
 import { PROVIDER_KEYS } from '@patch/wire';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -129,7 +129,7 @@ async function chooseDictationEngine(
 ) {
   const own = decodeSurfaceClaims()?.surfaceId;
   if (own === undefined) throw new Error('This device has no sign-in to save the choice under');
-  const current = usePreferencesStore.getState().preferences.deviceDictation ?? {};
+  const current = requirePreferences().deviceDictation ?? {};
   await patchShared('Dictation', { deviceDictation: { ...current, [own]: engine } });
 }
 

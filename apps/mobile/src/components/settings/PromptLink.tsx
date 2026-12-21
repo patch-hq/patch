@@ -1,7 +1,7 @@
 // A prompt on the page of the feature it drives: its title, whether it is edited, a one-line
 // preview, and a tap into Settings → Prompts, where the one editor lives.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import React from 'react';
 import { type Href, useRouter } from 'expo-router';
 import { PROMPT_CATALOGUE, isEdited, promptText } from '@patch/wire';
@@ -34,7 +34,7 @@ export function PromptLink({
   emptyLabel?: string;
 }): React.ReactElement | null {
   const router = useRouter();
-  const overrides = usePreferencesStore((s) => s.preferences.promptOverrides);
+  const overrides = usePreference((p) => p.promptOverrides);
   const entry = PROMPT_CATALOGUE.get(id);
   // Settings not loaded yet: the section says so; a row never stands in with the default's state.
   if (overrides === undefined) return null;

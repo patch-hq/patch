@@ -7,7 +7,7 @@
 // locally: the list settles on the server's answer. Hosts only report what they
 // read from each server, and a page about hosts is drawn only when one has a problem.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import type { McpServerConfig } from '@patch/wire';
@@ -47,8 +47,8 @@ const DEVTOOLS: McpServerConfig = {
 function shared(
   patch: Partial<ReturnType<typeof usePreferencesStore.getState>['preferences']>,
 ): void {
-  const prefs = usePreferencesStore.getState().preferences;
-  usePreferencesStore.setState({ loaded: true, preferences: { ...prefs, ...patch } });
+  const prefs = requirePreferences();
+  usePreferencesStore.setState({ preferences: { ...prefs, ...patch } });
 }
 const reportServers = (servers: McpServerConfig[]): void => shared({ harnessMcpServers: servers });
 

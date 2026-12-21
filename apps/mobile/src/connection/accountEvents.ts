@@ -12,9 +12,9 @@ import { refreshRoster } from '../lib/rosterRefresh';
 import { dismissStoppedTimerNotifications } from '../lib/timerNotifications';
 import { useMemoriesStore } from '../stores/memoriesStore';
 
-usePreferencesStore.subscribe((s) =>
-  applyDeveloperLogging(s.preferences.developerLogging === true),
-);
+usePreferencesStore.subscribe((s) => {
+  if (s.preferences) applyDeveloperLogging(s.preferences.developerLogging === true);
+});
 useTimersStore.subscribe((s, prev) => {
   if (s.timers === prev.timers) return;
   void dismissStoppedTimerNotifications(s.timers).catch((e: Error) =>

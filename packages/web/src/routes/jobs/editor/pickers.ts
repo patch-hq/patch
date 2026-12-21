@@ -1,4 +1,4 @@
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 
 /** Sentinel group value for the Group picker's "New group…" option. */
@@ -131,8 +131,8 @@ export function resolveSkillLink(input: {
   /** The action's host + folder. */
   hostId: string;
   folder: string;
-  /** Every chat the client knows about. */
-  chats: Array<{ chatId: string; folder: string; hostId: string }>;
+  /** A chat open in that folder on that host, if there is one: the file is opened through it. */
+  chatId: string | undefined;
 }): SkillLinkTarget {
   // No skill chosen — there is nothing to link to and nothing to explain.
   if (input.skill === '') return null;
@@ -146,14 +146,13 @@ export function resolveSkillLink(input: {
   if (input.paths === undefined) return { reason: 'host does not report skill files' };
   const file = input.paths[input.skill];
   if (file === undefined) return { reason: 'skill not found on this host' };
-  const chat = input.chats.find((c) => c.hostId === input.hostId && c.folder === input.folder);
-  if (!chat) return { reason: 'no chat in this folder to open it through' };
+  if (input.chatId === undefined) return { reason: 'no chat in this folder to open it through' };
   // The separator is part of the test: `/project-other/x` starts with
   // `/project` as a string but is a different directory.
-  const root = `${chat.folder}/`;
+  const root = `${input.folder}/`;
   if (!file.startsWith(root)) return { reason: 'skill lives outside this folder' };
   const path = file.slice(root.length);
-  return { chatId: chat.chatId, path, name: path.slice(path.lastIndexOf('/') + 1) };
+  return { chatId: input.chatId, path, name: path.slice(path.lastIndexOf('/') + 1) };
 }
 
 /**
@@ -169,7 +168,7 @@ export function timeZoneOptions(): string[] {
   // reported under an alias) still has to be selectable, or opening an
   // existing job would silently rewrite its zone on save.
   // The account's zone is always selectable, so opening a job cannot rewrite it.
-  const here = usePreferencesStore.getState().preferences.timezone;
+  const here = requirePreferences().timezone;
   if (here !== '' && here !== 'UTC' && !rest.includes(here)) rest.push(here);
   return ['UTC', ...rest.sort()];
 }

@@ -13,7 +13,7 @@
 // - The phone reports its own position only when it changes, and once more as
 //   it is put away.
 
-import { usePresenceStore, useRemotePositionStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, useRemotePositionStore, usePreference } from '@patch/client';
 import React from 'react';
 import { AppState } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -27,11 +27,9 @@ import {
   logDecision,
   readHandledAt,
   readLast,
-  readSyncEnabled,
   setHandoverPushListener,
   writeHandledAt,
   writeLast,
-  writeSyncEnabled,
   type HandoverPosition,
   type HandoverVia,
 } from '../lib/handover';
@@ -98,18 +96,8 @@ export function ViewPositionSync(): null {
   const { pathname, id, ready: navReady } = useCurrentRoute();
   React.useEffect(() => setWatchdogRoute(pathname), [pathname]);
   const scroll = useViewPositionStore((s) => s.scroll);
-  // Account-wide "Open where I left off on other devices". Until the settings have
-  // loaded the answer is the one last loaded (kept across runs, so a cold start
-  // can open straight onto a position); before it was ever loaded, unknown.
-  const loaded = usePreferencesStore((s) => (s.loaded ? s.preferences.syncPosition : undefined));
-  const enabled = loaded ?? readSyncEnabled() ?? false;
-  React.useEffect(() => {
-    if (loaded !== undefined) writeSyncEnabled(loaded);
-  }, [loaded]);
-
-  React.useEffect(() => {
-    if (!usePreferencesStore.getState().loaded) void usePreferencesStore.getState().load();
-  }, []);
+  // Account-wide "Open where I left off on other devices".
+  const enabled = usePreference((p) => p.syncPosition);
 
   // Bumped when the user first touches the surface, so the chat they are
   // already on is reported without needing to navigate or scroll first.

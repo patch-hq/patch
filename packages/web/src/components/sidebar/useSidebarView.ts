@@ -20,7 +20,7 @@ import {
 } from '@patch/client';
 import {
   isRunning,
-  useChatRows,
+  useChatList,
   useChatStore,
   useTasksStore,
   type ChatRow,
@@ -66,14 +66,14 @@ function useHeldGroups(): {
   holdOrder: () => void;
   releaseOrder: () => void;
 } {
-  const chats = useChatRows();
+  const chats = useChatList();
   const chatSort = useUiStore((s) => s.chatSort);
   const groupSort = useUiStore((s) => s.groupSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const folderOrder = useUiStore((s) => s.folderOrder);
   const fresh = useMemo(
     () =>
-      groupChats(Object.values(chats), {
+      groupChats(chats, {
         chatSort,
         groupSort,
         manualOrder,

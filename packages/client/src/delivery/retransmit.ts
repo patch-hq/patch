@@ -1,11 +1,13 @@
 // Sends that are held until the other end says it has them, and sent again on one fixed tick and whenever
 // the link is back. Every held send is safe to deliver twice: the receiver dedups.
 
+import { NOT_CONNECTED_MESSAGE } from '../connection/connection.js';
+
 /** How often what is still unanswered is sent again. */
 export const RETRANSMIT_MS = 5_000;
 
 export interface RetransmitterOptions<T> {
-  /** Sends one item; throws while there is no link, and the item stays held. */
+  /** Sends one item; throws the not-connected error while there is no link, and the item stays held. */
   send: (item: T) => void;
   /** Whether a tick may send now; false waits for the next one. */
   ready?: () => boolean;
@@ -23,8 +25,8 @@ export class Retransmitter<T> {
   /** Send now, then hold until `ack`. A second hold under the same id replaces the first. */
   hold(id: string, item: T): void {
     this.held.set(id, item);
-    this.attempt(item);
     this.arm();
+    this.attempt(item);
   }
 
   /** Holds an item without sending it: what a previous run left unanswered. */
@@ -43,7 +45,7 @@ export class Retransmitter<T> {
 
   /** The link is back: send what is held, in the order it was asked, or only the items `only` accepts. */
   redeliver(only?: (item: T) => boolean): void {
-    for (const item of [...this.held.values()]) if (!only || only(item)) this.attempt(item);
+    this.attemptAll([...this.held.values()].filter((item) => !only || only(item)));
   }
 
   get(id: string): T | undefined {
@@ -66,9 +68,23 @@ export class Retransmitter<T> {
   private attempt(item: T): void {
     try {
       this.opts.send(item);
-    } catch {
-      // No link: the item stays held, and the next tick or redelivery sends it.
+    } catch (err) {
+      // No link: the item stays held, and the next tick or redelivery sends it. Any other failure is real.
+      if ((err as Error).message !== NOT_CONNECTED_MESSAGE) throw err;
     }
+  }
+
+  /** Sends each item, whatever happens to the others, then throws the first real failure. */
+  private attemptAll(items: T[]): void {
+    const failures: unknown[] = [];
+    for (const item of items) {
+      try {
+        this.attempt(item);
+      } catch (err) {
+        failures.push(err);
+      }
+    }
+    if (failures.length > 0) throw failures[0];
   }
 
   private arm(): void {
@@ -76,11 +92,13 @@ export class Retransmitter<T> {
     this.timer = setTimeout(() => {
       this.timer = null;
       const ready = this.opts.ready?.() ?? true;
+      const due: T[] = [];
       for (const [id, item] of [...this.held]) {
         this.opts.tick?.(id, item);
-        if (ready && this.held.has(id)) this.attempt(item);
+        if (ready && this.held.has(id)) due.push(item);
       }
       if (this.held.size > 0) this.arm();
+      this.attemptAll(due);
     }, this.opts.retryMs ?? RETRANSMIT_MS);
   }
 

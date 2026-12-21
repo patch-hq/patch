@@ -2,32 +2,32 @@
 // is surface-local, persisted per user across reloads, and rides every `chat.input` so the host
 // removes the disabled tools from the model's context for the turn.
 //
-// NO FALLBACK: a corrupt/absent blob yields an empty set (a legitimate
-// first-run "every tool on" state), never a silently-wrong gating.
+// A copy that cannot be read is told of and read as every tool on: the user switches them off again.
 
 import { create } from 'zustand';
-import { platform } from '../platform.js';
+import { errorCopy } from '@patch/wire';
+import { platform, whenConfigured } from '../platform.js';
 
 const STORAGE_KEY = 'patch.tools.disabledByChat.v1';
 
-/** Read + sanitise the persisted OFF set. Exported for direct branch testing;
- *  the store calls it once at init. Junk (non-arrays, non-strings, empty lists,
- *  corrupt JSON, non-object roots) is dropped to a first-run empty set. */
-export function loadDisabledFromStorage(): Record<string, string[]> {
+/** The tools switched off per chat, as last saved; a chat with none left off, or a name that is not text, is not kept. */
+function load(): Record<string, string[]> {
+  const raw = platform().storage.getString(STORAGE_KEY);
+  if (raw === undefined) return {};
   try {
-    const raw = platform().storage.getString(STORAGE_KEY);
-    if (!raw) return {};
     const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== 'object' || parsed === null) return {};
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+      throw new Error('expected an object of chats');
     const out: Record<string, string[]> = {};
-    for (const [chatId, list] of Object.entries(parsed as Record<string, unknown>)) {
-      if (Array.isArray(list)) {
-        const names = list.filter((n): n is string => typeof n === 'string');
-        if (names.length > 0) out[chatId] = names;
-      }
+    for (const [chatId, list] of Object.entries(parsed)) {
+      const names = Array.isArray(list)
+        ? list.filter((n): n is string => typeof n === 'string')
+        : [];
+      if (names.length > 0) out[chatId] = names;
     }
     return out;
-  } catch {
+  } catch (err) {
+    platform().toast.error(errorCopy.title('loadToolsFailed'), { detail: err as Error });
     return {};
   }
 }
@@ -45,14 +45,12 @@ interface ToolsState {
   disabledFor(chatId: string): string[];
   /** Flip a tool's on/off state for a chat (persisted). */
   toggle(chatId: string, name: string): void;
-  /** Reset (tests). */
-  _reset(): void;
 }
 
 const EMPTY: string[] = [];
 
 export const useToolsStore = create<ToolsState>((set, get) => ({
-  disabledByChat: loadDisabledFromStorage(),
+  disabledByChat: {},
   isDisabled(chatId, name) {
     return (get().disabledByChat[chatId] ?? EMPTY).includes(name);
   },
@@ -69,8 +67,6 @@ export const useToolsStore = create<ToolsState>((set, get) => ({
     persist(next);
     set({ disabledByChat: next });
   },
-  _reset() {
-    persist({});
-    set({ disabledByChat: {} });
-  },
 }));
+
+whenConfigured(() => useToolsStore.setState({ disabledByChat: load() }));

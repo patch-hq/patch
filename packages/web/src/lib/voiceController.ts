@@ -18,7 +18,7 @@ import { startDictationPreview, type DictationPreview } from './dictationPreview
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
 import { api } from '../api/rest.js';
 import { useVoiceStore, type VoiceNoteGesture } from '../stores/voiceStore.js';
-import { useChatStore, usePreferencesStore } from '@patch/client';
+import { useChatStore, requirePreferences } from '@patch/client';
 import { ensureVoiceReady } from './voiceReadiness.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { watchCallDevices } from './callAudio.js';
@@ -310,12 +310,7 @@ export function cancelVoiceNote(): void {
 export async function startCall(chatId: string): Promise<void> {
   // A call live on another chat comes here instead of nothing happening (spec/07 § A call stays on its chat).
   if (callSurface.switchTo(chatId)) return;
-  const { preferences, loaded } = usePreferencesStore.getState();
-  if (!loaded) {
-    useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
-    return;
-  }
-  if (preferences.callMode === 'direct') return startDirectCall(chatId);
+  if (requirePreferences().callMode === 'direct') return startDirectCall(chatId);
   return startVoiceCall(chatId);
 }
 
@@ -353,7 +348,7 @@ export async function startVoiceCall(
   }
   // A video call on a voice agent that takes no video is refused before it dials, with why.
   if (opts.video !== undefined) {
-    const support = videoSupport(usePreferencesStore.getState().preferences.voiceAgent);
+    const support = videoSupport(requirePreferences().voiceAgent);
     if (!support.supported) {
       useUiStore
         .getState()

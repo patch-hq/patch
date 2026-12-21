@@ -1,28 +1,21 @@
 // Whether a phone is paired to this account: the first-run pairing step waits
-// on it, and Getting started ticks "Pair your phone" from it. Plain polling
-// rather than a query, so the sidebar card needs no query client of its own.
-import { useEffect, useState } from 'react';
-import { api } from '../api/rest.js';
+// on it, and Getting started ticks "Pair your phone" from it. The device list
+// is not pushed, so a caller that is waiting for the pairing says how often the
+// settings store should read it again; every other caller sees what the store holds.
+import { useEffect } from 'react';
+import { usePreferencesStore } from '@patch/client';
 
-/** Null until the account's device list has loaded (or while it cannot be read). */
-export function usePairedPhone(pollMs = 15_000): boolean | null {
-  const [paired, setPaired] = useState<boolean | null>(null);
+/** Null until the account's device list has loaded. */
+export function usePairedPhone(pollMs?: number): boolean | null {
+  const paired = usePreferencesStore(
+    (s) => s.details?.devices.some((d) => d.surfaceKind === 'mobile') ?? null,
+  );
   useEffect(() => {
-    let live = true;
-    const read = (): void => {
-      api.settings().then(
-        (s) => {
-          if (live) setPaired(s.devices.some((d) => d.surfaceKind === 'mobile'));
-        },
-        (e: unknown) => console.warn('could not read linked devices', e),
-      );
-    };
+    if (pollMs === undefined) return;
+    const read = (): void => void usePreferencesStore.getState().load();
     read();
     const t = setInterval(read, pollMs);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
+    return () => clearInterval(t);
   }, [pollMs]);
   return paired;
 }

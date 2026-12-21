@@ -125,7 +125,7 @@ beforeEach(() => {
 
 describe('Chats tab view row', () => {
   it('has no Batch chip while experimental features are off', () => {
-    usePreferencesStore.getState()._reset();
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     const r = renderRN(<ChatsScreen />);
     expect(queryHost(r.root, byTestId('chats-view-chip-unread'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('chats-view-chip-batch'))).toBeNull();

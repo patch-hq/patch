@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { Layers, Plus } from 'lucide-react';
 import { startPadsPolling, usePadsStore } from '../stores/padsStore.js';
-import { useChatRows } from '@patch/client';
+import { useChatRowsOf } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { openRef } from '../lib/open.js';
@@ -55,11 +55,12 @@ export function PadsPage(): JSX.Element {
   const pads = usePadsStore((s) => s.pads);
   const error = usePadsStore((s) => s.error);
   useEffect(() => startPadsPolling(5000), []);
-  const chats = useChatRows();
+  const chatIds = (pads ?? []).map((p) => p.chatId);
+  const chatRows = useChatRowsOf(chatIds);
   const [query, setQuery] = useState('');
 
   const chatName = (chatId: string): string => {
-    const name = chats[chatId]?.name;
+    const name = chatRows[chatIds.indexOf(chatId)]?.name;
     return name === undefined ? chatId : deriveChatTitle(name);
   };
 
@@ -74,7 +75,7 @@ export function PadsPage(): JSX.Element {
     }
     // Pads for no particular app come after the named apps.
     return [...out].sort(([a], [b]) => Number(a === OTHER) - Number(b === OTHER));
-  }, [pads, query, chats]);
+  }, [pads, query, chatRows]);
 
   if (error && pads === null) {
     return (

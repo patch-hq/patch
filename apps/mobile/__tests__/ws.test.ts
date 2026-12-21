@@ -18,6 +18,7 @@ import {
   type Connection,
   usePreferencesStore,
   useTimersStore,
+  requirePreferences,
 } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
@@ -32,6 +33,7 @@ import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
 import { callRecord, clearCalls } from './testUtils/calls';
 import { callSurface } from '../src/lib/callSurface';
 import { useTerminalStore } from '../src/stores/terminalStore';
+import '../src/lib/outbox';
 import { useUiStore } from '../src/stores/uiStore';
 import { useOutageStore } from '../src/stores/outageStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
@@ -811,10 +813,10 @@ describe('message dispatch', () => {
         hosts: [],
       });
     sock.emitMessage(changed(3, 5));
-    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(requirePreferences().chatNameInterval).toBe(5);
     expect(usePreferencesStore.getState().shared?.version).toBe(3);
     sock.emitMessage(changed(2, 9));
-    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(requirePreferences().chatNameInterval).toBe(5);
   });
 
   // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
@@ -860,7 +862,7 @@ describe('message dispatch', () => {
   // own store, unbatched, not through the chat fold.
   it('patch.terminal.* frames land in the terminal store at once', () => {
     const sock = open();
-    useTerminalStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
     useTerminalStore.getState().start('t1', 'd1', '/srv');
     sock.emitMessage(
       JSON.stringify({ type: 'patch.terminal.ready', sessionId: 't1', cwd: '/srv', pty: true }),

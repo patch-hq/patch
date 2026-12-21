@@ -480,7 +480,8 @@ export function WithSettings({
   const shared = usePreferencesStore((s) => s.shared);
   const details = usePreferencesStore((s) => s.details);
   const error = usePreferencesStore((s) => s.error);
-  if (details) return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
+  if (details && preferences)
+    return <>{children({ ...details, preferences, ...(shared ? { shared } : {}) })}</>;
   if (error) {
     return (
       <View style={{ padding: space.md }}>

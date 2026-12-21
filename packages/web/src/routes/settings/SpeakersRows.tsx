@@ -7,7 +7,7 @@
 // be is three levels, with the exact cut-off under Advanced; recent voices show
 // each one's score and who it matched.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
@@ -78,7 +78,7 @@ function ago(at: number): string {
 
 /** The rows of the Who is speaking section. */
 export function SpeakersRows(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
   const profiles = prefs.voiceProfiles;
   const recognises = speakersRecognised(prefs.callMode, prefs.voiceAgent.provider);
   const engine =
@@ -271,7 +271,7 @@ function ProfileCard({
   all: VoiceProfile[];
   update: (id: string, change: (p: VoiceProfile) => VoiceProfile) => Promise<boolean>;
 }): JSX.Element {
-  const guestPrompt = usePreferencesStore((s) => s.preferences.voiceGuestPrompt);
+  const guestPrompt = usePreference((p) => p.voiceGuestPrompt);
   const [recording, setRecording] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);

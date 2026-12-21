@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import {
@@ -7,7 +8,7 @@ import {
   usePresenceStore,
   useComposerDraftStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
+  requirePreferences,
 } from '@patch/client';
 import { Composer } from '../components/Composer.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -88,7 +89,7 @@ function setRunning(running: boolean): void {
 
 describe('Composer', () => {
   beforeEach(() => {
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useChatStore.setState({ chats: {} });
     clearSharedAccounts();
     usePresenceStore.getState().setConnection('connected');
@@ -1556,7 +1557,7 @@ describe('Composer', () => {
     });
 
     it('opens the dictation setup window when dictation needs a key the account lacks', () => {
-      const prefs = usePreferencesStore.getState().preferences;
+      const prefs = requirePreferences();
       const prevHosts = usePresenceStore.getState().hosts;
       usePreferencesStore.setState({
         preferences: {
@@ -1739,17 +1740,17 @@ describe('Composer', () => {
       const setEngine = (computer: 'deepgram' | 'elevenlabs' | 'whisper'): void =>
         usePreferencesStore.setState({
           preferences: {
-            ...DEFAULT_PREFERENCES,
+            ...DEFAULT_SHARED_SETTINGS,
             ...EXPERIMENTAL_ON,
             voiceConfig: {
-              ...DEFAULT_PREFERENCES.voiceConfig,
-              dictation: { ...DEFAULT_PREFERENCES.voiceConfig.dictation, computer },
+              ...DEFAULT_SHARED_SETTINGS.voiceConfig,
+              dictation: { ...DEFAULT_SHARED_SETTINGS.voiceConfig.dictation, computer },
             },
           },
         });
       afterEach(() =>
         usePreferencesStore.setState({
-          preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+          preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
         }),
       );
 

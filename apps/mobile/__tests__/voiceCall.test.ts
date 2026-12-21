@@ -6,7 +6,7 @@
 // FakeCallTransport double for the native session (its microphone, heartbeat
 // echo and playback are native: CallTransport.kt, CallFramesTest.kt).
 
-import { callCommands } from '@patch/client';
+import { callCommands, usePreferencesStore } from '@patch/client';
 import { onAppEvent } from '../src/lib/appEvents';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
@@ -112,7 +112,8 @@ afterEach(() => {
 // reads the account's one call mode.
 describe('startCall follows the account call mode', () => {
   const withMode = async (callMode: 'proxy' | 'direct' | null): Promise<void> => {
-    putSettings(callMode === null ? null : ({ preferences: { callMode } } as never));
+    if (callMode === null) usePreferencesStore.setState({ preferences: null });
+    else putSettings({ preferences: { callMode } } as never);
   };
 
   it('proxy opens a voice agent call and never a direct one', async () => {
@@ -135,10 +136,9 @@ describe('startCall follows the account call mode', () => {
   it('refuses loudly before the settings have loaded', async () => {
     await withMode(null);
     const { startCall } = await import('../src/lib/voiceCall');
-    await startCall('c1');
+    await expect(startCall('c1')).rejects.toThrow('before they loaded');
     expect(startDirectCallMock).not.toHaveBeenCalled();
     expect(voiceTokenMock).not.toHaveBeenCalled();
-    expect(useUiStore.getState().errors.length).toBe(1);
   });
 });
 

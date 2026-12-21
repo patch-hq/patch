@@ -2,7 +2,7 @@
 // All/Edited filter, the editor with its slots, Compare with default, Save and Reset, the server's
 // refusal shown under the prompt it names, the "not sent" marks, and the anchor a link lands on.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PROMPT_CATALOGUE } from '@patch/wire';
@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 const serve = () => {
-  const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+  const server = preferencesServer(() => ({ ...requirePreferences() }));
   vi.stubGlobal('fetch', makeFetch({}, server.handler));
   return server;
 };
@@ -95,7 +95,7 @@ describe('Settings → Prompts', () => {
     const server = serve();
     usePreferencesStore.setState({
       preferences: {
-        ...usePreferencesStore.getState().preferences,
+        ...requirePreferences(),
         promptOverrides: {
           'goal.judge.core': { text: 'Mine {goals}', baseHash: 'x', editedAt: 1 },
         },
@@ -163,7 +163,7 @@ describe('Settings → Prompts', () => {
     serve();
     usePreferencesStore.setState({
       preferences: {
-        ...usePreferencesStore.getState().preferences,
+        ...requirePreferences(),
         promptOverrides: { 'note.goal-set': { text: 'Goal: {goal}', baseHash: 'x', editedAt: 1 } },
       },
     });
@@ -193,7 +193,7 @@ describe('Settings → Prompts', () => {
     serve();
     usePreferencesStore.setState({
       preferences: {
-        ...usePreferencesStore.getState().preferences,
+        ...requirePreferences(),
         promptOverrides: {
           'note.goal-set': { text: 'Goal: {goal}', baseHash: 'old', editedAt: 1 },
         },

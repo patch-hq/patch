@@ -16,12 +16,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import {
-  useChatStore,
-  usePresenceStore,
-  type SettingsResponse,
-  usePreferencesStore,
-} from '@patch/client';
+import { useChatStore, usePresenceStore, type SettingsResponse } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
@@ -66,7 +61,6 @@ function seed(extra: Record<string, unknown> = {}): void {
 beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
-  usePreferencesStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });

@@ -55,4 +55,6 @@ configureDelivery({
 
 configureDrafts(webDraftsPlatform);
 
-usePreferencesStore.subscribe((s) => setAutoUpdateHosts(s.preferences.autoUpdateHosts));
+usePreferencesStore.subscribe((s) => {
+  if (s.preferences) setAutoUpdateHosts(s.preferences.autoUpdateHosts);
+});

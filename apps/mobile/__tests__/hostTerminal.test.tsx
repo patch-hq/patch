@@ -91,8 +91,8 @@ describe('Host terminal', () => {
     wsMock.send.mockReset();
     wsMock.safeSend.mockReset();
     listSpy.mockReset();
-    useTerminalStore.getState()._reset();
-    useFolderStore.getState()._reset();
+    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
+    useFolderStore.setState(useFolderStore.getInitialState(), true);
     usePresenceStore.setState({ hosts: {} });
     useUiStore.setState({ errors: [] });
   });

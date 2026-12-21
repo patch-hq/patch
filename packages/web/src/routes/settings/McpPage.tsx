@@ -12,6 +12,7 @@ import {
   type HostPresence,
   usePreferencesStore,
   useExperimental,
+  usePreference,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
@@ -119,24 +120,21 @@ export function mcpListProblem(list: McpServerConfig[]): string | null {
 
 export function McpPage(): JSX.Element {
   const [adding, setAdding] = useState(false);
-  const loaded = usePreferencesStore((s) => s.loaded);
   return (
     <SettingsPage
       intro="Outside tools every chat gets on any host, beside Patch's own."
       title="Tools (MCP)"
       testid="settings-mcp"
       actions={
-        loaded ? (
-          <button
-            type="button"
-            className="btn btn-primary"
-            data-testid="mcp-add"
-            onClick={() => setAdding(true)}
-            disabled={adding}
-          >
-            Add MCP server
-          </button>
-        ) : null
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-testid="mcp-add"
+          onClick={() => setAdding(true)}
+          disabled={adding}
+        >
+          Add MCP server
+        </button>
       }
     >
       <ServerList adding={adding} onAddDone={() => setAdding(false)} />
@@ -228,7 +226,7 @@ function ServerList({
 }): JSX.Element {
   const [editing, setEditing] = useState<string | null>(null);
   const pushError = useUiStore((s) => s.pushError);
-  const preferences = usePreferencesStore((s) => s.preferences);
+  const preferences = usePreference((p) => p);
   const hosts = usePresenceStore((s) => s.hosts);
   const servers = preferences.harnessMcpServers;
   const tokened = usePreferencesStore((s) => s.shared?.secrets.mcpTokens) ?? [];

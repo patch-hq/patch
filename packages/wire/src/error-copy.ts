@@ -153,6 +153,7 @@ const TITLES = {
   loadChatsFailed: 'Couldn’t load chats',
   loadProjectsFailed: 'Couldn’t load projects',
   loadSettingsFailed: 'Couldn’t load settings',
+  loadToolsFailed: 'Couldn’t load tool switches',
   loadModelsFailed: 'Couldn’t load models',
   loadListFailed: 'Couldn’t load list',
   loadFilesFailed: 'Couldn’t load files',

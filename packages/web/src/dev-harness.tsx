@@ -73,6 +73,7 @@ import {
   useBatchView,
   usePreferencesStore,
   setModelCatalog,
+  requirePreferences,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -100,7 +101,7 @@ import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
-import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, type TaskArea, type TaskItem, type TaskOp } from '@patch/wire';
 import type { WireEvent } from '@patch/wire';
 import { runSearchChord } from './lib/searchTarget.js';
 import { useZenMode } from './lib/zenMode.js';
@@ -3853,14 +3854,14 @@ useChatStore.getState().applyEvent({
 // the panel above reads (spec/02 § Provider-level context) — otherwise it is
 // left at the store's own default (`summary`), exercised by every other e2e
 // spec in this harness.
+usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
 const verbosityParam = new URLSearchParams(window.location.search).get('providerContextVerbosity');
 if (verbosityParam === 'off' || verbosityParam === 'summary' || verbosityParam === 'full') {
   usePreferencesStore.setState({
     preferences: {
-      ...usePreferencesStore.getState().preferences,
+      ...requirePreferences(),
       providerContextVerbosity: verbosityParam,
     },
-    loaded: true,
   });
 }
 // The experimental features are off by default in the product, but the specs
@@ -3871,7 +3872,7 @@ const harnessParams = new URLSearchParams(window.location.search);
 const harnessExperimental = harnessParams.get('experimentalFeatures') !== 'off';
 usePreferencesStore.setState({
   preferences: {
-    ...usePreferencesStore.getState().preferences,
+    ...requirePreferences(),
     ...Object.fromEntries(
       EXPERIMENTAL_FEATURES.filter(
         (f) => f.key !== 'experimentalTriage' && f.key !== 'experimentalInbox',
@@ -3879,7 +3880,6 @@ usePreferencesStore.setState({
     ),
     experimentalTriage: harnessParams.get('triage') !== 'off',
   },
-  loaded: true,
 });
 usePresenceStore.getState().setConnection('connected');
 // The `auth.ok` greeting, as the server replays it: one registered host, online,
@@ -3966,9 +3966,8 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
   usePresenceStore.getState().setHostFolders('d2', ['/Users/dev/code'], []);
 }
 
-// The fixtures seed more timelines than a surface keeps, and no history source backs them:
-// while they load every chat counts as shown, then all of them are kept as recently shown.
-chatPlatform().recentChats = 1000;
+// The fixtures seed more timelines than a surface keeps, and no history source backs them: while they
+// load every chat counts as shown, then each is shown in turn and the full set is put back.
 const fixtureTimelines = useChatStore.getState().timelines;
 chatPlatform().isShown = surfaceShown;
 for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
@@ -4043,6 +4042,31 @@ else if (params.get('counts') !== 'route') {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
+    );
+  }) as typeof window.fetch;
+}
+
+// The harness is its own server for settings where a spec has not stubbed them: the account it seeded,
+// with nothing linked.
+{
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const res = await prevFetch(input, init);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const isRead =
+      (init?.method ?? 'GET') === 'GET' &&
+      new URL(url, window.location.origin).pathname === '/api/settings';
+    if (res.ok || !isRead) return res;
+    return new Response(
+      JSON.stringify({
+        account: null,
+        devices: [],
+        push: { tokenCount: 0 },
+        daemon: { registered: true, status: 'online', lastConnectedAt: null },
+        projectFolders: [],
+        preferences: usePreferencesStore.getState().preferences,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
     );
   }) as typeof window.fetch;
 }

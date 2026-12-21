@@ -3,10 +3,8 @@
 // ORDERING ONLY — the fetched skill set and the typed prefix filter are
 // untouched.
 //
-// One storage key per folder (no JSON blob to parse, so no corrupt-value
-// branch to swallow). A stored name that is no longer in the folder's list
-// simply doesn't match and the list keeps its natural order — a legitimate
-// first-run / removed-skill state, not a hidden error.
+// One storage key per folder. A stored name that is not in the folder's list
+// matches nothing, and the list keeps its natural order.
 
 import { platform } from '../platform.js';
 

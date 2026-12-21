@@ -15,6 +15,7 @@ import {
   type SharedState,
   usePreferencesStore,
   type UsageScope,
+  usePreference,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { useMemo } from 'react';
@@ -259,8 +260,8 @@ function acpEntry(
 /** Claude, ChatGPT, then every ACP agent that takes an API key, as the page draws them. */
 export function useProviderEntries(): ProviderEntry[] | null {
   const shared = usePreferencesStore((s) => s.shared);
-  const strategies = usePreferencesStore((s) => s.preferences.accountStrategy);
-  const configured = usePreferencesStore((s) => s.preferences.acpAgents);
+  const strategies = usePreference((p) => p.accountStrategy);
+  const configured = usePreference((p) => p.acpAgents);
   const hosts = usePresenceStore((s) => s.hosts);
   return useMemo(() => {
     if (shared === null) return null;

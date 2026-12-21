@@ -1,4 +1,4 @@
-import { usePreferencesStore, type LinkedDevice } from '@patch/client';
+import { usePreferencesStore, type AccountPreferences, type LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Keyboard, type TextInputInstance } from 'react-native';
 import { errorCopy } from '@patch/wire';
@@ -9,13 +9,13 @@ import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
 import type { SendFlags } from './useSendPipeline';
 
-type Settings = Pick<ReturnType<typeof usePreferencesStore.getState>, 'preferences'> & {
-  devices: LinkedDevice[];
-};
+type Settings = { preferences: AccountPreferences; devices: LinkedDevice[] };
 
 function loadedSettings(): Settings | null {
   const { preferences, details } = usePreferencesStore.getState();
-  return details === null ? null : { preferences, devices: details.devices };
+  return details === null || preferences === null
+    ? null
+    : { preferences, devices: details.devices };
 }
 
 /** Run `go` with the account settings: at once when loaded, else once they have loaded (or say why they cannot). */

@@ -12,7 +12,6 @@ import {
   usePresenceStore,
   useNewChatDraftStore,
   useComposerDraftStore,
-  usePreferencesStore,
 } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
@@ -82,7 +81,6 @@ beforeEach(() => {
   });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
-  usePreferencesStore.getState()._reset();
   modelsSpy.mockResolvedValue({
     models: [
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },

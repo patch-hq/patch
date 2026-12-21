@@ -201,10 +201,11 @@ test('nothing renders empty or finished before the server has answered', async (
     );
     await trackSockets(page, { reach: () => false });
     await page.goto(`${stack.appUrl}/app/chats/${SMALL}`);
-    await expect(page.getByTestId('sidebar-skeleton')).toBeVisible();
+    // A device that holds no settings waits for them before it draws the app.
+    await expect(page.getByTestId('settings-loading')).toBeAttached();
     // Give any wrongly drawn empty state time to appear.
     await page.waitForTimeout(1500);
-    await expect(page.getByTestId('sidebar-skeleton')).toBeVisible();
+    await expect(page.getByTestId('settings-loading')).toBeAttached();
     await expect(page.getByTestId('no-chat')).toHaveCount(0);
     await expect(page.getByTestId('empty-chat')).toHaveCount(0);
     await expect(page.getByTestId('attention-empty')).toHaveCount(0);

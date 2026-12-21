@@ -45,7 +45,7 @@ function host(hostId: string, hostName: string, online: boolean, recent: string[
 const row = { chatId: 'c1', hostId: 'mac', folder: '/Users/tom/wpp/Unite' } as ChatRow;
 
 function render(ui: ReactElement) {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   openRef(chat('c1'));
   return rtlRender(
     <MemoryRouter initialEntries={['/chats/c1']}>

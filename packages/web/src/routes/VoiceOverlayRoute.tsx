@@ -13,14 +13,14 @@ import { useEffect } from 'react';
 import { Mic } from 'lucide-react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatRows, useChatStore } from '@patch/client';
+import { useChatRow, useChatStore } from '@patch/client';
 import { Waveform } from '../components/Waveform.js';
 import { startVoiceNote, sendVoiceNote, cancelVoiceNote } from '../lib/voiceController.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 
 export function VoiceOverlayRoute(): JSX.Element {
   const note = useVoiceStore((s) => s.note);
-  const chats = useChatRows();
+  const noteChatName = useChatRow(note?.chatId ?? '')?.name;
 
   useEffect(() => {
     function onKey(e: KeyboardEvent): void {
@@ -53,7 +53,7 @@ export function VoiceOverlayRoute(): JSX.Element {
     });
   }, []);
 
-  const name = note ? (chats[note.chatId]?.name ?? note.chatId) : 'Manager';
+  const name = note ? (noteChatName ?? note.chatId) : 'Manager';
   const transcript = note?.transcript ?? '';
   const level = note?.level ?? 0;
   const listening = note !== null && !note.sending;

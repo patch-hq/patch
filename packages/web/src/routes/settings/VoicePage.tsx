@@ -3,7 +3,7 @@
 // voice devices, who is speaking, agents calling you, the instructions, spoken
 // alerts and usage. Dictation and Meetings have their own pages.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreference, type AccountPreferences } from '@patch/client';
 import type { JSX, ReactNode } from 'react';
 import { useState } from 'react';
 import { Toggle } from '../../components/Toggle.js';
@@ -84,9 +84,8 @@ export function VoicePage(): JSX.Element {
 
 /** How a call is answered, and the voice agent that answers it when it is the voice agent. */
 function CallGroup(): JSX.Element {
-  const callMode = usePreferencesStore((s) => s.preferences.callMode);
-  const minutes = usePreferencesStore((s) => s.preferences.pauseWhenQuietMinutes);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const callMode = usePreference((p) => p.callMode);
+  const minutes = usePreference((p) => p.pauseWhenQuietMinutes);
   return (
     <Group label="Call" testid="settings-calls">
       <Row title="Call with" testid="call-mode-row" className="stack set-row-choices">
@@ -95,7 +94,6 @@ function CallGroup(): JSX.Element {
           options={['direct', 'proxy'] as const}
           labels={{ direct: 'Chat’s agent', proxy: 'Voice agent' }}
           value={callMode}
-          disabled={!loaded}
           testid="call-mode"
           onChange={(next) => void patchShared('call mode', { callMode: next })}
         />
@@ -117,7 +115,6 @@ function CallGroup(): JSX.Element {
           options={QUIET_OPTIONS}
           labels={QUIET_LABELS}
           value={String(minutes) as QuietOption}
-          disabled={!loaded}
           testid="pause-when-quiet"
           onChange={(next) =>
             void patchShared('pause when quiet', {
@@ -133,8 +130,7 @@ function CallGroup(): JSX.Element {
 
 /** How many of the chat's last messages the voice agent starts a call knowing (spec/07 § Keeping voice and text as one conversation). */
 function StartMessagesRow(): JSX.Element {
-  const value = usePreferencesStore((s) => s.preferences.voiceStartMessages);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const value = usePreference((p) => p.voiceStartMessages);
   return (
     <Row title="Messages the voice starts with" testid="voice-start-messages-row">
       <PositiveNumberInput
@@ -142,7 +138,6 @@ function StartMessagesRow(): JSX.Element {
         integer
         ariaLabel="Messages the voice starts with"
         testid="voice-start-messages"
-        disabled={!loaded}
         onCommit={(next) => void patchShared('voice start messages', { voiceStartMessages: next })}
       />
     </Row>
@@ -151,8 +146,7 @@ function StartMessagesRow(): JSX.Element {
 
 /** How sharp a video call's frames are (spec/07 § Video on a call). */
 function VideoGroup(): JSX.Element {
-  const sharpness = usePreferencesStore((s) => s.preferences.videoSharpness);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const sharpness = usePreference((p) => p.videoSharpness);
   return (
     <Group label="Video" testid="settings-video">
       <Row title="Video sharpness" testid="video-sharpness-row" className="stack set-row-choices">
@@ -165,7 +159,6 @@ function VideoGroup(): JSX.Element {
             ) as Record<VideoSharpness, string>
           }
           value={sharpness}
-          disabled={!loaded}
           testid="video-sharpness"
           onChange={(next) => void patchShared('video sharpness', { videoSharpness: next })}
         />
@@ -176,8 +169,7 @@ function VideoGroup(): JSX.Element {
 
 /** What any call may cost before it warns or ends (spec/07 § Spend guards). */
 function CostGroup(): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const prefs = usePreference((p) => p);
   return (
     <Group label="Cost" testid="settings-cost">
       <Row title="Warn when a call costs" testid="call-cost-warn-row">
@@ -185,7 +177,6 @@ function CostGroup(): JSX.Element {
           value={prefs.callCostWarnUsd}
           ariaLabel="Warn when a call costs (US dollars)"
           testid="call-cost-warn"
-          disabled={!loaded}
           onCommit={(next) => void patchShared('call cost warning', { callCostWarnUsd: next })}
         />
         <span className="set-unit">USD</span>
@@ -193,7 +184,6 @@ function CostGroup(): JSX.Element {
       <Row title="End a call at a cost" testid="call-cost-stop-row">
         <Toggle
           checked={prefs.callCostAutoStop}
-          disabled={!loaded}
           testid="call-cost-stop"
           onChange={(on) => void patchShared('call cost limit', { callCostAutoStop: on })}
         />
@@ -204,7 +194,6 @@ function CostGroup(): JSX.Element {
             value={prefs.callCostAutoStopUsd}
             ariaLabel="End the call at (US dollars)"
             testid="call-cost-stop-usd"
-            disabled={!loaded}
             onCommit={(next) => void patchShared('call cost limit', { callCostAutoStopUsd: next })}
           />
           <span className="set-unit">USD</span>
@@ -231,7 +220,7 @@ function MoreGroup({
   open: Set<Section>;
   onOpen: (s: Section) => void;
 }): JSX.Element {
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
   const { devices } = useVoiceDevices();
   const people = prefs.voiceProfiles.length;
   const hosts = usePresenceStore((s) => s.hosts);
@@ -321,9 +310,7 @@ function MoreRow({
 }
 
 /** Instructions: Default until the user has written any of them. */
-function instructionsSummary(
-  prefs: ReturnType<typeof usePreferencesStore.getState>['preferences'],
-): string {
+function instructionsSummary(prefs: AccountPreferences): string {
   const custom =
     prefs.voiceInstructions !== DEFAULT_VOICE_INSTRUCTIONS ||
     prefs.voiceRelayHandoffAnswer !== DEFAULT_VOICE_RELAY_HANDOFF_ANSWER ||
@@ -336,9 +323,8 @@ function instructionsSummary(
 
 /** Agents calling you (spec/07 § Agent-initiated voice). */
 function AgentsCallingRows(): JSX.Element {
-  const canCall = usePreferencesStore((s) => s.preferences.agentsCanCall);
-  const autoAnswer = usePreferencesStore((s) => s.preferences.agentCallAutoAnswer);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const canCall = usePreference((p) => p.agentsCanCall);
+  const autoAnswer = usePreference((p) => p.agentCallAutoAnswer);
   return (
     <Disclosure
       title="Agents calling you"
@@ -348,7 +334,6 @@ function AgentsCallingRows(): JSX.Element {
       <Row title="Agents can call you" testid="agents-can-call-row">
         <Toggle
           checked={canCall}
-          disabled={!loaded}
           testid="agents-can-call"
           onChange={(on) => void patchShared('agents can call you', { agentsCanCall: on })}
         />
@@ -357,7 +342,6 @@ function AgentsCallingRows(): JSX.Element {
         <Row title="Answer automatically in hands-free" testid="agent-call-auto-answer-row">
           <Toggle
             checked={autoAnswer}
-            disabled={!loaded}
             testid="agent-call-auto-answer"
             onChange={(on) => void patchShared('answer automatically', { agentCallAutoAnswer: on })}
           />
@@ -378,8 +362,7 @@ function useTtsVoices(engine: TtsBackendId): TtsVoiceList | undefined {
 /** The voice for the chosen speech engine, from that engine's own list. */
 function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
   const setting = TTS_VOICE_SETTING[engine];
-  const current = usePreferencesStore((s) => s.preferences[setting]);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const current = usePreference((p) => p[setting]);
   const list = useTtsVoices(engine);
   const voices = list !== undefined && 'voices' in list ? list.voices : undefined;
   const label = TTS_BACKEND_LABEL[engine];
@@ -404,7 +387,7 @@ function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
         aria-label="Voice"
         data-testid="tts-voice"
         value={shown ?? ''}
-        disabled={!loaded || voices === undefined}
+        disabled={voices === undefined}
         onChange={(e) => void patchShared('voice', { [setting]: e.target.value })}
       >
         {shown === undefined ? <option value="">—</option> : null}
@@ -425,7 +408,7 @@ function TtsVoiceRow({ engine }: { engine: TtsBackendId }): JSX.Element {
  * chat's agent.
  */
 function SpokenSpeechRows(): JSX.Element {
-  const ttsBackend = usePreferencesStore((s) => s.preferences.ttsBackend) ?? 'kokoro';
+  const ttsBackend = usePreference((p) => p.ttsBackend) ?? 'kokoro';
   const hosts = usePresenceStore((s) => s.hosts);
   const slowKokoro = Object.values(hosts).flatMap((h) =>
     h.host && (h.host.kokoroFirstChunkMs ?? 0) > 5000 ? [h.host] : [],

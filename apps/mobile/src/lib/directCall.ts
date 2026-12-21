@@ -61,7 +61,7 @@ import {
   useChatStore,
   usePresenceStore,
   accountKeys,
-  usePreferencesStore,
+  requirePreferences,
 } from '@patch/client';
 import { switchedSpeech } from '@patch/wire/call-bar';
 import { callChatName } from './callStatus';
@@ -428,11 +428,6 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
  */
 export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): Promise<void> {
   if (callInTheWay()) return;
-  const { loaded } = usePreferencesStore.getState();
-  if (!loaded) {
-    useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
-    return;
-  }
   const resolved = await resolveEngines(d);
   if (resolved === null) return;
   const store = useVoiceStore.getState();
@@ -450,7 +445,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
 
 /** The engines this phone's setup resolves to, or null when it cannot run and the reason has been said. */
 async function resolveEngines(d: DirectCallDeps): Promise<ResolvedDirectCall | null> {
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   let report: SpeechEngineReport;
   try {
     report = await currentSpeechEngines(d.mod ?? directCallModule());
@@ -526,7 +521,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     failLine('micFailed', 'Patch has no permission to use the microphone.');
     return;
   }
-  const prefs = usePreferencesStore.getState().preferences;
+  const prefs = requirePreferences();
   let runtime: DirectCall;
   try {
     const mod = deps.mod ?? directCallModule();

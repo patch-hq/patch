@@ -15,7 +15,7 @@ import {
   textOf,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { useChatStore, usePreferencesStore } from '@patch/client';
+import { useChatStore } from '@patch/client';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
 import { GoalEditorSheet, showGoalEditor } from '../src/components/goal/GoalEditorSheet';
@@ -121,12 +121,5 @@ describe('Goal editor', () => {
     const r = open();
     expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Existing');
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');
-  });
-
-  it('says so when the account’s settings have not loaded, rather than guessing a judge', () => {
-    usePreferencesStore.getState()._reset();
-    const r = open();
-    expect(hasText(r.root, 'Settings have not loaded')).toBe(true);
-    expect(queryHost(r.root, byTestId('goal-card'))).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 // FirstRunIntro — the short welcome on a new chat until dismissed. Remembered
 // per account (shared `introDismissed`), so it follows the user across surfaces.
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { writePreferences } from './settings/PreferenceSections';
@@ -9,7 +9,7 @@ import { fonts, radii, space, useTheme } from '../lib/theme';
 
 export function FirstRunIntro(): React.ReactElement | null {
   const colors = useTheme();
-  const hidden = usePreferencesStore((s) => !s.loaded || s.preferences.introDismissed);
+  const hidden = usePreference((p) => p.introDismissed);
   if (hidden) return null;
   return (
     <View

@@ -3,7 +3,7 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { SNOOZE_UNTIL_COMPLETE, needsGoal, snoozeChoices, type SnoozeChoice } from '@patch/wire';
-import { type ChatRow, usePreferencesStore } from '@patch/client';
+import { type ChatRow, usePreference } from '@patch/client';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
 export function SnoozeList({
@@ -19,10 +19,7 @@ export function SnoozeList({
   onCustom: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const prefs = usePreferencesStore((s) => s.preferences);
-  React.useEffect(() => {
-    if (!usePreferencesStore.getState().loaded) void usePreferencesStore.getState().load();
-  }, []);
+  const prefs = usePreference((p) => p);
   const hours = {
     morningHour: prefs.snoozeMorningHour,
     eveningHour: prefs.snoozeEveningHour,

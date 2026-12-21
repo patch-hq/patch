@@ -3,7 +3,7 @@
 // description, the lists read by a host, Agents calling you and Calls.
 // Everything that is not the call itself folds into a row that opens.
 
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { WireEvent } from '@patch/wire';
@@ -65,7 +65,7 @@ function fakeWs(): WireEvent[] {
 }
 
 function setup() {
-  const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
+  const server = preferencesServer(() => ({ ...requirePreferences() }));
   vi.stubGlobal('fetch', makeFetch({}, server.handler));
   return server;
 }
@@ -109,12 +109,12 @@ const pickModel = (provider: string, id: string): void => {
   fireEvent.click(screen.getByTestId(`voice-local-model-${provider}-${id}`));
 };
 const useLocal = (): void =>
-  usePreferencesStore.setState((s) => ({
+  usePreferencesStore.setState({
     preferences: {
-      ...s.preferences,
-      voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+      ...requirePreferences(),
+      voiceAgent: { ...requirePreferences().voiceAgent, provider: 'local' },
     },
-  }));
+  });
 
 describe('Voice agent', () => {
   it('provider writes only the provider', async () => {
@@ -139,12 +139,12 @@ describe('Voice agent', () => {
     fireEvent.click(await screen.findByTestId('voice-agent-provider-local'));
     await waitFor(() => expect(server.writes).toHaveLength(1));
     expect(agentWrite(server.writes[0]!).provider).toBe('local');
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
-        voiceAgent: { ...s.preferences.voiceAgent, provider: 'local' },
+        ...requirePreferences(),
+        voiceAgent: { ...requirePreferences().voiceAgent, provider: 'local' },
       },
-    }));
+    });
     // No provider model or voice lists: Local's own rows instead.
     expect(await screen.findByTestId('voice-local-stt')).toBeInTheDocument();
     setAccountKeys({ openai: true, gemini: true });
@@ -338,19 +338,19 @@ describe('Voice agent', () => {
         },
       },
     });
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
+        ...requirePreferences(),
         voiceAgent: {
-          ...s.preferences.voiceAgent,
+          ...requirePreferences().voiceAgent,
           provider: 'local',
           setups: {
-            ...s.preferences.voiceAgent.setups,
-            local: { ...s.preferences.voiceAgent.setups.local, tts: { backend: 'openai' } },
+            ...requirePreferences().voiceAgent.setups,
+            local: { ...requirePreferences().voiceAgent.setups.local, tts: { backend: 'openai' } },
           },
         },
       },
-    }));
+    });
     renderSettings('/settings/voice');
     const picker = (await screen.findByTestId('voice-local-voice')) as HTMLSelectElement;
     expect(picker.selectedOptions[0]).toHaveTextContent('alloy (default)');
@@ -361,19 +361,19 @@ describe('Voice agent', () => {
     setup();
     reportHost('d1', { hostName: 'hetzner', voiceCatalog: CATALOG });
     const speakWith = (backend: 'elevenlabs' | 'openai'): void =>
-      usePreferencesStore.setState((s) => ({
+      usePreferencesStore.setState({
         preferences: {
-          ...s.preferences,
+          ...requirePreferences(),
           voiceAgent: {
-            ...s.preferences.voiceAgent,
+            ...requirePreferences().voiceAgent,
             provider: 'local',
             setups: {
-              ...s.preferences.voiceAgent.setups,
-              local: { ...s.preferences.voiceAgent.setups.local, tts: { backend } },
+              ...requirePreferences().voiceAgent.setups,
+              local: { ...requirePreferences().voiceAgent.setups.local, tts: { backend } },
             },
           },
         },
-      }));
+      });
     speakWith('elevenlabs');
     renderSettings('/settings/voice');
     const row = await screen.findByTestId('voice-local-tts-row');
@@ -418,22 +418,22 @@ describe('Voice agent', () => {
   it('Local keeps a stored model its provider no longer lists selected, marked unavailable with why', async () => {
     setup();
     setAccountKeys({ openai: true });
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
+        ...requirePreferences(),
         voiceAgent: {
-          ...s.preferences.voiceAgent,
+          ...requirePreferences().voiceAgent,
           provider: 'local',
           setups: {
-            ...s.preferences.voiceAgent.setups,
+            ...requirePreferences().voiceAgent.setups,
             local: {
-              ...s.preferences.voiceAgent.setups.local,
+              ...requirePreferences().voiceAgent.setups.local,
               model: { provider: 'openai', id: 'gpt-4-retired' },
             },
           },
         },
       },
-    }));
+    });
     renderSettings('/settings/voice');
     await screen.findByTestId('voice-local-model');
     expect(screen.getByTestId('voice-local-model-trigger')).toHaveTextContent(
@@ -482,18 +482,18 @@ describe('Voice agent', () => {
 
   it('a stored model the provider no longer lists is shown as such, not swapped', async () => {
     setup();
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
+        ...requirePreferences(),
         voiceAgent: {
           provider: 'gemini',
           setups: {
-            ...s.preferences.voiceAgent.setups,
+            ...requirePreferences().voiceAgent.setups,
             gemini: { model: 'models/gone', sound: {} },
           },
         },
       },
-    }));
+    });
     renderSettings('/settings/voice');
     const select = (await screen.findByTestId('voice-agent-model')) as HTMLSelectElement;
     expect(select.value).toBe('models/gone');
@@ -502,18 +502,18 @@ describe('Voice agent', () => {
 
   it('ElevenLabs shows its own controls in order, with ElevenLabs defaults', async () => {
     setup();
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
+        ...requirePreferences(),
         voiceAgent: {
           provider: 'elevenlabs',
           setups: {
-            ...s.preferences.voiceAgent.setups,
+            ...requirePreferences().voiceAgent.setups,
             elevenlabs: { model: 'claude-haiku-4-5', voice: 'v-rachel', sound: {} },
           },
         },
       },
-    }));
+    });
     renderSettings('/settings/voice');
     await screen.findByTestId('voice-agent-sound');
     fireEvent.click(screen.getByTestId('voice-agent-sound-toggle'));
@@ -560,18 +560,18 @@ describe('Voice agent', () => {
 
   it('a sound control writes into the provider setup', async () => {
     const server = setup();
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
+        ...requirePreferences(),
         voiceAgent: {
           provider: 'elevenlabs',
           setups: {
-            ...s.preferences.voiceAgent.setups,
+            ...requirePreferences().voiceAgent.setups,
             elevenlabs: { model: 'claude-haiku-4-5', voice: 'v-rachel', sound: {} },
           },
         },
       },
-    }));
+    });
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('voice-agent-sound-toggle'));
     fireEvent.click(await screen.findByTestId('voice-agent-eagerness-eager'));
@@ -581,18 +581,18 @@ describe('Voice agent', () => {
 
   it('tone is kept per voice and saved when the box loses focus', async () => {
     const server = setup();
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
+        ...requirePreferences(),
         voiceAgent: {
           provider: 'gemini',
           setups: {
-            ...s.preferences.voiceAgent.setups,
+            ...requirePreferences().voiceAgent.setups,
             gemini: { model: 'models/gemini-3.8-live', voice: 'Kore', sound: {} },
           },
         },
       },
-    }));
+    });
     renderSettings('/settings/voice');
     fireEvent.click(await screen.findByTestId('voice-agent-sound-toggle'));
     const tone = await screen.findByTestId('voice-agent-tone');
@@ -656,12 +656,12 @@ describe('Voice agent', () => {
       "Could not read Gemini's models: hetzner: Gemini model list failed: HTTP 403",
     );
     // The harness does not apply the write; switch the store to see OpenAI's state.
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
-        voiceAgent: { ...s.preferences.voiceAgent, provider: 'openai' },
+        ...requirePreferences(),
+        voiceAgent: { ...requirePreferences().voiceAgent, provider: 'openai' },
       },
-    }));
+    });
     await waitFor(() =>
       expect(screen.getByTestId('voice-agent-model-status')).toHaveTextContent(
         'Add an API key for OpenAI in Settings → Connected services',
@@ -683,9 +683,9 @@ describe('Agents calling you and Calls', () => {
     );
     fireEvent.click(screen.getByTestId('agents-can-call'));
     await waitFor(() => expect(server.writes).toContainEqual({ agentsCanCall: false }));
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, agentsCanCall: false },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), agentsCanCall: false },
+    });
     await waitFor(() => expect(screen.queryByTestId('agent-call-auto-answer-row')).toBeNull());
   });
 
@@ -771,9 +771,9 @@ describe('Call mode', () => {
 
   it('with the chat’s agent there are no voice agent rows, and the speech steps show instead', async () => {
     setup();
-    usePreferencesStore.setState((s) => ({
-      preferences: { ...s.preferences, callMode: 'direct' },
-    }));
+    usePreferencesStore.setState({
+      preferences: { ...requirePreferences(), callMode: 'direct' },
+    });
     renderSettings('/settings/voice');
     await screen.findByTestId('call-mode');
     expect(screen.queryByTestId('voice-agent-provider')).toBeNull();

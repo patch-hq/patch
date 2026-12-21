@@ -9,7 +9,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { ConfirmModal } from '../../../components/ConfirmModal.js';
 import { findTab, focusedRef } from '../../../model/select.js';
-import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  requirePreferences,
+} from '@patch/client';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
@@ -122,9 +127,9 @@ beforeEach(() => {
   usePresenceStore
     .getState()
     .setHosts([{ hostId: 'h1', online: true, lastSeenAt: null, host: null, accounts: [] }]);
-  usePreferencesStore.setState((s) => ({
-    preferences: { ...s.preferences, timezone: 'Europe/London' },
-  }));
+  usePreferencesStore.setState({
+    preferences: { ...requirePreferences(), timezone: 'Europe/London' },
+  });
   useChatStore.setState({
     chats: {
       c1: {
@@ -136,7 +141,7 @@ beforeEach(() => {
       } as never,
     },
   });
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.getState().clearToasts();
 });
 afterEach(() => {

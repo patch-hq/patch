@@ -16,6 +16,13 @@ async function open(
   prefs: { dictationPauseSeconds: number; dictationTurnDetection: boolean },
 ): Promise<void> {
   await page.goto('/app/dev-harness.html?chat=thread_manager');
+  // The harness answers the page's own settings read; change them once it has.
+  await page.waitForFunction(
+    () =>
+      (
+        window as unknown as { __preferencesStore: { getState(): { details: unknown } } }
+      ).__preferencesStore.getState().details !== null,
+  );
   await page.evaluate((p) => {
     const store = (
       window as unknown as {

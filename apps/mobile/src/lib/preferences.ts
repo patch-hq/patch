@@ -9,21 +9,20 @@
 // rather than a guess the host would enforce, and the call bar names no engine
 // rather than a guess.
 
-import { usePreferencesStore, type AccountPreferences } from '@patch/client';
+import { usePreferencesStore, type AccountPreferences, requirePreferences } from '@patch/client';
 import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
 import type { CallMode, VoiceAgentSetting, VoiceConfig } from '@patch/wire/audio';
 
 /** Load the account's preferences into the store; a failure is thrown for the caller to say. */
 export async function loadPreferences(): Promise<AccountPreferences> {
   await usePreferencesStore.getState().load();
-  const { error, preferences } = usePreferencesStore.getState();
+  const { error } = usePreferencesStore.getState();
   if (error !== null) throw new Error(error);
-  return preferences;
+  return requirePreferences();
 }
 
 function loadedPreferences(): AccountPreferences | null {
-  const { loaded, preferences } = usePreferencesStore.getState();
-  return loaded ? preferences : null;
+  return usePreferencesStore.getState().preferences;
 }
 
 /**

@@ -6,9 +6,10 @@
 
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { ChevronLeft, Settings } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { openRef } from '../lib/open.js';
 import { count } from '@patch/wire';
-import { type ChatRow, useChatRows } from '@patch/client';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useUiStore, type SnoozeSheetTarget } from '../stores/uiStore.js';
 import { chatsInProject } from '../lib/chatGroups.js';
@@ -26,19 +27,27 @@ const TITLES: Record<Step, string> = {
   goal: 'Set goal to snooze',
 };
 
+/** The rows the sheet snoozes, read from the store: only a change to one of them renders it again. */
+function targetRows(
+  target: SnoozeSheetTarget,
+): (s: { chats: Record<string, ChatRow> }) => ChatRow[] {
+  return (s) => {
+    if (target.kind === 'project')
+      return chatsInProject(Object.values(s.chats), target.folder, target.hostId);
+    const ids = target.kind === 'chat' ? [target.chatId] : target.chatIds;
+    return ids.flatMap((id) => (s.chats[id] ? [s.chats[id]] : []));
+  };
+}
+
 function resolveTarget(
   target: SnoozeSheetTarget,
-  chats: Record<string, ChatRow>,
+  targets: ChatRow[],
 ): { targets: ChatRow[]; subtitle: string; name: string } {
   if (target.kind === 'chat') {
-    const row = chats[target.chatId];
+    const row = targets[0];
     const name = row ? chatName(row) : '';
-    return { targets: row ? [row] : [], subtitle: name, name };
+    return { targets, subtitle: name, name };
   }
-  const targets =
-    target.kind === 'project'
-      ? chatsInProject(Object.values(chats), target.folder, target.hostId)
-      : target.chatIds.flatMap((id) => (chats[id] ? [chats[id]] : []));
   const chatCount = count(targets.length, 'chat');
   return target.kind === 'project'
     ? { targets, subtitle: `${target.name} · ${chatCount}`, name: target.name }
@@ -52,11 +61,11 @@ export function SnoozeSheet(): JSX.Element | null {
 
 function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
-  const chats = useChatRows();
+  const rows = useChatStore(useShallow(targetRows(target)));
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [step, setStep] = useState<Step>('list');
   const toList = useCallback(() => setStep('list'), []);
-  const { targets, subtitle, name } = resolveTarget(target, chats);
+  const { targets, subtitle, name } = resolveTarget(target, rows);
   const single = target.kind === 'chat' ? (targets[0] ?? null) : null;
 
   useEffect(() => {

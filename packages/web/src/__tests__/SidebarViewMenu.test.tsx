@@ -3,17 +3,12 @@
 // toggle (three controls for one job).
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
 import { BatchPanel } from '../components/BatchPanel.js';
-import {
-  type ChatRow,
-  useChatStore,
-  useBatchStore,
-  usePreferencesStore,
-  DEFAULT_PREFERENCES,
-} from '@patch/client';
+import { type ChatRow, useChatStore, useBatchStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
@@ -77,7 +72,7 @@ function choose(value: string): void {
 describe('SidebarViewMenu', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, ...EXPERIMENTAL_ON },
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON },
     });
     localStorage.clear();
     useBatchStore.getState()._reset();
@@ -97,7 +92,7 @@ describe('SidebarViewMenu', () => {
   });
 
   it('has no Batch option while experimental features are off', () => {
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
     renderMenu();
     open();
     expect(screen.getByTestId('sidebar-view-option-unread')).toBeTruthy();

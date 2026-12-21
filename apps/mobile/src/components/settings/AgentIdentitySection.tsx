@@ -118,9 +118,6 @@ export function AgentIdentityPage(): React.ReactElement {
       .catch((e: Error) => setError(e.message));
   }, []);
   React.useEffect(load, [load]);
-  React.useEffect(() => {
-    if (!usePreferencesStore.getState().loaded) void usePreferencesStore.getState().load();
-  }, []);
   const available = status?.ready === true;
 
   return (

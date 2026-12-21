@@ -5,7 +5,7 @@
 // hours at a time — before a drive, before an afternoon of plastering — not
 // configured once. It is account-wide, so every surface shows the same value.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { Bell, Volume2 } from 'lucide-react';
 import { useUiStore } from '../stores/uiStore.js';
@@ -17,8 +17,7 @@ const NOTIFY_TIP = 'Alerts and rings only';
 const AUTO_TIP = 'Speaks interrupts aloud';
 
 export function ReachSwitch(): JSX.Element {
-  const reach = usePreferencesStore((s) => s.preferences.reach);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const reach = usePreference((p) => p.reach);
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const auto = reach === 'auto-notify';
@@ -28,7 +27,6 @@ export function ReachSwitch(): JSX.Element {
       type="button"
       className={`reach-switch ${auto ? 'auto' : ''}`}
       data-testid="reach-switch"
-      disabled={!loaded}
       aria-pressed={auto}
       title={auto ? AUTO_TIP : NOTIFY_TIP}
       onClick={() => {

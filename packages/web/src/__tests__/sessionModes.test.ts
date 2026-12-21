@@ -3,12 +3,13 @@
 // the host heard but did not send must not be echoed into the chat.
 
 import { DEFAULT_MIN_SPEECH_MS, DEFAULT_VAD_THRESHOLD } from '@patch/wire/silero-vad';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { startVoiceCall, setCallMode, endVoiceCall } from '../lib/voiceController.js';
 import { fakeHost, SELF } from './helpers/calls.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import type {
   AudioSession,
   AudioSessionCallbacks,
@@ -52,7 +53,7 @@ describe('call modes', () => {
     lastOpts = undefined;
     useVoiceStore.setState({ call: null, note: null, session: null });
     useChatStore.setState({ chats: {}, timelines: {} });
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
+    usePreferencesStore.setState({ preferences: DEFAULT_SHARED_SETTINGS });
   });
   afterEach(() => {
     endVoiceCall();
@@ -67,19 +68,12 @@ describe('call modes', () => {
 
     endVoiceCall();
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, addressWord: 'jarvis' },
-      loaded: true,
+      preferences: { ...DEFAULT_SHARED_SETTINGS, addressWord: 'jarvis' },
     });
     await startUp('c1', 'hands-free');
     expect(useVoiceStore.getState().call?.mode).toBe('hands-free');
     expect(lastOpts?.mode).toBe('hands-free');
     expect(lastOpts?.addressWord).toBe('jarvis');
-  });
-
-  it('carries no address word until the preferences have actually loaded', async () => {
-    usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: false });
-    await startUp('c1', 'hands-free');
-    expect(lastOpts?.addressWord).toBeUndefined();
   });
 
   it('flipping mode reaches the open session without reopening it', async () => {
@@ -100,8 +94,7 @@ describe('call modes', () => {
     expect(lastOpts?.followUpSeconds).toBe(30);
     endVoiceCall();
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_PREFERENCES, handsFreeFollowUpSeconds: 0 },
-      loaded: true,
+      preferences: { ...DEFAULT_SHARED_SETTINGS, handsFreeFollowUpSeconds: 0 },
     });
     await startVoiceCall('c1', 'hands-free');
     expect(lastOpts?.followUpSeconds).toBeUndefined();
@@ -117,12 +110,11 @@ describe('call modes', () => {
     endVoiceCall();
     usePreferencesStore.setState({
       preferences: {
-        ...DEFAULT_PREFERENCES,
+        ...DEFAULT_SHARED_SETTINGS,
         directCallTurnComplete: 0.7,
         directCallVadThreshold: 0.6,
         directCallMinSpeechMs: 400,
       },
-      loaded: true,
     });
     await startVoiceCall('c1', 'hands-free');
     expect(lastOpts?.speech).toEqual({ turnComplete: 0.7, vadThreshold: 0.6, minSpeechMs: 400 });

@@ -80,7 +80,7 @@ beforeEach(() => {
   seedDictation('whisper');
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   vi.clearAllMocks();
   usePresenceStore.setState({
     connection: 'connected',

@@ -66,7 +66,7 @@ beforeEach(() => {
   vi.setSystemTime(T0);
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
-  useDictationSessionStore.getState()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   usePresenceStore.setState({
     connection: 'connected',
     hostOnline: true,
@@ -108,7 +108,7 @@ describe('Composer — the dictation engine follows the account setting', () => 
     r.unmount();
     // The first dictation is still running, and a composer back on c1 would take
     // it over; this test wants a fresh one.
-    useDictationSessionStore.getState()._reset();
+    useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
 
     seedDictation('whisper', true);
     const w = makeFactory();

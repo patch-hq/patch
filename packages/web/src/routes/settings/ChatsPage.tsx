@@ -3,7 +3,7 @@
 // spends tokens or money, and what each has used is on Usage. Shared settings
 // (spec/01 § Settings).
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { Toggle } from '../../components/Toggle.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -27,8 +27,7 @@ import { Group, Row, SettingsPage } from './ui.js';
  * field goes back to what is saved.
  */
 function SmallJobModelsRow(): JSX.Element {
-  const saved = usePreferencesStore((s) => s.preferences.smallJobModels);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const saved = usePreference((p) => p.smallJobModels);
   const pushError = useUiStore((s) => s.pushError);
   const text = saved.join(', ');
   const [draft, setDraft] = useState(text);
@@ -51,7 +50,6 @@ function SmallJobModelsRow(): JSX.Element {
         type="text"
         aria-label="Models"
         value={draft}
-        disabled={!loaded}
         data-testid="small-job-models-input"
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
@@ -66,14 +64,13 @@ function SmallJobModelsRow(): JSX.Element {
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 export function ChatsPage(): JSX.Element {
-  const autoJobs = usePreferencesStore((s) => s.preferences.autoJobs);
-  const morning = usePreferencesStore((s) => s.preferences.snoozeMorningHour);
-  const evening = usePreferencesStore((s) => s.preferences.snoozeEveningHour);
-  const cleanupDays = usePreferencesStore((s) => s.preferences.cleanupPeriodDays);
-  const backgroundAccount = usePreferencesStore((s) => s.preferences.backgroundAccount);
+  const autoJobs = usePreference((p) => p.autoJobs);
+  const morning = usePreference((p) => p.snoozeMorningHour);
+  const evening = usePreference((p) => p.snoozeEveningHour);
+  const cleanupDays = usePreference((p) => p.cleanupPeriodDays);
+  const backgroundAccount = usePreference((p) => p.backgroundAccount);
   const secrets = usePreferencesStore((s) => s.shared?.secrets);
   const claudeAccounts = accountsForBackend<{ id: string; label: string }>(secrets, 'claude-code');
-  const loaded = usePreferencesStore((s) => s.loaded);
   const groupSort = useUiStore((s) => s.groupSort);
   const setGroupSort = useUiStore((s) => s.setGroupSort);
   return (
@@ -87,7 +84,6 @@ export function ChatsPage(): JSX.Element {
           <Row key={job} title={AUTO_JOB_LABEL[job]} testid={`auto-job-${job}`}>
             <Toggle
               checked={autoJobs[job]}
-              disabled={!loaded}
               onChange={(next) =>
                 void patchShared(AUTO_JOB_LABEL[job], { autoJobs: { ...autoJobs, [job]: next } })
               }
@@ -100,7 +96,6 @@ export function ChatsPage(): JSX.Element {
           <select
             aria-label="Account"
             value={backgroundAccount}
-            disabled={!loaded}
             data-testid="background-account-select"
             onChange={(e) =>
               void patchShared('account', {
@@ -128,7 +123,7 @@ export function ChatsPage(): JSX.Element {
             data-testid="cleanup-period-days"
             key={cleanupDays}
             defaultValue={cleanupDays === 0 ? '' : cleanupDays}
-            disabled={!loaded || cleanupDays === 0}
+            disabled={cleanupDays === 0}
             onBlur={(e) => setCleanupDays(e.target.value, cleanupDays)}
             onKeyDown={(e) => {
               if (e.key === 'Enter')
@@ -139,7 +134,6 @@ export function ChatsPage(): JSX.Element {
           <span className="set-unit">Never</span>
           <Toggle
             checked={cleanupDays === 0}
-            disabled={!loaded}
             onChange={(never) =>
               void patchShared('cleanup period', {
                 cleanupPeriodDays: never ? 0 : DEFAULT_CLEANUP_PERIOD_DAYS,
@@ -171,7 +165,6 @@ export function ChatsPage(): JSX.Element {
           <HourSelect
             label="Snooze morning hour"
             value={morning}
-            disabled={!loaded}
             testid="snooze-morning-hour"
             onChange={(h) => void patchShared('snooze morning hour', { snoozeMorningHour: h })}
           />
@@ -180,7 +173,6 @@ export function ChatsPage(): JSX.Element {
           <HourSelect
             label="Snooze evening hour"
             value={evening}
-            disabled={!loaded}
             testid="snooze-evening-hour"
             onChange={(h) => void patchShared('snooze evening hour', { snoozeEveningHour: h })}
           />
@@ -199,7 +191,6 @@ function setCleanupDays(raw: string, current: number): void {
 function HourSelect(props: {
   label: string;
   value: number;
-  disabled: boolean;
   testid: string;
   onChange: (hour: number) => void;
 }): JSX.Element {
@@ -207,7 +198,6 @@ function HourSelect(props: {
     <select
       aria-label={props.label}
       value={props.value}
-      disabled={props.disabled}
       data-testid={props.testid}
       onChange={(e) => props.onChange(Number(e.target.value))}
     >

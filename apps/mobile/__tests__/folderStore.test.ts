@@ -13,7 +13,7 @@ import { folderOptions } from '../src/lib/folderOptions';
 
 describe('folderStore', () => {
   beforeEach(() => {
-    useFolderStore.getState()._reset();
+    useFolderStore.setState(useFolderStore.getInitialState(), true);
   });
 
   it('starts empty', () => {

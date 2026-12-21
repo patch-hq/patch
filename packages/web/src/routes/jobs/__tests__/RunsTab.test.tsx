@@ -89,7 +89,7 @@ const chat = (chatId: string) => ({ kind: 'chat', chatId });
 const links = () => Array.from(document.querySelectorAll<HTMLElement>('a.run-line'));
 
 beforeEach(() => {
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   posted = [];
   world = {
     job: base,

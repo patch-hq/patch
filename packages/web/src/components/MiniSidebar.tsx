@@ -7,7 +7,7 @@
 
 import { useMemo, type JSX } from 'react';
 import { ChevronRight, Compass, Layers } from 'lucide-react';
-import { type ChatRow, useChatRows, useBatchView, useExperimental } from '@patch/client';
+import { type ChatRow, useChatList, useBatchView, useExperimental } from '@patch/client';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -16,7 +16,7 @@ import { useOpenable } from '../lib/useOpenable.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
 
 export function MiniSidebar(): JSX.Element {
-  const chats = useChatRows();
+  const chats = useChatList();
   const highlighted = useLayoutStore((s) => focusedChatId(s));
   const setSidebarMini = useUiStore((s) => s.setSidebarMini);
   const { running: batchRunning } = useBatchView();
@@ -26,7 +26,7 @@ export function MiniSidebar(): JSX.Element {
   const manualOrder = useUiStore((s) => s.manualOrder);
   const groupSort = useUiStore((s) => s.groupSort);
   const grouped = useMemo(
-    () => groupChats(Object.values(chats), { chatSort, groupSort, manualOrder }),
+    () => groupChats(chats, { chatSort, groupSort, manualOrder }),
     [chats, chatSort, groupSort, manualOrder],
   );
   // Same order as the full sidebar: Manager, pinned, then each project's rows,

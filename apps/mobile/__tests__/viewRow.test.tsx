@@ -2,7 +2,7 @@
 // chips that scroll under a right-edge fade, and a layers icon at the row's end
 // opening the grouping menu (Project · Status · Tasks).
 
-import { useBatchStore, usePreferencesStore } from '@patch/client';
+import { useBatchStore } from '@patch/client';
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -37,7 +37,6 @@ function withSwitches(on: Record<string, boolean>): void {
 
 beforeEach(() => {
   __clearAllMmkv();
-  usePreferencesStore.getState()._reset();
   useBatchStore.getState()._reset();
   useUiStore.setState({ attentionOnly: false, stateFilter: 'all', grouping: 'project' });
 });

@@ -10,7 +10,7 @@
 // The tab bar below this screen already clears the system navigation bar, so
 // the list pads only its own spacing at the bottom — the inset is counted once.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, usePreference } from '@patch/client';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -32,7 +32,7 @@ export default function SettingsScreen(): React.ReactElement {
   const behind = useUpdatesBehind();
   // The server cannot read its stored accounts and keys, so no host is sent settings.
   const problem = usePreferencesStore((s) => s.shared?.problem);
-  const prefs = usePreferencesStore((s) => s.preferences);
+  const prefs = usePreference((p) => p);
 
   React.useEffect(() => {
     const load = (): void => void usePreferencesStore.getState().load();

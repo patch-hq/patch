@@ -4,7 +4,7 @@
 // shared settings, so it reaches every host from the next turn. Each prompt has an anchor
 // (`?prompt=<id>`), which the feature pages, chat notes and goal rows link to.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import {
@@ -34,8 +34,7 @@ const SHOWN = 3;
 const ROWS = promptRows();
 
 export function PromptsPage(): JSX.Element {
-  const overrides = usePreferencesStore((s) => s.preferences.promptOverrides);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const overrides = usePreference((p) => p.promptOverrides);
   const target = useRequestedPrompt();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
@@ -72,7 +71,7 @@ export function PromptsPage(): JSX.Element {
           onChange={setFilter}
         />
       </div>
-      {!loaded ? null : visible.length === 0 ? (
+      {visible.length === 0 ? (
         <Group>
           <p className="set-note" data-testid="prompts-none">
             No prompts match.

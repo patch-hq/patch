@@ -84,7 +84,7 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   usePresenceStore.setState({ hosts: {} });
   useHostSearchStore.getState().reset();
-  useLayoutStore.getState()._reset();
+  useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   useUiStore.setState({
     hostBrowse: EMPTY_HOST_BROWSE_STATE,
     browseByChat: {},

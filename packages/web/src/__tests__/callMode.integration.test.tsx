@@ -4,6 +4,7 @@
 // between the button and the session opener.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { setAccountKeys } from './presenceHelpers.js';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -15,7 +16,7 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  DEFAULT_PREFERENCES,
+  requirePreferences,
 } from '@patch/client';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
@@ -54,9 +55,8 @@ let opened: string[];
 
 function setMode(callMode: 'proxy' | 'direct'): void {
   usePreferencesStore.setState({
-    loaded: true,
     preferences: {
-      ...DEFAULT_PREFERENCES,
+      ...DEFAULT_SHARED_SETTINGS,
       ...EXPERIMENTAL_ON,
       callMode,
       directCall: {
@@ -109,7 +109,6 @@ beforeEach(() => {
 afterEach(() => {
   endVoiceCall({ silent: true });
   __setAudioOpenerForTests(null);
-  usePreferencesStore.setState({ loaded: false });
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   cleanup();
@@ -140,15 +139,15 @@ describe('a direct call that cannot start', () => {
     setMode('direct');
     // Tom's setup: Groq to hear, On device to speak; this device (a browser or a
     // desktop without Kokoro) has no voice of its own.
-    usePreferencesStore.setState((s) => ({
+    usePreferencesStore.setState({
       preferences: {
-        ...s.preferences,
+        ...requirePreferences(),
         directCall: {
           stt: { engine: 'groq', model: 'whisper-large-v3' },
           tts: { engine: 'device' },
         },
       },
-    }));
+    });
     renderComposer();
     fireEvent.click(screen.getByTestId('call-btn'));
     const { useUiStore } = await import('../stores/uiStore.js');

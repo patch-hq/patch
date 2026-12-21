@@ -18,6 +18,7 @@ import {
   draftLinkedChat,
   linkedChatError,
   loadModels,
+  usePreference,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { ModelPicker } from './ModelPicker.js';
@@ -175,7 +176,7 @@ export function ModelControl({
   // A Manager or Speakers thread that has not reported a model yet (its host
   // puts it on the account's Manager model as soon as it can) reads that
   // model, not an empty "Choose a model…": it is the one its next turn starts on.
-  const specialThreadModel = usePreferencesStore((s) => s.preferences.specialThreadModel);
+  const specialThreadModel = usePreference((p) => p.specialThreadModel);
   const shownModel =
     row.model ??
     (isReservedSpecialThread(row.chatId) && specialThreadModel ? specialThreadModel : null);

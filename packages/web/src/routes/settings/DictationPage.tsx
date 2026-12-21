@@ -3,7 +3,7 @@
 // other signed-in device keeps its own engine, listed under Other devices.
 // Meetings have their own page (MeetingsPage).
 
-import { usePreferencesStore, useAccountKeys } from '@patch/client';
+import { usePreferencesStore, useAccountKeys, usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import { useEffect, useState } from 'react';
@@ -88,9 +88,8 @@ function dictationEngineShown(
  * engine has one, and the other devices.
  */
 function DictateWithGroup(): JSX.Element {
-  const voiceConfig = usePreferencesStore((s) => s.preferences.voiceConfig);
-  const deviceDictation = usePreferencesStore((s) => s.preferences.deviceDictation) ?? {};
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const voiceConfig = usePreference((p) => p.voiceConfig);
+  const deviceDictation = usePreference((p) => p.deviceDictation) ?? {};
   const update = usePreferencesStore((s) => s.update);
   const pushError = useUiStore((s) => s.pushError);
   const { devices } = useDevices();
@@ -128,7 +127,6 @@ function DictateWithGroup(): JSX.Element {
           labels={DICTATION_LABELS}
           badges={DICTATION_BADGES}
           value={engine}
-          disabled={!loaded}
           testid={`dictation-device-${d.surfaceId}-engine`}
           onChange={(next) =>
             void patchShared('dictation', {
@@ -164,7 +162,6 @@ function DictateWithGroup(): JSX.Element {
             options={['off', ...SpeechToTextEngine.options] as const}
             labels={{ off: 'Off', ...SPEECH_TO_TEXT_LABEL }}
             value={tidyValue}
-            disabled={!loaded}
             testid="dictation-tidy"
             onChange={(next) => {
               // One speech-to-text setting: choosing an engine here sets it for calls and notes too.
@@ -193,15 +190,13 @@ function DictateWithGroup(): JSX.Element {
  * the speaker has finished, and the silence that sends regardless.
  */
 function DictationGroup(): JSX.Element {
-  const pause = usePreferencesStore((s) => s.preferences.dictationPauseSeconds);
-  const detect = usePreferencesStore((s) => s.preferences.dictationTurnDetection);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const pause = usePreference((p) => p.dictationPauseSeconds);
+  const detect = usePreference((p) => p.dictationTurnDetection);
   return (
     <Group label="When to send" testid="settings-voice-dictation">
       <Row title="Dictation: detect when I've finished" testid="dictation-turn-detection">
         <Toggle
           checked={detect}
-          disabled={!loaded}
           onChange={(next) => void patchShared('turn detection', { dictationTurnDetection: next })}
           testid="dictation-turn-detection-toggle"
         />
@@ -212,7 +207,6 @@ function DictationGroup(): JSX.Element {
           options={DICTATION_PAUSE_CHOICES}
           labels={Object.fromEntries(DICTATION_PAUSE_CHOICES.map((c) => [c, `${c}s`]))}
           value={String(pause) as (typeof DICTATION_PAUSE_CHOICES)[number]}
-          disabled={!loaded}
           testid="dictation-pause"
           onChange={(next) =>
             void patchShared('dictation pause', { dictationPauseSeconds: Number(next) })

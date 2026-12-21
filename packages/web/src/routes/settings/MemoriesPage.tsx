@@ -7,7 +7,7 @@
 // Nothing is patched locally: a change goes to the server, and the list is read
 // again when the server says memories changed.
 
-import { usePreferencesStore } from '@patch/client';
+import { usePreference } from '@patch/client';
 import { formatDay } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useDeferredValue, useEffect, useState } from 'react';
@@ -32,8 +32,7 @@ export function scopeLabel(scope: string): string {
 }
 
 export function MemoriesPage(): JSX.Element {
-  const enabled = usePreferencesStore((s) => s.preferences.harnessMemoryEnabled);
-  const loaded = usePreferencesStore((s) => s.loaded);
+  const enabled = usePreference((p) => p.harnessMemoryEnabled);
   return (
     <SettingsPage
       intro="What Claude Code remembers between chats, on every host."
@@ -45,7 +44,6 @@ export function MemoriesPage(): JSX.Element {
         <Row title="Remember between chats">
           <Toggle
             checked={enabled}
-            disabled={!loaded}
             onChange={(next) => void patchShared('memory', { harnessMemoryEnabled: next })}
             testid="harness-memory-enabled"
           />

@@ -5,7 +5,6 @@
 // interval. /settings/[page] renders the page by id, and says so for an id
 // that is not one.
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -27,7 +26,7 @@ import {
 import { api } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
-import { reportHost, resetHosts, settingsFixture } from './testUtils/settingsFixtures';
+import { reportHost, resetHosts, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __resetUseUpdates, __setUseUpdates } from './stubs/expo-updates';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
@@ -97,7 +96,7 @@ beforeEach(() => {
     keyId: 'key-123',
   });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
-  usePreferencesStore.getState()._reset();
+  putSettings(null);
   resetHosts();
   reportHost('d1', { hostName: 'laptop', runsManager: true });
 });
@@ -305,6 +304,7 @@ describe('Settings tab — idle', () => {
 
 describe('/settings/[page]', () => {
   it('gives the deployment a ready-to-submit Web Bot Auth setup', async () => {
+    putSettings(settingsFixture());
     const committed = settingsFixture().preferences;
     vi.mocked(api.setPreferences).mockResolvedValueOnce({
       preferences: {

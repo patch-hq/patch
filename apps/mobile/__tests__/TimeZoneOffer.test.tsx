@@ -2,7 +2,7 @@
 // first surface sets it, a phone somewhere else offers to switch, and "Not now"
 // holds for that zone until the phone moves to another.
 
-import { usePreferencesStore } from '@patch/client';
+import { requirePreferences } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.mocked(api.setPreferences)
     .mockReset()
     .mockImplementation(async (patch) => ({
-      preferences: { ...usePreferencesStore.getState().preferences, ...patch },
+      preferences: { ...requirePreferences(), ...patch },
     }));
   vi.mocked(api.me).mockReset().mockRejectedValue(new Error('offline'));
 });

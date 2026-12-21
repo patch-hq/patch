@@ -74,7 +74,7 @@ describe('relativeToChatFolder', () => {
 describe('openDiffForFile', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useLayoutStore.getState()._reset();
+    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
     useUiStore.getState().clearFileDiff();
     getFileContent.mockReset();
     getFileContentAtHead.mockReset();

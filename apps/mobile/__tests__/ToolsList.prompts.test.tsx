@@ -2,7 +2,6 @@
 // model reads is edited in Settings → Prompts with its parameters, so the tool row links there,
 // and says when it has been edited.
 
-import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PROMPT_CATALOGUE } from '@patch/wire';
@@ -19,7 +18,6 @@ const query = (r: ReturnType<typeof renderRN>, id: string) => queryHost(r.root, 
 
 beforeEach(() => {
   __resetRouterMock();
-  usePreferencesStore.getState()._reset();
   seedSettings();
 });
 
