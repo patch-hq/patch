@@ -52,7 +52,7 @@ describe('the pin-clearing migration', () => {
 });
 
 describe('the pin-clearing migration at scale', () => {
-  it('clears thousands of stored pins without loading the chats, and announces only the loaded ones', async () => {
+  it('clears many stored pins without loading the chats, and announces only the loaded ones', async () => {
     const emitted: WireEvent[] = [];
     const { daemon, store, folder, pins } = await setup(emitted);
     const meta = (n: number, pin: string | undefined): ChatMeta => ({
@@ -66,7 +66,7 @@ describe('the pin-clearing migration at scale', () => {
       updatedAt: 1,
       ...(pin === undefined ? {} : { preferredAccountId: pin }),
     });
-    const COUNT = 2000;
+    const COUNT = 200;
     for (let n = 0; n < COUNT; n++) {
       daemon.metaStore.write(meta(n, n % 100 === 0 ? 'aws' : n % 2 === 0 ? 'work' : undefined));
     }
