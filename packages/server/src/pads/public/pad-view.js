@@ -5,8 +5,9 @@
 // A screen lays out at a set width and is never reflowed narrower: a Phone is 390 wide (or the
 // real phone's own width), a Desktop screen is the width it declares or at least 1024. A stage
 // narrower than that shrinks the whole screen to fit ("fit"); zoom multiplies that. The frame's
-// height is the stage's, in screen units, so the screen opens filling the stage; a Desktop screen
-// is never taller than it is wide, so a narrow stage does not turn it into a portrait strip.
+// height is the stage's, in screen units, so the screen opens filling the stage. A Desktop screen
+// is also never taller than it is wide, so a narrow stage does not turn an app shell into a portrait
+// strip, unless its document scrolls as a page: then it gets the whole stage height.
 (function () {
   'use strict';
   var PHONE_WIDTH = 390,
@@ -33,13 +34,19 @@
       bindGestures: bindGestures,
       scrollBy: scrollBy,
     };
-    var zoomScreen = null;
+    var zoomScreen = null,
+      page = false; // the document scrolls as a page; once seen, it stays one until the screen or file changes
+    frame.addEventListener('load', function () {
+      page = false;
+      layout();
+    });
 
     function layout() {
       var screen = o.screen(),
         avail = stage.clientWidth;
       if (screen && screen.id !== zoomScreen) {
         view.zoom = 1;
+        page = false;
         zoomScreen = screen.id;
       }
       var w =
@@ -51,7 +58,8 @@
       var fit = avail > 0 ? Math.min(1, avail / w) : 1;
       var gap = 2 * (parseFloat(getComputedStyle(sizer).marginTop) || 0);
       var h = Math.max(0, stage.clientHeight - gap) / fit;
-      if (view.device === 'desktop') h = Math.min(h, w);
+      var capped = view.device === 'desktop' && !page;
+      if (capped) h = Math.min(h, w);
       view.scale = fit * view.zoom;
       wrap.style.width = w + 'px';
       wrap.style.height = h + 'px';
@@ -59,6 +67,12 @@
       sizer.style.width = w * view.scale + 'px';
       sizer.style.height = h * view.scale + 'px';
       wrap.dataset.scale = String(view.scale);
+      // The frame's document is unreadable when the design is sandboxed (the shared view).
+      var d = frame.contentDocument;
+      if (capped && d && d.documentElement.scrollHeight > d.documentElement.clientHeight + 1) {
+        page = true;
+        return layout();
+      }
       if (o.onLayout) o.onLayout();
     }
     new ResizeObserver(layout).observe(stage);

@@ -74,8 +74,8 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     throw new Error('no pad created');
   };
 
-  const open = async (ctxOpts: object, mode: 'view' | 'edit', width?: number) => {
-    const frameUrl = await newPad(tall(), width);
+  const open = async (ctxOpts: object, mode: 'view' | 'edit', width?: number, html = tall()) => {
+    const frameUrl = await newPad(html, width);
     const ctx = await browser.newContext(ctxOpts);
     const p = await ctx.newPage();
     await p.goto(frameUrl);
@@ -147,6 +147,26 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
       await ctx.close();
     }
     expect(Math.abs(dist.view! - dist.edit!)).toBeLessThanOrEqual(2);
+  });
+
+  const shell = `<!doctype html><html><body style="margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column"><a id="lnk" href="#x">x</a><div style="flex:1;overflow:auto"><div style="height:3000px">rows</div></div></body></html>`;
+  const heights = async (html: string) => {
+    const { ctx, p } = await open({ ...pw.devices['Pixel 7'] }, 'view', undefined, html);
+    const scale = Number(await p.locator('#wrap').getAttribute('data-scale'));
+    const r = {
+      frame: await p.locator('#frame').evaluate((f) => f.clientHeight),
+      stage: (await p.locator('#stage').evaluate((e) => e.clientHeight)) / scale,
+      width: await p.locator('#frame').evaluate((f) => f.clientWidth),
+    };
+    await ctx.close();
+    return r;
+  };
+  it('a desktop page whose document scrolls fills the stage; an app shell keeps desktop proportions', async () => {
+    const page = await heights(tall());
+    expect(page.frame).toBeCloseTo(page.stage, 0);
+    const app = await heights(shell);
+    expect(app.frame).toBeLessThanOrEqual(app.width);
+    expect(app.frame).toBeLessThan(app.stage);
   });
 
   const gestures: [string, string, string][] = [
