@@ -377,7 +377,7 @@ describe('AskUserQuestion card', () => {
     expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Day.js' }));
   });
 
-  it('Cmd+Enter cannot send an incomplete card', () => {
+  it('Cmd+Enter cannot send a card with no answer', () => {
     const send = vi.fn();
     seedChat('c-q-other-incomplete', [
       questionEntry('req-other-incomplete', {
@@ -386,23 +386,17 @@ describe('AskUserQuestion card', () => {
     ]);
     renderChat('c-q-other-incomplete', send);
 
-    // Other chosen on question one, nothing typed, question two untouched.
-    fireEvent.click(screen.getAllByTestId('question-other')[0] as HTMLElement);
+    // Other chosen on the multi-select question with nothing typed is no answer.
+    fireEvent.click(screen.getAllByTestId('question-other')[1] as HTMLElement);
     const box = screen.getByTestId('question-other-input');
-    fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
-    expect(sentFrames(send)).toHaveLength(0);
-
-    // Typed, but the SECOND question is still unanswered — still not sendable.
-    fireEvent.change(box, { target: { value: 'Temporal' } });
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
     expect(sentFrames(send)).toHaveLength(0);
     expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(true);
 
-    // Answer it and the same keystroke goes through.
-    fireEvent.click(optionButton('Export'));
+    fireEvent.change(box, { target: { value: 'Search' } });
     fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
     expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [LIB_Q]: 'Temporal', [FEATURES_Q]: 'Export' }),
+      JSON.stringify({ [FEATURES_Q]: 'Search' }),
     );
   });
 
@@ -514,7 +508,7 @@ describe('AskUserQuestion card', () => {
     expect(document.activeElement).not.toBe(screen.getByTestId('question-card'));
   });
 
-  it('answers every question when the agent asked more than one', () => {
+  it('sends a partial answer: only the questions answered, when the agent asked more than one', () => {
     const send = vi.fn();
     seedChat('c-q-two', [
       questionEntry('req-two', { questions: [...libraryArgs.questions, ...multiArgs.questions] }),
@@ -522,15 +516,11 @@ describe('AskUserQuestion card', () => {
     renderChat('c-q-two', send);
 
     expect(screen.getAllByTestId('question-block')).toHaveLength(2);
-    fireEvent.click(optionButton('Luxon'));
-    // One of two answered is not enough to send.
     expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(optionButton('Export'));
+    fireEvent.click(optionButton('Luxon'));
     fireEvent.click(screen.getByTestId('question-submit'));
 
-    expect(sentFrames(send)[0]?.['editedNewString']).toBe(
-      JSON.stringify({ [LIB_Q]: 'Luxon', [FEATURES_Q]: 'Export' }),
-    );
+    expect(sentFrames(send)[0]?.['editedNewString']).toBe(JSON.stringify({ [LIB_Q]: 'Luxon' }));
   });
 
   it('cancel returns a real denial, not an empty approval', () => {
@@ -762,16 +752,11 @@ describe('AskUserQuestion card', () => {
       seedChat('c-q-draft-two', [questionEntry('req-draft-two', twoQuestionArgs)]);
       renderChat('c-q-draft-two', vi.fn());
 
-      // Only the first question — the exact state Send answer refuses to send.
       fireEvent.click(optionButton("Don't know"));
-      expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(true);
 
       remount('c-q-draft-two', 'req-draft-two', twoQuestionArgs, send);
 
       expect(optionButton("Don't know").getAttribute('data-selected')).toBe('true');
-      // Still incomplete, so still unsendable — but the first answer is not
-      // lost, and answering the second is now enough to finish it.
-      expect((screen.getByTestId('question-submit') as HTMLButtonElement).disabled).toBe(true);
       fireEvent.click(optionButton('Leave blank'));
       fireEvent.click(screen.getByTestId('question-submit'));
 
