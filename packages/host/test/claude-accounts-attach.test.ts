@@ -26,7 +26,6 @@ function build(): ClaudeAccounts {
 
 const late = (): ClaudeAccountsLate => ({
   hostId: 'h1',
-  daemon: {} as ClaudeAccountsLate['daemon'],
   outbox: { pending: () => [] },
   settings: { accountStrategy: { claude: 'priority', codex: 'priority' } },
   emit: () => undefined,

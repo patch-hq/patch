@@ -48,7 +48,7 @@ function facts(over: Partial<JudgeFacts> & { after?: RunAnswer; reachable?: bool
     session: { has: () => true, forget: () => void calls.forgot++ },
     rejected: () => {
       calls.signedOut++;
-      return { code: 'claude_unauthenticated' as const, message: 'sign in' };
+      return { code: 'claude_oauth_missing' as const, message: 'sign in' };
     },
     ...over,
   };
