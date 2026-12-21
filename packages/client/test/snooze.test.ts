@@ -10,6 +10,7 @@ import {
   parseCustomSnooze,
   snoozeDeps,
   snoozeTargetRows,
+  submitCustomSnooze,
   useSnoozeChoices,
   usePreferencesStore,
   type ChatRow,
@@ -114,6 +115,23 @@ describe('parseCustomSnooze', () => {
   });
   it('defaults to the real clock', () => {
     expect(() => parseCustomSnooze('2000-01-01 00:00')).toThrow(/future/);
+  });
+});
+
+describe('submitCustomSnooze', () => {
+  beforeEach(() => toasts.reset());
+  it('snoozes to a future time', () => {
+    const onPick = vi.fn();
+    submitCustomSnooze('2999-01-01 09:00', onPick);
+    expect(onPick).toHaveBeenCalledWith(new Date(2999, 0, 1, 9, 0).getTime());
+    expect(toasts.errors).toEqual([]);
+  });
+  it('says a past time is in the past, and anything else needs a time chosen', () => {
+    const onPick = vi.fn();
+    submitCustomSnooze('2000-01-01 00:00', onPick);
+    submitCustomSnooze('tomorrow', onPick);
+    expect(onPick).not.toHaveBeenCalled();
+    expect(toasts.errors.map((e) => e.title.text)).toEqual(['Time in the past', 'Choose a time']);
   });
 });
 
