@@ -1,5 +1,5 @@
 // Chats tab — a slim header, the view row, then one flat list: Manager, Drafts,
-// Pinned, a card per project, Recent projects. Hidden, Archived, Snoozed, Deleted and
+// Pinned, a card per project. Hidden, Archived, Snoozed, Deleted and
 // Automations are screens of their own, reached from the header's ⋯ menu. Search asks the
 // server (spec/03 § Chat search) once the query is long enough to send; a shorter one
 // filters the loaded rows locally. (spec/15 ## Chats tab); the layout itself is lib/chatList.ts.

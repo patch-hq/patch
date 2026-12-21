@@ -277,10 +277,9 @@ describe('Unread option (spec/15 § Needs attention)', () => {
     expect(hasText(r.root, 'read-row')).toBe(false);
   });
 
-  it('hides Drafts and Recent projects while filtering', () => {
+  it('hides Drafts while filtering', () => {
     useChatStore.getState().hydrate([row({ chatId: 'a', folder: 'work', lastUpdated: 100 })]);
     const r = renderRN(<ChatsScreen />);
-    expect(queryHost(r.root, byTestId('recent-folders'))).toBeNull();
     selectUnread(r);
     expect(queryHost(r.root, byTestId('drafts-section'))).toBeNull();
   });
