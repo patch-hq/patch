@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { useLeaveWhenArchivedElsewhere } from '../lib/leaveChats.js';
-import { ChatBar } from '../components/ChatBar.js';
+import { QuietBar } from './helpers/QuietBar.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
@@ -121,7 +121,7 @@ describe('putting the open chat away moves on', () => {
   });
 
   it('the bar archive icon closes the chat and focuses the next one', () => {
-    mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
+    mount(<QuietBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['r1', 'r3']);
     expect(focusedChatId(store())).toBe('r3');
@@ -136,7 +136,7 @@ describe('putting the open chat away moves on', () => {
         ws('g2', [chat('r2')]),
       ),
     );
-    mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
+    mount(<QuietBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['r1', 'r3']);
     expect(focusedChatId(store())).toBe('r3');
@@ -159,7 +159,7 @@ describe('putting the open chat away moves on', () => {
         ws('g2', [chat('r2'), file('r2', 'b.ts')]),
       ),
     );
-    mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
+    mount(<QuietBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['r2', 'file:b.ts']);
   });
@@ -167,7 +167,7 @@ describe('putting the open chat away moves on', () => {
   it('archiving the only chat opens the new-chat screen', () => {
     store().load(single([chat('r1')]));
     useChatStore.getState().hydrate([row({ chatId: 'r1', lastUpdated: 300 })]);
-    mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
+    mount(<QuietBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['newChat']);
   });
@@ -176,7 +176,7 @@ describe('putting the open chat away moves on', () => {
     useChatStore
       .getState()
       .hydrate([row({ chatId: 'r1', status: 'archived' }), row({ chatId: 'r2' })]);
-    mount(<ChatBar row={row({ chatId: 'r1', status: 'archived' })} />);
+    mount(<QuietBar row={row({ chatId: 'r1', status: 'archived' })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['r1', 'r2', 'r3']);
   });
@@ -205,7 +205,7 @@ describe('putting the open chat away moves on', () => {
   });
 
   it('snoozing the open chat moves on like archiving', () => {
-    mount(<ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
+    mount(<QuietBar row={row({ chatId: 'r2', lastUpdated: 200 })} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
@@ -216,7 +216,7 @@ describe('putting the open chat away moves on', () => {
   it('snoozing the only chat leaves you on a new chat', () => {
     store().load(single([chat('r1')]));
     useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
-    mount(<ChatBar row={row({ chatId: 'r1' })} />);
+    mount(<QuietBar row={row({ chatId: 'r1' })} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-1-hour'));
@@ -263,7 +263,7 @@ describe('putting the open chat away moves on', () => {
       mount(
         <>
           <Shell />
-          <ChatBar row={row({ chatId: 'r2', lastUpdated: 200 })} />
+          <QuietBar row={row({ chatId: 'r2', lastUpdated: 200 })} />
         </>,
       );
       fireEvent.click(screen.getByTestId('action-archive'));

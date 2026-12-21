@@ -231,7 +231,10 @@ describe('patch_delegate', () => {
     // The subagent is a chat of its own on the wire: announced with its parent, then its entries.
     const own = events.filter((e) => (e as { chatId?: string }).chatId === id);
     expect(own.find((e) => e.type === 'chat.spawned')).toMatchObject({ subagentOf: parentChatId });
-    expect(own.find((e) => e.type === 'chat.state')).toMatchObject({ subagentOf: parentChatId });
+    expect(own.find((e) => e.type === 'chat.state')).toMatchObject({
+      subagentOf: parentChatId,
+      name: label,
+    });
     expect(
       own.some(
         (e) =>
@@ -588,6 +591,19 @@ describe('patch_delegate', () => {
     expect(await daemon.delegates.stop(parentChatId, id)).toBe(false);
   });
 
+  it("stopping a subagent's own chat, as its Stop button does, settles it as stopped once and reports nothing", async () => {
+    const { daemon, events, folder } = setupHanging();
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    await new Promise((r) => setTimeout(r, 20));
+
+    await daemon.stopChat(id, 'user');
+    await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'stopped');
+
+    expect(messagesOn(events, parentChatId)).toHaveLength(0);
+    expect(await daemon.delegates.stop(parentChatId, id)).toBe(false);
+  });
+
   it('stopping a subagent also ends the wake it armed, so it never resumes later', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
@@ -731,6 +747,7 @@ describe('patch_delegate', () => {
     expect(daemon.delegates.parentOf(id)).toBeUndefined();
     expect(daemon.listWithFilter({}).map((c) => c.chatId)).toContain(id);
     expect(daemon.delegates.list(parentChatId)).toEqual([]);
+    expect(daemon.listWithFilter({}).find((c) => c.chatId === id)?.name).toBe('slow one');
     expect(
       events.some(
         (e) => e.type === 'chat.spawned' && e.chatId === id && e.parentChatId === parentChatId,

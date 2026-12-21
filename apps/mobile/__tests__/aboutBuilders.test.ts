@@ -6,6 +6,7 @@ const { aboutEntries, aboutItems } = await import('../src/components/chat/status
 import type { AboutContext } from '../src/components/chat/status/aboutBuilders';
 import { goalSetFixture } from './testUtils/goalSet';
 import { type ChatRow } from '@patch/client';
+import { describeChatStatus } from '@patch/wire';
 
 function ctx(row: Partial<ChatRow>, over: Partial<AboutContext> = {}): AboutContext {
   return {
@@ -21,7 +22,22 @@ function ctx(row: Partial<ChatRow>, over: Partial<AboutContext> = {}): AboutCont
   };
 }
 
-const entries = (c: AboutContext) => aboutEntries(c, [], [], 0);
+const entries = (c: AboutContext) =>
+  aboutEntries(
+    c,
+    describeChatStatus(
+      {
+        ...c.row,
+        goalSet: c.row.goalSet ?? null,
+        reminder: c.row.reminder ?? null,
+        jobId: c.row.jobId ?? null,
+        parentName: c.parentName,
+        running: [],
+        artifacts: [],
+      },
+      0,
+    ),
+  );
 const ids = (c: AboutContext): string[] => aboutItems(entries(c), c).map((i) => i.id);
 
 describe('about builders', () => {
@@ -69,34 +85,5 @@ describe('about builders', () => {
 
   it('draws archived state', () => {
     expect(ids(ctx({ status: 'archived' }))).toEqual(['archived']);
-  });
-
-  it('counts each kind of live thing on a chip of its own, in kind order, never merged', () => {
-    const live = (kind: 'agent' | 'watch' | 'process' | 'tick', id: string) => ({
-      id,
-      kind,
-      label: id,
-    });
-    const running = [
-      live('process', 'p1'),
-      live('watch', 'w1'),
-      live('agent', 'a1'),
-      live('process', 'p2'),
-      live('agent', 'a2'),
-      live('agent', 'a3'),
-      live('tick', 't1'),
-    ];
-    const got = aboutEntries(ctx({}), [], running, 0);
-    expect(got.map((e) => [e.id, e.kind, e.text])).toEqual([
-      ['agent', 'agent', '3 agents'],
-      ['watch', 'watch', '1 watch'],
-      ['process', 'process', '2 processes'],
-      ['tick', 'tick', '1 job tick'],
-    ]);
-  });
-
-  it('leaves ended things out of the chips', () => {
-    const got = aboutEntries(ctx({}), [], [{ id: 'a', kind: 'agent', label: 'a', endedAt: 4 }], 0);
-    expect(got).toEqual([]);
   });
 });

@@ -5,13 +5,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { RunningPopover, type RunningScope } from '../components/chips/RunningPopover.js';
+import { RunningPopover } from '../components/chips/RunningPopover.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { useBrowserHandoffStore, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
-import { findTab } from '../model/select.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -24,13 +22,22 @@ const NOW = 1_800_000_000_000;
 
 type Item = Record<string, unknown>;
 const base = { startedAt: NOW - 60_000, canStop: true };
-const agent = (id: string, label: string, extra: Item = {}): Item => ({
+const task = (id: string, label: string, extra: Item = {}): Item => ({
+  ...base,
+  kind: 'process',
+  id,
+  label,
+  status: 'running',
+  command: label,
+  pid: 7,
+  ...extra,
+});
+const agent = (id: string, label: string): Item => ({
   ...base,
   kind: 'agent',
   id,
   label,
   status: 'running',
-  ...extra,
 });
 const watch = (id: string, label: string, extra: Item = {}): Item => ({
   ...base,
@@ -69,10 +76,10 @@ function publish(items: Item[], problems?: Item[]): void {
   });
 }
 
-function renderList(scope: RunningScope = null): void {
+function renderList(): void {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <RunningPopover chatId="c1" scope={scope} />
+      <RunningPopover chatId="c1" />
     </QueryClientProvider>,
   );
 }
@@ -96,26 +103,26 @@ describe('RunningPopover', () => {
 
   it('names the kind only when the list mixes kinds', () => {
     renderList();
-    publish([agent('a', 'draft the email', { lastActivityAt: NOW - 120_000 }), agent('b', 'two')]);
+    publish([task('a', 'draft the email'), task('b', 'two')]);
     const row = screen.getAllByTestId('running-item')[0]!;
-    expect(row.textContent).not.toContain('Agent');
+    expect(row.textContent).not.toContain('Process');
     expect(row.textContent).toContain('draft the email');
-    expect(row.textContent).toContain('active 2m ago · 1m 00s');
-    publish([agent('a', 'draft the email'), watch('w', 'build')]);
-    expect(screen.getAllByTestId('running-item')[0]!.textContent).toContain('Agent');
+    expect(row.textContent).toContain('1m 00s');
+    publish([task('a', 'draft the email'), watch('w', 'build')]);
+    expect(screen.getAllByTestId('running-item')[0]!.textContent).toContain('Process');
     expect(screen.getAllByTestId('running-item')[1]!.textContent).toContain('Task');
   });
 
   it("lists the in-chat browser beside the host's items, naming the kind once they mix", () => {
     renderList();
-    publish([agent('a', 'one')]);
+    publish([task('a', 'one')]);
     act(() => {
       useBrowserHandoffStore.setState({
         status: { c1: { active: true, action: null, tabs: [], since: NOW } as never },
       });
     });
     expect(screen.getByTestId('browser-row').textContent).toContain('Browser');
-    expect(screen.getByTestId('running-item').textContent).toContain('Agent');
+    expect(screen.getByTestId('running-item').textContent).toContain('Process');
     act(() => useBrowserHandoffStore.getState().reset());
   });
 
@@ -128,17 +135,9 @@ describe('RunningPopover', () => {
     expect(screen.getByTestId('running-item').textContent).toContain('1m 00s');
   });
 
-  it('says which state an agent is parked in', () => {
-    renderList();
-    publish([agent('a', 'x', { status: 'awaiting-permission' })]);
-    expect(screen.getByTestId('running-item').textContent).toContain('awaiting permission');
-    publish([agent('a', 'x', { status: 'paused' })]);
-    expect(screen.getByTestId('running-item').textContent).toContain('paused');
-  });
-
   it('pages 100 agents: the first 50, then more on request', () => {
     renderList();
-    publish(Array.from({ length: 100 }, (_, i) => agent(`a${i}`, `agent ${i}`)));
+    publish(Array.from({ length: 100 }, (_, i) => task(`a${i}`, `agent ${i}`)));
     expect(screen.getAllByTestId('running-item')).toHaveLength(50);
     fireEvent.click(screen.getByTestId('popover-show-more'));
     expect(screen.getAllByTestId('running-item')).toHaveLength(100);
@@ -148,9 +147,9 @@ describe('RunningPopover', () => {
   it('lists ended items struck through only when asked, with when they ended', () => {
     renderList();
     publish([
-      agent('a', 'one'),
-      agent('b', 'two'),
-      ended(agent('c', 'old')),
+      task('a', 'one'),
+      task('b', 'two'),
+      ended(task('c', 'old')),
       ended(watch('w', 'ci'), 'failed'),
     ]);
     expect(screen.getAllByTestId('running-item')).toHaveLength(2);
@@ -165,8 +164,8 @@ describe('RunningPopover', () => {
 
   it('replaces the list on every update rather than merging', () => {
     renderList();
-    publish([agent('a', 'one'), agent('b', 'two')]);
-    publish([agent('b', 'two')]);
+    publish([task('a', 'one'), task('b', 'two')]);
+    publish([task('b', 'two')]);
     expect(screen.getAllByTestId('running-item')).toHaveLength(1);
     publish([]);
     expect(screen.queryByTestId('running-item')).toBeNull();
@@ -174,14 +173,14 @@ describe('RunningPopover', () => {
 
   it('stops an item through chat.running_stop', () => {
     renderList();
-    publish([agent('a', 'one')]);
+    publish([task('a', 'one')]);
     fireEvent.click(screen.getByTestId('running-stop'));
     expect(send).toHaveBeenCalledWith({ type: 'chat.running_stop', chatId: 'c1', itemId: 'a' });
   });
 
   it('stops everything stoppable at once', () => {
     renderList();
-    publish([agent('a', 'one'), agent('b', 'two'), agent('c', 'three', { canStop: false })]);
+    publish([task('a', 'one'), task('b', 'two'), task('c', 'three', { canStop: false })]);
     fireEvent.click(screen.getByTestId('running-stop-all'));
     expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenCalledWith({ type: 'chat.running_stop', chatId: 'c1', itemId: 'b' });
@@ -189,15 +188,8 @@ describe('RunningPopover', () => {
 
   it('offers no stop on an item the host says cannot be stopped', () => {
     renderList();
-    publish([agent('a', 'one', { canStop: false })]);
+    publish([task('a', 'one', { canStop: false })]);
     expect(screen.queryByTestId('running-stop')).toBeNull();
-  });
-
-  it("opens an agent's own chat when its row is clicked", () => {
-    renderList();
-    publish([agent('a', 'one')]);
-    fireEvent.click(screen.getByTestId('running-item'));
-    expect(findTab(useLayoutStore.getState(), { kind: 'chat', chatId: 'a' })).toBeDefined();
   });
 
   it('tails a watch in the terminal when its row is clicked', () => {
@@ -236,9 +228,9 @@ describe('RunningPopover', () => {
 
   it('ticks one clock for the whole list', () => {
     renderList();
-    publish([agent('a', 'one'), agent('b', 'two')]);
+    publish([task('a', 'one'), task('b', 'two')]);
     const intervals = vi.getTimerCount();
-    publish(Array.from({ length: 30 }, (_, i) => agent(`a${i}`, `agent ${i}`)));
+    publish(Array.from({ length: 30 }, (_, i) => task(`a${i}`, `agent ${i}`)));
     expect(vi.getTimerCount()).toBe(intervals);
     act(() => {
       vi.advanceTimersByTime(5_000);
@@ -246,32 +238,9 @@ describe('RunningPopover', () => {
     expect(screen.getAllByTestId('running-entry')[0]!.textContent).toContain('1m 05s');
   });
 
-  describe('scoped to one thing or one kind', () => {
-    const mixed = (): Item[] => [
-      agent('a1', 'one'),
-      agent('a2', 'two'),
-      watch('w1', 'build'),
-      proc('p1', 'node'),
-    ];
-
-    it('lists only the kind it is scoped to', () => {
-      renderList({ kind: 'agent' });
-      publish(mixed());
-      expect(screen.getAllByTestId('running-item')).toHaveLength(2);
-    });
-
-    it('lists only the one item it is scoped to, with no list-wide controls', () => {
-      renderList({ kind: 'watch', itemId: 'w1' });
-      publish(mixed());
-      expect(screen.getAllByTestId('running-item')).toHaveLength(1);
-      expect(screen.queryByTestId('running-stop-all')).toBeNull();
-    });
-
-    it('stops a scoped watch', () => {
-      renderList({ kind: 'watch', itemId: 'w1' });
-      publish(mixed());
-      fireEvent.click(screen.getByTestId('running-stop'));
-      expect(send).toHaveBeenCalledWith({ type: 'chat.running_stop', chatId: 'c1', itemId: 'w1' });
-    });
+  it('leaves agents to the agent row', () => {
+    renderList();
+    publish([agent('a', 'one'), task('p', 'node')]);
+    expect(screen.getAllByTestId('running-item')).toHaveLength(1);
   });
 });

@@ -16,6 +16,7 @@ const handlers: Handlers = {
       jobId: e.jobId ?? row.jobId ?? null,
       ...(e.parentChatId !== undefined ? { parentChatId: e.parentChatId } : {}),
       ...(e.parentChatName !== undefined ? { parentChatName: e.parentChatName } : {}),
+      ...(e.subagentOf !== undefined ? { subagentOf: e.subagentOf } : {}),
       model: e.model !== undefined ? e.model : row.model,
     };
   },
@@ -26,7 +27,7 @@ const handlers: Handlers = {
     // `lastUpdated` is host-owned: an older frame is a replay or a race.
     if (e.lastUpdated < row.lastUpdated) return;
     const state = e.chatStatus?.state ?? row.chatStatus?.state;
-    d.chats[id] = mergeRow(row, {
+    const { subagentOf: _wasSubagentOf, ...merged } = mergeRow(row, {
       ...stateRowFields(e),
       ...(e.lastMessageSeq !== undefined
         ? { lastMessageSeq: Math.max(row.lastMessageSeq ?? -1, e.lastMessageSeq) }
@@ -40,6 +41,8 @@ const handlers: Handlers = {
       openCallIds: isSettled(state) ? [] : (row.openCallIds ?? []),
       chatStatus: e.chatStatus ?? row.chatStatus,
     });
+    // Every state frame names a subagent's parent; one that does not is a chat that was spun off.
+    d.chats[id] = e.subagentOf !== undefined ? { ...merged, subagentOf: e.subagentOf } : merged;
   },
 
   'chat.stopped'(d, e) {

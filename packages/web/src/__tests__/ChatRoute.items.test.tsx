@@ -1,4 +1,4 @@
-// The chat bar's artifact chips: the newest few as chips, the rest behind "+N",
+// The chat bar's items button: one count for every artifact and pad, opening the list
 // so an earlier artifact is one click away instead of a scroll back to find its card.
 
 import { focusChat } from './helpers/focusChat.js';
@@ -39,107 +39,90 @@ const artifact = (chatId: string, artifactId: string, title: string, seq: number
     seq,
   }) as WireEvent;
 
-describe('ChatRoute — artifact chips', () => {
+const openItems = (): void => {
+  fireEvent.click(screen.getByTestId('items-chip'));
+};
+
+describe('ChatRoute — items button', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    useChatStore.getState().show('c-bar-empty');
-    useChatStore.getState().show('c-bar-multi');
-    useChatStore.getState().show('c-bar-click');
-    useChatStore.getState().show('c-bar-republish');
-    useChatStore.getState().show('c-chips-many');
-    useChatStore.getState().show('c-chips-archive');
+    for (const id of [
+      'c-bar-empty',
+      'c-bar-multi',
+      'c-bar-click',
+      'c-bar-republish',
+      'c-items-many',
+      'c-items-archive',
+    ])
+      useChatStore.getState().show(id);
   });
   afterEach(() => {
     delete (window as unknown as { patch?: unknown }).patch;
     vi.restoreAllMocks();
   });
 
-  it('shows no chips for a chat that has published nothing', () => {
+  it('shows no button for a chat that has published nothing', () => {
     const chatId = 'c-bar-empty';
     focusChat(chatId);
-
     renderChat(chatId);
-
-    expect(screen.queryByTestId('artifact-chip')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('items-chip')).not.toBeInTheDocument();
   });
 
-  it('shows one chip per published artifact, newest first', () => {
+  it('counts every artifact in one button and lists them newest first', () => {
     const chatId = 'c-bar-multi';
     const store = useChatStore.getState();
     store.applyEvent(artifact(chatId, 'a1', 'Bristol bus times', 1));
     store.applyEvent(artifact(chatId, 'a2', 'Garden plan', 2));
     focusChat(chatId);
-
     renderChat(chatId);
 
-    expect(screen.queryByTestId('artifacts-more')).not.toBeInTheDocument();
-    const chips = screen.getAllByTestId('artifact-chip');
-    expect(chips).toHaveLength(2);
-    expect(chips[0]).toHaveTextContent('Garden plan');
-    expect(chips[1]).toHaveTextContent('Bristol bus times');
+    expect(screen.getByTestId('items-chip')).toHaveTextContent('2');
+    openItems();
+    const rows = screen.getAllByTestId('artifact-row');
+    expect(rows[0]).toHaveTextContent('Garden plan');
+    expect(rows[1]).toHaveTextContent('Bristol bus times');
   });
 
-  it('clicking an earlier chip opens that artifact', () => {
+  it('clicking an earlier row opens that artifact', () => {
     const chatId = 'c-bar-click';
     const store = useChatStore.getState();
     store.applyEvent(artifact(chatId, 'a1', 'Bristol bus times', 1));
     store.applyEvent(artifact(chatId, 'a2', 'Garden plan', 2));
     focusChat(chatId);
-
     renderChat(chatId);
-    const chips = screen.getAllByTestId('artifact-chip');
-    fireEvent.click(chips[1]!); // the older one, "Bristol bus times"
+    openItems();
+    fireEvent.click(screen.getAllByTestId('artifact-row')[1]!);
 
-    const tab = findTab(useLayoutStore.getState(), {
-      kind: 'artifact',
-      chatId,
-      artifactId: 'a1',
-    });
-    expect(tab).toBeDefined();
+    expect(
+      findTab(useLayoutStore.getState(), { kind: 'artifact', chatId, artifactId: 'a1' }),
+    ).toBeDefined();
   });
 
-  it('republishing the same artifact updates its chip instead of adding one', () => {
+  it('republishing the same artifact updates its row instead of adding one', () => {
     const chatId = 'c-bar-republish';
     const store = useChatStore.getState();
     store.applyEvent(artifact(chatId, 'a1', 'Bristol bus times', 1));
     store.applyEvent(artifact(chatId, 'a1', 'Bristol bus times v2', 9));
     focusChat(chatId);
-
     renderChat(chatId);
 
-    const chips = screen.getAllByTestId('artifact-chip');
-    expect(chips).toHaveLength(1);
-    expect(chips[0]).toHaveTextContent('Bristol bus times v2');
-  });
-});
-
-describe('ChatRoute — artifact chips, many artifacts', () => {
-  beforeEach(() => {
-    useChatStore.getState()._reset();
-    useChatStore.getState().show('c-bar-empty');
-    useChatStore.getState().show('c-bar-multi');
-    useChatStore.getState().show('c-bar-click');
-    useChatStore.getState().show('c-bar-republish');
-    useChatStore.getState().show('c-chips-many');
-    useChatStore.getState().show('c-chips-archive');
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
+    expect(screen.getByTestId('items-chip')).toHaveTextContent('1');
+    openItems();
+    expect(screen.getAllByTestId('artifact-row')).toHaveLength(1);
+    expect(screen.getByTestId('artifact-row')).toHaveTextContent('Bristol bus times v2');
   });
 
-  it('200 artifacts are 5 chips and "+195", whose popover pages the full list', () => {
-    const chatId = 'c-chips-many';
+  it('200 artifacts are one button whose list pages 50 at a time', () => {
+    const chatId = 'c-items-many';
     const store = useChatStore.getState();
     for (let i = 1; i <= 200; i++) store.applyEvent(artifact(chatId, `a${i}`, `Page ${i}`, i));
     focusChat(chatId);
-
     renderChat(chatId);
 
-    expect(screen.getAllByTestId('artifact-chip')).toHaveLength(5);
-    expect(screen.getAllByTestId('artifact-chip')[0]).toHaveTextContent('Page 200');
-    fireEvent.click(screen.getByTestId('artifacts-more'));
-    expect(screen.getByTestId('artifacts-more')).toHaveTextContent('+195');
+    expect(screen.getByTestId('items-chip')).toHaveTextContent('200');
+    openItems();
     expect(screen.getAllByTestId('artifact-row')).toHaveLength(50);
+    expect(screen.getAllByTestId('artifact-row')[0]).toHaveTextContent('Page 200');
     fireEvent.click(screen.getByTestId('popover-show-more'));
     expect(screen.getAllByTestId('artifact-row')).toHaveLength(100);
   });
@@ -162,13 +145,13 @@ describe('ChatRoute — artifact chips, many artifacts', () => {
           }))
         : [],
     }));
-    const chatId = 'c-chips-archive';
+    const chatId = 'c-items-archive';
     const store = useChatStore.getState();
     for (let i = 1; i <= 7; i++) store.applyEvent(artifact(chatId, `a${i}`, `Page ${i}`, i));
     focusChat(chatId);
 
     renderChat(chatId);
-    fireEvent.click(screen.getByTestId('artifacts-more'));
+    openItems();
     expect(screen.getAllByTestId('artifact-row')).toHaveLength(7);
     fireEvent.click(screen.getAllByTestId('artifact-archive')[0]!);
 

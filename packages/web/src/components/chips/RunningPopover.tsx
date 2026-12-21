@@ -1,7 +1,7 @@
 import { tickSchedule, useExperimental, useNow } from '@patch/client';
 import { useState, type JSX } from 'react';
 import { CalendarClock, Globe } from 'lucide-react';
-import { isLive, watchTailCommand, type LiveKind, type RunningItem } from '@patch/wire';
+import { isLive, watchTailCommand, type RunningItem } from '@patch/wire';
 import { getActiveWs } from '../../api/ws.js';
 import { useOffListLive } from '../../chat/useChatStatus.js';
 import { openRef } from '../../lib/open.js';
@@ -12,36 +12,17 @@ import { CheckInForm } from '../running/CheckInForm.js';
 import { RunningRow } from '../running/RunningRow.js';
 import { Paged } from './Paged.js';
 
-/** Which of the chat's live things the popover is about: one thing, one kind of thing, or all. */
-const sameItem = (scope: { itemId?: string }, id: string): boolean =>
-  scope.itemId === undefined || scope.itemId === id;
-
-export type RunningScope = { kind: LiveKind; itemId?: string } | null;
-
-/**
- * What is running in the chat: stop it, open an agent's chat, or change a watch's check-in.
- * Given a scope it lists only that thing or kind.
- */
-export function RunningPopover({
-  chatId,
-  scope,
-}: {
-  chatId: string;
-  scope: RunningScope;
-}): JSX.Element {
+/** What runs in the chat's background (agents have their own row): stop it, tail it, or change a watch's check-in. */
+export function RunningPopover({ chatId }: { chatId: string }): JSX.Element {
   const all = useRunningItems(chatId);
-  const items = all.filter((i) => !scope || (i.kind === scope.kind && sameItem(scope, i.id)));
+  const items = all.filter((i) => i.kind !== 'agent');
   const showEnded = useUiStore((s) => s.runningListShowEnded);
   const setShowEnded = useUiStore((s) => s.setRunningListShowEnded);
   const queuePending = useTerminalStore((s) => s.queuePending);
   const terminalOn = useExperimental('experimentalTerminal');
   const [editingId, setEditingId] = useState<string | null>(null);
   const off = useOffListLive(chatId);
-  const browsing = off.browsing && (!scope || scope.kind === 'browser');
-  const jobs = off.jobs.filter(
-    (j) => !scope || (scope.kind === 'tick' && sameItem(scope, j.jobId)),
-  );
-  const focused = scope?.itemId !== undefined;
+  const { browsing, jobs } = off;
   const live = items.filter(isLive);
   const ended = items.filter((i) => !isLive(i));
   const now = useNow(live.length > 0);
@@ -50,7 +31,6 @@ export function RunningPopover({
     getActiveWs()?.send({ type: 'chat.running_stop', chatId, itemId: item.id });
 
   const opener = (item: RunningItem): (() => void) | undefined => {
-    if (item.kind === 'agent') return () => openRef({ kind: 'chat', chatId: item.id });
     if (item.kind !== 'watch' || !terminalOn) return undefined;
     return () => {
       queuePending(chatId, { kind: 'command', text: watchTailCommand(item.outputFile) });
@@ -82,7 +62,7 @@ export function RunningPopover({
   return (
     <>
       <div className="chip-popover-head">
-        {!focused && ended.length > 0 ? (
+        {ended.length > 0 ? (
           <button
             type="button"
             data-testid="running-show-ended"
@@ -92,7 +72,7 @@ export function RunningPopover({
             {showEnded ? 'Hide ended' : `Show ended (${ended.length})`}
           </button>
         ) : null}
-        {!focused && stoppable.length > 1 ? (
+        {stoppable.length > 1 ? (
           <button
             type="button"
             data-testid="running-stop-all"
@@ -102,7 +82,7 @@ export function RunningPopover({
           </button>
         ) : null}
       </div>
-      <Paged items={showEnded && !focused ? [...live, ...ended] : live} render={entry} />
+      <Paged items={showEnded ? [...live, ...ended] : live} render={entry} />
       {browsing ? (
         <div className="prow" data-testid="browser-row">
           <Globe size={14} aria-hidden />

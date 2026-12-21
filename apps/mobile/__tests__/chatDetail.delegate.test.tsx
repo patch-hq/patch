@@ -14,6 +14,7 @@ import {
   findAllHost,
   byTestId,
   hasText,
+  textOf,
 } from './testUtils/render';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams, routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -190,75 +191,87 @@ describe('patch_delegate tool row', () => {
   });
 });
 
-describe('running delegates in the status sheet', () => {
-  const rows = (r: ReturnType<typeof renderRN>) => findAllHost(r.root, byTestId('status-delegate'));
+describe('the agent row above the composer', () => {
+  const blocks = (r: ReturnType<typeof renderRN>) =>
+    findAllHost(r.root, (i) => String(i.props.testID ?? '').startsWith('agent-block-'));
   const done = { status: 'done', endedAt: 1, canStop: false };
 
-  it('counts live workers on the agents chip and lists each in the sheet', () => {
+  it('is absent with no agents, and says nothing of them on the strip', () => {
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('status-chip-agent'))).toHaveLength(0);
-    setAgents(['sub-1', 'draft the email'], ['sub-2', 'build the design']);
-    expect(hasText(findHost(r.root, byTestId('status-chip-agent')), '2 agents')).toBe(true);
-    openSheet(r);
-    expect(rows(r)).toHaveLength(2);
-    expect(hasText(rows(r)[0]!, 'draft the email')).toBe(true);
-    expect(hasText(rows(r)[0]!, 'agent')).toBe(true);
-  });
-
-  it('a hundred agents are one chip, and the sheet shows them a page at a time', () => {
-    const r = renderRN(<ChatDetailScreen />);
-    setAgents(...Array.from({ length: 100 }, (_, i): [string, string] => [`s${i}`, `worker ${i}`]));
-    expect(hasText(findHost(r.root, byTestId('status-chip-agent')), '100 agents')).toBe(true);
-    openSheet(r);
-    expect(rows(r)).toHaveLength(25);
-    actSync(() => findHost(r.root, byTestId('status-show-more')).props.onPress());
-    expect(rows(r)).toHaveLength(50);
-  });
-
-  it('shows how long ago a running subagent last did anything', () => {
-    const r = renderRN(<ChatDetailScreen />);
-    const now = Date.now();
-    setAgents([
-      'sub-1',
-      'draft the email',
-      { startedAt: now - 300_000, lastActivityAt: now - 125_000 },
-    ]);
-    openSheet(r);
-    expect(hasText(rows(r)[0]!, 'active 2m')).toBe(true);
-  });
-
-  it('drops them from the line and the sheet when done', () => {
-    const r = renderRN(<ChatDetailScreen />);
-    setAgents(['sub-1', 'draft the email'], ['sub-2', 'build the design']);
-    openSheet(r);
-    setAgents(['sub-1', 'draft the email', done], ['sub-2', 'build the design']);
-    expect(rows(r)).toHaveLength(1);
-    setAgents(['sub-1', 'draft the email', done], ['sub-2', 'build the design', done]);
+    expect(findAllHost(r.root, byTestId('agent-row'))).toHaveLength(0);
+    setAgents(['sub-1', 'draft the email']);
+    expect(findAllHost(r.root, byTestId('agent-row'))).toHaveLength(1);
     expect(findAllHost(r.root, byTestId('status-strip'))).toHaveLength(0);
-    expect(findAllHost(r.root, byTestId('status-sheet'))).toHaveLength(0);
   });
 
-  it('shows "out of credit until <time>" for a parked subagent and running time again once it resumes', () => {
+  it('is a block per agent: the one waiting on the person first, a paused one by its label', () => {
     const r = renderRN(<ChatDetailScreen />);
-    setAgents([
-      'sub-1',
-      'draft the email',
-      { outOfCredit: { resetsAt: new Date(2030, 0, 15, 14, 5).getTime() } },
+    setAgents(
+      ['sub-1', 'draft the email'],
+      ['sub-2', 'build the design', { status: 'awaiting-permission' }],
+      ['sub-3', 'review it', { status: 'paused' }],
+    );
+    expect(blocks(r).map((b) => b.props.accessibilityLabel)).toEqual([
+      'build the design, waiting',
+      'draft the email, working',
+      'review it, paused',
     ]);
-    openSheet(r);
-    expect(hasText(rows(r)[0]!, 'out of credit until')).toBe(true);
-    setAgents(['sub-1', 'draft the email']);
-    expect(hasText(rows(r)[0]!, 'out of credit')).toBe(false);
   });
 
-  it('opens the agent’s own chat from the row', async () => {
+  it('opens the agent’s own chat on a tap', () => {
     const r = renderRN(<ChatDetailScreen />);
     setAgents(['sub-1', 'draft the email']);
-    openSheet(r);
-    await actAsync(async () => {
-      findHost(r.root, byTestId('status-delegate-open')).props.onPress();
-      await flush();
-    });
+    actSync(() => findHost(r.root, byTestId('agent-block-sub-1')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith('/chats/sub-1');
+  });
+
+  it('drops an agent once it is done', () => {
+    const r = renderRN(<ChatDetailScreen />);
+    setAgents(['sub-1', 'draft the email'], ['sub-2', 'build the design']);
+    setAgents(['sub-1', 'draft the email', done], ['sub-2', 'build the design']);
+    expect(blocks(r)).toHaveLength(1);
+    setAgents(['sub-1', 'draft the email', done], ['sub-2', 'build the design', done]);
+    expect(findAllHost(r.root, byTestId('agent-row'))).toHaveLength(0);
+  });
+
+  it('is a list that mounts only a window of a thousand agents', () => {
+    const r = renderRN(<ChatDetailScreen />);
+    setAgents(
+      ...Array.from({ length: 1000 }, (_, i): [string, string] => [`s${i}`, `worker ${i}`]),
+    );
+    expect(findHost(r.root, byTestId('agent-row')).type).toBe('FlatList');
+  });
+
+  it('are not in the status sheet or the background count', () => {
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => {
+      useChatStore.getState().applyEvent({
+        type: 'chat.running',
+        chatId: 'c1',
+        items: [
+          {
+            kind: 'agent',
+            id: 'sub-1',
+            label: 'draft the email',
+            status: 'running',
+            startedAt: 1,
+            canStop: true,
+          },
+          {
+            kind: 'process',
+            id: '1:1',
+            pid: 1,
+            label: 'sleep',
+            command: 'sleep 99',
+            status: 'running',
+            startedAt: 1,
+            canStop: true,
+          },
+        ],
+      } as never);
+    });
+    openSheet(r);
+    expect(textOf(findHost(r.root, byTestId('status-chip-background')))).toBe('1');
+    expect(findAllHost(r.root, byTestId('status-delegate'))).toHaveLength(0);
   });
 });
