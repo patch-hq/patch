@@ -25,6 +25,8 @@ import { TEST_SERVER_URL } from './stubs/mmkv';
 import { store } from '../src/lib/credential';
 import * as Updates from 'expo-updates';
 import { useUiStore } from '../src/stores/uiStore';
+import { usePreferencesStore } from '@patch/client';
+import { DEFAULT_SHARED_SETTINGS, runtimeTimeZone } from '@patch/wire';
 
 const { bootstrapSpy } = vi.hoisted(() => ({ bootstrapSpy: vi.fn(async () => undefined) }));
 vi.mock('../src/lib/bootstrap', () => ({ bootstrap: bootstrapSpy }));
@@ -41,6 +43,10 @@ beforeEach(() => {
   __setInitialURL(null);
   __setRootNavigationReady(true);
   useUiStore.setState({ errors: [] });
+  // An account whose time zone is already this phone's, so launching writes no settings.
+  usePreferencesStore.setState({
+    preferences: { ...DEFAULT_SHARED_SETTINGS, timezone: runtimeTimeZone() },
+  });
   bootstrapSpy.mockClear();
   // A real release build with a newer bundle waiting on the channel — the exact
   // situation that produced the double load.
