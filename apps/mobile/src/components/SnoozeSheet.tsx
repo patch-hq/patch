@@ -15,7 +15,7 @@ import type { Project } from '../stores/rosterIndex';
 import { chatsInProject, snooze } from '../lib/snoozeApply';
 import { deriveChatTitle } from '../lib/labels';
 import { space, typography, useTheme } from '../lib/theme';
-import { BottomSheet } from './BottomSheet';
+import { Sheet } from './ui/Sheet';
 import { SnoozeCustomStep } from './SnoozeCustomStep';
 import { SnoozeGoalStep } from './SnoozeGoalStep';
 import { SnoozeList } from './SnoozeList';
@@ -78,7 +78,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   };
 
   return (
-    <BottomSheet testID="snooze-sheet" onClose={close}>
+    <Sheet testID="snooze-sheet" onClose={close}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
         <View style={{ flex: 1 }}>
           {step === 'list' ? null : (
@@ -129,6 +129,6 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
       ) : single ? (
         <SnoozeGoalStep row={single} name={name} onBack={toList} onDone={close} />
       ) : null}
-    </BottomSheet>
+    </Sheet>
   );
 }

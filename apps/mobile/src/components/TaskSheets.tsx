@@ -8,12 +8,14 @@
 // do, so the sheet never grows taller than the screen.
 
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, FolderInput, Pencil, Plus, Trash2 } from 'lucide-react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
+import { FolderInput, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import { create } from 'zustand';
 import { newTaskId, sendTaskOp, useTasksStore } from '@patch/client';
-import { fonts, radii, space, typography, useTheme } from '../lib/theme';
+import { space, typography, useTheme } from '../lib/theme';
+import { PressableRow } from './ui/PressableRow';
+import { Sheet } from './ui/Sheet';
+import { SheetHeader } from './ui/SheetHeader';
 
 type Target =
   | { kind: 'task'; taskId: string }
@@ -60,52 +62,6 @@ function taskOfChat(
   return tasks.find((t) => t.chatIds.includes(chatId))?.id ?? null;
 }
 
-function Row({
-  testID,
-  icon,
-  label,
-  onPress,
-  destructive,
-  current,
-}: {
-  testID?: string;
-  icon?: React.ReactNode;
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-  current?: boolean;
-}): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityState={{ selected: current === true }}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-        backgroundColor: pressed ? colors.divider : 'transparent',
-      })}
-    >
-      {icon ? <View style={{ width: 24, marginRight: space.md }}>{icon}</View> : null}
-      <Text
-        style={{
-          flex: 1,
-          fontSize: 15,
-          fontFamily: current ? fonts.bodyBold : fonts.body,
-          color: destructive ? colors.red : colors.ink,
-        }}
-      >
-        {label}
-      </Text>
-      {current ? <Check size={18} color={colors.leaf} /> : null}
-    </Pressable>
-  );
-}
-
 function SectionLabel({ text }: { text: string }): React.ReactElement {
   const colors = useTheme();
   return (
@@ -113,7 +69,6 @@ function SectionLabel({ text }: { text: string }): React.ReactElement {
       style={{
         ...typography.sectionHeader,
         color: colors.ink3,
-        paddingHorizontal: space.lg,
         paddingTop: space.md,
         paddingBottom: 2,
       }}
@@ -144,7 +99,7 @@ function NameField({
     if (value.trim() !== '') onSubmit(value.trim());
   };
   return (
-    <View style={{ paddingHorizontal: space.lg }}>
+    <View>
       <TextInput
         testID={testID}
         accessibilityLabel={label}
@@ -158,14 +113,13 @@ function NameField({
         returnKeyType="done"
         style={{ ...typography.body, color: colors.ink, paddingVertical: space.sm }}
       />
-      <Row testID={`${testID}-save`} label={saveLabel} onPress={commit} />
+      <PressableRow bleed testID={`${testID}-save`} label={saveLabel} onPress={commit} />
     </View>
   );
 }
 
-export function TaskSheets(): React.ReactElement {
+export function TaskSheets(): React.ReactElement | null {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const target = useSheetStore((s) => s.target);
   const page = useSheetStore((s) => s.page);
   const close = useSheetStore((s) => s.close);
@@ -173,7 +127,7 @@ export function TaskSheets(): React.ReactElement {
   const areas = useTasksStore((s) => s.areas);
   const tasks = useTasksStore((s) => s.tasks);
 
-  if (target === null) return <Modal visible={false} transparent animationType="fade" />;
+  if (target === null) return null;
 
   const task = target.kind === 'task' ? tasks.find((t) => t.id === target.taskId) : undefined;
   const area = target.kind === 'area' ? areas.find((a) => a.id === target.areaId) : undefined;
@@ -203,7 +157,8 @@ export function TaskSheets(): React.ReactElement {
       body = (
         <>
           {areas.map((a) => (
-            <Row
+            <PressableRow
+              bleed
               key={a.id}
               testID={`task-area-${a.id}`}
               label={a.name}
@@ -221,19 +176,22 @@ export function TaskSheets(): React.ReactElement {
     } else {
       body = (
         <>
-          <Row
+          <PressableRow
+            bleed
             testID="task-sheet-rename"
             icon={<Pencil size={18} color={colors.ink2} />}
             label="Rename"
             onPress={() => setPage('rename')}
           />
-          <Row
+          <PressableRow
+            bleed
             testID="task-sheet-move"
             icon={<FolderInput size={18} color={colors.ink2} />}
             label="Move to area"
             onPress={() => setPage('pick-area')}
           />
-          <Row
+          <PressableRow
+            bleed
             testID="task-sheet-delete"
             icon={<Trash2 size={18} color={colors.red} />}
             label="Delete task"
@@ -266,13 +224,15 @@ export function TaskSheets(): React.ReactElement {
     } else {
       body = (
         <>
-          <Row
+          <PressableRow
+            bleed
             testID="area-sheet-rename"
             icon={<Pencil size={18} color={colors.ink2} />}
             label="Rename"
             onPress={() => setPage('rename')}
           />
-          <Row
+          <PressableRow
+            bleed
             testID="area-sheet-delete"
             icon={<Trash2 size={18} color={colors.red} />}
             label="Delete area"
@@ -289,9 +249,7 @@ export function TaskSheets(): React.ReactElement {
     title = 'New task';
     body =
       areas.length === 0 ? (
-        <Text style={{ ...typography.secondary, color: colors.ink3, paddingHorizontal: space.lg }}>
-          Add an area first.
-        </Text>
+        <Text style={{ ...typography.secondary, color: colors.ink3 }}>Add an area first.</Text>
       ) : (
         <NewTaskPage
           areas={areas}
@@ -314,7 +272,8 @@ export function TaskSheets(): React.ReactElement {
             <View key={a.id}>
               <SectionLabel text={a.name} />
               {inArea.map((t) => (
-                <Row
+                <PressableRow
+                  bleed
                   key={t.id}
                   testID={`move-task-${t.id}`}
                   label={t.name}
@@ -335,17 +294,18 @@ export function TaskSheets(): React.ReactElement {
             borderTopWidth: 1,
             borderColor: colors.lineSoft,
             marginVertical: space.xs,
-            marginHorizontal: space.lg,
           }}
         />
-        <Row
+        <PressableRow
+          bleed
           testID="move-task-new"
           icon={<Plus size={18} color={colors.ink2} />}
           label="New task…"
           onPress={() => setPage('new-task')}
         />
         {currentTask !== null ? (
-          <Row
+          <PressableRow
+            bleed
             testID="move-task-out"
             label="Take out of task"
             onPress={() => {
@@ -359,32 +319,10 @@ export function TaskSheets(): React.ReactElement {
   }
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={close}>
-      <Pressable style={{ flex: 1, backgroundColor: colors.shade }} onPress={close}>
-        <View style={{ flex: 1 }} />
-        <Pressable
-          onPress={() => {}}
-          style={{
-            backgroundColor: colors.paperRaised,
-            borderTopLeftRadius: radii.lg,
-            borderTopRightRadius: radii.lg,
-            paddingTop: space.md,
-            paddingBottom: space.xl + insets.bottom,
-          }}
-        >
-          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
-            <Text
-              testID="task-sheet-title"
-              numberOfLines={1}
-              style={{ ...typography.title, fontSize: 18, color: colors.ink }}
-            >
-              {title}
-            </Text>
-          </View>
-          {body}
-        </Pressable>
-      </Pressable>
-    </Modal>
+    <Sheet testID="task-sheet" onClose={close} scroll={false}>
+      <SheetHeader testID="task-sheet-title" title={title} />
+      {body}
+    </Sheet>
   );
 }
 
@@ -400,7 +338,7 @@ function NewTaskPage({
   const [value, setValue] = React.useState('');
   const name = value.trim();
   return (
-    <View style={{ paddingHorizontal: space.lg }}>
+    <View>
       <TextInput
         testID="move-task-new-input"
         accessibilityLabel="Task name"
@@ -416,8 +354,9 @@ function NewTaskPage({
         Create in
       </Text>
       {areas.map((a) => (
-        <View key={a.id} style={{ marginHorizontal: -space.lg, opacity: name === '' ? 0.4 : 1 }}>
-          <Row
+        <View key={a.id} style={{ opacity: name === '' ? 0.4 : 1 }}>
+          <PressableRow
+            bleed
             testID={`move-task-new-in-${a.id}`}
             label={a.name}
             onPress={() => {

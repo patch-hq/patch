@@ -14,11 +14,10 @@
 // event log is NOT a chat affordance — it is a developer surface via the CLI,
 // per spec/15 ## Chat detail / spec/12 § Observability.
 //
-// Implemented via React Native <Modal> + a slim Zustand store. The
-// existing call sites trigger via showChatLongPressSheet(row).
+// A slim Zustand store drives it; call sites trigger via showChatLongPressSheet(row).
 
 import React from 'react';
-import { Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import {
   Archive,
   AlarmClock,
@@ -34,7 +33,6 @@ import {
 } from 'lucide-react-native';
 import { create } from 'zustand';
 import { PinIcon } from './PinIcon';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   isReservedSpecialThread,
   archiveCancelledNote,
@@ -57,7 +55,10 @@ import { showTaskSheet } from './TaskSheets';
 import { api } from '../api/rest';
 import { confirmArchive } from '../lib/confirmArchive';
 import { showGoalEditor } from './goal/GoalEditorSheet';
-import { fonts, radii, space, typography, useTheme } from '../lib/theme';
+import { space, typography, useTheme } from '../lib/theme';
+import { PressableRow } from './ui/PressableRow';
+import { Sheet } from './ui/Sheet';
+import { SheetHeader } from './ui/SheetHeader';
 
 interface SheetState {
   row: ChatRowT | null;
@@ -126,7 +127,7 @@ function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): Rea
     renameChatRow(row.chatId, value);
   };
   return (
-    <View style={{ paddingHorizontal: space.lg }}>
+    <View>
       <TextInput
         testID="rename-input"
         accessibilityLabel="Chat name"
@@ -138,7 +139,12 @@ function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): Rea
         returnKeyType="done"
         style={{ ...typography.body, color: colors.ink, paddingVertical: space.sm }}
       />
-      <Item icon={<Pencil size={18} color={colors.ink2} />} label="Save name" onPress={commit} />
+      <PressableRow
+        bleed
+        icon={<Pencil size={18} color={colors.ink2} />}
+        label="Save name"
+        onPress={commit}
+      />
     </View>
   );
 }
@@ -218,196 +224,143 @@ export function hideChat(chatId: string): void {
   });
 }
 
-interface ItemProps {
-  icon: React.ReactNode;
-  label: string;
-  onPress: () => void;
-  destructive?: boolean;
-}
-function Item({ icon, label, onPress, destructive }: ItemProps): React.ReactElement {
+export function ChatLongPressSheet(): React.ReactElement | null {
   const colors = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-        backgroundColor: pressed ? colors.divider : 'transparent',
-      })}
-    >
-      <View style={{ width: 24 }}>{icon}</View>
-      <Text
-        style={{
-          marginLeft: space.md,
-          fontSize: 15,
-          fontFamily: fonts.body,
-          color: destructive ? colors.red : colors.ink,
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
-export function ChatLongPressSheet(): React.ReactElement {
-  const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const row = useSheetStore((s) => s.row);
   const page = useSheetStore((s) => s.page);
   const close = useSheetStore((s) => s.close);
   const setPage = useSheetStore((s) => s.setPage);
   const tasksOn = useExperimental('experimentalTasks');
-  const visible = row !== null;
-  if (!row) {
-    return <Modal visible={false} transparent animationType="fade" />;
-  }
+  if (!row) return null;
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
-      <Pressable style={{ flex: 1, backgroundColor: colors.shade }} onPress={close}>
-        <View style={{ flex: 1 }} />
-        <Pressable
-          onPress={() => {}}
-          style={{
-            backgroundColor: colors.paperRaised,
-            borderTopLeftRadius: radii.lg,
-            borderTopRightRadius: radii.lg,
-            paddingTop: space.md,
-            paddingBottom: space.xl + insets.bottom,
-          }}
-        >
-          <View style={{ paddingHorizontal: space.lg, paddingBottom: space.sm }}>
-            <Text
-              style={{
-                ...typography.title,
-                fontSize: 18,
-                color: colors.ink,
+    <Sheet testID="chat-long-press-sheet" onClose={close} scroll={false}>
+      <SheetHeader title={row.name ?? row.chatId} />
+      {page === 'rename' ? (
+        <RenamePage row={row} onDone={close} />
+      ) : (
+        <>
+          {isHidden(row) && (
+            <PressableRow
+              bleed
+              icon={<Eye size={18} color={colors.ink2} />}
+              label="Show chat"
+              onPress={() => {
+                close();
+                showHiddenChat(row.chatId);
               }}
-            >
-              {row.name ?? row.chatId}
-            </Text>
-          </View>
-          {page === 'rename' ? (
-            <RenamePage row={row} onDone={close} />
-          ) : (
-            <>
-              {isHidden(row) && (
-                <Item
-                  icon={<Eye size={18} color={colors.ink2} />}
-                  label="Show chat"
-                  onPress={() => {
-                    close();
-                    showHiddenChat(row.chatId);
-                  }}
-                />
-              )}
-              {!isReservedSpecialThread(row.chatId) && (
-                <Item
-                  icon={<Pencil size={18} color={colors.ink2} />}
-                  label="Rename chat"
-                  onPress={() => setPage('rename')}
-                />
-              )}
-              {!isReservedSpecialThread(row.chatId) && (
-                <Item
-                  icon={<Target size={18} color={colors.ink2} />}
-                  label={row.goalSet ? 'Edit goal' : 'Set goal'}
-                  onPress={() => {
-                    close();
-                    showGoalEditor({ chatId: row.chatId });
-                  }}
-                />
-              )}
-              {/* spec/15 § Tasks grouping: files the chat under a task. */}
-              {tasksOn && !isReservedSpecialThread(row.chatId) && (
-                <Item
-                  icon={<ListTodo size={18} color={colors.ink2} />}
-                  label="Move to task"
-                  onPress={() => {
-                    close();
-                    showTaskSheet({ kind: 'move-chat', chatId: row.chatId });
-                  }}
-                />
-              )}
-              <Item
-                icon={<PinIcon pinned={row.pinned} size={18} />}
-                label={row.pinned ? 'Unpin chat' : 'Pin chat'}
-                onPress={() => {
-                  close();
-                  togglePin(row);
-                }}
-              />
-              {/* Special threads cannot be snoozed (spec/04 § Snooze) — the
-                  daemon rejects it, so the phone does not offer it. */}
-              {!isReservedSpecialThread(row.chatId) &&
-                (isSnoozed(row) ? (
-                  <Item
-                    icon={<AlarmClockOff size={18} color={colors.ink2} />}
-                    label="Unsnooze chat"
-                    onPress={() => {
-                      close();
-                      unsnoozeChat(row.chatId);
-                    }}
-                  />
-                ) : (
-                  <Item
-                    icon={<AlarmClock size={18} color={colors.ink2} />}
-                    label="Snooze chat"
-                    onPress={() => {
-                      close();
-                      showChatSnoozeSheet(row);
-                    }}
-                  />
-                ))}
-              {!isReservedSpecialThread(row.chatId) &&
-                row.status === 'active' &&
-                !isHidden(row) && (
-                  <Item
-                    icon={<EyeOff size={18} color={colors.ink2} />}
-                    label="Hide chat"
-                    onPress={() => {
-                      close();
-                      hideChat(row.chatId);
-                    }}
-                  />
-                )}
-              <Item
-                icon={
-                  row.status === 'archived' ? (
-                    <PackageOpen size={18} color={colors.ink2} />
-                  ) : (
-                    <Archive size={18} color={colors.ink2} />
-                  )
-                }
-                label={row.status === 'archived' ? 'Unarchive chat' : 'Archive chat'}
-                onPress={() => {
-                  close();
-                  confirmArchive(row, () => toggleArchive(row));
-                }}
-              />
-              <Item
-                icon={<Mic size={18} color={colors.ink2} />}
-                label="Send voice note"
-                onPress={() => {
-                  close();
-                  startVoiceNote(row.chatId);
-                }}
-              />
-              <Item
-                icon={<Trash2 size={18} color={colors.red} />}
-                label="Delete chat"
-                destructive
-                onPress={() => {
-                  close();
-                  deleteChatRow(row);
-                }}
-              />
-            </>
+            />
           )}
-        </Pressable>
-      </Pressable>
-    </Modal>
+          {!isReservedSpecialThread(row.chatId) && (
+            <PressableRow
+              bleed
+              icon={<Pencil size={18} color={colors.ink2} />}
+              label="Rename chat"
+              onPress={() => setPage('rename')}
+            />
+          )}
+          {!isReservedSpecialThread(row.chatId) && (
+            <PressableRow
+              bleed
+              icon={<Target size={18} color={colors.ink2} />}
+              label={row.goalSet ? 'Edit goal' : 'Set goal'}
+              onPress={() => {
+                close();
+                showGoalEditor({ chatId: row.chatId });
+              }}
+            />
+          )}
+          {/* spec/15 § Tasks grouping: files the chat under a task. */}
+          {tasksOn && !isReservedSpecialThread(row.chatId) && (
+            <PressableRow
+              bleed
+              icon={<ListTodo size={18} color={colors.ink2} />}
+              label="Move to task"
+              onPress={() => {
+                close();
+                showTaskSheet({ kind: 'move-chat', chatId: row.chatId });
+              }}
+            />
+          )}
+          <PressableRow
+            bleed
+            icon={<PinIcon pinned={row.pinned} size={18} />}
+            label={row.pinned ? 'Unpin chat' : 'Pin chat'}
+            onPress={() => {
+              close();
+              togglePin(row);
+            }}
+          />
+          {/* Special threads cannot be snoozed (spec/04 § Snooze) — the
+                  daemon rejects it, so the phone does not offer it. */}
+          {!isReservedSpecialThread(row.chatId) &&
+            (isSnoozed(row) ? (
+              <PressableRow
+                bleed
+                icon={<AlarmClockOff size={18} color={colors.ink2} />}
+                label="Unsnooze chat"
+                onPress={() => {
+                  close();
+                  unsnoozeChat(row.chatId);
+                }}
+              />
+            ) : (
+              <PressableRow
+                bleed
+                icon={<AlarmClock size={18} color={colors.ink2} />}
+                label="Snooze chat"
+                onPress={() => {
+                  close();
+                  showChatSnoozeSheet(row);
+                }}
+              />
+            ))}
+          {!isReservedSpecialThread(row.chatId) && row.status === 'active' && !isHidden(row) && (
+            <PressableRow
+              bleed
+              icon={<EyeOff size={18} color={colors.ink2} />}
+              label="Hide chat"
+              onPress={() => {
+                close();
+                hideChat(row.chatId);
+              }}
+            />
+          )}
+          <PressableRow
+            bleed
+            icon={
+              row.status === 'archived' ? (
+                <PackageOpen size={18} color={colors.ink2} />
+              ) : (
+                <Archive size={18} color={colors.ink2} />
+              )
+            }
+            label={row.status === 'archived' ? 'Unarchive chat' : 'Archive chat'}
+            onPress={() => {
+              close();
+              confirmArchive(row, () => toggleArchive(row));
+            }}
+          />
+          <PressableRow
+            bleed
+            icon={<Mic size={18} color={colors.ink2} />}
+            label="Send voice note"
+            onPress={() => {
+              close();
+              startVoiceNote(row.chatId);
+            }}
+          />
+          <PressableRow
+            bleed
+            icon={<Trash2 size={18} color={colors.red} />}
+            label="Delete chat"
+            destructive
+            onPress={() => {
+              close();
+              deleteChatRow(row);
+            }}
+          />
+        </>
+      )}
+    </Sheet>
   );
 }
