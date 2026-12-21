@@ -176,7 +176,7 @@ test.describe('snooze sheet', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
     await openSheet(page);
-    await page.getByTestId('snooze-sheet-scrim').click({ position: { x: 5, y: 5 } });
+    await page.getByTestId('snooze-sheet-backdrop').click({ position: { x: 5, y: 5 } });
     await expect(page.getByTestId('snooze-sheet')).toHaveCount(0);
     expect(calls).toEqual([]);
   });
