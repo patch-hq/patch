@@ -663,7 +663,9 @@ describe('Host ChatRunner', () => {
     });
     const chatId = await daemon.spawner.spawn({ folder });
     const inputP = daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() =>
+      expect(events.filter((e) => e.type === 'chat.message_delta')).toHaveLength(2),
+    );
     await daemon.stopChat(chatId, 'user');
     await inputP;
 

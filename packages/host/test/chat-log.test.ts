@@ -5,7 +5,7 @@
 // exact points it fsyncs. Host half: the log as the host writes it —
 // persisted localIds, the restart re-send, and a failed append failing the turn.
 
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -771,10 +771,9 @@ describe('Host → history log', () => {
       // chatState is empty until hydrate; the log already knows L-second.
       sdk.enqueue([{ type: 'assistant', content: 'two again', sessionId: 'S' }]);
       daemon.startup.hydrate();
-      await new Promise((r) => setTimeout(r, 30));
       // The cut-off turn is not re-sent; its continuation is an ordinary visible
       // message under a new id.
-      expect(sdk.lastOptions()?.prompt).toBe(CONTINUE_TEXT);
+      await vi.waitFor(() => expect(sdk.lastOptions()?.prompt).toBe(CONTINUE_TEXT));
       daemon.shutdown();
     }
     const starts = lines(home, 'ids').filter((r) => r.rec.k === 'turn.start');

@@ -887,7 +887,7 @@ describe('patch_delegate', () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(daemon.sessionTurns.isWorking(id)).toBe(true));
 
     await daemon.lifecycle.setArchived(parentChatId, true);
 
