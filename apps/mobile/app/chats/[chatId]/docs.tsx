@@ -5,7 +5,7 @@
 // NO FALLBACK: a listing that fails says so in place of the list.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CornerLeftUp, File, FileText, Folder } from 'lucide-react-native';
 import { api } from '../../../src/api/rest';
@@ -24,6 +24,7 @@ import { EMPTY_STATES } from '../../../src/lib/emptyStates';
 import { useGoBack } from '../../../src/lib/goBack';
 import { useChatStore } from '@patch/client';
 import { space, textMin, typography, useTheme } from '../../../src/lib/theme';
+import { Spinner } from '../../../src/components/ui/Spinner';
 
 export default function ChatDocs(): React.ReactElement {
   const colors = useTheme();
@@ -71,7 +72,7 @@ export default function ChatDocs(): React.ReactElement {
           </Pressable>
         </View>
       ) : entries === null ? (
-        <ActivityIndicator testID="docs-loading" color={colors.leaf} style={{ margin: space.xl }} />
+        <Spinner testID="docs-loading" color={colors.leaf} style={{ margin: space.xl }} size={24} />
       ) : (
         <ScrollView contentContainerStyle={{ paddingBottom: space.xl }}>
           {up !== null ? (

@@ -13,7 +13,7 @@
 // transcript, so nothing else is said here unless something is wrong.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Pressable, Text, View, type ViewInstance } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Ear,
@@ -55,6 +55,7 @@ import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { fonts, radii, useTheme, type ThemeColors } from '../lib/theme';
 import { StatusIcon } from './CallParts';
+import { Spinner } from './ui/Spinner';
 
 const BUTTON = 32;
 
@@ -106,7 +107,7 @@ function Round({
         backgroundColor: background,
       }}
     >
-      {busy ? <ActivityIndicator size="small" color={color} /> : <Icon size={18} color={color} />}
+      {busy ? <Spinner color={color} /> : <Icon size={18} color={color} />}
     </Pressable>
   );
 }

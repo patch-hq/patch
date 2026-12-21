@@ -23,7 +23,6 @@ import {
   findAllHost,
   byLabel,
   byTestId,
-  byType,
   textOf,
   actSync,
   actAsync,
@@ -692,7 +691,7 @@ describe('Composer — Send stays active across the send→running gap', () => {
     // flight (Todoist 6hhjmc4fghR3qVw6), and it sends chat.stop_request.
     const stop = findHost(r.root, byTestId('composer-stop'));
     expect(queryHost(r.root, byLabel('Send message'))).toBeNull();
-    expect(findAllHost(r.root, byType('ActivityIndicator'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('spinner'))).toHaveLength(0);
     actSync(() => stop.props['onPress']());
     expect(wsMock.send).toHaveBeenCalledWith({ type: 'chat.stop_request', chatId: 'c1' });
     // Stopping ends the pending gap: Send is back, dead grey (empty draft).
@@ -776,7 +775,7 @@ describe('Composer — Send stays active across the send→running gap', () => {
     // Already running at send time, so no busy gap to bridge — Stop is back
     // immediately, not a lingering busy Send.
     expect(queryHost(r.root, byTestId('composer-stop'))).not.toBeNull();
-    expect(findAllHost(r.root, byType('ActivityIndicator'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('spinner'))).toHaveLength(0);
   });
 
   // Send/Stop paint a filled circle, so at the shared 36px touch target they

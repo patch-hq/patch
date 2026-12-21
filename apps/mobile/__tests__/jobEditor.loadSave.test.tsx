@@ -128,7 +128,7 @@ describe('JobEditor — create vs edit mode', () => {
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     expect(hasText(r.root, 'New job')).toBe(true);
-    expect(findAllHost(r.root, (i) => i.type === 'ActivityIndicator').length).toBe(0);
+    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
     expect(findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Delete').length).toBe(0);
     expect(api.getJob).not.toHaveBeenCalled();
   });
@@ -145,12 +145,12 @@ describe('JobEditor — create vs edit mode', () => {
     const d = deferred<unknown>();
     vi.mocked(api.getJob).mockReturnValue(d.promise);
     const r = renderRN(<JobEditor />);
-    expect(findAllHost(r.root, (i) => i.type === 'ActivityIndicator').length).toBe(1);
+    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(1);
     await actAsync(async () => {
       d.resolve(baseJob);
       await flush();
     });
-    expect(findAllHost(r.root, (i) => i.type === 'ActivityIndicator').length).toBe(0);
+    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
     expect(hasText(r.root, 'Edit job')).toBe(true);
     expect(findHost(r.root, byTestId('job-name')).props.value).toBe('Nightly digest');
     // Delete icon present only in edit mode.
@@ -170,7 +170,7 @@ describe('JobEditor — create vs edit mode', () => {
     expect(__getLastAlert()).toBeNull();
     expect(findHost(r.root, byTestId('job-name')).props.value).toBe('Nightly digest');
     expect(findHost(r.root, byTestId('job-schedule-nl')).props.value).toBe('every day at 9pm');
-    expect(findAllHost(r.root, (i) => i.type === 'ActivityIndicator').length).toBe(0);
+    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
   });
 
   it('prefills the natural-language schedule text via describeCron for a loaded cron job', async () => {
@@ -191,7 +191,7 @@ describe('JobEditor — create vs edit mode', () => {
       message: 'not found',
       buttons: undefined,
     });
-    expect(findAllHost(r.root, (i) => i.type === 'ActivityIndicator').length).toBe(0);
+    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
   });
 
   // The job's END CONDITION (spec/08 § One-off jobs) — before this, neither

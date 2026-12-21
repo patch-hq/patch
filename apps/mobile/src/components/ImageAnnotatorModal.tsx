@@ -8,7 +8,7 @@
 // to the error toasts — none is dropped.
 
 import React from 'react';
-import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
+import { Modal, Pressable, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import * as FileSystem from 'expo-file-system/legacy';
 import {
@@ -23,6 +23,7 @@ import type { PendingAttachment } from '../stores/composerAttachmentStore';
 import { useUiStore } from '../stores/uiStore';
 import { fixed, fonts, radii, space, useTheme } from '../lib/theme';
 import { errorCopy } from '@patch/wire';
+import { Spinner } from './ui/Spinner';
 
 /** What Done hands back: the annotated copy, ready to replace the original. */
 export interface AnnotatedImage {
@@ -148,7 +149,7 @@ export function ImageAnnotatorModal({
             </Pressable>
           </View>
         ) : html === null ? (
-          <ActivityIndicator color={colors.leaf} style={{ margin: space.xl }} />
+          <Spinner color={colors.leaf} style={{ margin: space.xl }} size={24} />
         ) : (
           <WebView
             testID="annotator-webview"

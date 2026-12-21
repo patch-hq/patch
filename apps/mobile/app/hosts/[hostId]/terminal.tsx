@@ -18,7 +18,7 @@
 
 import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useLocalSearchParams } from 'expo-router';
 import { getRandomBytes } from 'expo-crypto';
@@ -36,6 +36,7 @@ import { useFolderStore } from '../../../src/stores/folderStore';
 import { undrawn, useTerminalStore } from '../../../src/stores/terminalStore';
 import { useUiStore } from '../../../src/stores/uiStore';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
+import { Spinner } from '../../../src/components/ui/Spinner';
 
 function newSessionId(): string {
   return `term-${Array.from(getRandomBytes(8), (b) => b.toString(16).padStart(2, '0')).join('')}`;
@@ -349,7 +350,7 @@ function TerminalSession({
             backgroundColor: status === 'starting' ? colors.bgSoft : colors.waitingTint,
           }}
         >
-          {status === 'starting' ? <ActivityIndicator size="small" color={colors.leaf} /> : null}
+          {status === 'starting' ? <Spinner color={colors.leaf} /> : null}
           <Text
             testID="terminal-status-text"
             style={{

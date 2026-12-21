@@ -1,11 +1,12 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { Send, Square } from 'lucide-react-native';
 import { radii, typography, useTheme } from '../../lib/theme';
 import { SendMenu } from './SendMenu';
 import { SEND_SIZE } from './metrics';
 import type { ComposerEdit } from './useComposerDraft';
 import type { SendPipeline } from './useSendPipeline';
+import { Spinner } from '../ui/Spinner';
 
 /** Send, Stop, or in an edit composer Cancel and Save. */
 export function SendButton({
@@ -85,7 +86,7 @@ export function SendButton({
         accessibilityLabel={send.sendLabel()}
       >
         {send.busy ? (
-          <ActivityIndicator size="small" color={colors.onAccent} />
+          <Spinner color={colors.onAccent} />
         ) : (
           <Send size={18} color={colors.onAccent} />
         )}

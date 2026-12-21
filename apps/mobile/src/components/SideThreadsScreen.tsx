@@ -10,7 +10,7 @@
 // while its branch is `running`.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
@@ -30,6 +30,7 @@ import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
+import { Spinner } from './ui/Spinner';
 
 interface BranchHistoryEvent {
   seq: number;
@@ -326,7 +327,7 @@ function ThreadPane({
         </Text>
       ) : null}
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.md }}>
-        {events.length === 0 ? <ActivityIndicator color={colors.ink3} /> : null}
+        {events.length === 0 ? <Spinner color={colors.ink3} size={24} /> : null}
         {events.map((e) => (
           <Pressable
             key={e.seq}
