@@ -23,13 +23,6 @@ function listable(row: ChatRow): boolean {
   return row.status === 'active' && row.hidden !== true && !isReservedSpecialThread(row.chatId);
 }
 
-/** Why a chat is waiting, as its card's chip says it. */
-export function triageReason(row: ChatRow): 'Question' | 'Report' | 'Done' {
-  if (asking(row)) return 'Question';
-  if (row.statusKind === 'report') return 'Report';
-  return 'Done';
-}
-
 /**
  * Chats awaiting a reply, oldest first.
  *

@@ -3,7 +3,6 @@ import {
   awaitsReply,
   lastAssistantMessage,
   triageQueue,
-  triageReason,
   type ChatEventEntry,
   type ChatRow,
 } from '../src/index.js';
@@ -117,16 +116,6 @@ describe('triageQueue — cards already on the page', () => {
     expect(triageQueue(byId(unknown), {}, shown)).toHaveLength(1);
     expect(triageQueue(byId(row({ chatId: 'a', hidden: true })), {}, shown)).toEqual([]);
     expect(triageQueue(byId(row({ chatId: 'a', status: 'archived' })), {}, shown)).toEqual([]);
-  });
-});
-
-describe('triageReason', () => {
-  it('names a question, a report and a finished chat', () => {
-    expect(triageReason(row({ chatStatus: { state: 'waiting_for_user', since: 0 } }))).toBe(
-      'Question',
-    );
-    expect(triageReason(row({ statusKind: 'report' }))).toBe('Report');
-    expect(triageReason(row())).toBe('Done');
   });
 });
 

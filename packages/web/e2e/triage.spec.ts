@@ -79,7 +79,9 @@ for (const [label, size] of [
       const cards = page.getByTestId('triage-card');
       await expect(cards).toHaveCount(2);
       await expect(page.getByTestId('triage-title')).toHaveText(['first chat', 'second chat']);
-      await expect(page.getByTestId('triage-count')).toHaveText('2 waiting');
+      // No count and no reason chip: the cards are the count (spec/14 § Triage).
+      await expect(page.getByTestId('triage-count')).toHaveCount(0);
+      await expect(page.getByTestId('triage-reason')).toHaveCount(0);
 
       // Markdown is drawn as the chat draws it: bullets and a bold heading.
       const first = cards.first();
@@ -89,10 +91,12 @@ for (const [label, size] of [
       const h2 = first.locator('.content.md h2');
       expect(Number(await h2.evaluate((n) => getComputedStyle(n).fontWeight))).toBeGreaterThan(500);
 
-      // The real composer: attach (+), mic and the send button are all there.
+      // A minimal composer: the input and send on one row, with no call, model
+      // or context controls.
       for (const card of await cards.all()) {
         await expect(card.getByTestId('composer-input')).toBeVisible();
         await expect(card.getByTestId('composer')).toBeVisible();
+        await expect(card.locator('.composer-settings')).toHaveCount(0);
       }
       // The first card has the cursor on a desktop; on a phone that would
       // raise the keyboard over the list, so nothing takes it.

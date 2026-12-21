@@ -4,6 +4,7 @@ import { parseAskHuman, sendToCall, todoCardItems, toolLabel } from '@patch/wire
 import { type ChatEventEntry } from '@patch/client';
 import { AskHumanCard } from '../../../components/AskHumanCard.js';
 import { Markdown } from '../../../components/Markdown.js';
+import { ReportCard } from '../../../components/ReportCard.js';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { useSkillTarget } from '../../../components/SkillRef.js';
 import { ToolDisclosure, boxTime } from '../../../components/ToolDisclosure.js';
@@ -215,6 +216,16 @@ const RENDERERS: Record<string, ToolRenderer> = {
     },
   },
   patch_notify: { card: (p) => <NotifyCard {...p} /> },
+  // spec/14 § Reports: a kept report is drawn as the report; a failed or
+  // still-running call is an ordinary tool row.
+  patch_report: {
+    card: ({ entry, result, args }) => {
+      const { title, body } = args;
+      if (!result || result.toolIsError) return null;
+      if (typeof title !== 'string' || typeof body !== 'string') return null;
+      return <ReportCard title={title} body={body} createdAt={entry.startedAt} />;
+    },
+  },
   patch_agent: delegate,
   patch_delegate: delegate,
   ...Object.fromEntries(Object.keys(JOB_CALL_VERBS).map((tool) => [tool, job])),

@@ -9,6 +9,7 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
+  useReportsStore,
 } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { seedChats } from '@patch/client/testing';
@@ -24,6 +25,7 @@ vi.mock('../api/rest.js', () => ({
     skills: vi.fn(async () => ({ skills: [] })),
     readChats: vi.fn(async () => ({ done: 1, skipped: [] })),
     checkHooks: vi.fn(async () => ({ decision: 'pass' as const, results: [] })),
+    markChatReportsDone: vi.fn(async () => ({ ok: true })),
   },
 }));
 
@@ -108,13 +110,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetOutbox();
+  useReportsStore.getState()._reset();
+  vi.mocked(api.markChatReportsDone).mockClear();
 });
 
 describe('TriagePage', () => {
   it('shows every waiting chat at once, oldest first, each with its own composer', () => {
     mount();
     expect(titles()).toEqual(['first chat', 'second chat']);
-    expect(screen.getByTestId('triage-count').textContent).toBe('2 waiting');
+    expect(screen.queryByTestId('triage-count')).toBeNull();
     for (const c of cards()) expect(within(c).getByTestId('composer')).toBeTruthy();
     expect(ws.requestHistory).toHaveBeenCalledWith('a');
     expect(ws.requestHistory).toHaveBeenCalledWith('b');
@@ -128,12 +132,45 @@ describe('TriagePage', () => {
     expect(body.querySelectorAll('.content.md li')).toHaveLength(2);
   });
 
-  it('labels why each chat is waiting', () => {
+  it('shows no reason chip and a minimal composer: no call, model or context controls', () => {
     mount();
-    expect(cards().map((c) => within(c).getByTestId('triage-reason').textContent)).toEqual([
-      'Done',
-      'Question',
-    ]);
+    expect(screen.queryByTestId('triage-reason')).toBeNull();
+    const composer = within(cards()[0]!).getByTestId('composer');
+    expect(composer.classList.contains('is-minimal')).toBe(true);
+    expect(composer.querySelector('.composer-settings')).toBeNull();
+  });
+
+  it("shows the chat's open report in place of its last message", () => {
+    useReportsStore.getState().apply({
+      type: 'reports.state',
+      open: [
+        { id: 'r1', chatId: 'a', title: 'Morning email', body: '- Ruth\n- Plumber', createdAt: 5 },
+      ],
+    });
+    mount();
+    const report = within(cards()[0]!).getByTestId('triage-report');
+    expect(report.querySelector('.report-title')?.textContent).toBe('Morning email');
+    expect(report.querySelectorAll('.md li')).toHaveLength(2);
+    expect(within(cards()[0]!).getByTestId('triage-message').textContent).not.toContain(
+      'Message from',
+    );
+  });
+
+  it('Mark read on a chat with an open report marks its reports done', async () => {
+    useReportsStore.getState().apply({
+      type: 'reports.state',
+      open: [{ id: 'r1', chatId: 'a', title: 'Morning email', body: 'x', createdAt: 5 }],
+    });
+    mount();
+    fireEvent.click(within(cards()[0]!).getByTestId('triage-mark-read'));
+    await waitFor(() => expect(api.markChatReportsDone).toHaveBeenCalledWith('a'));
+  });
+
+  it('a reply to a chat with no open report does not touch reports', async () => {
+    mount();
+    await reply(cards()[1]!, 'ok');
+    await waitFor(() => expect(sentInputs()).toHaveLength(1));
+    expect(api.markChatReportsDone).not.toHaveBeenCalled();
   });
 
   it('sends a reply through the chat send path and moves the cursor on', async () => {

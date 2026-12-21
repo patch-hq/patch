@@ -25,7 +25,6 @@ import { useDiscardUnsentNewChats } from './lib/unsentNewChat.js';
 import { SidebarBackdrop } from './components/SidebarBackdrop.js';
 import { ColumnDivider } from './components/ColumnDivider.js';
 import * as transcriptCache from './lib/transcriptCache.js';
-import { useInboxStore } from './stores/inboxStore.js';
 import { ToolsPanel } from './components/ToolsPanel.js';
 import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
@@ -64,6 +63,7 @@ import {
   useBrowserHandoffStore,
   useRemotePositionStore,
   useTasksStore,
+  useReportsStore,
   useNewChatDraftStore,
   useComposerDraftStore,
   type ChatEventEntry,
@@ -3867,7 +3867,7 @@ if (verbosityParam === 'off' || verbosityParam === 'summary' || verbosityParam =
 // The experimental features are off by default in the product, but the specs
 // here are about them, so the harness turns them all on.
 // `?experimentalFeatures=off` shows the product default; `?triage=off` turns
-// Triage alone off. Inbox stays off, as in the product.
+// Triage alone off. Inbox stays off, as in the product, unless `?inbox=demo`.
 const harnessParams = new URLSearchParams(window.location.search);
 const harnessExperimental = harnessParams.get('experimentalFeatures') !== 'off';
 usePreferencesStore.setState({
@@ -3879,6 +3879,7 @@ usePreferencesStore.setState({
       ).map((f) => [f.key, harnessExperimental]),
     ),
     experimentalTriage: harnessParams.get('triage') !== 'off',
+    experimentalInbox: harnessParams.get('inbox') === 'demo',
   },
 });
 usePresenceStore.getState().setConnection('connected');
@@ -4934,49 +4935,31 @@ if (meetingParam === 'live' || meetingParam === 'paused' || meetingParam === 'en
 }
 
 // `?route=/settings` drives an arbitrary initial route (else a chat).
-// `?inbox=demo` seeds the Inbox page with sample cards (dev only).
+// `?inbox=demo` turns the Inbox on and seeds open reports (spec/01 § Reports), as
+// `reports.state` would: one on `chat_artifact` (so its Triage card shows the
+// report) and one on `chat_md`. Without it no report is open.
 if (params.get('inbox') === 'demo') {
+  (window as unknown as { __reports?: typeof useReportsStore }).__reports = useReportsStore;
   const now = Date.now();
-  useInboxStore.getState().set([
-    {
-      kind: 'question',
-      id: 'q1',
-      from: 'Portfolio chat',
-      at: now - 4 * 60_000,
-      prompt: 'The deploy finished with one warning. Ship it to production?',
-      options: ['Yes', 'No'],
-      defaultOption: 'Yes',
-      done: false,
-    },
-    {
-      kind: 'report',
-      id: 'r1',
-      from: 'Email job',
-      at: now - 50 * 60_000,
-      title: 'Morning email report',
-      body: '3 need a reply today:\n\n- Ruth: Saturday plans\n- Plumber: quote attached\n- Council: parking permit renewal\n\n12 newsletters skipped.',
-      done: false,
-    },
-    {
-      kind: 'question',
-      id: 'q2',
-      from: 'Garden chat',
-      at: now - 3 * 3_600_000,
-      prompt: 'Which bed should the new roses go in?',
-      options: ['Front', 'Back', 'Side'],
-      defaultOption: 'Front',
-      done: false,
-    },
-    {
-      kind: 'report',
-      id: 'r2',
-      from: 'Culture week',
-      at: now - 26 * 3_600_000,
-      title: 'This week in Bristol',
-      body: 'Three films worth booking now; one sells out Friday.',
-      done: true,
-    },
-  ]);
+  useReportsStore.getState().apply({
+    type: 'reports.state',
+    open: [
+      {
+        id: 'r-email',
+        chatId: 'chat_artifact',
+        title: '3 emails need a reply today',
+        body: '- **Ruth**: Saturday plans, wants an answer tonight\n- **Plumber**: boiler service quote, £340\n- **Council**: parking permit renews 3 January\n\nFiled 14 newsletters and 6 receipts.',
+        createdAt: now - 2 * 3_600_000,
+      },
+      {
+        id: 'r-bugs',
+        chatId: 'chat_md',
+        title: '2 new bugs filed',
+        body: '- Jobs page: Run now does nothing on an expired job\n- Phone: the Pads list never finishes loading offline',
+        createdAt: now - 5 * 3_600_000,
+      },
+    ],
+  });
 }
 
 const initialRoute = params.get('route') ?? `/chats/${chatId}`;
