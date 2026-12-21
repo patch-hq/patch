@@ -22,13 +22,11 @@
 import WebSocket from 'ws';
 import { refusalFrom } from './providerRefusal.js';
 import type { Logger } from 'pino';
-import type { AudioEvent, AudioSessionMode } from '@patch/wire/audio';
+import type { AudioEvent } from '@patch/wire/audio';
+import { DictationRun, type DictationSession, type DictationStats } from './dictation.js';
 import { DEEPGRAM_MODEL } from './hosted-stt.js';
 import { readKey, type KeySource } from './keySource.js';
 import { PhraseLedger } from './phrase-ledger.js';
-import type { SessionState } from './session.js';
-import type { VoiceSessionLike } from './voice-session-like.js';
-import type { EngineCosting } from './voiceCost.js';
 import type { WhisperBackend } from './whisper.js';
 
 const SAMPLE_RATE = 16000;
@@ -59,40 +57,28 @@ export interface DeepgramDictationDeps {
   wsUrl?: string;
 }
 
-export class DeepgramDictationSession implements VoiceSessionLike {
-  private readonly sessionId: string;
-  private readonly chatId: string;
-  private readonly deps: DeepgramDictationDeps;
+export class DeepgramDictationSession implements DictationSession {
+  private readonly run: DictationRun;
+  private readonly ledger: PhraseLedger;
   private ws: WebSocket | null = null;
   private open = false;
-  private closed = false;
-  private failed = false;
   private readonly pending: Buffer[] = [];
-  private readonly ledger: PhraseLedger;
-  private interim = '';
-  private lastSent = '';
   private finalizeWaiter: (() => void) | null = null;
   private openWaiter: (() => void) | null = null;
-  private micFrames = 0;
-  private micSamples = 0;
-  private micPeak = 0;
 
-  constructor(init: { sessionId: string; chatId: string }, deps: DeepgramDictationDeps) {
-    this.sessionId = init.sessionId;
-    this.chatId = init.chatId;
-    this.deps = deps;
+  constructor(
+    sessionId: string,
+    private readonly deps: DeepgramDictationDeps,
+  ) {
+    this.run = new DictationRun(sessionId, deps.logger, deps.sendAudio);
     this.ledger = new PhraseLedger({
-      logger: deps.logger,
-      sessionId: init.sessionId,
-      sendAudio: deps.sendAudio,
+      run: this.run,
       tidyWith: deps.tidyWith,
       label: 'deepgram-dictation',
-      isDead: () => this.closed || this.failed,
-      onChange: () => this.emit(),
     });
   }
 
-  onSessionStart(): void {
+  start(): void {
     const key = readKey(this.deps.apiKey);
     if (key === undefined) {
       this.fail('The account has no Deepgram key. Add it in Settings → Connected services.');
@@ -100,7 +86,7 @@ export class DeepgramDictationSession implements VoiceSessionLike {
     }
     // Accepted: the mic is live from here, and audio is held until the stream
     // opens — the same 'listening' the host's own pipeline says on start.
-    this.deps.sendAudio({ type: 'audio.state', sessionId: this.sessionId, state: 'listening' });
+    this.run.listening();
     const params = new URLSearchParams({
       model: DEEPGRAM_MODEL,
       language: 'en',
@@ -117,7 +103,7 @@ export class DeepgramDictationSession implements VoiceSessionLike {
     });
     this.ws = ws;
     ws.on('open', () => {
-      if (this.closed) {
+      if (this.run.dead) {
         ws.close();
         return;
       }
@@ -144,22 +130,15 @@ export class DeepgramDictationSession implements VoiceSessionLike {
       this.open = false;
       this.finalizeWaiter?.();
       this.openWaiter?.();
-      if (!this.closed) {
-        this.fail(
-          `Deepgram closed the connection (${code}${reason.length ? `: ${String(reason)}` : ''})`,
-        );
-      }
+      this.fail(
+        `Deepgram closed the connection (${code}${reason.length ? `: ${String(reason)}` : ''})`,
+      );
     });
   }
 
-  async onMicFrame(pcm: Int16Array): Promise<void> {
-    if (this.closed || this.failed) return;
-    this.micFrames += 1;
-    this.micSamples += pcm.length;
-    for (let i = 0; i < pcm.length; i++) {
-      const a = Math.abs(pcm[i]!);
-      if (a > this.micPeak) this.micPeak = a;
-    }
+  onMicFrame(pcm: Int16Array): void {
+    if (this.run.dead) return;
+    this.run.meter(pcm);
     // COPY: the caller's buffer is reused.
     const copy = pcm.slice();
     this.ledger.keep(copy);
@@ -172,8 +151,8 @@ export class DeepgramDictationSession implements VoiceSessionLike {
    * The user has stopped: flush Deepgram, close the last phrase, wait for the
    * tidy-ups in flight, and answer with the whole dictation.
    */
-  async finishDictation(): Promise<void> {
-    if (this.closed || this.failed) return;
+  async finish(): Promise<void> {
+    if (this.run.dead) return;
     // A quick dictation can end before the stream has opened: its audio is
     // held in `pending`, so wait for the stream rather than answer with nothing.
     if (!this.open) {
@@ -181,7 +160,7 @@ export class DeepgramDictationSession implements VoiceSessionLike {
         (done) => (this.openWaiter = done),
         () => (this.openWaiter = null),
       );
-      if (this.failed) return;
+      if (this.run.failed) return;
       if (!this.open) {
         this.fail('the connection to Deepgram did not open in time');
         return;
@@ -194,31 +173,22 @@ export class DeepgramDictationSession implements VoiceSessionLike {
       },
       () => (this.finalizeWaiter = null),
     );
-    if (this.failed) return;
+    if (this.run.failed) return;
     // Anything Deepgram had not finalised by now is still what was heard.
-    if (this.interim) {
+    if (this.ledger.interim) {
       // The words run to the end of the audio. The phrase's stretch has to
       // cover them, or Whisper reads a cut that stops short of them and its
       // version of the phrase loses them.
       const end = this.ledger.streamEnd();
       const prev = this.ledger.last();
       const phrase = this.ledger.currentPhrase(prev ? prev.end : 0);
-      phrase.pieces.push(this.interim);
+      phrase.pieces.push(this.ledger.interim);
       phrase.end = end;
-      this.interim = '';
+      this.ledger.interim = '';
     }
     const last = this.ledger.last();
     if (last && !last.closed) this.ledger.closePhrase(last);
-    // Stopping must never make the text worse than the tidied preview: wait
-    // for every tidy-up still in flight. Each is bounded by Whisper's own
-    // request timeout, and a failed one is reported (never a silent raw swap).
-    await this.ledger.settled();
-    if (this.failed) return;
-    this.deps.sendAudio({
-      type: 'audio.transcript_final',
-      sessionId: this.sessionId,
-      text: this.ledger.text(this.interim),
-    });
+    await this.ledger.finish();
   }
 
   /** Resolve when `arm`'s callback is called, or after FINALIZE_TIMEOUT_MS. */
@@ -242,41 +212,33 @@ export class DeepgramDictationSession implements VoiceSessionLike {
         phrase.pieces.push(transcript);
         phrase.end = r.start + r.duration;
       }
-      this.interim = '';
+      this.ledger.interim = '';
       const phrase = this.ledger.last();
       if (r.speech_final && phrase && !phrase.closed) this.ledger.closePhrase(phrase);
     } else {
-      this.interim = transcript;
+      this.ledger.interim = transcript;
     }
-    this.emit();
+    this.ledger.emit();
     if (r.from_finalize) this.finalizeWaiter?.();
   }
 
-  private emit(): void {
-    if (this.closed || this.failed) return;
-    const text = this.ledger.text(this.interim);
-    if (text === this.lastSent) return;
-    this.lastSent = text;
-    this.deps.sendAudio({ type: 'audio.transcript_partial', sessionId: this.sessionId, text });
-  }
-
   private fail(message: string): void {
-    if (this.closed || this.failed) return;
-    this.failed = true;
+    const failed = this.run.fail(
+      {
+        type: 'audio.error',
+        code: 'deepgram_unavailable',
+        message: `Live dictation failed: ${message}`,
+        sessionId: this.run.sessionId,
+      },
+      'deepgram-dictation',
+    );
+    if (!failed) return;
     this.finalizeWaiter?.();
     this.openWaiter?.();
-    this.deps.logger.error({ sessionId: this.sessionId, err: message }, 'deepgram-dictation');
-    this.deps.sendAudio({
-      type: 'audio.error',
-      code: 'deepgram_unavailable',
-      message: `Live dictation failed: ${message}`,
-      sessionId: this.sessionId,
-    });
   }
 
-  async close(): Promise<void> {
-    if (this.closed) return;
-    this.closed = true;
+  close(): void {
+    if (!this.run.end()) return;
     this.finalizeWaiter?.();
     const ws = this.ws;
     if (ws && this.open) {
@@ -289,57 +251,7 @@ export class DeepgramDictationSession implements VoiceSessionLike {
     ws?.close();
   }
 
-  // --- the parts of a voice session dictation has no use for ---------------
-  setFocus(): void {}
-  setMode(): void {}
-  getMode(): AudioSessionMode {
-    return 'call';
+  stats(): DictationStats {
+    return this.run.stats();
   }
-  getState(): SessionState {
-    return this.open ? 'listening' : 'connecting';
-  }
-  getCurrentChatId(): string {
-    return this.chatId;
-  }
-  async finalizeNote(): Promise<boolean> {
-    throw new Error('a Deepgram dictation ends with audio.dictation_finish, not a note commit');
-  }
-  async injectTranscript(): Promise<void> {
-    throw new Error('a Deepgram dictation has no transcript seam');
-  }
-  interruptReply(): void {
-    throw new Error('a dictation session has no reply to interrupt');
-  }
-
-  async speak(): Promise<void> {
-    throw new Error('a dictation session does not speak');
-  }
-  stats(): {
-    micFrames: number;
-    micSeconds: number;
-    vadEvents: number;
-    turns: number;
-    micPeakDbfs: number;
-  } {
-    return {
-      micFrames: this.micFrames,
-      micSeconds: this.micSamples / SAMPLE_RATE,
-      vadEvents: 0,
-      turns: 0,
-      micPeakDbfs: this.micPeak === 0 ? -Infinity : 20 * Math.log10(this.micPeak / 32768),
-    };
-  }
-  engineCosting(): EngineCosting {
-    return { backend: 'local', model: DEEPGRAM_MODEL, tokens: null, stt: null };
-  }
-  unspoken(): string {
-    return '';
-  }
-
-  pushMessage(): boolean {
-    return false;
-  }
-
-  /** A session with no voice agent holds nothing for the line (only app calls are held). */
-  setLine(): void {}
 }

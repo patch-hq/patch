@@ -116,21 +116,18 @@ async function open(opts: {
 }) {
   const dg = await fakeDeepgram(opts.onControl);
   const audio: AudioEvent[] = [];
-  const session = new DeepgramDictationSession(
-    { sessionId: 's1', chatId: 'c1' },
-    {
-      logger,
-      apiKey: 'dg-test-key-0000000000',
-      sendAudio: (e) => audio.push(e),
-      wsUrl: dg.url,
-      ...(opts.tidyWith ? { tidyWith: opts.tidyWith } : {}),
-    },
-  );
+  const session = new DeepgramDictationSession('s1', {
+    logger,
+    apiKey: 'dg-test-key-0000000000',
+    sendAudio: (e) => audio.push(e),
+    wsUrl: dg.url,
+    ...(opts.tidyWith ? { tidyWith: opts.tidyWith } : {}),
+  });
   cleanup.push(async () => {
     await session.close();
     await dg.close();
   });
-  session.onSessionStart();
+  session.start();
   return { dg, audio, session };
 }
 
@@ -138,9 +135,9 @@ describe('Deepgram dictation — the live words are the transcript', () => {
   test('streams the mic and shows every word as it arrives, interim then final', async () => {
     const { dg, audio, session } = await open({});
     // Audio sent before the socket opened is held and flushed, not lost.
-    await session.onMicFrame(new Int16Array(640));
+    session.onMicFrame(new Int16Array(640));
     const sock = await dg.socket();
-    await session.onMicFrame(new Int16Array(640));
+    session.onMicFrame(new Int16Array(640));
     await until(() => dg.received.binary === 2, 'both frames at Deepgram');
     expect(dg.received.headers.authorization).toBe('Token dg-test-key-0000000000');
     expect(dg.received.headers.url).toContain('interim_results=true');
@@ -169,11 +166,11 @@ describe('Deepgram dictation — the live words are the transcript', () => {
       },
     });
     const sock = await dg.socket();
-    await session.onMicFrame(new Int16Array(640));
+    session.onMicFrame(new Int16Array(640));
     sock.send(result('buy oat milk', { start: 0, duration: 1.2, isFinal: true }));
     sock.send(result('and some', { start: 1.2, duration: 0.5 }));
     await until(() => partials(audio).length === 2, 'partials');
-    await session.finishDictation();
+    await session.finish();
     expect(dg.received.control).toContain('Finalize');
     expect(finals(audio)).toEqual(['buy oat milk and some bread']);
   });
@@ -182,38 +179,35 @@ describe('Deepgram dictation — the live words are the transcript', () => {
     // Deepgram never answers the flush.
     const { dg, audio, session } = await open({});
     const sock = await dg.socket();
-    await session.onMicFrame(new Int16Array(640));
+    session.onMicFrame(new Int16Array(640));
     sock.send(result('hello there', { start: 0, duration: 1 }));
     await until(() => partials(audio).length === 1, 'partial');
-    await session.finishDictation();
+    await session.finish();
     expect(finals(audio)).toEqual(['hello there']);
   });
 
   test('a connection Deepgram refuses fails the dictation loudly', async () => {
     const audio: AudioEvent[] = [];
-    const session = new DeepgramDictationSession(
-      { sessionId: 's1', chatId: 'c1' },
-      {
-        logger,
-        apiKey: 'dg-test-key-0000000000',
-        sendAudio: (e) => audio.push(e),
-        wsUrl: 'ws://127.0.0.1:1/v1/listen',
-      },
-    );
-    cleanup.push(() => session.close());
-    session.onSessionStart();
+    const session = new DeepgramDictationSession('s1', {
+      logger,
+      apiKey: 'dg-test-key-0000000000',
+      sendAudio: (e) => audio.push(e),
+      wsUrl: 'ws://127.0.0.1:1/v1/listen',
+    });
+    cleanup.push(async () => session.close());
+    session.start();
     await until(() => audio.some((e) => e.type === 'audio.error'), 'an error');
     const err = audio.find((e) => e.type === 'audio.error');
     expect(err).toMatchObject({ code: 'deepgram_unavailable' });
     // Nothing more is said for a failed session — no final that looks like success.
-    await session.finishDictation();
+    await session.finish();
     expect(finals(audio)).toEqual([]);
   });
 
   test('Deepgram closing mid-dictation is a failure, not a quiet end', async () => {
     const { dg, audio, session } = await open({});
     const sock = await dg.socket();
-    await session.onMicFrame(new Int16Array(640));
+    session.onMicFrame(new Int16Array(640));
     sock.close(1011, 'internal');
     await until(() => audio.some((e) => e.type === 'audio.error'), 'an error');
     expect(audio.find((e) => e.type === 'audio.error')).toMatchObject({
@@ -228,7 +222,7 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
     const { dg, audio, session } = await open({ tidyWith: w });
     const sock = await dg.socket();
     // Two seconds of audio, so the phrase's own stretch can be cut out of it.
-    await session.onMicFrame(new Int16Array(2 * ONE_SECOND));
+    session.onMicFrame(new Int16Array(2 * ONE_SECOND));
     await until(() => dg.received.binary === 1, 'audio at Deepgram');
     sock.send(result('by oat milk', { start: 0.5, duration: 1, isFinal: true, speechFinal: true }));
     sock.send(result('and', { start: 1.8, duration: 0.2 }));
@@ -254,8 +248,8 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
       },
     });
     await dg.socket();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
-    await session.finishDictation();
+    session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.finish();
     expect(finals(audio)).toEqual(['And some bread.']);
   });
 
@@ -264,12 +258,12 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
     // Finalize answers with nothing: the tail is only ever an interim.
     const { dg, session } = await open({ tidyWith: w });
     const sock = await dg.socket();
-    await session.onMicFrame(new Int16Array(4 * ONE_SECOND));
+    session.onMicFrame(new Int16Array(4 * ONE_SECOND));
     await until(() => dg.received.binary === 1, 'audio at Deepgram');
     sock.send(result('buy oat milk', { start: 0.5, duration: 1, isFinal: true }));
     sock.send(result('and bread', { start: 1.6, duration: 1.4 }));
     await tick();
-    await session.finishDictation();
+    await session.finish();
     // The phrase runs to the end of the audio, so the tail words are in what Whisper reads.
     expect(w.calls).toHaveLength(1);
     expect(w.calls[0]!.length).toBe(Math.round((3.5 + 0.25) * ONE_SECOND));
@@ -291,8 +285,8 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
       },
     });
     await dg.socket();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
-    await session.finishDictation();
+    session.onMicFrame(new Int16Array(ONE_SECOND));
+    await session.finish();
     expect(finals(audio)).toEqual(['And some bread.']);
   }, 20000);
 
@@ -302,7 +296,7 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
     });
     const { dg, audio, session } = await open({ tidyWith: w });
     const sock = await dg.socket();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    session.onMicFrame(new Int16Array(ONE_SECOND));
     sock.send(result('first bit', { start: 0, duration: 0.4, isFinal: true, speechFinal: true }));
     sock.send(
       result('second bit', { start: 0.5, duration: 0.4, isFinal: true, speechFinal: true }),
@@ -318,7 +312,7 @@ describe('Deepgram dictation — tidy-up with Whisper as it goes', () => {
   test('tidy-up off: Whisper is never asked', async () => {
     const { dg, audio, session } = await open({});
     const sock = await dg.socket();
-    await session.onMicFrame(new Int16Array(ONE_SECOND));
+    session.onMicFrame(new Int16Array(ONE_SECOND));
     sock.send(result('as said', { start: 0, duration: 0.5, isFinal: true, speechFinal: true }));
     await until(() => partials(audio).length === 1, 'partial');
     expect(partials(audio)).toEqual(['as said']);

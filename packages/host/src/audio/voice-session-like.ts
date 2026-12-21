@@ -83,7 +83,7 @@ export interface VoiceSessionLike {
    * for the voice agent to speak about (a hand-off's answer, a reply that
    * ended a turn), held until nobody is talking. `handoffSettled`: it settles
    * one of this call's hand-offs. A session with no voice agent (the local
-   * tier, dictation) has nobody to tell: there the chat agent's reply is
+   * tier) has nobody to tell: there the chat agent's reply is
    * already what the session speaks or writes, so it ignores this.
    * `afterHangup`: what reaches the user in plain words if the call ends before
    * this is said. Returns true when the call takes it to say (spec/09 § Said in
@@ -108,7 +108,7 @@ export interface VoiceSessionLike {
 
 /**
  * What a session that takes video adds (spec/07 § Video on a call): the voice
- * agents on a provider that accepts pictures. Dictation, the Local agent and
+ * agents on a provider that accepts pictures. The Local agent and
  * ElevenLabs are not video sessions: a frame sent to one is refused, loudly.
  */
 export interface VideoSession {
