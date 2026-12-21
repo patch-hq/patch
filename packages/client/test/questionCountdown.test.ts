@@ -35,14 +35,18 @@ describe('useQuestionCountdown', () => {
     expect(result.current.secondsLeft).toBe(45);
     expect(result.current.fraction).toBeCloseTo(0.75);
     expect(result.current.label).toBe('45 seconds left to answer');
-    act(() => vi.advanceTimersByTime(30_000));
+    act(() => {
+      vi.advanceTimersByTime(30_000);
+    });
     expect(result.current.secondsLeft).toBe(15);
   });
 
   it('rounds the last second up and stops at expired', () => {
     const { result } = renderHook({ at: 1_000_400, ...window60 });
     expect(result.current.secondsLeft).toBe(1);
-    act(() => vi.advanceTimersByTime(500));
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
     expect(result.current).toMatchObject({ expired: true, secondsLeft: 0, fraction: 0 });
     expect(result.current.label).toBe('question expired');
     expect(vi.getTimerCount()).toBe(0);
