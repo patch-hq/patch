@@ -316,19 +316,20 @@ test.describe('Tasks grouping', () => {
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
     const tick = page.getByTestId('task-tick-task-timesheet');
     const add = page.getByTestId('task-new-chat-task-timesheet');
-    // A late re-render can drop focus from the tick, so Tab would start from the page top:
-    // retry focusing the tick and pressing Tab until the + takes focus.
+    // A late re-render can drop focus again after the + took it, so the whole sequence is retried
+    // until focus, visibility and the (fading-in) tools' opacity all hold at once.
     await expect(async () => {
       await tick.focus();
       await expect(tick).toBeFocused({ timeout: 1000 });
       await page.keyboard.press('Tab');
       await expect(add).toBeFocused({ timeout: 1000 });
-    }).toPass({ timeout: 15000 });
-    await expect(add).toBeVisible();
-    // The tools fade in, so the opacity is polled rather than read once mid-transition.
-    await expect
-      .poll(() => add.evaluate((el) => getComputedStyle(el.closest('.row-tools')!).opacity))
-      .toBe('1');
+      await expect(add).toBeVisible();
+      await expect
+        .poll(() => add.evaluate((el) => getComputedStyle(el.closest('.row-tools')!).opacity), {
+          timeout: 2000,
+        })
+        .toBe('1');
+    }).toPass({ timeout: 20000 });
   });
 
   test('with the experimental switch off nothing about tasks is drawn', async ({ page }) => {
