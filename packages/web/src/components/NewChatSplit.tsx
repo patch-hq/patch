@@ -8,15 +8,10 @@ import { newChatPath } from '../lib/newChat.js';
 import { openNewChatInNewWindow, openSidebarInNewWindow } from '../lib/newWindow.js';
 import { openPath } from '../lib/open.js';
 import { shortcutLabel, useActionGlyphs } from '../lib/shortcuts.js';
-import { useAnchoredMenu } from '../lib/useAnchoredMenu.js';
+import { MenuButton } from './MenuButton.js';
 
 export function NewChatSplit({ standalone }: { standalone: boolean }): JSX.Element {
   const newChatGlyphs = useActionGlyphs('newChat');
-  const menu = useAnchoredMenu();
-  const run = (action: () => void) => () => {
-    menu.close();
-    action();
-  };
   return (
     <span className="new-chat-row" data-testid="new-chat-row">
       <button
@@ -28,49 +23,49 @@ export function NewChatSplit({ standalone }: { standalone: boolean }): JSX.Eleme
       >
         + New chat
       </button>
-      <button
-        type="button"
-        ref={menu.triggerRef}
-        className="new-chat-split-toggle"
-        data-testid="new-chat-split-toggle"
-        aria-label="New chat options"
-        aria-haspopup="menu"
-        aria-expanded={menu.open}
-        onClick={menu.toggle}
+      <MenuButton
+        className="new-chat-split"
+        triggerClassName="new-chat-split-toggle"
+        triggerTestId="new-chat-split-toggle"
+        ariaLabel="New chat options"
+        popup="menu"
+        popupClassName="menu new-chat-split-menu"
+        popupTestId="new-chat-split-menu"
+        trigger={<ChevronDown size={16} aria-hidden />}
       >
-        <ChevronDown size={16} aria-hidden />
-      </button>
-      {menu.open ? (
-        <div
-          ref={menu.menuRef}
-          className="menu new-chat-split-menu"
-          role="menu"
-          data-testid="new-chat-split-menu"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item new-chat-split-item"
-            data-testid="new-chat-in-new-window"
-            onClick={run(openNewChatInNewWindow)}
-          >
-            <ExternalLink size={14} aria-hidden />
-            New chat in new window
-          </button>
-          {standalone ? null : (
+        {(close) => (
+          <>
             <button
               type="button"
               role="menuitem"
-              className="new-chat-split-item"
-              data-testid="sidebar-open-window"
-              onClick={run(openSidebarInNewWindow)}
+              className="menu-item new-chat-split-item"
+              data-testid="new-chat-in-new-window"
+              onClick={() => {
+                close();
+                openNewChatInNewWindow();
+              }}
             >
-              <PanelLeft size={14} aria-hidden />
-              Open sidebar in new window
+              <ExternalLink size={14} aria-hidden />
+              New chat in new window
             </button>
-          )}
-        </div>
-      ) : null}
+            {standalone ? null : (
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-item new-chat-split-item"
+                data-testid="sidebar-open-window"
+                onClick={() => {
+                  close();
+                  openSidebarInNewWindow();
+                }}
+              >
+                <PanelLeft size={14} aria-hidden />
+                Open sidebar in new window
+              </button>
+            )}
+          </>
+        )}
+      </MenuButton>
     </span>
   );
 }
