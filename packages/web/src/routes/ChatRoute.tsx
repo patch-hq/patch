@@ -31,7 +31,6 @@ import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { ClaudeDisconnectedBanner } from '../components/ClaudeDisconnectedBanner.js';
 import { ChatSignInBanner } from '../components/ChatSignInBanner.js';
 import { OutOfUsageBanner } from '../components/OutOfUsageBanner.js';
-import { RetiredModelBanner } from '../components/RetiredModelBanner.js';
 import { JobBar } from '../components/JobBar.js';
 import { ChatHostBanner } from '../components/ChatHostBanner.js';
 import { EmptyChat } from '../components/EmptyChat.js';
@@ -209,7 +208,6 @@ export function ChatRoute({
       <WakeBar row={row} />
       <BrowserHandoffPanel chatId={chatId} />
       <ScreenControlBar chatId={chatId} />
-      <RetiredModelBanner row={row} />
       <ArchivedBanner row={row} />
       <HiddenBanner row={row} />
       <SnoozedBanner row={row} />

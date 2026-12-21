@@ -549,8 +549,8 @@ describe('voice-app scope', () => {
       };
       expect(body.preferences).toHaveProperty('callMode');
       expect(body.preferences).toHaveProperty('voiceAgent');
-      expect(body.preferences).not.toHaveProperty('managerPrompt');
-      expect(body.preferences).not.toHaveProperty('harnessSystemPrompt');
+      expect(body.preferences).not.toHaveProperty('promptOverrides');
+      expect(body.preferences).not.toHaveProperty('goalModel');
       expect(body.devices).toEqual([]);
       // Which provider keys are set, so a direct call can pick its cloud engines;
       // nothing else of the account's secrets (no last four, no accounts, no checks).
@@ -575,14 +575,14 @@ describe('voice-app scope', () => {
       };
       expect(shared.settings).toHaveProperty('callMode');
       expect(shared.settings).toHaveProperty('voiceAppAddress');
-      expect(shared.settings).not.toHaveProperty('managerPrompt');
+      expect(shared.settings).not.toHaveProperty('promptOverrides');
       expect(shared.secrets).toBeUndefined();
       expect(shared.hosts).toBeUndefined();
 
       const phoneShared = (await call(phone, 'GET', '/api/settings/shared')).json() as {
         settings: Record<string, unknown>;
       };
-      expect(phoneShared.settings).toHaveProperty('managerPrompt');
+      expect(phoneShared.settings).toHaveProperty('promptOverrides');
     });
   });
 });

@@ -1,11 +1,5 @@
 import { z } from 'zod';
-import {
-  deriveLegacyFields,
-  LEGACY_FIELD_NAMES,
-  mergePromptOverrides,
-  promptOverrideProblems,
-  writeThroughLegacy,
-} from '../prompt-overrides.js';
+import { mergePromptOverrides, promptOverrideProblems } from '../prompt-overrides.js';
 import { posix } from 'node:path';
 import {
   SharedSettings,
@@ -16,9 +10,8 @@ import {
   isJsonObjectText,
 } from '@patch/wire';
 import { SettingsError } from './types.js';
-import { limitBehaviourInStep, managerWakeInStep } from './in-step.js';
 import { type SettingsStore } from './store.js';
-import { catalogue, clock } from './prompts.js';
+import { catalogue } from './prompts.js';
 import { endpointKeysFor, replaceEndpointKeys } from './credentials.js';
 
 /** `''` (the default folder) or an absolute path, POSIX or Windows. */
@@ -100,41 +93,23 @@ export function update(
       )
     : undefined;
   if (keptKeys !== undefined) store.requireSecrets();
-  // The prompts a legacy field holds are written through to `promptOverrides`; a prompt named in
-  // `promptOverrides` itself wins over the same prompt in a legacy field. Merged by id, so two
-  // surfaces editing different prompts cannot lose each other's edit.
-  const { promptOverrides: promptPatch, ...withLegacy } = parsed.data;
-  const rest = Object.fromEntries(
-    Object.entries(withLegacy).filter(([key]) => !LEGACY_FIELD_NAMES.has(key)),
-  ) as typeof withLegacy;
-  const written = writeThroughLegacy(
-    withLegacy,
-    store.settings.promptOverrides,
-    clock(store),
-    catalogue(store),
-  );
-  const wholePatch = { ...written, ...promptPatch };
-  const problems = promptOverrideProblems(
-    wholePatch,
-    catalogue(store),
-    new Set(Object.keys(promptPatch ?? {})),
-  );
+  // Merged by id, so two surfaces editing different prompts cannot lose each other's edit.
+  const { promptOverrides: promptPatch = {}, ...rest } = parsed.data;
+  const problems = promptOverrideProblems(promptPatch, catalogue(store));
   if (problems.length > 0)
     throw new SettingsError(
       400,
       'invalid_prompt',
       `A prompt was not saved: ${problems.join('; ')}`,
     );
-  const promptOverrides = mergePromptOverrides(
-    store.settings.promptOverrides,
-    wholePatch,
-    catalogue(store),
-  );
   store.settings = {
     ...store.settings,
-    ...managerWakeInStep(limitBehaviourInStep(rest), store.settings),
-    promptOverrides,
-    ...deriveLegacyFields(promptOverrides),
+    ...rest,
+    promptOverrides: mergePromptOverrides(
+      store.settings.promptOverrides,
+      promptPatch,
+      catalogue(store),
+    ),
   };
   if (keptKeys !== undefined) replaceEndpointKeys(store, keptKeys);
   store.commit({ secrets: keptKeys !== undefined });

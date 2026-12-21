@@ -478,11 +478,6 @@ endpoint run on the chat's own model, so nothing calls a paid API the user did
 not choose. A chat on an endpoint that is no longer set up is refused, naming
 it. Patch runs no agent loop of its own.
 
-Chats made on Patch's former local-model loop (`local/<model>`) keep their
-history and stay searchable, but cannot continue: the chat says so and offers a
-new chat in the same folder on the same model through Codex. The old
-`localModelBaseUrl` setting becomes the endpoint those new chats use.
-
 The host provisions a provider the host lacks rather than reporting it as
 missing. For Claude Code it resolves the `claude` executable and passes it to the
 SDK as `pathToClaudeCodeExecutable`, so turns run against the same binary,
@@ -648,8 +643,8 @@ real deny — the tool does not run and the agent is told so — which is what
 `{[questionText]: string}` deny the call and raise a `chat.error`, rather than
 approving an empty answer.
 
-What the agent is told when a question expires is the shared `questionExpiredPrompt`
-setting (`{seconds}` is the window), edited under Settings → Agent. Its default
+What the agent is told when a question expires is the prompt `agent.question-expired`
+(`{seconds}` is the window), edited under Settings → Agent. Its default
 tells the agent to carry on with what does not depend on the answer rather than stop.
 
 A question asked while a person's message is already queued on the chat is not

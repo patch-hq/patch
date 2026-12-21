@@ -6,7 +6,6 @@ import {
   ChatErrorCode,
   providerDescriptor,
   requireKnown,
-  retiredModelNotice,
   type ChatMessageEvent,
 } from '@patch/wire';
 import { HistoryWriteError } from '../chatLog.js';
@@ -136,15 +135,6 @@ export class Preflight {
     const { host } = this;
     const state = host.chatState.get(chatId);
     if (!state) throw new Error(`gateProcess: unknown chatId ${chatId}`);
-    // The retired local-model loop keeps its history but cannot continue (spec/02): say so, never run it elsewhere.
-    const retired = retiredModelNotice(state.model);
-    if (retired)
-      return this.refuseStart(
-        chatId,
-        track,
-        { code: 'model_retired', message: retired.message },
-        false,
-      );
     if (!existsSync(state.folder) || !statSync(state.folder).isDirectory()) {
       return this.failOn(
         chatId,

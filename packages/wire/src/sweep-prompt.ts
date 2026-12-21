@@ -1,7 +1,4 @@
-// The retired sweep's built-in standing instructions. Kept as the retired
-// `sweepPrompt` setting's default, and so the server can tell a customised
-// one apart when it seeds `managerPrompt` from it (spec/06 § Manager prompt
-// and folder).
+// The retired sweep's built-in standing instructions: the `sweepPrompt` setting's default.
 export const DEFAULT_SWEEP_PROMPT = `You are the Manager, looking at chats that have just gone idle. For each one, read its last message.
 
 If it ends by asking a question, answer it only when the standing instructions below cover it. Otherwise do not answer: state the question in one plain line and say why you could not answer it, so it can go to the user.

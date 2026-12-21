@@ -477,7 +477,7 @@ templates read it too (`github.event = 'check_suite'`).
 
 ## Autonomy prompt
 
-Every fire is unattended — there is nobody at the keyboard to answer a question a chat stops to ask — so every fire carries an autonomy prompt, text prepended to the fire's first user-turn. There is no way to turn it off. It is set ONCE for all jobs, as the account setting `jobAutonomyPrompt` (the Jobs page's defaults area, `14-design-web.md` § Jobs view), whose default is:
+Every fire is unattended — there is nobody at the keyboard to answer a question a chat stops to ask — so every fire carries an autonomy prompt, text prepended to the fire's first user-turn. There is no way to turn it off. It is set ONCE for all jobs, as the prompt `job.autonomy` (the Jobs page's defaults area, `14-design-web.md` § Jobs view), whose default is:
 
 > You are running autonomously, don't stop to ask the user questions
 

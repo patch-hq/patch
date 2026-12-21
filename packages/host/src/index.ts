@@ -239,7 +239,6 @@ async function startHost(
       }),
   });
   lifecycle.own('voice MCP clients', 'edges', () => harness.close());
-  if (persistedHostState.harnessClaudeMdEnabled === false) harness.ignoreClaudeMdOff('host.json');
   // MCP Apps: the servers a chat's agent sees are the ones its UI may talk to.
   const mcpApps = new McpApps({
     logger,

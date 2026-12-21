@@ -2,16 +2,12 @@
 
 import {
   DEFAULT_SHARED_SETTINGS,
-  limitBehaviourFromAutoResume,
-  relayFrom,
   TTS_VOICE_SETTING,
   type SharedSettings,
   type TtsBackendId,
-  type VoiceRelayInstructions,
 } from '@patch/wire';
 import type { CostLimits } from './audio/call-cost-guard.js';
 import type { HostStateFile, HostStateStore } from './hostState.js';
-import type { MeetingPrompts } from './meeting.js';
 
 /**
  * How the host keeps each snapshot setting it mirrors. `own`: persisted, and the
@@ -28,17 +24,12 @@ const KEPT = {
   autoJobs: 'defaulted',
   managerContextWindow: 'defaulted',
   goalStringency: 'defaulted',
-  goalGuidance: 'defaulted',
   goalModel: 'defaulted',
-  watchCheckInPrompt: 'defaulted',
   watchCheckInMinutes: 'defaulted',
-  autoResumeRateLimit: 'defaulted',
   limitBehaviour: 'defaulted',
   autoUpdateHosts: 'defaulted',
   questionExpiry: 'defaulted',
   questionExpirySeconds: 'defaulted',
-  questionExpiredPrompt: 'defaulted',
-  toolPromptOverrides: 'defaulted',
   promptOverrides: 'defaulted',
   smallJobModels: 'defaulted',
   harnessMemoryEnabled: 'defaulted',
@@ -46,13 +37,10 @@ const KEPT = {
   patchMcpEnabled: 'defaulted',
   voiceToolGroupsOff: 'defaulted',
   agentToolGroupsOff: 'defaulted',
-  managerPrompt: 'optional',
   managerFolder: 'optional',
   defaultModel: 'optional',
   elevenLabsModel: 'optional',
   elevenLabsSpeechModel: 'optional',
-  harnessSystemPrompt: 'optional',
-  harnessToolsPrompt: 'optional',
   harnessSkills: 'optional',
   ...(Object.fromEntries(Object.values(TTS_VOICE_SETTING).map((k) => [k, 'optional'])) as {
     [K in (typeof TTS_VOICE_SETTING)[TtsBackendId]]: 'optional';
@@ -66,13 +54,9 @@ const KEPT = {
   voiceAgent: 'live',
   voiceTones: 'live',
   deviceDictation: 'live',
-  managerVoicePrompt: 'live',
-  voiceInstructions: 'live',
-  voiceDirectCallReply: 'live',
   videoSharpness: 'live',
   voiceStartMessages: 'live',
   voiceProfiles: 'live',
-  voiceGuestPrompt: 'live',
   voiceMatchThreshold: 'live',
   sttNoSpeechThreshold: 'live',
   sttLogprobThreshold: 'live',
@@ -99,8 +83,6 @@ type Live = Pick<SharedSettings, KeptAs<'live'>> & {
   specialThreadModel?: string;
   webBotAuthEnabled: boolean;
   callCostLimits: CostLimits;
-  voiceRelay: VoiceRelayInstructions;
-  meetingPrompts: MeetingPrompts;
   meetingModels: { analysis: string; cleanup: string; research: string };
 };
 
@@ -124,12 +106,6 @@ export const derivedFrom = (n: SharedSettings) => ({
   callCostLimits: {
     warnUsd: n.callCostWarnUsd,
     ...(n.callCostAutoStop ? { autoStopUsd: n.callCostAutoStopUsd } : {}),
-  },
-  voiceRelay: relayFrom(n),
-  meetingPrompts: {
-    now: n.meetingNowPrompt,
-    notes: n.meetingNotesPrompt,
-    actions: n.meetingActionsPrompt,
   },
   meetingModels: {
     analysis: n.meetingAnalysisModel,
@@ -157,8 +133,5 @@ export function createHostSettings(store: HostStateStore, hostName: string): Hos
       if (kept.length > 0) store.update(Object.fromEntries(kept));
     },
   };
-  // A host state written before the setting reads as what autoResumeRateLimit meant.
-  if (p.limitBehaviour === undefined)
-    settings.limitBehaviour = limitBehaviourFromAutoResume(settings.autoResumeRateLimit);
   return settings;
 }

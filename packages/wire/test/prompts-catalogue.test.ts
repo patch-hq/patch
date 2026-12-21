@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   GENERATED_TOOL_PROMPTS,
-  LEGACY_PROMPT_FIELDS,
   PROMPT_CATALOGUE,
   PROMPT_GROUPS,
   PROVIDERS,
@@ -65,22 +64,6 @@ describe('notes', () => {
     );
     expect(notes.length).toBeGreaterThan(15);
     for (const e of notes) expect(e.noteLabel?.text.trim(), e.id).toBeTruthy();
-  });
-});
-
-describe('the settings that held a prompt before the catalogue', () => {
-  it('each has an entry, or entries for each key', () => {
-    for (const f of LEGACY_PROMPT_FIELDS) {
-      if (f.kind === 'record') {
-        expect(
-          entries.some((e) => e.id.startsWith(f.idPrefix)),
-          f.field,
-        ).toBe(true);
-      } else {
-        expect(PROMPT_CATALOGUE.has(f.id), f.id).toBe(true);
-        if (f.kind === 'text') expect(PROMPT_CATALOGUE.get(f.id).default, f.id).toBe(f.defaultText);
-      }
-    }
   });
 });
 

@@ -8,7 +8,6 @@
 // the agent's answer, idle). No request leaves this process.
 
 import { audioServerOptions } from './helpers/audioServerOptions.js';
-import { DEFAULT_SHARED_SETTINGS, relayFrom } from '@patch/wire';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
@@ -42,6 +41,7 @@ import {
   type VoiceConfig,
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { defaultRelay } from './helpers/defaultRelay.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -200,7 +200,7 @@ describe('audio server — a hosted call to the Manager', () => {
     // The shared send, as the host wires it: only the send path of the glue is used here.
     const glue = createChatVoice({
       replies: createVoiceReplyBridge(),
-      relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
+      relayInstructions: () => defaultRelay(),
       daemon: {
         voice: { recordCallNote: (_chatId: string, line: string) => managerNotes.push(line) },
         stateEvent: { activity: () => 'idle' },

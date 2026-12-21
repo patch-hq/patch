@@ -105,39 +105,6 @@ export function endpointModelLabel(endpoint: Pick<ModelEndpoint, 'label' | 'api'
   return `${model} · ${endpoint.label} (${endpoint.api === 'openai' ? 'ChatGPT' : 'Claude Code'})`;
 }
 
-// ---- the retired local-model loop ----
-//
-// Before endpoints, Patch ran local models on an agent loop of its own, as a
-// `local` provider with `local/<model>` ids. That loop is gone. A chat made on
-// it keeps its history (the server's record) but cannot continue: the user
-// starts a new chat on the same model through an endpoint.
-
-const RETIRED_LOCAL_PREFIX = 'local/';
-
-/**
- * The id `settingsMigration` gives the endpoint it makes from the retired
- * `localModelBaseUrl` setting, so a retired chat's model has a successor.
- */
-export const MIGRATED_LOCAL_ENDPOINT_ID = 'local';
-
-export const isRetiredLocalModel = (id: string | null | undefined): boolean =>
-  id?.startsWith(RETIRED_LOCAL_PREFIX) === true;
-
-/** What a chat on a retired local model says, and the model a new chat takes its place on. */
-export function retiredModelNotice(
-  id: string | null | undefined,
-): { message: string; replacementModel: string } | undefined {
-  if (!id || !isRetiredLocalModel(id)) return undefined;
-  const model = id.slice(RETIRED_LOCAL_PREFIX.length);
-  return {
-    message:
-      `This chat ran on Patch's own local-model loop, which has been removed. ` +
-      `Its history stays here, but it cannot continue. Start a new chat to keep working with ${model}: ` +
-      `local models now run through ChatGPT.`,
-    replacementModel: endpointModelId({ id: MIGRATED_LOCAL_ENDPOINT_ID, api: 'openai' }, model),
-  };
-}
-
 /** A fresh id from the endpoint's name, unique among the ones already set. */
 export function endpointIdFor(label: string, taken: readonly string[]): string {
   const base =

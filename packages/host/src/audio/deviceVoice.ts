@@ -18,7 +18,7 @@ import type { RecentVoices } from './speakerId.js';
 export interface DeviceVoiceDeps {
   /** The account's voice profiles. */
   profiles: () => readonly VoiceProfile[];
-  /** What the voice is told about anyone not recognised (`voiceGuestPrompt`). */
+  /** What the voice is told about anyone not recognised (`voice.guest`). */
   guestPrompt: () => string;
   /** How sure a match must be (`voiceMatchThreshold`). Absent: the default. */
   threshold?: () => number;

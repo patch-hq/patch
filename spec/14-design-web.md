@@ -1298,7 +1298,7 @@ nothing with no explanation.
 
 #### Meetings
 
-The meeting's transcription engine, then its models and timing: the analysis model (`meetingAnalysisModel`), clean-up model (`meetingCleanupModel`) and research model, each picked from the default host's catalogue and read fresh each pass; how often the notes update (`meetingAnalyseSeconds`, 5–300, the Normal speed's interval) and the least time between research passes. Then the three meeting-analysis prompts (`meetingNowPrompt`, `meetingNotesPrompt`, `meetingActionsPrompt`); the speaker rules and JSON shape stay fixed so the reply parses.
+The meeting's transcription engine, then its models and timing: the analysis model (`meetingAnalysisModel`), clean-up model (`meetingCleanupModel`) and research model, each picked from the default host's catalogue and read fresh each pass; how often the notes update (`meetingAnalyseSeconds`, 5–300, the Normal speed's interval) and the least time between research passes. Then the three meeting-analysis prompts (`meeting.now`, `meeting.notes`, `meeting.actions`); the speaker rules and JSON shape stay fixed so the reply parses.
 
 #### Goals
 
@@ -1463,8 +1463,8 @@ One strip under the top of every screen from `updateNotice` (`03-wire-protocol.m
   <host>") is shown under the field, which stays open. Clear's refusal while
   the Manager is working is shown as an error. The new rows carry titles
   only, no line beneath.
-- Prompts — Prompt (`managerPrompt`), applied to each Manager turn (an edit
-  takes effect from the next turn), and Voice (`managerVoicePrompt`), how the Manager speaks on a call
+- Prompts — Prompt (`agent.manager-prompt`), applied to each Manager turn (an edit
+  takes effect from the next turn), and Voice (`voice.manager.prompt`), how the Manager speaks on a call
   to the Manager, added after the Manager prompt (`07-voice-app.md` § A call to the Manager), each Default or
   Custom like a row on the Prompts page; the rules for the call's tools are
   added after the voice prompt and are not part of its text.
