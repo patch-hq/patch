@@ -108,7 +108,7 @@ import { runSearchChord } from './lib/searchTarget.js';
 import { useZenMode } from './lib/zenMode.js';
 import { useShortcuts, isChatViewPath, type ShortcutHandlers } from './lib/shortcuts.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
-import { useShiftClickGuard } from './lib/shiftClickGuard.js';
+import { useLinkClick } from './lib/linkClick.js';
 import { useResponsiveShell } from './lib/responsiveShell.js';
 import { installChatQueryStub } from './dev-harness-chats.js';
 import { announceChatsMoved } from './lib/chatsMoved.js';
@@ -5168,7 +5168,7 @@ function DiscardUnsentNewChats(): null {
 
 function Harness(): JSX.Element {
   // Mirrors AppShell's global wiring so e2e can exercise the real thing.
-  useShiftClickGuard();
+  useLinkClick();
   // Mirrors AppShell's batch watcher, so the batch notification (and the click
   // through to the batch view it now offers) is exercisable against the real
   // toast rather than a stand-in. Seed `patch.batch.members` in an init script

@@ -282,17 +282,12 @@ export interface PatchDesktopBridge {
    */
   installUpdate?(): void;
   /**
-   * spec/14 § Links and the web panel — ask the shell to SHOW a page in the
-   * right-docked web panel. This is Patch showing you something (a
-   * preview; artifacts are tabs, not this panel). A link the user clicks can land in the same panel, but it gets
-   * there in the main process (the shell's own link policy decides from the
-   * click's gesture), never through this bridge.
+   * spec/14 § Links and web tabs — present when this shell can embed a page as a tab
+   * (an Electron <webview>), so the renderer opens external links as tabs itself.
    */
-  openPanel?(url: string): void;
-  /**
-   * Ask the shell to CLOSE the right-docked web panel.
-   */
-  closePanel?(): void;
+  webTabs?: true;
+  /** The shell asks for `url` to open as a web tab: the right-click "Open Link in Patch", and a popup from inside a web tab. */
+  onOpenWebTab?(cb: (url: string) => void): () => void;
   /**
    * Tell the shell which chat this window has open (null = none). The shell
    * publishes the chat in the front window to a local file for other tools
@@ -304,25 +299,10 @@ export interface PatchDesktopBridge {
     folder: string | null;
   }): void;
   /**
-   * Width (px) the web panel currently occupies, pushed by main whenever it
-   * opens, resizes or closes (0 = closed). The app insets itself by exactly
-   * that much so it is a SIDE panel, not an overlay.
-   */
-  onPanelInset?(cb: (e: { width: number }) => void): () => void;
-  /**
-   * spec/14 § Links and the web panel — the divider between the Patch UI and
-   * the panel is being dragged to `width` px. Undefined in the browser, which
-   * has no native panel to resize.
-   */
-  resizePanel?(width: number): void;
-  /** Double-click on the panel divider: back to the default share. */
-  resetPanelWidth?(): void;
-  /**
    * spec/14 § New windows — open `path` (an in-app SPA route, e.g.
    * `/chats/<id>?sidebar=hidden` or `/sidebar-window`) in a NEW, independent
    * Electron window rather than navigating this one. Distinct from
-   * `openPanel`: this is a real second window (own titlebar, own socket),
-   * not a docked side panel. Undefined in a plain browser, where the caller
+   * a web tab: this is a real second window (own titlebar, own socket). Undefined in a plain browser, where the caller
    * falls back to `window.open` — see `lib/newWindow.ts`. `size` asks for an
    * opening size (the detached sidebar wants a sidebar's width, not a
    * document's); omitted, the shell uses its ordinary window size.

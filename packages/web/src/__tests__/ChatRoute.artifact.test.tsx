@@ -63,16 +63,14 @@ describe('ChatRoute — artifact card', () => {
 
   it('opens the artifact as a tab in the chat group when clicked, on desktop too', () => {
     const chatId = 'c-art2';
-    const openPanel = vi.fn();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    (window as unknown as { patch?: unknown }).patch = { openPanel };
+    (window as unknown as { patch?: unknown }).patch = { webTabs: true };
     useChatStore.getState().applyEvent(artifact(chatId));
     focusChat(chatId);
 
     renderChat(chatId);
     fireEvent.click(screen.getByTestId('artifact-card'));
 
-    expect(openPanel).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     const tab = findTab(useLayoutStore.getState(), {
       kind: 'artifact',

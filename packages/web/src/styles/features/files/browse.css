@@ -879,3 +879,6 @@ input.browse-filter {
   min-height: 0;
   background: var(--bg-soft);
 }
+.web-pane-view {
+  display: flex;
+}

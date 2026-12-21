@@ -95,24 +95,4 @@ describe('ColumnDivider', () => {
     // today) still has to tolerate the browser's own double-click event.
     expect(() => fireEvent.doubleClick(screen.getByTestId('col-divider'))).not.toThrow();
   });
-
-  it('merges an extra className and style onto the root, for dividers outside the normal flex flow', () => {
-    // The web panel's divider (spec/14 § Links and the web panel) isn't a flex
-    // sibling of the column it sizes — the panel is a native Electron view, not
-    // a DOM column — so it needs its own position/right rule alongside the
-    // shared col-divider look.
-    const { container } = render(
-      <ColumnDivider
-        side="right"
-        width={504}
-        onResize={() => {}}
-        testId="col-divider"
-        className="panel-divider"
-        style={{ right: 504 }}
-      />,
-    );
-    const el = container.querySelector('.col-divider') as HTMLElement;
-    expect(el).toHaveClass('panel-divider');
-    expect(el.style.right).toBe('504px');
-  });
 });

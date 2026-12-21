@@ -2,7 +2,7 @@
 // select multiple"; spec/14 § Sidebar → Selecting multiple rows (shift-click)).
 //
 // Shift on an in-app link is already swallowed so it can never reload the
-// window (lib/shiftClickGuard.ts); this is what shift means INSTEAD: a range
+// window (lib/linkClick.ts); this is what shift means INSTEAD: a range
 // selection over the sidebar's chat rows, so a run of chats can be archived or
 // deleted in one go.
 //

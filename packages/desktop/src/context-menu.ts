@@ -5,12 +5,12 @@
 // copy/open a link the "normal" way. This builds a native menu from the
 // `context-menu` event params:
 //
-//   - On a link  → "Open Link in Patch" (the embedded web panel), "Open Link in
-//     Browser" (the user's REAL browser) and "Copy Link Address". Both
-//     destinations are named because this menu is where the choice is
-//     DISCOVERABLE: a plain click opens the panel and a ⌘/Ctrl/Shift-click goes
-//     to the browser, but neither gesture announces itself (spec/14 § Links and
-//     the web panel). Patch leads, matching what a plain click does.
+//   - On a link  → "Open Link in Patch" (a web tab), "Open Link in Browser"
+//     (the user's REAL browser) and "Copy Link Address". Both destinations are
+//     named because this menu is where the choice is DISCOVERABLE: a plain click
+//     opens a tab and a ⌘/Ctrl/Shift-click goes to the browser, but neither
+//     gesture announces itself (spec/14 § Links and web tabs). Patch leads,
+//     matching what a plain click does.
 //   - Always     → Cut / Copy / Paste (native roles, enabled per editFlags) and
 //     Select All, so the general copy/paste menu works everywhere.
 //
@@ -44,9 +44,8 @@ export interface ContextMenuDeps {
   /** Open a URL in the user's real browser (shell.openExternal). */
   openExternal: (url: string) => void;
   /**
-   * Show a URL in Patch's own web panel (main.ts `openInAppBrowser`, guarded by
-   * the shared link policy so a `file:`/`javascript:` link is refused rather
-   * than loaded).
+   * Show a URL as a web tab (main.ts `openWebTab`, guarded by the shared link
+   * policy so a `file:`/`javascript:` link is refused rather than loaded).
    */
   openInPatch: (url: string) => void;
   /** Write a string to the system clipboard (clipboard.writeText). */

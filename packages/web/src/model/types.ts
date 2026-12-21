@@ -30,6 +30,7 @@ export const KINDS = {
   artifact: { id: ['chatId', 'artifactId'], data: [], home: 'chat' },
   view: { id: ['chatId', 'viewId'], data: [], home: 'chat' },
   lifecycle: { id: ['section'], data: ['folder?', 'host?'], home: 'self' },
+  web: { id: ['url'], data: [], home: 'self' },
 } as const satisfies Record<
   string,
   {
@@ -62,6 +63,8 @@ export interface Tab {
   pendingSeq?: number;
   /** Never persisted. */
   dirty?: boolean;
+  /** What a web tab's page calls itself, live. Never persisted. */
+  page?: { title: string; favicon?: string };
 }
 
 /** What a group shows: a subject (any ref) and its tabs. `tabs[0]` is the subject tab and stays. */

@@ -8,7 +8,7 @@
 // editor rail) the target. `onReset`, when given, wires a double-click to put
 // the column back at its default width.
 
-import type { CSSProperties, JSX, PointerEvent as ReactPointerEvent } from 'react';
+import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useCallback, useRef } from 'react';
 
 export function ColumnDivider({
@@ -18,7 +18,6 @@ export function ColumnDivider({
   onReset,
   testId,
   className,
-  style,
 }: {
   /** Which column the width belongs to, relative to this divider. */
   side: 'left' | 'right';
@@ -29,11 +28,8 @@ export function ColumnDivider({
   /** Double-click: reset to the default width. Omitted where there is none. */
   onReset?: () => void;
   testId?: string;
-  /** Extra class alongside `col-divider` — a divider outside the normal flex
-   * column flow (the web panel is a native view, not a DOM column) needs its
-   * own positioning rule. */
+  /** Extra class alongside `col-divider`. */
   className?: string;
-  style?: CSSProperties;
 }): JSX.Element {
   const startX = useRef(0);
   const startW = useRef(0);
@@ -67,7 +63,6 @@ export function ColumnDivider({
   return (
     <div
       className={className ? `col-divider ${className}` : 'col-divider'}
-      style={style}
       data-testid={testId}
       role="separator"
       aria-orientation="vertical"

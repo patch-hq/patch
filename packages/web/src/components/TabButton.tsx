@@ -95,7 +95,12 @@ function PadTitle({ tabRef }: { tabRef: Ref & { kind: 'pad' } }): JSX.Element {
   return <Label text={behaviour(tabRef).title(tabRef, { name: () => data?.name })} />;
 }
 
-function Title({ tabRef }: { tabRef: Ref }): JSX.Element {
+function Title({ tab }: { tab: Tab }): JSX.Element {
+  const tabRef = tab.ref;
+  if (tabRef.kind === 'web')
+    return (
+      <Label text={tab.page?.title || behaviour(tabRef).title(tabRef, { name: () => undefined })} />
+    );
   if (tabRef.kind === 'chat') return <ChatTitle tabRef={tabRef} />;
   if (
     tabRef.kind === 'job' ||
@@ -162,8 +167,14 @@ export const TabButton = memo(function TabButton({
       onContextMenu={(e) => onContextMenu(e, tab)}
       {...(subject ? {} : dragSource(tab))}
     >
-      {ref.kind === 'chat' ? <ChatBadge chatId={ref.chatId} /> : <Icon size={16} aria-hidden />}
-      <Title tabRef={ref} />
+      {ref.kind === 'chat' ? (
+        <ChatBadge chatId={ref.chatId} />
+      ) : tab.page?.favicon ? (
+        <img className="pane-tab-favicon" src={tab.page.favicon} width={16} height={16} alt="" />
+      ) : (
+        <Icon size={16} aria-hidden />
+      )}
+      <Title tab={tab} />
       {tab.dirty ? (
         <span
           className="pane-tab-dirty-dot"

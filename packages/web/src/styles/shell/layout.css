@@ -45,18 +45,6 @@
   background: var(--accent);
 }
 
-/* The web panel's divider (spec/14 § Links and the web panel): the panel
-   itself is a native Electron view outside this document, so unlike the
-   sidebar's/editor rail's dividers this one isn't a flex sibling of the column
-   it sizes — it floats at the boundary of the `paddingRight` inset AppShell
-   applies for the panel, fixed to the window rather than laid out in flow.
-   `right` is set inline per render (the current panel width). */
-.panel-divider {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-}
-
 /* The main area: the layout tree, filling the slot `.chat-main` once held. */
 .pane-area {
   display: flex;

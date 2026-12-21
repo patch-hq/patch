@@ -467,6 +467,19 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
       ),
     ),
   },
+  web: {
+    title: (r) => new URL(r.url).host,
+    icon: Globe,
+    path: (r) => `/web${query({ url: r.url })}`,
+    parse: (url) => {
+      const target = url.searchParams.get('url');
+      return url.pathname === '/web' && target !== null ? { kind: 'web', url: target } : null;
+    },
+    Content: content(
+      () => import('../components/WebPane.js').then((m) => m.WebPane),
+      (Web, { ref, tab }) => <Web tabId={tab.id} url={ref.url} />,
+    ),
+  },
 };
 
 export function pathOf(ref: Ref): string {

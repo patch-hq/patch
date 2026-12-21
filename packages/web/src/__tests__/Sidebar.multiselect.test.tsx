@@ -4,7 +4,7 @@
 // Shift-click range-selects the rows between the last plainly-clicked row (the
 // anchor) and the clicked one, in DRAWN order, and a selection bar offers the
 // bulk archive / delete. Shift never navigates and never reloads the window —
-// that guard (lib/shiftClickGuard.ts) is what freed shift for this.
+// that guard (lib/linkClick.ts) is what freed shift for this.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
