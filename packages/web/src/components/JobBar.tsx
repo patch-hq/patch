@@ -6,10 +6,10 @@
 
 import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { X, Zap } from 'lucide-react';
 import { useState } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
+import { Banner, BannerDismiss } from './Banner.js';
 import { useOpenable } from '../lib/useOpenable.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 
@@ -38,36 +38,36 @@ export function JobBar({
       ? `Run by "${data.name}" job · ${formatDateTime(at)}`
       : 'Loading job…';
   return (
-    <div className="archived-banner" data-testid="job-bar" role="status">
-      <span className="archived-banner-label">
-        <Zap size={14} aria-hidden />
-        {label}
-      </span>
-      <button
-        type="button"
-        className="chip archived-unarchive-btn"
-        data-testid="job-bar-link"
-        title="Open job"
-        onClick={open.onClick}
-        onAuxClick={open.onAuxClick}
-        onContextMenu={open.onContextMenu}
-      >
-        Open job
-      </button>
-      {open.menu}
-      <button
-        type="button"
-        className="chip archived-unarchive-btn"
-        data-testid="job-bar-dismiss"
-        title="Dismiss"
-        aria-label="Dismiss"
-        onClick={() => {
-          dismissed.add(chatId);
-          setHidden(true);
-        }}
-      >
-        <X size={14} aria-hidden />
-      </button>
-    </div>
+    <Banner
+      tone="muted"
+      className="banner-chat"
+      testId="job-bar"
+      actions={
+        <>
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="job-bar-link"
+            title="Open job"
+            onClick={open.onClick}
+            onAuxClick={open.onAuxClick}
+            onContextMenu={open.onContextMenu}
+          >
+            Open job
+          </button>
+          {open.menu}
+          <BannerDismiss
+            label="Dismiss"
+            testId="job-bar-dismiss"
+            onClick={() => {
+              dismissed.add(chatId);
+              setHidden(true);
+            }}
+          />
+        </>
+      }
+    >
+      {label}
+    </Banner>
   );
 }

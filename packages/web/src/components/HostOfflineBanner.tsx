@@ -6,6 +6,7 @@
 import { usePresenceStore } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
+import { Banner } from './Banner.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 
 // `newChat` is the new-chat screen: no chat exists yet for a message to wait in,
@@ -22,39 +23,44 @@ export function HostOfflineBanner({
   if (connection !== 'connected' || !hostsSeeded) return null;
   if (anyOnline) return null;
   return (
-    <div className="daemon-offline-banner" data-testid="daemon-offline-banner" role="status">
-      <span className="dot" aria-hidden />
-      <span>
-        {newChat
-          ? 'No host is online. A new chat cannot start until one reconnects.'
-          : 'No host is online. Messages are queued and sent when one reconnects. If the host runs on this computer, restart it.'}
-      </span>
-      {/* Diagnose, not a dead end: opens the diagnostics screen as a dismissible
-          overlay (spec/12 § Connection diagnostics screen). The app stays
-          navigable — a daemon-offline surface is never blocked. */}
-      {restart === null ? null : (
-        <button
-          type="button"
-          className="banner-diagnose"
-          data-testid="daemon-offline-restart"
-          disabled={restart.busy}
-          onClick={restart.run}
-        >
-          {restart.busy ? 'Restarting…' : 'Restart host'}
-        </button>
-      )}
+    <Banner
+      tone="warn"
+      className="banner-shell"
+      testId="daemon-offline-banner"
+      actions={
+        <>
+          {/* Diagnose, not a dead end: opens the diagnostics screen as a dismissible
+              overlay (spec/12 § Connection diagnostics screen). The app stays
+              navigable — a daemon-offline surface is never blocked. */}
+          {restart === null ? null : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              data-testid="daemon-offline-restart"
+              disabled={restart.busy}
+              onClick={restart.run}
+            >
+              {restart.busy ? 'Restarting…' : 'Restart host'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="daemon-offline-diagnose"
+            onClick={() => setDiagnosticsOpen(true)}
+          >
+            Diagnose
+          </button>
+        </>
+      }
+    >
+      {newChat
+        ? 'No host is online. A new chat cannot start until one reconnects.'
+        : 'No host is online. Messages are queued and sent when one reconnects. If the host runs on this computer, restart it.'}
       {restart?.error ? (
-        <span data-testid="daemon-offline-restart-error">{restart.error}</span>
+        <span data-testid="daemon-offline-restart-error"> {restart.error}</span>
       ) : null}
-      <button
-        type="button"
-        className="banner-diagnose"
-        data-testid="daemon-offline-diagnose"
-        onClick={() => setDiagnosticsOpen(true)}
-      >
-        Diagnose
-      </button>
-    </div>
+    </Banner>
   );
 }
 

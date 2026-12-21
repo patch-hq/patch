@@ -15,6 +15,7 @@ import {
   useLogUpdateBanner,
   type RestartState,
 } from '../lib/desktopBridge.js';
+import { Banner, type BannerTone } from './Banner.js';
 import { reloadNow } from '../lib/liveUpdate.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 
@@ -73,6 +74,17 @@ function whereRunning(hasShell: boolean): 'mac' | 'desktop' | 'browser' {
   return /Mac/i.test(navigator.platform) ? 'mac' : 'desktop';
 }
 
+/** Colour is the escalation: a fresh update is information, a day-old one a warning, a three-day-old or failed one an error. */
+const TONE: Record<UpdateUrgency | RestartState, BannerTone> = {
+  none: 'info',
+  ready: 'info',
+  installing: 'info',
+  preparing: 'info',
+  due: 'warn',
+  overdue: 'danger',
+  failed: 'danger',
+};
+
 export function UpdateBanner(): JSX.Element | null {
   const shell = useDesktopUpdaterState();
   const webStaleSince = useWebUpdateStore((s) => s.staleSince);
@@ -125,29 +137,28 @@ export function UpdateBanner(): JSX.Element | null {
   const canPress = restart === 'ready' || (restart === 'failed' && !isAppIdMismatch(installError));
 
   return (
-    <div
-      className={`desktop-update-banner ${restart === 'ready' ? urgency : restart}`}
-      data-testid="update-banner"
+    <Banner
+      tone={TONE[restart === 'ready' ? urgency : restart]}
+      className="banner-shell"
+      testId="update-banner"
       data-urgency={urgency}
-      // `status`, not `alert`: standing information that may stay for days.
-      role="status"
+      actions={
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="update-banner-restart"
+          disabled={!canPress}
+          onClick={press}
+        >
+          {restart === 'installing'
+            ? 'Restarting…'
+            : restart === 'failed'
+              ? 'Try again'
+              : 'Restart'}
+        </button>
+      }
     >
-      <span className="dot" aria-hidden />
-      <span className="desktop-update-text">
-        <b>{title}</b>{' '}
-        <span className="desktop-update-detail" data-testid="update-banner-detail">
-          {detail}
-        </span>
-      </span>
-      <button
-        type="button"
-        className="desktop-update-restart"
-        data-testid="update-banner-restart"
-        disabled={!canPress}
-        onClick={press}
-      >
-        {restart === 'installing' ? 'Restarting…' : restart === 'failed' ? 'Try again' : 'Restart'}
-      </button>
-    </div>
+      <b>{title}</b> <span data-testid="update-banner-detail">{detail}</span>
+    </Banner>
   );
 }

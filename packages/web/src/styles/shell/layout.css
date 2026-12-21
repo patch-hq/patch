@@ -429,8 +429,7 @@
    cards, the transcript, the composer's text box and Send) is untouched. */
 .zen .chat-bar,
 .zen .job-tick-bar,
-.zen .archived-banner,
-.zen .reminder-banner,
+.zen .banner-chat,
 .zen .wake-bar,
 .zen .composer-actions .composer-tools,
 .zen .composer-actions .composer-settings,

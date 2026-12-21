@@ -1,45 +1,32 @@
-// SnoozedBanner — shown in the chat panel when the open chat is snoozed
-// (spec/04 § Snooze, spec/14 § Chat lifecycle → Snooze).
-//
-// A snoozed chat still opens and still runs, but it is silent until it comes
-// back. So the panel names the wake time rather than hiding anything, and
-// carries the same Unsnooze the Snoozed section offers. Optimistic clear,
-// reverting + toasting on failure (NO FALLBACK).
+// Shown when the open chat is snoozed, with the one way to wake it early.
 
 import type { JSX } from 'react';
-import { Clock } from 'lucide-react';
 import { type ChatRow, isSnoozed } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
+import { formatWakeAt } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { errorCopy, formatWakeAt } from '@patch/wire';
+import { useRowAction } from '../lib/useRowAction.js';
+import { Banner } from './Banner.js';
 
 export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const pushError = useUiStore((s) => s.pushError);
-
+  const unsnooze = useRowAction('unsnooze', () => api.snoozeChat(row.chatId, null));
   if (!isSnoozed(row)) return null;
-
-  async function unsnooze(): Promise<void> {
-    try {
-      await api.snoozeChat(row.chatId, null);
-    } catch (err) {
-      pushError(errorCopy.failed('unsnooze'), { detail: err as Error });
-    }
-  }
-
   return (
-    <div className="archived-banner" data-testid="snoozed-banner" role="status">
-      <span className="archived-banner-label">
-        <Clock size={14} aria-hidden />
-        Snoozed until {formatWakeAt(row.snoozedUntil!)}
-      </span>
-      <button
-        type="button"
-        className="chip archived-unarchive-btn"
-        data-testid="unsnooze-banner-btn"
-        onClick={() => void unsnooze()}
-      >
-        Unsnooze
-      </button>
-    </div>
+    <Banner
+      tone="muted"
+      className="banner-chat"
+      testId="snoozed-banner"
+      actions={
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="unsnooze-banner-btn"
+          onClick={unsnooze}
+        >
+          Unsnooze
+        </button>
+      }
+    >
+      Snoozed until {formatWakeAt(row.snoozedUntil!)}
+    </Banner>
   );
 }

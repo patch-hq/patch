@@ -11,6 +11,7 @@ import { providerConnectedForModel, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
 import type { ChatStatusInfo } from '@patch/wire';
+import { Banner } from './Banner.js';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 
 export function ChatSignInBanner({
@@ -23,14 +24,11 @@ export function ChatSignInBanner({
   const connected = usePreferencesStore((s) => providerConnectedForModel(s.shared, model));
   if (status?.state !== 'waiting_for_sign_in' || connected === false) return null;
   return (
-    <div className="claude-disconnected-banner" data-testid="chat-signin-banner" role="alert">
-      <span className="dot" aria-hidden />
-      <span>
-        Signed out of {providerNameForModel(model)}. This chat is waiting.{' '}
-        <Link to={CONNECT_PATH} data-testid="chat-signin-action">
-          Sign in
-        </Link>
-      </span>
-    </div>
+    <Banner tone="danger" className="banner-chat" testId="chat-signin-banner">
+      Signed out of {providerNameForModel(model)}. This chat is waiting.{' '}
+      <Link to={CONNECT_PATH} data-testid="chat-signin-action">
+        Sign in
+      </Link>
+    </Banner>
   );
 }

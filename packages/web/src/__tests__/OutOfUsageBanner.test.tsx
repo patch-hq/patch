@@ -59,7 +59,7 @@ describe('OutOfUsageBanner — when credit has run out', () => {
     reportAccounts('host-a', [spent('a', 'Default', NOW + 90 * MIN)]);
     renderBanner();
     const banner = screen.getByTestId('out-of-usage-banner');
-    expect(banner.getAttribute('role')).toBe('alert');
+    expect(banner.getAttribute('role')).toBe('status');
     expect(screen.getByTestId('out-of-usage-accounts').textContent).toBe('Default');
     expect(banner.textContent).toMatch(/Out of usage on Default\./);
     const reset = screen.getByTestId('out-of-usage-reset');
