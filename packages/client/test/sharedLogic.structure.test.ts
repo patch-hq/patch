@@ -30,6 +30,9 @@ const OWNED: Record<string, string> = {
   samePosition: 'lib/viewPosition',
   positionTarget: 'lib/viewPosition',
   VIEW_POSITION_DEBOUNCE_MS: 'lib/viewPosition',
+  agentMessageLabel: 'lib/agentMessage',
+  toastAction: 'lib/toastClock',
+  handoffStateLabel: 'lib/handoffState',
 };
 
 /** Old per-surface names that were folded into the owners above; they must not come back. */
