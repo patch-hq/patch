@@ -16,6 +16,7 @@
 //     at once but is delivered after it; a failed upload holds nothing up
 //   - the upload survives the chat screen unmounting
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -33,8 +34,7 @@ import {
   hasText,
 } from './testUtils/render';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
@@ -66,8 +66,6 @@ const { socket } = vi.hoisted(() => ({
     send: vi.fn(),
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   },
 }));
 vi.mock('../src/api/ws', () => ({ getWs: () => socket }));
@@ -97,7 +95,7 @@ beforeEach(async () => {
   useComposerAttachmentStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   submitSpy = captureSends();
   uploads = [];
   uploadAttachmentSpy.mockImplementation(
@@ -118,6 +116,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 afterEach(() => {

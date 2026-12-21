@@ -13,7 +13,7 @@ vi.mock('../src/api/rest', () => ({
     tv: vi.fn(),
     setTvBedtime: vi.fn(),
     setTvPin: vi.fn(),
-    addTv: vi.fn(),
+    addDevice: vi.fn(),
     revoke: vi.fn(),
   },
 }));
@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.mocked(api.tv).mockReset().mockResolvedValue(state());
   vi.mocked(api.setTvBedtime).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(api.setTvPin).mockReset().mockResolvedValue({ ok: true });
-  vi.mocked(api.addTv).mockReset();
+  vi.mocked(api.addDevice).mockReset();
   setRoute({ kind: 'direct', url: 'https://patch.example' });
 });
 
@@ -72,7 +72,11 @@ describe('TV', () => {
   });
 
   it('adds a TV and shows the setup commands with its token', async () => {
-    vi.mocked(api.addTv).mockResolvedValue({ surfaceId: 'tv9', label: 'Den', token: 'TV-TOKEN' });
+    vi.mocked(api.addDevice).mockResolvedValue({
+      surfaceId: 'tv9',
+      label: 'Den',
+      token: 'TV-TOKEN',
+    });
     const r = renderRN(<TvSection />);
     await actAsync(flush);
     await actAsync(() => findHost(r.root, byTestId('tv-name')).props.onChangeText('Den'));

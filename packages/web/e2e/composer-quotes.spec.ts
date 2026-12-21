@@ -4,7 +4,7 @@ import { test, expect } from '@playwright/test';
 // stacked ABOVE the prompt input, and the input holds only what is typed.
 // Real browser + real components (dev harness, no backend).
 const HARNESS = '/app/dev-harness.html';
-const CACHE_KEY = 'patch.composer-drafts-cache.v1';
+const DRAFT_KEY = 'patch.composerDraft:';
 
 test('quotes stack as cards above the prompt input and can be removed', async ({ page }) => {
   await page.goto(HARNESS);
@@ -16,12 +16,10 @@ test('quotes stack as cards above the prompt input and can be removed', async ({
   await page.evaluate(
     ([key, chat]) =>
       window.localStorage.setItem(
-        key!,
-        JSON.stringify({
-          [chat!]: '> first quote\n\n> second quote\n> over two lines\n\nmy question',
-        }),
+        key! + chat!,
+        '> first quote\n\n> second quote\n> over two lines\n\nmy question',
       ),
-    [CACHE_KEY, first],
+    [DRAFT_KEY, first],
   );
   await page.goto(`${HARNESS}?chat=${first}`);
 

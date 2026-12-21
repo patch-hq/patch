@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ArtifactOpenButton } from '../../components/ArtifactOpenButton.js';
 import { type TodoCardItem, type AttachmentRef } from '@patch/wire';
 import { isVoiceTool } from '@patch/wire';
-import type { ChatEventEntry, LocalAttachment } from '../../stores/chatStore.js';
+import { type ChatEventEntry, type LocalAttachment } from '@patch/client';
 import { PadCard } from '../../components/PadCard.js';
 import { ViewCard } from '../../components/ViewCard.js';
 import { FileText, LayoutTemplate, Check } from 'lucide-react';
@@ -62,7 +62,7 @@ export function MessageAttachments({
             : `/api/chats/${encodeURIComponent(chatId)}/attachment/${encodeURIComponent(ref.id)}`;
         const itemKey = `${i}-${att.name}`;
         if (att.kind === 'image') {
-          const url = 'id' in att ? served! : att.url!;
+          const url = 'id' in att ? served! : att.uri!;
           return (
             <span key={itemKey} className="msg-attachment-img-wrap">
               <button

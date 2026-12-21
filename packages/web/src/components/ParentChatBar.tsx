@@ -9,7 +9,7 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { MessageSquareShare, X } from 'lucide-react';
 import { OpenableButton } from './OpenableLink.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 
 // Chats whose bar the user dismissed, for the life of the page.
 const dismissed = new Set<string>();

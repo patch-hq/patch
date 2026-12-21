@@ -1,14 +1,19 @@
 // A row's key is what the list remounts on. It comes from facts that do not move, so loading an
 // older page, cutting the window or committing a send redraws nothing that is already on screen.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { actSync, findAllHost, renderRN, textOf } from './testUtils/render';
 import { __setLocalSearchParams } from './stubs/expo-router';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { CHAT_WINDOW, CHAT_WINDOW_SLACK, resetChatWindows } from '../src/lib/chatWindow';
+import {
+  CHAT_WINDOW,
+  CHAT_WINDOW_SLACK,
+  resetChatWindows,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -23,8 +28,6 @@ vi.mock('../src/api/ws', () => ({
     send: vi.fn(),
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
@@ -61,7 +64,7 @@ beforeEach(() => {
   resetChatWindows();
   useChatStore.getState()._reset();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   useChatStore.getState().hydrate([
     {
       chatId: C,
@@ -75,6 +78,7 @@ beforeEach(() => {
     },
   ]);
   __setLocalSearchParams({ chatId: C });
+  useActiveChatStore.getState().setActiveChat(C);
 });
 
 describe('transcript row keys', () => {
@@ -109,7 +113,7 @@ describe('transcript row keys', () => {
   });
 
   it('are kept by a send when the host commits it', () => {
-    useChatStore.getState().appendLocalUserMessage(C, 'hello', 'L1');
+    useChatStore.getState().addLocalMessage(C, 'hello', 'L1');
     const [sending] = rows();
     apply({
       type: 'chat.message',

@@ -9,8 +9,8 @@ import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor, Plus, Smartphone } from 'lucide-react';
-import { api, type PadLibraryScreen } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { api } from '../api/rest.js';
+import { useChatRows, type PadLibraryScreen } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -42,7 +42,7 @@ export function NewPadPage({
   tabId: string;
 }): JSX.Element {
   const qc = useQueryClient();
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const pushError = useUiStore((s) => s.pushError);
   const { data: library } = useQuery({
     queryKey: ['pad-library'],

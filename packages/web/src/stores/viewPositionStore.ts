@@ -1,17 +1,7 @@
-// The last position another surface reported, and this surface's own scroll
-// position in the open chat (spec/05 § Handover). The sync component in
-// AppShell decides when to apply `remote`; this store only holds the facts.
+// This surface's own scroll position in the open chat, and the newest position it has settled
+// (spec/05 § Handover). The sync component in AppShell decides when to apply the remote position.
 
 import { create } from 'zustand';
-
-export interface RemotePosition {
-  page: 'chat' | 'jobs' | 'job' | 'pads' | 'pad' | 'settings';
-  id?: string;
-  seq?: number;
-  surfaceId: string;
-  surfaceKind?: string;
-  updatedAt: number;
-}
 
 /** A message and how far its top is scrolled past the viewport's top edge. */
 export interface ScrollAnchor {
@@ -27,36 +17,23 @@ export interface ChatScroll {
 }
 
 interface ViewPositionState {
-  remote: RemotePosition | null;
-  /** Server stamp of the newest position applied here or authored here. */
+  /** Server stamp of the newest remote position settled here. */
   handledAt: number;
+  /** The window was opened at an address that names a page: a choice no snapshot overrides. */
+  launchTarget: boolean;
   /** Top-of-viewport message seq of the open chat; null when at the latest. */
   scroll: { chatId: string; seq: number | null } | null;
   /** Every chat's last scroll position this session; what reopening a chat restores. */
   chats: Record<string, ChatScroll>;
-  /** The launch snapshot has arrived (the first position event of the session). */
-  received: boolean;
-  applyUpdated(pos: RemotePosition, ownSurfaceId: string | null): void;
   markHandled(updatedAt: number): void;
   setScroll(chatId: string, pos: ChatScroll): void;
 }
 
 export const useViewPositionStore = create<ViewPositionState>((set) => ({
-  remote: null,
   handledAt: 0,
+  launchTarget: false,
   scroll: null,
   chats: {},
-  received: false,
-  // The first event is the launch snapshot and is kept even when this surface
-  // wrote it: a restart is the same surface, and is how it finds its way back
-  // to the chat and position it closed on. Later events from this surface are
-  // only echoes.
-  applyUpdated: (pos, ownSurfaceId) =>
-    set((s) =>
-      pos.surfaceId === ownSurfaceId && s.received
-        ? { handledAt: Math.max(s.handledAt, pos.updatedAt) }
-        : { remote: pos, received: true },
-    ),
   markHandled: (updatedAt) => set((s) => ({ handledAt: Math.max(s.handledAt, updatedAt) })),
   // The handover report only changes when the top message does: the same place
   // again is not a move (spec/05 § Handover — Reporting).

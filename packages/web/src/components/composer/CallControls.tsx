@@ -1,6 +1,6 @@
+import { useExperimental } from '@patch/client';
 import type { JSX } from 'react';
 import { AudioLines, Ear, Phone, Settings, Video } from 'lucide-react';
-import { useExperimental } from '../../stores/preferencesStore.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { endMeeting } from '../../lib/meetingControl.js';
 import { beginMeeting } from '../../lib/meetingSetup.js';

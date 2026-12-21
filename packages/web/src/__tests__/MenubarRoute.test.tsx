@@ -8,11 +8,10 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { MenubarRoute } from '../routes/MenubarRoute.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import type { PatchWs } from '../api/ws.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import type { AudioSession } from '../lib/audioSession.js';
 
@@ -143,7 +142,7 @@ describe('MenubarRoute', () => {
 
   it('fires the typed text as a chat.input user turn into Manager on Enter', () => {
     const send = vi.fn();
-    setActiveWs({ send } as unknown as PatchWs);
+    setActiveWs({ send } as unknown as Connection);
     renderMenubar();
     const input = screen.getByTestId('menubar-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'remind me about the bins' } });
@@ -158,7 +157,7 @@ describe('MenubarRoute', () => {
   });
 
   it('the Manager mic opens the voice-note overlay targeting Manager', () => {
-    setActiveWs({ send: vi.fn() } as unknown as PatchWs);
+    setActiveWs({ send: vi.fn() } as unknown as Connection);
     renderMenubar();
     fireEvent.click(screen.getByTestId('menubar-manager-mic'));
     // The voice note is created synchronously (the async audio session opens
@@ -170,7 +169,7 @@ describe('MenubarRoute', () => {
     // The /menubar bare route has no overlay mounted, so (in the browser) the
     // phone control navigates the full app to Manager and stashes an auto-call
     // intent that AppShell consumes on mount (spec/07 ## Overlay surfaces).
-    setActiveWs({ send: vi.fn() } as unknown as PatchWs);
+    setActiveWs({ send: vi.fn() } as unknown as Connection);
     const assign = vi.fn();
     const origLocation = window.location;
     Object.defineProperty(window, 'location', {
@@ -285,7 +284,7 @@ describe('MenubarRoute', () => {
   });
 
   it('a recent row mic starts a voice note targeting that chat', () => {
-    setActiveWs({ send: vi.fn() } as unknown as PatchWs);
+    setActiveWs({ send: vi.fn() } as unknown as Connection);
     renderMenubar();
     fireEvent.click(screen.getByTestId('menubar-mic-c-bed'));
     expect(useVoiceStore.getState().note?.chatId).toBe('c-bed');
@@ -435,7 +434,7 @@ describe('MenubarRoute', () => {
 
   it('Shift+Enter does not send; Enter with only whitespace does not send', () => {
     const send = vi.fn();
-    setActiveWs({ send } as unknown as PatchWs);
+    setActiveWs({ send } as unknown as Connection);
     renderMenubar();
     const input = screen.getByTestId('menubar-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'line' } });
@@ -448,7 +447,7 @@ describe('MenubarRoute', () => {
 
   it('the Enter that confirms an IME composition does not send', () => {
     const send = vi.fn();
-    setActiveWs({ send } as unknown as PatchWs);
+    setActiveWs({ send } as unknown as Connection);
     renderMenubar();
     const input = screen.getByTestId('menubar-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'にほん' } });
@@ -458,7 +457,7 @@ describe('MenubarRoute', () => {
 
   it('the send button also fires sendToManager', () => {
     const send = vi.fn();
-    setActiveWs({ send } as unknown as PatchWs);
+    setActiveWs({ send } as unknown as Connection);
     renderMenubar();
     fireEvent.change(screen.getByTestId('menubar-input'), { target: { value: 'via button' } });
     fireEvent.click(screen.getByTestId('menubar-send'));
@@ -479,7 +478,7 @@ describe('MenubarRoute', () => {
       send: () => {
         throw new Error('socket closed');
       },
-    } as unknown as PatchWs);
+    } as unknown as Connection);
     useUiStore.getState().clearToasts();
     renderMenubar();
     fireEvent.change(screen.getByTestId('menubar-input'), { target: { value: 'hello' } });
@@ -514,7 +513,7 @@ describe('MenubarRoute', () => {
 
       const foreground = vi.fn();
       const background = vi.fn();
-      setActiveWs({ foreground, background } as unknown as PatchWs);
+      setActiveWs({ foreground, background } as unknown as Connection);
       captured!({ visible: true });
       expect(foreground).toHaveBeenCalledTimes(1);
       captured!({ visible: false });

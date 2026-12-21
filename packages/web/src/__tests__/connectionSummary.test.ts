@@ -1,6 +1,6 @@
+import { type HostPresence } from '@patch/client';
 import { describe, expect, it } from 'vitest';
 import { connectionSummary } from '../lib/connectionSummary.js';
-import type { HostPresence } from '../stores/presenceStore.js';
 
 const host = (hostId: string, name: string, online: boolean): HostPresence => ({
   hostId,

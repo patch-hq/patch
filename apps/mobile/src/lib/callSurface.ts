@@ -1,7 +1,7 @@
 // This phone's place among the calls (spec/07 § A call is a record), and its pause-when-quiet clock.
 
-import { CallSurface, QuietPause } from '@patch/wire/call-controller';
-import { callCommands } from './callCommands';
+import { QuietPause } from '@patch/wire/call-controller';
+import { createCallSurface } from '@patch/client';
 import { decodeSurfaceClaims } from './credential';
 import { pauseWhenQuietMinutes } from './preferences';
 import { nativeCallClock } from './callTransport';
@@ -12,11 +12,10 @@ export function mySurfaceId(): string | null {
   return decodeSurfaceClaims()?.surfaceId ?? null;
 }
 
-export const callSurface = new CallSurface({
+export const callSurface = createCallSurface({
   surfaceId: mySurfaceId,
   surfaceKind: () => 'mobile',
   store: () => useVoiceStore.getState(),
-  commands: { request: (request) => callCommands.request(request) },
 });
 
 export const quiet = new QuietPause({

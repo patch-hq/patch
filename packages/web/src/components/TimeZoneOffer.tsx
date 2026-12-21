@@ -4,10 +4,10 @@
 // remembered for that zone on this device and asked again only if the zone
 // changes again.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { runtimeTimeZone, timeZoneAction, timeZoneOfferText } from '@patch/wire';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { patchShared } from '../routes/settings/sharedWrite.js';
 
 const NOT_NOW_KEY = 'patch.timezone.notNow';

@@ -10,10 +10,13 @@
 // So a 4401 (or an `auth.revoked` frame) ends the session: stop dialling, drop
 // the dead credential, say what happened, and put the app back at pairing.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs, resetWs } from '../src/api/ws';
+import type { Connection } from '@patch/client';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { mobileCredentialPlatform } from '../src/lib/restPlatform';
 import { useUiStore } from '../src/stores/uiStore';
 import { RENEWAL_PROTOCOL } from '@patch/wire';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
@@ -27,19 +30,16 @@ const renewal = vi.hoisted(() => ({
   calls: 0,
   keyFor: [] as (number | undefined)[],
 }));
-vi.mock('../src/lib/renewCredential', () => ({
-  ensureDeviceKey: async (protocol: number | undefined) => {
+beforeEach(() => {
+  vi.spyOn(mobileCredentialPlatform, 'ensureDeviceKey').mockImplementation(async (protocol) => {
     renewal.keyFor.push(protocol);
     return false;
-  },
-  renewCredential: async () => {
+  });
+  vi.spyOn(mobileCredentialPlatform, 'renew').mockImplementation(async () => {
     renewal.calls++;
     if (renewal.next.kind === 'renewed') saveCredential('renewed.b.c');
     return renewal.next;
-  },
-}));
-
-beforeEach(() => {
+  });
   renewal.next = { kind: 'renewed' };
   renewal.calls = 0;
   renewal.keyFor = [];
@@ -59,8 +59,8 @@ afterEach(() => {
   clearCredential();
 });
 
-function connect(): PatchWs {
-  const ws = new PatchWs('ws://test/ws');
+function connect(): Connection {
+  const ws = createMobileConnection();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   return ws;
@@ -252,20 +252,20 @@ describe('a surface with no credential at all', () => {
   });
 
   it('says it is not linked instead of throwing into nowhere', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     expect(() => ws.connect()).not.toThrow();
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
     expect(usePresenceStore.getState().authRejected).toMatch(/link/i);
   });
 
   it('opens no socket — there is nothing to send', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     expect(FakeWebSocket.instances.length).toBe(0);
   });
 
   it('does not sit there retrying something that cannot work', () => {
-    const ws = new PatchWs('ws://test/ws');
+    const ws = createMobileConnection();
     ws.connect();
     vi.advanceTimersByTime(120_000);
     expect(FakeWebSocket.instances.length).toBe(0);

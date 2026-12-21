@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import {
   toolCallSummary,
   toolRunNarrative,

@@ -6,7 +6,7 @@
 // before the call) and everything said since. The call's baseline — the chat's last
 // seq when the call began — cuts the first off.
 
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 export interface CallWord {
   key: string;

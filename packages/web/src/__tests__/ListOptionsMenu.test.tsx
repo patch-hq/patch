@@ -1,10 +1,10 @@
 // ListOptionsMenu — grouping and sort as one menu beside the filter.
 
+import { usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { ListOptionsMenu } from '../components/sidebar/ListOptionsMenu.js';
 import { SidebarViewMenu } from '../components/SidebarViewMenu.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 

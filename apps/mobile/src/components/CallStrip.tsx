@@ -39,7 +39,7 @@ import { errorCopy } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore';
 import type { MenuAnchor } from './AnchoredMenu';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore, useExperimental } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import {
   endVoiceCall,
@@ -49,7 +49,6 @@ import {
   setCallMode,
   setCallMuted,
 } from '../lib/voiceCall';
-import { useExperimental } from '../stores/settingsStore';
 import { callVideoSupport, flipCallCamera, startCallCamera, stopCallVideo } from '../lib/callVideo';
 import { callChatHref, onCallScreen } from '../lib/appVariant';
 import { callChatName, formatElapsed } from '../lib/callStatus';

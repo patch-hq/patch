@@ -12,7 +12,7 @@ import {
 } from '@patch/wire';
 import { apiUrl } from '../../../config';
 import { api } from '../../../api/rest';
-import { useChatStore } from '../../../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { openArtifactTarget } from '../../../lib/pads';
 import { openArtifactViewer } from '../../ArtifactViewer';
 

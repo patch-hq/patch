@@ -4,9 +4,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { __setSpeakOpenerForTests, speakInterrupt } from '../lib/speakInterrupt.js';
 import type { AudioSessionCallbacks } from '../lib/audioSession.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { clearHosts, reportHost } from './presenceHelpers.js';
 import { clearCalls } from './helpers/calls.js';
 

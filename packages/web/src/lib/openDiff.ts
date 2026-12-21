@@ -25,7 +25,7 @@
 //     empty and the whole write renders as an addition — the diff still opens.
 
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 /**

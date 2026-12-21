@@ -9,13 +9,13 @@
 //     (web's `permissionModesFor` rule), while the value sent on
 //     `chat.settings` is still the SDK's own mode id
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { PermissionMode } from '@patch/wire';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { renderRN, findHost, findAllHost, queryHost, byTestId } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useTheme } from '../src/lib/theme';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -34,8 +34,6 @@ const wsMock = {
   send: vi.fn(),
   safeSend: vi.fn(),
   requestHistory: vi.fn(),
-  reportFocus: vi.fn(),
-  restoreFromCache: vi.fn(),
 };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
@@ -48,8 +46,9 @@ let palette: ReturnType<typeof useTheme>;
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   const Probe = (): null => {
@@ -80,6 +79,7 @@ function seedChat(chatId: string, permissionMode: PermissionMode, model?: string
 function render(mode: PermissionMode, model?: string | null): ReturnType<typeof renderRN> {
   seedChat('c1', mode, model);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
   return renderRN(<ChatDetailScreen />);
 }
 

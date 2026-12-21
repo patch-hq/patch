@@ -3,6 +3,7 @@
 // drafted by the server with the unanswered request in its first message
 // (spec/04 § Provider switches).
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, within } from '@testing-library/react';
 import { openRef } from '../lib/open.js';
@@ -11,20 +12,16 @@ import { chat, shownPath } from './layoutFixtures.js';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { HostAccountSummary, WireEvent } from '@patch/wire';
 import { OutOfUsageBanner } from '../components/OutOfUsageBanner.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { clearHosts, reportAccounts } from './presenceHelpers.js';
+import { mockClientApi } from './mockClientApi.js';
 
 const continueChat = vi.fn();
-vi.mock('../api/rest.js', () => ({
-  api: {
-    models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
-    continueChat: (...args: unknown[]) => continueChat(...args),
-  },
-  ApiError: class ApiError extends Error {},
-}));
+mockClientApi({
+  models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
+  continueChat: (...args: unknown[]) => continueChat(...args),
+});
 
 const NOW = Date.UTC(2026, 9, 12, 10, 0, 0);
 const spent = (id: string): HostAccountSummary => ({

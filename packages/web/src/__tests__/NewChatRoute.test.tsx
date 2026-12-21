@@ -5,9 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { bedrockMonth, compactModelLabel, type ChatInputEvent } from '@patch/wire';
-import { outbox } from '../lib/outbox.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import {
@@ -42,8 +40,14 @@ function seedModelCatalog(): void {
   setModelCatalog({ status: 'ready', models: MODEL_OPTIONS });
 }
 import * as imageResizeModule from '../lib/imageResize.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useDraftStore } from '../stores/draftStore.js';
+import {
+  type Connection,
+  outbox,
+  useChatStore,
+  usePresenceStore,
+  useNewChatDraftStore,
+} from '@patch/client';
+import { seedChats } from '@patch/client/testing';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -52,11 +56,10 @@ import { findTab, focusedTab, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { endVoiceCall } from '../lib/voiceController.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
-import { loadLastNewChat, saveLastNewChat } from '../lib/lastNewChat';
+import { setActiveWs } from '../api/ws.js';
+import { loadLastNewChat, saveLastNewChat, usePreferencesStore } from '@patch/client';
 import { startMeeting } from '../lib/meetingControl.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 import { fakeHost } from './helpers/calls.js';
@@ -160,6 +163,14 @@ describe('/chats/new', () => {
     clearSharedAccounts();
     localStorage.removeItem('patch.newChat.last.v1');
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     useLayoutStore.getState()._reset();
@@ -275,7 +286,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -382,7 +393,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     setActiveWs(ws);
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -450,7 +461,7 @@ describe('/chats/new', () => {
     vi.stubGlobal('fetch', fetchMock);
     // No `requestHistory` stub needed for the assertion to hold, but ChatRoute
     // calls it on mount, so it must exist.
-    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as PatchWs;
+    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -498,7 +509,7 @@ describe('/chats/new', () => {
           }),
     );
     vi.stubGlobal('fetch', fetchMock);
-    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as PatchWs;
+    const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as Connection;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -626,7 +637,7 @@ describe('/chats/new', () => {
     );
     vi.spyOn(imageResizeModule, 'downscaleImageFile').mockImplementation(async (f) => f);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     setActiveWs(ws);
     const host = fakeHost();
     __setAudioOpenerForTests((async () => ({ close: vi.fn(), end: vi.fn() })) as never);
@@ -2176,7 +2187,7 @@ describe('/chats/new', () => {
     vi.stubGlobal('fetch', fetchMock);
     usePresenceStore.getState().setConnection('connected');
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
     setActiveWs(ws);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2237,7 +2248,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2295,7 +2306,7 @@ describe('/chats/new', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2334,7 +2345,8 @@ describe('/chats/new', () => {
   });
 
   it('a refused first send stays as a failed draft with its message and error, and resends', async () => {
-    for (const id of [...useDraftStore.getState().order]) useDraftStore.getState().remove(id);
+    for (const id of [...useNewChatDraftStore.getState().order])
+      useNewChatDraftStore.getState().remove(id);
     let creates = 0;
     const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
       if (init?.method !== 'POST') {
@@ -2352,7 +2364,7 @@ describe('/chats/new', () => {
           });
     });
     vi.stubGlobal('fetch', fetchMock);
-    const ws = { send: vi.fn() } as unknown as PatchWs;
+    const ws = { send: vi.fn() } as unknown as Connection;
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -2366,7 +2378,7 @@ describe('/chats/new', () => {
     fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
 
     await waitFor(() => expect(screen.getByTestId('new-chat-failed')).toBeInTheDocument());
-    const kept = Object.values(useDraftStore.getState().drafts).filter((d) => d.failure);
+    const kept = Object.values(useNewChatDraftStore.getState().drafts).filter((d) => d.failure);
     expect(kept).toHaveLength(1);
     expect(kept[0]!.text).toBe('a long first message');
     expect(kept[0]!.failure!.detail).toMatch(/no_model_catalogue/);
@@ -2374,7 +2386,9 @@ describe('/chats/new', () => {
     fireEvent.click(screen.getByTestId('new-chat-resend'));
     await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
     expect(creates).toBe(2);
-    expect(Object.values(useDraftStore.getState().drafts).filter((d) => d.failure)).toHaveLength(0);
+    expect(
+      Object.values(useNewChatDraftStore.getState().drafts).filter((d) => d.failure),
+    ).toHaveLength(0);
   });
 
   it('surfaces a plain Error message (not an ApiError) from a failed chat creation', async () => {
@@ -2547,9 +2561,7 @@ describe('/chats/new', () => {
     );
     expect(screen.getByTestId('folder-invite')).toBeInTheDocument();
     act(() => {
-      useChatStore.setState({
-        chats: { late: makeRow('late', '/late-hydrated', 500) },
-      });
+      seedChats({ late: makeRow('late', '/late-hydrated', 500) });
     });
     expect(chosenFolderLabel()).toBe('late-hydrated');
   });
@@ -2891,7 +2903,7 @@ describe('/chats/new', () => {
       ),
     );
     const send = vi.fn();
-    const ws = { send } as unknown as PatchWs;
+    const ws = { send } as unknown as Connection;
 
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2915,6 +2927,7 @@ describe('/chats/new', () => {
     // In production this race occurs when no_model_catalogue fires before the
     // server's 5-second window closes (or after it closes and the 202 lands).
     act(() => {
+      useChatStore.getState().show(ZOMBIE_CHAT_ID);
       useChatStore.getState().applyEvent({
         type: 'chat.error',
         chatId: ZOMBIE_CHAT_ID,
@@ -3050,17 +3063,25 @@ describe('/chats/new model defaulting', () => {
   beforeEach(() => {
     seedModelCatalog();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     localStorage.removeItem('patch.model.lastUsed');
-    localStorage.removeItem('patch.drafts.v1');
+    localStorage.removeItem('patch.newChatDrafts.v1');
     localStorage.removeItem('patch.newChat.last.v1');
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
   });
 
-  function renderNewChat(ws: PatchWs | null = null): void {
+  function renderNewChat(ws: Connection | null = null): void {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
@@ -3117,7 +3138,7 @@ describe('/chats/new model defaulting', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    renderNewChat({ send } as unknown as PatchWs);
+    renderNewChat({ send } as unknown as Connection);
     openFolderPicker();
     typeFolderPath('~/x');
     const composer = screen.getByTestId('composer-input');
@@ -3145,7 +3166,7 @@ describe('/chats/new model defaulting', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
-    renderNewChat({ send } as unknown as PatchWs);
+    renderNewChat({ send } as unknown as Connection);
     openFolderPicker();
     typeFolderPath('~/x');
     const target = MODEL_OPTIONS[MODEL_OPTIONS.length - 1]!.id;
@@ -3173,11 +3194,19 @@ describe('/chats/new model picker treatment', () => {
   beforeEach(() => {
     seedModelCatalog();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    localStorage.removeItem('patch.drafts.v1');
+    localStorage.removeItem('patch.newChatDrafts.v1');
     localStorage.removeItem('patch.newChat.last.v1');
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
     usePresenceStore.getState().setHostOnline('d1', true);
     reportHost('d1', { defaultModel: ACCOUNT_DEFAULT_MODEL });
   });
@@ -3277,11 +3306,19 @@ describe('/chats/new terminal', () => {
       preferences: { ...st.preferences, ...EXPERIMENTAL_ON },
     }));
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    localStorage.removeItem('patch.drafts.v1');
+    localStorage.removeItem('patch.newChatDrafts.v1');
     localStorage.removeItem('patch.newChat.last.v1');
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
   });
 
   it('offers a terminal with no folder chosen', () => {
@@ -3305,11 +3342,19 @@ describe('/chats/new — opens on the last new chat', () => {
     clearHosts();
     localStorage.removeItem('patch.newChat.last.v1');
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-act');
+    useChatStore.getState().show('c-model');
+    useChatStore.getState().show('c-new');
+    useChatStore.getState().show('c-instant');
+    useChatStore.getState().show('c-up');
+    useChatStore.getState().show('c-voice');
+    useChatStore.getState().show('c-call');
+    useChatStore.getState().show('c-once');
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     reportHost('d1', { defaultModel: ACCOUNT_DEFAULT_MODEL });
-    useDraftStore.setState({ drafts: {}, order: [] });
+    useNewChatDraftStore.setState({ drafts: {}, order: [] });
   });
 
   function renderNewChat(): void {
@@ -3381,6 +3426,7 @@ describe('/chats/new — opens on the last new chat', () => {
       hostId: 'd1',
       folder: '/home/tom/projects/one',
       model: null,
+      permissionMode: null,
     });
   });
 });

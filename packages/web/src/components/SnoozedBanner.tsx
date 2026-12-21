@@ -8,11 +8,9 @@
 
 import type { JSX } from 'react';
 import { Clock } from 'lucide-react';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, isSnoozed, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import { isSnoozed } from '../stores/types.js';
-import type { ChatRow } from '../stores/types.js';
 import { errorCopy, formatWakeAt } from '@patch/wire';
 
 export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {

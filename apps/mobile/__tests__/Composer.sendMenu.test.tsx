@@ -14,8 +14,7 @@ import {
   actAsync,
   flushMicrotasks,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -29,10 +28,9 @@ vi.mock('../src/api/rest', () => ({
   api: { skills: vi.fn().mockResolvedValue({ skills: [] }), setLoop, setTodos },
 }));
 const wsSend = vi.fn();
-const ws = { send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn(), reportFocus: vi.fn() };
+const ws = { send: wsSend, safeSend: vi.fn(), requestHistory: vi.fn() };
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
 
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { Composer } from '../src/components/Composer';
 import { toastText } from './helpers/errorTitle';
 
@@ -69,7 +67,7 @@ beforeEach(() => {
   useComposerDraftStore.getState()._reset();
   vi.clearAllMocks();
   interruptible = true;
-  usePresenceStore.setState({ connection: 'connected', daemon: 'online' });
+  usePresenceStore.setState({ connection: 'connected', hostOnline: true, hostsSeeded: true });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   submitSpy = captureSends();

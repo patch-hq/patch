@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { hasFirstReply } from '../lib/useGuideProgress.js';
 import { connectedNames } from '../routes/WelcomeRoute.js';
 import { usageCardSubtitle } from '../components/AccountUsageStrip.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 const msg = (role: 'user' | 'assistant'): ChatEventEntry =>
   ({ seq: 1, at: 1, kind: 'message', role }) as ChatEventEntry;

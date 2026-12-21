@@ -8,7 +8,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { replyAfter, replyFromRecord } from '../src/reply-from-record.js';
 import { peekChat } from '../src/agent-reads.js';
-import type { ChatSummary } from '../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { openStore } from './records/fixture.js';
 import { registerCrossHostBridge } from '../src/cross-host.js';
 import type { HostLink } from '../src/host-link.js';

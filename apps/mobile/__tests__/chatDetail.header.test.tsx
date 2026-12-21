@@ -8,6 +8,7 @@
 // OfflineBanner/HostOfflineBanner mount, and the composer
 // gate for Manager / a regular chat.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -24,10 +25,9 @@ import {
   actSync,
   textOf,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useReadAloud } from '../src/lib/readAloud';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { __pressBack } from './stubs/react-native';
 import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
@@ -56,8 +56,6 @@ const wsMock = {
   send: vi.fn(),
   safeSend: vi.fn(),
   requestHistory: vi.fn(),
-  reportFocus: vi.fn(),
-  restoreFromCache: vi.fn(),
 };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
@@ -93,7 +91,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   useVoiceStore.setState({ activeSession: null });
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
 });
@@ -126,6 +124,7 @@ describe('chat-detail header', () => {
   it('draws no model label (the composer shows the model)', () => {
     seedChat('c1', { model: 'claude-opus-5-5' });
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(queryHost(r.root, byTestId('chat-model'))).toBeNull();
   });
@@ -133,6 +132,7 @@ describe('chat-detail header', () => {
   it('shows the folder + derived title', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(textOf(findHost(r.root, byTestId('chat-folder')))).toBe('project');
     expect(hasText(r.root, 'My Chat')).toBe(true);
@@ -160,6 +160,7 @@ describe('chat-detail header', () => {
       components: [],
     });
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     const crumb = findHost(r.root, byTestId('chat-folder'));
     expect(textOf(crumb)).toBe('project · hetzner');
@@ -169,6 +170,7 @@ describe('chat-detail header', () => {
   it('crumb omits the host segment when the chat has no host yet', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(textOf(findHost(r.root, byTestId('chat-folder')))).toBe('project');
   });
@@ -193,6 +195,7 @@ describe('chat-detail header', () => {
       },
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     const crumb = findHost(r.root, byTestId('chat-folder'));
     expect(crumb.props.numberOfLines).toBe(1);
@@ -220,6 +223,7 @@ describe('chat-detail header', () => {
         },
       ]);
       __setLocalSearchParams({ chatId: id });
+      useActiveChatStore.getState().setActiveChat(id);
       const r = renderRN(<ChatDetailScreen />);
       expect(queryHost(r.root, byTestId('chat-folder'))).toBeNull();
     }
@@ -228,13 +232,14 @@ describe('chat-detail header', () => {
   it('the header is a fixed-height bar with no top padding of its own (the inset is counted once, at the root)', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     const header = findHost(r.root, byTestId('chat-header'));
     const style = header.props.style as { paddingTop?: number };
     expect(style.paddingTop ?? 0).toBe(0);
   });
 
-  it('a brand-new chat (ensureChat, pre-chat.spawned) renders its real folder + title, not the row-less fallback', () => {
+  it('a brand-new chat (ensureChat, pre-chat.spawned) renders its real folder + title, not the row-less fallback', async () => {
     // End-to-end half of the "New chat locked up on mobile" fix. The new-chat
     // flow seeds the row before navigating, so by the time this screen mounts
     // the chat is known even though the host has not spawned it yet: the
@@ -243,6 +248,7 @@ describe('chat-detail header', () => {
     // title falls back to the folder basename before the AI name lands).
     useChatStore.getState().ensureChat('c_new', '/home/tom/work');
     __setLocalSearchParams({ chatId: 'c_new' });
+    useActiveChatStore.getState().setActiveChat('c_new');
     const r = renderRN(<ChatDetailScreen />);
     expect(textOf(findHost(r.root, byTestId('chat-folder')))).toBe('work');
     expect(hasText(r.root, 'work')).toBe(true);
@@ -251,6 +257,7 @@ describe('chat-detail header', () => {
     // surface to the chat's detail events on the server. The cursor is derived
     // inside the ws client, so both it and the connect handler ask the same
     // question (see coldStartDeepLink.integration.test.tsx).
+    await actAsync(async () => undefined);
     expect(wsMock.requestHistory).toHaveBeenCalledWith('c_new');
   });
 
@@ -267,6 +274,7 @@ describe('chat-detail header', () => {
       error: { code: 'no_model_catalogue', message: 'that host has no last-used model' },
     });
     __setLocalSearchParams({ chatId: 'c_new' });
+    useActiveChatStore.getState().setActiveChat('c_new');
     const r = renderRN(<ChatDetailScreen />);
     expect(findHost(r.root, byTestId('turn-error'))).toBeTruthy();
     expect(hasText(r.root, 'that host has no last-used model')).toBe(true);
@@ -279,6 +287,7 @@ describe('chat-detail header', () => {
   it('back button goes to the chat list, not the previous screen', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('Back')).props.onPress();
     expect(routerMock.dismissTo).toHaveBeenCalledWith('/(tabs)/chats');
@@ -307,6 +316,7 @@ describe('chat-detail header', () => {
     it('open the neighbour either side, replacing the open chat', () => {
       seedThree();
       __setLocalSearchParams({ chatId: 'c2' });
+      useActiveChatStore.getState().setActiveChat('c2');
       const r = renderRN(<ChatDetailScreen />);
       findHost(r.root, byLabel('More')).props.onPress();
       findHost(r.root, byTestId('chat-next')).props.onPress();
@@ -319,6 +329,7 @@ describe('chat-detail header', () => {
     it('are disabled at the ends of the list', () => {
       seedThree();
       __setLocalSearchParams({ chatId: 'c3' });
+      useActiveChatStore.getState().setActiveChat('c3');
       const r = renderRN(<ChatDetailScreen />);
       findHost(r.root, byLabel('More')).props.onPress();
       expect(findHost(r.root, byTestId('chat-prev')).props.disabled).toBe(true);
@@ -328,6 +339,7 @@ describe('chat-detail header', () => {
     it('are both disabled on a chat outside the live list', () => {
       seedChat('c1', { status: 'archived' });
       __setLocalSearchParams({ chatId: 'c1' });
+      useActiveChatStore.getState().setActiveChat('c1');
       const r = renderRN(<ChatDetailScreen />);
       findHost(r.root, byLabel('More')).props.onPress();
       expect(findHost(r.root, byTestId('chat-prev')).props.disabled).toBe(true);
@@ -338,6 +350,7 @@ describe('chat-detail header', () => {
   it('the hardware back press goes to the chat list too', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     renderRN(<ChatDetailScreen />);
     expect(__pressBack()).toBe(true);
     expect(routerMock.dismissTo).toHaveBeenCalledWith('/(tabs)/chats');
@@ -354,6 +367,7 @@ describe('chat-detail header', () => {
       request: { tool: 'Bash', description: 'rm', args: {} },
     });
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(findHost(r.root, byTestId('chat-header')), 'waiting on you')).toBe(false);
     expect(queryHost(r.root, byTestId('header-workers'))).toBeNull();
@@ -362,6 +376,7 @@ describe('chat-detail header', () => {
   it('the header holds only back, the title, find and More', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     const header = findHost(r.root, byTestId('chat-header'));
     const labels = findAllHost(header, (i) => i.props.accessibilityRole === 'button').map(
@@ -379,6 +394,7 @@ describe('chat-detail header', () => {
   it('the header call button starts a voice call for a regular chat', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byTestId('chat-call')).props.onPress();
     expect(startCallMock).toHaveBeenCalledWith('c1');
@@ -387,6 +403,7 @@ describe('chat-detail header', () => {
   it('the header call button is lit on a call on this chat, and pressing it ends the call', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     useVoiceStore.setState({
       activeSession: { callId: 'k1', sessionId: 's', chatId: 'c1', audioUrl: '', startedAt: 1 },
     });
@@ -402,6 +419,7 @@ describe('chat-detail header', () => {
   it('while a call is live on another chat the header call button offers to switch it here', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     useVoiceStore.setState({
       activeSession: { callId: 'k1', sessionId: 's', chatId: 'c2', audioUrl: '', startedAt: 1 },
     });
@@ -415,6 +433,7 @@ describe('chat-detail header', () => {
   it('long-pressing the header call button offers Call, Hands-free and Voice settings', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byTestId('chat-call')).props.onLongPress());
     for (const id of [
@@ -429,6 +448,7 @@ describe('chat-detail header', () => {
   it('⋯ carries no call item: the header button is the call control', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     const labels = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').map(
@@ -443,6 +463,7 @@ describe('chat-detail header', () => {
   it('⋯ groups the items under Talk, Open and This chat, with Previous / Next last', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     const headings = findAllHost(r.root, (i) => i.props.accessibilityRole === 'header').map(
@@ -458,6 +479,7 @@ describe('chat-detail header', () => {
   it('⋯ → Read aloud turns read-everything on, and is ticked while on', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     useReadAloud.getState().setReadAll(false);
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byLabel('More')).props.onPress());
@@ -477,6 +499,7 @@ describe('chat-detail — Tools (a page from the ⋯ menu, not a header wrench)'
   it('there is no Tools icon in the header any more', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(() => findHost(r.root, byLabel('Tools'))).toThrow();
     expect(findAllHost(r.root, (i) => i.type === 'Icon' && i.props.name === 'Wrench')).toHaveLength(
@@ -487,6 +510,7 @@ describe('chat-detail — Tools (a page from the ⋯ menu, not a header wrench)'
   it('⋯ → Tools pushes the full-screen tools page for THIS chat', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem')
@@ -509,6 +533,7 @@ describe('chat-detail — ⋯ menu items that act on the chat itself', () => {
   it('Set goal… opens the goal editor', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(
       <>
         <ChatDetailScreen />
@@ -522,6 +547,7 @@ describe('chat-detail — ⋯ menu items that act on the chat itself', () => {
   it('Threads shows only for a chat with side threads, and opens its threads page', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     actSync(() => findHost(r.root, byLabel('More')).props.onPress());
     const labels = (): string[] =>
@@ -559,6 +585,7 @@ describe('chat-detail — title tap opens the full name in a modal', () => {
   it('is closed by default', () => {
     seedChat('c1', { pinned: false });
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(queryHost(r.root, byTestId('chat-title-modal'))).toBeNull();
   });
@@ -577,6 +604,7 @@ describe('chat-detail — title tap opens the full name in a modal', () => {
       },
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('Chat name — tap to view in full')).props.onPress();
     expect(queryHost(r.root, byTestId('chat-title-modal'))).not.toBeNull();
@@ -591,6 +619,7 @@ describe('chat-detail — title tap opens the full name in a modal', () => {
   it('tapping the backdrop closes it again', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('Chat name — tap to view in full')).props.onPress();
     expect(queryHost(r.root, byTestId('chat-title-modal'))).not.toBeNull();
@@ -603,6 +632,7 @@ describe('chat-detail — composer vs read-only hint (spec/06 ## Composer policy
   it('a regular chat keeps the full composer (a TextInput, not a readonly hint)', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(findAllHost(r.root, (i) => i.type === 'TextInput')).toHaveLength(1);
     expect(hasText(r.root, 'Read-only')).toBe(false);
@@ -611,6 +641,7 @@ describe('chat-detail — composer vs read-only hint (spec/06 ## Composer policy
   it('Manager keeps the full composer', () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
+    useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(r.root, 'Read-only')).toBe(false);
   });
@@ -631,6 +662,7 @@ describe('chat-detail — kebab menu', () => {
   it('orders the items Talk, Open, This chat with Delete last, then Previous / Next', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
@@ -667,6 +699,7 @@ describe('chat-detail — kebab menu', () => {
       },
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'New chat');
@@ -680,6 +713,7 @@ describe('chat-detail — kebab menu', () => {
   it('New chat on a chat whose host is not known yet says so rather than guessing', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'New chat');
@@ -692,6 +726,7 @@ describe('chat-detail — kebab menu', () => {
   it('Archive archives through the same API the list uses and navigates back', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'Archive');
@@ -704,6 +739,7 @@ describe('chat-detail — kebab menu', () => {
   it('archiving from another surface takes the open chat back to the list', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     renderRN(<ChatDetailScreen />);
     expect(routerMock.back).not.toHaveBeenCalled();
     await actAsync(async () => {
@@ -722,6 +758,7 @@ describe('chat-detail — kebab menu', () => {
   it('an archive made on this screen goes back once, not twice', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     await actAsync(async () => {
@@ -733,6 +770,7 @@ describe('chat-detail — kebab menu', () => {
   it('Documents opens the chat-folder document browser', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'Documents');
@@ -745,6 +783,7 @@ describe('chat-detail — kebab menu', () => {
   it('an archived chat offers Unarchive, which restores it and stays put', async () => {
     seedChat('c1', { status: 'archived' });
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
@@ -772,6 +811,7 @@ describe('chat-detail — kebab menu', () => {
   it('Manager shows the menu with what applies: its settings, Clear context and Auto-notify', () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
+    useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(menuLabels(r.root)).toEqual([
@@ -794,6 +834,7 @@ describe('chat-detail — kebab menu', () => {
   it('Auto manager switch on the Manager chat turns it off through the same route as web', async () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
+    useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byTestId('manager-auto')).props.onValueChange(false);
     await Promise.resolve();
@@ -805,6 +846,7 @@ describe('chat-detail — kebab menu', () => {
   it('Clear context on Manager calls rotateChat through the same route as web', async () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
+    useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'Clear context');
@@ -815,6 +857,7 @@ describe('chat-detail — kebab menu', () => {
   it('New chat from Manager opens the folder picker (its folder is not a project)', () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
+    useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'New chat');
@@ -825,6 +868,7 @@ describe('chat-detail — kebab menu', () => {
   it('opens on tap and Delete removes the chat + navigates back', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     // AnchoredMenu should now render its items.
@@ -842,6 +886,7 @@ describe('chat-detail — kebab menu', () => {
   it('dismisses without acting when the backdrop is tapped', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     findHost(r.root, byLabel('Dismiss menu')).props.onPress();
@@ -855,6 +900,7 @@ describe('chat-detail — kebab menu', () => {
   it('Snooze opens the Snooze sheet without committing anything', async () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     const snooze = findAllHost(r.root, (i) => i.props.accessibilityRole === 'menuitem').find((i) =>
@@ -874,6 +920,7 @@ describe('chat-detail — kebab menu', () => {
   it('a snoozed chat offers Unsnooze, clearing it in one tap', async () => {
     seedChat('c1', { snoozedUntil: Date.now() + 60 * 60_000 });
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     expect(hasText(r.root, 'Snooze…')).toBe(false);
@@ -889,6 +936,7 @@ describe('chat-detail — kebab menu', () => {
   it('a snoozed chat names its wake time in a banner above the transcript', () => {
     seedChat('c1', { snoozedUntil: Date.now() + 60 * 60_000 });
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     openSheet(r);
     expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
@@ -912,6 +960,7 @@ describe('chat-detail — kebab menu', () => {
       },
     ]);
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     openSheet(r);
     expect(hasText(findHost(r.root, byTestId('status-goal')), 'Ship it')).toBe(true);
@@ -922,6 +971,7 @@ describe('chat-detail — kebab menu', () => {
   it('an unsnoozed chat has no banner', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     expect(() => findHost(r.root, byTestId('status-snoozed'))).toThrow();
   });
@@ -935,6 +985,7 @@ describe('chat-detail — KeyboardAvoidingView behavior prop (iOS vs Android)', 
     try {
       seedChat('c1');
       __setLocalSearchParams({ chatId: 'c1' });
+      useActiveChatStore.getState().setActiveChat('c1');
       const r = renderRN(<ChatDetailScreen />);
       const kav = findHost(r.root, (i) => i.type === 'KeyboardAvoidingView');
       expect(kav.props.behavior).toBe('padding');
@@ -946,6 +997,7 @@ describe('chat-detail — KeyboardAvoidingView behavior prop (iOS vs Android)', 
   it('no behavior override off-iOS (Android window is adjustResize)', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     const kav = findHost(r.root, (i) => i.type === 'KeyboardAvoidingView');
     expect(kav.props.behavior).toBeUndefined();
@@ -968,6 +1020,7 @@ describe('chat-detail has no swipe to change chat', () => {
       })),
     );
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const s = findHost(renderRN(<ChatDetailScreen />).root, byTestId('chat-surface'));
     expect(s.props['onPanResponderRelease']).toBeUndefined();
     expect(s.props['onMoveShouldSetPanResponderCapture']).toBeUndefined();

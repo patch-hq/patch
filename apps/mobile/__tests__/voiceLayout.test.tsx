@@ -22,7 +22,7 @@ import {
 } from './stubs/expo-router';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { saveCredential, clearCredential } from '../src/lib/credential';
 import { setRoute } from '../src/config';

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_LINK_SUMMARY_PROMPT,
   DEFAULT_MANAGER_PROMPT,
   DEFAULT_MANAGER_VOICE_PROMPT,
   DEFAULT_MEETING_ACTIONS_PROMPT,
@@ -43,7 +42,6 @@ describe('golden prompts', () => {
   // regenerating the golden on purpose.
   it.each([
     ['agent.manager-prompt', DEFAULT_MANAGER_PROMPT],
-    ['oneshot.link-summary.instruction', DEFAULT_LINK_SUMMARY_PROMPT],
     ['meeting.now', DEFAULT_MEETING_NOW_PROMPT],
     ['meeting.notes', DEFAULT_MEETING_NOTES_PROMPT],
     ['meeting.actions', DEFAULT_MEETING_ACTIONS_PROMPT],

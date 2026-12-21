@@ -4,7 +4,7 @@
 import { useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
-import { compactModelLabel } from '@patch/wire';
+import { compactModelLabel, JOB_SORTS, type JobSort } from '@patch/wire';
 import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
 import {
   ALL_MODELS,
@@ -14,7 +14,6 @@ import {
   NO_JOB_FILTER,
   type JobFilter,
 } from '../../../lib/jobFilter.js';
-import { JOB_SORTS, type JobSort } from '../../../lib/jobSort.js';
 import { useModelCatalog } from '../../../lib/models.js';
 
 interface Props {

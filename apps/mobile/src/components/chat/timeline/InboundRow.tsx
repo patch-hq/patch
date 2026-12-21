@@ -17,7 +17,7 @@ import {
   type InboundItem,
 } from '@patch/wire/rows';
 import { radii, textMin, useTheme } from '../../../lib/theme';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { useChatName } from '../../AgentMessageCard';
 import { clock } from '../status/useAwareItems';

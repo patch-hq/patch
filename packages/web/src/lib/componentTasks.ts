@@ -6,8 +6,8 @@
 // dictation setup window or the meeting speech setup all show in one place, and
 // finishing one says where it is used.
 
+import { usePresenceStore, type HostPresence } from '@patch/client';
 import type { HostInfoEvent } from '@patch/wire';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
 import { hostLabel } from '../routes/settings/hostScope.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { dismissAppTask, failAppTask, finishAppTask, startAppTask } from './appTasks.js';

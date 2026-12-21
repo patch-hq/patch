@@ -10,7 +10,7 @@
 // Every read is tolerant of a broken store: a copy that cannot be read is no
 // copy (the list shows loading until the server answers), never a failure.
 
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 const DB_NAME = 'patch-chatlist';
 const STORE = 'list';
@@ -91,6 +91,19 @@ export async function saveChatList(rows: readonly ChatRow[]): Promise<void> {
   } catch (err) {
     console.warn('[patch] chat list cache write failed:', (err as Error).message);
   }
+}
+
+/** How long streamed changes are gathered before the list is rewritten. */
+const CHAT_LIST_SAVE_MS = 1000;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Rewrite the held copy soon, once, however many changes ask for it; `rows` is read when the write happens. */
+export function scheduleChatListSave(rows: () => readonly ChatRow[]): void {
+  if (saveTimer !== null) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    void saveChatList(rows());
+  }, CHAT_LIST_SAVE_MS);
 }
 
 export async function clearChatList(): Promise<void> {

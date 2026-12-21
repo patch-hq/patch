@@ -40,6 +40,8 @@ export const DirectSttEngine = openEnum([
   'elevenlabs',
   'deepgram',
   'openai',
+  // Deepgram Flux: streams the call's microphone and ends the turn itself (spec/07 § Direct calls).
+  'deepgram-flux',
 ]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type DirectSttEngine = (typeof DirectSttEngine.options)[number];
@@ -89,6 +91,19 @@ export const CLOUD_TTS_ENGINES = [
   'google-chirp3',
 ] as const satisfies readonly DirectTtsEngine[];
 export type CloudSttEngine = (typeof CLOUD_STT_ENGINES)[number];
+/**
+ * Engines that hear the call as a stream and end each turn themselves (spec/07 §
+ * Direct calls): no VAD, Smart Turn or quiet timer, and no per-utterance request.
+ */
+export const STREAMING_STT_ENGINES = [
+  'deepgram-flux',
+] as const satisfies readonly DirectSttEngine[];
+export type StreamingSttEngine = (typeof STREAMING_STT_ENGINES)[number];
+export function isStreamingStt(engine: string): engine is StreamingSttEngine {
+  return (STREAMING_STT_ENGINES as readonly string[]).includes(engine);
+}
+/** Flux's models; English is the default and the cheaper. */
+export const FLUX_STT_MODELS = ['flux-general-en', 'flux-general-multi'] as const;
 export type CloudTtsEngine = (typeof CLOUD_TTS_ENGINES)[number];
 
 export const STT_ENGINE_LABEL: Record<DirectSttEngine, string> = {
@@ -98,6 +113,7 @@ export const STT_ENGINE_LABEL: Record<DirectSttEngine, string> = {
   elevenlabs: 'ElevenLabs Scribe',
   deepgram: 'Deepgram',
   openai: 'OpenAI',
+  'deepgram-flux': 'Deepgram Flux',
 };
 export const TTS_ENGINE_LABEL: Record<DirectTtsEngine, string> = {
   kokoro: 'Kokoro',
@@ -257,6 +273,10 @@ export function cloudSpeechEnginesFromHosts(
       models: ids(r.entry?.transcriptionModels),
       ...(r.listProblem ? { listProblem: r.listProblem } : {}),
     });
+  }
+  // Flux rides the same Deepgram key and has a fixed model list, like nova-3.
+  if (accountKeys.deepgram === true) {
+    stt.push({ engine: 'deepgram-flux', where: 'cloud', models: [...FLUX_STT_MODELS] });
   }
   for (const engine of CLOUD_TTS_ENGINES) {
     if (isHostTtsEngine(engine)) {
@@ -435,10 +455,13 @@ export const DIRECT_TTS_ENGINES: Record<DirectTtsEngine, VoiceEngine> = {
  */
 // Open: this list grows, and an older reader must not refuse a frame using a new value
 // (spec/03 § Forward compatibility).
-export const DirectSttChoice = openEnum(['device', ...CLOUD_STT_ENGINES], {
-  // A device engine by name is not a choice: On device is.
-  refuse: ['parakeet', 'android'],
-});
+export const DirectSttChoice = openEnum(
+  ['device', ...CLOUD_STT_ENGINES, ...STREAMING_STT_ENGINES],
+  {
+    // A device engine by name is not a choice: On device is.
+    refuse: ['parakeet', 'android'],
+  },
+);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type DirectSttChoice = (typeof DirectSttChoice.options)[number];
 // Open: the account's choice is written by whichever build the user picked it

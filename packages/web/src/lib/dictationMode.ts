@@ -11,6 +11,7 @@
 // transcribed strictly in order so two quick messages cannot arrive swapped.
 // Every failure goes to `onError`; nothing is swallowed.
 
+import { ApiError } from '../api/rest.js';
 import { createDictationSegmenter } from '@patch/wire/dictation-segmenter';
 import type { DirectVad } from '@patch/wire/direct-call-runtime';
 import { SILERO_VAD_LABEL } from '@patch/wire/silero-vad';
@@ -102,7 +103,10 @@ export function startDictationMode(
                 if (utterance) enqueue(utterance);
               },
               (e: Error) => {
-                if (!stopped) cb.onError(`voice turn check failed: ${e.message}`);
+                if (!stopped)
+                  cb.onError(
+                    `voice turn check failed: ${(e instanceof ApiError ? e.detail : null) ?? e.message}`,
+                  );
               },
             );
           },

@@ -7,10 +7,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
-import { useChatStore } from '../stores/chatStore.js';
+import {
+  type ChatRow,
+  type Connection,
+  useChatRows,
+  useChatStore,
+  useExperimental,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { openRef } from '../lib/open.js';
 import {
   lastAssistantMessage,
@@ -23,12 +28,10 @@ import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
-import type { ChatRow } from '../stores/types.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { Markdown } from './Markdown.js';
 import { Composer } from './Composer.js';
 import { HookBlockCard } from './HookBlockCard.js';
-import type { PatchWs } from '../api/ws.js';
 
 function TriageCard({
   row,
@@ -37,7 +40,7 @@ function TriageCard({
   onHandled,
 }: {
   row: ChatRow;
-  ws: PatchWs | null;
+  ws: Connection | null;
   first: boolean;
   onHandled(chatId: string): void;
 }): JSX.Element {
@@ -188,7 +191,7 @@ export function resetTriageSession(): void {
   shownThisSession.clear();
 }
 
-export function TriagePage({ ws }: { ws: PatchWs | null }): JSX.Element {
+export function TriagePage({ ws }: { ws: Connection | null }): JSX.Element {
   const on = useExperimental('experimentalTriage');
   if (!on) {
     return (
@@ -202,8 +205,8 @@ export function TriagePage({ ws }: { ws: PatchWs | null }): JSX.Element {
   return <TriageList ws={ws} />;
 }
 
-function TriageList({ ws }: { ws: PatchWs | null }): JSX.Element {
-  const chats = useChatStore((s) => s.chats);
+function TriageList({ ws }: { ws: Connection | null }): JSX.Element {
+  const chats = useChatRows();
   const [handled, setHandled] = useState<Record<string, number>>(loadHandled);
   const queue = useMemo(() => triageQueue(chats, handled, shownThisSession), [chats, handled]);
   for (const r of queue) shownThisSession.add(r.chatId);

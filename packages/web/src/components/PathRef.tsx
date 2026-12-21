@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useContext } from 'react';
 import { errorCopy } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { openHostPath } from '../lib/openHostPath.js';
 import { SkillRefChatContext } from './SkillRef.js';

@@ -11,16 +11,16 @@
 // chat.message, tool call or permission prompt for it is ever fanned out.
 // The user taps the notification and looks at a blank chat.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderRN, actSync, hasText } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { STORE_BATCH_MS, useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { saveCredential } from '../src/lib/credential';
-import { getWs, resetWs, STORE_BATCH_MS } from '../src/api/ws';
+import { getWs, resetWs } from '../src/api/ws';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 
 vi.mock('../src/api/rest', () => ({
@@ -56,6 +56,7 @@ beforeEach(async () => {
   useChatStore.getState()._reset();
   usePresenceStore.getState().setConnection('connecting');
   __setLocalSearchParams({ chatId: PUSHED_CHAT });
+  useActiveChatStore.getState().setActiveChat(PUSHED_CHAT);
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
 });

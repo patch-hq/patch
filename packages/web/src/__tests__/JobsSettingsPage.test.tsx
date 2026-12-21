@@ -1,9 +1,9 @@
 // The job defaults (default model, account autonomy prompt) live on the
 // Settings → Jobs page.
 
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { reportHost } from './presenceHelpers.js';
 import {
   json,

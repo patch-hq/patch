@@ -1,11 +1,11 @@
 // app/chats/[chatId].tsx — a usage limit is said once: by the card under the last message, which
 // replaces the trailing error lines that say the same.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 vi.mock('../src/api/ws', () => ({
@@ -13,8 +13,6 @@ vi.mock('../src/api/ws', () => ({
     send: vi.fn(),
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/api/rest', () => ({
@@ -31,6 +29,7 @@ let ChatDetailScreen: React.ComponentType;
 
 function seed(chatStatus: Record<string, unknown>, extra: Record<string, unknown> = {}): void {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -63,10 +62,11 @@ function seed(chatStatus: Record<string, unknown>, extra: Record<string, unknown
 beforeEach(async () => {
   vi.clearAllMocks();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('usage limit in the transcript', () => {

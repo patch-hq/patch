@@ -5,8 +5,8 @@
 // than swallowing it. Voice's Speaking group is per host (the one picked in
 // the switcher) and writes that host with `host.settings`.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { ExperimentalPage } from '../src/components/settings/ExperimentalSection';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
@@ -32,17 +32,19 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { playCallSound } from '../src/lib/callSounds';
-import { addressWordOrNull, handsFreeFollowUpSeconds } from '../src/lib/preferences';
+import { handsFreeFollowUpSeconds } from '../src/lib/preferences';
 import {
   reportHost,
   resetHosts,
   seedSettings,
   settingsFixture,
   setAccountKeys,
+  putSettings,
+  currentSettings,
 } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const canRing = vi.hoisted(() => ({ value: true }));
 vi.mock('../src/lib/ringModule', () => ({
@@ -53,20 +55,18 @@ vi.mock('../src/lib/ringModule', () => ({
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
 vi.mock('../src/lib/callSounds', () => ({ playCallSound: vi.fn(async () => undefined) }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    settings: vi.fn(),
-    setPreferences: vi.fn(),
-    models: vi.fn(),
-    managerHome: vi.fn(),
-    managerHomeDraft: vi.fn(),
-    setManagerHome: vi.fn(),
-    getChatSession: vi.fn(),
-    rotateChat: vi.fn(),
-    managerFinished: vi.fn(),
-    revoke: vi.fn(),
-  },
-}));
+mockClientApi({
+  settings: vi.fn(),
+  setPreferences: vi.fn(),
+  models: vi.fn(),
+  managerHome: vi.fn(),
+  managerHomeDraft: vi.fn(),
+  setManagerHome: vi.fn(),
+  getChat: vi.fn(),
+  rotateChat: vi.fn(),
+  getManagerFinished: vi.fn(),
+  revoke: vi.fn(),
+});
 
 const CATALOGUE = [
   { id: 'claude-opus-5', label: 'Opus 5' },
@@ -82,9 +82,9 @@ beforeEach(() => {
     }));
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: CATALOGUE });
   vi.mocked(api.managerHome).mockReset().mockResolvedValue({ hostId: 'home' });
-  vi.mocked(api.getChatSession).mockReset().mockResolvedValue({ session: null });
+  vi.mocked(api.getChat).mockReset().mockResolvedValue({ session: null });
   vi.mocked(api.rotateChat).mockReset().mockResolvedValue({ ok: true });
-  vi.mocked(api.managerFinished)
+  vi.mocked(api.getManagerFinished)
     .mockReset()
     .mockResolvedValue({ waiting: 0, sending: 0, lastSent: null });
   vi.mocked(api.managerHomeDraft).mockReset().mockResolvedValue({ message: 'user: hello' });
@@ -93,7 +93,7 @@ beforeEach(() => {
     .mockImplementation(async (hostId) => ({ hostId }));
   send.mockReset();
   __clearLastAlert();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   resetHosts();
   reportHost('home', { hostName: 'laptop', runsManager: true });
 });
@@ -140,39 +140,11 @@ async function openModels(r: ReturnType<typeof renderRN>): Promise<void> {
 const modelOption = (r: ReturnType<typeof renderRN>, option: string) =>
   queryHost(r.root, byTestId(`voice-local-model-picker-option-${option}`));
 
-describe('settings store', () => {
-  it('load() keeps the response; a failure lands in `error`, never a stand-in', async () => {
-    await useSettingsStore.getState().load();
-    expect(useSettingsStore.getState().data?.preferences.addressWord).toBe('patch');
-    vi.mocked(api.settings).mockRejectedValueOnce(new Error('HTTP 500'));
-    await useSettingsStore.getState().load();
-    expect(useSettingsStore.getState().error).toBe('HTTP 500');
-    // The last good read stays; the failure is reported alongside it.
-    expect(useSettingsStore.getState().data).not.toBeNull();
-  });
-
-  it('a response with no preferences is an error, not an empty account', async () => {
-    vi.mocked(api.settings).mockResolvedValueOnce({
-      ...settingsFixture(),
-      preferences: undefined,
-    } as never);
-    await useSettingsStore.getState().load();
-    expect(useSettingsStore.getState().error).toBe('server returned no account preferences');
-    expect(useSettingsStore.getState().data).toBeNull();
-  });
-
-  it('the address word a quiet call uses follows a Settings edit', async () => {
-    seedSettings();
-    await useSettingsStore.getState().updatePreferences({ addressWord: 'otto' });
-    expect(addressWordOrNull()).toBe('otto');
-  });
-});
-
 describe('sections before the settings have loaded', () => {
   it('draw a loading affordance, then the failure with a working Retry', async () => {
     const r = renderRN(<ManagerPage />);
     expect(findHost(r.root, byTestId('manager-loading'))).toBeTruthy();
-    await actAsync(() => useSettingsStore.setState({ error: 'HTTP 502' }));
+    await actAsync(() => usePreferencesStore.setState({ error: 'HTTP 502' }));
     expect(textOf(findHost(r.root, byTestId('manager-error')))).toBe(
       'Couldn’t load settings: HTTP 502',
     );
@@ -280,15 +252,13 @@ describe('Voice calls: the voice agent', () => {
 
   it('Local shows its own speech to text, model and text to speech, and writes only setups.local', async () => {
     seedSettings();
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: {
-          ...st.data!.preferences,
-          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
-        },
+    putSettings({
+      ...currentSettings()!,
+      preferences: {
+        ...currentSettings()!.preferences,
+        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
       },
-    }));
+    });
     const r = renderRN(<VoicePage />);
     expect(queryHost(r.root, byTestId('voice-agent-model'))).toBeNull();
     await actAsync(async () => {
@@ -310,15 +280,13 @@ describe('Voice calls: the voice agent', () => {
   it('Local sends the Claude subscription group to Providers when the account has no Claude sign-in', async () => {
     setAccountKeys({ openai: true });
     seedSettings();
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: {
-          ...st.data!.preferences,
-          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
-        },
+    putSettings({
+      ...currentSettings()!,
+      preferences: {
+        ...currentSettings()!.preferences,
+        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
       },
-    }));
+    });
     const r = renderRN(<VoicePage />);
     expect(textOf(findHost(r.root, byTestId('voice-local-model-claude-subscription-addkey')))).toBe(
       'Sign in a Claude account in Providers',
@@ -328,15 +296,13 @@ describe('Voice calls: the voice agent', () => {
   it('Local offers the models of each provider the account holds a key for, Anthropic and Groq included', async () => {
     setAccountKeys({ openai: true, anthropic: true, groq: true });
     seedSettings();
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: {
-          ...st.data!.preferences,
-          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
-        },
+    putSettings({
+      ...currentSettings()!,
+      preferences: {
+        ...currentSettings()!.preferences,
+        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
       },
-    }));
+    });
     const r = renderRN(<VoicePage />);
     await openModels(r);
     expect(modelOption(r, 'anthropic/claude-haiku-5-5')).not.toBeNull();
@@ -366,15 +332,13 @@ describe('Voice calls: the voice agent', () => {
   it('Local names the account key its chosen model needs when it is gone', () => {
     setAccountKeys({ openai: false, anthropic: true });
     seedSettings();
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: {
-          ...st.data!.preferences,
-          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
-        },
+    putSettings({
+      ...currentSettings()!,
+      preferences: {
+        ...currentSettings()!.preferences,
+        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
       },
-    }));
+    });
     const r = renderRN(<VoicePage />);
     // The chosen OpenAI model stays shown as the choice, with a row to add its key.
     expect(textOf(findHost(r.root, byTestId('voice-local-model-picker')))).toBe(
@@ -397,15 +361,13 @@ describe('Voice calls: the voice agent', () => {
       },
     });
     seedSettings();
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: {
-          ...st.data!.preferences,
-          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
-        },
+    putSettings({
+      ...currentSettings()!,
+      preferences: {
+        ...currentSettings()!.preferences,
+        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
       },
-    }));
+    });
     const r = renderRN(<VoicePage />);
     expect(textOf(findHost(r.root, byTestId('voice-local-model-status')))).toBe(
       "Could not read Anthropic's models: laptop: Anthropic model list failed: HTTP 401",
@@ -433,15 +395,13 @@ describe('Voice calls: the voice agent', () => {
       },
     });
     seedSettings();
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: {
-          ...st.data!.preferences,
-          voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
-        },
+    putSettings({
+      ...currentSettings()!,
+      preferences: {
+        ...currentSettings()!.preferences,
+        voiceAgent: { ...DEFAULT_VOICE_AGENT, provider: 'local' },
       },
-    }));
+    });
     const r = renderRN(<VoicePage />);
     await openModels(r);
     expect(modelOption(r, 'openai/gpt-6-luna')).not.toBeNull();
@@ -747,7 +707,7 @@ describe('Hands-free follow-up', () => {
   it('what a call asks for follows a Settings edit', async () => {
     seedSettings();
     expect(handsFreeFollowUpSeconds()).toBe(30);
-    await useSettingsStore.getState().updatePreferences({ handsFreeFollowUpSeconds: 10 });
+    await usePreferencesStore.getState().update({ handsFreeFollowUpSeconds: 10 });
     expect(handsFreeFollowUpSeconds()).toBe(10);
   });
 });
@@ -945,7 +905,7 @@ describe('Manager page', () => {
   });
 
   it('Context: This session from the server, Clear with nothing carried, and the window', async () => {
-    vi.mocked(api.getChatSession).mockResolvedValue({
+    vi.mocked(api.getChat).mockResolvedValue({
       session: { messages: 34, startedAt: Date.now() },
     });
     vi.mocked(api.rotateChat).mockResolvedValue({ ok: true });
@@ -1005,7 +965,7 @@ describe('Manager page', () => {
   });
 
   it('Finished chats shows what is waiting and when the last delivery went', async () => {
-    vi.mocked(api.managerFinished).mockResolvedValue({
+    vi.mocked(api.getManagerFinished).mockResolvedValue({
       waiting: 2,
       sending: 0,
       lastSent: { at: new Date().setHours(14, 30, 0, 0), chats: 1 },
@@ -1019,7 +979,7 @@ describe('Manager page', () => {
   });
 
   it('a status the server could not give is said, not hidden', async () => {
-    vi.mocked(api.managerFinished).mockRejectedValue(new Error('HTTP 502'));
+    vi.mocked(api.getManagerFinished).mockRejectedValue(new Error('HTTP 502'));
     seedSettings();
     const r = renderRN(<ManagerPage />);
     await flush();
@@ -1037,7 +997,7 @@ describe('Manager page', () => {
   it('Clear refused while the Manager is working shows the server’s reason', async () => {
     const message =
       'Cannot clear the Manager while it is working. Try again when the turn has finished.';
-    vi.mocked(api.getChatSession).mockResolvedValue({
+    vi.mocked(api.getChat).mockResolvedValue({
       session: { messages: 34, startedAt: Date.now() },
     });
     vi.mocked(api.rotateChat).mockRejectedValue(new Error(message));
@@ -1282,23 +1242,19 @@ describe('Speech on the host (spoken alerts, read-aloud, direct replies)', () =>
         local: { ...DEFAULT_VOICE_AGENT.setups.local, tts: { backend } },
       },
     });
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: { ...st.data!.preferences, voiceAgent: local('elevenlabs') },
-      },
-    }));
+    putSettings({
+      ...currentSettings()!,
+      preferences: { ...currentSettings()!.preferences, voiceAgent: local('elevenlabs') },
+    });
     const r = renderRN(<VoicePage />);
     expect(textOf(findHost(r.root, byTestId('elevenlabs-model')))).toBe('Automatic');
     await pick(r, 'elevenlabs-model', 'eleven_turbo_v2_5');
     expect(api.setPreferences).toHaveBeenLastCalledWith({ elevenLabsModel: 'eleven_turbo_v2_5' });
     await actAsync(async () => {
-      useSettingsStore.setState((st) => ({
-        data: {
-          ...st.data!,
-          preferences: { ...st.data!.preferences, voiceAgent: local('openai') },
-        },
-      }));
+      putSettings({
+        ...currentSettings()!,
+        preferences: { ...currentSettings()!.preferences, voiceAgent: local('openai') },
+      });
       await flush();
     });
     expect(queryHost(r.root, byTestId('elevenlabs-model'))).toBeNull();
@@ -1655,6 +1611,79 @@ describe('Voice page: frame', () => {
       findHost(r.root, byTestId('direct-pause')).props.onBlur();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallPauseMs: 0 });
+  });
+
+  it('Deepgram Flux brings its own end-of-turn settings at Deepgram’s defaults, in place of Smart Turn’s', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: {
+        ...settingsFixture().preferences,
+        callMode: 'direct',
+        directCall: {
+          stt: { engine: 'deepgram-flux', model: 'flux-general-en' },
+          tts: { engine: 'device' },
+        },
+      },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
+    expect(queryHost(r.root, byTestId('direct-pause'))).toBeNull();
+    expect(textOf(findHost(r.root, byTestId('flux-eot-threshold-value')))).toBe('0.7');
+    expect(findHost(r.root, byTestId('flux-eot-timeout')).props.value).toBe('5000');
+    expect(queryHost(r.root, byTestId('flux-eager-threshold'))).toBeNull();
+    await actAsync(async () => {
+      findHost(r.root, byTestId('flux-eot-threshold')).props.onAccessibilityAction({
+        nativeEvent: { actionName: 'increment' },
+      });
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallFluxEotThreshold: 0.75 });
+  });
+
+  it('the Flux silence limit is written when picked', async () => {
+    seedSettings({
+      devices: [
+        {
+          surfaceId: 'phone-1',
+          surfaceKind: 'mobile',
+          label: 'Pixel',
+          issuedAt: 1,
+          status: 'online',
+          lastHeartbeat: 1,
+          lastSeenAt: Date.now(),
+          isCurrent: true,
+          speechEngines: { stt: [], tts: [] },
+        },
+      ] as never,
+      preferences: {
+        ...settingsFixture().preferences,
+        callMode: 'direct',
+        directCall: {
+          stt: { engine: 'deepgram-flux', model: 'flux-general-en' },
+          tts: { engine: 'device' },
+        },
+      },
+    });
+    const r = renderRN(<VoicePage />);
+    await open(r, 'speech-fine-tuning');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('flux-eot-timeout')).props.onChangeText('8000');
+    });
+    await actAsync(async () => {
+      findHost(r.root, byTestId('flux-eot-timeout')).props.onBlur();
+    });
+    expect(api.setPreferences).toHaveBeenLastCalledWith({ directCallFluxEotTimeoutMs: 8000 });
   });
 
   it('the speech end band shows Silero’s 0.15 and is written when moved', async () => {

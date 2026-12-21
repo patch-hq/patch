@@ -28,6 +28,7 @@
 // The `data-testid`s stay unprefixed-by-`badge-`-twice (`badge-permission`),
 // which is what every test and e2e spec locates on.
 
+import { formatWakeCountdown } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import {
   Bot,
@@ -41,7 +42,6 @@ import {
   Unplug,
 } from 'lucide-react';
 import type { ChatStatusLabelKind, DisplayBadge, PendingWake } from '@patch/wire';
-import { formatWakeCountdown } from './WakeBar.js';
 
 // The state each badge colour stands for, surfaced as a tooltip so the dot
 // isn't a mystery. A name only — spec/14 § Copy bans the explanatory sentence

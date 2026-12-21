@@ -1,6 +1,7 @@
 // Pads on the phone (spec/14 § Pads): the list, the Pad screen with its editor
 // WebView, and a Pad card opening the Pad instead of the artifact viewer.
 
+import type { PadView } from '@patch/wire';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { Linking } from 'react-native';
@@ -16,9 +17,9 @@ import {
 } from './testUtils/render';
 import PadsScreen, { PADS_POLL_MS } from '../app/pads/index';
 import PadScreen from '../app/pads/[padId]';
-import { api, type PadView } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';

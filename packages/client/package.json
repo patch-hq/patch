@@ -1,0 +1,47 @@
+{
+  "name": "@patch/client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The client logic the web and mobile surfaces share: stores, hooks and persistence, over a small platform adapter each surface supplies.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js",
+      "default": "./dist/testing/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc -b",
+    "clean": "rm -rf dist *.tsbuildinfo",
+    "lint": "eslint src test",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@patch/outbox": "workspace:*",
+    "@patch/wire": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "@types/react": "^19.0.0",
+    "@types/react-test-renderer": "^19.0.0",
+    "@vitest/coverage-v8": "2.1.9",
+    "react": "^19.0.0",
+    "react-test-renderer": "^19.0.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.9",
+    "zustand": "^5.0.1"
+  }
+}

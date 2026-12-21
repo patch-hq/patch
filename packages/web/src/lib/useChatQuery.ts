@@ -9,10 +9,9 @@
 // When chats moved (`chats.moved`) the same number of rows is asked for again
 // and swapped in whole, so a long list does not jump.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { canonicalQuery, type ChatQuery } from '@patch/wire';
+import { canonicalQuery, type ChatQuery, type ChatSummaryRow } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { ChatSummaryRow } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { drawnRow } from './queryRows.js';
 import { useRefetchOnChatsMoved } from './chatsMoved.js';
 

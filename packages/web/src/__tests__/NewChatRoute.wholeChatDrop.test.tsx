@@ -6,9 +6,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NewChatTab } from './helpers/newChatTab.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { clearHosts, clearSharedAccounts, reportHost } from './presenceHelpers.js';
 
 function renderNew(): void {

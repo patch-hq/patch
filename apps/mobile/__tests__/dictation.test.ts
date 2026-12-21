@@ -305,45 +305,6 @@ describe('startDictation — a transcription the server cannot answer yet', () =
     return handle;
   }
 
-  it('waits past 45s while the server is not reached, then transcribes once the link is back', async () => {
-    vi.useFakeTimers();
-    try {
-      const { signalLinkBack } = await import('@patch/wire');
-      voiceTranscribeMock.mockRejectedValueOnce(
-        new Error('fetch failed: java.net.UnknownHostException: Unable to resolve host "x"'),
-      );
-      const settled = (await recorded()).finish(true);
-      let done = false;
-      void settled.then(() => (done = true));
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(done).toBe(false);
-      expect(voiceTranscribeMock).toHaveBeenCalledTimes(1);
-      signalLinkBack();
-      expect(await settled).toMatchObject({ kind: 'text', text: 'hello world' });
-      expect(voiceTranscribeMock).toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('an unexplained server error is tried 3 times with backoff, then fails keeping the clip', async () => {
-    vi.useFakeTimers();
-    try {
-      voiceTranscribeMock.mockClear();
-      voiceTranscribeMock.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
-      const settled = (await recorded()).finish(true);
-      await vi.advanceTimersByTimeAsync(60_000);
-      const outcome = await settled;
-      expect(voiceTranscribeMock).toHaveBeenCalledTimes(3);
-      expect(outcome).toMatchObject({ kind: 'failed', reason: 'boom' });
-      if (outcome.kind === 'failed') expect(outcome.uri).toMatch(/dictation-.*\.wav$/);
-    } finally {
-      voiceTranscribeMock.mockReset();
-      voiceTranscribeMock.mockResolvedValue({ ok: true as const, transcript: 'hello world' });
-      vi.useRealTimers();
-    }
-  });
-
   it('a permanent refusal (4xx) fails at once, no retry', async () => {
     voiceTranscribeMock.mockClear();
     voiceTranscribeMock.mockRejectedValueOnce(

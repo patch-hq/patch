@@ -11,7 +11,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { QuestionCard } from '../components/QuestionCard.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 const LIB_Q = 'Which date library should we use?';
 const SCOPE_Q = 'Where should it be applied?';

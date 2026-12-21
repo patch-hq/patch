@@ -1,13 +1,13 @@
 // Reports this surface's speech engines to the server (spec/05 § Speech
 // engines), with the reporter every surface shares.
 
+import { usePresenceStore } from '@patch/client';
 import type { WireEvent } from '@patch/wire';
 import {
   createSpeechEngineReporter,
   type SpeechEngineReport,
   type SpeechEngineReporter,
 } from '@patch/wire/direct-call';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { currentSpeechEngines } from './engines.js';
 
 export type { SpeechEngineReporter };

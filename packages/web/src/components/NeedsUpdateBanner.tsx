@@ -2,12 +2,11 @@
 // notice). With auto-update on a version gap shows nothing; the notice names each host and what
 // failed. One button across all hosts. Not dismissible: it ends when the update does.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useState, type JSX } from 'react';
 import { updateNotice } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { sendToHost } from '../routes/settings/hostWrite.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 
 export function NeedsUpdateBanner(): JSX.Element | null {
   const hosts = usePresenceStore((s) => s.hosts);

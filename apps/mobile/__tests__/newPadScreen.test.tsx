@@ -1,5 +1,6 @@
 // New Pad screen (spec/14 § Pads — Starting a Pad, way (c)), mirrored on the phone.
 
+import type { PadView } from '@patch/wire';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -14,9 +15,9 @@ import {
 } from './testUtils/render';
 import NewPadScreen from '../app/pads/new';
 import PadsScreen from '../app/pads/index';
-import { api, type PadView } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv, TEST_SERVER_URL } from './stubs/mmkv';

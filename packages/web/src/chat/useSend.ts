@@ -2,14 +2,12 @@ import { useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
-import { markDictatedSend } from '../lib/dictatedSends.js';
-import { noteAdvice, outbox, sendMessage } from '../lib/outbox.js';
+import { markDictatedSend, outbox, useComposerDraftStore } from '@patch/client';
+import { noteAdvice, sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import type { SendOptions } from '../components/composer/useSendPipeline.js';
 import { runSlashCommands } from '../lib/slashCommands.js';
-import type { ChatRow } from '../stores/types.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { type ChatRow, type Connection } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 interface HookBlock {
@@ -28,7 +26,7 @@ interface HookBlock {
  */
 export function useSend(opts: {
   chatId: string;
-  ws: PatchWs | null;
+  ws: Connection | null;
   row: ChatRow | undefined;
   turnEdit: { seq: number } | null;
   handleFork: (seq: number, message: string, files: OutgoingFile[]) => Promise<boolean>;

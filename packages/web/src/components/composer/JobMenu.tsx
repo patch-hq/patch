@@ -1,9 +1,8 @@
 import { useEffect, useState, type JSX, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { errorCopy } from '@patch/wire';
+import { errorCopy, activeBangToken, filterJobs, removeBangToken } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
-import { activeBangToken, filterJobs, removeBangToken } from '../../lib/jobToken.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 type Job = { id: string; name: string };

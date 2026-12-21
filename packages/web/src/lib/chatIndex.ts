@@ -4,7 +4,7 @@
 
 import { whenReached } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { rowFromServer } from './queryRows.js';
 
 export async function loadChatIndex(): Promise<Awaited<ReturnType<typeof api.listChats>>> {

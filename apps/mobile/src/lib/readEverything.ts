@@ -3,7 +3,7 @@
 // stamped it within the last minute, so a replay never reads history.
 
 import React from 'react';
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore';
 import { loggedOf } from '@patch/wire/rows';
 import { useReadAloud } from './readAloud';

@@ -4,8 +4,8 @@
 // separately and must never collapse into one indicator, and the app must
 // never show an offline/reconnecting treatment before it has ever connected.
 
+import { hostLinkState, usePresenceStore } from '@patch/client';
 import { describe, it, expect } from 'vitest';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import {
   connectionDotColor,
   hostsDown,
@@ -22,7 +22,7 @@ describe('presenceStore defaults', () => {
   });
 
   it("host presence defaults to 'unknown', not offline", () => {
-    expect(usePresenceStore.getState().daemon).toBe('unknown');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('unknown');
   });
 });
 

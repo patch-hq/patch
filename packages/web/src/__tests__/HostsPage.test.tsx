@@ -9,23 +9,23 @@
 // its detail and removal live on Hosts, a host's settings.json and permission
 // mode on Agent, and its memory entries on Memories.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { useState, type JSX } from 'react';
 import { RequestedHostProvider, SettingsNavProvider } from '../routes/settings/ui.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { HostsPage } from '../routes/settings/HostsPage.js';
 import { AgentPage } from '../routes/settings/AgentPage.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { reportHost, clearHosts, setSharedAccounts } from './presenceHelpers.js';
 import { resetShared } from './sharedHelpers.js';
 import { errorCopy } from '@patch/wire';
@@ -97,7 +97,7 @@ beforeEach(() => {
   vi.restoreAllMocks();
   usePresenceStore.getState().setConnection('connected');
   send = vi.fn();
-  setActiveWs({ send } as unknown as PatchWs);
+  setActiveWs({ send } as unknown as Connection);
   useUiStore.getState().clearToasts();
   useUiStore.getState().resolveConfirm(false);
   useUiStore.getState().resolvePrompt(null);

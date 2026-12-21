@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import type { PatchWs } from '../../api/ws.js';
+import type { Connection } from '@patch/client';
 import { ChatRoute } from '../../routes/ChatRoute.js';
 
 /** A chat tab's content with its chat and `?seq=` jump target taken from a test router, so a test can mount it at a path. */
@@ -9,7 +9,7 @@ export function RoutedChat({
   focused = true,
   onSeqConsumed,
 }: {
-  ws: PatchWs | null;
+  ws: Connection | null;
   focused?: boolean;
   onSeqConsumed?: () => void;
 }): JSX.Element {

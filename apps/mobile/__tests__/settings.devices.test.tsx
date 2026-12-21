@@ -5,6 +5,8 @@
 // the push-registration count. Plus the Voice devices rows Settings → Voice calls
 // shows, and adding one.
 
+import { usePreferencesStore } from '@patch/client';
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -27,30 +29,28 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { api, type LinkedDevice } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert, __setColorScheme } from './stubs/react-native';
 import { parsePairingUri } from '@patch/wire';
 import { setRoute } from '../src/config';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { seedSettings, settingsFixture, putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: {
-    settings: vi.fn(),
-    revoke: vi.fn(),
-    surfacePairStart: vi.fn(),
-    addVoiceDevice: vi.fn(),
-    tv: vi.fn().mockResolvedValue({
-      bedtimeStart: '22:00',
-      bedtimeEnd: '08:00',
-      bedtimeEndIsDefault: true,
-      pinSet: false,
-      lockedReason: null,
-      problem: null,
-      tvs: [],
-    }),
-  },
-}));
+mockClientApi({
+  settings: vi.fn(),
+  revoke: vi.fn(),
+  surfacePairStart: vi.fn(),
+  addDevice: vi.fn(),
+  tv: vi.fn().mockResolvedValue({
+    bedtimeStart: '22:00',
+    bedtimeEnd: '08:00',
+    bedtimeEndIsDefault: true,
+    pinSet: false,
+    lockedReason: null,
+    problem: null,
+    tvs: [],
+  }),
+});
 
 const NOW = 1_800_000_000_000;
 
@@ -90,7 +90,7 @@ beforeEach(() => {
   vi.mocked(api.revoke).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(api.surfacePairStart).mockReset().mockResolvedValue({ nonce: 'n0nce', expiresAt: 1 });
   __clearLastAlert();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
 });
 
 afterEach(() => {
@@ -167,9 +167,7 @@ describe('Settings — Devices page', () => {
   it('shows Screens and TV only while their switch is on', () => {
     const on = seedSettings({ devices: DEVICES });
     expect(findHost(renderRN(<DevicesPage />).root, byTestId('settings-screens'))).toBeTruthy();
-    useSettingsStore.setState({
-      data: { ...on, preferences: { ...on.preferences, experimentalScreens: false } },
-    });
+    putSettings({ ...on, preferences: { ...on.preferences, experimentalScreens: false } });
     const r = renderRN(<DevicesPage />);
     expect(queryHost(r.root, byTestId('settings-screens'))).toBeNull();
     expect(queryHost(r.root, byTestId('settings-tv'))).toBeNull();
@@ -274,10 +272,10 @@ describe('Linked devices', () => {
   });
 
   it('before settings load: a spinner; on a failed load, the failure with a Retry', async () => {
-    useSettingsStore.setState({ data: null, error: null });
+    putSettings(null, { error: null });
     const r = renderRN(<LinkedDevicesSection />);
     expect(findHost(r.root, byTestId('devices-loading'))).toBeTruthy();
-    await actAsync(() => useSettingsStore.setState({ error: 'HTTP 502' }));
+    await actAsync(() => usePreferencesStore.setState({ error: 'HTTP 502' }));
     expect(textOf(findHost(r.root, byTestId('devices-error')))).toBe(
       'Couldn’t load settings: HTTP 502',
     );
@@ -441,7 +439,7 @@ describe('Voice devices', () => {
   it('adds a device: listed at once as Waiting for device, with the address and token to give it', async () => {
     const f = settingsFixture();
     seedSettings({ devices: f.devices.filter((d) => d.surfaceKind !== 'voice-device') });
-    vi.mocked(api.addVoiceDevice).mockResolvedValue({
+    vi.mocked(api.addDevice).mockResolvedValue({
       surfaceId: 'vd9',
       label: 'Kitchen',
       token: 'DEVICE-TOKEN-xyz',
@@ -463,12 +461,12 @@ describe('Voice devices', () => {
     await actAsync(async () =>
       findHost(r.root, byTestId('voice-device-label')).props.onChangeText('Kitchen'),
     );
-    expect(api.addVoiceDevice).not.toHaveBeenCalled();
+    expect(api.addDevice).not.toHaveBeenCalled();
     await actAsync(async () => {
       findHost(r.root, byTestId('voice-device-add-submit')).props.onPress();
       await flush();
     });
-    expect(api.addVoiceDevice).toHaveBeenCalledWith('Kitchen');
+    expect(api.addDevice).toHaveBeenCalledWith('voice-device', 'Kitchen');
     expect(textOf(findHost(r.root, byTestId('voice-device-token')))).toBe('DEVICE-TOKEN-xyz');
     expect(textOf(findHost(r.root, byTestId('voice-device-server')))).toBe('https://patch.example');
     expect(textOf(findHost(r.root, byTestId('voice-device-vd9-state')))).toBe('Waiting for device');
@@ -484,7 +482,7 @@ describe('Voice devices', () => {
     const f = settingsFixture();
     seedSettings({ devices: f.devices });
     setRoute({ kind: 'relay', relay: { url: 'wss://relay.example', channel: 'c' } } as never);
-    vi.mocked(api.addVoiceDevice).mockResolvedValue({
+    vi.mocked(api.addDevice).mockResolvedValue({
       surfaceId: 'vd9',
       label: 'Kitchen',
       token: 'T',

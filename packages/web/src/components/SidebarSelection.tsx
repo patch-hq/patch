@@ -5,12 +5,11 @@ import { useEffect } from 'react';
 import { Pin, Archive, Clock, EyeOff, MailOpen } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
 import { archiveCancelledNote, errorCopy, count, plural, type ChatQuery } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
-import { clearComposerDraft } from '../stores/composerDraftStore.js';
+import { type ChatRow, useChatStore, clearComposerDraft } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api, ApiError } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
+import { pinChat } from './chatActions.js';
 import { chatsInProject } from '../lib/chatGroups.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { leaveChats } from '../lib/leaveChats.js';
@@ -112,13 +111,7 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
       id: 'pin',
       label: pinTo ? 'Pin' : 'Unpin',
       icon: <Pin size={14} aria-hidden />,
-      run: each((chatId) => {
-        useChatStore.getState().setPinned(chatId, pinTo);
-        void api.pinChat(chatId, pinTo).catch((err) => {
-          useChatStore.getState().setPinned(chatId, !pinTo);
-          useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: err as Error });
-        });
-      }),
+      run: each((chatId) => pinChat(chatId, pinTo)),
     },
     {
       id: 'snooze',

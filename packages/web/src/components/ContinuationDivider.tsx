@@ -10,9 +10,7 @@
 import type { JSX } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import { compactModelLabel } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
 
 /** What changed between two linked chats, e.g. `Opus 5.5 → GPT-5.5` or `laptop → server`. */
 export function continuationChange(

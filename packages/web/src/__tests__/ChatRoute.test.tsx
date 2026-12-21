@@ -3,24 +3,35 @@
 // selector returning a fresh `[]` on every call, breaking Object.is and
 // causing infinite re-render. Hoisted EMPTY_TIMELINE fixes it.
 
-import { markDictatedSend } from '../lib/dictatedSends.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { api, ApiError, type ChatSummaryRow } from '../api/rest.js';
+import { api, ApiError } from '../api/rest.js';
 import * as copyImage from '../lib/copyImage.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { observeDelivery, outbox, resetOutbox, sendMessage } from '../lib/outbox.js';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
-import { useToolsStore } from '../stores/toolsStore.js';
+import {
+  type ChatEventEntry,
+  chatPlatform,
+  markDictatedSend,
+  observeDelivery,
+  outbox,
+  permissionResponses,
+  useChatStore,
+  usePresenceStore,
+  useToolsStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
+import { resetOutbox, sendMessage } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import { SPECIAL_THREAD_IDS, type ChatStatusInfo, type WireEvent } from '@patch/wire';
+import {
+  SPECIAL_THREAD_IDS,
+  type ChatStatusInfo,
+  type WireEvent,
+  type ChatSummaryRow,
+} from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
@@ -128,6 +139,10 @@ const chatInputs = (send: ReturnType<typeof vi.fn>) =>
     .map(([e]) => e as { type?: string; localId?: string; retryOfSeq?: number })
     .filter((e) => e?.type === 'chat.input');
 
+beforeEach(() => {
+  vi.spyOn(chatPlatform(), 'isShown').mockReturnValue(true);
+});
+
 describe('ChatRoute regression', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
@@ -141,7 +156,7 @@ describe('ChatRoute regression', () => {
   afterEach(() => {
     cleanup();
     resetOutbox();
-    permissionDeliveryTracker.reset();
+    permissionResponses.reset();
     setActiveWs(null);
   });
 
@@ -1627,7 +1642,7 @@ describe('ChatRoute regression', () => {
     );
     const send = vi.fn();
     const ws = { send, requestHistory() {} } as unknown as Parameters<typeof ChatRoute>[0]['ws'];
-    renderChat('c-perm-sess', ws);
+    renderChatSending('c-perm-sess', ws);
     fireEvent.click(screen.getByTestId('permission-approve-session'));
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
     expect(send).toHaveBeenCalledWith({
@@ -1645,7 +1660,7 @@ describe('ChatRoute regression', () => {
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-a' },
       { seq: 2, kind: 'permission', tool: 'Bash', requestId: 'req-b' },
     ]);
-    renderChat('c-perm-two', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-perm-two', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     const sweeps = screen.getAllByTestId('permission-approve-all');
@@ -1656,7 +1671,9 @@ describe('ChatRoute regression', () => {
     expect(screen.getAllByTestId('permission').map((c) => c.getAttribute('data-resolved'))).toEqual(
       ['approve', 'approve'],
     );
-    expect(send.mock.calls.map(([f]) => f)).toEqual([
+    expect(
+      send.mock.calls.map(([f]) => f).filter((f) => f.type === 'chat.permission_response'),
+    ).toEqual([
       { type: 'chat.permission_response', chatId: 'c-perm-two', requestId: 'req-a', approve: true },
       { type: 'chat.permission_response', chatId: 'c-perm-two', requestId: 'req-b', approve: true },
     ]);
@@ -1752,7 +1769,7 @@ describe('ChatRoute regression', () => {
       { permissionMode: 'default' },
     );
     const send = vi.fn();
-    renderChat('c-perm-key-2', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-perm-key-2', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     const card = screen.getByTestId('permission');
@@ -1805,9 +1822,10 @@ describe('ChatRoute regression', () => {
     seedChat('c-perm-single-approve', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sa' },
     ]);
-    renderChat('c-perm-single-approve', { send, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws']);
+    renderChatSending('c-perm-single-approve', {
+      send,
+      requestHistory() {},
+    } as unknown as Parameters<typeof ChatRoute>[0]['ws']);
     const [approveBtn] = screen.getByTestId('permission').querySelectorAll('button');
     fireEvent.click(approveBtn!);
     expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
@@ -1824,7 +1842,7 @@ describe('ChatRoute regression', () => {
     seedChat('c-perm-single-deny', [
       { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-sd' },
     ]);
-    renderChat('c-perm-single-deny', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-perm-single-deny', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('permission-deny'));
@@ -1841,7 +1859,7 @@ describe('ChatRoute regression', () => {
   it('sends the typed reason with a deny', () => {
     const send = vi.fn();
     seedChat('c-perm-reason', [{ seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-rs' }]);
-    renderChat('c-perm-reason', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-perm-reason', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('permission-deny'));
@@ -1885,7 +1903,7 @@ describe('ChatRoute regression', () => {
     // that fails at the moment of the tap (a zombie link, a mid-reconnect
     // socket) used to block the card AND surface an error the user could do
     // nothing useful with. It now resolves the card like any other answer and
-    // lets `permissionDeliveryTracker` redeliver once the link is good,
+    // lets `permissionResponses` redeliver once the link is good,
     // rather than leaving an already-answered question stuck looking pending.
     const send = vi.fn(() => {
       throw new Error('socket gone');
@@ -1903,7 +1921,7 @@ describe('ChatRoute regression', () => {
     );
     // Still pending delivery — the host never actually heard the first
     // attempt land.
-    expect(permissionDeliveryTracker.size()).toBe(1);
+    expect(permissionResponses.size()).toBe(1);
   });
 
   it('resolving a permission with no matching pending diff leaves it untouched (both no-diff and mismatched-request cases)', () => {

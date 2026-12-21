@@ -11,16 +11,19 @@ import {
 } from '@patch/wire';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { getWs } from '../../api/ws';
-import { draftLinkedChat, linkedChatError } from '../../lib/linkedChat';
 import {
   offeredPermissionModes,
   PERMISSION_MODE_ORDER,
   permissionModeLabel,
 } from '../../lib/permissionModes';
-import { usePendingConfirm } from '../../lib/usePendingConfirm';
-import type { ChatRow } from '../../stores/types';
-import { useChatStore } from '../../stores/chatStore';
-import { useModelSwitchStore } from '../../stores/modelSwitchStore';
+import {
+  type ChatRow,
+  useChatStore,
+  useModelSwitchStore,
+  usePendingConfirm,
+  draftLinkedChat,
+  linkedChatError,
+} from '@patch/client';
 import { useUiStore } from '../../stores/uiStore';
 
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];

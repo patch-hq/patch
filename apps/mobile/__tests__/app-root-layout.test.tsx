@@ -14,6 +14,7 @@
 // (inactive) store state — their own internals are covered by their dedicated
 // test files; here we only need them to mount without throwing.
 
+import { usePresenceStore, useBatchStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -37,11 +38,9 @@ import { __setColorScheme, __emitKeyboardEvent } from './stubs/react-native';
 import { __setLastNotificationResponse } from './stubs/expo-notifications';
 import { fonts } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useShareStore } from '../src/stores/shareStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { SELF, callRecord, clearCalls, signInAsSelf } from './testUtils/calls';
-import { useBatchStore } from '../src/stores/batchStore';
 import { byTestId, queryHost } from './testUtils/render';
 import {
   __setInitialURL,

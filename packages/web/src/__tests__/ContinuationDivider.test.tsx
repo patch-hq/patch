@@ -6,8 +6,7 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ContinuationDivider, continuationChange } from '../components/ContinuationDivider.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 
 const row = (o: Partial<ChatRow>): ChatRow =>
   ({ chatId: 'x', hostId: 'd1', name: null, model: null, ...o }) as ChatRow;

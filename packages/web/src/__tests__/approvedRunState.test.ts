@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { approvedRunState } from '../chat/timeline/PermissionCard.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 const perm = {
   seq: 5,

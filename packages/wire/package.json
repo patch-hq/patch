@@ -92,6 +92,11 @@
       "import": "./dist/app-csp.js",
       "default": "./dist/app-csp.js"
     },
+    "./flux": {
+      "types": "./dist/flux.d.ts",
+      "import": "./dist/flux.js",
+      "default": "./dist/flux.js"
+    },
     "./silero-vad": {
       "types": "./dist/silero-vad.d.ts",
       "import": "./dist/silero-vad.js",
@@ -193,6 +198,7 @@
     "contract:rebaseline": "WIRE_CONTRACT=rebaseline vitest run test/compat-contract.test.ts"
   },
   "dependencies": {
+    "@noble/hashes": "^1.8.0",
     "fflate": "^0.8.4",
     "zod": "^3.23.8"
   },

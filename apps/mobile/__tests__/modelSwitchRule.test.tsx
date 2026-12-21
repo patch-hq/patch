@@ -4,8 +4,7 @@ import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
 import { ModelSwitchRule } from '../src/components/chat/timeline/ModelSwitchRule';
-import { useChatStore } from '../src/stores/chatStore';
-import { useModelSwitchStore } from '../src/stores/modelSwitchStore';
+import { useChatStore, useModelSwitchStore } from '@patch/client';
 
 const rule = (r: ReturnType<typeof renderRN>) => queryHost(r.root, byTestId('model-switch-rule'));
 

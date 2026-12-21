@@ -2,10 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { ManagerBar } from '../components/ManagerBar.js';
 import { api } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
 
 vi.mock('../routes/settings/ManagerPage.js', () => ({
   ManagerOptions: () => <div data-testid="options-stub" />,

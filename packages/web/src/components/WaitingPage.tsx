@@ -7,12 +7,10 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatRows, useExperimental, formatWakeCountdown } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { deriveWaiting, type WaitingRow } from '../lib/waiting.js';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { relativeTime } from '../lib/relativeTime.js';
-import { formatWakeCountdown } from './WakeBar.js';
 import { OpenableButton } from './OpenableLink.js';
 import { DecisionDeck, type DeckEntry } from './DecisionCards.js';
 
@@ -67,7 +65,7 @@ export function WaitingPage(): JSX.Element {
 }
 
 function WaitingList(): JSX.Element {
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const now = useNow(1000);
   const { data, error, isPending } = useQuery({
     queryKey: ['jobs'],

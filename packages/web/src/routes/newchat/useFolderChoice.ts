@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useSidebarStore } from '../../stores/sidebarStore.js';
 import { folderLabels, isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { loadLastNewChat } from '../../lib/lastNewChat';
-import { useChatStore } from '../../stores/chatStore.js';
-import { useDraftStore } from '../../stores/draftStore.js';
-import { hostNameOf, defaultHostId, usePresenceStore } from '../../stores/presenceStore.js';
+import {
+  defaultHostId,
+  hostNameOf,
+  loadLastNewChat,
+  useChatRows,
+  usePresenceStore,
+  useNewChatDraftStore,
+} from '@patch/client';
 
 // How many projects the Project row offers as chips (spec/14 §8): the head of
 // the picker's own list, in its fixed order, so the row never reshuffles.
@@ -22,10 +27,10 @@ interface FolderChoiceInput {
  * offer. A folder is a path on ONE host's disk, so the pair moves together.
  */
 export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
-  const updateDraft = useDraftStore((s) => s.update);
-  const draftFolder = useDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
-  const draftHostId = useDraftStore((s) => s.drafts[draftId]?.hostId);
-  const chats = useChatStore((s) => s.chats);
+  const updateDraft = useNewChatDraftStore((s) => s.update);
+  const draftFolder = useNewChatDraftStore((s) => s.drafts[draftId]?.folder) ?? '';
+  const draftHostId = useNewChatDraftStore((s) => s.drafts[draftId]?.hostId);
+  const chats = useChatRows();
   const [lastNewChat] = useState(loadLastNewChat);
 
   // The chats this screen is allowed to infer a PROJECT from — every folder it
@@ -72,7 +77,7 @@ export function useFolderChoice({ draftId, folderParam }: FolderChoiceInput) {
   // all archived resolved to NO host, so clicking its Recent projects row
   // landed here with a folder it could not spawn in. Live rows are applied
   // after and win, since they carry any host change made this session.
-  const folderRoster = useChatStore((s) => s.folderRoster);
+  const folderRoster = useSidebarStore((s) => s.folderRoster);
   const recentFolderHosts = useMemo(() => {
     const byFolder = new Map<string, string>();
     for (const entry of folderRoster) {

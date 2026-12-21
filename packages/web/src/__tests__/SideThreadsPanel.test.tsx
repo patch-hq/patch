@@ -9,11 +9,10 @@ import { openRef } from '../lib/open.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SideThreadsPanel, SideThreadsReconciler } from '../components/SideThreadsPanel.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useSideThreadsStore, DRAFT_TAB_ID } from '../stores/sideThreadsStore.js';
+import { useChatStore, DRAFT_TAB_ID, type Connection } from '@patch/client';
+import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { openSideThreadDraft, openExistingSideThread } from '../lib/sideThreadActions.js';
 import { setActiveWs } from '../api/ws.js';
-import type { PatchWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
   api: { getChatHistory: vi.fn().mockResolvedValue({ events: [] }) },
@@ -92,7 +91,7 @@ describe('SideThreadsPanel', () => {
 
   it('sending from the draft fires chat.side_request with the typed message and no branchId', () => {
     const ws = fakeWs();
-    setActiveWs(ws as unknown as PatchWs);
+    setActiveWs(ws as unknown as Connection);
     seedBranches('c1');
     openSideThreadDraft('c1', 4, 'the original message');
     renderPanel('c1');
@@ -118,7 +117,7 @@ describe('SideThreadsPanel', () => {
   });
 
   it('sending from a draft does not flip to another existing thread before the new one lands', () => {
-    setActiveWs(fakeWs() as unknown as PatchWs);
+    setActiveWs(fakeWs() as unknown as Connection);
     const existing = {
       branchId: 'c1-b1',
       parentBranchId: 'c1-b0',
@@ -146,7 +145,7 @@ describe('SideThreadsPanel', () => {
   });
 
   it('the reconciler opens the panel on the real branch once chat.branches reports it', async () => {
-    setActiveWs(fakeWs() as unknown as PatchWs);
+    setActiveWs(fakeWs() as unknown as Connection);
     seedBranches('c1');
     openSideThreadDraft('c1', 4, 'q');
     renderPanel('c1');
@@ -190,7 +189,7 @@ describe('SideThreadsPanel', () => {
 
   it('tabs show a status dot, switch on click, and support send/stop/send-back', async () => {
     const ws = fakeWs();
-    setActiveWs(ws as unknown as PatchWs);
+    setActiveWs(ws as unknown as Connection);
     seedBranches('c1', [
       {
         branchId: 'c1-b1',
@@ -280,7 +279,7 @@ describe('SideThreadsPanel', () => {
 
   it("a permission card renders for the branch's own question, and Approve sends + clears it", async () => {
     const ws = fakeWs();
-    setActiveWs(ws as unknown as PatchWs);
+    setActiveWs(ws as unknown as Connection);
     seedBranches('c1', [
       {
         branchId: 'c1-b1',

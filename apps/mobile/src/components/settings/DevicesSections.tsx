@@ -6,18 +6,19 @@
 // revocable (`POST /api/auth/revoke`). Link a device mints a pairing QR another
 // phone scans (`POST /api/auth/pair/start`).
 
+import { useExperimental, usePreferencesStore } from '@patch/client';
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Alert, Linking, Pressable, Text, View, useColorScheme } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { create as createQr } from 'qrcode';
-import { api, type LinkedDevice } from '../../api/rest';
+import { api } from '../../api/rest';
 import { getRoute } from '../../config';
 import { encodePairingUri } from '@patch/wire';
 import { splitByUse, voiceDeviceState } from '@patch/wire/audio';
 import { LINKED_DEVICES_TITLE, friendlyDeviceName } from '../../lib/labels';
 import { fonts, radii, space, typography, useTheme } from '../../lib/theme';
-import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { agoLabel } from './hostSend';
 import { NoticeRow } from './hostText';
@@ -90,7 +91,7 @@ function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
             onPress={() => {
               void api
                 .revoke(d.surfaceId)
-                .then(() => useSettingsStore.getState().load())
+                .then(() => usePreferencesStore.getState().load())
                 .catch((e: Error) => Alert.alert('Revoke failed', e.message));
             }}
           />
@@ -154,7 +155,7 @@ export function LinkedDevicesSection(): React.ReactElement {
                         onPress={() => {
                           void Promise.all(unused.map((d) => api.revoke(d.surfaceId)))
                             .catch((e: Error) => Alert.alert('Revoke failed', e.message))
-                            .finally(() => void useSettingsStore.getState().load());
+                            .finally(() => void usePreferencesStore.getState().load());
                         }}
                       />
                     }
@@ -401,13 +402,13 @@ export function VoiceDevicesRows(): React.ReactElement {
     setBusy(true);
     setError(null);
     api
-      .addVoiceDevice(label)
+      .addDevice('voice-device', label)
       .then((res) => {
         setConnecting({ name: label, server: addressForDevice(res.serverUrl), token: res.token });
         setNaming(false);
         setName('');
         // The new device is in the list at once, waiting for it to connect.
-        return useSettingsStore.getState().load();
+        return usePreferencesStore.getState().load();
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
@@ -441,7 +442,7 @@ export function VoiceDevicesRows(): React.ReactElement {
                         onPress={() => {
                           void api
                             .revoke(d.surfaceId)
-                            .then(() => useSettingsStore.getState().load())
+                            .then(() => usePreferencesStore.getState().load())
                             .catch((e: Error) => Alert.alert('Revoke failed', e.message));
                         }}
                       />
@@ -512,7 +513,7 @@ export function ScreensSection(): React.ReactElement {
     setBusy(true);
     setError(null);
     api
-      .addScreen(name.trim())
+      .addDevice('screen', name.trim())
       .then((res) => {
         setScreenToken(res.token);
         router.replace('/screen');
@@ -545,7 +546,7 @@ export function ScreensSection(): React.ReactElement {
                       onPress={() => {
                         void api
                           .revoke(d.surfaceId)
-                          .then(() => useSettingsStore.getState().load())
+                          .then(() => usePreferencesStore.getState().load())
                           .catch((e: Error) => Alert.alert('Revoke failed', e.message));
                       }}
                     />
@@ -634,7 +635,7 @@ export function TvSection(): React.ReactElement {
       return;
     }
     api
-      .addTv(name.trim())
+      .addDevice('tv', name.trim())
       .then((res) => {
         setCommands(
           tvSetupCommands({

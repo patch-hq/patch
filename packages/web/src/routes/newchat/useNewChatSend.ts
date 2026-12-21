@@ -1,24 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
-import type { PatchWs } from '../../api/ws.js';
 import type { SendOptions } from '../../components/composer/useSendPipeline.js';
-import { saveLastNewChat } from '../../lib/lastNewChat';
+import {
+  saveLastNewChat,
+  useChatStore,
+  useComposerDraftStore,
+  useNewChatDraftStore,
+  sendTaskOp,
+  type Connection,
+} from '@patch/client';
+import { sendMessage } from '../../lib/outbox.js';
 import { startMeeting } from '../../lib/meetingControl.js';
 import { openRef } from '../../lib/open.js';
 import { ensureDraftChat } from '@patch/outbox';
-import { sendMessage } from '../../lib/outbox.js';
 import { markUnsentNewChat } from '../../lib/unsentNewChat.js';
 import { startCall } from '../../lib/voiceController.js';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
-import { useChatStore } from '../../stores/chatStore.js';
-import { useComposerDraftStore } from '../../stores/composerDraftStore.js';
-import { useDraftStore } from '../../stores/draftStore.js';
 import { adoptNewChatDictation } from '../../stores/dictationSessionStore.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useMeetingStore } from '../../stores/meetingStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { sendTaskOp, useTasksStore } from '../../stores/tasksStore.js';
+import { useDraftTaskStore } from '../../stores/draftTaskStore.js';
 import { useChosenTask } from './useChosenTask.js';
 import {
   failureOf,
@@ -33,7 +36,7 @@ interface NewChatSendInput {
   draftId: string;
   /** The tab this screen fills: the first send turns it into the chat's tab, in place. */
   tabId: string;
-  ws: PatchWs | null;
+  ws: Connection | null;
   choice: FolderChoice;
   modelChoice: ModelChoice;
   continuedFrom: string | undefined;
@@ -58,7 +61,7 @@ export function useNewChatSend({
   const { folder, folderOnOtherHost, folderOptions, pickerHostId } = choice;
   const { model, preferredAccountId } = modelChoice;
   const ensureChat = useChatStore((s) => s.ensureChat);
-  const removeDraft = useDraftStore((s) => s.remove);
+  const removeDraft = useNewChatDraftStore((s) => s.remove);
   const pushError = useUiStore((s) => s.pushError);
   const chosenTask = useChosenTask(draftId);
   const [submitting, setSubmitting] = useState(false);
@@ -129,10 +132,12 @@ export function useNewChatSend({
       // Created before anything is sent into it: if the user leaves it
       // empty, it goes (spec/14 § New chat drafts).
       markUnsentNewChat(res.chatId);
+      // The first message and any refusal of the spawn land in this chat before the route shows it.
+      useChatStore.getState().show(res.chatId);
       // Started from a task (spec/14 § Tasks view): file the new chat in it.
       if (chosenTask !== undefined) {
         sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: chosenTask.id });
-        useTasksStore.getState().setDraftTask(draftId, null);
+        useDraftTaskStore.getState().setDraftTask(draftId, null);
       }
       saveLastNewChat({ hostId: pickerHostId, folder: trimmed, model });
       return res.chatId;
@@ -177,13 +182,13 @@ export function useNewChatSend({
   // error (surfaced already).
   function resolveNewChatId(): Promise<string | null> {
     return ensureDraftChat(draftId, {
-      committed: useDraftStore.getState().drafts[draftId]?.chatId,
+      committed: useNewChatDraftStore.getState().drafts[draftId]?.chatId,
       create: async (localId) => {
         const id = await createChatInFolder(localId);
         if (id === null) throw new Error('chat not created');
         return id;
       },
-      commit: (id) => useDraftStore.getState().commitChat(draftId, id),
+      commit: (id) => useNewChatDraftStore.getState().commitChat(draftId, id),
     }).catch(() => null);
   }
 
@@ -203,16 +208,16 @@ export function useNewChatSend({
     human: { sentence: string; detail?: string } | null = lastCreateFailure.current,
   ): void {
     if (!human) return;
-    useDraftStore.getState().markFailed(draftId, message, {
+    useNewChatDraftStore.getState().markFailed(draftId, message, {
       sentence: human.sentence,
       ...(human.detail ? { detail: human.detail } : {}),
     });
   }
 
   async function resendFailed(): Promise<void> {
-    const text = useDraftStore.getState().drafts[draftId]?.text ?? '';
+    const text = useNewChatDraftStore.getState().drafts[draftId]?.text ?? '';
     if (!text.trim()) return;
-    useDraftStore.getState().clearFailure(draftId);
+    useNewChatDraftStore.getState().clearFailure(draftId);
     await handleSend(text);
   }
 
@@ -223,7 +228,7 @@ export function useNewChatSend({
     // returns. Show the message here meanwhile, so it is never nowhere: that
     // round trip was a blank frame (and on a slow link, a blank second).
     // Committed in the same render as the composer's clear.
-    if (!useDraftStore.getState().drafts[draftId]?.chatId) setPendingFirst(message);
+    if (!useNewChatDraftStore.getState().drafts[draftId]?.chatId) setPendingFirst(message);
     const chatId = await resolveNewChatId();
     if (!chatId) {
       setPendingFirst(null);
@@ -239,7 +244,7 @@ export function useNewChatSend({
     if (immediateRejection !== null) {
       // Clean up any partial chatStore state seeded by applyEvent for this id.
       useChatStore.getState().removeChat(chatId);
-      useDraftStore.getState().commitChat(draftId, null);
+      useNewChatDraftStore.getState().commitChat(draftId, null);
       setPendingFirst(null);
       const human = errorCopy.fromCode(immediateRejection, 'spawn');
       keepAsFailed(message, failureOf(human));
@@ -284,12 +289,12 @@ export function useNewChatSend({
       const human = errorCopy.fromCode(spawnErr, 'spawn');
       // The draft went with the send: bring the message back as a failed one
       // and move the user onto it, off the chat that no longer exists.
-      const failedId = useDraftStore.getState().create(folder.trim());
-      useDraftStore.getState().update(failedId, {
+      const failedId = useNewChatDraftStore.getState().create(folder.trim());
+      useNewChatDraftStore.getState().update(failedId, {
         ...(pickerHostId ? { hostId: pickerHostId } : {}),
         ...(model !== null ? { model } : {}),
       });
-      useDraftStore.getState().markFailed(failedId, message, failureOf(human));
+      useNewChatDraftStore.getState().markFailed(failedId, message, failureOf(human));
       // The chat is gone: close its tabs and put the failed draft where it was.
       useLayoutStore.getState().closeWhere((r) => r.kind === 'chat' && r.chatId === chatId);
       openRef({ kind: 'newChat', draft: failedId });
@@ -320,7 +325,7 @@ export function useNewChatSend({
       return;
     }
     ensureChat(chatId, folder.trim());
-    const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
+    const typed = useNewChatDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId);
     useLayoutStore.getState().promote(tabId, { kind: 'chat', chatId });
@@ -354,7 +359,7 @@ export function useNewChatSend({
     ensureChat(chatId, folder.trim());
     // Whatever was typed here carries into the new chat's composer rather than
     // going with the draft.
-    const typed = useDraftStore.getState().drafts[draftId]?.text ?? '';
+    const typed = useNewChatDraftStore.getState().drafts[draftId]?.text ?? '';
     useComposerDraftStore.getState().setDraft(chatId, typed);
     consumeDraftInto(chatId); // the draft is now a real chat — consume it
     useLayoutStore.getState().promote(tabId, { kind: 'chat', chatId });

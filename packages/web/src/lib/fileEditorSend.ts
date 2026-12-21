@@ -4,11 +4,9 @@
 // `FileEditorTab` is its own instance (one per open file), so the logic moves
 // here to stay in exactly one place rather than copy-pasted per tab.
 
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { type Connection, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
-import type { PatchWs } from '../api/ws.js';
+import { permissionResponses } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 
 export type FileEditorEvent =
@@ -26,12 +24,16 @@ export type FileEditorEvent =
  * separately-tracked "active chat for diff" singleton, since a file tab
  * already knows exactly which chat it belongs to.
  */
-export function sendFileEditorEvent(ws: PatchWs | null, chatId: string, ev: FileEditorEvent): void {
+export function sendFileEditorEvent(
+  ws: Connection | null,
+  chatId: string,
+  ev: FileEditorEvent,
+): void {
   const pushError = useUiStore.getState().pushError;
   const pushNotice = useUiStore.getState().pushNotice;
   try {
     if (ev.type === 'chat.permission_response') {
-      permissionDeliveryTracker.send({ ...ev, chatId }, (event) => ws?.send(event));
+      permissionResponses.send({ ...ev, chatId });
       // G2-d3/d4: resolving from a file tab's DiffPanel must also resolve the
       // matching INLINE card so the two controls never desync.
       useChatStore

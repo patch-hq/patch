@@ -17,6 +17,7 @@ import {
   GitFork,
   ListPlus,
   Pencil,
+  Pin,
   Power,
   ScrollText,
   Target,
@@ -27,14 +28,19 @@ import { api } from '../api/rest.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { clearComposerDraft } from '../stores/composerDraftStore.js';
+import {
+  isHidden,
+  isSnoozed,
+  useChatStore,
+  archiveLosesGoal,
+  clearComposerDraft,
+  type ChatRow,
+} from '@patch/client';
 import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { isHidden, isSnoozed, type ChatRow } from '../stores/types.js';
 import type { ContextMenuItem } from './ContextMenu.js';
 import { DeleteIcon, YinYangIcon } from './icons.js';
-import { archiveLosesGoal, confirmArchive } from '../lib/confirmArchive.js';
+import { confirmArchive } from '../lib/confirmArchive.js';
 import { MoveChatModal } from './MoveChatModal.js';
 import { WakeEditModal } from './WakeEditModal.js';
 
@@ -65,6 +71,15 @@ export async function renameChat(chatId: string): Promise<void> {
     patch(chatId, { name: row.name });
     fail('rename', err);
   }
+}
+
+/** Pin or unpin: the row flips at once, then the host is told (`chat.pin_request`); a refusal reverts it. */
+export function pinChat(chatId: string, pinned: boolean): void {
+  useChatStore.getState().setPinned(chatId, pinned);
+  void api.pinChat(chatId, pinned).catch((err: unknown) => {
+    useChatStore.getState().setPinned(chatId, !pinned);
+    fail('pin', err);
+  });
 }
 
 /** Optimistic change to the row, reverted with a toast if the server refuses. */
@@ -114,6 +129,7 @@ export function useChatMenu(row: ChatRow): {
       icon: <ScrollText size={ICON} aria-hidden />,
       run: () => ui.openContextPanel({ chatId }),
     },
+    pin: { icon: <Pin size={ICON} aria-hidden />, run: () => pinChat(chatId, !row.pinned) },
     goal: { icon: <Target size={ICON} aria-hidden />, run: editGoal },
     wake: { icon: <Clock size={ICON} aria-hidden />, run: () => setDialog('wake') },
     tasks: { icon: <ListPlus size={ICON} aria-hidden />, run: () => ui.setTaskAddChatId(chatId) },

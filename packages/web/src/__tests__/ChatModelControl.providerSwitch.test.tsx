@@ -12,35 +12,28 @@ import { chat, shownPath } from './layoutFixtures.js';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { ChatModelControl } from '../components/ChatModelControl.js';
-import type { ChatRow } from '../stores/types.js';
-import { useChatStore } from '../stores/chatStore.js';
+import {
+  type ChatRow,
+  useChatStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { toastText } from './helpers/errorTitle.js';
+import { mockClientApi } from './mockClientApi.js';
 
 const continueChat = vi.fn();
 
-vi.mock('../api/rest.js', () => ({
-  api: {
-    deleteChat: vi.fn(),
-    pinChat: vi.fn(),
-    renameChat: vi.fn(),
-    archiveChat: vi.fn(),
-    models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
-    continueChat: (...args: unknown[]) => continueChat(...args),
-  },
-  ApiError: class ApiError extends Error {
-    constructor(
-      readonly status: number,
-      message: string,
-      readonly body: unknown,
-    ) {
-      super(message);
-    }
-  },
-}));
+mockClientApi({
+  deleteChat: vi.fn(),
+  pinChat: vi.fn(),
+  renameChat: vi.fn(),
+  archiveChat: vi.fn(),
+  models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
+  continueChat: (...args: unknown[]) => continueChat(...args),
+});
 vi.mock('../lib/voiceController.js', () => ({ startVoiceCall: vi.fn(async () => {}) }));
 
 const sent: WireEvent[] = [];

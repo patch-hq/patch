@@ -25,7 +25,7 @@ describe('startSideThread', () => {
 
   it('a send that throws says so and does not leave a new tab expected', () => {
     send.mockImplementation(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     startSideThread('c1', 3, 'why?');
     expect(toastText(useUiStore.getState().errors.at(-1)!)).toContain('not connected');
@@ -34,7 +34,7 @@ describe('startSideThread', () => {
 
   it("so another surface's branch does not swallow the unsent draft", () => {
     send.mockImplementation(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     useSideThreadsStore.getState().openDraft('c1', { seq: 3, quotedMessage: 'q' });
     startSideThread('c1', 3, 'why?');

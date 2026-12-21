@@ -11,9 +11,9 @@
 // immediate. A one-off sound plays once. A looping one (connecting, reconnecting, agent
 // calling, agent working) repeats until it is stopped. A failure to play is
 // surfaced, not swallowed.
+import { usePreferencesStore } from '@patch/client';
 import { Image, NativeModules, Platform } from 'react-native';
 import { CALL_SOUND_VOLUME_DEFAULT, CALL_SOUND_VOLUME_MAX } from '@patch/wire';
-import { useSettingsStore } from '../stores/settingsStore';
 import { CALL_SOUND_ASSETS } from './callSoundAssets';
 
 export type CallSoundName =
@@ -70,10 +70,10 @@ const LOOPING: ReadonlySet<CallSoundName> = new Set([
 /** Hold the native player at the call sound volume setting, now and whenever it changes. */
 function followVolume(mod: PatchCallSoundsNative): Promise<void> {
   const volume = (): number =>
-    (useSettingsStore.getState().data?.preferences.callSoundVolume ?? CALL_SOUND_VOLUME_DEFAULT) /
+    (usePreferencesStore.getState().preferences.callSoundVolume ?? CALL_SOUND_VOLUME_DEFAULT) /
     CALL_SOUND_VOLUME_MAX;
   let applied = volume();
-  useSettingsStore.subscribe(() => {
+  usePreferencesStore.subscribe(() => {
     const next = volume();
     if (next === applied) return;
     applied = next;

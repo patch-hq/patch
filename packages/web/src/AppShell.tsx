@@ -8,6 +8,7 @@
 // and the routed main panel.
 
 import type { JSX } from 'react';
+import { useSidebarStore } from './stores/sidebarStore.js';
 import { useEffect, useRef, useState } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
 import { Routes, Route, useLocation } from 'react-router-dom';
@@ -25,8 +26,6 @@ import { SnoozeSheet } from './components/SnoozeSheet.js';
 import { ChoiceModal } from './components/ChoiceModal.js';
 import { GoalEditorHost } from './components/goal/GoalEditorHost.js';
 import { loadSnoozedChats } from './lib/queryRows.js';
-import { pruneDeviceCopy } from './lib/pruneDeviceCopy.js';
-import { resumeOutbox } from './lib/outbox.js';
 import { MiniSidebar } from './components/MiniSidebar.js';
 import { SidebarExpandButton } from './components/SidebarExpandButton.js';
 import { SidebarBackdrop } from './components/SidebarBackdrop.js';
@@ -61,7 +60,6 @@ import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { openMostRecentEditDiff, relativeToChatFolder } from './lib/openDiff.js';
-import { permissionDeliveryTracker } from './lib/permissionDeliveryTracker.js';
 import { useLeaveWhenArchivedElsewhere } from './lib/leaveChats.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { WelcomeRoute } from './routes/WelcomeRoute.js';
@@ -86,16 +84,21 @@ import { useZenMode } from './lib/zenMode.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
 import { useDocumentTitleSync } from './lib/documentTitle.js';
 import { useFrontChatReport } from './lib/frontChat.js';
-import { useChatStore } from './stores/chatStore.js';
-import { isHidden } from './stores/types.js';
+import {
+  type Connection,
+  isHidden,
+  permissionResponses,
+  useChatStore,
+  useBatchView,
+  usePreferencesStore,
+} from '@patch/client';
+import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
 import { useSelectionStore } from './stores/selectionStore.js';
 import { stepVisibleChat } from './lib/chatGroups.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
-import { useBatchView } from './stores/batchStore.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { endMeeting } from './lib/meetingControl.js';
-import { usePreferencesStore } from './stores/preferencesStore.js';
 import { loadChatIndex } from './lib/chatIndex.js';
 
 /** A shortcut for an experimental feature does nothing until that feature's switch in Settings → Experimental features is on. */
@@ -107,7 +110,9 @@ import { activePadMic } from './lib/padMic.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
 import { api } from './api/rest.js';
 import { useDiscardUnsentNewChats } from './lib/unsentNewChat.js';
-import { CHAT_INDEX_STALE_EVENT, PatchWs, defaultWsUrl, setActiveWs } from './api/ws.js';
+import { setActiveWs } from './api/ws.js';
+import { CHAT_INDEX_STALE_EVENT } from './connection/chatEvents.js';
+import { createWebConnection } from './connection/index.js';
 import {
   startVoiceNote,
   sendVoiceNote,
@@ -123,7 +128,6 @@ import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { useNotificationLevelSync } from './lib/useNotificationLevelSync.js';
-import { loadChatList, saveChatList } from './lib/chatListCache.js';
 // The last dictate-chord press went to a Pad, so its release is not a voice note's.
 let padChordDown = false;
 
@@ -150,7 +154,7 @@ export function AppShell(): JSX.Element {
   const zen = useZenMode();
   // A provider's CLI goes onto a host once the user has connected that provider.
   useInstallPickedProviders();
-  const wsRef = useRef<PatchWs | null>(null);
+  const wsRef = useRef<Connection | null>(null);
   const { running: batchRunning } = useBatchView();
   // A running batch keeps the sidebar on screen: collapsing it is remembered, not obeyed, until the batch ends.
   const sidebarCollapsed = useUiStore((s) => s.sidebarCollapsed) && !batchRunning;
@@ -183,30 +187,6 @@ export function AppShell(): JSX.Element {
     return () => window.removeEventListener(CHAT_INDEX_STALE_EVENT, reload);
   }, [queryClient]);
 
-  // Device copy (spec/05 § Loading): paint the list from this device before any
-  // network call, and keep the copy current from the store once the server's
-  // list has landed. `seedFromDeviceCopy` does nothing after the server speaks.
-  useEffect(() => {
-    let cancelled = false;
-    void loadChatList().then((rows) => {
-      if (!cancelled && rows) useChatStore.getState().seedFromDeviceCopy(rows);
-    });
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const unsubscribe = useChatStore.subscribe((state, prev) => {
-      if (!state.hydrated || state.chats === prev.chats) return;
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(
-        () => void saveChatList(Object.values(useChatStore.getState().chats)),
-        1000,
-      );
-    });
-    return () => {
-      cancelled = true;
-      if (timer !== null) clearTimeout(timer);
-      unsubscribe();
-    };
-  }, []);
-
   // Cold-start: GET /api/chats → hydrate sidebar BEFORE the WS arrives.
   const { error: chatsError, isSuccess: chatsLoaded } = useQuery({
     queryKey: ['chats'],
@@ -215,12 +195,10 @@ export function AppShell(): JSX.Element {
 
   // The snapshot above leaves snoozed chats out; the sidebar folds them into
   // their project, so they follow it in (after it, because hydrate replaces).
-  // With both in, the device copy is pruned to them.
   const { error: snoozedError } = useQuery({
     queryKey: ['chats-snoozed'],
     queryFn: async () => {
       await loadSnoozedChats();
-      await pruneDeviceCopy();
       return true;
     },
     enabled: chatsLoaded,
@@ -251,7 +229,7 @@ export function AppShell(): JSX.Element {
       if (!Array.isArray(r.folders)) {
         throw new Error(`malformed folder roster: ${JSON.stringify(r)}`);
       }
-      useChatStore.getState().setFolderRoster(r.folders);
+      useSidebarStore.getState().setFolderRoster(r.folders);
       return r;
     },
   });
@@ -285,7 +263,10 @@ export function AppShell(): JSX.Element {
     void usePreferencesStore
       .getState()
       .load()
-      .catch((e: Error) => pushError(errorCopy.title('loadSettingsFailed'), { detail: e }));
+      .then(() => {
+        const { error } = usePreferencesStore.getState();
+        if (error !== null) pushError(errorCopy.title('loadSettingsFailed'), { detail: error });
+      });
   }, [pushError]);
 
   // Info and ok toasts do not follow the person to another view; an error stays
@@ -303,7 +284,7 @@ export function AppShell(): JSX.Element {
 
   // Open the WS once.
   useEffect(() => {
-    const ws = new PatchWs(defaultWsUrl());
+    const ws = createWebConnection();
     wsRef.current = ws;
     setActiveWs(ws);
     ws.connect();
@@ -784,16 +765,13 @@ export function AppShell(): JSX.Element {
             if (!perm || perm.requestId !== requestId) {
               throw new Error(`no voice permission for request ${requestId}`);
             }
-            permissionDeliveryTracker.send(
-              {
-                type: 'chat.permission_response',
-                chatId: perm.chatId,
-                requestId,
-                approve,
-                decision: approve ? 'approve' : 'deny',
-              },
-              (event) => wsRef.current?.send(event),
-            );
+            permissionResponses.send({
+              type: 'chat.permission_response',
+              chatId: perm.chatId,
+              requestId,
+              approve,
+              decision: approve ? 'approve' : 'deny',
+            });
             // Tapping Approve/Deny on the in-voice banner must resolve the
             // SAME pending request the inline message-list card shows — not
             // just dismiss the banner. Optimistically flip the inline card

@@ -6,8 +6,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { ChatSignInBanner } from '../components/ChatSignInBanner.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { clearSharedAccounts, setSharedAccounts } from './presenceHelpers.js';
 
 const waiting = { state: 'waiting_for_sign_in', since: 1, reason: 'not_signed_in' };

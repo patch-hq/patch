@@ -1,6 +1,5 @@
+import { hostNameOf, type HostPresence } from '@patch/client';
 // How a host is named and ordered wherever Settings lists hosts.
-
-import { hostNameOf, type HostPresence } from '../../stores/presenceStore.js';
 
 /** A host's name, or its id until it has reported one — never an invented name. */
 export function hostLabel(h: HostPresence): string {

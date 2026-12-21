@@ -5,11 +5,11 @@ import { ErrorDetail } from './ErrorDetail.js';
 
 /** The host is still reading the folder: the picker asks again until it answers. */
 export const isStillOpening = (err: unknown): boolean =>
-  err instanceof ApiError && err.message === 'still_opening';
+  err instanceof ApiError && err.code === 'still_opening';
 
 /** A failed folder listing, said in a sentence with the code behind Details. */
 export function BrowseError({ err }: { err: unknown }): JSX.Element {
-  const code = err instanceof ApiError ? err.message : '';
+  const code = err instanceof ApiError ? err.code : '';
   const message =
     err instanceof ApiError
       ? ((err.body as { message?: string } | null)?.message ?? '')

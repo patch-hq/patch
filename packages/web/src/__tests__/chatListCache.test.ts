@@ -8,7 +8,7 @@ import {
   clearChatList,
   __resetChatListCacheForTests,
 } from '../lib/chatListCache.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 const row = (chatId: string, over: Partial<ChatRow> = {}): ChatRow =>
   ({

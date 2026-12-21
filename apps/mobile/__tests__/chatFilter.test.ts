@@ -3,12 +3,12 @@
 // case-insensitive, trimmed, preserving the incoming order.
 import { describe, it, expect } from 'vitest';
 import { filterChats } from '../src/lib/chatFilter';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 function row(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {
     name: null,
-    preview: null,
+    lastReply: undefined,
     folder: '',
     chatStatus: { state: 'idle', since: 0 },
     status: 'archived',
@@ -21,9 +21,9 @@ function row(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
 
 describe('filterChats (mobile)', () => {
   const rows = [
-    row({ chatId: 'a1', name: 'Pancake recipe', preview: 'maple syrup' }),
-    row({ chatId: 'a2', name: 'Sea essay', preview: 'the ocean tides' }),
-    row({ chatId: 'a3', name: null, preview: 'talking about PANCAKES again' }),
+    row({ chatId: 'a1', name: 'Pancake recipe', lastReply: 'maple syrup' }),
+    row({ chatId: 'a2', name: 'Sea essay', lastReply: 'the ocean tides' }),
+    row({ chatId: 'a3', name: null, lastReply: 'talking about PANCAKES again' }),
   ];
 
   it('returns the full list for an empty query', () => {

@@ -6,15 +6,15 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { findHost, byType, renderRN as renderRNRaw, actAsync, flush } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
-import { useUiStore } from '../src/stores/uiStore';
 import {
+  useChatStore,
+  usePresenceStore,
   setComposerDraft,
   getComposerDraft,
   useComposerDraftStore,
-} from '../src/lib/composerDraft';
+} from '@patch/client';
+import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));
@@ -46,7 +46,8 @@ function renderRN(element: React.ReactElement): ReactTestRenderer {
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

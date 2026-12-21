@@ -1,5 +1,6 @@
 // Settings → Chats: the automatic AI job switches, which are not usage settings.
 
+import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -8,11 +9,11 @@ import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { ChatsPage } from '../src/components/settings/ChatsSection';
 import { renderRN, findHost, byTestId, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { useReadAloud } from '../src/lib/readAloud';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({ api: { setPreferences: vi.fn() } }));
+mockClientApi({ setPreferences: vi.fn() });
 
 const mounted: ReactTestRenderer[] = [];
 afterEach(() => {
@@ -105,9 +106,7 @@ describe('mobile Settings → Chats — Account for automatic jobs', () => {
 
   it('shows an account it no longer holds as it is, never as Automatic', async () => {
     const data = seedSettings();
-    useSettingsStore.setState({
-      data: { ...data, preferences: { ...data.preferences, backgroundAccount: 'gone' } },
-    });
+    putSettings({ ...data, preferences: { ...data.preferences, backgroundAccount: 'gone' } });
     const r = renderRN(<ChatsPage />);
     mounted.push(r);
     await flush();

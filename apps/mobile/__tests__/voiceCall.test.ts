@@ -6,6 +6,7 @@
 // FakeCallTransport double for the native session (its microphone, heartbeat
 // echo and playback are native: CallTransport.kt, CallFramesTest.kt).
 
+import { callCommands } from '@patch/client';
 import { onAppEvent } from '../src/lib/appEvents';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { micNeedsPrompt } from './testUtils/permissionPrompt';
@@ -28,9 +29,9 @@ const voiceTokenMock = vi.fn(async () => ({
   expiresAt: 0,
 }));
 import { toastText } from './helpers/errorTitle';
-import { callCommands } from '../src/lib/callCommands';
 import { clearCalls, fakeHost, reviseCall } from './testUtils/calls';
 import { android } from './testUtils/callOutputs';
+import { putSettings } from './testUtils/settingsFixtures';
 
 const theCall = () => Object.values(useVoiceStore.getState().calls.calls)[0]!;
 
@@ -111,10 +112,7 @@ afterEach(() => {
 // reads the account's one call mode.
 describe('startCall follows the account call mode', () => {
   const withMode = async (callMode: 'proxy' | 'direct' | null): Promise<void> => {
-    const { useSettingsStore } = await import('../src/stores/settingsStore');
-    useSettingsStore.setState({
-      data: callMode === null ? null : ({ preferences: { callMode } } as never),
-    } as never);
+    putSettings(callMode === null ? null : ({ preferences: { callMode } } as never));
   };
 
   it('proxy opens a voice agent call and never a direct one', async () => {
@@ -205,7 +203,7 @@ describe('every way a call ends takes its notification with it', () => {
 
 describe('the call notification names the chat', () => {
   it('sends the chat title, not its id, and follows a rename', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await import('@patch/client');
     useChatStore.setState({
       chats: { c1: { chatId: 'c1', name: 'Manager', folder: '', hostId: 'h1' } },
     } as never);

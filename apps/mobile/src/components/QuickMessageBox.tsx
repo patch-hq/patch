@@ -2,9 +2,9 @@
 // Pad on the phone so a message can go to the chat without leaving the page.
 // Deliberately bare: no model, attachments or other composer options.
 
+import { sendMessage } from '../lib/outbox';
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { sendMessage } from '../lib/outbox';
 import { space, typography, useTheme } from '../lib/theme';
 
 export function QuickMessageBox({ chatId }: { chatId: string }): React.ReactElement {

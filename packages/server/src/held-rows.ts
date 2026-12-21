@@ -4,7 +4,7 @@
 
 import type { Logger } from 'pino';
 import type { TurnDetails } from './chat-facts.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import type { Roster } from './roster.js';
 
 /** Rows held at once; the least recently used that is not in use is dropped past it. */

@@ -1,3 +1,5 @@
+import { addressWordOrNull } from '@patch/client';
+import { surfaceIdOf } from './surfaceId';
 // The agent call's line on this phone (spec/07 § A dropped call comes back): each
 // attempt's session, opened and read here. The session itself — the audio socket,
 // the microphone streaming up it as `audio.pcm16` frames, the echo of every host
@@ -30,7 +32,7 @@ import { playCallSound } from './callSounds';
 import { flushCallPlayback, openCallTransport, type CallTransport } from './callTransport';
 import { holdCallService } from './callService';
 import { quiet } from './callSurface';
-import { addressWordOrNull, handsFreeFollowUpSeconds, handsFreeSpeech } from './preferences';
+import { handsFreeFollowUpSeconds, handsFreeSpeech } from './preferences';
 import { pushVoiceError } from './voiceErrors';
 import { emitAppEvent } from './appEvents';
 import { ensurePermission } from './permissionGate';
@@ -159,7 +161,7 @@ export async function openAttempt(
       type: 'audio.session_start' as const,
       sessionId: tok.sessionId,
       accountId: me.account.accountId,
-      surfaceId: me.surface.surfaceId,
+      surfaceId: surfaceIdOf(me),
       surfaceKind: 'mobile' as const,
       chatId,
       role: 'voice-call' as const,

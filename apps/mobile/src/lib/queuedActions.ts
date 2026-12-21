@@ -2,7 +2,7 @@
 // message: remove it, run it next (interrupting the running turn), or replace
 // its text. Mirrors the web ChatRoute handlers, over the same wire frames.
 
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { getWs } from '../api/ws';
 import { type FailedVerb, errorCopy } from '@patch/wire';

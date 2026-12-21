@@ -6,8 +6,7 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { clearHosts, reportAccount } from './presenceHelpers.js';
 
 function mount(chatStatus: Record<string, unknown>, text: string): HTMLElement {

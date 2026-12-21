@@ -20,9 +20,8 @@ import {
   retiredModelNotice,
 } from '@patch/wire';
 import { openNewChatHere } from '../../../lib/chatActions';
-import { useSettingsStore } from '../../../stores/settingsStore';
 import { useUiStore } from '../../../stores/uiStore';
-import type { ChatRow } from '../../../stores/types';
+import { type ChatRow, usePreferencesStore } from '@patch/client';
 import { useOfflineBanner } from '../../OfflineBanner';
 import type { StatusItem } from './types';
 
@@ -85,7 +84,7 @@ export function clock(ms: number): string {
 /** Signed out of this chat's provider: no account connected at all, or the chat waits on a signed-out one. */
 function useSignedOutItem(row: ChatRow | undefined): StatusItem | null {
   const router = useRouter();
-  const secrets = useSettingsStore((s) => s.data?.shared?.secrets);
+  const secrets = usePreferencesStore((s) => s.shared?.secrets);
   if (!row) return null;
   const label = providerLabelForModel(row.model);
   let summary: string | null = null;

@@ -75,7 +75,10 @@ export function startPhoneDictation(
       (async (): Promise<void> => {
         const uri = await writeWav(pcm, `tidy-${segments.length}`);
         try {
-          const { transcript } = await api.voiceTranscribe(uri, { engine: 'whisper' });
+          const { transcript } = await api.voiceTranscribe(
+            { name: 'dictation.wav', source: { uri, mimeType: 'audio/wav' } },
+            { engine: 'whisper' },
+          );
           const t = transcript.trim();
           if (t.length > 0) {
             segment.tidied = t;

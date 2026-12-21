@@ -2,11 +2,12 @@
 // in). The server runs the sign-in and keeps its secrets; the phone opens the
 // address, shows the code, and reports back.
 
+import { usePreferencesStore } from '@patch/client';
+import type { ChatGPTSignInStarted } from '@patch/client';
 import React from 'react';
 import { Linking, View } from 'react-native';
-import { api, type ChatGPTSignInStarted } from '../../api/rest';
+import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { problemText } from './sharedWrite';
 import { ButtonRow, ErrorLine, Field, Muted, SettingsButton } from './ui';
 
@@ -39,7 +40,7 @@ export function ChatGPTSignInFlow({ accountId, onDone }: Props): React.ReactElem
             const res = await api.chatgptSignInStatus(started.signInId);
             if (!live.current) return;
             if (res.status === 'complete') {
-              useSettingsStore.getState().applyShared(res.state);
+              usePreferencesStore.getState().apply(res.state);
               setStarted(null);
               onDone?.();
             } else if (res.status === 'failed') {
@@ -143,7 +144,7 @@ export function ClaudeSignInFlow({ accountId, onDone }: Props): React.ReactEleme
         code: code.trim(),
         ...(accountId ? { accountId } : {}),
       });
-      useSettingsStore.getState().applyShared(state);
+      usePreferencesStore.getState().apply(state);
       setStarted(null);
       onDone?.();
     } catch (e) {

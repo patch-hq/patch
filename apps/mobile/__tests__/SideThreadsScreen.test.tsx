@@ -3,6 +3,7 @@
 // reconciler. Mirrors web's SideThreadsPanel.test.tsx.
 
 import React from 'react';
+import '../src/lib/outbox';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,
@@ -14,8 +15,8 @@ import {
   byTestId,
 } from './testUtils/render';
 import { SideThreadsScreen } from '../src/components/SideThreadsScreen';
-import { useChatStore } from '../src/stores/chatStore';
-import { useSideThreadsStore, DRAFT_TAB_ID } from '../src/stores/sideThreadsStore';
+import { useChatStore, DRAFT_TAB_ID } from '@patch/client';
+import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
 import { openSideThreadDraft, openExistingSideThread } from '../src/lib/sideThreadActions';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
@@ -24,8 +25,6 @@ const wsMock = vi.hoisted(() => ({
   send: vi.fn(),
   safeSend: vi.fn(),
   requestHistory: vi.fn(),
-  reportFocus: vi.fn(),
-  restoreFromCache: vi.fn(),
 }));
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 

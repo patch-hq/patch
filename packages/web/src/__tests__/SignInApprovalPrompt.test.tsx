@@ -3,13 +3,15 @@ import { render, cleanup, screen, fireEvent, waitFor, act } from '@testing-libra
 import type { SignInContext } from '@patch/wire';
 import { SignInApprovalPrompt } from '../components/SignInApprovalPrompt.js';
 import { api, ApiError } from '../api/rest.js';
-import { useSignInStore } from '../stores/signInStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { usePresenceStore, useSignInStore } from '@patch/client';
 
 beforeEach(() => {
   useSignInStore.getState().reset();
   usePresenceStore.getState().setIdentity('acct', 'srf');
-  vi.spyOn(api, 'signInPending').mockResolvedValue({ requests: [] });
+  // The server lists the requests it has put to this surface, and these tests put them in the store.
+  vi.spyOn(api, 'signInPending').mockImplementation(async () => ({
+    requests: useSignInStore.getState().requests as never,
+  }));
 });
 afterEach(() => {
   cleanup();
@@ -65,6 +67,14 @@ describe('SignInApprovalPrompt', () => {
     expect((await screen.findByTestId('signin-prompt')).textContent).toContain(
       'Safari on an iOS device',
     );
+  });
+
+  it('drops a request the server no longer lists', async () => {
+    useSignInStore.getState().replace([{ id: 'r5', label: 'x', expiresAt: soon() }], 0);
+    vi.spyOn(api, 'signInPending').mockResolvedValue({ requests: [] });
+    render(<SignInApprovalPrompt />);
+    await waitFor(() => expect(useSignInStore.getState().requests).toEqual([]));
+    expect(screen.queryByTestId('signin-prompt')).toBeNull();
   });
 
   it('shows a failed answer instead of swallowing it', async () => {

@@ -5,14 +5,14 @@
 
 import React, { type ReactElement } from 'react';
 import { View } from 'react-native';
-import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
 import { useUiStore } from '../../../stores/uiStore';
-import type { ChatRow } from '../../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { AwareLine } from './AwareLine';
 import { StatusSheet } from './StatusSheet';
 import { StatusStrip } from './StatusStrip';
 import { useChatStatus } from './useChatStatus';
+import { useBrowserViewStore } from '../../../stores/browserViewStore';
 
 export function ChatStatus({
   chatId,
@@ -31,7 +31,7 @@ export function ChatStatus({
   );
   // The kind of the chip that opened the sheet; null while it is closed.
   const [focus, setFocus] = React.useState<string | null>(null);
-  const browserOpen = useBrowserHandoffStore((s) => s.views[chatId] === 'open');
+  const browserOpen = useBrowserViewStore((s) => s.views[chatId] === 'open');
   // "Add tasks" in the ⋯ menu opens the sheet on that row.
   const summoned = useUiStore((s) => (s.taskAddChatId === chatId ? 'tasks' : null));
   React.useEffect(() => {

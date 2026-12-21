@@ -6,6 +6,7 @@
 // with `host.settings`; a host that cannot hear
 // them is refused up front, naming it.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -23,19 +24,17 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   reportHost,
   resetHosts,
   seedSettings,
   settingsFixture,
 } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
-vi.mock('../src/api/rest', () => ({
-  api: { settings: vi.fn(), setPreferences: vi.fn(), models: vi.fn() },
-}));
+mockClientApi({ settings: vi.fn(), setPreferences: vi.fn(), models: vi.fn() });
 
 const CATALOGUE = [
   { id: 'claude-opus-5', label: 'Opus 5' },
@@ -86,7 +85,7 @@ beforeEach(() => {
   send.mockReset();
   __clearLastAlert();
   __resetRouterMock();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
     .mockReset()
@@ -192,11 +191,11 @@ describe('Agent page: Model for new chats', () => {
   });
 
   it('draws a loading affordance until settings load, then the failure', async () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     const r = await renderAgent();
     expect(get(r, 'agent-defaults-loading')).toBeTruthy();
     expect(query(r, 'default-model')).toBeNull();
-    await actAsync(() => useSettingsStore.setState({ error: 'HTTP 502' }));
+    await actAsync(() => usePreferencesStore.setState({ error: 'HTTP 502' }));
     expect(textOf(get(r, 'agent-defaults-error'))).toBe('Couldn’t load settings: HTTP 502');
   });
 });

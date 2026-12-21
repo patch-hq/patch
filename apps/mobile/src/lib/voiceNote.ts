@@ -30,13 +30,12 @@ import { Keyboard } from 'react-native';
 import { api } from '../api/rest';
 import { useVoiceStore, type VoiceNoteMode } from '../stores/voiceStore';
 import { useUiStore } from '../stores/uiStore';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { ensurePermission } from './permissionGate';
 import { ensureDictationReady } from './voiceReadiness';
 import { startMicCapture, stopMicCapture } from './voiceMic';
 import { startDictationPreview, type DictationPreview } from './dictationPreview';
 import { errorCopy } from '@patch/wire';
-import { untilAnswered } from '@patch/wire';
 
 let _recording: AudioRecorder | null = null;
 // Live-words leg (spec/07 § Live transcript): an audio session opened alongside
@@ -223,19 +222,22 @@ export async function endVoiceNote(send: boolean): Promise<void> {
 
   console.log(`[patch-voice] note uploading clip chatId=${chatId} uri=${uri}`);
   try {
-    const { transcript } = await untilAnswered(() => api.voiceNote(chatId, uri));
+    const { transcript } = await api.voiceNote(chatId, {
+      name: 'voice-note.m4a',
+      source: { uri, mimeType: 'audio/m4a' },
+    });
     console.log(`[patch-voice] note transcribed + turn submitted: "${transcript}"`);
     // Echo the transcribed turn into the chat timeline. The host streams back
     // ONLY the assistant reply — never a live echo of the user's own input — so
     // without this the user never sees what they said (the transcript vanished
     // the instant the overlay closed). Mirrors the composer's optimistic send
-    // (appendLocalUserMessage + localId); the persisted `[voice • mobile]` copy
+    // (addLocalMessage + localId); the persisted `[voice • mobile]` copy
     // reconciles against it by content on replay (chatStore.stripVoicePrefix).
     const text = transcript.trim();
     if (text) {
       const localId = `voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const chat = useChatStore.getState();
-      chat.appendLocalUserMessage(chatId, text, localId, undefined, {
+      chat.addLocalMessage(chatId, text, localId, undefined, undefined, {
         dedupeAgainstPersisted: true,
       });
       // The upload already returned 200 — the turn IS delivered (the host

@@ -20,12 +20,11 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { webhookPreset } from '@patch/wire/jobs';
 import { lightColors } from '../src/lib/theme';
+import { putSettings } from './testUtils/settingsFixtures';
 
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
@@ -44,9 +43,7 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 beforeEach(() => {
-  useSettingsStore.setState({
-    data: { preferences: { timezone: 'Europe/London' } } as never,
-  });
+  putSettings({ preferences: { timezone: 'Europe/London' } });
   vi.mocked(api.getJob).mockReset();
   vi.mocked(api.createJob).mockReset();
   vi.mocked(api.patchJob).mockReset();
@@ -166,9 +163,7 @@ describe('JobEditor — trigger type: cron (default)', () => {
   // the editor has to show and let you change it, and the readout has to say
   // which zone the "Runs …" line is talking about.
   it('shows a Timezone field seeded with the account’s zone, echoed in the preview', async () => {
-    useSettingsStore.setState({
-      data: { preferences: { timezone: 'Europe/Paris' } } as never,
-    });
+    putSettings({ preferences: { timezone: 'Europe/Paris' } });
     const r = renderRN(<JobEditor />);
     await flush();
     const tz = findHost(r.root, byTestId('job-cron-timezone'));

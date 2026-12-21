@@ -1,11 +1,10 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
-import { backRecord, errorCopy, type SnoozeRecord, type WireEvent } from '@patch/wire';
+import { backRecord, errorCopy, type SnoozeRecord } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, openChat, useChatStore } from '@patch/client';
 import { useMarkChatRead } from './useMarkChatRead.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/transcriptCache.js';
+import { chatPlatform } from '@patch/client';
 
 /**
  * What opening a chat does: mark it read, tell the server it was
@@ -14,7 +13,7 @@ import { loadTranscript, dropTranscript, setBranch, trimCache } from '../lib/tra
  */
 export function useChatOpen(
   chatId: string,
-  ws: PatchWs | null,
+  ws: Connection | null,
   focused: boolean,
   snoozeRecords: readonly SnoozeRecord[] | undefined,
 ): { editedToBranchRef: MutableRefObject<string | null> } {
@@ -44,31 +43,9 @@ export function useChatOpen(
   // what lies beyond the span it covers.
   useEffect(() => {
     if (!ws) return;
-    let cancelled = false;
-    void (async () => {
-      const cached = await loadTranscript(chatId);
-      if (cancelled) return;
-      if (cached) {
-        cachedBranch.current = cached.branchId;
-        useChatStore.getState().applyEvents(cached.events as WireEvent[]);
-        // Answers to cached questions carry no seq: re-apply them or the cards come back blank.
-        for (const r of cached.resolutions) {
-          for (const step of r.steps) {
-            useChatStore
-              .getState()
-              .resolvePermission(chatId, r.requestId, step.decision, step.answers, {
-                fromCache: true,
-              });
-          }
-        }
-        ws.history.restore(chatId, cached.span);
-      }
-      ws.requestHistory(chatId);
-    })();
-    void trimCache();
-    return () => {
-      cancelled = true;
-    };
+    void openChat(ws, chatId).then((branchId) => {
+      cachedBranch.current = branchId;
+    });
   }, [chatId, ws]);
 
   // The host's active branch says which track the chat is on. A cache painted
@@ -81,21 +58,20 @@ export function useChatOpen(
         `[patch] cached transcript for ${chatId} is branch ${stale}, host says ${activeBranchId} — refetching`,
       );
       cachedBranch.current = null;
-      void dropTranscript(chatId);
       // An edit made on this screen already trimmed the old track and is
       // streaming the new one in; replaying here would draw the edited message
       // above the turns before it. The cache is still dropped.
       if (editedToBranchRef.current === activeBranchId) {
         editedToBranchRef.current = null;
         cachedBranch.current = activeBranchId;
-        void setBranch(chatId, activeBranchId);
+        chatPlatform().persistence.setBranch(chatId, activeBranchId);
         return;
       }
       ws.restartHistory(chatId);
       return;
     }
     cachedBranch.current = activeBranchId;
-    void setBranch(chatId, activeBranchId);
+    chatPlatform().persistence.setBranch(chatId, activeBranchId);
   }, [chatId, ws, activeBranchId]);
 
   return { editedToBranchRef };

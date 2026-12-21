@@ -7,15 +7,18 @@ import { render, screen, fireEvent, cleanup, act, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import {
+  useChatStore,
+  usePresenceStore,
+  useComposerDraftStore,
+  DRAFT_TAB_ID,
+  type ChatEventEntry,
+} from '@patch/client';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { useSideThreadsStore, DRAFT_TAB_ID } from '../stores/sideThreadsStore.js';
+import { useSideThreadsStore } from '../stores/sideThreadsStore.js';
 import { setActiveWs } from '../api/ws.js';
 import * as imageResizeModule from '../lib/imageResize.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -86,6 +89,7 @@ const TWO_TRACKS = {
 
 beforeEach(() => {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c-fork');
   useUiStore.getState().clearToasts();
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('d1', true);

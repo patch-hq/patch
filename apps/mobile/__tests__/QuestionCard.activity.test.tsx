@@ -5,7 +5,7 @@ import React from 'react';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { renderRN, findHost, byTestId, actSync } from './testUtils/render';
 import { QuestionCard } from '../src/components/QuestionCard';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const entry: ChatEventEntry = {
   seq: 1,

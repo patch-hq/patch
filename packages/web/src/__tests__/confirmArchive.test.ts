@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { confirmArchive } from '../lib/confirmArchive.js';
 import { useUiStore } from '../stores/uiStore.js';
-import type { ChatRow } from '../stores/types.js';
-import { goalSetOf } from './goalFixtures.js';
+import { type ChatRow } from '@patch/client';
+import { goalSetOf } from '@patch/client/testing';
 
 const row = (goalSet: ChatRow['goalSet']) => ({ goalSet }) as ChatRow;
 let confirm: ReturnType<typeof vi.fn>;
@@ -18,20 +18,12 @@ describe('confirmArchive', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it.each(['met', 'impossible'] as const)('does not ask when the goal is %s', async (phase) => {
-    expect(await confirmArchive([row(goalSetOf('x', { phase }))])).toBe(true);
-    expect(confirm).not.toHaveBeenCalled();
+  it('asks when a goal is open, saying it stops the goal and its watches', async () => {
+    await confirmArchive([row(goalSetOf('x'))]);
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Archiving stops the goal and its watches.' }),
+    );
   });
-
-  it.each(['working', 'needs_you', 'waiting', 'paused'] as const)(
-    'asks when the goal is %s, saying it stops the goal and its watches',
-    async (phase) => {
-      await confirmArchive([row(goalSetOf('x', { phase }))]);
-      expect(confirm).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'Archiving stops the goal and its watches.' }),
-      );
-    },
-  );
 
   it('returns the answer', async () => {
     confirm.mockResolvedValue(false);

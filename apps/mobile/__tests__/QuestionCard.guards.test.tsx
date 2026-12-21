@@ -6,7 +6,7 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, update, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 import { QuestionCard } from '../src/components/QuestionCard';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const NOW = 1_700_000_000_000;
 const questions = [

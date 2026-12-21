@@ -21,8 +21,7 @@ import ChatDoc from '../app/chats/[chatId]/doc';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearLastAlert, __getLastAlert, __pressBack } from './stubs/react-native';
 import { ApiError } from '../src/api/rest';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 
 const h = vi.hoisted(() => ({
   read: vi.fn(),
@@ -39,7 +38,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../src/api/rest', async (orig) => ({
   ...(await orig<typeof import('../src/api/rest')>()),
   api: {
-    chatFileRead: h.read,
+    getFileContent: h.read,
     getDoc: h.getDoc,
     docAction: h.docAction,
     convertDocx: h.convert,
@@ -51,7 +50,8 @@ vi.mock('../src/lib/chatFileWrite', () => ({
   confirmWritten: h.confirm,
 }));
 vi.mock('../src/lib/docExport', () => ({ saveExport: h.saveExport }));
-vi.mock('../src/lib/composerDraft', () => ({
+vi.mock('@patch/client', async (importActual) => ({
+  ...(await importActual<typeof import('@patch/client')>()),
   getComposerDraft: h.getDraft,
   setComposerDraft: h.setDraft,
 }));
@@ -251,14 +251,14 @@ describe('saving', () => {
 
   it('a send failure is reported with its reason', async () => {
     h.write.mockImplementationOnce(() => {
-      throw new Error('PatchWs: not connected');
+      throw new Error('Connection: not connected');
     });
     const r = await open();
     type(r, 'my edit');
     await press(r, 'doc-save');
     expect(__getLastAlert()).toMatchObject({
       title: 'Save failed',
-      message: 'PatchWs: not connected',
+      message: 'Connection: not connected',
     });
     expect(hasText(r.root, 'plan.md ●')).toBe(true);
   });
@@ -462,7 +462,11 @@ describe('selection', () => {
 
 describe('export', () => {
   beforeEach(() => {
-    h.exportDoc.mockResolvedValue({ base64: 'QUJD', filename: 'plan.docx', warnings: [] });
+    h.exportDoc.mockResolvedValue({
+      bytes: new TextEncoder().encode('ABC').buffer,
+      filename: 'plan.docx',
+      warnings: [],
+    });
     h.saveExport.mockResolvedValue({ status: 'saved', uri: 'content://x' });
   });
 
@@ -489,7 +493,7 @@ describe('export', () => {
 
   it('names images the export could not embed', async () => {
     h.exportDoc.mockResolvedValue({
-      base64: 'x',
+      bytes: new ArrayBuffer(0),
       filename: 'plan.pdf',
       warnings: ['img.png missing'],
     });

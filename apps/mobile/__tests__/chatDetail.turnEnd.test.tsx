@@ -1,12 +1,11 @@
 // app/chats/[chatId].tsx — the line under a turn a person ended, and the goal hold (spec/15 § Chat detail).
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, actSync, findAllHost, byTestId } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore, clearComposerDraft } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { clearComposerDraft } from '../src/lib/composerDraft';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 vi.mock('../src/api/rest', () => ({
@@ -23,8 +22,6 @@ vi.mock('../src/api/ws', () => ({
     send: sendMock,
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
@@ -36,10 +33,11 @@ const apply = (e: Parameters<ReturnType<typeof useChatStore.getState>['applyEven
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useUiStore.setState({ errors: [] });
   clearComposerDraft('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
   useChatStore.getState().hydrate([
     {
@@ -55,6 +53,7 @@ beforeEach(async () => {
   ]);
   apply({ type: 'chat.message', chatId: 'c1', seq: 1, role: 'user', content: 'running turn' });
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 const status = (state: string, extra: Record<string, unknown> = {}): void =>

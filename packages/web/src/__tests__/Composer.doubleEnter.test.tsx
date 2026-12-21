@@ -5,11 +5,11 @@
 // (`onSend` resolving), so for that window the composer still held a sendable
 // attachment and a second ⏎ sent the same message again, queued behind the first.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { api } from '../api/rest.js';
@@ -32,7 +32,7 @@ describe('Composer — ⏎ pressed twice quickly', () => {
       ref: {
         id: 'srv-1',
         name: file.name,
-        mimeType: file.type,
+        mimeType: (file.source as File).type,
         kind: 'image',
         url: `/api/chats/${chatId}/attachment/srv-1`,
       },

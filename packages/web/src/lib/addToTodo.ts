@@ -5,10 +5,11 @@
 // NO FALLBACK: any upload or write failure throws; the caller surfaces it and
 // keeps the input.
 
+import { attachmentFile } from './attachmentFile.js';
 import type { AttachmentRef } from '@patch/wire';
 import { todoItemFrom } from '@patch/wire/todo-item';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { downscaleImageFile } from './imageResize.js';
 import type { OutgoingFile } from './outgoingAttachments.js';
 
@@ -31,7 +32,7 @@ export async function addToTodoList(
     if (!a.file) throw new Error(`attachment ${a.name} has neither an uploaded ref nor its bytes`);
     const downscaled = a.kind === 'image' ? await downscaleImageFile(a.file) : a.file;
     const model = downscaled === a.file ? undefined : downscaled;
-    const { ref } = await api.uploadAttachment(chatId, a.file, model);
+    const { ref } = await api.uploadAttachment(chatId, attachmentFile(a.file, model));
     refs.push({ id: ref.id, name: ref.name, mimeType: ref.mimeType, kind: ref.kind });
   }
   const item = todoItemFrom(text, refs);

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { Job } from '@patch/wire/jobs';
-import { JOBS_CACHE_KEY, loadCachedJobs } from '../../../lib/jobsCache.js';
+import { JOBS_CACHE_KEY, loadCachedJobs } from '@patch/client';
 import { NO_JOB_FILTER } from '../../../lib/jobFilter.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
@@ -270,7 +270,7 @@ describe('read cache', () => {
   it('paints the cached list at once, then swaps in the live one', async () => {
     window.localStorage.setItem(
       JOBS_CACHE_KEY,
-      JSON.stringify({ jobs: [makeJob({ id: 'a', name: 'cached-job' })] }),
+      JSON.stringify([makeJob({ id: 'a', name: 'cached-job' })]),
     );
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -284,6 +284,6 @@ describe('read cache', () => {
     release();
     await waitFor(() => expect(screen.getByText('live-job')).toBeTruthy());
     expect(screen.queryByText('cached-job')).toBeNull();
-    expect(loadCachedJobs<{ id: string }>()?.jobs[0]?.id).toBe('b');
+    expect(loadCachedJobs<{ id: string }>()?.[0]?.id).toBe('b');
   });
 });

@@ -9,11 +9,10 @@ import { setLaunch } from './callDriver';
 import { callInTheWay, callSurface } from './callSurface';
 import { openCallService } from './callService';
 import { startDirectCall } from './directCall';
-import { addressWordOrNull, voiceAgentOrNull } from './preferences';
+import { voiceAgentOrNull } from './preferences';
 import { callEngineLabel } from './voiceEngine';
 import { ensureVoiceReady } from './voiceReadiness';
-import { useChatStore } from '../stores/chatStore';
-import { useSettingsStore } from '../stores/settingsStore';
+import { addressWordOrNull, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { useVoiceStore } from '../stores/voiceStore';
 
@@ -84,8 +83,8 @@ export function startVoiceCall(
 export async function startCall(chatId: string): Promise<void> {
   // A call live on another chat comes here instead of nothing happening (spec/07 § A call stays on its chat).
   if (callSurface.switchTo(chatId)) return;
-  const prefs = useSettingsStore.getState().data?.preferences;
-  if (!prefs) {
+  const { loaded, preferences: prefs } = usePreferencesStore.getState();
+  if (!loaded) {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }

@@ -1,13 +1,13 @@
 // Settings → Account: which account and server this surface is on, and taking
 // this surface off it.
 
+import { usePreferencesStore } from '@patch/client';
 import { useMemo, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { timeZoneChoices, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { forgetAccountOnDevice } from '../../lib/forgetAccountOnDevice.js';
 import { Toggle } from '../../components/Toggle.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { patchShared } from './sharedWrite.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { OpenAtLoginRow } from './OpenAtLoginRow.js';

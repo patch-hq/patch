@@ -1,53 +1,23 @@
-// PatchWs dispatch for the frames the reorganised Settings depends on:
+// Connection dispatch for the frames the reorganised Settings depends on:
 //   - `host.removed` — the server dropped a host from the account (Settings
 //     → Hosts → Remove on ANY surface); every surface forgets it.
 //   - `memories.changed` — the account's memories changed; an open Memories
 //     page reads its list again.
 // Driven through a fake WebSocket exactly as ws.test.ts does.
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { MEMORIES_CHANGED_EVENT, PatchWs, setActiveWs, STORE_BATCH_MS } from '../api/ws.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { STORE_BATCH_MS, usePresenceStore } from '@patch/client';
+import { MEMORIES_CHANGED_EVENT } from '../connection/accountEvents.js';
+import { setActiveWs } from '../api/ws.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { reportHost } from './presenceHelpers.js';
 
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 0;
-  url: string;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWS.instances.push(this);
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-    this.emit('close', {});
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  open(): void {
-    this.readyState = 1;
-    this.emit('open', {});
-  }
-  receive(payload: unknown): void {
-    this.emit('message', { data: JSON.stringify(payload) });
-  }
-}
-
-async function connectAndOpen(url = 'ws://test/ws'): Promise<{ ws: PatchWs; fake: FakeWS }> {
-  const ws = new PatchWs(url);
+async function connectAndOpen(): Promise<{ ws: Connection; fake: FakeWS }> {
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   const fake = FakeWS.instances[FakeWS.instances.length - 1]!;
@@ -56,9 +26,9 @@ async function connectAndOpen(url = 'ws://test/ws'): Promise<{ ws: PatchWs; fake
 }
 
 beforeEach(() => {
-  FakeWS.instances = [];
-  (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+  installSocket();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.setState({
     connection: 'offline',
     hostOnline: false,
@@ -79,7 +49,7 @@ afterEach(() => {
   setActiveWs(null);
 });
 
-describe('PatchWs dispatch — host.removed', () => {
+describe('Connection dispatch — host.removed', () => {
   it('drops that host from the presence store and leaves the others', async () => {
     const { ws, fake } = await connectAndOpen();
     reportHost('host-a', { hostName: 'laptop' });
@@ -107,7 +77,7 @@ describe('PatchWs dispatch — host.removed', () => {
   });
 });
 
-describe('PatchWs dispatch — memories.changed', () => {
+describe('Connection dispatch — memories.changed', () => {
   it('tells an open Memories page to read the list again, and files nothing', async () => {
     const { ws, fake } = await connectAndOpen();
     const heard = vi.fn();
@@ -120,7 +90,7 @@ describe('PatchWs dispatch — memories.changed', () => {
   });
 });
 
-describe('PatchWs dispatch — chat.error', () => {
+describe('Connection dispatch — chat.error', () => {
   it('a chat.error with any other code still lands on its chat', async () => {
     vi.useFakeTimers();
     const { ws, fake } = await connectAndOpen();
@@ -140,9 +110,9 @@ describe('PatchWs dispatch — chat.error', () => {
   });
 });
 
-describe('PatchWs dispatch — timers.changed', () => {
+describe('Connection dispatch — timers.changed', () => {
   it('replaces the timers list with every live timer', async () => {
-    const { useTimersStore } = await import('../stores/timersStore.js');
+    const { useTimersStore } = await import('@patch/client');
     const { ws, fake } = await connectAndOpen();
     const t = { id: 'a1', label: 'tea', kind: 'timer', endsAt: 5, totalMs: 1000, state: 'running' };
     fake.receive({ type: 'timers.changed', timers: [t] });

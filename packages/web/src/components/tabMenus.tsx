@@ -7,10 +7,9 @@ import { TAB_KINDS } from '../layout/tabKinds.js';
 import { openRef } from '../lib/open.js';
 import { chatIdOf, activeTab } from '../model/select.js';
 import type { Ref, Tab, Workspace } from '../model/types.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatRows, useChatStore, useExperimental } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { usePadsStore } from '../stores/padsStore.js';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { renameChat } from './chatActions.js';
 import type { ContextMenuItem } from './ContextMenu.js';
@@ -31,7 +30,7 @@ const iconOf = (ref: Ref): JSX.Element => {
  */
 export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenuItem[] {
   const chatId = chatIdOf(activeTab(workspace).ref);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const timeline = useChatStore((s) => (chatId ? s.timelines[chatId] : undefined));
   const pads = usePadsStore((s) => s.pads);
   const terminalOn = useExperimental('experimentalTerminal');

@@ -7,9 +7,9 @@
 import {
   hostNameOf,
   type ConnectionState,
-  type DaemonPresence,
+  type HostLinkState,
   type HostPresence,
-} from '../stores/presenceStore';
+} from '@patch/client';
 import type { ThemeColors } from './theme';
 
 // The Chats-tab header's connection dot (spec/15 ## Chats tab § Header)
@@ -87,7 +87,7 @@ export function offlineBannerText(
 
 // Controls that require the host (composer send, voice note/call, new-chat
 // spawn) are disabled unless the WS is connected AND the host is online.
-export function hostControlsDisabled(conn: ConnectionState, daemon: DaemonPresence): boolean {
+export function hostControlsDisabled(conn: ConnectionState, daemon: HostLinkState): boolean {
   return conn !== 'connected' || daemon !== 'online';
 }
 
@@ -98,7 +98,7 @@ export function hostControlsDisabled(conn: ConnectionState, daemon: DaemonPresen
 // host as the cause.
 export function hostControlDisabledReason(
   conn: ConnectionState,
-  daemon: DaemonPresence,
+  daemon: HostLinkState,
 ): string | null {
   if (conn === 'connecting') return 'Connecting…';
   if (conn === 'reconnecting') return 'Reconnecting to server…';

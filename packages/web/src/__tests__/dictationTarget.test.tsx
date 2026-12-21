@@ -9,14 +9,17 @@ import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-libra
 import { MemoryRouter } from 'react-router-dom';
 import { Composer } from '../components/Composer.js';
 import { DictationPopup } from '../components/DictationPopup.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import {
   adoptNewChatDictation,
   useDictationSessionStore,
 } from '../stores/dictationSessionStore.js';
-import { useDraftStore, isKeptDraft } from '../stores/draftStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import {
+  useChatStore,
+  usePresenceStore,
+  useNewChatDraftStore,
+  isKeptDraft,
+  useComposerDraftStore,
+} from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -117,7 +120,7 @@ describe('new-chat screen', () => {
     });
 
   it('with no chat created, the words stay in the unsent new-chat draft', async () => {
-    const draftId = useDraftStore.getState().create('/work');
+    const draftId = useNewChatDraftStore.getState().create('/work');
     const ui = render(
       composer({
         chatId: 'new',
@@ -129,7 +132,9 @@ describe('new-chat screen', () => {
     expect(session()?.target).toMatchObject({ kind: 'composer', id: 'new', draftId });
     ui.unmount();
     act(() => session()!.controls.stop());
-    await waitFor(() => expect(useDraftStore.getState().get(draftId)?.text).toBe('spoken words'));
+    await waitFor(() =>
+      expect(useNewChatDraftStore.getState().get(draftId)?.text).toBe('spoken words'),
+    );
     expect(useComposerDraftStore.getState().get('chat9')).toBe('');
   });
 
@@ -168,7 +173,7 @@ describe('new-chat screen', () => {
   });
 
   it('the draft being dictated into is not collected while blank', () => {
-    const id = useDraftStore.getState().create('/work');
+    const id = useNewChatDraftStore.getState().create('/work');
     expect(isKeptDraft({ id, text: '' })).toBe(false);
     useDictationSessionStore
       .getState()
@@ -243,13 +248,13 @@ describe('clicking the pop-up', () => {
 
 describe('words with nowhere to go are never silent', () => {
   it('a new-chat draft that was deleted mid-dictation reports the words in the error detail', async () => {
-    const draftId = useDraftStore.getState().create('/work');
+    const draftId = useNewChatDraftStore.getState().create('/work');
     const ui = render(
       composer({ chatId: 'new', newChatDraftId: draftId, resolveChatId: async () => 'chat9' }),
     );
     await dictate();
     ui.unmount();
-    useDraftStore.getState().remove(draftId);
+    useNewChatDraftStore.getState().remove(draftId);
     act(() => session()!.controls.stop());
     await waitFor(() =>
       expect(useUiStore.getState().errors.some((e) => /spoken words/.test(e.detail ?? ''))).toBe(

@@ -61,14 +61,13 @@ describe('the promptOverrides patch', () => {
 });
 
 describe('LEGACY_PROMPT_FIELDS', () => {
-  it('covers the twenty settings that held a prompt', () => {
+  it('covers the nineteen settings that held a prompt', () => {
     expect(LEGACY_PROMPT_FIELDS.map((f) => f.field).sort()).toEqual(
       [
         'goalGuidance',
         'harnessSystemPrompt',
         'harnessToolsPrompt',
         'jobAutonomyPrompt',
-        'linkSummaryPrompt',
         'managerPrompt',
         'managerVoicePrompt',
         'meetingActionsPrompt',

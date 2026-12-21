@@ -12,7 +12,7 @@ import { GENERATED_TOOL_PROMPTS, type GeneratedToolPrompts } from '@patch/wire';
 import { MANAGER_QUICK_TOOLS } from '../src/audio/managerVoice.js';
 import { voiceAgentTools, type VoiceToolSpec } from '../src/audio/voiceAgent.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
-import { paramList, type ParamDescription } from './helpers/toolParams.js';
+import { paramList, signature, type ParamDescription } from './helpers/toolParams.js';
 
 const OUT = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -34,16 +34,25 @@ function patchTools(): GeneratedToolPrompts['patch'] {
   });
   const registered = (
     server as unknown as {
-      _registeredTools: Record<string, { description?: string; inputSchema?: unknown }>;
+      _registeredTools: Record<
+        string,
+        { description?: string; inputSchema?: unknown; _meta?: { blurb?: string } }
+      >;
     }
   )._registeredTools;
   return Object.keys(registered)
     .sort()
-    .map((name) => ({
-      name,
-      description: registered[name]!.description ?? '',
-      params: outermost(paramList(registered[name]!.inputSchema)),
-    }));
+    .map((name) => {
+      const blurb = registered[name]!._meta?.blurb;
+      if (blurb === undefined) throw new Error(`${name} has no _meta.blurb`);
+      return {
+        name,
+        description: registered[name]!.description ?? '',
+        blurb,
+        signature: signature(registered[name]!.inputSchema),
+        params: outermost(paramList(registered[name]!.inputSchema)),
+      };
+    });
 }
 
 function voiceTools(): GeneratedToolPrompts['voice'] {

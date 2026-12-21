@@ -11,7 +11,7 @@
 
 import type { ActivityChatSession, ActivityMessage } from '@patch/wire';
 import type { ActivityLog } from './activity-log.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import type { UserMessageRow } from './record-activity.js';
 import type { RecordStore } from './record-store.js';
 import type { Roster } from './roster.js';

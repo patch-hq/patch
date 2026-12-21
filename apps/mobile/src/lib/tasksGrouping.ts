@@ -31,8 +31,8 @@ export interface TasksListInput {
   /** Whether an area's tasks are showing (areas are open until closed). */
   areaOpen(areaId: string): boolean;
   unsortedOpen: boolean;
-  /** Task ids ticked and still inside their undo window. */
-  ticked: Readonly<Record<string, true>>;
+  /** Ticked tasks: held in their undo window, or sent and not yet gone from the list. */
+  pending: Readonly<Record<string, unknown>>;
   /** Area whose inline add-task field is open. */
   addingIn: string | null;
   /** A search or state filter is narrowing the rows: tasks and areas with nothing in them step aside. */
@@ -68,7 +68,7 @@ export function buildTaskEntries(input: TasksListInput): TaskListEntry[] {
     if (!open) continue;
     for (const task of visible) {
       const chats = chatsOf(task);
-      const ticked = input.ticked[task.id] === true;
+      const ticked = input.pending[task.id] !== undefined;
       if (target?.kind === 'task-place' && target.beforeId === task.id) slot('task');
       // A chat slot closes the task's lit block, so its last row is not.
       const slotAfter = target?.kind === 'chat-into' && target.taskId === task.id;

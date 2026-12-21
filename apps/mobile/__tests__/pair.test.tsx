@@ -11,6 +11,7 @@
 // their own unit tests) — only the network (api.pairComplete) and credential
 // persistence are mocked, so this file pins pair.tsx's OWN wiring.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -51,7 +52,6 @@ const { bootstrapMock, teardownMock } = vi.hoisted(() => ({
 }));
 vi.mock('../src/lib/bootstrap', () => ({ bootstrap: bootstrapMock, teardown: teardownMock }));
 import Pair from '../app/pair';
-import { usePresenceStore } from '../src/stores/presenceStore';
 
 // The camera opens only from Scan code on the welcome screen.
 function renderScanner(): ReturnType<typeof renderRN> {

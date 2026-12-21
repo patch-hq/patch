@@ -115,9 +115,16 @@ export function toolGroupOf(tool: string): ToolGroup | undefined {
   return TOOL_GROUPS.find((g) => g.tools.includes(tool))?.id;
 }
 
+const PATCH_MCP_PREFIX = 'mcp__patch__';
+
 /** The id the host gates a Patch MCP tool on (the same id a chat's own tool switch uses). */
 export function patchToolId(tool: string): string {
-  return `mcp__patch__${tool}`;
+  return `${PATCH_MCP_PREFIX}${tool}`;
+}
+
+/** The bare tool name: a tool arrives as `view_file` or `mcp__patch__view_file` depending on which side minted the event. */
+export function toolLabel(name: string): string {
+  return name.startsWith(PATCH_MCP_PREFIX) ? name.slice(PATCH_MCP_PREFIX.length) : name;
 }
 
 /** Every Patch MCP tool id a chat's agent loses when these groups' Agent switches are off. */

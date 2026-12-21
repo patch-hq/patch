@@ -5,8 +5,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, act, cleanup } from '@testing-library/react';
 import { callIndicatorLabel, useStatusIndicators } from '../lib/statusIndicators.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { clearCalls, seedCall } from './helpers/calls.js';
 
 function Host(): null {

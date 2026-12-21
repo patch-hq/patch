@@ -3,11 +3,11 @@
 // clock from `endsAt`. The sound of one going off is the phone's own
 // notification (the server pushes it), so this only shows state and stops it.
 
+import { useTimersStore } from '@patch/client';
 import React, { useEffect, useState, type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Pause, Play, X } from 'lucide-react-native';
 import type { Timer } from '@patch/wire';
-import { useTimersStore } from '../stores/timersStore';
 import { space, textMin, useTheme } from '../lib/theme';
 
 export function clockLeft(ms: number): string {

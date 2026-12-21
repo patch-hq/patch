@@ -8,10 +8,10 @@
 // it, rather than appearing to do nothing and applying hours later (NO
 // FALLBACK).
 
+import { usePresenceStore, type HostPresence } from '@patch/client';
 import { useEffect, useRef, useState } from 'react';
 import type { HostSettingsEvent, WireEvent } from '@patch/wire';
 import { getActiveWs } from '../../api/ws.js';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { useUiStore, type PushErrorOptions } from '../../stores/uiStore.js';
 import { hostLabel } from './hostScope.js';
 import { errorCopy, type ErrorTitle } from '@patch/wire';

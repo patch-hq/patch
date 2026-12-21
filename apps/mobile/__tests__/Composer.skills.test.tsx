@@ -24,9 +24,8 @@ import {
 } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { lightColors as colors } from '../src/lib/theme';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 
@@ -36,7 +35,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { toastText } from './helpers/errorTitle';
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
@@ -60,7 +58,8 @@ function renderRN(element: React.ReactElement): ReactTestRenderer {
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

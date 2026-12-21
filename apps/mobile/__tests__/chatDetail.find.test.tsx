@@ -12,6 +12,7 @@
 // The list is INVERTED: data is newest-first, so the row index a jump asks for
 // counts back from the newest message.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -24,8 +25,7 @@ import {
   actSync,
   actAsync,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __flatListCalls, __resetFlatListCalls } from './stubs/react-native';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
@@ -42,8 +42,6 @@ vi.mock('../src/api/ws', () => ({
     send: vi.fn(),
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
@@ -63,7 +61,7 @@ beforeEach(async () => {
   __resetFlatListCalls();
   useChatStore.getState()._reset();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
 });
@@ -83,6 +81,7 @@ async function flushMicro(): Promise<void> {
 }
 
 function seedChat(chatId: string): void {
+  useChatStore.getState().show(chatId);
   useChatStore.getState().hydrate([
     {
       chatId,
@@ -118,6 +117,7 @@ describe('find in chat', () => {
     seedChat('find-1');
     for (let s = 1; s <= 5; s++) message('find-1', s);
     __setLocalSearchParams({ chatId: 'find-1' });
+    useActiveChatStore.getState().setActiveChat('find-1');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     expect(queryHost(r.root, byTestId('chat-find-bar'))).toBeNull();
@@ -165,6 +165,7 @@ describe('find in chat', () => {
     message('find-2', 2);
     message('find-2', 3);
     __setLocalSearchParams({ chatId: 'find-2' });
+    useActiveChatStore.getState().setActiveChat('find-2');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     await actAsync(async () => {
@@ -190,6 +191,7 @@ describe('find in chat', () => {
     message('find-3', 1);
     message('find-3', 2);
     __setLocalSearchParams({ chatId: 'find-3' });
+    useActiveChatStore.getState().setActiveChat('find-3');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     await actAsync(async () => {
@@ -214,6 +216,7 @@ describe('find in chat', () => {
     message('find-4', 1);
     message('find-4', 2);
     __setLocalSearchParams({ chatId: 'find-4' });
+    useActiveChatStore.getState().setActiveChat('find-4');
     const r = render(<ChatDetailScreen />);
     await flushMicro();
     await actAsync(async () => {

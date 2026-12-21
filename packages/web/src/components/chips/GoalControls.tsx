@@ -13,7 +13,7 @@ import {
   type GoalView,
 } from '@patch/wire';
 import { useNow } from '../../lib/useNow.js';
-import type { ChatRow } from '../../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { setGoal } from '../goal/setGoal.js';
 
 const MARK_GLYPH: Record<GoalMark, string> = { open: '○', done: '✓', needs_you: '○' };

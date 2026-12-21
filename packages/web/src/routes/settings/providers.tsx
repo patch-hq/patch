@@ -8,6 +8,13 @@
 // page walks `useProviderEntries()` and draws each the same way, so a
 // twentieth provider is a twentieth entry — not a twentieth branch.
 
+import {
+  usePresenceStore,
+  type HostPresence,
+  type SharedBackendId,
+  type SharedState,
+  usePreferencesStore,
+} from '@patch/client';
 import type { JSX } from 'react';
 import { useMemo } from 'react';
 import {
@@ -19,9 +26,7 @@ import {
   type ClaudeBedrock,
   type HostAccountSummary,
 } from '@patch/wire';
-import { api, type SharedBackendId, type SharedState } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
+import { api } from '../../api/rest.js';
 import { ChatGPTSignIn } from '../../components/ChatGPTSignIn.js';
 import { ClaudeSignIn } from '../../components/ClaudeSignIn.js';
 import type { UsageScope } from '../../lib/usage.js';

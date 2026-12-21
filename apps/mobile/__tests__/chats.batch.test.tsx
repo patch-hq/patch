@@ -18,17 +18,21 @@ import {
   actSync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '../src/stores/chatStore';
-import { useBatchStore } from '../src/stores/batchStore';
+import {
+  useChatStore,
+  usePresenceStore,
+  type BatchResponse,
+  useBatchStore,
+  usePreferencesStore,
+} from '@patch/client';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import type { BatchResponse } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -52,21 +56,19 @@ const {
   removeBatchMemberSpy: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
   endBatchSpy: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
 }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
-    archiveChat: archiveChatSpy,
-    pinChat: pinChatSpy,
-    deleteChat: deleteChatSpy,
-    snoozeChat: snoozeChatSpy,
-    getBatch: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
-    startBatch: startBatchSpy,
-    removeBatchMember: removeBatchMemberSpy,
-    checkInBatchNow: vi.fn(),
-    endBatch: endBatchSpy,
-    markBatchOpened: vi.fn(),
-  },
-}));
+mockClientApi({
+  listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
+  archiveChat: archiveChatSpy,
+  pinChat: pinChatSpy,
+  deleteChat: deleteChatSpy,
+  snoozeChat: snoozeChatSpy,
+  getBatch: vi.fn().mockResolvedValue({ batch: null, carryover: [] }),
+  startBatch: startBatchSpy,
+  removeBatchMember: removeBatchMemberSpy,
+  checkInBatchNow: vi.fn(),
+  endBatch: endBatchSpy,
+  markBatchOpened: vi.fn(),
+});
 
 function batchRecord(
   over: Partial<BatchResponse['batch']> = {},
@@ -113,7 +115,8 @@ beforeEach(() => {
   useUiStore.setState({ attentionOnly: false, stateFilter: 'all' });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -122,7 +125,7 @@ beforeEach(() => {
 
 describe('Chats tab view row', () => {
   it('has no Batch chip while experimental features are off', () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     const r = renderRN(<ChatsScreen />);
     expect(queryHost(r.root, byTestId('chats-view-chip-unread'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('chats-view-chip-batch'))).toBeNull();
@@ -328,7 +331,7 @@ describe('Unread option (spec/15 § Needs attention)', () => {
 
     // Opening Alpha and the server marking it read — held in place rather than vanishing.
     actSync(() => {
-      useChatStore.getState().setActiveChat('alpha-chat');
+      useActiveChatStore.getState().setActiveChat('alpha-chat');
       useChatStore.getState().applyEvent({
         type: 'chat.state',
         chatId: 'alpha-chat',
@@ -342,7 +345,7 @@ describe('Unread option (spec/15 § Needs attention)', () => {
     expect(hasText(r.root, 'Beta chat')).toBe(true);
 
     // Navigating to a DIFFERENT chat releases it.
-    actSync(() => useChatStore.getState().setActiveChat('beta-chat'));
+    actSync(() => useActiveChatStore.getState().setActiveChat('beta-chat'));
     update(r, <ChatsScreen />);
     expect(hasText(r.root, 'Alpha chat')).toBe(false);
     expect(hasText(r.root, 'Beta chat')).toBe(true);

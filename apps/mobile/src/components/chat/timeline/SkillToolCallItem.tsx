@@ -1,5 +1,5 @@
 import React from 'react';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { ExternalLink } from 'lucide-react-native';
 import { Pressable, Text } from 'react-native';
 import { ToolBox, boxTime } from '../../ToolBox';

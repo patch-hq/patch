@@ -9,7 +9,7 @@
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import type { StatusLookups } from './chat-facts.js';
 import type { AwayHost, ChatStatusFacts } from './chat-status.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 export interface ReadMarkLookup {
   get(chatId: string): number;

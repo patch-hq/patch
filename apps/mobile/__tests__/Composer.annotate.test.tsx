@@ -16,8 +16,7 @@ import {
   flush,
   pickFromAddMenu,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { resetOutbox } from './testUtils/outbox';
@@ -52,17 +51,17 @@ import { toastText } from './helpers/errorTitle';
 
 const IMG = {
   key: 'img-1',
-  uri: 'file:///cache/shot.png',
   name: 'shot.png',
   mimeType: 'image/png',
   kind: 'image' as const,
+  file: { uri: 'file:///cache/shot.png', name: 'shot.png', mimeType: 'image/png' },
 };
 const DOC = {
   key: 'doc-1',
-  uri: 'file:///cache/notes.pdf',
   name: 'notes.pdf',
   mimeType: 'application/pdf',
   kind: 'file' as const,
+  file: { uri: 'file:///cache/notes.pdf', name: 'notes.pdf', mimeType: 'application/pdf' },
 };
 
 // Attachments already uploaded to the chat's draft, as another attach would leave them.
@@ -84,7 +83,8 @@ function mount(): ReactTestRenderer {
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -94,13 +94,13 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   uploadSpy
     .mockReset()
-    .mockImplementation((chatId: string, f: { name: string; mimeType: string }) =>
+    .mockImplementation((chatId: string, f: { name: string; source: { mimeType: string } }) =>
       Promise.resolve({
         ok: true,
         ref: {
           id: `srv-${f.name}`,
           name: f.name,
-          mimeType: f.mimeType,
+          mimeType: f.source.mimeType,
           kind: 'image',
           url: `/api/chats/${chatId}/attachment/srv-${f.name}`,
         },
@@ -158,9 +158,10 @@ describe('Composer — annotate pencil', () => {
     });
     expect(names()).toEqual(['notes.pdf', 'shot-annotated.png', 'b.pdf']);
     const next = useComposerAttachmentStore.getState().byKey['c1']![1]!;
-    expect(next).toMatchObject({ mimeType: 'image/png', kind: 'image', width: 9, height: 7 });
+    expect(next).toMatchObject({ mimeType: 'image/png', kind: 'image' });
+    expect(next.file).toMatchObject({ width: 9, height: 7 });
     expect(next.key).not.toBe('img-1');
-    expect(next.uri?.startsWith('file:///cache/')).toBe(true);
+    expect(next.file?.uri.startsWith('file:///cache/')).toBe(true);
     expect(deleteSpy).toHaveBeenCalledWith('c1', 'img-1');
     // The chip re-renders as the annotated image, and the annotator has closed.
     expect(findHost(r.root, byLabel('Remove shot-annotated.png'))).toBeTruthy();
@@ -260,8 +261,7 @@ describe('Composer — sketch without a photo', () => {
     // so its type and name come from the server's ref, not from the PNG drawn.
     expect(useComposerAttachmentStore.getState().byKey['c1']![1]).toMatchObject({
       kind: 'image',
-      width: 1200,
-      height: 1600,
+      file: { width: 1200, height: 1600 },
     });
     expect(queryHost(r.root, byTestId('image-annotator'))).toBeNull();
   });

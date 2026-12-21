@@ -1,10 +1,10 @@
 // CardsBar — the glance cards Patch holds, dismissed through the shared route.
 
+import { useCardsStore } from '@patch/client';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { CardsBar } from '../components/CardsBar.js';
-import { useCardsStore } from '../stores/cardsStore.js';
-import { api } from '../api/rest.js';
+import { api } from '@patch/client';
 
 describe('CardsBar', () => {
   beforeEach(() => useCardsStore.setState({ cards: [] }));

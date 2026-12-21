@@ -5,7 +5,7 @@
 
 import { useEffect } from 'react';
 import { chatIdOf, focusedSubject } from '../model/select.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { rowsMoved, useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import type { Ref } from '../model/types.js';
@@ -46,16 +46,19 @@ export function leaveChats(chatIds: readonly string[]): void {
  * arrives already archived (opened from its URL) was never put away from here.
  */
 export function useLeaveWhenArchivedElsewhere(): void {
-  useEffect(
-    () =>
-      useChatStore.subscribe((state, prev) => {
-        if (state.chats === prev.chats) return;
-        const flipped = Object.values(state.chats).filter((row) => {
-          const before = prev.chats[row.chatId];
-          return before !== undefined && before.status !== 'archived' && row.status === 'archived';
-        });
-        if (flipped.length > 0) leaveChats(flipped.map((r) => r.chatId));
-      }),
-    [],
-  );
+  useEffect(() => {
+    const status = new Map(
+      Object.values(useChatStore.getState().chats).map((r) => [r.chatId, r.status]),
+    );
+    return rowsMoved.subscribe(({ ids, rows }) => {
+      const flipped = ids.filter((id) => {
+        const before = status.get(id);
+        const now = rows[id]?.status;
+        if (now === undefined) status.delete(id);
+        else status.set(id, now);
+        return before !== undefined && before !== 'archived' && now === 'archived';
+      });
+      if (flipped.length > 0) leaveChats(flipped);
+    });
+  }, []);
 }

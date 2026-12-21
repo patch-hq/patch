@@ -4,15 +4,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { AskHumanCard } from '../components/AskHumanCard.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { api } from '../api/rest.js';
+import { useChatStore } from '@patch/client';
+import { api } from '@patch/client';
+import { mockClientApi } from './mockClientApi.js';
 
-vi.mock('../api/rest.js', () => ({
-  api: {
-    askDone: vi.fn(async () => ({ ok: true })),
-    askReject: vi.fn(async () => ({ ok: true })),
-  },
-}));
+mockClientApi({
+  askDone: vi.fn(async () => ({ ok: true })),
+  askReject: vi.fn(async () => ({ ok: true })),
+});
 
 function seed(statusKind: 'question' | null, statusSummary: string | null, declared: boolean) {
   useChatStore.setState({

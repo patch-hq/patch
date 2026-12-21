@@ -6,8 +6,7 @@ import { render, screen, cleanup } from '@testing-library/react';
 import { RateLimitCard } from '../components/RateLimitCard.js';
 import { setActiveWs } from '../api/ws.js';
 import type { OwedLimit } from '@patch/wire';
-import type { ChatRow } from '../stores/types.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 
 function row(over: Partial<ChatRow>): ChatRow {
   useChatStore.getState()._reset();

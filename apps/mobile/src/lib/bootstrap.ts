@@ -10,19 +10,17 @@ import { sendUsageStats } from './usageStats';
 import Constants from 'expo-constants';
 import { loadCredential } from './credential';
 import { getRoute } from '../config';
-import { useNotificationsStore } from '../stores/notificationsStore';
 import { getWs, resetWs } from '../api/ws';
 import { resumeOutbox } from './hookGate';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore, useNotificationsStore, usePreferencesStore } from '@patch/client';
 import { useFolderStore } from '../stores/folderStore';
 import { api } from '../api/rest';
 import { toChatListRow } from './chatListRow';
 import { startIncomingRing } from './incomingRing';
-import { __resetPreferences, loadPreferences } from './preferences';
-import { useSettingsStore } from '../stores/settingsStore';
+import { loadPreferences } from './preferences';
 import { ensurePermission } from './permissionGate';
 import { canRingFullScreen } from './ringModule';
 import { reaimAtVoiceAddress } from '../voice/reaim';
@@ -85,7 +83,7 @@ export async function bootstrap(): Promise<void> {
   // address word it gates utterances on (spec/07 § Session modes). Surfaced on
   // failure but never aborts bootstrap: a call opened before they load simply
   // carries no address word, which the host reports rather than guessing.
-  void whenReached(loadPreferences)
+  void loadPreferences()
     .then(askToRingFullScreen)
     .catch((e: Error) => {
       useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
@@ -98,7 +96,7 @@ export async function bootstrap(): Promise<void> {
   // and rewrites the cache, which is how a chat deleted or renamed elsewhere
   // stops being shown.
   try {
-    const list = await whenReached(() => api.listChats());
+    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
@@ -149,10 +147,7 @@ async function bootstrapVoiceApp(): Promise<void> {
   // A call is placed the way the account's `callMode` says, read from the settings store
   // (voiceCall.ts startCall), so the store is loaded here rather than by a Settings screen.
   try {
-    await whenReached(async () => {
-      await loadPreferences();
-      await useSettingsStore.getState().load();
-    });
+    await loadPreferences();
     // The account's Voice-only app address, once its settings are in: the chats below
     // are listed from there, as is everything after.
     reaimAtVoiceAddress();
@@ -160,7 +155,7 @@ async function bootstrapVoiceApp(): Promise<void> {
     useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e as Error });
   }
   try {
-    const list = await whenReached(() => api.listChats());
+    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
@@ -174,12 +169,9 @@ export function teardown(): void {
   stopCallBridge = null;
   resetPush();
   resetWs();
-  // The account being left must not leak into the next: an address word or a
-  // voice engine the new account's own load has not (yet) replaced.
-  __resetPreferences();
-  // The Settings payload too: its "keep the newer version" rule would otherwise
-  // hold the old account's preferences against the new account's lower version.
-  useSettingsStore.getState()._reset();
+  // The account being left must not leak into the next: its "keep the newer version" rule would
+  // otherwise hold the old account's preferences against the new account's lower version.
+  usePreferencesStore.getState()._reset();
   useNotificationsStore.getState()._reset();
   _booted = false;
 }

@@ -2,11 +2,11 @@
 // linked chats keeps its provider-switch divider and the linked-chat row. A
 // failed switch no longer offers recoveries (spec/04 § Provider switches).
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
 
 vi.mock('../src/api/rest', () => ({
@@ -21,8 +21,6 @@ vi.mock('../src/api/ws', () => ({
     send: sendMock,
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
@@ -32,8 +30,9 @@ let ChatDetailScreen: React.ComponentType;
 beforeEach(async () => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   ChatDetailScreen = (await import('../app/chats/[chatId]')).default;
   useChatStore.getState().hydrate([
     {
@@ -48,6 +47,7 @@ beforeEach(async () => {
     },
   ]);
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 const DIVIDER = 'Handed off to openai/gpt-6-astra — carried 120 of 4,100 entries';

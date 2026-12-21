@@ -14,7 +14,7 @@ import { deriveBadge } from '@patch/wire';
 // A call outranks working: it is what holds the microphone.
 
 import { useEffect } from 'react';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useVoiceStore, type VoiceCallState } from '../stores/voiceStore.js';
 import { deriveChatTitle } from './chatTitle.js';
 import { endVoiceCall } from './voiceController.js';

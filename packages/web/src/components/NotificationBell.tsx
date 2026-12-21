@@ -1,12 +1,13 @@
 // The notifications bell (spec/09 § bell): what agents sent, newest first,
 // unread ones distinct, click to read and open the source chat.
 
+import { useNotificationsStore } from '@patch/client';
+import type { NotificationEntry } from '@patch/client';
 import { ErrorDetail } from './ErrorDetail.js';
 import { OpenableLink } from './OpenableLink.js';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, X } from 'lucide-react';
-import { useNotificationsStore } from '../stores/notificationsStore.js';
 import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { hostSettingsRef } from '../lib/hostPath.js';
@@ -14,7 +15,6 @@ import { useAppTasksStore, useAnyTaskRunning } from '../stores/appTasksStore.js'
 import { dismissAppTask } from '../lib/appTasks.js';
 import { openPath, openRef } from '../lib/open.js';
 import type { Ref } from '../model/types.js';
-import type { NotificationEntry } from '../api/rest.js';
 
 /** What a notification is about: its job (and run), its host, or its chat. */
 function notificationRef(n: NotificationEntry): Ref {

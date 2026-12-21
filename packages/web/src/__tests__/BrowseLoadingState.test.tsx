@@ -26,7 +26,7 @@ import type { JSX } from 'react';
 import { FilesPage } from '../components/FilesPage.js';
 import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 import { toastText } from './helpers/errorTitle.js';

@@ -37,6 +37,7 @@ import {
 } from './direct-call.js';
 import type { LiveCallCost } from './audio.js';
 import { TURN_COMPLETE } from './smart-turn.js';
+import type { FluxEvent, FluxParams } from './flux.js';
 
 export const DIRECT_CALL_SAMPLE_RATE = 16000;
 
@@ -101,11 +102,36 @@ export interface DirectVad {
   close?(): void;
 }
 
+/**
+ * A streaming engine that hears the whole call and ends each turn itself (Deepgram
+ * Flux, spec/07 § Direct calls). It replaces speech detection, turn detection and
+ * the per-utterance transcription: the microphone is pushed to it as it arrives,
+ * and its events say when a turn starts, what is being said and when it has ended.
+ */
+export interface DirectStreamingStt {
+  readonly label: string;
+  /** Open a stream. Audio pushed before it is ready is held and sent when it is. */
+  open(handlers: {
+    onEvent(e: FluxEvent): void;
+    /**
+     * The stream is over without being asked to close: why, and whether trying again
+     * can help (a dropped connection) or not (no key, no credit).
+     */
+    onClosed(error: Error, retryable: boolean): void;
+  }): { push(pcm: Int16Array): void; close(): void };
+}
+
 export interface DirectCallEngines {
   stt: DirectSpeechToText;
   tts: DirectTextToSpeech;
   turn: DirectTurnDetector;
   vad: DirectVad;
+}
+
+/** A call on a streaming engine: it replaces the speech, turn and transcription engines of `DirectCallEngines`. */
+export interface DirectStreamingCallEngines {
+  flux: DirectStreamingStt;
+  tts: DirectTextToSpeech;
 }
 
 export interface DirectCallOptions {
@@ -143,6 +169,8 @@ export interface DirectCallOptions {
   onReading?: (at: ReadingAt) => void;
   /** Clock for the agent-working timer (tests). */
   now?: () => number;
+  /** Waits before a dropped streaming engine is opened again, per attempt (tests). */
+  reconnectDelayMs?: (attempt: number) => number;
   /**
    * One line per stage of a turn, with how long it took: reading the words,
    * sending them, the reply's first text, each piece made, the first sound.
@@ -235,10 +263,14 @@ function peakDb(pcm: Int16Array): string {
 }
 
 export function startDirectCall(
-  engines: DirectCallEngines,
+  given: DirectCallEngines | DirectStreamingCallEngines,
   opts: DirectCallOptions,
   onStatus: (s: DirectCallStatus) => void,
 ): DirectCall {
+  // A streaming engine call has no `stt`, `turn` or `vad`; those paths only run without one.
+  const engines = given as { tts: DirectTextToSpeech } & Partial<Omit<DirectCallEngines, 'tts'>> & {
+      flux?: DirectStreamingStt;
+    };
   const now = opts.now ?? Date.now;
   let ended = false;
   let muted = false;
@@ -246,6 +278,8 @@ export function startDirectCall(
   let workingSince: number | null = null;
   let failure: { engine: string; message: string; next: string | null } | null = null;
   let speaking = false;
+  /** Streaming engine only: a turn has started and not yet ended. */
+  let fluxHearing = false;
   let sendChain: Promise<void> = Promise.resolve();
   const timing = opts.onTiming ?? ((): void => undefined);
   /** When the last turn reached the chat, until its reply's first sound is timed. */
@@ -262,28 +296,30 @@ export function startDirectCall(
   /** The utterance whose turn reached the chat last, for the reply's lines, and when. */
   let sentUtt = 0;
 
+  function speechStarted(how: string): void {
+    utt++;
+    checks = 0;
+    lastScore = null;
+    // Speech that begins before the last turn's reply has even started is where a turn that
+    // was cut off shows (the person carried on), so the gap is a fact worth having in the log.
+    const after =
+      sentAt !== null && replyTextAt === null
+        ? `, ${now() - sentAt}ms after u${sentUtt} was sent and before its reply began`
+        : sentAt !== null
+          ? `, ${now() - sentAt}ms after u${sentUtt} was sent, while its reply was starting`
+          : '';
+    timing(
+      `u${utt} speech started (${how})${speaking ? ' while a reply is being read' : ''}${after}`,
+    );
+  }
+
   const segmenter = createVadSegmenter({
     threshold: opts.vadThreshold ?? DEFAULT_VAD_THRESHOLD,
     minSpeechMs: opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS,
     turnEndQuietMs: opts.turnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS,
     pauseMs: opts.pauseMs ?? DEFAULT_PAUSE_MS,
     ...(opts.endBand !== undefined ? { endBand: opts.endBand } : {}),
-    onSpeechStart: (p) => {
-      utt++;
-      checks = 0;
-      lastScore = null;
-      // Speech that begins before the last turn's reply has even started is where a turn that
-      // was cut off shows (the person carried on), so the gap is a fact worth having in the log.
-      const after =
-        sentAt !== null && replyTextAt === null
-          ? `, ${now() - sentAt}ms after u${sentUtt} was sent and before its reply began`
-          : sentAt !== null
-            ? `, ${now() - sentAt}ms after u${sentUtt} was sent, while its reply was starting`
-            : '';
-      timing(
-        `u${utt} speech started (vad ${p.toFixed(2)})${speaking ? ' while a reply is being read' : ''}${after}`,
-      );
-    },
+    onSpeechStart: (p) => speechStarted(`vad ${p.toFixed(2)}`),
     onDiscard: (ms) =>
       timing(
         `u${utt} speech dropped: ${ms}ms of speech is under the ${opts.minSpeechMs ?? DEFAULT_MIN_SPEECH_MS}ms minimum`,
@@ -291,7 +327,7 @@ export function startDirectCall(
     onPause: (pcm, seq, final) => {
       const seconds = (pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1);
       if (final) {
-        if (failure?.engine === engines.turn.label) return;
+        if (failure?.engine === engines.turn!.label) return;
         const utterance = segmenter.cut(seq);
         if (utterance) {
           timing(
@@ -308,9 +344,9 @@ export function startDirectCall(
       timing(
         `u${mine} paused after ${seconds}s of audio, ${segmenter.voicedMs}ms of it speech (check ${checks})`,
       );
-      engines.turn.probability(pcm).then(
+      engines.turn!.probability(pcm).then(
         (p) => {
-          succeeded(engines.turn.label);
+          succeeded(engines.turn!.label);
           if (ended) return;
           lastScore = p;
           // Each verdict, so the thresholds can be set from what calls really score.
@@ -323,7 +359,7 @@ export function startDirectCall(
           timing(`${check}: ${utterance ? 'sent' : 'speech had resumed'}`);
           if (utterance) deliver(utterance, mine);
         },
-        (e: Error) => fail(engines.turn.label, e),
+        (e: Error) => fail(engines.turn!.label, e),
       );
     },
   });
@@ -331,7 +367,7 @@ export function startDirectCall(
   function status(): DirectCallStatus {
     const line: DirectCallStatus['line'] = speaking
       ? 'speaking'
-      : segmenter.speaking
+      : segmenter.speaking || fluxHearing
         ? 'hearing'
         : pending > 0
           ? 'sending'
@@ -397,22 +433,27 @@ export function startDirectCall(
 
   // ---- speech in: utterance → words → the user's turn, strictly in order ----
   function deliver({ pcm }: Utterance, id: number): void {
-    pending++;
-    emit();
     const cutAt = now();
     const read = transcribe(pcm).then(
       (t) => {
         timing(
           `u${id} transcribe ${now() - cutAt}ms for ${(pcm.length / DIRECT_CALL_SAMPLE_RATE).toFixed(1)}s of audio, peak ${peakDb(pcm)}dBFS${t.trim() === '' ? ', no words' : `: ${JSON.stringify(t.trim().slice(0, 160))}`}`,
         );
-        succeeded(engines.stt.label);
+        succeeded(engines.stt!.label);
         return t.trim();
       },
       (e: Error) => {
-        fail(engines.stt.label, e, 'lost');
+        fail(engines.stt!.label, e, 'lost');
         return '';
       },
     );
+    queueSend(read, id, cutAt);
+  }
+
+  /** The words of a turn, in order after the turns before it, then sent. */
+  function queueSend(read: Promise<string>, id: number, cutAt: number): void {
+    pending++;
+    emit();
     sendChain = sendChain.then(async () => {
       try {
         const text = await read;
@@ -437,11 +478,11 @@ export function startDirectCall(
   async function transcribe(pcm: Int16Array): Promise<string> {
     for (;;) {
       try {
-        return await engines.stt.transcribe(pcm);
+        return await engines.stt!.transcribe(pcm);
       } catch (e) {
         const wait = e instanceof EngineError ? e.retryAfterMs : undefined;
         if (ended || wait === undefined || wait > RETRY_WITHIN_MS) throw e;
-        fail(engines.stt.label, e as Error, 'retrying');
+        fail(engines.stt!.label, e as Error, 'retrying');
         await new Promise((r) => setTimeout(r, wait));
         if (ended) return '';
       }
@@ -682,7 +723,7 @@ export function startDirectCall(
   let vadChain: Promise<void> = Promise.resolve();
   /** Bumped when the stream restarts, so a window judged before that is not applied after it. */
   let streamId = 0;
-  engines.vad.reset();
+  engines.vad?.reset();
 
   function judge(window: Int16Array): void {
     const id = streamId;
@@ -690,13 +731,13 @@ export function startDirectCall(
       if (ended || id !== streamId) return;
       let p: number;
       try {
-        p = await engines.vad.probability(window);
+        p = await engines.vad!.probability(window);
       } catch (e) {
-        fail(engines.vad.label, e as Error);
+        fail(engines.vad!.label, e as Error);
         return;
       }
       if (ended || id !== streamId) return;
-      succeeded(engines.vad.label);
+      succeeded(engines.vad!.label);
       const wasSpeaking = segmenter.speaking;
       segmenter.push(window, p);
       if (
@@ -709,9 +750,129 @@ export function startDirectCall(
     });
   }
 
+  // ---- a streaming engine (Deepgram Flux): it hears the call and ends each turn ----
+  const flux = engines.flux;
+  let fluxStream: { push(pcm: Int16Array): void; close(): void } | null = null;
+  let fluxAttempt = 0;
+  let fluxRetry: ReturnType<typeof setTimeout> | null = null;
+  /** The stream position (seconds) the current turn started at, for its length. */
+  let fluxTurnFrom = 0;
+
+  function openFlux(): void {
+    if (!flux || ended || muted || fluxStream || fluxRetry) return;
+    const mine: { current: { push(pcm: Int16Array): void; close(): void } | null } = {
+      current: null,
+    };
+    const stream = flux.open({
+      onEvent: (e) => {
+        if (ended || fluxStream !== mine.current) return;
+        onFluxEvent(e);
+      },
+      onClosed: (error, retryable) => {
+        if (ended || fluxStream !== mine.current) return;
+        fluxStream = null;
+        const lost = fluxHearing;
+        fluxHearing = false;
+        if (lost) timing(`u${utt} turn lost: the stream to ${flux.label} ended mid-turn`);
+        if (!retryable || muted) {
+          fail(flux.label, error);
+          return;
+        }
+        fail(flux.label, error, 'retrying');
+        const wait = (opts.reconnectDelayMs ?? ((n) => Math.min(10_000, 500 * 2 ** n)))(
+          fluxAttempt++,
+        );
+        fluxRetry = setTimeout(() => {
+          fluxRetry = null;
+          openFlux();
+        }, wait);
+      },
+    });
+    mine.current = stream;
+    fluxStream = stream;
+  }
+
+  function closeFlux(): void {
+    if (fluxRetry) clearTimeout(fluxRetry);
+    fluxRetry = null;
+    const s = fluxStream;
+    fluxStream = null;
+    s?.close();
+    fluxHearing = false;
+  }
+
+  function onFluxEvent(e: FluxEvent): void {
+    if (e.kind === 'ready') {
+      fluxAttempt = 0;
+      succeeded(flux!.label);
+      timing('flux stream ready');
+      return;
+    }
+    if (e.kind === 'ping') return;
+    if (e.kind === 'start') {
+      fluxHearing = true;
+      fluxTurnFrom = e.firstWordStart ?? e.windowEnd;
+      speechStarted(`flux turn ${e.turnIndex}`);
+      // Speech while a reply is being read stops the reading (barge-in).
+      if (speaking) stopReading();
+      emit();
+      return;
+    }
+    if (e.kind === 'update') {
+      // Flux reports silence as updates with no words; only words are speech. A turn whose
+      // start was missed (the stream reopened mid-turn) is heard from its first words.
+      if (!fluxHearing && e.transcript.trim() !== '') {
+        fluxHearing = true;
+        fluxTurnFrom = e.firstWordStart ?? e.windowEnd;
+        speechStarted(`flux turn ${e.turnIndex}, start not seen`);
+        if (speaking) stopReading();
+        emit();
+      }
+      return;
+    }
+    if (e.kind === 'eager') {
+      timing(
+        `u${utt} flux eager end of turn (confidence ${(e.confidence ?? 0).toFixed(2)}): ${JSON.stringify(e.transcript.slice(0, 160))}`,
+      );
+      return;
+    }
+    if (e.kind === 'resumed') {
+      timing(`u${utt} flux turn resumed after an eager end`);
+      return;
+    }
+    // end
+    if (!fluxHearing) {
+      speechStarted(`flux turn ${e.turnIndex}, start not seen`);
+      fluxTurnFrom = e.firstWordStart ?? e.windowEnd;
+    }
+    fluxHearing = false;
+    const id = utt;
+    const seconds = Math.max(0, e.windowEnd - fluxTurnFrom).toFixed(1);
+    const lag =
+      e.lastWordEnd !== undefined
+        ? `, last word ${Math.max(0, Math.round((e.windowEnd - e.lastWordEnd) * 1000))}ms before`
+        : '';
+    timing(
+      `u${id} turn ended by flux after ${seconds}s (confidence ${(e.confidence ?? 0).toFixed(2)}, trigger ${e.trigger ?? 'model'}${lag})`,
+    );
+    const text = e.transcript.trim();
+    if (text === '') {
+      timing(`u${id} transcribe 0ms for ${seconds}s of audio, no words`);
+      emit();
+      return;
+    }
+    timing(`u${id} transcribe 0ms for ${seconds}s of audio: ${JSON.stringify(text.slice(0, 160))}`);
+    queueSend(Promise.resolve(text), id, now());
+  }
+
   return {
     pushPcm(pcm) {
       if (ended || muted) return;
+      if (flux) {
+        openFlux();
+        fluxStream?.push(pcm);
+        return;
+      }
       let buf = pcm;
       if (carry.length > 0) {
         buf = new Int16Array(carry.length + pcm.length);
@@ -745,12 +906,15 @@ export function startDirectCall(
     },
     setMuted(m) {
       muted = m;
-      if (m) {
+      if (m && flux) {
+        // What was heard before the mute is dropped: the stream is closed, and opens afresh on unmute.
+        closeFlux();
+      } else if (m) {
         // What was heard before the mute is dropped, and the model starts the stream afresh.
         streamId++;
         carry = new Int16Array(0);
         segmenter.flush();
-        engines.vad.reset();
+        engines.vad?.reset();
       }
       emit();
     },
@@ -761,6 +925,7 @@ export function startDirectCall(
       stopReading();
       syncWorkingSound(false);
       ended = true;
+      closeFlux();
     },
   };
 }
@@ -958,6 +1123,157 @@ export function cloudSpeechToText(args: {
       args.meter.utteranceSeconds.push(pcm.length / DIRECT_CALL_SAMPLE_RATE);
       meterCost(args.meter, r.costUsd);
       return r.transcript;
+    },
+  };
+}
+
+/**
+ * Deepgram Flux for a direct call, reached through the chat's host (the key is
+ * the host's). One streamed POST carries Flux's events back as newline-delimited
+ * JSON (`{sessionId}`, `{event}`, `{error}`); the microphone goes up as ordered
+ * POSTs to the session. Closing hangs up the stream, and the host closes Flux.
+ * Audio pushed before the host says the stream is ready is held and sent then.
+ */
+export function cloudFluxStream(args: {
+  post: DirectCallPost;
+  stream: DirectCallStreamPost;
+  chatId: string;
+  params: FluxParams;
+  meter: DirectCallMeter;
+}): DirectStreamingStt {
+  /** At least this much is sent per request: 100 ms, so a phone's small frames are not a request each. */
+  const MIN_SAMPLES = 1600;
+  /** Audio held while the stream opens, at most this long; more means the host never answered. */
+  const MAX_HELD_SAMPLES = DIRECT_CALL_SAMPLE_RATE * 15;
+  let everReady = false;
+  return {
+    label: STT_ENGINE_LABEL['deepgram-flux'],
+    open(h) {
+      const abort = new AbortController();
+      let closedByUs = false;
+      let over = false;
+      let sessionId: string | null = null;
+      let ready = false;
+      let held: Int16Array[] = [];
+      let heldSamples = 0;
+      let sending = false;
+      let seq = 0;
+      let sentSamples = 0;
+      let lastCost = 0;
+      const finish = (error: Error, retryable: boolean): void => {
+        if (over) return;
+        over = true;
+        count();
+        abort.abort();
+        if (!closedByUs) h.onClosed(error, retryable);
+      };
+      /** What the stream carried is billed by its length. */
+      let counted = false;
+      const count = (): void => {
+        if (counted) return;
+        counted = true;
+        if (sentSamples > 0)
+          args.meter.utteranceSeconds.push(sentSamples / DIRECT_CALL_SAMPLE_RATE);
+      };
+      const pump = (force: boolean): void => {
+        if (sending || over || !ready || sessionId === null || heldSamples === 0) return;
+        if (!force && heldSamples < MIN_SAMPLES) return;
+        const joined = new Int16Array(heldSamples);
+        let at = 0;
+        for (const c of held) {
+          joined.set(c, at);
+          at += c.length;
+        }
+        held = [];
+        heldSamples = 0;
+        sending = true;
+        args
+          .post('/api/voice/direct/flux/audio', {
+            chatId: args.chatId,
+            sessionId,
+            seq: seq++,
+            pcmBase64: bytesToBase64(
+              new Uint8Array(joined.buffer, joined.byteOffset, joined.byteLength),
+            ),
+          })
+          .then(
+            () => {
+              sentSamples += joined.length;
+              sending = false;
+              pump(false);
+            },
+            (e: Error) => {
+              sending = false;
+              finish(e, true);
+            },
+          );
+      };
+      void (async () => {
+        try {
+          for await (const line of args.stream(
+            '/api/voice/direct/flux',
+            { chatId: args.chatId, ...args.params },
+            abort.signal,
+          )) {
+            if (over) return;
+            const l = line as {
+              sessionId?: string;
+              event?: FluxEvent;
+              error?: { message?: string; retryable?: boolean; retryAfterMs?: number };
+              done?: boolean;
+            };
+            if (typeof l.sessionId === 'string') {
+              sessionId = l.sessionId;
+              continue;
+            }
+            if (l.error) {
+              finish(
+                new EngineError(l.error.message ?? 'the stream failed', l.error.retryAfterMs),
+                l.error.retryable ?? everReady,
+              );
+              return;
+            }
+            if (l.event) {
+              const e = l.event;
+              if (e.kind === 'ready') {
+                ready = true;
+                everReady = true;
+                h.onEvent(e);
+                pump(true);
+                continue;
+              }
+              if (e.kind !== 'ping' && typeof e.costUsd === 'number') {
+                meterCost(args.meter, e.costUsd - lastCost);
+                lastCost = e.costUsd;
+              }
+              h.onEvent(e);
+              continue;
+            }
+            if (l.done) break;
+          }
+          finish(new Error('the stream to the host ended'), everReady);
+        } catch (e) {
+          finish(e as Error, everReady);
+        }
+      })();
+      return {
+        push(pcm) {
+          if (over) return;
+          held.push(pcm);
+          heldSamples += pcm.length;
+          if (!ready && heldSamples > MAX_HELD_SAMPLES) {
+            finish(new Error('the chat’s host has not opened the stream'), false);
+            return;
+          }
+          pump(false);
+        },
+        close() {
+          closedByUs = true;
+          over = true;
+          count();
+          abort.abort();
+        },
+      };
     },
   };
 }

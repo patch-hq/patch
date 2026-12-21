@@ -15,11 +15,10 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { TodoItem } from '@patch/wire';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
+import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTaskDraftStore } from '../stores/taskDraftStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({

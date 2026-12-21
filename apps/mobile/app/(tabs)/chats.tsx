@@ -26,11 +26,14 @@ import { buildList, entryKey, type Grouping, type ListEntry } from '../../src/li
 import { searchableQuery } from '../../src/lib/chatSearch';
 import { applySidebarView } from '../../src/lib/sidebarView';
 import { listBottomInset, useTheme } from '../../src/lib/theme';
-import { useBatchStore, useBatchView } from '../../src/stores/batchStore';
-import { useChatStore } from '../../src/stores/chatStore';
-import { useHostNames } from '../../src/stores/presenceStore';
+import {
+  useChatStore,
+  useHostNames,
+  useBatchStore,
+  useBatchView,
+  useExperimental,
+} from '@patch/client';
 import { useRosterVersion } from '../../src/stores/rosterIndex';
-import { useExperimental } from '../../src/stores/settingsStore';
 import { useUiStore } from '../../src/stores/uiStore';
 
 export default function ChatsScreen(): React.ReactElement {

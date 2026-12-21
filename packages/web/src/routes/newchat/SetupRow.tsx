@@ -8,9 +8,8 @@ import { pathOf } from '../../layout/tabKinds.js';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { useOpenable } from '../../lib/useOpenable.js';
 import { usePopupPlacement } from '../../lib/popupPlacement.js';
-import { useChatStore } from '../../stores/chatStore.js';
-import { hostNameOf } from '../../stores/presenceStore.js';
-import { useTasksStore } from '../../stores/tasksStore.js';
+import { hostNameOf, useChatStore } from '@patch/client';
+import { useDraftTaskStore } from '../../stores/draftTaskStore.js';
 import { useChosenTask } from './useChosenTask.js';
 import { ModelRow } from './ModelRow.js';
 import { ProjectRow } from './ProjectRow.js';
@@ -88,7 +87,7 @@ export function SetupRow({
                   className="task-chip-x"
                   data-testid="new-chat-task-clear"
                   aria-label="Not in a task"
-                  onClick={() => useTasksStore.getState().setDraftTask(draftId, null)}
+                  onClick={() => useDraftTaskStore.getState().setDraftTask(draftId, null)}
                 >
                   ×
                 </button>

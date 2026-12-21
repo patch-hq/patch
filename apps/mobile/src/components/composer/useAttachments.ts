@@ -29,10 +29,10 @@ export function toOutboxFile(a: PendingAttachment, isNewChatDraft: boolean): Out
     name: a.name,
     mimeType: a.mimeType,
     kind: a.kind,
-    ...(a.uri ? { source: a.uri } : {}),
+    ...(a.file ? { source: a.file.uri } : {}),
     ...(a.url ? { url: a.url } : {}),
-    ...(a.width !== undefined ? { width: a.width } : {}),
-    ...(a.height !== undefined ? { height: a.height } : {}),
+    ...(a.file?.width !== undefined ? { width: a.file.width } : {}),
+    ...(a.file?.height !== undefined ? { height: a.file.height } : {}),
     ...(a.status === 'uploaded' && !isNewChatDraft
       ? { ref: { id: a.key, name: a.name, mimeType: a.mimeType, kind: a.kind } }
       : {}),
@@ -112,11 +112,7 @@ export function useAttachments({
       const original = annotating;
       setAnnotating(null);
       if (original === null) return;
-      try {
-        useComposerAttachmentStore.getState().replace(chatId, target, original.key, next);
-      } catch (e) {
-        pushFailure('annotate', e);
-      }
+      useComposerAttachmentStore.getState().replaceFile(chatId, target, original.key, next);
     },
     finishSketch(next: AnnotatedImage): void {
       setSketching(false);

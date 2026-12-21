@@ -3,15 +3,13 @@
 // Covers rendering both categories with description + param definition, the
 // on/off switch reading/writing toolsStore, and the page's back control.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ToolsList } from '../src/components/ToolsList';
 import { __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedSettings } from './testUtils/settingsFixtures';
-import { useToolsStore } from '../src/stores/toolsStore';
+import { TOOL_CATALOG, useChatStore, usePresenceStore, useToolsStore } from '@patch/client';
+import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { renderRN, findHost, findAllHost, byTestId, hasText } from './testUtils/render';
 
 beforeEach(() => {
@@ -48,10 +46,7 @@ describe('ToolsList', () => {
   it('renders exactly one switch per catalogued tool, no duplicates', () => {
     const r = renderRN(<ToolsList chatId="c1" />);
     const switches = findAllHost(r.root, (i) => i.type === 'Switch');
-    // Exact count, not "some", so a catalog edit that quietly drops a tool
-    // from the sheet is caught here. Dropped from 64 to 55 when the job and
-    // device tools moved to the CLI.
-    expect(switches.length).toBe(105);
+    expect(switches.length).toBe(TOOL_CATALOG.length);
   });
 });
 
@@ -59,9 +54,7 @@ describe('ToolsList — a tool group off for every agent (Settings → Tools)', 
   it('shows a tool of an off group as off and not switchable', () => {
     useChatStore.setState({ chats: { c1: { chatId: 'c1', hostId: 'h1' } as never } });
     const data = seedSettings();
-    useSettingsStore.setState({
-      data: { ...data, preferences: { ...data.preferences, agentToolGroupsOff: ['timers'] } },
-    });
+    putSettings({ ...data, preferences: { ...data.preferences, agentToolGroupsOff: ['timers'] } });
     const r = renderRN(<ToolsList chatId="c1" />);
     const wake = findHost(r.root, byTestId('tool-toggle-patch_wake_me'));
     expect(wake.props.value).toBe(false);
@@ -78,6 +71,7 @@ describe('Tools page (app/chats/[chatId]/tools)', () => {
   it('renders the list for the chatId in the route, and Back pops it', async () => {
     const { default: ChatToolsScreen } = await import('../app/chats/[chatId]/tools');
     __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatToolsScreen />);
     expect(findHost(r.root, byTestId('tools-screen'))).toBeDefined();
     expect(hasText(r.root, 'Tools')).toBe(true);

@@ -4,7 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { screen, fireEvent, cleanup } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import { Composer } from '../components/Composer.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { useComposerDraftStore } from '@patch/client';
 
 function renderComposer(draft: string, onSend = vi.fn()): HTMLTextAreaElement {
   useComposerDraftStore.getState().setDraft('c1', draft);

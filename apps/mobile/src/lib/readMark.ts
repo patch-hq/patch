@@ -5,11 +5,11 @@ import React from 'react';
 import { AppState } from 'react-native';
 import { errorCopy, isUnread } from '@patch/wire';
 import { api } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 
 export function markChatRead(chatId: string): void {
-  api.markChatsRead([chatId]).catch((e: Error) => {
+  api.readChats([chatId]).catch((e: Error) => {
     useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e });
   });
 }

@@ -2,11 +2,11 @@
 // id: an archived chat opens as itself, an unknown id is "Chat not found" with
 // no call button, and neither can fall through to another chat.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, flush } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 const getChat = vi.hoisted(() => vi.fn());
@@ -24,8 +24,6 @@ vi.mock('../src/api/ws', () => ({
     send: vi.fn(),
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall, startDirectVoiceCall: vi.fn() }));
@@ -46,7 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   useChatStore.getState().hydrate([
     {
       chatId: 'other',
@@ -65,6 +63,7 @@ describe('a chat the roster does not hold', () => {
   it('an archived chat opens as itself', async () => {
     getChat.mockResolvedValue(entry({}));
     __setLocalSearchParams({ chatId: 'arch1' });
+    useActiveChatStore.getState().setActiveChat('arch1');
     const Screen = (await import('../app/chats/[chatId]')).default;
     const view = renderRN(<Screen />);
     await flush();
@@ -79,6 +78,7 @@ describe('a chat the roster does not hold', () => {
     const { ApiError } = await vi.importActual<typeof import('../src/api/rest')>('../src/api/rest');
     getChat.mockRejectedValue(new ApiError(404, 'not_found', null));
     __setLocalSearchParams({ chatId: 'nope' });
+    useActiveChatStore.getState().setActiveChat('nope');
     const Screen = (await import('../app/chats/[chatId]')).default;
     const view = renderRN(<Screen />);
     await flush();

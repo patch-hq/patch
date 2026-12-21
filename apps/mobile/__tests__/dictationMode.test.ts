@@ -275,7 +275,9 @@ describe('mobile dictation mode', () => {
       await feed(quiet, 760);
       await flush();
       expect(voiceTurnCheckMock).toHaveBeenCalledOnce();
-      expect(voiceTurnCheckMock.mock.calls[0]![0]).toMatch(/turn-check-.*\.wav$/);
+      expect(
+        (voiceTurnCheckMock.mock.calls[0]![0] as { source: { uri: string } }).source.uri,
+      ).toMatch(/turn-check-.*\.wav$/);
       expect(texts).toEqual(['hi']);
     });
 

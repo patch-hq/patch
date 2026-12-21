@@ -3,39 +3,14 @@
 // resumes it on connect, asks the server alone for history a page at a time,
 // and never replays chat by chat.
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { focusChat } from './helpers/focusChat.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { PatchWs, CHAT_INDEX_STALE_EVENT, FEED_RECENT_CHATS, FOLLOW_SYNC_MS } from '../api/ws.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 1;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(public url: string) {
-    FakeWS.instances.push(this);
-    queueMicrotask(() => this.emit('open', {}));
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  receive(payload: unknown): void {
-    this.emit('message', { data: JSON.stringify(payload) });
-  }
-}
+import { FOLLOW_SYNC_MS, usePresenceStore } from '@patch/client';
+import { CHAT_INDEX_STALE_EVENT, FEED_RECENT_CHATS } from '../connection/chatEvents.js';
+import { type Connection, useChatStore } from '@patch/client';
 
 const row = (chatId: string, lastUpdated: number, over: Record<string, unknown> = {}) => ({
   chatId,
@@ -60,20 +35,23 @@ const msg = (chatId: string, seq: number) => ({
   content: `m${seq}`,
 });
 
-async function connect(): Promise<{ ws: PatchWs; fake: FakeWS }> {
-  const ws = new PatchWs('ws://test/ws');
+async function connect(): Promise<{ ws: Connection; fake: FakeWS }> {
+  const ws = createWebConnection();
   ws.connect();
   for (let i = 0; i < 5; i++) await Promise.resolve();
   const fake = FakeWS.instances[FakeWS.instances.length - 1]!;
+  fake.open();
   fake.sent.length = 0;
   return { ws, fake };
 }
 
 beforeEach(() => {
-  FakeWS.instances = [];
-  (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+  installSocket();
   vi.useFakeTimers();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
+  useChatStore.getState().show('c-back');
+  useChatStore.getState().show('c-new');
   usePresenceStore.setState({ hosts: {} });
 });
 
@@ -84,9 +62,16 @@ afterEach(() => {
 const frames = (fake: FakeWS, type: string): Array<Record<string, unknown>> =>
   fake.sent.map((s) => JSON.parse(s) as Record<string, unknown>).filter((f) => f['type'] === type);
 
-const authOk = { type: 'auth.ok', accountId: 'a', surfaceId: 's', hosts: [], accountFeed: true };
+const authOk = {
+  type: 'auth.ok',
+  protocol: TEST_PROTOCOL,
+  accountId: 'a',
+  surfaceId: 's',
+  hosts: [],
+  accountFeed: true,
+};
 
-describe('PatchWs with the account feed', () => {
+describe('Connection with the account feed', () => {
   beforeEach(() => window.localStorage.removeItem('patch.feedPos'));
 
   it('resumes the feed on connect with the chats it holds, and asks for nothing chat by chat', async () => {
@@ -226,7 +211,7 @@ describe('PatchWs with the account feed', () => {
     ws.history.restore('c1', { first: 8, last: 9, atStart: false });
     ws.loadEarlier('c1');
     expect(ws.history.loadingEarlier('c1')).toBe(true);
-    fake.emit('close', { code: 1006, reason: '' });
+    fake.close(1006, '');
     expect(ws.history.loadingEarlier('c1')).toBe(false);
 
     const again = await connect();
@@ -318,7 +303,7 @@ describe('PatchWs with the account feed', () => {
 // on another device, or new — is followed at once, so its entries arrive live
 // without its being opened (spec/03 § Account feed: a device sends feed.follow
 // whenever its set changes).
-describe('PatchWs follows chats as they come into the list', () => {
+describe('Connection follows chats as they come into the list', () => {
   beforeEach(() => window.localStorage.removeItem('patch.feedPos'));
 
   // As the server sends it: an entry of its chat index, with its feed position.

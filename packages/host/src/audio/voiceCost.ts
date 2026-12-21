@@ -71,6 +71,10 @@ const STT_USD_PER_SECOND: Record<string, number> = {
   'whisper-large-v3-turbo': 0.04 / 3600,
   'whisper-large-v3': 0.111 / 3600,
   'nova-3': 0.0043 / 60,
+  // Deepgram Flux streaming, pay as you go: English $0.0065 a minute, multilingual $0.0078
+  // (deepgram.com/pricing, checked 2026-12-20). Billed by the audio streamed.
+  'flux-general-en': 0.0065 / 60,
+  'flux-general-multi': 0.0078 / 60,
   'gpt-4o-transcribe': 0.006 / 60,
   'gpt-4o-mini-transcribe': 0.003 / 60,
   'whisper-1': 0.006 / 60,
@@ -142,7 +146,7 @@ export interface DirectCallSpeech {
   };
 }
 
-const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'deepgram', 'openai']);
+const CLOUD_ENGINES = new Set(['groq', 'elevenlabs', 'deepgram', 'openai', 'deepgram-flux']);
 
 /** What Groq bills for one request: at least 10 s, whatever the clip's length; every other engine bills the audio. */
 export function billedSeconds(engine: Open<DirectSttEngine>, audioSeconds: number): number {

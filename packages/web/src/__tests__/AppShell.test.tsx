@@ -13,12 +13,18 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { AppShell } from '../AppShell.js';
-import { useChatStore } from '../stores/chatStore.js';
+import {
+  type ChatRow,
+  permissionResponses,
+  useChatStore,
+  usePresenceStore,
+  useBatchStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { openPath, openRef } from '../lib/open.js';
 import { shownPath } from './layoutFixtures.js';
@@ -27,10 +33,7 @@ import { findTab, focusedChatId, focusedRef, tabsOf } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { getActiveWs } from '../api/ws.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { AUTO_CALL_KEY } from '../routes/MenubarRoute.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import type { ChatRow } from '../stores/types.js';
 import { testTitle } from './helpers/errorTitle.js';
 import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
@@ -112,16 +115,15 @@ const wsClose = vi.fn();
 const wsConnect = vi.fn();
 const wsRequestReplay = vi.fn();
 
-vi.mock('../api/ws.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../api/ws.js')>();
-  class MockPatchWs {
+vi.mock('../connection/index.js', () => {
+  class MockConnection {
     send = wsSend;
     close = wsClose;
     connect = wsConnect;
     requestHistory = wsRequestReplay;
     syncTranscripts = vi.fn();
   }
-  return { ...actual, PatchWs: MockPatchWs };
+  return { createWebConnection: () => new MockConnection() };
 });
 
 const startVoiceNote = vi.fn(async (..._args: unknown[]) => {});
@@ -284,6 +286,14 @@ describe('AppShell', () => {
     });
     document.head.innerHTML = '<link rel="icon" href="/app/favicon.svg" />';
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-a');
+    useChatStore.getState().show('c-nav-a');
+    useChatStore.getState().show('c-nav-b');
+    useChatStore.getState().show('already');
+    useChatStore.getState().show('c1');
+    useChatStore.getState().show('c-term');
+    useChatStore.getState().show('new');
+    useChatStore.getState().show('c-files');
     useBatchStore.getState()._reset();
     useUiStore.setState({
       sidebarCollapsed: false,
@@ -310,7 +320,7 @@ describe('AppShell', () => {
     cleanup();
     vi.unstubAllGlobals();
     delete (window as unknown as { patch?: unknown }).patch;
-    permissionDeliveryTracker.reset();
+    permissionResponses.reset();
     usePresenceStore.setState({ connection: 'offline', hostOnline: false });
   });
 
@@ -1549,7 +1559,7 @@ describe('AppShell', () => {
 
   it('FileEditorTab send: a permission ws.send failure is held for redelivery, not surfaced as an error', async () => {
     // Todoist: "questions are timing out after I answer them" — see
-    // permissionDeliveryTracker.ts. A file tab's Approve/Deny is exposed to
+    // permissionResponses.ts. A file tab's Approve/Deny is exposed to
     // the same silently-dropped send as the inline card and the voice banner.
     await renderShell('/chats/c-sendfail', [makeRow('c-sendfail')]);
     await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-sendfail'));
@@ -1569,7 +1579,7 @@ describe('AppShell', () => {
     });
     fireEvent.click(await screen.findByTestId('diff-approve'));
     await waitFor(() => {
-      expect(permissionDeliveryTracker.size()).toBe(1);
+      expect(permissionResponses.size()).toBe(1);
     });
     expect(
       useUiStore.getState().errors.some((e) => /send failed: socket closed/i.test(e.message)),
@@ -1725,7 +1735,7 @@ describe('AppShell', () => {
     // Todoist: "questions are timing out after I answer them" — a send
     // that fails at the moment of the tap used to block resolution and
     // surface an error the user could do nothing useful with. It now
-    // resolves like any other answer and lets `permissionDeliveryTracker`
+    // resolves like any other answer and lets `permissionResponses`
     // redeliver once the link is good.
     await renderShell('/');
     // Wait for the mount's own chat.focus_change frame before arming the
@@ -1746,7 +1756,7 @@ describe('AppShell', () => {
     });
     fireEvent.click(await screen.findByTestId('voice-permission-approve'));
     await waitFor(() => {
-      expect(permissionDeliveryTracker.size()).toBe(1);
+      expect(permissionResponses.size()).toBe(1);
     });
     expect(
       useUiStore.getState().errors.some((e) => /permission send failed/i.test(e.message)),
@@ -1766,6 +1776,14 @@ describe('AppShell — device copy of the chat list', () => {
     chatListCache = await import('../lib/chatListCache.js');
     chatListCache.__resetChatListCacheForTests();
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-a');
+    useChatStore.getState().show('c-nav-a');
+    useChatStore.getState().show('c-nav-b');
+    useChatStore.getState().show('already');
+    useChatStore.getState().show('c1');
+    useChatStore.getState().show('c-term');
+    useChatStore.getState().show('new');
+    useChatStore.getState().show('c-files');
     useUiStore.setState({ sidebarCollapsed: false, errors: [] });
     useLayoutStore.getState()._reset();
     vi.clearAllMocks();
@@ -1781,6 +1799,7 @@ describe('AppShell — device copy of the chat list', () => {
 
   it('draws the held list with no network answer', async () => {
     await chatListCache.saveChatList([makeRow('held-1'), makeRow('held-2')]);
+    useChatStore.getState().seedFromDeviceCopy((await chatListCache.loadChatList()) ?? []);
     // The list request never answers: nothing but the device copy can be drawn.
     const base = makeFetch([]);
     const hung = vi.fn((url: string | URL, init?: RequestInit) =>

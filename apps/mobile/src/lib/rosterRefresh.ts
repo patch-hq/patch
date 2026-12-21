@@ -6,14 +6,14 @@
 // network never carried waits for the link and runs again (whenReached).
 
 import { api } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import { toChatListRow } from './chatListRow';
 import { errorCopy, whenReached } from '@patch/wire';
 
 export async function refreshRoster(): Promise<void> {
   try {
-    const list = await whenReached(() => api.listChats());
+    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
     useChatStore.getState().hydrate(list.chats.map(toChatListRow));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });

@@ -1,6 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
-import type { ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { LineRow } from './LineRow';
 import { CallReplyCard } from './AgentCards';
 

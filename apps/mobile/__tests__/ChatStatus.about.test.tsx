@@ -16,14 +16,17 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import {
+  useChatStore,
+  usePresenceStore,
+  type SettingsResponse,
+  usePreferencesStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
-import type { SettingsResponse } from '../src/api/rest';
 import { toastText } from './helpers/errorTitle';
+import { putSettings } from './testUtils/settingsFixtures';
 
 const apiMocks = vi.hoisted(() => ({
   setLoop: vi.fn(async (..._a: unknown[]): Promise<unknown> => undefined),
@@ -63,10 +66,10 @@ function seed(extra: Record<string, unknown> = {}): void {
 beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -293,9 +296,7 @@ describe('provider context', () => {
       .applyEvent({ type: 'chat.provider_context', chatId: 'c1', seq, providerType, label, text });
   }
   function verbosity(v: 'off' | 'summary' | 'full'): void {
-    useSettingsStore.setState({
-      data: { preferences: { providerContextVerbosity: v } } as unknown as SettingsResponse,
-    });
+    putSettings({ preferences: { providerContextVerbosity: v } } as unknown as SettingsResponse);
   }
   beforeEach(() => {
     seed();

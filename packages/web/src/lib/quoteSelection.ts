@@ -6,7 +6,7 @@
 // switches back to the chat) rather than sending anything itself — the user
 // still writes and sends their own question.
 import { joinThread, splitThread, type ThreadItem } from './composerQuotes.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
+import { useComposerDraftStore } from '@patch/client';
 
 /** Pure for testability — the DOM-touching part is just reading/writing the store.
  * The quote lands at `caret`, an offset into the composer's input (the reply to

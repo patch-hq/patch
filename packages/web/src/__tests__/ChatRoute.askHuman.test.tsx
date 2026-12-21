@@ -8,10 +8,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -65,6 +64,7 @@ describe('ChatRoute — patch_ask_human card', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);

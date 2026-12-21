@@ -7,6 +7,7 @@
 // pairing with a dead one and leave the phone signed out. Now it says the link
 // was used, and the phone stays on the pairing it had.
 
+import { usePresenceStore } from '@patch/client';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -15,8 +16,8 @@ import { loadCredential, saveCredential } from '../src/lib/credential';
 import { clearRoute, getRoute, setRoute } from '../src/config';
 import { LINK_CHECK_TIMEOUT_MS, openCredentialLink } from '../src/lib/credentialLink';
 import { useUiStore } from '../src/stores/uiStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { PatchWs, resetWs } from '../src/api/ws';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 
 const boot = vi.hoisted(() => ({ bootstrap: vi.fn(async () => undefined), teardown: vi.fn() }));
@@ -227,7 +228,7 @@ describe('the live connection while a link is checked', () => {
     saveCredential('working.cred.x');
     setRoute({ kind: 'direct', url: 'https://home.test' });
     usePresenceStore.getState().setConnection('connected');
-    new PatchWs('ws://home.test/ws').connect();
+    createMobileConnection().connect();
     const sock = FakeWebSocket.last();
     sock.emitOpen();
     return sock;

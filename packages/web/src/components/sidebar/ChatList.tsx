@@ -1,7 +1,8 @@
 import { useMemo, type JSX } from 'react';
 import { MessageSquare } from 'lucide-react';
-import { useChatStore } from '../../stores/chatStore.js';
-import { useHostNames, useProjectLabel } from '../../lib/useProjectLabel.js';
+import { useChatStore } from '@patch/client';
+import { useHostNames } from '@patch/client';
+import { useProjectLabel } from '../../lib/useProjectLabel.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ChatRowView } from '../SidebarChatRow.js';
 import { DraftsSection } from '../SidebarDrafts.js';

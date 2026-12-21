@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { parseSeqParam, rowIndexForSeq } from '../src/lib/chatJump';
 import type { PlacedEntry, TimelineRow } from '../src/lib/transcriptRows';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const entry = (seq: number, extra: Partial<ChatEventEntry> = {}): PlacedEntry => ({
   key: `m${seq}`,

@@ -12,7 +12,7 @@ import {
   type JSX,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type { PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { activeTab } from '../model/select.js';
 import { refKey } from '../model/tab.js';
@@ -42,7 +42,7 @@ const HostedTab = memo(function HostedTab({
 }: {
   tab: Tab;
   focused: boolean;
-  ws: PatchWs | null;
+  ws: Connection | null;
 }): JSX.Element {
   const el = hostOf(tab.id);
   useLayoutEffect(() => {
@@ -81,7 +81,7 @@ const HostedTab = memo(function HostedTab({
 });
 
 /** Every group's active tab, mounted. One flat list keyed by tab, so a move never remounts. */
-export function TabHosts({ ws }: { ws: PatchWs | null }): JSX.Element {
+export function TabHosts({ ws }: { ws: Connection | null }): JSX.Element {
   const root = useLayoutStore((s) => s.root);
   const workspaces = useLayoutStore((s) => s.workspaces);
   const focusedGroupId = useLayoutStore((s) => s.focusedGroupId);

@@ -27,7 +27,7 @@ vi.mock('../api/rest.js', async (importOriginal) => {
 
 import { ApiError } from '../api/rest.js';
 import { relativeToChatFolder, openDiffForFile, openMostRecentEditDiff } from '../lib/openDiff.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';

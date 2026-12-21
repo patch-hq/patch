@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { openRef } from '../../../lib/open.js';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
 import { ExternalLink, FileText, FolderOpen, SquarePen } from 'lucide-react';

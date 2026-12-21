@@ -9,7 +9,7 @@ import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore, isAskOutstanding } from '@patch/client';
 import { ChatBar } from '../components/ChatBar.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -39,7 +39,6 @@ import { ChatNotFound } from '../components/ChatNotFound.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { addToTodoList } from '../lib/addToTodo.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
-import type { PatchWs } from '../api/ws.js';
 import { MeetingLayout } from '../components/MeetingPanel.js';
 import { isMeetingShown, useMeetingStore } from '../stores/meetingStore.js';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
@@ -47,7 +46,6 @@ import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ChatDecisionCards } from '../components/DecisionCards.js';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
-import { isAskOutstanding } from '../lib/askDone.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
@@ -73,7 +71,7 @@ export function ChatRoute({
   initialSeq,
   onSeqConsumed,
 }: {
-  ws: PatchWs | null;
+  ws: Connection | null;
   chatId: string;
   /** The focused group's tab: it alone clears snooze Back, counts towards a batch and draws the remote-call banner. */
   focused: boolean;
@@ -207,7 +205,7 @@ export function ChatRoute({
       <RunningProblemsBanner chatId={chatId} />
       {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
-      <ProviderContextPanel row={row} />
+      <ProviderContextPanel chatId={chatId} />
       <WakeBar row={row} />
       <BrowserHandoffPanel chatId={chatId} />
       <ScreenControlBar chatId={chatId} />

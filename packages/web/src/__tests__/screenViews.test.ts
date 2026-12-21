@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { callView, chatView, formatClock } from '../screen/views.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 const row = {
   chatId: 'c',

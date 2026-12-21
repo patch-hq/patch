@@ -2,11 +2,11 @@
 // (spec/11 § Mobile updates): the install banner and Settings → Updates both
 // read it, so they can never disagree about whether a new build needs installing.
 
+import { usePresenceStore } from '@patch/client';
 import { AppState, type NativeEventSubscription } from 'react-native';
 import { create } from 'zustand';
 import { getRoute } from '../config';
 import { stageApk } from './apkInstall';
-import { usePresenceStore } from '../stores/presenceStore';
 import { fetchPublishedApk, type PublishedApk } from './updateCheck';
 
 interface PublishedApkState {

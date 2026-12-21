@@ -1,0 +1,43 @@
+import {
+  configureConnection,
+  Connection,
+  NEVER_SENT_TO_SURFACES,
+  registerBrowserEvents,
+  registerDelivery,
+  registerDraftEvents,
+  registerPresenceEvents,
+  registerTaskEvents,
+  registerViewPositionEvents,
+} from '@patch/client';
+import { HistoryLedger } from '@patch/wire';
+import { registerAccountEvents } from './accountEvents.js';
+import { registerCallEvents } from './callEvents.js';
+import { registerChatEvents } from './chatEvents.js';
+import { registerHostToolEvents } from './hostToolEvents.js';
+import { registerPresenceEffects } from './presenceEffects.js';
+import { registerPresenceReports } from './presenceReports.js';
+import { registerUpdateEvents } from './updateEvents.js';
+import { ignoredByWeb } from './ignored.js';
+import { webConnectionPlatform } from './platform.js';
+
+/** The web surface's connection, with every feature that owns an event registered on it. */
+export function createWebConnection(): Connection {
+  configureConnection(webConnectionPlatform);
+  const conn = new Connection({ ledger: new HistoryLedger(), readsHistory: true });
+  registerPresenceEvents(conn);
+  registerPresenceEffects(conn);
+  registerChatEvents(conn);
+  registerDelivery(conn);
+  registerAccountEvents(conn);
+  registerTaskEvents(conn);
+  registerViewPositionEvents(conn);
+  registerBrowserEvents(conn);
+  registerDraftEvents(conn);
+  registerHostToolEvents(conn);
+  registerCallEvents(conn);
+  registerUpdateEvents(conn);
+  registerPresenceReports(conn);
+  conn.ignore(ignoredByWeb);
+  conn.ignore(NEVER_SENT_TO_SURFACES);
+  return conn;
+}

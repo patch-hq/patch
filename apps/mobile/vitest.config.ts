@@ -32,21 +32,13 @@ export default defineConfig({
   test: {
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
-    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts'],
+    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts', 'src/clientPlatform.ts'],
     pool: 'forks',
     coverage: {
       provider: 'v8',
       all: true,
       include: ['src/**/*.{ts,tsx}', 'app/**/*.tsx'],
-      exclude: [
-        '**/*.d.ts',
-        '**/__tests__/**',
-        'android/**',
-        'ios/**',
-        // Pure type re-export barrels / config plumbing with no runtime
-        // branches of their own.
-        'src/stores/types.ts',
-      ],
+      exclude: ['**/*.d.ts', '**/__tests__/**', 'android/**', 'ios/**'],
       thresholds: {
         statements: 100,
         branches: 100,
@@ -63,6 +55,7 @@ export default defineConfig({
     __DEV__: 'false',
   },
   resolve: {
+    dedupe: ['react', 'zustand'],
     alias: {
       'react-native': path.resolve(__dirname, '__tests__/stubs/react-native.ts'),
       'react-native-mmkv': path.resolve(__dirname, '__tests__/stubs/mmkv.ts'),

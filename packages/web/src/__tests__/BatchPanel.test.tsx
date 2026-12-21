@@ -4,24 +4,22 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { BatchRecord, BatchResponse } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, type BatchRecord, type BatchResponse } from '@patch/client';
+import { mockClientApi } from './mockClientApi.js';
 
 const startBatch = vi.fn<(checkIn: unknown) => Promise<BatchResponse>>();
 const removeBatchMember = vi.fn<(chatId: string) => Promise<BatchResponse>>();
 const checkInBatchNow = vi.fn<() => Promise<BatchResponse>>();
 const endBatch = vi.fn<() => Promise<BatchResponse>>();
 
-vi.mock('../api/rest.js', () => ({
-  api: {
-    getBatch: vi.fn(async () => ({ batch: null, carryover: [] })),
-    startBatch,
-    removeBatchMember,
-    checkInBatchNow,
-    endBatch,
-    markBatchOpened: vi.fn(),
-  },
-}));
+mockClientApi({
+  getBatch: vi.fn(async () => ({ batch: null, carryover: [] })),
+  startBatch,
+  removeBatchMember,
+  checkInBatchNow,
+  endBatch,
+  markBatchOpened: vi.fn(),
+});
 
 function row(chatId: string, badge: 'working' | 'done', name = chatId): ChatRow {
   const base: ChatRow = {
@@ -85,8 +83,8 @@ describe('BatchPanel', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     localStorage.clear();
-    ({ useChatStore: useChatStoreRef } = await import('../stores/chatStore.js'));
-    ({ useBatchStore: useBatchStoreRef } = await import('../stores/batchStore.js'));
+    ({ useChatStore: useChatStoreRef } = await import('@patch/client'));
+    ({ useBatchStore: useBatchStoreRef } = await import('@patch/client'));
     ({ BatchPanel } = await import('../components/BatchPanel.js'));
     useBatchStoreRef.getState()._reset();
     useChatStoreRef.setState({ chats: {} });

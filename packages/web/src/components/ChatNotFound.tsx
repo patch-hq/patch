@@ -21,7 +21,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { OpenableLink } from './OpenableLink.js';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { rowFromSummary } from '../lib/chatRow.js';
 
 type LookupState =

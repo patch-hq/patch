@@ -4,12 +4,12 @@
 // server write that settles on the committed state, and a host only supplies
 // each account's usage reading.
 
+import type { SharedState } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import { api } from '../api/rest.js';
 import { setActiveWs } from '../api/ws.js';
 import { makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
-import type { SharedState } from '../api/rest.js';
 import { loadShared } from './sharedHelpers.js';
 import { reportAccounts, reportHost } from './presenceHelpers.js';
 

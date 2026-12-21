@@ -7,6 +7,7 @@
 // network, they distinguish the failure modes, the screen takes over only when
 // the surface has never connected, and the report is copyable.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, waitFor, cleanup, fireEvent, act } from '@testing-library/react';
 import {
@@ -14,10 +15,10 @@ import {
   ConnectionDiagnosticsGate,
 } from '../components/ConnectionDiagnostics.js';
 import { runDiagnostics, formatReport } from '../lib/diagnostics.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { saveCredential, clearCredential } from '../lib/credential.js';
-import { setActiveWs, PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { decodeCompat, resetWireCompatStats } from '@patch/wire';
 
 // A shape-valid surface credential (3-part JWT with a surface_id claim).
@@ -319,7 +320,7 @@ describe('ConnectionDiagnostics screen', () => {
   it('opening dials fresh when not connected, and does not when connected', async () => {
     stubFetch(HEALTHY);
     const reconnectNow = vi.fn();
-    setActiveWs({ reconnectNow } as unknown as PatchWs);
+    setActiveWs({ reconnectNow } as unknown as Connection);
     usePresenceStore.setState({ connection: 'offline' });
     render(<ConnectionDiagnostics />);
     await waitFor(() => expect(screen.queryByTestId('diagnostics-running')).toBeNull());
@@ -360,7 +361,7 @@ describe('ConnectionDiagnostics screen', () => {
   it('Retry now dials the socket immediately and re-runs the checks', async () => {
     const fetchFn = stubFetch(HEALTHY);
     const reconnectNow = vi.fn();
-    setActiveWs({ reconnectNow } as unknown as PatchWs);
+    setActiveWs({ reconnectNow } as unknown as Connection);
     render(<ConnectionDiagnostics />);
     await waitFor(() => expect(screen.getByTestId('check-server')).toBeInTheDocument());
     const before = fetchFn.mock.calls.length;

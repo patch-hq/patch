@@ -19,9 +19,9 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Eye, Maximize2, X } from 'lucide-react';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { useBrowserHandoffStore, useChatStore } from '@patch/client';
+import { useBrowserViewStore } from '../stores/browserViewStore.js';
 import { formatStopwatch } from '../lib/elapsed.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import {
   browsingSummary,
@@ -51,8 +51,8 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
-  const view = useBrowserHandoffStore((s) => s.views[chatId]);
-  const setView = useBrowserHandoffStore((s) => s.setView);
+  const view = useBrowserViewStore((s) => s.views[chatId]);
+  const setView = useBrowserViewStore((s) => s.setView);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const summaries = useChatStore((s) => s.toolRunSummaries[chatId]);
   const paneShowing = useLayoutStore((s) =>

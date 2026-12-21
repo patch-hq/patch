@@ -1,12 +1,13 @@
 // Pads (spec/14 § Pads, mirrored on the phone): every design space, grouped by
 // the app it designs for, with a search box. A row opens the Pad.
 
+import type { PadView } from '@patch/wire';
 import React from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Layers, Plus } from 'lucide-react-native';
-import { api, type PadView } from '../../src/api/rest';
-import { useRosterRows } from '../../src/stores/chatStore';
+import { api } from '../../src/api/rest';
+import { useRosterRows } from '../../src/stores/rosterIndex';
 import { useGoBack } from '../../src/lib/goBack';
 import { groupPads, padBadge, padRoute } from '../../src/lib/pads';
 import { newPadHref } from '../../src/lib/newPad';

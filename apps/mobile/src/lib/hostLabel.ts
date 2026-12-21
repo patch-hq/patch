@@ -2,8 +2,7 @@
 // (spec/04 § Name). Everywhere else the row carries no host.
 
 import { roster, useRoster } from '../stores/rosterIndex';
-import { usePresenceStore, hostNameOf } from '../stores/presenceStore';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow, hostNameOf, usePresenceStore } from '@patch/client';
 import { deriveChatTitle } from './labels';
 
 /** The row's host name when its title also names a chat on another host, else null. */

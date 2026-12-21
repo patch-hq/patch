@@ -143,14 +143,19 @@ export function startDictationMode(
 
   async function transcribe(pcm: Int16Array): Promise<string> {
     const uri = await writeWav(pcm, 'dictation-mode');
-    const { transcript } = await api.voiceTranscribe(uri);
+    const { transcript } = await api.voiceTranscribe({
+      name: 'dictation.wav',
+      source: { uri, mimeType: 'audio/wav' },
+    });
     return transcript.trim();
   }
 
   async function turnCheck(pcm: Int16Array): Promise<number> {
     const uri = await writeWav(pcm, 'turn-check');
     try {
-      return (await api.voiceTurnCheck(uri)).probability;
+      return (
+        await api.voiceTurnCheck({ name: 'turn.wav', source: { uri, mimeType: 'audio/wav' } })
+      ).probability;
     } finally {
       // A clip per pause would pile up in the cache; a failed delete is only
       // worth a log line, not a toast.

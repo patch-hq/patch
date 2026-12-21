@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { api, ApiError } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { sendMessage } from '../lib/outbox.js';
 import { McpAppBridge, buildSrcdoc, parseMcpToolName, toCallToolResult } from '../lib/mcpApps.js';
 
@@ -78,8 +78,7 @@ export function McpAppCard({
       },
       (err: unknown) => {
         if (!live) return;
-        const message =
-          err instanceof ApiError ? `${err.message}${bodyMessage(err.body)}` : String(err);
+        const message = err instanceof ApiError ? err.message : String(err);
         // A server that is simply not reachable for this chat is not an app problem.
         setState(
           err instanceof ApiError && (err.status === 404 || err.status === 503)
@@ -116,13 +115,6 @@ export function McpAppCard({
       toolResult={toolResult}
     />
   );
-}
-
-function bodyMessage(body: unknown): string {
-  if (typeof body === 'object' && body !== null && 'message' in body) {
-    return `: ${String((body as { message: unknown }).message)}`;
-  }
-  return '';
 }
 
 function McpAppFrame({
@@ -166,10 +158,7 @@ function McpAppFrame({
             });
             return r.result ?? {};
           } catch (err) {
-            const message =
-              err instanceof Error
-                ? err.message + (err instanceof ApiError ? bodyMessage(err.body) : '')
-                : String(err);
+            const message = err instanceof Error ? err.message : String(err);
             setCallError(`${name}: ${message}`);
             throw new Error(message);
           }

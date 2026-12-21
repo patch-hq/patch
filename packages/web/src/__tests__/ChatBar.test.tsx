@@ -5,12 +5,14 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { ChatBar } from '../components/ChatBar.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
+import { mockClientApi } from './mockClientApi.js';
 import { chat, single } from './layoutFixtures.js';
 import { clearHosts } from './presenceHelpers.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
+
+const pinChat = vi.hoisted(() => vi.fn());
+mockClientApi({ pinChat });
 
 const voice = vi.hoisted(() => ({
   startCall: vi.fn(),
@@ -68,6 +70,18 @@ describe('the bar’s actions', () => {
     expect(screen.queryByTestId('action-read-all')).toBeNull();
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.getByTestId('head-menu-read-all')).toBeInTheDocument();
+  });
+
+  it('Pin in the ⋯ menu pins the chat; once pinned it offers Unpin', async () => {
+    pinChat.mockResolvedValue(undefined);
+    render(<ChatBar row={row()} />);
+    fireEvent.click(screen.getByTestId('action-more'));
+    fireEvent.click(screen.getByTestId('head-menu-pin'));
+    expect(pinChat).toHaveBeenCalledWith('c1', true);
+    cleanup();
+    render(<ChatBar row={row({ pinned: true })} />);
+    fireEvent.click(screen.getByTestId('action-more'));
+    expect(screen.getByTestId('head-menu-pin')).toHaveTextContent('Unpin');
   });
 
   it('the ⋯ button opens the chat menu', () => {

@@ -1,7 +1,11 @@
 import React from 'react';
 import { joinQuotes, splitQuotes } from '../../lib/composerQuotes';
-import { getComposerDraft, setComposerDraft, useComposerDraftStore } from '../../lib/composerDraft';
-import { useNewChatDraftStore } from '../../stores/newChatDraftStore';
+import {
+  getComposerDraft,
+  setComposerDraft,
+  useComposerDraftStore,
+  useNewChatDraftStore,
+} from '@patch/client';
 
 /** A composer that edits a message already in the stream instead of composing one. */
 export interface ComposerEdit {
@@ -18,18 +22,20 @@ function draftStore(isNewChatDraft: boolean) {
     return {
       read: (id: string): string => s.getState().drafts[id]?.text ?? '',
       write: (id: string, text: string): void => s.getState().update(id, { text }),
-      isFocused: (id: string): boolean => !!s.getState().focused[id],
+      isFocused: (id: string): boolean => s.getState().isFocused(id),
       setFocused: (id: string, f: boolean): string | undefined => s.getState().setFocused(id, f),
       subscribe: (cb: () => void) => s.subscribe(cb),
+      pushed: (_id: string): { text: string; n: number } | undefined => undefined,
     };
   }
   const s = useComposerDraftStore;
   return {
     read: (id: string): string => getComposerDraft(id),
     write: setComposerDraft,
-    isFocused: (id: string): boolean => !!s.getState().focused[id],
+    isFocused: (id: string): boolean => s.getState().isFocused(id),
     setFocused: (id: string, f: boolean): string | undefined => s.getState().setFocused(id, f),
     subscribe: (cb: () => void) => s.subscribe(cb),
+    pushed: (id: string): { text: string; n: number } | undefined => s.getState().external[id],
   };
 }
 
@@ -81,7 +87,16 @@ export function useComposerDraft({
   // re-render on the echo of every keystroke's own write.
   React.useEffect(() => {
     if (editRef.current) return;
+    let seen = store.pushed(chatId)?.n ?? 0;
     const apply = (): void => {
+      // Text pushed in while typing, such as a clear because the draft was sent elsewhere, shows even under the cursor.
+      const pushed = store.pushed(chatId);
+      if (pushed && pushed.n !== seen) {
+        seen = pushed.n;
+        draftRef.current = pushed.text;
+        setDraft(pushed.text);
+        return;
+      }
       const stored = store.read(chatId);
       if (stored === draftRef.current || store.isFocused(chatId)) return;
       draftRef.current = stored;

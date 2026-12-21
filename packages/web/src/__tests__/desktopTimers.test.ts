@@ -1,11 +1,11 @@
 // The desktop shell is handed every change in the timers, and a Stop on its
 // native notification cancels the timer (spec/16 § Timers and alarms).
 
+import { useTimersStore } from '@patch/client';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import type { Timer } from '@patch/wire';
 import { initDesktopTimers } from '../lib/desktopTimers.js';
-import { useTimersStore } from '../stores/timersStore.js';
-import { api } from '../api/rest.js';
+import { api } from '@patch/client';
 
 const t: Timer = {
   id: 'a1',

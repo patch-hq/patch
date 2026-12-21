@@ -18,11 +18,9 @@ import {
   flushMicrotasks,
 } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { captureSends } from './testUtils/outbox';
 
 const { skillsSpy } = vi.hoisted(() => ({ skillsSpy: vi.fn() }));
@@ -54,7 +52,8 @@ function renderRN(element: React.ReactElement): ReactTestRenderer {
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -247,7 +246,7 @@ describe('Composer — skill chips (mobile)', () => {
 
   it('a chip in the initial draft renders on mount, without opening `/` first', async () => {
     useComposerDraftStore.getState()._reset();
-    const { setComposerDraft } = await import('../src/lib/composerDraft');
+    const { setComposerDraft } = await import('@patch/client');
     setComposerDraft('c1', 'please run /plant today');
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(async () => {

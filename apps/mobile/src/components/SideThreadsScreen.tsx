@@ -13,13 +13,14 @@ import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore';
-import type { PendingPermission } from '../stores/types';
 import {
-  useSideThreadsStore,
+  permissionResponses,
+  useChatStore,
   DRAFT_TAB_ID,
+  type PendingPermission,
   type SideThreadDraft,
-} from '../stores/sideThreadsStore';
+} from '@patch/client';
+import { useSideThreadsStore } from '../stores/sideThreadsStore';
 import {
   startSideThread,
   sendToBranch,
@@ -29,7 +30,6 @@ import {
   offQuoteLabel,
   ownThreadEvents,
 } from '../lib/sideThreadActions';
-import { permissionDeliveryTracker } from '../lib/permissionDeliveryTracker';
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -369,7 +369,7 @@ function ThreadPane({
               <Pressable
                 testID="side-threads-permission-deny"
                 onPress={() => {
-                  permissionDeliveryTracker.send({
+                  permissionResponses.send({
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,
@@ -390,7 +390,7 @@ function ThreadPane({
               <Pressable
                 testID="side-threads-permission-approve"
                 onPress={() => {
-                  permissionDeliveryTracker.send({
+                  permissionResponses.send({
                     type: 'chat.permission_response',
                     chatId,
                     requestId: p.requestId,

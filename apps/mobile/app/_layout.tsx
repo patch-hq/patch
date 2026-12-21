@@ -1,5 +1,6 @@
 // Root layout: bootstraps services, mounts persistent overlays.
 
+import { useBatchStore } from '@patch/client';
 import { CallStrip } from '../src/components/CallStrip';
 import { useFollowCallSwitch } from '../src/lib/callSwitchFollow';
 import { CallCamera } from '../src/components/CallCamera';
@@ -59,7 +60,6 @@ import { PermissionExplainerModal } from '../src/components/PermissionExplainerM
 import { useTheme } from '../src/lib/theme';
 import { useUiStore } from '../src/stores/uiStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useBatchStore } from '../src/stores/batchStore';
 import { errorCopy } from '@patch/wire';
 
 // Before anything makes a request: a device paired through a relay reaches its

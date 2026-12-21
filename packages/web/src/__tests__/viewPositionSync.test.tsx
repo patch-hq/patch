@@ -1,17 +1,22 @@
 // Handover (spec/05 § Handover): ref <-> position mapping, and the sync
 // component's rules — adopt on launch / foreground, report only after use.
 
+import {
+  usePresenceStore,
+  useRemotePositionStore,
+  type Connection,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, cleanup, act, fireEvent } from '@testing-library/react';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import { parseUrl } from '../layout/tabKinds.js';
+import { bootLayout } from '../layout/boot.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath, single } from './layoutFixtures.js';
 import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewPositionSync.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import type { PatchWs } from '../api/ws.js';
 
 /** Reports the chat as scrolled to `seq`'s top, or pinned to the end when null. */
 const scrollTo = (chatId: string, seq: number | null): void =>
@@ -45,7 +50,7 @@ function mount(path: string): { send: ReturnType<typeof vi.fn> } {
   useLayoutStore.getState().load(single(ref ? [ref] : [{ kind: 'newChat', draft: 'd' }]));
   window.history.replaceState(null, '', path);
   const send = vi.fn();
-  render(<ViewPositionSync ws={{ send } as unknown as PatchWs} />);
+  render(<ViewPositionSync ws={{ send } as unknown as Connection} />);
   return { send };
 }
 
@@ -58,10 +63,14 @@ const remote = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const arrive = (position: ReturnType<typeof remote>): void =>
+  useRemotePositionStore.setState({ remote: { ...position, snapshot: false } });
+
 describe('ViewPositionSync', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    useViewPositionStore.setState({ remote: null, handledAt: 0, scroll: null, received: false });
+    useViewPositionStore.setState({ handledAt: 0, scroll: null, launchTarget: false });
+    useRemotePositionStore.setState({ remote: null });
     usePresenceStore.setState({ surfaceId: 'desk' });
     usePreferencesStore.setState({ preferences: DEFAULT_PREFERENCES, loaded: true });
   });
@@ -73,15 +82,52 @@ describe('ViewPositionSync', () => {
 
   it('adopts the other surface position when the launch snapshot arrives', () => {
     mount('/jobs');
-    act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
+    act(() => arrive(remote()));
     expect(shownPath()).toBe('/chats/c9?seq=5');
+  });
+
+  describe('a window opened at an address (a deep link, a reload)', () => {
+    /** Boot as the app does: the URL names the page, the layout and address bar follow it. */
+    function launchAt(path: string): () => void {
+      localStorage.clear();
+      window.history.replaceState(null, '', `/app${path}`);
+      const stop = bootLayout();
+      render(<ViewPositionSync ws={{ send: vi.fn() } as unknown as Connection} />);
+      return stop;
+    }
+
+    it('keeps the chat the address names over the launch snapshot', () => {
+      const stop = launchAt('/chats/c1');
+      act(() => arrive(remote()));
+      expect(shownPath()).toBe('/chats/c1');
+      expect(location.pathname).toBe('/app/chats/c1');
+      stop();
+    });
+
+    it('does not take that snapshot later either, when the same position comes again on a reconnect', () => {
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+      const stop = launchAt('/chats/c1');
+      act(() => arrive(remote()));
+      act(() => arrive(remote()));
+      expect(shownPath()).toBe('/chats/c1');
+      focus.mockRestore();
+      stop();
+    });
+
+    it('still takes the launch snapshot when the address names nothing', () => {
+      const stop = launchAt('');
+      act(() => arrive(remote()));
+      expect(shownPath()).toBe('/chats/c9?seq=5');
+      expect(location.pathname).toBe('/app/chats/c9');
+      stop();
+    });
   });
 
   it.each(['/jobs?tabWindow=1&capture=1', '/jobs?tabWindow=1'])(
     'keeps the requested screen isolated in %s',
     (path) => {
       const { send } = mount(path);
-      act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
+      act(() => arrive(remote()));
       expect(shownPath()).toBe('/jobs');
       fireEvent.pointerDown(window);
       act(() => window.dispatchEvent(new Event('focus')));
@@ -94,19 +140,15 @@ describe('ViewPositionSync', () => {
 
   it('restores its own last position when the launch snapshot is its own (a restart)', () => {
     mount('/');
-    act(() => useViewPositionStore.getState().applyUpdated(remote({ surfaceId: 'desk' }), 'desk'));
+    act(() => arrive(remote({ surfaceId: 'desk' })));
     expect(shownPath()).toBe('/chats/c9?seq=5');
   });
 
   it("ignores its own surface's echo once the launch snapshot has arrived", () => {
     mount('/jobs');
-    act(() => useViewPositionStore.getState().applyUpdated(remote({ updatedAt: 50 }), 'desk'));
+    act(() => arrive(remote({ updatedAt: 50 })));
     expect(shownPath()).toBe('/chats/c9?seq=5');
-    act(() =>
-      useViewPositionStore
-        .getState()
-        .applyUpdated(remote({ surfaceId: 'desk', id: 'c2', updatedAt: 200 }), 'desk'),
-    );
+    act(() => arrive(remote({ surfaceId: 'desk', id: 'c2', updatedAt: 200 })));
     act(() => {
       window.dispatchEvent(new Event('focus'));
     });
@@ -117,7 +159,7 @@ describe('ViewPositionSync', () => {
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     mount('/jobs');
     fireEvent.pointerDown(window);
-    act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
+    act(() => arrive(remote()));
     expect(shownPath()).toBe('/jobs');
     // Coming back to it later does not move it either: that move is gone.
     act(() => {
@@ -132,7 +174,7 @@ describe('ViewPositionSync', () => {
     const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     mount('/jobs');
     fireEvent.pointerDown(window);
-    act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
+    act(() => arrive(remote()));
     expect(shownPath()).toBe('/chats/c9?seq=5');
     focus.mockRestore();
   });
@@ -178,7 +220,7 @@ describe('ViewPositionSync', () => {
 
   it('adopts a position only once', () => {
     mount('/jobs');
-    act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
+    act(() => arrive(remote()));
     act(() => {
       window.history.pushState({}, '', '/');
     });
@@ -234,7 +276,7 @@ describe('ViewPositionSync', () => {
       loaded: true,
     });
     const { send } = mount('/jobs');
-    act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
+    act(() => arrive(remote()));
     expect(shownPath()).toBe('/jobs');
     fireEvent.pointerDown(window);
     act(() => scrollTo('c1', 3));
@@ -247,7 +289,7 @@ describe('ViewPositionSync', () => {
   it('waits for the preferences to load before adopting the launch snapshot', () => {
     usePreferencesStore.setState({ loaded: false });
     mount('/jobs');
-    act(() => useViewPositionStore.getState().applyUpdated(remote(), 'desk'));
+    act(() => arrive(remote()));
     expect(shownPath()).toBe('/jobs');
     act(() => usePreferencesStore.setState({ loaded: true }));
     expect(shownPath()).toBe('/chats/c9?seq=5');

@@ -2,12 +2,12 @@
 // of usage the message is accepted and queued (the host parks the turn); the
 // tooltip says so.
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { screen, cleanup, fireEvent } from '@testing-library/react';
 import { render } from './renderWithRouter.js';
 import type { HostAccountSummary } from '@patch/wire';
 import { Composer } from '../components/Composer.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { clearHosts, reportAccounts } from './presenceHelpers.js';
 
 const spent = (id: string): HostAccountSummary => ({

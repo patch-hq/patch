@@ -3,7 +3,7 @@
 // rendered text; the screen scrolls to each hit with the search-jump path.
 
 import { loggedOf } from '@patch/wire/rows';
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 /** Seqs of the messages whose text contains `query` (case-insensitive,
  *  trimmed), in chronological order. */

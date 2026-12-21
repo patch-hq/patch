@@ -5,8 +5,7 @@
 import { groupChats } from '../lib/chatGroups.js';
 import { matchesStateFilter } from '../lib/chatGroups.js';
 import { relativeTime } from '../lib/relativeTime.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatEventEntry, type ChatRow } from '@patch/client';
 import { count, stripMarkdown } from '@patch/wire';
 
 export interface ScreenChats {

@@ -4,8 +4,8 @@
 // `GET /api/batch` so the view dropdown's count and the Batch view itself
 // stay current without the user having to pull to refresh.
 
+import { useBatchStore } from '@patch/client';
 import { useEffect } from 'react';
-import { useBatchStore } from '../stores/batchStore';
 
 /** How often (ms) the watcher polls the server for the live batch state. */
 export const BATCH_POLL_MS = 10_000;

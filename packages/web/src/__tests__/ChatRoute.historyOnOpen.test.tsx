@@ -5,44 +5,16 @@
 // renders "No messages yet" forever (spec/03 § Chat history, spec/14 § Main
 // chat panel).
 
+import { FakeSocket as FakeWS } from '@patch/client/testing';
+import { installSocket, TEST_PROTOCOL } from './helpers/fakeSocket.js';
+import { createWebConnection } from '../connection/index.js';
 import { focusChat } from './helpers/focusChat.js';
 import { it, expect, beforeEach, afterEach } from 'vitest';
 import { render, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { PatchWs, setActiveWs } from '../api/ws.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-
-class FakeWS {
-  static OPEN = 1;
-  static instances: FakeWS[] = [];
-  readyState = 0;
-  url: string;
-  sent: string[] = [];
-  listeners: Record<string, Array<(e: MessageEvent) => void>> = {};
-  constructor(url: string) {
-    this.url = url;
-    FakeWS.instances.push(this);
-  }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.readyState = 3;
-  }
-  addEventListener(name: string, cb: (e: MessageEvent) => void): void {
-    (this.listeners[name] ??= []).push(cb);
-  }
-  removeEventListener(): void {}
-  emit(name: string, data: unknown): void {
-    for (const cb of this.listeners[name] ?? []) cb(data as MessageEvent);
-  }
-  open(): void {
-    this.readyState = 1;
-    this.emit('open', {});
-  }
-}
+import { setActiveWs } from '../api/ws.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 
 function historyFramesFor(
   fake: FakeWS,
@@ -64,8 +36,7 @@ function followsOf(fake: FakeWS): string[] {
 }
 
 beforeEach(() => {
-  FakeWS.instances = [];
-  (globalThis as unknown as { WebSocket: typeof FakeWS }).WebSocket = FakeWS;
+  installSocket();
   useChatStore.getState()._reset();
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('d1', true);
@@ -81,7 +52,7 @@ it('asks for history when opening a chat that appeared after connect', async () 
   const CHAT = 'c-from-phone';
 
   // 1. Socket connects with NO chats known yet.
-  const ws = new PatchWs('ws://test/ws');
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   const fake = FakeWS.instances[FakeWS.instances.length - 1]!;
@@ -128,10 +99,11 @@ it('asks for history when opening a chat that appeared after connect', async () 
 // follows the open chat, so its last screen comes once, from the feed.
 it('asks for a chat’s transcript once when open and connect race on a cold start', async () => {
   const CHAT = 'c-cold-open';
-  const ws = new PatchWs('ws://test/ws');
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   const fake = FakeWS.instances[FakeWS.instances.length - 1]!;
+  fake.open();
 
   // Open the chat BEFORE the socket is up — the cold-start order.
   useChatStore.getState().hydrate([
@@ -158,14 +130,13 @@ it('asks for a chat’s transcript once when open and connect race on a cold sta
     </MemoryRouter>,
   );
   fake.open();
-  fake.emit('message', {
-    data: JSON.stringify({
-      type: 'auth.ok',
-      accountId: 'a',
-      surfaceId: 's',
-      hosts: [],
-      accountFeed: true,
-    }),
+  fake.receive({
+    type: 'auth.ok',
+    protocol: TEST_PROTOCOL,
+    accountId: 'a',
+    surfaceId: 's',
+    hosts: [],
+    accountFeed: true,
   });
 
   expect(followsOf(fake).filter((c) => c === CHAT)).toHaveLength(1);
@@ -177,7 +148,7 @@ it('asks for a chat’s transcript once when open and connect race on a cold sta
 // back. The suppression is per-connection, not for all time.
 it('asks again from the same cursor after a reconnect', async () => {
   const CHAT = 'c-reconnect';
-  const ws = new PatchWs('ws://test/ws');
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   const first = FakeWS.instances[FakeWS.instances.length - 1]!;
@@ -202,7 +173,7 @@ it('asks again from the same cursor after a reconnect', async () => {
   expect(historyFramesFor(first, CHAT)).toHaveLength(1);
 
   // The socket drops before any event arrives; a new one comes up.
-  first.emit('close', { code: 1006, reason: '' });
+  first.close(1006, '');
   ws.reconnectNow();
   await Promise.resolve();
   const second = FakeWS.instances[FakeWS.instances.length - 1]!;
@@ -216,7 +187,7 @@ it('asks again from the same cursor after a reconnect', async () => {
 // messages yet" on a chat that has history is a lie.
 it('says Loading… until the history answer lands, then the empty state if nothing came', async () => {
   const CHAT = 'c-loading';
-  const ws = new PatchWs('ws://test/ws');
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   const fake = FakeWS.instances[FakeWS.instances.length - 1]!;
@@ -249,30 +220,28 @@ it('says Loading… until the history answer lands, then the empty state if noth
   expect(title()).toBe('Loading…');
 
   expect(useChatStore.getState().replaying[CHAT]).toBe(true);
-  fake.emit('message', {
-    data: JSON.stringify({
-      type: 'chat.history',
-      requestId: historyFramesFor(fake, CHAT)[0]!.requestId,
-      chatId: CHAT,
-      entries: [],
-      more: false,
-      through: -1,
-      pending: [],
-      queued: [],
-    }),
+  fake.receive({
+    type: 'chat.history',
+    requestId: historyFramesFor(fake, CHAT)[0]!.requestId,
+    chatId: CHAT,
+    entries: [],
+    more: false,
+    through: -1,
+    pending: [],
+    queued: [],
   });
   await waitFor(() => expect(title()).toBe('No messages yet'));
 });
 
 it('stops saying Loading… when the socket carrying the history read drops', async () => {
   const CHAT = 'c-loading-drop';
-  const ws = new PatchWs('ws://test/ws');
+  const ws = createWebConnection();
   ws.connect();
   await Promise.resolve();
   const fake = FakeWS.instances[FakeWS.instances.length - 1]!;
   fake.open();
   ws.requestHistory(CHAT);
   expect(useChatStore.getState().replaying[CHAT]).toBe(true);
-  fake.emit('close', { code: 1006, reason: '' });
+  fake.close(1006, '');
   expect(useChatStore.getState().replaying[CHAT]).toBeUndefined();
 });

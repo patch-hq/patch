@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { saveChatList, loadChatList, __resetChatListCacheForTests } from '../lib/chatListCache.js';
 import { saveEvents, loadTranscript, __resetCacheForTests } from '../lib/transcriptCache.js';
 import { forgetAccountOnDevice } from '../lib/forgetAccountOnDevice.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 beforeEach(() => {
   globalThis.indexedDB = new IDBFactory();

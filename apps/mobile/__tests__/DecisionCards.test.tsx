@@ -14,7 +14,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { DecisionCards, refOpener, useDecisionPending } from '../src/components/chat/DecisionCards';
 import { DecisionRecordCard } from '../src/components/chat/timeline/DecisionRecordCard';
 import { MessageBubble } from '../src/components/chat/timeline/MessageBubble';

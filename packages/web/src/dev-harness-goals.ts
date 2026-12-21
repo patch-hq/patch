@@ -2,8 +2,7 @@
 // the Needs-you card and the timeline rows draw. Seeded through the real reducer.
 
 import type { GoalMark, GoalSetView, GoalView } from '@patch/wire';
-import { useChatStore } from './stores/chatStore.js';
-import type { RowInput } from './stores/chat/rows.js';
+import { type RowInput, useChatStore } from '@patch/client';
 
 const MINUTE = 60_000;
 

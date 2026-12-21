@@ -16,7 +16,7 @@ beforeEach(async () => {
 async function load() {
   const Updates = await import('./stubs/expo-updates');
   const reload = vi.spyOn(Updates, 'reloadAsync');
-  const { usePresenceStore } = await import('../src/stores/presenceStore');
+  const { usePresenceStore } = await import('@patch/client');
   usePresenceStore.getState().setUpdateNeeded(null);
   const { updateTooOldClient } = await import('../src/lib/clientTooOld');
   // The app always has a session by the time the server can refuse its hello.

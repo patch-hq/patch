@@ -3,9 +3,9 @@
 // after` is an account-wide setting; the idle-detection grant is a button
 // because the browser asks only on a user gesture.
 
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import { __resetIdleDetection } from '../lib/inputPresence.js';
 import { presenceLine } from '../routes/settings/DevicesPage.js';

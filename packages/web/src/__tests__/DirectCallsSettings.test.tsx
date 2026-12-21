@@ -5,10 +5,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { SpeechEngineReport } from '@patch/wire/direct-call';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportHost } from './presenceHelpers.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, group, layout, split, ws } from './layoutFixtures.js';
 import {
@@ -98,12 +96,16 @@ const CLOUD = {
 };
 
 /** `current`: the device Settings is open on. */
-function setup(saved?: unknown, current = 'mac-1') {
+function setup(saved?: unknown, current = 'mac-1', engines?: SpeechEngineReport) {
   usePreferencesStore.setState((st) => ({
     preferences: { ...st.preferences, callMode: 'direct', directCall: saved as never },
   }));
   const server = preferencesServer(() => ({ ...usePreferencesStore.getState().preferences }));
-  const devices = DEVICES.map((d) => ({ ...d, isCurrent: d.surfaceId === current }));
+  const devices = DEVICES.map((d) => ({
+    ...d,
+    isCurrent: d.surfaceId === current,
+    ...(engines !== undefined && d.surfaceId === current ? { speechEngines: engines } : {}),
+  }));
   vi.stubGlobal('fetch', makeFetch({ devices }, server.handler));
   return server;
 }
@@ -324,6 +326,48 @@ describe('Direct calls', () => {
     fireEvent.change(band, { target: { value: '0.25' } });
     fireEvent.pointerUp(band);
     await waitFor(() => expect(server.writes).toContainEqual({ directCallEndBand: 0.25 }));
+  });
+
+  it('Deepgram Flux: offered with a key, ends turns itself, and its three settings sit at Deepgram’s defaults', async () => {
+    const server = setup(
+      {
+        stt: { engine: 'deepgram-flux', model: 'flux-general-en' },
+        tts: { engine: 'elevenlabs', model: 'eleven_flash_v2_5', voice: 'v-rachel' },
+      },
+      'mac-1',
+      {
+        stt: [
+          ...MAC.stt,
+          {
+            engine: 'deepgram-flux',
+            where: 'cloud',
+            models: ['flux-general-en', 'flux-general-multi'],
+          },
+        ],
+        tts: MAC.tts,
+      },
+    );
+    renderSettings('/settings/voice');
+    expect(await screen.findByTestId('direct-stt-deepgram-flux')).toHaveTextContent(
+      'Deepgram Flux',
+    );
+    fireEvent.click(await screen.findByTestId('speech-fine-tuning-toggle'));
+    const eot = await screen.findByTestId('flux-eot-threshold');
+    expect(eot).toHaveValue('0.7');
+    expect(screen.getByTestId('flux-eot-timeout')).toHaveValue(5000);
+    expect(screen.queryByTestId('flux-eager-threshold')).toBeNull();
+    // Smart Turn's pause and the quiet timer do not apply to Flux.
+    expect(screen.queryByTestId('direct-pause')).toBeNull();
+    expect(screen.queryByTestId('direct-turn-end')).toBeNull();
+    fireEvent.change(eot, { target: { value: '0.85' } });
+    fireEvent.pointerUp(eot);
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallFluxEotThreshold: 0.85 }));
+    fireEvent.change(screen.getByTestId('flux-eot-timeout'), { target: { value: '9000' } });
+    await waitFor(() => expect(server.writes).toContainEqual({ directCallFluxEotTimeoutMs: 9000 }));
+    fireEvent.click(screen.getByTestId('flux-eager-enabled'));
+    await waitFor(() =>
+      expect(server.writes).toContainEqual({ directCallFluxEagerEotThreshold: 0.5 }),
+    );
   });
 
   it('finished-speaking threshold: Smart Turn’s 0.5 shows until set, and any value in range is written', async () => {

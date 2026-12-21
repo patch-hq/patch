@@ -1,0 +1,294 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SESSION_EXPIRED } from '@patch/wire';
+import {
+  ApiError,
+  configureClient,
+  isHostOffline,
+  request,
+  requestResponse,
+  requestUnrenewed,
+  retryOnNetworkFailure,
+  uploadAttachmentTo,
+  useMigrationStore,
+  type CredentialPlatform,
+  type RenewOutcome,
+} from '../../src/index.js';
+import { platformBase } from '../memory.js';
+
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}): Response =>
+  new Response(JSON.stringify(body), { status, headers });
+const EXPIRED = { error: 'credential expired' };
+
+let fetchMock: ReturnType<typeof vi.fn>;
+let held: string | null;
+let renewal: RenewOutcome;
+let credential: CredentialPlatform;
+
+beforeEach(() => {
+  held = 'old';
+  renewal = { kind: 'renewed' };
+  credential = {
+    load: () => held,
+    renew: vi.fn(async () => {
+      if (renewal.kind === 'renewed') held = 'new';
+      return renewal;
+    }),
+    ensureDeviceKey: async () => true,
+    refused: vi.fn(),
+  };
+  configureClient({ ...platformBase, credential });
+  fetchMock = vi.fn(async () => json({ ok: true }));
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  useMigrationStore.getState().set(null);
+});
+
+const lastInit = (): RequestInit => fetchMock.mock.calls.at(-1)![1] as RequestInit;
+const sent = (name: string): string | null => (lastInit().headers as Headers).get(name);
+
+describe('what a request carries', () => {
+  it('addresses the path through the surface and sends the bearer credential', async () => {
+    await request('/api/x');
+    expect(fetchMock.mock.calls[0]![0]).toBe('https://patch.test/api/x');
+    expect(sent('authorization')).toBe('Bearer old');
+    expect(lastInit().method).toBe('GET');
+    expect(lastInit().body).toBeNull();
+    expect(sent('content-type')).toBeNull();
+  });
+
+  it('sends no authorization when there is no credential', async () => {
+    held = null;
+    await request('/api/x');
+    expect(sent('authorization')).toBeNull();
+  });
+
+  it('sends a body as JSON, and the signal and method it was given', async () => {
+    const signal = new AbortController().signal;
+    await request('/api/x', { method: 'PUT', body: { a: 1 }, signal });
+    expect(sent('content-type')).toBe('application/json');
+    expect(lastInit()).toMatchObject({ method: 'PUT', body: '{"a":1}', signal });
+  });
+
+  it('sends a form through the surface, with the headers it asks for', async () => {
+    const multipart = vi.fn(async () => ({ body: new FormData(), headers: { 'x-form': '1' } }));
+    configureClient({ ...platformBase, credential, rest: { ...platformBase.rest, multipart } });
+    const audio = { field: 'audio', name: 'a.wav', source: new Blob(['x']) };
+    await request('/api/x', { method: 'POST', form: { fields: { k: 'v' }, parts: [audio] } });
+    expect(multipart).toHaveBeenCalledWith({ k: 'v' }, [audio]);
+    expect(sent('x-form')).toBe('1');
+    await request('/api/x', { method: 'POST', form: { parts: [audio] } });
+    expect(multipart).toHaveBeenLastCalledWith({}, [audio]);
+  });
+
+  it('reads a streamed answer through the surface’s streaming fetch', async () => {
+    const streamFetch = vi.fn(async () => json({ s: 1 }));
+    configureClient({ ...platformBase, credential, rest: { ...platformBase.rest, streamFetch } });
+    expect(await request('/api/x', { stream: true })).toEqual({ s: 1 });
+    expect(streamFetch).toHaveBeenCalledOnce();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('what comes back', () => {
+  it('is the parsed JSON, null for an empty body, and the text when it is not JSON', async () => {
+    expect(await request('/api/x')).toEqual({ ok: true });
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await request('/api/x')).toBeNull();
+    fetchMock.mockResolvedValueOnce(new Response('not json'));
+    expect(await request('/api/x')).toBe('not json');
+  });
+
+  it('is the unread response for a caller that wants bytes', async () => {
+    fetchMock.mockResolvedValueOnce(new Response('raw'));
+    expect(await (await requestResponse('/api/x')).text()).toBe('raw');
+  });
+});
+
+describe('a refused request', () => {
+  const failure = async (res: Response): Promise<ApiError> => {
+    fetchMock.mockResolvedValueOnce(res);
+    return request('/api/x').then(
+      () => expect.unreachable(),
+      (e: unknown) => e as ApiError,
+    );
+  };
+
+  it('is an ApiError naming the code, with the status, body and Retry-After', async () => {
+    const err = await failure(json({ error: 'nope', x: 1 }, 409, { 'retry-after': '7' }));
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 409, message: 'nope', retryAfter: '7' });
+    expect(err.body).toEqual({ error: 'nope', x: 1 });
+  });
+
+  it('exposes the code and the detail apart from the message', async () => {
+    const withDetail = await failure(json({ error: 'internal', message: 'disk full' }, 500));
+    expect([withDetail.code, withDetail.detail]).toEqual(['internal', 'disk full']);
+    const bare = await failure(new Response('', { status: 500 }));
+    expect([bare.code, bare.detail]).toEqual(['HTTP 500', null]);
+  });
+
+  it('names only the status when the body says nothing', async () => {
+    expect((await failure(new Response('', { status: 500 }))).message).toBe('HTTP 500');
+    expect((await failure(new Response('plain', { status: 502 }))).message).toBe('HTTP 502');
+    expect((await failure(json({ message: 'm' }, 400))).message).toBe('HTTP 400: m');
+  });
+
+  it('carries the host’s detail after the code, or alone for the codes that are whole sentences', async () => {
+    expect((await failure(json({ error: 'internal', message: 'disk full' }, 500))).message).toBe(
+      'internal: disk full',
+    );
+    for (const error of ['voice_key_missing', 'manager_home', 'manager_folder']) {
+      expect((await failure(json({ error, message: 'Add a key in Settings' }, 400))).message).toBe(
+        'Add a key in Settings',
+      );
+    }
+    expect((await failure(json({ error: 'manager_home' }, 400))).message).toBe('manager_home');
+  });
+
+  it('is a host offline only when the server says so', () => {
+    expect(isHostOffline(new ApiError(502, 'x', { error: 'host_offline' }))).toBe(true);
+    expect(isHostOffline(new ApiError(502, 'x', { error: 'other' }))).toBe(false);
+    expect(isHostOffline(new ApiError(502, 'x', 'text'))).toBe(false);
+    expect(isHostOffline(new ApiError(502, 'x', null))).toBe(false);
+    expect(isHostOffline(new Error('host_offline'))).toBe(false);
+  });
+});
+
+describe('an expired credential', () => {
+  const expiredOnce = (): void => void fetchMock.mockResolvedValueOnce(json(EXPIRED, 401));
+
+  it('is renewed once and the call asked again with the new one', async () => {
+    expiredOnce();
+    expect(await request('/api/x')).toEqual({ ok: true });
+    expect(credential.renew).toHaveBeenCalledOnce();
+    expect(sent('authorization')).toBe('Bearer new');
+  });
+
+  it('is not renewed again when another call already renewed it', async () => {
+    fetchMock.mockImplementationOnce(async () => {
+      held = 'newer';
+      return json(EXPIRED, 401);
+    });
+    await request('/api/x');
+    expect(credential.renew).not.toHaveBeenCalled();
+    expect(sent('authorization')).toBe('Bearer newer');
+  });
+
+  it('signs out when the server refuses the renewal, and the call fails as it was', async () => {
+    renewal = { kind: 'refused', reason: 'revoked' };
+    expiredOnce();
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 401 });
+    expect(credential.refused).toHaveBeenCalledWith(SESSION_EXPIRED, { neverLinked: false });
+  });
+
+  it('is left to the socket when the renewal only failed', async () => {
+    renewal = { kind: 'failed', reason: 'offline' };
+    expiredOnce();
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 401 });
+    expect(credential.refused).not.toHaveBeenCalled();
+  });
+
+  it('is not renewed by the call that renews it', async () => {
+    expiredOnce();
+    await expect(requestUnrenewed('/api/auth/renew')).rejects.toMatchObject({ status: 401 });
+    expect(credential.renew).not.toHaveBeenCalled();
+    expect(await requestUnrenewed('/api/auth/renew')).toEqual({ ok: true });
+  });
+
+  it('is the only 401 that renews', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'surface revoked' }, 401));
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 401 });
+    expect(credential.renew).not.toHaveBeenCalled();
+  });
+});
+
+describe('a server migrating its records', () => {
+  const migrating = { migrating: { phase: 'chats', chatsDone: 1, chatsTotal: 4 } };
+
+  it('is waited out as it says, shown, and cleared when it answers', async () => {
+    vi.useFakeTimers();
+    fetchMock
+      .mockResolvedValueOnce(json(migrating, 503, { 'retry-after': '2' }))
+      .mockResolvedValueOnce(json(migrating, 503));
+    const done = request('/api/x');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(useMigrationStore.getState().status).toMatchObject({ chatsDone: 1 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(await done).toEqual({ ok: true });
+    expect(useMigrationStore.getState().status).toBeNull();
+  });
+
+  it('is not what any other 503 is', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'busy' }, 503));
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 503 });
+    fetchMock.mockResolvedValueOnce(json({ migrating: 1 }, 503));
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 503 });
+  });
+});
+
+describe('retryOnNetworkFailure', () => {
+  beforeEach(() => vi.useFakeTimers());
+
+  it('asks again after a transport failure, twice at most', async () => {
+    const run = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new TypeError('network'))
+      .mockRejectedValueOnce(new TypeError('network'))
+      .mockResolvedValueOnce('ok');
+    const done = retryOnNetworkFailure(run);
+    await vi.advanceTimersByTimeAsync(400 + 1_200);
+    expect(await done).toBe('ok');
+    const down = vi.fn(async () => Promise.reject(new TypeError('down')));
+    const failed = retryOnNetworkFailure(down).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(400 + 1_200);
+    expect(await failed).toBeInstanceOf(TypeError);
+    expect(down).toHaveBeenCalledTimes(3);
+  });
+
+  it('hands back any answer from the server as it is', async () => {
+    const answered = vi.fn(async () => Promise.reject(new ApiError(500, 'x', null)));
+    await expect(retryOnNetworkFailure(answered)).rejects.toBeInstanceOf(ApiError);
+    expect(answered).toHaveBeenCalledOnce();
+  });
+});
+
+describe('uploadAttachmentTo', () => {
+  const file = { name: 'a.png', source: new Blob(['a']) };
+
+  it('posts the original, and the downscaled copy when there is one', async () => {
+    const multipart = vi.fn(async () => ({ body: new FormData(), headers: {} }));
+    configureClient({ ...platformBase, credential, rest: { ...platformBase.rest, multipart } });
+    await uploadAttachmentTo('/api/up', file);
+    expect(multipart).toHaveBeenLastCalledWith({}, [{ field: 'file', ...file }]);
+    const model = { name: 'small.png', source: new Blob(['s']) };
+    await uploadAttachmentTo('/api/up', { ...file, model });
+    expect(multipart).toHaveBeenLastCalledWith({}, [
+      { field: 'file', ...file },
+      { field: 'model', ...model },
+    ]);
+  });
+
+  it('fails visibly when nothing answers in a minute', async () => {
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal!.addEventListener('abort', () => reject(new Error('aborted'))),
+        ),
+    );
+    const done = uploadAttachmentTo('/api/up', file).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await done).toEqual(new Error('attachment upload timed out after 60s (a.png)'));
+  });
+
+  it('passes on any other failure as it was', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: 'too big' }, 413));
+    await expect(uploadAttachmentTo('/api/up', file)).rejects.toMatchObject({ status: 413 });
+  });
+});

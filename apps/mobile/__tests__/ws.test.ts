@@ -8,40 +8,45 @@ import { RESTART_WINDOW_MS, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState, __emitAppStateChange } from 'react-native';
 import {
-  PatchWs,
-  getWs,
-  resetWs,
   HEARTBEAT_INTERVAL_MS,
+  outbox,
   STORE_BATCH_MS,
-  DISCONNECT_GRACE_MS,
-  SERVER_LOST_MS,
   TOO_OLD_RETRY_MS,
-} from '../src/api/ws';
+  usePresenceStore,
+  hostLinkState,
+  useChatStore,
+  type Connection,
+  usePreferencesStore,
+  useTimersStore,
+} from '@patch/client';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
+import { useBrowserViewStore } from '../src/stores/browserViewStore';
+import { DISCONNECT_GRACE_MS, SERVER_LOST_MS } from '../src/connection/outage';
+import { getWs, resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential, clearCredential } from '../src/lib/credential';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
-import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
 import { callRecord, clearCalls } from './testUtils/calls';
 import { callSurface } from '../src/lib/callSurface';
-import { useTimersStore } from '../src/stores/timersStore';
 import { useTerminalStore } from '../src/stores/terminalStore';
 import { useUiStore } from '../src/stores/uiStore';
-import { outbox } from '../src/lib/outbox';
+import { useOutageStore } from '../src/stores/outageStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { api } from '../src/api/rest';
 import * as buildInfoModule from '../src/lib/buildInfo';
 import { toastText } from './helpers/errorTitle';
+import { putSettings } from './testUtils/settingsFixtures';
 
 beforeEach(() => {
   installFakeWebSocket();
   vi.useFakeTimers();
   saveCredential('a.b.c');
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
+  useActiveChatStore.setState({ activeChatId: null });
   useFolderStore.setState({ folders: [] });
   useVoiceStore.setState({ incomingCall: null });
   useUiStore.setState({ errors: [], conditions: [] });
@@ -49,8 +54,8 @@ beforeEach(() => {
   // flash on load) — reset to it explicitly rather than to 'offline', which
   // would spuriously suppress the connecting-state assertion below.
   usePresenceStore.getState().setConnection('connecting');
-  usePresenceStore.getState().setHost('unknown');
-  usePresenceStore.getState().setOutageVisible(false);
+  usePresenceStore.setState({ hostOnline: false, hostsSeeded: false });
+  useOutageStore.setState({ outageVisible: false, serverLost: false });
   AppState.currentState = 'active';
   vi.spyOn(outbox, 'reconnected');
   vi.spyOn(outbox, 'ack');
@@ -63,14 +68,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function connectAndOpen(): PatchWs {
+function connectAndOpen(): Connection {
   const ws = getWs();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   return ws;
 }
 
-describe('PatchWs.default() / getWs / resetWs', () => {
+describe('Connection.default() / getWs / resetWs', () => {
   it('getWs returns the same singleton until resetWs', () => {
     const a = getWs();
     const b = getWs();
@@ -89,7 +94,7 @@ describe('connect() / openOnce()', () => {
     // was ever opened, and the app sat on its connecting treatment for ever
     // while the server never heard from it. See credentialRejected.test.ts.
     clearCredential();
-    const ws = new PatchWs('wss://example.test/ws');
+    const ws = createMobileConnection();
     expect(() => ws.connect()).not.toThrow();
     expect(usePresenceStore.getState().connection).toBe('unauthenticated');
   });
@@ -136,12 +141,6 @@ describe('connect() / openOnce()', () => {
       clientBuiltAt: '2026-07-31T13:07:00.000Z',
       clientNativeVersion: '0.1.300',
     });
-  });
-
-  it('does not flash back to "connecting" from "reconnecting"/"offline"', () => {
-    usePresenceStore.getState().setConnection('reconnecting');
-    getWs().connect();
-    expect(usePresenceStore.getState().connection).toBe('reconnecting');
   });
 
   const row = (chatId: string, lastUpdated = 1) => ({
@@ -197,7 +196,7 @@ describe('connect() / openOnce()', () => {
     // chat in neither the roster cache nor the unanswered GET /api/chats.
     // Following it is what adds it to the server's per-connection watch list,
     // which gates every live chat.message / tool call / permission prompt.
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     const sock = FakeWebSocket.last();
@@ -207,7 +206,7 @@ describe('connect() / openOnce()', () => {
   });
 
   it('a history ask the detail screen made while the socket was closed is not sent; the feed covers it', () => {
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     const sock = FakeWebSocket.last();
@@ -219,7 +218,7 @@ describe('connect() / openOnce()', () => {
   });
 
   it('re-follows the open chat on the NEXT connection, from the span it holds', () => {
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     FakeWebSocket.last().emitOpen();
@@ -234,7 +233,7 @@ describe('connect() / openOnce()', () => {
   });
 
   it('entries that arrive live before a chat is read are not held: the next connection follows it from the start', () => {
-    useChatStore.getState().setActiveChat('c_push');
+    useActiveChatStore.getState().setActiveChat('c_push');
     const ws = getWs();
     ws.connect();
     FakeWebSocket.last().emitOpen();
@@ -274,20 +273,6 @@ describe('connect() / openOnce()', () => {
     expect(hb).toBeDefined();
   });
 
-  it('startHeartbeat is idempotent — calling it while already running does not spawn a second interval', () => {
-    const ws = connectAndOpen();
-    const sock = FakeWebSocket.last();
-    // Already running (from open, foregrounded) — a second direct call must
-    // be a no-op guard, not a duplicate interval doubling the send rate.
-    (ws as unknown as { startHeartbeat(): void }).startHeartbeat();
-    sock.sent.length = 0;
-    vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
-    const beats = sock.sent
-      .map((s) => JSON.parse(s as string))
-      .filter((m) => m.type === 'surface.heartbeat');
-    expect(beats.length).toBe(1);
-  });
-
   it('does not start the heartbeat on open when backgrounded', () => {
     AppState.currentState = 'background';
     connectAndOpen();
@@ -307,7 +292,7 @@ describe('foreground catch-up of the open chat', () => {
     // the socket still reporting OPEN. The first ask is still outstanding, so a
     // plain re-ask would be swallowed and the replies that went missing would
     // stay missing until the chat was reopened.
-    useChatStore.getState().setActiveChat('c_fg');
+    useActiveChatStore.getState().setActiveChat('c_fg');
     const ws = connectAndOpen();
     ws.history.restore('c_fg', { first: 1, last: 4, atStart: true });
     const sock = FakeWebSocket.last();
@@ -385,7 +370,7 @@ describe('AppState-driven heartbeat', () => {
 // for a link down DISCONNECT_GRACE_MS with the app on screen; `connection`
 // still reports the truth immediately, for diagnostics.
 describe('disconnect grace — banner only for a real foreground outage', () => {
-  const bannerShown = (): boolean => usePresenceStore.getState().outageVisible;
+  const bannerShown = (): boolean => useOutageStore.getState().outageVisible;
 
   it('background → close → foreground → reconnect within the grace shows no banner', () => {
     connectAndOpen();
@@ -449,11 +434,11 @@ describe('disconnect grace — banner only for a real foreground outage', () => 
     connectAndOpen();
     FakeWebSocket.last().emitClose(1006, '');
     vi.advanceTimersByTime(SERVER_LOST_MS - 1);
-    expect(usePresenceStore.getState().serverLost).toBe(false);
+    expect(useOutageStore.getState().serverLost).toBe(false);
     vi.advanceTimersByTime(1);
-    expect(usePresenceStore.getState().serverLost).toBe(true);
+    expect(useOutageStore.getState().serverLost).toBe(true);
     FakeWebSocket.last().emitOpen();
-    expect(usePresenceStore.getState().serverLost).toBe(false);
+    expect(useOutageStore.getState().serverLost).toBe(false);
   });
 
   it('a successful reconnect clears the banner', () => {
@@ -521,14 +506,18 @@ describe('message dispatch', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     expect(() => sock.emitMessage('not json{{')).not.toThrow();
-    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[patch\] wire: a .* frame could not be read/),
+    );
   });
 
   it('a non-string message payload is treated as empty (also malformed)', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const sock = open();
     sock.emitMessage(new ArrayBuffer(4));
-    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[patch\] wire: a .* frame could not be read/),
+    );
   });
 
   // spec/03 § Forward compatibility. The phone is the surface most likely to be
@@ -570,7 +559,9 @@ describe('message dispatch', () => {
         lastUpdated: 1700000000,
       }),
     );
-    expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^wire decode: /));
+    expect(logged).toHaveBeenCalledWith(
+      expect.stringMatching(/^\[patch\] wire: a .* frame could not be read/),
+    );
   });
 
   it('auth.ok sets identity', () => {
@@ -641,14 +632,14 @@ describe('message dispatch', () => {
     const sock = open();
     vi.mocked(outbox.reconnected).mockClear();
     sock.emitMessage(JSON.stringify({ type: 'host.online', hostId: 'd1' }));
-    expect(usePresenceStore.getState().daemon).toBe('online');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('online');
     expect(outbox.reconnected).toHaveBeenCalled();
   });
 
   it('host.offline sets host presence', () => {
     const sock = open();
     sock.emitMessage(JSON.stringify({ type: 'host.offline', hostId: 'd1' }));
-    expect(usePresenceStore.getState().daemon).toBe('offline');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('offline');
   });
 
   // spec/10 § Backend credentials — the report names BOTH the host and the
@@ -751,21 +742,9 @@ describe('message dispatch', () => {
     expect(useFolderStore.getState().foldersFor('d2')).toEqual(['~/z']);
   });
 
-  it('routes browser live-view frames and hand-off state into browserHandoffStore', () => {
+  it('a hand-off waiting on the user brings the browser card up, and a closed browser takes it down', () => {
     const sock = open();
-    useBrowserHandoffStore.getState().reset();
-    sock.emitMessage(
-      JSON.stringify({
-        type: 'patch.browser_view.frame',
-        chatId: 'c1',
-        tabId: 't1',
-        data: 'AAAA',
-        width: 100,
-        height: 50,
-        url: 'https://example.com/',
-        title: 'Example',
-      }),
-    );
+    useBrowserViewStore.setState({ views: {} });
     sock.emitMessage(
       JSON.stringify({
         type: 'patch.browser_handoff.state',
@@ -777,11 +756,22 @@ describe('message dispatch', () => {
         startedAt: 1,
       }),
     );
-    expect(useBrowserHandoffStore.getState().frames['c1']).toMatchObject({
-      tabId: 't1',
-      width: 100,
-    });
-    expect(useBrowserHandoffStore.getState().handoffs['c1']).toMatchObject({ handoffId: 'h1' });
+    expect(useBrowserViewStore.getState().views['c1']).toBe('card');
+    sock.emitMessage(
+      JSON.stringify({
+        type: 'patch.browser_handoff.state',
+        chatId: 'c1',
+        handoffId: 'h1',
+        tabId: 't1',
+        status: 'ended',
+        reason: 'Sign in',
+        startedAt: 1,
+      }),
+    );
+    sock.emitMessage(
+      JSON.stringify({ type: 'patch.browser_view.status', chatId: 'c1', active: false, tabs: [] }),
+    );
+    expect(useBrowserViewStore.getState().views['c1']).toBeUndefined();
   });
 
   it('folders.updated replaces THAT host s registry only', () => {
@@ -803,15 +793,15 @@ describe('message dispatch', () => {
   // spec/03 § Settings — the shared settings arrive in the greeting and after every change.
   it('settings.changed updates the shared settings, and an older one never overwrites a newer', () => {
     const sock = open();
-    useSettingsStore.setState({
-      data: {
+    putSettings(
+      {
         devices: [],
         push: { tokenCount: 0 },
         google: { configured: false, connected: false, scope: null },
         preferences: DEFAULT_SHARED_SETTINGS,
       },
-      error: null,
-    });
+      { error: null },
+    );
     const changed = (version: number, chatNameInterval: number) =>
       JSON.stringify({
         type: 'settings.changed',
@@ -821,10 +811,10 @@ describe('message dispatch', () => {
         hosts: [],
       });
     sock.emitMessage(changed(3, 5));
-    expect(useSettingsStore.getState().data?.preferences.chatNameInterval).toBe(5);
-    expect(useSettingsStore.getState().data?.shared?.version).toBe(3);
+    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
+    expect(usePreferencesStore.getState().shared?.version).toBe(3);
     sock.emitMessage(changed(2, 9));
-    expect(useSettingsStore.getState().data?.preferences.chatNameInterval).toBe(5);
+    expect(usePreferencesStore.getState().preferences.chatNameInterval).toBe(5);
   });
 
   // spec/16 § Timers and alarms — every live timer, in the greeting and after each change.
@@ -847,7 +837,7 @@ describe('message dispatch', () => {
     ]);
     sock.emitMessage(JSON.stringify({ type: 'host.removed', hostId: 'd1' }));
     expect(Object.keys(usePresenceStore.getState().hosts)).toEqual(['d2']);
-    expect(usePresenceStore.getState().daemon).toBe('offline');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('offline');
     // Unknown id: a no-op, not an error.
     sock.emitMessage(JSON.stringify({ type: 'host.removed', hostId: 'nope' }));
     expect(Object.keys(usePresenceStore.getState().hosts)).toEqual(['d2']);
@@ -1010,6 +1000,7 @@ describe('message dispatch', () => {
   });
 
   it('a burst of chat events commits ONCE, in arrival order', () => {
+    useChatStore.getState().show('burst');
     const sock = open();
     let commits = 0;
     const unsub = useChatStore.subscribe(() => {
@@ -1042,7 +1033,7 @@ describe('reconnect with backoff', () => {
     connectAndOpen();
     FakeWebSocket.last().emitClose();
     expect(usePresenceStore.getState().connection).toBe('reconnecting');
-    expect(usePresenceStore.getState().daemon).toBe('unknown');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('unknown');
     vi.advanceTimersByTime(1000);
     expect(FakeWebSocket.instances.length).toBe(2); // reopened
   });
@@ -1162,18 +1153,6 @@ describe('reconnect with backoff', () => {
     ws.close();
     vi.advanceTimersByTime(60_000);
     expect(FakeWebSocket.instances.length).toBe(1);
-  });
-
-  it('scheduleReconnect is itself a no-op once closed (defensive guard)', () => {
-    // onclose already gates its call to scheduleReconnect() on `!this.closed`
-    // (see the test above), so this guard is unreachable via that one call
-    // site — call it directly to pin the defensive early-return itself.
-    const ws = connectAndOpen();
-    ws.close();
-    const before = FakeWebSocket.instances.length;
-    (ws as unknown as { scheduleReconnect(): void }).scheduleReconnect();
-    vi.advanceTimersByTime(60_000);
-    expect(FakeWebSocket.instances.length).toBe(before);
   });
 
   // spec/12 § Connection diagnostics screen — connection forensics + Retry now.
@@ -1341,7 +1320,7 @@ describe('close()', () => {
     connectAndOpen();
     getWs().close();
     expect(usePresenceStore.getState().connection).toBe('offline');
-    expect(usePresenceStore.getState().daemon).toBe('unknown');
+    expect(hostLinkState(usePresenceStore.getState())).toBe('unknown');
   });
 
   it('removes the AppState subscription (a later change is inert)', () => {

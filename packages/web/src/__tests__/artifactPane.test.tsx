@@ -8,7 +8,7 @@ import type { JSX } from 'react';
 import { api } from '../api/rest.js';
 import { ArtifactPane } from '../components/ArtifactPane.js';
 import * as newWindow from '../lib/newWindow.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { refreshArtifact } from '../lib/artifactRefresh.js';
 import type { WireEvent } from '@patch/wire';
 
@@ -31,6 +31,7 @@ describe('ArtifactPane', () => {
       url: `/api/chats/${c}/artifact/${a}?sig=s`,
     }));
     useChatStore.getState()._reset();
+    useChatStore.getState().show('chat_a');
     useChatStore.getState().applyEvent({
       type: 'chat.artifact',
       chatId,

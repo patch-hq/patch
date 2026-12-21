@@ -2,7 +2,7 @@ import React from 'react';
 import { AgentMessageCard } from '../../AgentMessageCard';
 import { InboundRow } from './InboundRow';
 import { ArtifactCard } from './ArtifactCard';
-import type { ChatEventEntry, VoiceHandoffView } from '../../../stores/chatStore';
+import { type ChatEventEntry, type VoiceHandoffView } from '@patch/client';
 import { MessageBubble } from './MessageBubble';
 import { TurnErrorRow } from './TurnErrorRow';
 import { PermissionItem } from './PermissionCards';

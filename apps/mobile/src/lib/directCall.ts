@@ -14,6 +14,7 @@ import { router, type Href } from 'expo-router';
 import {
   cloudSpeechEnginesFromHosts,
   directCallEngines,
+  isStreamingStt,
   mergeSpeechEngines,
   resolveDirectCall,
   CLOUD_STT_ENGINES,
@@ -27,6 +28,7 @@ import {
 } from '@patch/wire/direct-call';
 import {
   bytesToBase64,
+  cloudFluxStream,
   cloudSpeechToText,
   cloudTextToSpeech,
   feedAgentReply,
@@ -51,15 +53,18 @@ import {
 } from '@patch/wire/direct-call-runtime';
 import { directCallTurnComplete, SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import { directCallVadSettings, SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
+import { directCallFluxSettings } from '@patch/wire/flux';
 import { api } from '../api/rest';
 import { apiUrl } from '../config';
-import { useChatStore } from '../stores/chatStore';
+import {
+  isRunning,
+  useChatStore,
+  usePresenceStore,
+  accountKeys,
+  usePreferencesStore,
+} from '@patch/client';
 import { switchedSpeech } from '@patch/wire/call-bar';
 import { callChatName } from './callStatus';
-import { usePresenceStore } from '../stores/presenceStore';
-import { accountKeys } from './accountKeys';
-import { useSettingsStore } from '../stores/settingsStore';
-import { isRunning } from '../stores/types';
 import { useUiStore } from '../stores/uiStore';
 import { outputsReady, useVoiceStore } from '../stores/voiceStore';
 import type { CallRecord } from '@patch/wire/call-model';
@@ -239,6 +244,9 @@ interface BuildContext {
 
 function buildSpeechToText(call: ResolvedDirectCall, ctx: BuildContext): DirectSpeechToText {
   const { engine, model } = call.stt;
+  if (isStreamingStt(engine)) {
+    throw new Error(`${STT_ENGINE_LABEL[engine]} hears the whole call and reads no clips`);
+  }
   if ((CLOUD_STT_ENGINES as readonly string[]).includes(engine)) {
     return cloudSpeechToText({
       post: ctx.post,
@@ -386,6 +394,7 @@ let deps: DirectCallDeps = {};
  * read as it streams in, a sentence at a time; tool calls are never read.
  */
 function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): () => void {
+  useChatStore.getState().show(chatId);
   const start = useChatStore.getState();
   const from = replyStartSeq(
     loggedOf(start.timelines[chatId] ?? []),
@@ -419,8 +428,8 @@ function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): 
  */
 export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): Promise<void> {
   if (callInTheWay()) return;
-  const prefs = useSettingsStore.getState().data?.preferences;
-  if (!prefs) {
+  const { loaded } = usePreferencesStore.getState();
+  if (!loaded) {
     useUiStore.getState().pushError(errorCopy.title('settingsNotLoadedYet'));
     return;
   }
@@ -441,7 +450,7 @@ export async function startDirectCall(chatId: string, d: DirectCallDeps = {}): P
 
 /** The engines this phone's setup resolves to, or null when it cannot run and the reason has been said. */
 async function resolveEngines(d: DirectCallDeps): Promise<ResolvedDirectCall | null> {
-  const prefs = useSettingsStore.getState().data!.preferences;
+  const prefs = usePreferencesStore.getState().preferences;
   let report: SpeechEngineReport;
   try {
     report = await currentSpeechEngines(d.mod ?? directCallModule());
@@ -517,7 +526,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
     failLine('micFailed', 'Patch has no permission to use the microphone.');
     return;
   }
-  const prefs = useSettingsStore.getState().data!.preferences;
+  const prefs = usePreferencesStore.getState().preferences;
   let runtime: DirectCall;
   try {
     const mod = deps.mod ?? directCallModule();
@@ -530,12 +539,24 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
       meter: spec.meter,
     };
     runtime = startRuntime(
-      {
-        stt: buildSpeechToText(resolved, ctx),
-        tts: buildTextToSpeech(resolved, ctx),
-        turn: nativeTurnDetector(mod),
-        vad: nativeVad(mod),
-      },
+      // Flux hears the whole call and ends each turn itself: the phone loads no VAD or Smart Turn for it.
+      isStreamingStt(resolved.stt.engine)
+        ? {
+            flux: cloudFluxStream({
+              post: ctx.post,
+              stream: ctx.stream,
+              chatId,
+              params: { model: resolved.stt.model, ...directCallFluxSettings(prefs) },
+              meter: spec.meter,
+            }),
+            tts: buildTextToSpeech(resolved, ctx),
+          }
+        : {
+            stt: buildSpeechToText(resolved, ctx),
+            tts: buildTextToSpeech(resolved, ctx),
+            turn: nativeTurnDetector(mod),
+            vad: nativeVad(mod),
+          },
       {
         sendTurn: async (text) => {
           await ctx.post('/api/voice/direct/turn', { chatId, text });

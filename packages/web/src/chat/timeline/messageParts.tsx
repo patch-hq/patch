@@ -2,21 +2,24 @@ import { formatWhen } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { type ChatBranch, type SystemContextItem, count, errorCopy } from '@patch/wire';
-import { useChatStore } from '../../stores/chatStore.js';
+import {
+  type ChatBranch,
+  type SystemContextItem,
+  count,
+  errorCopy,
+  splitQuoteLines,
+} from '@patch/wire';
+import { type ChatEventEntry, useChatStore, usePreferencesStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
 import { linkSkillTokens } from '../../lib/skillToken.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { copyImageToClipboard } from '../../lib/copyImage.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
 import { Markdown } from '../../components/Markdown.js';
 import { openExistingSideThread, ownThreadEvents } from '../../lib/sideThreadActions.js';
 import { Copy, X, Check, Volume2, Square } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { useReadAloud } from '../../lib/readAloud.js';
-import { splitQuoteLines } from '../../lib/quoteLines.js';
 
 // Long user messages collapse (accordion).
 export const LONG_MESSAGE_LINE_THRESHOLD = 8;
@@ -295,15 +298,10 @@ export function SystemContextDisclosures({ items }: { items: SystemContextItem[]
 }
 
 /** Claude Code's OWN provider-level context this chat has received. */
-export function ProviderContextPanel({
-  row,
-}: {
-  row: import('../../stores/types.js').ChatRow;
-}): JSX.Element | null {
+export function ProviderContextPanel({ chatId }: { chatId: string }): JSX.Element | null {
   const verbosity = usePreferencesStore((s) => s.preferences.providerContextVerbosity);
-  const entries = Object.entries(row.providerContext ?? {}).sort(
-    ([, a], [, b]) => a.firstSeq - b.firstSeq,
-  );
+  const context = useChatStore((s) => s.providerContext[chatId]);
+  const entries = Object.entries(context ?? {}).sort(([, a], [, b]) => a.firstSeq - b.firstSeq);
   if (entries.length === 0 || verbosity === 'off') return null;
   return (
     <div className="provider-context-panel" data-testid="provider-context-panel">

@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { buildRecentFolders, filterRows } from '../src/lib/folderPicker';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 const chat = (p: Partial<ChatRow> & { chatId: string }): ChatRow =>
   ({ hostId: 'd1', folder: '', status: 'active', lastUpdated: 1, jobId: null, ...p }) as ChatRow;

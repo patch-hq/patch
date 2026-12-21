@@ -7,10 +7,15 @@
 // here, in the wire's words. Hosts report what they read from each server; a
 // host that cannot run one is named, as a problem, and is never a place to edit.
 
+import {
+  usePresenceStore,
+  type HostPresence,
+  usePreferencesStore,
+  useExperimental,
+} from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore, useExperimental } from '../../stores/preferencesStore.js';
 import { patchShared, problemText, writeShared } from './sharedWrite.js';
 import {
   McpServerList,
@@ -27,7 +32,6 @@ import {
 } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore.js';
 import { hostLabel, sortHosts } from './hostScope.js';
 import { McpToken } from './McpToken.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';

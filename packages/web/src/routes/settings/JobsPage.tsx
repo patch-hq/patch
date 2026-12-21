@@ -2,9 +2,9 @@
 // autonomy prompt every job's first user-turn is prefaced with. Account-wide:
 // the dispatcher that reads them runs on the server.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { errorCopy } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Row, SettingsPage } from './ui.js';
 import { PromptLink } from './PromptLink.js';

@@ -17,7 +17,7 @@ import {
   voiceAppChatRow,
   type ChatSection,
 } from '@patch/wire';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
 import { runBulk, type BulkDeps } from './chat-bulk.js';

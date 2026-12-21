@@ -4,7 +4,7 @@
 
 import { folderName, type ChatQuery } from '@patch/wire';
 import type { Database } from './db/database.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { ROSTER, type Cursor, type ListPage } from './roster-ops.js';
 
 export interface RosterPage {

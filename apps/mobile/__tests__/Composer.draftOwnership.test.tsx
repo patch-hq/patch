@@ -11,20 +11,18 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { __emitKeyboardEvent } from './stubs/react-native';
 import { findHost, byLabel, byType, renderRN, update, flushMicrotasks } from './testUtils/render';
 import {
-  usePresenceStore,
   type ConnectionState,
-  type DaemonPresence,
-} from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
-import { useUiStore } from '../src/stores/uiStore';
-import { captureSends } from './testUtils/outbox';
-import { __clearAllMmkv } from './stubs/mmkv';
-import {
+  type HostLinkState,
+  useChatStore,
+  usePresenceStore,
   getComposerDraft,
   setComposerDraft,
   clearComposerDraft,
   useComposerDraftStore,
-} from '../src/lib/composerDraft';
+} from '@patch/client';
+import { useUiStore } from '../src/stores/uiStore';
+import { captureSends } from './testUtils/outbox';
+import { __clearAllMmkv } from './stubs/mmkv';
 
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
 vi.mock('../src/lib/hookCheck', async (orig) => ({
@@ -41,8 +39,14 @@ vi.mock('../src/api/rest', () => ({
 
 import { Composer } from '../src/components/Composer';
 
-function setPresence(connection: ConnectionState, daemon: DaemonPresence): void {
-  usePresenceStore.setState({ connection, daemon, accountId: null, surfaceId: null });
+function setPresence(connection: ConnectionState, daemon: HostLinkState): void {
+  usePresenceStore.setState({
+    connection,
+    hostOnline: daemon === 'online',
+    hostsSeeded: daemon !== 'unknown',
+    accountId: null,
+    surfaceId: null,
+  });
 }
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
@@ -207,7 +211,7 @@ describe('Composer — per-chat draft ownership', () => {
       // Android back: the keyboard goes, the TextInput keeps focus unless told otherwise.
       __emitKeyboardEvent('keyboardDidHide');
       update(r, <Composer chatId="c1" folder="work" />);
-      expect(useComposerDraftStore.getState().focused['c1']).toBe(false);
+      expect(useComposerDraftStore.getState().isFocused('c1')).toBe(false);
       expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
     });
   });

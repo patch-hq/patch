@@ -4,6 +4,7 @@
 // count as its tooltip (spec/14 § Copy). A count not known yet draws no number,
 // never a 0, which would read as an empty section.
 import type { JSX } from 'react';
+import { useSidebarStore } from '../stores/sidebarStore.js';
 import { Archive, Clock, EyeOff, Zap } from 'lucide-react';
 import { SECTION_VIEWS, VIEW_KINDS, type ViewKind } from '@patch/wire';
 import { hrefOf } from '../layout/url.js';
@@ -11,7 +12,6 @@ import { toggleRef } from '../lib/open.js';
 import { useOpenable } from '../lib/useOpenable.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { focusedRef } from '../model/select.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { DeleteIcon } from './icons.js';
 
@@ -57,7 +57,7 @@ function LifecycleIcon({ kind, count }: { kind: ViewKind; count: number | null }
 }
 
 export function SidebarLifecycleIcons(): JSX.Element | null {
-  const counts = useChatStore((s) => s.sectionCounts);
+  const counts = useSidebarStore((s) => s.sectionCounts);
   // An icon is drawn once its section has something in it: five icons for five
   // empty sections tell a newcomer nothing. Snoozed is always drawn.
   const shown = VIEW_KINDS.filter((k) => k === 'snoozed' || counts === null || counts[k] > 0);

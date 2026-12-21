@@ -4,7 +4,7 @@
 // and the sidebar can never disagree about what "needs you" means.
 
 import { deriveBadge } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 
 /**
  * A chat needs attention when its badge is `done` (finished, unread),

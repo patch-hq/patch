@@ -13,7 +13,7 @@
 
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { seedDictation } from './testUtils/settingsFixtures';
+import { seedDictation, putSettings } from './testUtils/settingsFixtures';
 import type { ReactTestInstance } from 'react-test-renderer';
 import {
   renderRN,
@@ -32,10 +32,13 @@ import {
 } from './testUtils/render';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import * as dictationModule from '../src/lib/dictation';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import {
+  useChatStore,
+  useModelSwitchStore,
+  usePresenceStore,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { compactModelLabel } from '../src/lib/modelLabel';
@@ -60,14 +63,10 @@ const wsMock = {
   send: vi.fn(),
   safeSend: vi.fn(),
   requestHistory: vi.fn(),
-  reportFocus: vi.fn(),
-  restoreFromCache: vi.fn(),
 };
 vi.mock('../src/api/ws', () => ({ getWs: () => wsMock }));
 
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { CONFIRM_TIMEOUT_MS, SEND_CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { useModelSwitchStore } from '../src/stores/modelSwitchStore';
 import { Composer } from '../src/components/Composer';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
@@ -84,7 +83,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -351,22 +351,20 @@ describe('Composer action row — fits a 360dp phone', () => {
 
 describe('Composer account menu', () => {
   function connect(): void {
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [
-              { id: 'c0', label: 'Work', connected: true },
-              { id: 'c1', label: 'Home', connected: true },
-            ],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [
+            { id: 'c0', label: 'Work', connected: true },
+            { id: 'c1', label: 'Home', connected: true },
+          ],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
   }
 

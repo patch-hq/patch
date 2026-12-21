@@ -7,10 +7,14 @@ import {
   type ScreenUseStatus,
 } from '@patch/wire';
 import { api } from '../../../api/rest';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
-import { hostNameOf, usePresenceStore } from '../../../stores/presenceStore';
-import { useSettingsStore } from '../../../stores/settingsStore';
-import { isRunning } from '../../../stores/types';
+import {
+  type ChatEventEntry,
+  hostNameOf,
+  isRunning,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 import { space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
@@ -47,10 +51,10 @@ function useHostScreen(hostId: string, poll: boolean): ScreenUseStatus | undefin
 }
 
 function turnOnComputerUse(): void {
-  if (useSettingsStore.getState().data?.preferences.experimentalComputerUse === true) return;
-  void useSettingsStore
+  if (usePreferencesStore.getState().preferences.experimentalComputerUse === true) return;
+  void usePreferencesStore
     .getState()
-    .updatePreferences({ experimentalComputerUse: true })
+    .update({ experimentalComputerUse: true })
     .catch((e: Error) =>
       useUiStore.getState().pushError(errorCopy.failed('update'), { detail: e }),
     );

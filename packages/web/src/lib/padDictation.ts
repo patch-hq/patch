@@ -12,8 +12,8 @@
 //   - a failed finish on a live engine keeps the words heard live;
 //   - words with nobody to take them wait for the Pad's frame to come back.
 
+import { usePreferencesStore } from '@patch/client';
 import { api } from '../api/rest.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { errorCopy } from '@patch/wire';
@@ -131,7 +131,7 @@ async function read(a: Active): Promise<void> {
       text = (await a.preview.finish()).trim();
     } else {
       if (!a.clip) throw new Error('nothing was recorded');
-      text = (await api.voiceTranscribe(a.clip)).transcript.trim();
+      text = (await api.voiceTranscribe({ name: 'voice.wav', source: a.clip })).transcript.trim();
     }
     if (a.cancelled) return;
     if (!text) {

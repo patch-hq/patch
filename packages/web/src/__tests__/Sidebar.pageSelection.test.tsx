@@ -12,14 +12,17 @@ import { focusedRef } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import {
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
-import type { ChatRow } from '../stores/types.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {

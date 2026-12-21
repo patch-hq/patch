@@ -1,16 +1,21 @@
 // spec/14 § Triage — every waiting chat as a card with the chat's own composer.
-import { serverRead } from './helpers/readMark.js';
+import { serverRead } from '@patch/client/testing';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, cleanup, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
-import { useChatStore } from '../stores/chatStore.js';
+import {
+  type ChatEventEntry,
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
+import { resetOutbox } from '../lib/outbox.js';
+import { seedChats } from '@patch/client/testing';
 import { openRef } from '../lib/open.js';
 import { groupRefs } from './layoutFixtures.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { resetOutbox } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
 import { HistoryLedger } from '@patch/wire';
@@ -24,7 +29,6 @@ vi.mock('../api/rest.js', () => ({
 }));
 
 import { TriagePage, resetTriageSession } from '../components/TriagePage.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 
 function row(chatId: string, name: string, lastUpdated: number, over: Partial<ChatRow> = {}) {
   return {
@@ -169,12 +173,11 @@ describe('TriagePage', () => {
     fireEvent.click(within(cards()[0]!).getByTestId('triage-mark-read'));
     await waitFor(() => expect(titles()).toEqual(['second chat']));
     act(() => {
-      useChatStore.setState((s) => ({
-        chats: {
-          ...s.chats,
-          a: { ...s.chats['a']!, lastSeq: 9, lastMessageSeq: 9, lastUpdated: 30 },
-        },
-      }));
+      const { chats } = useChatStore.getState();
+      seedChats({
+        ...chats,
+        a: { ...chats['a']!, lastSeq: 9, lastMessageSeq: 9, lastUpdated: 30 },
+      });
     });
     expect(titles()).toEqual(['second chat', 'first chat']);
   });
@@ -188,10 +191,8 @@ describe('TriagePage', () => {
   it('adds a chat that finishes later to the end, and says when nothing is left', async () => {
     mount();
     act(() => {
-      useChatStore.setState((s) => ({
-        chats: { ...s.chats, c: row('c', 'third chat', 30) },
-        timelines: { ...s.timelines, c: msg('Message from C') },
-      }));
+      seedChats({ ...useChatStore.getState().chats, c: row('c', 'third chat', 30) });
+      useChatStore.setState((s) => ({ timelines: { ...s.timelines, c: msg('Message from C') } }));
     });
     expect(titles()).toEqual(['first chat', 'second chat', 'third chat']);
     for (const c of cards()) fireEvent.click(within(c).getByTestId('triage-mark-read'));

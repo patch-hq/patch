@@ -3,13 +3,13 @@
 // for this device reads it, live words streaming back as it goes; Send puts the
 // words into the chat as a message. Nothing is sent but by Send.
 
+import { usePreferencesStore } from '@patch/client';
+import { sendMessage } from '../lib/outbox.js';
 import { DictationEngineSchema, type DictationEngine } from '@patch/wire/audio';
 import { api } from '../api/rest.js';
 import { ownDictationEngine } from '../lib/ownDictation.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
 import { startRecording, type VoiceRecording } from '../lib/voiceRecorder.js';
-import { sendMessage } from '../lib/outbox.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 /** Engines whose words arrive live, so the live session is the transcript. */
 const STREAMING: readonly DictationEngine[] = ['deepgram', 'elevenlabs', 'host'];
@@ -58,7 +58,7 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
       try {
         const clip = await rec.stop();
         if (streaming) return (await preview.finish()).trim();
-        return (await api.voiceTranscribe(clip)).transcript.trim();
+        return (await api.voiceTranscribe({ name: 'voice.wav', source: clip })).transcript.trim();
       } finally {
         preview.stop();
       }

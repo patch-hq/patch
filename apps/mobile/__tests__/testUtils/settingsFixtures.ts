@@ -2,13 +2,11 @@
 // response, and helpers that put hosts into the presence store exactly as the
 // wire does (`host.host`, `host.account`).
 
+import { usePresenceStore, type SettingsResponse, usePreferencesStore } from '@patch/client';
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import type { HostAccountSummary, HostInfoEvent } from '@patch/wire';
 import { CLAUDE_BACKEND_ID, DEFAULT_SHARED_SETTINGS, ProviderKeyId } from '@patch/wire';
-import type { SettingsResponse } from '../../src/api/rest';
 import type { PhoneDictationEngine } from '@patch/wire/audio';
-import { usePresenceStore } from '../../src/stores/presenceStore';
-import { useSettingsStore } from '../../src/stores/settingsStore';
 import { EXPERIMENTAL_ON } from './experimentalOn';
 
 /**
@@ -24,15 +22,39 @@ const keySummary = () => ProviderKeyId.options.map((id) => ({ id, set: heldKeys[
 /** Set which keys the account holds, in the seeded settings and in every later fixture. */
 export function setAccountKeys(held: Partial<Record<ProviderKeyId, boolean>>): void {
   heldKeys = held;
-  const data = useSettingsStore.getState().data;
-  if (data?.shared) {
-    useSettingsStore.setState({
-      data: {
-        ...data,
-        shared: { ...data.shared, secrets: { ...data.shared.secrets, providerKeys: keySummary() } },
-      },
+  const { shared } = usePreferencesStore.getState();
+  if (shared) {
+    usePreferencesStore.setState({
+      shared: { ...shared, secrets: { ...shared.secrets, providerKeys: keySummary() } },
     });
   }
+}
+
+/** The store's settings as the `/api/settings` payload they came from, or null before anything has loaded. */
+export function currentSettings(): SettingsResponse | null {
+  const { loaded, preferences, shared, details } = usePreferencesStore.getState();
+  return loaded && details ? { ...details, preferences, ...(shared ? { shared } : {}) } : null;
+}
+
+/** Put a `/api/settings` payload in the store as though it had loaded; null empties it. */
+export function putSettings(
+  data: Partial<SettingsResponse> | null,
+  extra: Partial<ReturnType<typeof usePreferencesStore.getState>> = {},
+): void {
+  const store = usePreferencesStore;
+  store.getState()._reset();
+  if (data === null) {
+    store.setState(extra);
+    return;
+  }
+  const { preferences, shared, ...details } = data;
+  store.setState({
+    preferences: { ...store.getState().preferences, ...preferences },
+    shared: shared ?? null,
+    details: details as never,
+    loaded: true,
+    ...extra,
+  });
 }
 
 export function settingsFixture(patch: Partial<SettingsResponse> = {}): SettingsResponse {
@@ -59,7 +81,7 @@ export function settingsFixture(patch: Partial<SettingsResponse> = {}): Settings
 /** Seed the settings store as though `/api/settings` had answered. */
 export function seedSettings(patch: Partial<SettingsResponse> = {}): SettingsResponse {
   const data = settingsFixture(patch);
-  useSettingsStore.setState({ data, error: null });
+  putSettings(data);
   return data;
 }
 
@@ -71,14 +93,14 @@ export function seedDictation(phone: PhoneDictationEngine, tidy = false): Settin
     ...data.preferences,
     voiceConfig: { ...voiceConfig, dictation: { ...voiceConfig.dictation, phone, tidy } },
   };
-  useSettingsStore.setState({ data, error: null });
+  putSettings(data);
   return data;
 }
 
 /** An empty roster with a live link. */
 export function resetHosts(connection: 'connected' | 'offline' = 'connected'): void {
   heldKeys = Object.fromEntries(ProviderKeyId.options.map((id) => [id, true]));
-  usePresenceStore.setState({ hosts: {}, connection, daemon: 'unknown' });
+  usePresenceStore.setState({ hosts: {}, connection, hostOnline: false, hostsSeeded: false });
 }
 
 /** One host, online, having reported itself (`host.host`). */

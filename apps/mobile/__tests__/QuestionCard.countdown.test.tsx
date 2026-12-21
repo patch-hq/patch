@@ -9,7 +9,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import { renderRN, findHost, queryHost, byTestId } from './testUtils/render';
 import { QuestionCard } from '../src/components/QuestionCard';
-import type { ChatEventEntry } from '../src/stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 
 const QUESTION = 'Which date library should we use?';
 const NOW = 1_700_000_000_000;

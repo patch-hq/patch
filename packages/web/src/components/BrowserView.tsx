@@ -34,7 +34,7 @@ import {
   TextSelect,
 } from 'lucide-react';
 import type { BrowserHandoffInput, BrowserViewInput } from '@patch/wire';
-import { useBrowserHandoffStore, type BrowserForm } from '../stores/browserHandoffStore.js';
+import { useBrowserHandoffStore, type BrowserForm } from '@patch/client';
 import {
   buttonOf,
   driveState,

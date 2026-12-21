@@ -15,8 +15,7 @@ import {
   actAsync,
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -58,7 +57,8 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -124,11 +124,11 @@ describe('Recent projects', () => {
     expect(foldersSpy).toHaveBeenCalledTimes(1);
 
     actSync(() =>
-      useChatStore.getState().mergeRows([row('a', '/one', { lastUserActivity: 5 }) as never]),
+      useChatStore.getState().mergeChats([row('a', '/one', { lastUserActivity: 5 }) as never]),
     );
     expect(foldersSpy).toHaveBeenCalledTimes(1);
 
-    actSync(() => useChatStore.getState().mergeRows([row('b', '/two') as never]));
+    actSync(() => useChatStore.getState().mergeChats([row('b', '/two') as never]));
     await actAsync(async () => {});
     expect(foldersSpy).toHaveBeenCalledTimes(2);
     expect(r).toBeDefined();

@@ -1,9 +1,9 @@
 // Settings → Chats → Cleanup: the cleanupPeriodDays shared setting.
+import { usePreferencesStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { ChatsPage } from '../routes/settings/ChatsPage.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import * as write from '../routes/settings/sharedWrite.js';
 
 describe('Settings → Chats → Cleanup', () => {

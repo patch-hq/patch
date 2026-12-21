@@ -18,10 +18,17 @@ import {
 } from '@patch/wire';
 import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
-import { useBrowserHandoffStore } from '../../../stores/browserHandoffStore';
-import { useChatStore } from '../../../stores/chatStore';
+import {
+  useBrowserHandoffStore,
+  useChatStore,
+  type ChatRow,
+  refreshJobTicks,
+  soonestTick,
+  tickCountdown,
+  tickSchedule,
+  useChatJobTicks,
+} from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
-import type { ChatRow } from '../../../stores/types';
 import { useRunning, type AgentItem } from '../../../stores/running';
 import {
   browsingSummary,
@@ -31,18 +38,12 @@ import {
   viewedTab,
 } from '../../../lib/browserHandoff';
 import { terminalRoute } from '../../../lib/hostFiles';
-import {
-  refreshJobTicks,
-  soonestTick,
-  tickCountdown,
-  tickSchedule,
-  useChatJobTicks,
-} from '../../../lib/jobTicks';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { DelegateTranscript } from '../../DelegateTranscript';
 import { BackgroundTaskDetail } from './details/BackgroundTaskDetail';
 import { errorItem } from './useAwareItems';
 import type { StatusItem } from './types';
+import { useBrowserViewStore } from '../../../stores/browserViewStore';
 
 function outOfCreditNote(credit: NonNullable<AgentItem['outOfCredit']>): string {
   return credit.resetsAt === undefined
@@ -137,8 +138,8 @@ function useBrowserItem(chatId: string): StatusItem | null {
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const frame = useBrowserHandoffStore((s) => s.frames[chatId]);
   const status = useBrowserHandoffStore((s) => s.status[chatId]);
-  const view = useBrowserHandoffStore((s) => s.views[chatId]);
-  const setView = useBrowserHandoffStore((s) => s.setView);
+  const view = useBrowserViewStore((s) => s.views[chatId]);
+  const setView = useBrowserViewStore((s) => s.setView);
   const timeline = useChatStore((s) => s.timelines[chatId]);
   const summaries = useChatStore((s) => s.toolRunSummaries[chatId]);
   if (!status && !handoff) return null;
@@ -239,7 +240,7 @@ export function useRunningItems(chatId: string): {
 } {
   const router = useRouter();
   const row = useChatStore((s) => s.chats[chatId]);
-  const { items, problems } = useRunning(chatId);
+  const { items, problems = [] } = useRunning(chatId);
   const browser = useBrowserItem(chatId);
   const screen = useScreenItem(chatId);
   const ticks = useJobTickItems(chatId);

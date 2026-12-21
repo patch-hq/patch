@@ -1,8 +1,8 @@
 // How Settings names and orders hosts, and the one-line notice a card can carry.
 
+import { type HostPresence, hostNameOf } from '@patch/client';
 import React from 'react';
 import { useTheme } from '../../lib/theme';
-import { type HostPresence, hostNameOf } from '../../stores/presenceStore';
 import { Row } from '../ui/Row';
 
 /** The name a host goes by: its reported name, else its id. */

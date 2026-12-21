@@ -13,7 +13,7 @@
 // dead Send answer button, and the agent is still waiting (User: "i answer and
 // it never gets to the chat. on returning, the form is reset").
 //
-// LOCAL ONLY, unlike `composerDraftStore.ts` which is server-owned. A composer
+// LOCAL ONLY, unlike `composerDraftStore.ts` in `@patch/client`, which is server-owned. A composer
 // draft is a message you mean to send and should follow you between devices; a
 // half-made selection is one surface's work-in-progress on a request that is
 // resolved exactly once, by whoever answers first, and usually within a

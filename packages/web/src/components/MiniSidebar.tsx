@@ -7,19 +7,16 @@
 
 import { useMemo, type JSX } from 'react';
 import { ChevronRight, Compass, Layers } from 'lucide-react';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatRows, useBatchView, useExperimental } from '@patch/client';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchView } from '../stores/batchStore.js';
 import { groupChats } from '../lib/chatGroups.js';
-import type { ChatRow } from '../stores/types.js';
 import { useOpenable } from '../lib/useOpenable.js';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
 
 export function MiniSidebar(): JSX.Element {
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const highlighted = useLayoutStore((s) => focusedChatId(s));
   const setSidebarMini = useUiStore((s) => s.setSidebarMini);
   const { running: batchRunning } = useBatchView();

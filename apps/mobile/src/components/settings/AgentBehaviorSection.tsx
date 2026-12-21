@@ -8,6 +8,7 @@
 // Every row is a shared setting (spec/01 § Settings): written to the server,
 // which sends it to every host, and settled on the server's answer.
 
+import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { Alert } from 'react-native';
 import {
@@ -20,7 +21,6 @@ import {
   PROVIDERS,
   type PermissionMode,
 } from '@patch/wire';
-import type { AccountPreferences } from '../../api/rest';
 import { permissionModeLabel } from '../../lib/labels';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
@@ -79,9 +79,6 @@ export function AgentPage(): React.ReactElement {
             </SettingsSection>
             <SettingsSection title="Jobs" testID="settings-jobs">
               <PromptLink id="job.autonomy" title="How jobs work on their own" />
-            </SettingsSection>
-            <SettingsSection title="Link summaries" testID="settings-link-summary">
-              <PromptLink id="oneshot.link-summary.instruction" title="Summarise prompt" />
             </SettingsSection>
           </>
         )}

@@ -32,7 +32,7 @@ production behind Caddy + the patch server.
    `?credential=<jwt>` query param). No credential → render `PairingScreen`.
 2. With a credential, mount `AppShell`:
    - TanStack Query cold-starts the chats list (`GET /api/chats`).
-   - `PatchWs` opens `/ws`, sends `hello` with the bearer, dispatches every
+   - `Connection` (`@patch/client`) opens `/ws`, sends `hello` with the bearer, dispatches every
      subsequent event into the right store.
    - On reconnect: capped exponential backoff (1s → 30s), then `feed.resume`
      following the chats whose transcript we already hold (the open chat + any

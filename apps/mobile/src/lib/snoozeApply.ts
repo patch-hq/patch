@@ -7,8 +7,7 @@ import {
   type SnoozeGoalDeps,
   type SnoozeRequest,
 } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
-import { useChatStore } from '../stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import type { Project } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 import { api } from '../api/rest';

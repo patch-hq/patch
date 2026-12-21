@@ -2,7 +2,7 @@
 // local master switch: Off drops the push token, anything else registers it.
 // Runs on every settings change, so a level set from another device lands here.
 
-import { useSettingsStore } from '../stores/settingsStore';
+import { usePreferencesStore } from '@patch/client';
 import { notificationsOff } from './notificationsMaster';
 import { setNotificationsOff } from './push';
 
@@ -11,11 +11,10 @@ let applying = false;
 
 export function startNotificationLevelSync(): void {
   if (unsubscribe) return;
-  unsubscribe = useSettingsStore.subscribe((state) => {
-    const data = state.data;
-    const own = data?.devices.find((d) => d.isCurrent);
-    if (!data || !own || applying) return;
-    const wantOff = data.preferences.deviceNotifications[own.surfaceId] === 'off';
+  unsubscribe = usePreferencesStore.subscribe((state) => {
+    const own = state.details?.devices.find((d) => d.isCurrent);
+    if (!state.loaded || !own || applying) return;
+    const wantOff = state.preferences.deviceNotifications[own.surfaceId] === 'off';
     if (wantOff === notificationsOff()) return;
     applying = true;
     setNotificationsOff(wantOff)

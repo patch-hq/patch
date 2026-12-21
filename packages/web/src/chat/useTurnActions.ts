@@ -1,3 +1,4 @@
+import { attachmentFile } from '../lib/attachmentFile.js';
 import { useCallback, useMemo, useState } from 'react';
 import {
   buildTrackNav,
@@ -6,22 +7,21 @@ import {
   switchTrack,
   type AttachmentRef,
   type TrackNav,
+  branchPointsOf,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
-import { branchPointsOf } from '@patch/wire';
 import { loggedOf } from '@patch/wire/rows';
-import { sendMessage } from '../lib/outbox.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry, type Connection, useChatStore } from '@patch/client';
+import { sendMessage } from '../lib/outbox.js';
 import { awaitForkAck } from '../stores/forkAck.js';
-import { useToolsStore } from '../stores/toolsStore.js';
+import { useToolsStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 /** What the user does to settled turns: fork, edit, retry, switch track (spec/04 § Branching). */
 export function useTurnActions(
   chatId: string,
-  ws: PatchWs | null,
+  ws: Connection | null,
   timeline: readonly ChatEventEntry[],
   model: string | null | undefined,
   editedToBranchRef: { current: string | null },
@@ -71,7 +71,7 @@ export function useTurnActions(
             (a.refPromise
               ? await a.refPromise
               : a.file
-                ? (await api.uploadAttachment(chatId, a.file)).ref
+                ? (await api.uploadAttachment(chatId, attachmentFile(a.file))).ref
                 : undefined);
           if (!ref) throw new Error(`${a.name} has nothing to upload`);
           refs.push({ id: ref.id, name: ref.name, mimeType: ref.mimeType, kind: ref.kind });

@@ -34,7 +34,7 @@ import {
 } from './EditorRail.js';
 import { isNoHeadBaseline, relativeToChatFolder } from '../lib/openDiff.js';
 import { isHostAway, errorCopy } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { type Connection, useChatStore } from '@patch/client';
 import { DocumentEditor } from './DocumentEditor.js';
 import { DocModeSelect, SuggestionsPanel, CommentsPanel, HistoryPanel } from './DocToolsPanel.js';
 import { useDocView } from '../lib/docEditor.js';
@@ -46,7 +46,6 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 import { sendFileEditorEvent } from '../lib/fileEditorSend.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
-import type { PatchWs } from '../api/ws.js';
 
 export function FileEditorTab({
   chatId,
@@ -59,7 +58,7 @@ export function FileEditorTab({
   path: string;
   tabId: string;
   focused: boolean;
-  ws: PatchWs | null;
+  ws: Connection | null;
 }): JSX.Element {
   const name = path.includes('/') ? path.slice(path.lastIndexOf('/') + 1) : path;
   const pushError = useUiStore((s) => s.pushError);
@@ -267,8 +266,8 @@ function PlainFileEditor({
   async function exportAs(format: 'docx' | 'pdf' | 'md'): Promise<void> {
     setExporting(true);
     try {
-      const { blob, filename, warnings } = await api.exportDoc(chatId, path, format);
-      const url = URL.createObjectURL(blob);
+      const { bytes, filename, warnings } = await api.exportDoc(chatId, path, format);
+      const url = URL.createObjectURL(new Blob([bytes]));
       const a = document.createElement('a');
       a.href = url;
       a.download = filename;

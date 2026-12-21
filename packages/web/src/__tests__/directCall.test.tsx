@@ -11,9 +11,14 @@ vi.mock('../lib/callSound.js', () => ({
 }));
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore, type HostPresence } from '../stores/presenceStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
+import {
+  type ChatRow,
+  type HostPresence,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { NOT_SET_UP } from '@patch/wire/direct-call';
@@ -26,7 +31,6 @@ import { deviceSpeechEngines } from '../lib/direct/engines.js';
 import { startSpeechEngineReports } from '../lib/direct/engineReport.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
 import type { PreparedSpeech } from '@patch/wire/direct-call-runtime';
-import type { ChatRow } from '../stores/types.js';
 import type { ProviderKeyId } from '@patch/wire';
 import { clearCalls, fakeHost, reviseCall } from './helpers/calls.js';
 import { setAccountKeys } from './presenceHelpers.js';
@@ -557,6 +561,179 @@ describe('pausing a direct call', () => {
     expect(directLine()).not.toBeNull();
     expect(opened.length).toBe(2);
     expect(useVoiceStore.getState().call?.paused).toBeNull();
+  });
+});
+
+describe('direct call on Deepgram Flux', () => {
+  const FLUX_PREFS = {
+    ...DEFAULT_PREFERENCES,
+    directCall: {
+      stt: { engine: 'deepgram-flux' as const, model: 'flux-general-en' },
+      tts: { engine: 'openai' as const, model: 'gpt-4o-mini-tts', voice: 'alloy' },
+    },
+    directCallFluxEotThreshold: 0.8,
+    directCallFluxEotTimeoutMs: 7000,
+  };
+
+  /** Flux's stream as the host relays it: the session, ready, and then whatever the test pushes. */
+  function fluxServer() {
+    const opened: Array<{ body: Record<string, unknown>; signal: AbortSignal }> = [];
+    let push: (l: unknown) => void = () => {};
+    const stream = async function* (
+      path: string,
+      body: object,
+      signal: AbortSignal,
+    ): AsyncGenerator<unknown> {
+      if (path !== '/api/voice/direct/flux') return;
+      opened.push({ body: body as Record<string, unknown>, signal });
+      const queue: unknown[] = [{ sessionId: 's1' }, { event: { kind: 'ready' } }];
+      let wake: () => void = () => {};
+      push = (l) => {
+        queue.push(l);
+        wake();
+      };
+      signal.addEventListener('abort', () => wake());
+      for (;;) {
+        if (queue.length > 0) yield queue.shift();
+        else if (signal.aborted) return;
+        else await new Promise<void>((r) => (wake = r));
+      }
+    };
+    return { stream, opened, push: (l: unknown) => push(l) };
+  }
+
+  it('streams the microphone to Flux with the settings, sends what Flux ends a turn with, and loads no detector', async () => {
+    usePresenceStore.setState({ hosts: { h1: hostWithKeys(['deepgram', 'openai']) } });
+    usePreferencesStore.setState({ preferences: { ...FLUX_PREFS } });
+    const mic = fakeRecorder();
+    const flux = fluxServer();
+    const posts: [string, Record<string, unknown>][] = [];
+    const detector = vi.fn();
+    await start('c1', {
+      recorder: async () => mic.rec,
+      // A Flux call asks neither Silero nor Smart Turn for anything.
+      vad: (async () => detector()) as never,
+      turn: (async () => detector()) as never,
+      post: (async (path: string, body: object) => {
+        posts.push([path, body as Record<string, unknown>]);
+        return {};
+      }) as never,
+      stream: flux.stream,
+      player: () => ({
+        prepare: (): PreparedSpeech => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    render(
+      <MemoryRouter>
+        <VoiceBar />
+      </MemoryRouter>,
+    );
+    await vi.waitFor(() => expect(sounds.cues).toContain('connected'));
+    expect(flux.opened[0]!.body).toEqual({
+      chatId: 'c1',
+      model: 'flux-general-en',
+      eotThreshold: 0.8,
+      eotTimeoutMs: 7000,
+    });
+    expect(screen.getByTestId('voice-bar-detail')).toHaveTextContent('HearingDeepgram Flux');
+    mic.speak(400, true);
+    await flush();
+    const audio = posts.filter(([p]) => p === '/api/voice/direct/flux/audio');
+    expect(audio.length).toBeGreaterThan(0);
+    expect(audio[0]![1]).toMatchObject({ chatId: 'c1', sessionId: 's1', seq: 0 });
+    flux.push({ event: { kind: 'start', turnIndex: 0, transcript: '', windowEnd: 0.1 } });
+    await flush();
+    expect(useVoiceStore.getState().call?.direct?.status?.line).toBe('hearing');
+    flux.push({
+      event: {
+        kind: 'end',
+        turnIndex: 0,
+        transcript: 'what is the status',
+        windowEnd: 1.5,
+        lastWordEnd: 1.1,
+        confidence: 0.9,
+        trigger: 'model',
+      },
+    });
+    await flush();
+    expect(posts).toContainEqual([
+      '/api/voice/direct/turn',
+      { chatId: 'c1', text: 'what is the status' },
+    ]);
+    expect(detector).not.toHaveBeenCalled();
+    endVoiceCall({ silent: true });
+  });
+
+  it('a refusal shows on the call bar naming Flux, with no other engine standing in', async () => {
+    usePresenceStore.setState({ hosts: { h1: hostWithKeys(['deepgram', 'openai']) } });
+    usePreferencesStore.setState({ preferences: { ...FLUX_PREFS } });
+    const mic = fakeRecorder();
+    const posts: string[] = [];
+    await start('c1', {
+      recorder: async () => mic.rec,
+      post: (async (path: string) => {
+        posts.push(path);
+        return {};
+      }) as never,
+      stream: async function* (path: string) {
+        if (path === '/api/voice/direct/flux') {
+          yield { sessionId: 's1' };
+          yield { error: { message: 'out of credit', retryable: false } };
+        }
+      },
+      player: () => ({
+        prepare: (): PreparedSpeech => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    mic.speak(200, true);
+    await flush();
+    expect(useVoiceStore.getState().call?.direct?.status?.failure).toBe(
+      'Deepgram Flux — out of credit',
+    );
+    expect(posts.some((p) => p.endsWith('/transcribe'))).toBe(false);
+    endVoiceCall({ silent: true });
+  });
+
+  it('pause closes the stream and releases the microphone; resume opens a new one', async () => {
+    const { pauseVoiceCall, resumeVoiceCall } = await import('../lib/voiceController.js');
+    usePresenceStore.setState({ hosts: { h1: hostWithKeys(['deepgram', 'openai']) } });
+    usePreferencesStore.setState({ preferences: { ...FLUX_PREFS } });
+    const flux = fluxServer();
+    const opened: ReturnType<typeof fakeRecorder>[] = [];
+    await start('c1', {
+      recorder: async () => {
+        const mic = fakeRecorder();
+        opened.push(mic);
+        return mic.rec;
+      },
+      post: (async () => ({})) as never,
+      stream: flux.stream,
+      player: () => ({
+        prepare: () => ({ play: async () => {}, stop: () => {} }),
+        open: () => silentPlayback,
+        close: () => {},
+      }),
+    });
+    opened[0]!.speak(200, true);
+    await flush();
+    expect(flux.opened).toHaveLength(1);
+    pauseVoiceCall();
+    await flush();
+    expect(opened[0]!.cancel).toHaveBeenCalled();
+    expect(flux.opened[0]!.signal.aborted).toBe(true);
+    await resumeVoiceCall();
+    await flush();
+    opened[1]!.speak(200, true);
+    await flush();
+    expect(flux.opened).toHaveLength(2);
+    expect(flux.opened[1]!.signal.aborted).toBe(false);
+    endVoiceCall({ silent: true });
+    await flush();
+    expect(flux.opened[1]!.signal.aborted).toBe(true);
   });
 });
 

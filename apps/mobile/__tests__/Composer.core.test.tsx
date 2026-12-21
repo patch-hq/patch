@@ -25,13 +25,14 @@ import {
   flushMicrotasks,
 } from './testUtils/render';
 import { lightColors as colors } from '../src/lib/theme';
-import {
-  usePresenceStore,
-  type ConnectionState,
-  type DaemonPresence,
-} from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import {
+  type ConnectionState,
+  type HostLinkState,
+  useChatStore,
+  usePresenceStore,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -50,10 +51,15 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 
-function setPresence(connection: ConnectionState, daemon: DaemonPresence): void {
-  usePresenceStore.setState({ connection, daemon, accountId: null, surfaceId: null });
+function setPresence(connection: ConnectionState, daemon: HostLinkState): void {
+  usePresenceStore.setState({
+    connection,
+    hostOnline: daemon === 'online',
+    hostsSeeded: daemon !== 'unknown',
+    accountId: null,
+    surfaceId: null,
+  });
 }
 
 let submitSpy: ReturnType<typeof vi.spyOn>;
@@ -122,7 +128,7 @@ describe('Composer — draft + text-only send', () => {
   });
 
   it('sends the chat’s current Tools OFF set alongside the message', async () => {
-    const { useToolsStore } = await import('../src/stores/toolsStore');
+    const { useToolsStore } = await import('@patch/client');
     useToolsStore.getState()._reset();
     useToolsStore.getState().toggle('c1', 'Bash');
     const r = renderRN(<Composer chatId="c1" folder="work" />);

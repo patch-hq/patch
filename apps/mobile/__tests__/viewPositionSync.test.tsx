@@ -1,6 +1,7 @@
 // Handover (spec/05 § Handover): route <-> position mapping, and the phone's
 // rule — it only changes screen while the user is not looking at it.
 
+import { usePresenceStore, useRemotePositionStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
@@ -15,10 +16,8 @@ import {
 import { __emitAppStateChange } from './stubs/react-native';
 import { positionFromRoute, routeFromPosition, pathFromRoute } from '../src/lib/viewPosition';
 import { useViewPositionStore } from '../src/stores/viewPositionStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { getWs } from '../src/api/ws';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
+import { seedSettings, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { __runTask } from './stubs/expo-task-manager';
 import {
@@ -98,7 +97,7 @@ const remote = (over: Record<string, unknown> = {}) => ({
 
 // Over the socket: a live move, or the snapshot sent as it connects.
 const arrive = (over: Record<string, unknown> = {}, snapshot = false): void =>
-  useViewPositionStore.getState().applyUpdated(remote(over), snapshot);
+  useRemotePositionStore.setState({ remote: { ...remote(over), snapshot } });
 
 // A silent push, as Expo hands it to the task: our data JSON under `body`.
 const pushData = (over: Record<string, unknown> = {}): Record<string, string> => {
@@ -130,10 +129,11 @@ describe('ViewPositionSync', () => {
     vi.mocked(getWs).mockReturnValue({
       safeSend: send,
       send: () => {
-        throw new Error('PatchWs: not connected');
+        throw new Error('Connection: not connected');
       },
     } as unknown as ReturnType<typeof getWs>);
-    useViewPositionStore.setState({ remote: null, offer: null, scroll: null });
+    useViewPositionStore.setState({ offer: null, scroll: null });
+    useRemotePositionStore.setState({ remote: null });
     usePresenceStore.setState({ surfaceId: 'phone' });
     seedSettings();
   });
@@ -209,6 +209,15 @@ describe('ViewPositionSync', () => {
     mount();
     expect(routerMock.navigate).not.toHaveBeenCalled();
     expect(readLog()[0]).toMatchObject({ outcome: 'dropped', via: 'launch' });
+  });
+
+  it('a connect snapshot after a notification tap does not replace, or offer to replace, the screen asked for', () => {
+    noteExplicitNavigation();
+    mount();
+    actSync(() => arrive({}, true));
+    expect(routerMock.navigate).not.toHaveBeenCalled();
+    expect(useViewPositionStore.getState().offer).toBeNull();
+    expect(readLog()[0]).toMatchObject({ outcome: 'dropped' });
   });
 
   it("a launch reopens the phone's own last place", () => {
@@ -311,11 +320,7 @@ describe('ViewPositionSync', () => {
   // ---- Off ----
 
   it('neither adopts, offers nor reports while "Sync position" is off, and remembers it was off', () => {
-    actSync(() =>
-      useSettingsStore.setState({
-        data: settingsFixture({ preferences: { syncPosition: false } }),
-      }),
-    );
+    actSync(() => putSettings(settingsFixture({ preferences: { syncPosition: false } })));
     mount();
     actSync(putAway);
     actSync(() => arrive());

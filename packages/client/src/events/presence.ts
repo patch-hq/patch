@@ -1,0 +1,62 @@
+// Owns the hosts, their accounts, and the connection state the presence store reports.
+
+import type { HostAccountEvent } from '@patch/wire';
+import type { Connection } from '../connection/connection.js';
+import { createSignal } from '../connection/signal.js';
+import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
+
+/** A host went from away to online while this surface was connected. The greeting's replay of hosts already online is not one. */
+export const hostReturned = createSignal<string>();
+export const hostLost = createSignal<string>();
+/** A host reported an account; `previous` is what the store held for that (host, backend) pair. */
+export const hostAccountChanged = createSignal<{
+  previous: HostAccount | undefined;
+  report: HostAccountEvent;
+}>();
+/** One backend's credential on one host is missing; the host itself stays online. */
+export const hostUnauthenticated = createSignal<{ hostId: string; reason: string }>();
+
+const presence = () => usePresenceStore.getState();
+
+export function registerPresenceEvents(conn: Connection): void {
+  conn.onLink({
+    state: (state) => presence().setConnection(state),
+    opened: (url) => presence().noteWsOpen(url),
+    closed: (info) => presence().noteWsClose(info),
+    restarting: (restart) => presence().setRestarting(restart),
+    retryAt: (at) => presence().setNextRetryAt(at),
+    // The greeting carries every registered host with its presence and cached reports, asleep ones included.
+    authenticated: (ok) => {
+      presence().setIdentity(ok.accountId, ok.surfaceId);
+      presence().setHosts(ok.hosts);
+    },
+  });
+
+  conn.own('host.online', (event) => {
+    const wasOnline = presence().hosts[event.hostId]?.online === true;
+    presence().setHostOnline(event.hostId, true);
+    if (!wasOnline) hostReturned.emit(event.hostId);
+  });
+  conn.own('host.offline', (event) => {
+    presence().setHostOnline(event.hostId, false, event.reason);
+    hostLost.emit(event.hostId);
+  });
+  conn.own('host.host', (event) => presence().setHostReport(event));
+  conn.own('host.removed', (event) => presence().removeHost(event.hostId));
+
+  conn.own('host.unauthenticated', (event) => {
+    presence().setHostAccount({
+      type: 'host.account',
+      hostId: event.hostId,
+      backendId: event.backendId,
+      connected: false,
+      accountEmail: null,
+    });
+    hostUnauthenticated.emit({ hostId: event.hostId, reason: event.reason });
+  });
+  conn.own('host.account', (event) => {
+    const previous = presence().hosts[event.hostId]?.accounts[event.backendId];
+    presence().setHostAccount(event);
+    hostAccountChanged.emit({ previous, report: event });
+  });
+}

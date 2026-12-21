@@ -25,11 +25,10 @@ import { render as rtlRender, screen, fireEvent, waitFor, act } from '@testing-l
 import { MemoryRouter } from 'react-router-dom';
 import type { ComponentProps } from 'react';
 import { Composer } from '../components/Composer.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { api } from '../api/rest.js';
 import {
   startVoiceNote,
@@ -69,11 +68,13 @@ describe('voice note — the typed message is appended to, never erased', () => 
     };
     __setRecorderFactoryForTests(async () => rec as unknown as VoiceRecording);
     // The server joins prefix + transcript and returns the turn it injected.
-    voiceNote = vi.spyOn(api, 'voiceNote').mockImplementation(async (_chatId, _clip, prefix) => {
-      const transcript = 'buy oat milk';
-      const text = [prefix.trim(), transcript].filter((p) => p.length > 0).join(' ');
-      return { ok: true as const, transcript, text };
-    });
+    voiceNote = vi
+      .spyOn(api, 'voiceNote')
+      .mockImplementation(async (_chatId, _clip, prefix = '') => {
+        const transcript = 'buy oat milk';
+        const text = [prefix.trim(), transcript].filter((p) => p.length > 0).join(' ');
+        return { ok: true as const, transcript, text };
+      });
   });
   afterEach(() => {
     __setRecorderFactoryForTests(null);
@@ -92,7 +93,11 @@ describe('voice note — the typed message is appended to, never erased', () => 
     await startVoiceNote('c1', 'toggle', 'remind me to');
     await sendVoiceNote();
 
-    expect(voiceNote).toHaveBeenCalledWith('c1', clip, 'remind me to');
+    expect(voiceNote).toHaveBeenCalledWith(
+      'c1',
+      { name: 'voice-note.wav', source: clip },
+      'remind me to',
+    );
 
     // ONE bubble, carrying the joined turn — not the bare transcript, and not
     // two separate messages.
@@ -106,7 +111,7 @@ describe('voice note — the typed message is appended to, never erased', () => 
   it('a note started with nothing typed still sends just the transcript', async () => {
     await startVoiceNote('c1', 'toggle');
     await sendVoiceNote();
-    expect(voiceNote).toHaveBeenCalledWith('c1', clip, '');
+    expect(voiceNote).toHaveBeenCalledWith('c1', { name: 'voice-note.wav', source: clip }, '');
     const userTurns = (useChatStore.getState().timelines['c1'] ?? []).filter(
       (e) => e.role === 'user',
     );

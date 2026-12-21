@@ -7,9 +7,9 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import type { PromptEntry, PromptOverrides } from '@patch/wire';
-import { space, typography, useTheme } from '../../lib/theme';
 import {
+  type PromptEntry,
+  type PromptOverrides,
   hashText,
   isEdited,
   notSentTo,
@@ -21,7 +21,8 @@ import {
   rowMatches,
   wordDiff,
   type PromptRowModel,
-} from '../../lib/prompts';
+} from '@patch/wire';
+import { space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';

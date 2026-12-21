@@ -2,10 +2,11 @@
 // store the chat screen reads. Skipped unless PATCH_REAL_CHATS names the chats
 // directory — it exists to find the event shapes that throw on a real phone.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { describe, it, expect } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 
 const dir = process.env['PATCH_REAL_CHATS'];
 
@@ -47,7 +48,6 @@ describe.skipIf(!dir || !existsSync(dir))('real chat replay', () => {
 import React from 'react';
 import { vi } from 'vitest';
 import { renderRN, actSync, queryHost, byTestId, textOf } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 vi.mock('../src/api/rest', () => ({
@@ -63,8 +63,6 @@ vi.mock('../src/api/ws', () => ({
     send: vi.fn(),
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn() }));
@@ -74,7 +72,7 @@ describe.skipIf(!dir || !existsSync(dir))('real chat render', () => {
     const { default: ChatDetailScreen } = await import('../app/chats/[chatId]');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     usePresenceStore.getState().setConnection('connected');
-    usePresenceStore.getState().setHost('online');
+    usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
     const failures = new Map<string, { count: number; chatId: string }>();
     let n = 0;
     for (const id of readdirSync(dir as string)) {
@@ -102,6 +100,7 @@ describe.skipIf(!dir || !existsSync(dir))('real chat render', () => {
       ]);
       useChatStore.getState().applyEvents(events);
       __setLocalSearchParams({ chatId: id });
+      useActiveChatStore.getState().setActiveChat(id);
       n++;
       const r = renderRN(React.createElement(ChatDetailScreen));
       const err = queryHost(r.root, byTestId('chat-error-message'));

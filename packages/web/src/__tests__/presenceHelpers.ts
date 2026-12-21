@@ -5,6 +5,7 @@
 // account-wide slot to set. These wrap the `host.account` report the host
 // really sends.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import {
   CLAUDE_BACKEND_ID,
   type ClaudeBedrock,
@@ -14,8 +15,6 @@ import {
   ProviderKeyId,
 } from '@patch/wire';
 import { sharedState } from './sharedHelpers.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 /** Report one host's Claude credential, exactly as `host.account` does. */
 export function reportAccount(

@@ -1,8 +1,8 @@
 // What a lifecycle screen's choice filters offer and what a chip calls a value:
 // the wire table's fixed options, plus the install's projects and hosts.
+import { hostNameOf, usePresenceStore } from '@patch/client';
 import React from 'react';
 import { FILTER_OPTIONS, folderName, type FilterKey } from '@patch/wire';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore';
 import { useChatFolders } from './chatFolders';
 
 export interface Option {

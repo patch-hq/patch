@@ -29,13 +29,17 @@ import { chatKebabItems, KEBAB_HEADINGS, openNewChatHere } from '../lib/chatActi
 import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { toggleReach } from '../lib/reach';
-import { useSettingsStore } from '../stores/settingsStore';
 import { useReadAloud } from '../lib/readAloud';
 import { api } from '../api/rest';
-import { useChatStore } from '../stores/chatStore';
+import {
+  type ChatRow,
+  isHidden,
+  isSnoozed,
+  useChatStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { roster, useRoster } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
-import { isHidden, isSnoozed, type ChatRow } from '../stores/types';
 import { space, useTheme } from '../lib/theme';
 import { WakeSheet } from './WakeSheet';
 import { markLeavingForArchive } from '../lib/leaveArchived';
@@ -65,7 +69,7 @@ export function ChatActionsMenu({
   const [open, setOpen] = useState(false);
   const readAll = useReadAloud((s) => s.readAll);
   const [wakeOpen, setWakeOpen] = useState(false);
-  const autoNotify = useSettingsStore((s) => s.data?.preferences.reach === 'auto-notify');
+  const autoNotify = usePreferencesStore((s) => s.preferences.reach === 'auto-notify');
   // Null at an end, or when this chat is outside the live list.
   const prev = useRoster(() => roster.neighbours(chatId).prev);
   const next = useRoster(() => roster.neighbours(chatId).next);

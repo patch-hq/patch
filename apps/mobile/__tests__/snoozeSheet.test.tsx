@@ -19,16 +19,14 @@ import {
 } from './testUtils/render';
 import { folderGroupKey, snoozeDividerText, type SnoozeRecord } from '@patch/wire';
 import type { SnoozeRow } from '@patch/wire/rows';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { SnoozeSheet, useSnoozeSheetStore, showSnoozeSheet } from '../src/components/SnoozeSheet';
 import { SnoozeDivider } from '../src/components/SnoozeDivider';
 import { ErrorToasts } from '../src/components/ErrorToasts';
 import ChatsScreen from '../app/(tabs)/chats';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedSettings } from './testUtils/settingsFixtures';
+import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { goalSetFixture } from './testUtils/goalSet';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { toastText } from './helpers/errorTitle';
@@ -90,10 +88,11 @@ beforeEach(() => {
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   useSnoozeSheetStore.getState().close();
-  useSettingsStore.setState({ data: null, error: null });
+  putSettings(null, { error: null });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -262,9 +261,7 @@ describe('the Snooze sheet', () => {
 
   it("wakes at the account's snooze morning hour", () => {
     const data = seedSettings();
-    useSettingsStore.setState({
-      data: { ...data, preferences: { ...data.preferences, snoozeMorningHour: 7 } },
-    });
+    putSettings({ ...data, preferences: { ...data.preferences, snoozeMorningHour: 7 } });
     seedThree();
     const r = open({ kind: 'chat', chatId: 'c' });
     expect(

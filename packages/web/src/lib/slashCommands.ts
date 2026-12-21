@@ -6,16 +6,19 @@ import {
   type ErrorTitle,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { PatchWs } from '../api/ws.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import {
+  type ChatRow,
+  type Connection,
+  useChatStore,
+  draftLinkedChat,
+  linkedChatError,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { parseClearCommand } from './clearCommand.js';
 import { parseEffortCommand } from './effortCommand.js';
 import { setGoal } from '../components/goal/setGoal.js';
 import { parseGoalCommand } from './goalCommand.js';
 import { matchJob, parseJobCommand } from './jobCommand.js';
-import { draftLinkedChat, linkedChatError } from './linkedChat.js';
 import { parseLoopCommand, resolveStartAt } from './loopCommand.js';
 import { openPath } from './open.js';
 import { matchModel, parseModelCommand } from './modelCommand.js';
@@ -25,7 +28,7 @@ import { parseReminderCommand } from './reminderCommand.js';
 export interface SlashContext {
   chatId: string;
   row: ChatRow | undefined;
-  ws: PatchWs | null;
+  ws: Connection | null;
   /** Sends `message` as a turn, as if typed. */
   send(message: string): void;
 }

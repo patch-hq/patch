@@ -4,6 +4,7 @@
 // account shows its last four, never the key, and every change settles on the
 // server's answer. The strategy is the agent's own.
 
+import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -19,9 +20,14 @@ import {
 } from './testUtils/render';
 import { ProvidersPage } from '../src/components/settings/ProvidersPage';
 import { api, ApiError } from '../src/api/rest';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
-import { pressMenuItem, resetHosts, seedSettings } from './testUtils/settingsFixtures';
+import {
+  pressMenuItem,
+  resetHosts,
+  seedSettings,
+  putSettings,
+  currentSettings,
+} from './testUtils/settingsFixtures';
 
 vi.mock('../src/api/rest', () => {
   class ApiError extends Error {
@@ -166,18 +172,16 @@ describe('mobile Settings → Providers → ACP agents', () => {
 
   it('reads each agent’s strategy from its own entry', async () => {
     seed([WORK, HOME]);
-    useSettingsStore.setState((st) => ({
-      data: {
-        ...st.data!,
-        preferences: {
-          ...st.data!.preferences,
-          accountStrategy: {
-            ...st.data!.preferences.accountStrategy,
-            acp: { gemini: 'least-used' },
-          },
+    putSettings({
+      ...currentSettings()!,
+      preferences: {
+        ...currentSettings()!.preferences,
+        accountStrategy: {
+          ...currentSettings()!.preferences.accountStrategy,
+          acp: { gemini: 'least-used' },
         },
       },
-    }));
+    });
     const r = await open();
     expect(get(r, 'strategy-acp-gemini-least-used').props.accessibilityState.selected).toBe(true);
   });

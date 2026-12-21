@@ -3,6 +3,7 @@
 // (shared settings `guideStepsDismissed`, `introDismissed`), so they follow the
 // person across devices. The card goes when every step is done or dropped.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,7 +11,6 @@ import { Check } from 'lucide-react';
 import { guideStepTitle, type GuideStepId } from '../lib/guide.js';
 import { openFeatureSetup } from '../lib/featureSetup.js';
 import { useGettingStarted } from '../lib/useGettingStarted.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { CloseIcon } from './icons.js';
 import { errorCopy } from '@patch/wire';

@@ -3,7 +3,7 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 
 const artifact = (artifactId: string, seq: number): WireEvent =>
@@ -21,6 +21,7 @@ const artifact = (artifactId: string, seq: number): WireEvent =>
 describe('republishing an artifact', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('chat_a');
   });
 
   it('notifies listeners with the republished page path', () => {

@@ -28,7 +28,7 @@ import {
 import { api } from '../../api/rest';
 import { ensurePermission } from '../../lib/permissionGate';
 import { apiUrl } from '../../config';
-import { useChatStore } from '../../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ServedImage } from './timeline/FileCards';

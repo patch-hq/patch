@@ -8,10 +8,9 @@ import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
 
 const getDelegateHistory = vi.fn(async () => ({
@@ -129,6 +128,7 @@ function emitDelegateCall(tool: string, result: unknown): void {
 describe('ChatRoute — agent return row', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
@@ -175,6 +175,7 @@ describe('ChatRoute — agent return row', () => {
 describe('ChatRoute — patch_delegate tool row', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);

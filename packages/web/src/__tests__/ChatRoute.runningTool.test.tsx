@@ -7,11 +7,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { act } from '@testing-library/react';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
+import { useUiStore } from '../stores/uiStore.js';
+import { act } from '@testing-library/react';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -65,6 +64,7 @@ describe('running tool call', () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
@@ -307,6 +307,7 @@ describe('cancel one running command', () => {
   beforeEach(() => {
     sent.length = 0;
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs({ send: (e: unknown) => sent.push(e) } as never);

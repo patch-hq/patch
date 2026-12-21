@@ -5,8 +5,7 @@
 
 import type { JSX } from 'react';
 import { goalSetOpen, goalTitle } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
-import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
+import { useChatStore, isAskOutstanding, pressAskDone, pressAskReject } from '@patch/client';
 import { ActionText } from './AskHumanCard.js';
 
 export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null {

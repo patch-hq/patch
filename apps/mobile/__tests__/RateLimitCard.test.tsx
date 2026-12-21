@@ -5,11 +5,12 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { OwedLimit } from '@patch/wire';
 import { renderRN, findHost, queryHost, byTestId, hasText, actSync } from './testUtils/render';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow, usePresenceStore } from '@patch/client';
+import { putSettings } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
+import '../src/stores/composerAttachmentStore';
 
 const wsSend = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
@@ -17,10 +18,7 @@ const apiMocks = vi.hoisted(() => ({
   models: vi.fn(),
   continueChat: vi.fn(),
 }));
-vi.mock('../src/api/rest', async (orig) => ({
-  ...(await orig<typeof import('../src/api/rest')>()),
-  api: apiMocks,
-}));
+mockClientApi(apiMocks);
 
 const { RateLimitCard } = await import('../src/components/chat/timeline/RateLimitCard');
 const { WakeHoldBubble } = await import('../src/components/chat/timeline/WakeHoldBubble');
@@ -38,19 +36,17 @@ const row = (over: Partial<OwedLimit> = {}, model = 'claude-sonnet-5'): ChatRow 
   }) as ChatRow;
 
 function accounts(claude: string[], codex: string[] = []): void {
-  useSettingsStore.setState({
-    data: {
-      preferences: {},
-      shared: {
-        version: 1,
-        secrets: {
-          claude: claude.map((id) => ({ id, label: id, connected: true })),
-          codex: codex.map((id) => ({ id, label: id, connected: true, kind: 'chatgpt' })),
-          providerKeys: [],
-        },
-        hosts: [],
+  putSettings({
+    preferences: {},
+    shared: {
+      version: 1,
+      secrets: {
+        claude: claude.map((id) => ({ id, label: id, connected: true })),
+        codex: codex.map((id) => ({ id, label: id, connected: true, kind: 'chatgpt' })),
+        providerKeys: [],
       },
-    } as never,
+      hosts: [],
+    },
   });
 }
 

@@ -3,6 +3,7 @@
 // freshest-reading rule as Settings → Usage. Mounted only while the account
 // menu is open, so merely having a composer never asks a host for usage.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import {
   ACCOUNT_PROVIDERS,
@@ -12,9 +13,7 @@ import {
   errorCopy,
 } from '@patch/wire';
 import { getWs } from '../api/ws';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useUiStore } from '../stores/uiStore';
-import { useSettingsStore } from '../stores/settingsStore';
 
 type Usage = { session?: RateLimitWindow; week?: RateLimitWindow; at?: number } | undefined;
 
@@ -30,7 +29,7 @@ interface AccountUsageRow {
 }
 
 export function useAccountUsage(): AccountUsageRow[] {
-  const secrets = useSettingsStore((s) => s.data?.shared?.secrets);
+  const secrets = usePreferencesStore((s) => s.shared?.secrets);
   const hosts = usePresenceStore((s) => s.hosts);
   const asked = React.useRef(new Set<string>());
   const rows: AccountUsageRow[] = [];

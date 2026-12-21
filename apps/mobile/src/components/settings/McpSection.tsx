@@ -10,6 +10,7 @@
 // first; nothing is patched locally — the list settles on the server's answer.
 // A host that cannot run a server is named, as a problem and never as a place.
 
+import { usePresenceStore, useExperimental, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { Alert, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -29,8 +30,6 @@ import {
 } from '@patch/wire';
 import { applyMcpDraft, commandLine, envText, serverTarget } from '../../lib/mcpServers';
 import { space, useTheme } from '../../lib/theme';
-import { usePresenceStore } from '../../stores/presenceStore';
-import { useExperimental, useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
@@ -53,7 +52,7 @@ function useHostTools() {
 
 export function McpPage(): React.ReactElement {
   const router = useRouter();
-  const preferences = useSettingsStore((s) => s.data?.preferences ?? null);
+  const preferences = usePreferencesStore((s) => (s.loaded ? s.preferences : null));
   const { read, problems, skipped } = useHostTools();
   const screensOn = useExperimental('experimentalScreens');
   return (
@@ -279,7 +278,7 @@ function ServerRow({
  */
 export function McpServerEditor({ name }: { name: string | null }): React.ReactElement {
   const router = useRouter();
-  const list = useSettingsStore((s) => s.data?.preferences.harnessMcpServers);
+  const list = usePreferencesStore((s) => (s.loaded ? s.preferences.harnessMcpServers : undefined));
   const { read: readByName } = useHostTools();
   const existing = name === null ? null : (list?.find((s) => s.name === name) ?? null);
   const [draftName, setDraftName] = React.useState(existing?.name ?? '');

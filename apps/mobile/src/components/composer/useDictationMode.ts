@@ -1,30 +1,37 @@
+import { usePreferencesStore, type LinkedDevice } from '@patch/client';
 import React from 'react';
 import { Keyboard, type TextInputInstance } from 'react-native';
 import { errorCopy } from '@patch/wire';
 import { dictationSpeechSettings } from '@patch/wire/dictation-segmenter';
 import { startDictationMode, type DictationModeHandle } from '../../lib/dictationMode';
 import { ensureDictationReady } from '../../lib/voiceReadiness';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
 import type { SendFlags } from './useSendPipeline';
 
-type Settings = NonNullable<ReturnType<typeof useSettingsStore.getState>['data']>;
+type Settings = Pick<ReturnType<typeof usePreferencesStore.getState>, 'preferences'> & {
+  devices: LinkedDevice[];
+};
+
+function loadedSettings(): Settings | null {
+  const { preferences, details } = usePreferencesStore.getState();
+  return details === null ? null : { preferences, devices: details.devices };
+}
 
 /** Run `go` with the account settings: at once when loaded, else once they have loaded (or say why they cannot). */
 export function withSettings(go: (settings: Settings) => void): void {
-  const settings = useSettingsStore.getState().data;
+  const settings = loadedSettings();
   if (settings !== null) {
     go(settings);
     return;
   }
-  void useSettingsStore
+  void usePreferencesStore
     .getState()
     .load()
     .then(() => {
-      const loaded = useSettingsStore.getState().data;
+      const loaded = loadedSettings();
       if (loaded === null) {
-        const why = useSettingsStore.getState().error ?? 'unknown error';
+        const why = usePreferencesStore.getState().error ?? 'unknown error';
         useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: why });
         return;
       }

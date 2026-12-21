@@ -5,13 +5,13 @@
 // "waiting" — no status badge. From check-in on, real status badges show,
 // done first.
 
+import { useBatchStore } from '@patch/client';
+import type { BatchCheckInChoice } from '@patch/client';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Layers, X } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useRosterRows } from '../stores/chatStore';
-import { useBatchStore } from '../stores/batchStore';
-import type { BatchCheckInChoice } from '../api/rest';
+import { useRosterRows } from '../stores/rosterIndex';
 import { ChatStatusBadge } from './ChatStatusBadge';
 import { deriveBadge } from '@patch/wire';
 import { EmptyState } from './EmptyState';

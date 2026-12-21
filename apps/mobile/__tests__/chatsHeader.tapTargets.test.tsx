@@ -1,11 +1,11 @@
 // The Chats header's controls (spec/15 ## Chats tab § Header): each has its own tap area of at least
 // TAP_TARGET, side by side, never overlapping its neighbour. Fixed sizes, so true at every font scale.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { renderRN, findAllHost, byType } from './testUtils/render';
 import { ChatsHeader } from '../src/components/chats/ChatsHeader';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { TAP_TARGET } from '../src/lib/theme';
 
 beforeEach(() => {

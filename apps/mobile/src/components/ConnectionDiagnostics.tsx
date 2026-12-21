@@ -13,6 +13,7 @@
 // re-taking the window each time would be an overlay the user cannot leave.
 // The banners' Diagnose action is how it comes back.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,7 +26,6 @@ import {
   type DiagnosticsReport,
   type CheckId,
 } from '../lib/diagnostics';
-import { usePresenceStore } from '../stores/presenceStore';
 import { useUiStore } from '../stores/uiStore';
 import { getWs } from '../api/ws';
 import { radii, space, textMin, typography, useTheme } from '../lib/theme';

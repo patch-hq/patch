@@ -437,7 +437,7 @@ test.describe('sidebar', () => {
         },
       };
       window.localStorage.setItem(
-        'patch.drafts.v1',
+        'patch.newChatDrafts.v1',
         JSON.stringify({ drafts, order: ['draft-a', 'draft-b'] }),
       );
     });
@@ -476,7 +476,7 @@ test.describe('sidebar', () => {
         },
       };
       window.localStorage.setItem(
-        'patch.drafts.v1',
+        'patch.newChatDrafts.v1',
         JSON.stringify({ drafts, order: ['draft-a', 'draft-b'] }),
       );
     });

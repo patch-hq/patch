@@ -3,11 +3,9 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { findHost, byLabel, byType, renderRN, update, flushMicrotasks } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
 import { byTestId, textOf } from './testUtils/render';
@@ -37,7 +35,8 @@ beforeEach(() => {
   useComposerDraftStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -74,7 +73,7 @@ async function send(text: string) {
 
 describe('Composer slash commands', () => {
   it('/clear empties the visible transcript, sends nothing and clears the draft', async () => {
-    useChatStore.getState().appendLocalUserMessage('c1', 'earlier', 'm-0');
+    useChatStore.getState().addLocalMessage('c1', 'earlier', 'm-0');
     const r = await send('/clear');
     expect(useChatStore.getState().timelines['c1'] ?? []).toHaveLength(0);
     expect(submitSpy).not.toHaveBeenCalled();

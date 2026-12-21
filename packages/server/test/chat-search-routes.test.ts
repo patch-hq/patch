@@ -18,7 +18,7 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { chatRow } from './helpers/roster-rows.js';
 import { openWriter } from '../src/db/sqlite.js';
 import { DATABASE_FILE } from '../src/store.js';
-import type { ChatSummary } from '../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 describe('chat search route', () => {
   let dir: string;

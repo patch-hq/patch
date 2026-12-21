@@ -2,6 +2,7 @@
 // Capture is acquired BEFORE the host is told to start, so a denied mic never
 // leaves a live meeting that hears nothing.
 
+import { usePreferencesStore } from '@patch/client';
 import { SpeakerLog } from './speakerLog.js';
 import {
   DEFAULT_MEETING_SETTINGS,
@@ -19,7 +20,6 @@ import { directCallVadSettings } from '@patch/wire/silero-vad';
 import { getActiveWs } from '../api/ws.js';
 import { addMeetingNote, editMeetingNote } from './meetingNotes.js';
 import { getDesktopBridge, type PatchDesktopBridge } from './desktopBridge.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSpeechSetupStore } from '../stores/speechSetupStore.js';

@@ -4,6 +4,7 @@
 // Every row is a shared setting (spec/01 § Settings): written to the server,
 // which sends it to every host. A row settles on the server's answer.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import {
   QUESTION_EXPIRY_SECONDS_MAX,
@@ -16,7 +17,6 @@ import {
   permissionModeStartNote,
   errorCopy,
 } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../lib/approvalModes.js';
@@ -39,7 +39,6 @@ export function AgentPage(): JSX.Element {
       <ChatsGroup />
       <BackgroundTasksGroup />
       <JobsGroup />
-      <LinkSummaryGroup />
     </SettingsPage>
   );
 }
@@ -253,15 +252,6 @@ function JobsGroup(): JSX.Element {
   return (
     <Group label="Jobs" testid="settings-jobs">
       <PromptLink id="job.autonomy" title="How jobs work on their own" />
-    </Group>
-  );
-}
-
-/** The prompt the Summarise button beside a message link runs with. */
-function LinkSummaryGroup(): JSX.Element {
-  return (
-    <Group label="Link summaries" testid="settings-link-summary">
-      <PromptLink id="oneshot.link-summary.instruction" title="Summarise prompt" />
     </Group>
   );
 }

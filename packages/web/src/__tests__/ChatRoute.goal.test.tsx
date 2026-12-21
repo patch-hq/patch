@@ -9,12 +9,11 @@ import type { GoalSetView } from '@patch/wire';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { GoalEditorHost } from '../components/goal/GoalEditorHost.js';
 import { api } from '../api/rest.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { goalSetOf } from './goalFixtures.js';
+import { goalSetOf } from '@patch/client/testing';
 
 vi.mock('../api/rest.js', () => ({
   api: {

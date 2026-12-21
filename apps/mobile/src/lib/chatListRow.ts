@@ -1,13 +1,13 @@
 // A `GET /api/chats` entry as the chat store takes it (`hydrate` for the
-// cold-start roster, `mergeRows` for the Archived and Hidden sections' lazy
+// cold-start roster, `mergeChats` for the Archived and Hidden sections' lazy
 // lists). Kept
 // out of `api/rest.ts` so a test that mocks the REST client still gets the
 // real mapping.
 
-import type { ChatListEntry } from '../api/rest';
-import type { ChatListRow } from '../stores/types';
+import type { ChatSummaryRow } from '@patch/wire';
+import { type RowInput } from '@patch/client';
 
-export function toChatListRow(c: ChatListEntry): ChatListRow {
+export function toChatListRow(c: ChatSummaryRow): RowInput {
   return {
     chatId: c.chatId,
     name: c.name,
@@ -39,7 +39,6 @@ export function toChatListRow(c: ChatListEntry): ChatListRow {
     ...(c.statusItems !== undefined ? { statusItems: c.statusItems } : {}),
     goalSet: c.goalSet,
     reminder: c.reminder,
-    reminderEvery: c.reminderEvery,
     todos: c.todos,
     disabled: c.disabled,
     ...(c.lastMessagePreview !== undefined ? { lastMessagePreview: c.lastMessagePreview } : {}),

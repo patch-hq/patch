@@ -9,7 +9,7 @@
 
 import { projectLabel } from '@patch/wire';
 import { byProject, roster, type Project } from '../stores/rosterIndex';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 import { matchesQuery } from './chatFilter';
 import { groupByStatus } from './statusGroups';
 import { matchesStateFilter, type ChatStateFilter } from './stateFilter';

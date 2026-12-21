@@ -1,13 +1,13 @@
 // Put the shared settings (spec/01 § Settings) into the store the way the
 // server's greeting does, for tests of the pages that read them.
 
+import { usePreferencesStore } from '@patch/client';
+import type { SharedState } from '@patch/client';
 import {
   DEFAULT_SHARED_SETTINGS,
   type SharedSecretsSummary,
   type SharedSettings,
 } from '@patch/wire';
-import type { SharedState } from '../api/rest.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 export const NO_SECRETS: SharedSecretsSummary = {
   claude: [],

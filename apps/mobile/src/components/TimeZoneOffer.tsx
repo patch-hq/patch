@@ -3,10 +3,10 @@
 // offers to switch (spec/15 § Time zone). "Not now" holds for that zone until it
 // changes again.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { Text, View } from 'react-native';
 import { runtimeTimeZone, timeZoneAction, timeZoneOfferText } from '@patch/wire';
-import { useSettingsStore } from '../stores/settingsStore';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { readNotNow, writeNotNow } from '../lib/timezoneOffer';
 import { patchShared } from './settings/sharedWrite';
@@ -14,7 +14,7 @@ import { SettingsButton } from './settings/ui';
 
 export function TimeZoneOffer(): React.ReactElement | null {
   const colors = useTheme();
-  const setting = useSettingsStore((s) => s.data?.preferences.timezone);
+  const setting = usePreferencesStore((s) => (s.loaded ? s.preferences.timezone : undefined));
   const [notNow, setNotNow] = React.useState<string | null>(readNotNow);
   const device = runtimeTimeZone();
   const action =

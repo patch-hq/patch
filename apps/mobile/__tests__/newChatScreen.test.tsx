@@ -15,7 +15,7 @@
 //   - leaving without sending creates nothing and deletes nothing
 
 import React from 'react';
-import { seedSettings } from './testUtils/settingsFixtures';
+import { seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   renderRN,
@@ -30,23 +30,26 @@ import {
   hasText,
   textOf,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import {
+  loadLastNewChat,
+  saveLastNewChat,
+  useChatStore,
+  usePresenceStore,
+  useTasksStore,
+  useNewChatDraftStore,
+  type ChatRow,
+  type HostPresence,
+} from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
-import { usePresenceStore, type HostPresence } from '../src/stores/presenceStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
 import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
-import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
-import { useTasksStore } from '../src/stores/tasksStore';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import type { ChatRow } from '../src/stores/types';
 
 vi.mock('../src/lib/voiceCall', () => ({ startVoiceCall: vi.fn(), startCall: vi.fn() }));
 vi.mock('../src/lib/callVideo', () => ({ startVideoCall: vi.fn() }));
@@ -87,8 +90,6 @@ const socket = {
   send: wsSend,
   safeSend: vi.fn(),
   requestHistory: vi.fn(),
-  reportFocus: vi.fn(),
-  restoreFromCache: vi.fn(),
 };
 vi.mock('../src/api/ws', () => ({ getWs: () => socket }));
 
@@ -142,7 +143,8 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     hosts: { [HOST]: host(HOST) },
   });
   for (const f of Object.values(api)) f.mockReset();
@@ -915,9 +917,8 @@ describe('NewChat — the first send creates the chat', () => {
       ]);
     await flush();
     expect(api.uploadNewChatDraftAttachment).toHaveBeenCalledWith(draftId, {
-      uri: 'file:///c/doc.pdf',
       name: 'doc.pdf',
-      mimeType: 'application/pdf',
+      source: { uri: 'file:///c/doc.pdf', mimeType: 'application/pdf' },
     });
     expect(useComposerAttachmentStore.getState().byKey[draftId]?.[0]?.status).toBe('uploaded');
     api.promoteNewChatDraftAttachments.mockResolvedValue({
@@ -1063,23 +1064,21 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
 
 describe('NewChat — account menu', () => {
   function connect(): void {
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [
-              { id: 'c0', label: 'Work', connected: true },
-              { id: 'c1', label: 'Home', connected: true },
-              { id: 'c2', label: 'Dead', connected: false },
-            ],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [
+            { id: 'c0', label: 'Work', connected: true },
+            { id: 'c1', label: 'Home', connected: true },
+            { id: 'c2', label: 'Dead', connected: false },
+          ],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
     usePresenceStore.setState({
       hosts: {
@@ -1155,23 +1154,21 @@ describe('NewChat — account menu', () => {
       spentUsd: 18.42,
       spentMonth,
     });
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [
-              { id: 'c0', label: 'Work', connected: true },
-              { id: 'b1', label: 'Here AWS', connected: true, bedrock: bedrock(HOST) },
-              { id: 'b2', label: 'There AWS', connected: true, bedrock: bedrock(OTHER) },
-            ],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [
+            { id: 'c0', label: 'Work', connected: true },
+            { id: 'b1', label: 'Here AWS', connected: true, bedrock: bedrock(HOST) },
+            { id: 'b2', label: 'There AWS', connected: true, bedrock: bedrock(OTHER) },
+          ],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
     usePresenceStore.setState({ hosts: { [HOST]: host(HOST), [OTHER]: host(OTHER) } });
     __setLocalSearchParams({ hostId: HOST, folder: '/p/one' });
@@ -1193,19 +1190,17 @@ describe('NewChat — account menu', () => {
   });
 
   it('asks the online hosts to read usage when an account has no reading, once per backend, only when the menu opens', async () => {
-    useSettingsStore.setState({
-      data: {
-        preferences: {},
-        shared: {
-          version: 1,
-          secrets: {
-            claude: [{ id: 'c1', label: 'Home', connected: true }],
-            codex: [],
-            providerKeys: [],
-          },
-          hosts: [],
+    putSettings({
+      preferences: {},
+      shared: {
+        version: 1,
+        secrets: {
+          claude: [{ id: 'c1', label: 'Home', connected: true }],
+          codex: [],
+          providerKeys: [],
         },
-      } as never,
+        hosts: [],
+      },
     });
     wsSend.mockClear();
     const r = await renderReady();

@@ -83,7 +83,7 @@ describe('initPush — happy path', () => {
     async function setup() {
       const Notifications = await import('./stubs/expo-notifications');
       const { AppState } = await import('react-native');
-      const { useChatStore } = await import('../src/stores/chatStore');
+      const { useActiveChatStore } = await import('../src/stores/activeChatStore');
       const { initPush } = await import('../src/lib/push');
       await initPush();
       const handler = Notifications.__getNotificationHandler() as {
@@ -91,15 +91,15 @@ describe('initPush — happy path', () => {
       };
       const show = (data: Record<string, unknown>) =>
         handler.handleNotification({ request: { content: { data } } });
-      return { AppState, useChatStore, show };
+      return { AppState, useActiveChatStore, show };
     }
 
     it.each([['silent'], ['normal'], [undefined]])(
       'drops a %s notification about the chat on screen, in the foreground',
       async (priority) => {
-        const { AppState, useChatStore, show } = await setup();
+        const { AppState, useActiveChatStore, show } = await setup();
         AppState.currentState = 'active';
-        useChatStore.getState().setActiveChat('c1');
+        useActiveChatStore.getState().setActiveChat('c1');
         await expect(show({ chatId: 'c1', priority })).resolves.toMatchObject({
           shouldShowBanner: false,
           shouldPlaySound: false,
@@ -108,9 +108,9 @@ describe('initPush — happy path', () => {
     );
 
     it('shows an urgent notification about the chat on screen, with sound', async () => {
-      const { AppState, useChatStore, show } = await setup();
+      const { AppState, useActiveChatStore, show } = await setup();
       AppState.currentState = 'active';
-      useChatStore.getState().setActiveChat('c1');
+      useActiveChatStore.getState().setActiveChat('c1');
       await expect(show({ chatId: 'c1', priority: 'urgent' })).resolves.toMatchObject({
         shouldShowBanner: true,
         shouldPlaySound: true,
@@ -118,9 +118,9 @@ describe('initPush — happy path', () => {
     });
 
     it('shows a notification about another chat, or with the app in the background, with sound', async () => {
-      const { AppState, useChatStore, show } = await setup();
+      const { AppState, useActiveChatStore, show } = await setup();
       AppState.currentState = 'active';
-      useChatStore.getState().setActiveChat('c1');
+      useActiveChatStore.getState().setActiveChat('c1');
       await expect(show({ chatId: 'c2', priority: 'normal' })).resolves.toMatchObject({
         shouldShowBanner: true,
         shouldPlaySound: true,

@@ -1,5 +1,7 @@
 // Settings → Voice calls → Voice-only app (spec/07 § Voice-only app → Setting it up).
 
+import { usePreferencesStore } from '@patch/client';
+import type { LinkedDevice } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { Linking } from 'react-native';
@@ -19,16 +21,19 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { api, type LinkedDevice } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import { parseVoicePairLink } from '../src/lib/voiceLink';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({
-  api: { settings: vi.fn(), revoke: vi.fn(), surfacePairStart: vi.fn(), setPreferences: vi.fn() },
-}));
+mockClientApi({
+  settings: vi.fn(),
+  revoke: vi.fn(),
+  surfacePairStart: vi.fn(),
+  setPreferences: vi.fn(),
+});
 
 const voiceDevice: LinkedDevice = {
   surfaceId: 'v1',
@@ -44,16 +49,14 @@ const voiceDevice: LinkedDevice = {
 beforeEach(() => {
   vi.mocked(api.revoke).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
-  vi.mocked(api.surfacePairStart)
-    .mockReset()
-    .mockResolvedValue({
-      nonce: 'n0nce',
-      expiresAt: 1,
-      uri: 'patch-pair://server.example?nonce=n0nce',
-    });
+  vi.mocked(api.surfacePairStart).mockReset().mockResolvedValue({
+    nonce: 'n0nce',
+    expiresAt: 1,
+    uri: 'patch-pair://server.example?nonce=n0nce',
+  });
   __resetLinkingOpenedUrls();
   setRoute({ kind: 'direct', url: 'https://server.example' });
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
 });
 
 describe('the pairing link', () => {

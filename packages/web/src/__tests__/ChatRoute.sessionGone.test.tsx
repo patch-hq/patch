@@ -7,34 +7,31 @@ import { render, screen, cleanup, act, fireEvent, waitFor } from '@testing-libra
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { shownPath } from './layoutFixtures.js';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
+import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { api } from '../api/rest.js';
+import { api } from '@patch/client';
+import { mockClientApi } from './mockClientApi.js';
 
-vi.mock('../api/rest.js', () => ({
-  api: {
-    getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
-    markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
-    getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-    getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-    skills: vi.fn(async () => ({ skills: [] })),
-    models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
-    continueChat: vi.fn(async () => ({
-      draft: {
-        id: 'draft-linked-g',
-        hostId: 'd1',
-        folder: '/tmp/foo',
-        text: 'This continues "test chat"',
-        continuedFrom: 'c1',
-        updatedAt: 1,
-      },
-    })),
-  },
-  ApiError: class ApiError extends Error {},
-}));
+mockClientApi({
+  getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+  markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
+  getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
+  getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
+  skills: vi.fn(async () => ({ skills: [] })),
+  models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
+  continueChat: vi.fn(async () => ({
+    draft: {
+      id: 'draft-linked-g',
+      hostId: 'd1',
+      folder: '/tmp/foo',
+      text: 'This continues "test chat"',
+      continuedFrom: 'c1',
+      updatedAt: 1,
+    },
+  })),
+});
 vi.mock('../lib/voiceController.js', () => ({ startVoiceCall: vi.fn(async () => {}) }));
 
 const GONE =
@@ -88,6 +85,7 @@ function renderChat(): ReturnType<typeof render> {
 describe('ChatRoute — a provider session that is gone', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c1');
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);

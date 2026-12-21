@@ -1,8 +1,6 @@
 import { createContext } from 'react';
-import { useChatStore } from '../../stores/chatStore.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
-import { ASK_USER_QUESTION } from '@patch/wire';
-import { toolLabel } from '../../lib/toolsCatalog.js';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
+import { ASK_USER_QUESTION, toolLabel } from '@patch/wire';
 
 // How many unresolved, sweepable permission requests this chat has right now.
 export const PendingApprovalCountContext = createContext(0);

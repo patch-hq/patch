@@ -3,9 +3,11 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as Application from 'expo-application';
-import { PatchWs, resetWs } from '../src/api/ws';
+import { resetWs } from '../src/api/ws';
+import { createMobileConnection } from '../src/connection';
 import { saveCredential, store } from '../src/lib/credential';
-import { useChatStore } from '../src/stores/chatStore';
+import { type Connection, useChatStore } from '@patch/client';
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
@@ -32,8 +34,8 @@ const session = (chatId: string) => ({
   startedAt: 1,
 });
 
-function connect(): PatchWs {
-  const ws = new PatchWs('ws://test/ws');
+function connect(): Connection {
+  const ws = createMobileConnection();
   ws.connect();
   FakeWebSocket.last().emitOpen();
   FakeWebSocket.last().emitMessage(JSON.stringify(authOk));
@@ -59,7 +61,7 @@ afterEach(() => {
 
 describe('Patch Voice on the account feed', () => {
   it('follows nothing, then only the chat being called, and never the open or recent chats', () => {
-    useChatStore.setState({ activeChatId: 'open' });
+    useActiveChatStore.setState({ activeChatId: 'open' });
     const ws = connect();
     expect(sent('feed.resume')[0]!['follow']).toEqual([]);
     useVoiceStore.setState({ activeSession: session('called') });
@@ -73,7 +75,7 @@ describe('Patch Voice on the account feed', () => {
 
   it('never asks for history', () => {
     const ws = connect();
-    useChatStore.setState({ activeChatId: 'c1' });
+    useActiveChatStore.setState({ activeChatId: 'c1' });
     ws.requestHistory('c1');
     ws.requestHistory('c1', { force: true });
     ws.loadEarlier('c1');
@@ -85,7 +87,7 @@ describe('Patch Voice on the account feed', () => {
 describe('the phone app, for comparison', () => {
   it('follows the open chat, whatever call is on the line', () => {
     setId('dev.patchhq.app');
-    useChatStore.setState({ activeChatId: 'c1' });
+    useActiveChatStore.setState({ activeChatId: 'c1' });
     const ws = connect();
     expect(sent('feed.resume')[0]!['follow']).toEqual([{ chatId: 'c1', after: -1 }]);
     useVoiceStore.setState({ activeSession: session('other') });
@@ -97,9 +99,9 @@ describe('the phone app, for comparison', () => {
 
 describe('Patch Voice settings', () => {
   it('reads the settings again after a reconnect, since the server pushes none', async () => {
-    const { useSettingsStore } = await import('../src/stores/settingsStore');
-    const load = vi.spyOn(useSettingsStore.getState(), 'load').mockResolvedValue();
-    useSettingsStore.setState({ load });
+    const { usePreferencesStore } = await import('@patch/client');
+    const load = vi.spyOn(usePreferencesStore.getState(), 'load').mockResolvedValue();
+    usePreferencesStore.setState({ load });
     const ws = connect();
     expect(load).not.toHaveBeenCalled();
     FakeWebSocket.last().emitMessage(JSON.stringify(authOk));

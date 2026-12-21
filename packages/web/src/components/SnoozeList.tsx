@@ -3,7 +3,7 @@
 import { Fragment, type JSX } from 'react';
 import { SNOOZE_UNTIL_COMPLETE, needsGoal, type SnoozeChoice } from '@patch/wire';
 import { chosenNow, useSnoozeChoices } from '../lib/snoozePresets.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 export function SnoozeList({
   row,

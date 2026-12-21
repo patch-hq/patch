@@ -18,12 +18,10 @@ import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { useExperimental } from '../stores/preferencesStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, usePresenceStore, useExperimental } from '@patch/client';
 import { isSpecialThread, toggleArchive, useChatMenu } from './chatActions.js';
 import { CallButton } from './composer/CallControls.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { ReachSwitch } from './ReachSwitch.js';
 import { ChatChips } from './chips/ChatChips.js';
 

@@ -7,7 +7,7 @@ import pino from 'pino';
 import { openStore } from './records/fixture.js';
 import type { WireEvent } from '@patch/wire';
 import { chatHistory, peekChat, stripBinaryPayloads } from '../src/agent-reads.js';
-import type { ChatSummary } from '../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { registerCrossHostBridge } from '../src/cross-host.js';
 import type { HostLink } from '../src/host-link.js';
 import type { Registry } from '../src/registry.js';
@@ -250,13 +250,15 @@ describe('the cross-host bridge answers peek/history itself', () => {
       'host-a',
     );
     await vi.waitFor(() => expect(b.sent).toHaveLength(2));
-    expect(b.sent[0]!.event).toMatchObject({
+    const reply = (id: string) =>
+      b.sent.find((s) => (s.event as { requestId?: string }).requestId === id)!.event;
+    expect(reply('h1')).toMatchObject({
       type: 'patch.history.response',
       requestId: 'h1',
       ok: true,
       result: { events: [{ seq: 3 }, { seq: 4 }] },
     });
-    expect(b.sent[1]!.event).toMatchObject({
+    expect(reply('h2')).toMatchObject({
       type: 'patch.history.response',
       requestId: 'h2',
       ok: false,

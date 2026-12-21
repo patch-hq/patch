@@ -15,9 +15,9 @@
 // resolved by the HOST (spec/04 § Spawn), so a surface-local default would
 // silently overwrite the host's own answer.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { api } from '../api/rest';
-import { usePresenceStore } from '../stores/presenceStore';
 
 export interface ModelOption {
   /** The backend's model id — what a spawn sends as `model`. */

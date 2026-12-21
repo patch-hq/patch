@@ -4,7 +4,7 @@
 import { describe, it, expect } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { chatHistory, peekChat } from '../src/agent-reads.js';
-import type { ChatSummary } from '../src/chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { pendingRequests } from '../src/pending-requests.js';
 import { openStore } from './records/fixture.js';
 

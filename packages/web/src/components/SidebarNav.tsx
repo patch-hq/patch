@@ -1,6 +1,7 @@
 // The sidebar's page links: Files, Triage, Inbox, Pads, Jobs, Settings. Shared by
 // the regular and batch sidebar bodies. The page that is the focused group's subject gets the
 // `active` class with the accent-tint background (spec/14 § Sidebar §7).
+import { useExperimental } from '@patch/client';
 import type { JSX, MouseEvent as ReactMouseEvent } from 'react';
 import { hrefOf } from '../layout/url.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
@@ -8,7 +9,6 @@ import { useOpenable } from '../lib/useOpenable.js';
 import { focusedSubject } from '../model/select.js';
 import { refKey } from '../model/tab.js';
 import type { Ref } from '../model/types.js';
-import { useExperimental } from '../stores/preferencesStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 

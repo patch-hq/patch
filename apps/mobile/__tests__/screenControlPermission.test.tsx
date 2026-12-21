@@ -5,8 +5,7 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import type { ChatEventEntry } from '../src/stores/chatStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { ScreenControlPermission } from '../src/components/chat/timeline/ScreenControlPermission';
 import {
   renderRN,
@@ -18,19 +17,18 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/lib/permissionDeliveryTracker', () => ({
-  permissionDeliveryTracker: { send: vi.fn() },
+  permissionResponses: { send: vi.fn() },
 }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    computerUse: vi.fn(),
-    stopComputerUse: vi.fn(),
-    openScreenPermission: vi.fn(),
-    setPreferences: vi.fn(),
-  },
-}));
+mockClientApi({
+  computerUse: vi.fn(),
+  stopComputerUse: vi.fn(),
+  openScreenPermission: vi.fn(),
+  setPreferences: vi.fn(),
+});
 
 const CHAT = 'c-screen';
 const BLOCKED = {

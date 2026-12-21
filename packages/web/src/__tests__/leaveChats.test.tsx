@@ -10,15 +10,13 @@ import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { type JSX } from 'react';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedChatId } from '../model/select.js';
 import { api } from '../api/rest.js';
-import type { ChatRow } from '../stores/types.js';
 import { chat, file, group, groupRefs, layout, single, split, ws } from './layoutFixtures.js';
 
 vi.mock('../lib/voiceController.js', () => ({
@@ -101,6 +99,10 @@ describe('putting the open chat away moves on', () => {
   beforeEach(() => {
     store().load(three());
     useChatStore.getState()._reset();
+    useChatStore.getState().show('r1');
+    useChatStore.getState().show('r2');
+    useChatStore.getState().show('r3');
+    useChatStore.getState().show('gone');
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
     useUiStore.getState().setAttentionOnly(false);
@@ -163,8 +165,8 @@ describe('putting the open chat away moves on', () => {
   });
 
   it('archiving the only chat opens the new-chat screen', () => {
-    useChatStore.getState().hydrate([row({ chatId: 'r1', lastUpdated: 300 })]);
     store().load(single([chat('r1')]));
+    useChatStore.getState().hydrate([row({ chatId: 'r1', lastUpdated: 300 })]);
     mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
     expect(open()).toEqual(['newChat']);
@@ -215,8 +217,8 @@ describe('putting the open chat away moves on', () => {
   });
 
   it('snoozing the only chat leaves you on a new chat', () => {
-    useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
     store().load(single([chat('r1')]));
+    useChatStore.getState().hydrate([row({ chatId: 'r1' })]);
     mount(<ChatBar row={row({ chatId: 'r1' })} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-snooze'));

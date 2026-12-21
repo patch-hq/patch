@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ScreenCallReport } from '@patch/wire/screen-call';
 import { reportCallToApp, screenCallOf } from '../screen/appCall.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { clearCalls, seedCall } from './helpers/calls.js';
 
 vi.mock('../lib/voiceController.js', () => ({

@@ -14,8 +14,7 @@ import {
   screenPermissionSteps,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { useChatStore, type ChatEventEntry } from '../stores/chatStore.js';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
+import { type ChatEventEntry, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { imageDataUri } from '../chat/timeline/tools/blobs.js';
 import { ImageLightbox } from './ImageLightbox.js';

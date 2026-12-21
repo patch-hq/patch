@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { scriptVerdictLine } from '@patch/wire/jobs';
 import { OpenableLink } from '../../../components/OpenableLink.js';
-import { useChatStore } from '../../../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { formatWhen } from '../../../lib/formatDateTime.js';
 import { STATUS_LABEL, runDot } from '../model/status.js';
 import type { JobRun } from '../model/runs.js';

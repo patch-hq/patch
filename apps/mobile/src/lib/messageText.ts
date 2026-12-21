@@ -4,7 +4,7 @@
 // tool call's summary + arguments + result. Pure,
 // so each row kind's text is unit-tested without rendering.
 
-import type { ChatEventEntry } from '../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { toolCallSummary } from '@patch/wire/rows';
 
 /** A structured value as readable text: strings verbatim, the rest as JSON. */

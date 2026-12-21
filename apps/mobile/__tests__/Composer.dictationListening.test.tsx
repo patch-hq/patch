@@ -23,11 +23,14 @@ import {
   renderRN,
   textOf,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import {
+  useChatStore,
+  usePresenceStore,
+  useComposerDraftStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { seedDictation, settingsFixture } from './testUtils/settingsFixtures';
+import { seedDictation, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
 import type { DictationHandle, DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
@@ -37,7 +40,6 @@ vi.mock('../src/api/rest', () => ({
 }));
 
 import { Composer } from '../src/components/Composer';
-import { useComposerDraftStore } from '../src/lib/composerDraft';
 import { toastText } from './helpers/errorTitle';
 
 const T0 = new Date('2026-09-24T10:00:00Z').getTime();
@@ -59,7 +61,7 @@ function makeFactory(): {
 let dismissSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  useSettingsStore.setState({ data: settingsFixture(), error: null });
+  putSettings(settingsFixture(), { error: null });
   vi.useFakeTimers();
   vi.setSystemTime(T0);
   __clearAllMmkv();
@@ -67,7 +69,8 @@ beforeEach(() => {
   useDictationSessionStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -115,16 +118,16 @@ describe('Composer — the dictation engine follows the account setting', () => 
   });
 
   it('a press before settings have loaded waits for them, and says so if they cannot load', async () => {
-    const realLoad = useSettingsStore.getState().load;
+    const realLoad = usePreferencesStore.getState().load;
     const load = vi.fn(async () => {
-      useSettingsStore.setState({ error: 'offline' });
+      usePreferencesStore.setState({ error: 'offline' });
     });
     const { factory } = makeFactory();
     const r = renderRN(<Composer chatId="c1" dictationFactory={factory} />);
     // The mic only shows once settings say experimental features are on, so
     // grab its handler, then lose the settings before pressing.
     const press = mic(r)['onPress']!;
-    useSettingsStore.setState({ data: null, error: null, load });
+    putSettings(null, { error: null, load });
     await actAsync(() => press());
     expect(load).toHaveBeenCalled();
     expect(factory).not.toHaveBeenCalled();
@@ -135,10 +138,10 @@ describe('Composer — the dictation engine follows the account setting', () => 
     load.mockImplementationOnce(async () => {
       seedDictation('device');
     });
-    useSettingsStore.setState({ data: null, error: null });
+    putSettings(null, { error: null });
     await actAsync(() => press());
     expect(started(factory)).toEqual({ engine: 'phone', tidy: false });
-    useSettingsStore.setState({ load: realLoad });
+    usePreferencesStore.setState({ load: realLoad });
   });
 });
 

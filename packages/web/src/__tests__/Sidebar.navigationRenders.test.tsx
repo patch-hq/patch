@@ -20,8 +20,7 @@ vi.mock('@patch/wire', async (orig) => {
 });
 
 import { Sidebar } from '../components/Sidebar.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 
 const FOLDER = '/home/tom/projects/portfolio';
 

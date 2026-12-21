@@ -7,8 +7,7 @@ import { deriveBadge, type DisplayBadge } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { startCall, startVoiceCall } from '../../lib/voiceCall';
 import { releaseVoiceNoteIfHeld, startVoiceNote } from '../../lib/voiceNote';
-import { useChatRow } from '../../stores/chatStore';
-import type { ChatRow } from '../../stores/types';
+import { type ChatRow, useChatRow } from '@patch/client';
 import { useSettledPreview } from '../ChatRow';
 
 // Manager card — the fixed slot at the top of the list, drawn as its own card

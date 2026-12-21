@@ -8,7 +8,7 @@ vi.mock('../lib/browserView.js', async (orig) => ({
 }));
 
 import { SignInCard } from '../components/SignInCard.js';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
+import { useBrowserHandoffStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
 import { chat, single } from './layoutFixtures.js';

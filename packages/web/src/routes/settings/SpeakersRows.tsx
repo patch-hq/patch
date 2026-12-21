@@ -7,6 +7,7 @@
 // be is three levels, with the exact cut-off under Advanced; recent voices show
 // each one's score and who it matched.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
@@ -22,7 +23,6 @@ import {
 } from '@patch/wire';
 import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audio';
 import { api } from '../../api/rest.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { recordVoiceSample, VOICE_SAMPLE_SECONDS } from '../../lib/voiceSample.js';
 import { patchShared, problemText } from './sharedWrite.js';

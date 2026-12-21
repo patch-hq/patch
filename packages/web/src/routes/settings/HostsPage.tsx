@@ -7,9 +7,9 @@
 // is shown as awaiting its first report rather than being given a fabricated
 // name or an assumed platform: unknown must never render as known.
 
+import { usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { AddHost } from './AddHost.js';
 import { HostRow } from './HostRow.js';
 import { sortHosts } from './hostScope.js';

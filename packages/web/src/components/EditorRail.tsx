@@ -17,7 +17,7 @@ import type { JSX } from 'react';
 import { Fragment, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentType, MouseEvent as ReactMouseEvent, ReactNode, RefObject } from 'react';
 import { ChevronDown, ChevronRight, FileText, Folder, MoreHorizontal } from 'lucide-react';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
@@ -256,7 +256,7 @@ export interface EditorRailProps {
   chatId: string | null;
   /**
    * Send a wire event back through the WS — wired in AppShell.
-   * Surface decoupling from PatchWs keeps this testable.
+   * Surface decoupling from Connection keeps this testable.
    */
   onSendEvent?: (
     event:

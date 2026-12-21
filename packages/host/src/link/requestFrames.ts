@@ -25,7 +25,6 @@ import {
   handleSkillsRequest,
   handleModelsRequest,
   handleRecurrenceTranslateRequest,
-  handleLinkSummaryRequest,
   handleGoalDraftRequest,
   handleFoldersBrowseRequest,
   handleChatMoveRequest,
@@ -61,7 +60,7 @@ export interface RequestFramesDeps {
   acpRegistry: AcpRegistry;
   claudeAccounts: ClaudeAccounts;
   accountService: Pick<AccountService, 'resolveCredential'>;
-  aiJobs: Pick<ReturnType<typeof createAiJobs>, 'translateRecurrenceRule' | 'summariseLink'>;
+  aiJobs: Pick<ReturnType<typeof createAiJobs>, 'translateRecurrenceRule'>;
   folderRegistry: FolderRegistry;
   mcpApps: McpApps;
   routedBackend: SdkBackend;
@@ -160,15 +159,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleRecurrenceTranslateRequest(
           event,
           aiJobs.translateRecurrenceRule,
-          sender,
-          logger,
-          selfHostId,
-          patchHome,
-        ),
-      'patch.link_summary.request': (event, sender) =>
-        void handleLinkSummaryRequest(
-          event,
-          aiJobs.summariseLink,
           sender,
           logger,
           selfHostId,

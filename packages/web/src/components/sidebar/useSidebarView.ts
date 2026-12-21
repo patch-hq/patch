@@ -16,12 +16,16 @@ import {
   type StatusGroup,
   type TasksView,
 } from '../../lib/chatGroups.js';
-import { useChatStore } from '../../stores/chatStore.js';
-import { useExperimental } from '../../stores/preferencesStore.js';
+import {
+  isRunning,
+  useChatRows,
+  useChatStore,
+  useTasksStore,
+  type ChatRow,
+  useExperimental,
+} from '@patch/client';
 import { useSelectionStore } from '../../stores/selectionStore.js';
-import { useTasksStore } from '../../stores/tasksStore.js';
 import { useFocusedChatId } from '../../stores/layoutStore.js';
-import { isRunning, type ChatRow } from '../../stores/types.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { UNSORTED_KEY, areaKey } from '../TasksList.js';
 
@@ -60,7 +64,7 @@ function useHeldGroups(): {
   holdOrder: () => void;
   releaseOrder: () => void;
 } {
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const chatSort = useUiStore((s) => s.chatSort);
   const groupSort = useUiStore((s) => s.groupSort);
   const manualOrder = useUiStore((s) => s.manualOrder);

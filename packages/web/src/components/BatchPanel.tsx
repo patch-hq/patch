@@ -13,10 +13,8 @@ import { useMemo } from 'react';
 import { OpenableLink } from './OpenableLink.js';
 import { CloseIcon } from './icons.js';
 import { ChatStatusBadge } from './ChatStatusBadge.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
+import { useChatRows, type BatchCheckInChoice, useBatchStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import type { BatchCheckInChoice } from '../api/rest.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { errorCopy, deriveBadge } from '@patch/wire';
 
@@ -32,7 +30,7 @@ function formatTime(ms: number): string {
 }
 
 export function BatchPanel(): JSX.Element {
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const activeChatId = useFocusedChatId();
   const batch = useBatchStore((s) => s.batch);
   const removeMember = useBatchStore((s) => s.removeMember);

@@ -5,16 +5,19 @@
 // window is in use is dropped. This surface reports the page and chat position
 // only when they change, and once more as the user leaves the window.
 
+import {
+  usePresenceStore,
+  useRemotePositionStore,
+  type Connection,
+  usePreferencesStore,
+} from '@patch/client';
 import { useEffect, useRef, useState } from 'react';
 import { openRef } from '../lib/open.js';
 import { positionFromRef, refFromPosition } from '../lib/viewPosition.js';
 import type { ViewPositionTarget } from '../lib/viewPosition.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
-import type { PatchWs } from '../api/ws.js';
 
 /** Quiet period after the last move before a position is reported. */
 export const VIEW_POSITION_DEBOUNCE_MS = 800;
@@ -30,7 +33,7 @@ function samePosition(a: ViewPositionTarget | null, b: ViewPositionTarget | null
   return a !== null && b !== null && a.page === b.page && a.id === b.id && a.seq === b.seq;
 }
 
-export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
+export function ViewPositionSync({ ws }: { ws: Connection | null }): null {
   // Captures and detached tabs have an explicitly requested screen. They
   // must neither adopt the account's last page nor publish their own position.
   const [isolated] = useState(() => {
@@ -78,7 +81,7 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
     if (isolated) return;
     const st = useViewPositionStore.getState();
     const own = usePresenceStore.getState().surfaceId;
-    const r = st.remote;
+    const r = useRemotePositionStore.getState().remote;
     const prefs = usePreferencesStore.getState();
     if (!prefs.loaded || !prefs.preferences.syncPosition) return;
     if (!r || r.updatedAt <= st.handledAt) return;
@@ -101,13 +104,14 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
   // window is a fact about that moment, not about when React next renders.
   const onRemote = (): void => {
     const st = useViewPositionStore.getState();
-    const r = st.remote;
+    const r = useRemotePositionStore.getState().remote;
     const prefs = usePreferencesStore.getState();
     if (isolated || !r || !prefs.loaded || !prefs.preferences.syncPosition) return;
     if (launchRef.current) {
       launchRef.current = false;
-      // The launch snapshot: open where the user was, unless they already started here.
-      if (!activeRef.current) settleRef.current(true);
+      // The launch snapshot: open where the user was, unless they already chose a
+      // destination here (touched the page, or opened it at an address).
+      if (!activeRef.current && !st.launchTarget) settleRef.current(true);
       else st.markHandled(r.updatedAt);
       return;
     }
@@ -117,7 +121,7 @@ export function ViewPositionSync({ ws }: { ws: PatchWs | null }): null {
   onRemoteRef.current = onRemote;
   useEffect(
     () =>
-      useViewPositionStore.subscribe((s, prev) => {
+      useRemotePositionStore.subscribe((s, prev) => {
         if (s.remote !== prev.remote) onRemoteRef.current();
       }),
     [],

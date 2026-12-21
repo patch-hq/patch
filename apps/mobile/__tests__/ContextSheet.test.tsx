@@ -2,11 +2,12 @@
 // the host relay, Patch's own prompts linking to their entry, a user's file with its path, a third
 // party's with its origin, an ACP chat's "not sent" marks, and a capture that failed saying why.
 
+import type { ChatContextAnswer } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ContextItem, ContextManifest } from '@patch/wire';
-import { api, type ChatContextAnswer } from '../src/api/rest';
+import { api } from '../src/api/rest';
 import { ContextSheet } from '../src/components/chat/ContextSheet';
 import { useUiStore } from '../src/stores/uiStore';
 import {

@@ -23,7 +23,7 @@ import {
   type ScreenChats,
   type ThreadItem,
 } from './chats.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 export interface View {
   root: HTMLElement;

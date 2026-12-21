@@ -15,11 +15,11 @@
 // rather than introducing a new native module.
 
 import React from 'react';
+import { useActiveChatStore } from '../stores/activeChatStore';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AlarmClock, AlarmClockOff, Archive, Check, Eye, PackageOpen } from 'lucide-react-native';
-import type { ChatRow as ChatRowT } from '../stores/types';
-import { isHidden, isSnoozed } from '../stores/types';
+import { type ChatRow as ChatRowT, isHidden, isSnoozed, useChatRow } from '@patch/client';
 import { StatusBadge } from './StatusBadge';
 import { PinIcon } from './PinIcon';
 import { previewLine } from '../lib/badge';
@@ -30,7 +30,6 @@ import type { CardPos } from '../lib/chatList';
 import { CardRule, cardGap, cardSlice } from './chats/Card';
 import { chatStatusLabel, deriveBadge, rowBack, snoozeStateLine } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
-import { useChatRow, useChatStore } from '../stores/chatStore';
 import { confirmArchive } from '../lib/confirmArchive';
 import {
   unsnoozeChat,
@@ -260,7 +259,7 @@ function ChatRowView({
   // A snoozed chat that needs you is drawn live, with a quiet line saying it is snoozed.
   const stateLine = row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
 
-  const activeId = useChatStore((s) => s.activeChatId);
+  const activeId = useActiveChatStore((s) => s.activeChatId);
   const isActive = activeId === row.chatId;
 
   const preview = useSettledPreview(row);

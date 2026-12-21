@@ -19,7 +19,7 @@ import { useChatName } from '../../components/AgentMessageCard.js';
 import { Markdown } from '../../components/Markdown.js';
 import { OpenableButton } from '../../components/OpenableLink.js';
 import { formatClock } from '../../lib/formatDateTime.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 import { ICONS } from './SystemLine.js';
 
 function Item({ item }: { item: InboundItem }): JSX.Element {

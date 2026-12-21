@@ -1,7 +1,7 @@
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import type { Job } from '@patch/wire/jobs';
 import { openRef } from '../../../lib/open.js';
-import { usePreferencesStore } from '../../../stores/preferencesStore.js';
 import { buildSequences } from '../model/sequences.js';
 import { ScheduleBox } from './ScheduleBox.js';
 import { Segmented, type SectionProps } from './Field.js';

@@ -7,6 +7,13 @@
 // The page draws every entry the same way, so a twentieth provider is a
 // twentieth entry — not a twentieth branch.
 
+import {
+  usePresenceStore,
+  type HostPresence,
+  type SharedBackendId,
+  type SharedState,
+  usePreferencesStore,
+} from '@patch/client';
 import React from 'react';
 import {
   accountsForBackend,
@@ -17,10 +24,8 @@ import {
   type ClaudeBedrock,
   type HostAccountSummary,
 } from '@patch/wire';
-import { api, type SharedBackendId, type SharedState } from '../../api/rest';
+import { api } from '../../api/rest';
 import type { UsageScope } from '../../lib/usage';
-import { usePresenceStore, type HostPresence } from '../../stores/presenceStore';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { acpChoices, chatgptChoices, claudeChoices, type AddChoice } from './addChoices';
 import { ChatGPTSignInFlow, ClaudeSignInFlow } from './SignInFlows';
 import { writeShared } from './sharedWrite';
@@ -156,9 +161,9 @@ function acpEntry(
 
 /** Claude, ChatGPT, then every ACP agent that takes an API key, as the page draws them; null until settings load. */
 export function useProviderEntries(): ProviderEntry[] | null {
-  const shared = useSettingsStore((s) => s.data?.shared ?? null);
-  const strategies = useSettingsStore((s) => s.data?.preferences.accountStrategy);
-  const configured = useSettingsStore((s) => s.data?.preferences.acpAgents);
+  const shared = usePreferencesStore((s) => s.shared);
+  const strategies = usePreferencesStore((s) => s.preferences.accountStrategy);
+  const configured = usePreferencesStore((s) => s.preferences.acpAgents);
   const hosts = usePresenceStore((s) => s.hosts);
   return React.useMemo(() => {
     if (shared === null || strategies === undefined) return null;

@@ -17,9 +17,8 @@ import {
   flush,
   hasText,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
 
@@ -32,14 +31,14 @@ vi.mock('../src/api/rest', () => ({
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi
       .fn()
-      .mockImplementation((chatId: string, f: { name: string; mimeType: string }) =>
+      .mockImplementation((chatId: string, f: { name: string; source: { mimeType: string } }) =>
         Promise.resolve({
           ok: true,
           ref: {
             id: `id-${f.name}`,
             name: f.name,
-            mimeType: f.mimeType,
-            kind: f.mimeType.startsWith('image/') ? 'image' : 'file',
+            mimeType: f.source.mimeType,
+            kind: f.source.mimeType.startsWith('image/') ? 'image' : 'file',
             url: `/api/chats/${chatId}/attachment/id-${f.name}`,
           },
         }),
@@ -60,7 +59,8 @@ let attach: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -167,11 +167,13 @@ describe('Composer — image paste', () => {
     // so `downscaleImage` re-encoded it to JPEG before upload.
     expect(attachments()).toEqual([
       expect.objectContaining({
-        uri: 'file:///cache/pasted-in/1-1-Screenshot.png',
+        file: expect.objectContaining({
+          uri: 'file:///cache/pasted-in/1-1-Screenshot.png',
+          width: 1080,
+          height: 2400,
+        }),
         mimeType: 'image/jpeg',
         kind: 'image',
-        width: 1080,
-        height: 2400,
         status: 'uploaded',
       }),
     ]);

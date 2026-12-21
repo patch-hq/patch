@@ -1,8 +1,8 @@
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { DateTimeField } from '../../../components/DateTimeField.js';
 import { Toggle } from '../../../components/Toggle.js';
 import { isoToLocalInputValue, localInputValueToIso } from '../../../lib/jobDateRangeFilter.js';
-import { usePreferencesStore } from '../../../stores/preferencesStore.js';
 import { Field, NumberField, type SectionProps } from './Field.js';
 import { timeZoneOptions } from './pickers.js';
 import { QueueingField } from './QueueingField.js';

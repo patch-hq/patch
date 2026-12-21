@@ -2,7 +2,7 @@
 // renderer half. Electron's main process shows the native toast and decides
 // what a reply/action-button tap MEANS (packages/desktop/src/
 // notificationActions.ts), but only this renderer holds the live WS and the
-// guaranteed-delivery trackers (`deliveryTracker.ts`, `permissionDeliveryTracker.ts`)
+// guaranteed-delivery trackers (`deliveryTracker.ts`, `permissionResponses.ts`)
 // — a background main process has neither. So main hands the decided intent
 // here over the preload bridge's `onNotificationSend`, this module sends it
 // exactly the way the composer / QuestionCard already do (same trackers, same
@@ -21,10 +21,9 @@
 import type { NotificationSendPayload } from './desktopBridge.js';
 import { getDesktopBridge } from './desktopBridge.js';
 import { getActiveWs } from '../api/ws.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { sendMessage } from './outbox.js';
-import { permissionDeliveryTracker } from './permissionDeliveryTracker.js';
+import { permissionResponses } from '@patch/client';
 
 function isConnected(): boolean {
   return usePresenceStore.getState().connection === 'connected' && getActiveWs() !== null;
@@ -45,30 +44,24 @@ function handleSend(payload: NotificationSendPayload): boolean {
   const ws = getActiveWs();
   if (!ws) return false;
   if (intent.kind === 'permission') {
-    permissionDeliveryTracker.send(
-      {
-        type: 'chat.permission_response',
-        chatId,
-        requestId: intent.requestId,
-        approve: intent.decision === 'approve',
-      },
-      (event) => ws.send(event),
-    );
+    permissionResponses.send({
+      type: 'chat.permission_response',
+      chatId,
+      requestId: intent.requestId,
+      approve: intent.decision === 'approve',
+    });
     useChatStore.getState().resolvePermission(chatId, intent.requestId, intent.decision);
     return true;
   }
   const answers = { [intent.questionText]: intent.answer };
-  permissionDeliveryTracker.send(
-    {
-      type: 'chat.permission_response',
-      chatId,
-      requestId: intent.requestId,
-      approve: true,
-      decision: 'approve_with_edits',
-      editedNewString: JSON.stringify(answers),
-    },
-    (event) => ws.send(event),
-  );
+  permissionResponses.send({
+    type: 'chat.permission_response',
+    chatId,
+    requestId: intent.requestId,
+    approve: true,
+    decision: 'approve_with_edits',
+    editedNewString: JSON.stringify(answers),
+  });
   useChatStore.getState().resolvePermission(chatId, intent.requestId, 'approve', answers);
   return true;
 }

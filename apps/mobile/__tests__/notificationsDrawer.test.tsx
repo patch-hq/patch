@@ -14,10 +14,10 @@ import {
 } from './testUtils/render';
 import ChatsScreen from '../app/(tabs)/chats';
 import { NotificationsDrawer } from '../src/components/NotificationsDrawer';
-import { useNotificationsStore } from '../src/stores/notificationsStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, useNotificationsStore } from '@patch/client';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -28,13 +28,11 @@ const { getNotifications, markNotificationsRead } = vi.hoisted(() => ({
   getNotifications: vi.fn(),
   markNotificationsRead: vi.fn(),
 }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    getNotifications,
-    markNotificationsRead,
-    listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
-  },
-}));
+mockClientApi({
+  getNotifications,
+  markNotificationsRead,
+  listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
+});
 
 const entries = [
   {

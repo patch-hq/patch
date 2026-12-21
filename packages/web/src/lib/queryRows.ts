@@ -1,13 +1,9 @@
 // A chat row as the server serves it, made into the row the surface draws.
 // One mapping for every list: the cold-start roster, a lifecycle view's pages
 // and the snoozed chats the sidebar folds into their project.
-import { whenReached } from '@patch/wire';
-import type { ChatSummaryRow } from '../api/rest.js';
+import { whenReached, type ChatSummaryRow } from '@patch/wire';
 import { api } from '../api/rest.js';
-import type { RowInput } from '../stores/chat/rows.js';
-import { mergeSnapshotRow } from '../stores/chat/rows.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, mergeSnapshotRow, type RowInput, useChatStore } from '@patch/client';
 
 export function rowFromServer(c: ChatSummaryRow): RowInput {
   return {

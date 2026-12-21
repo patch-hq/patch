@@ -18,10 +18,9 @@ import { startDictationPreview, type DictationPreview } from './dictationPreview
 import { startRecording, type VoiceRecording, type VoiceRecorderDeps } from './voiceRecorder.js';
 import { api } from '../api/rest.js';
 import { useVoiceStore, type VoiceNoteGesture } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { ensureVoiceReady } from './voiceReadiness.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { watchCallDevices } from './callAudio.js';
 import { watchCallHeadphones } from './callHeadphones.js';
 import { logCall } from './callLog.js';
@@ -207,7 +206,11 @@ export async function sendVoiceNote(): Promise<void> {
     // `text` is the turn the server actually injected — the typed prefix plus
     // the transcript. Echoing THAT (not the bare transcript) is what lets the
     // persisted `[voice • web]` copy reconcile by content instead of duplicating.
-    const { text } = await api.voiceNote(chatId, clip, note.prefix);
+    const { text } = await api.voiceNote(
+      chatId,
+      { name: 'voice-note.wav', source: clip },
+      note.prefix,
+    );
     // Fill (or, for an empty transcript, drop) the live bubble in place. Keeps
     // the localId so the persisted `[voice • web]` copy reconciles by content on
     // replay instead of duplicating; the upload returned 200 (turn delivered),

@@ -4,9 +4,15 @@
 
 import type { Job, JobLatestRun } from '@patch/wire/jobs';
 import { filterJobs, type JobFilter } from '../../../lib/jobFilter.js';
-import { groupJobs, isArchivedJob, isExpiredJob } from '../../../lib/jobGroups.js';
-import { groupByUserGroup, type UserGroupBucket } from '../../../lib/jobUserGroups.js';
-import { sortJobs, type JobSort } from '../../../lib/jobSort.js';
+import {
+  groupJobs,
+  isArchivedJob,
+  isExpiredJob,
+  groupByUserGroup,
+  type UserGroupBucket,
+  sortJobs,
+  type JobSort,
+} from '@patch/wire';
 import { shortSchedule } from '../model/schedule.js';
 import {
   buildSequences,

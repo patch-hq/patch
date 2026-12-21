@@ -1,3 +1,4 @@
+import { usePreferencesStore } from '@patch/client';
 import { useReducer, type Dispatch } from 'react';
 import {
   goalEditorFrom,
@@ -9,7 +10,6 @@ import {
   type GoalSetView,
 } from '@patch/wire';
 import { uuidV4 } from '../../lib/deviceId.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 
 export { uuidV4 as newId };
 

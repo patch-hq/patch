@@ -4,7 +4,7 @@
 // this module is the thin wiring that sends it through the SAME
 // guaranteed-delivery path the composer / QuestionCard use, and reports back
 // whether it went out. Each lower-level call (sendMessage,
-// permissionDeliveryTracker, chatStore.resolvePermission) already has its
+// permissionResponses, chatStore.resolvePermission) already has its
 // own exhaustive tests — these pin only the wiring: right call, right args,
 // right result reported back.
 
@@ -17,23 +17,18 @@ vi.mock('../lib/outbox.js', () => ({
 }));
 
 const permissionSend = vi.fn();
-vi.mock('../lib/permissionDeliveryTracker.js', () => ({
-  permissionDeliveryTracker: { send: (...args: unknown[]) => permissionSend(...args) },
-}));
-
 const resolvePermission = vi.fn();
-vi.mock('../stores/chatStore.js', () => ({
-  useChatStore: { getState: () => ({ resolvePermission }) },
-}));
-
 let connection: 'connected' | 'offline' = 'connected';
-vi.mock('../stores/presenceStore.js', () => ({
+vi.mock('@patch/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@patch/client')>()),
+  permissionResponses: { send: (...args: unknown[]) => permissionSend(...args) },
+  useChatStore: { getState: () => ({ resolvePermission }) },
   usePresenceStore: { getState: () => ({ connection }) },
 }));
 
 let activeWs: { send: ReturnType<typeof vi.fn> } | null = { send: vi.fn() };
-vi.mock('../api/ws.js', () => ({ getActiveWs: () => activeWs }));
 
+import { setActiveWs } from '../api/ws.js';
 import {
   initNotificationActionBridge,
   _resetNotificationActionBridge,
@@ -67,6 +62,7 @@ describe('notificationActionBridge', () => {
     delete (window as unknown as { patch?: PatchDesktopBridge }).patch;
     connection = 'connected';
     activeWs = { send: vi.fn() };
+    setActiveWs(activeWs as never);
     sendMessage.mockClear();
     permissionSend.mockClear();
     resolvePermission.mockClear();
@@ -110,10 +106,12 @@ describe('notificationActionBridge', () => {
       chatId: 'c1',
       intent: { kind: 'permission', requestId: 'req-9', decision: 'deny' },
     });
-    expect(permissionSend).toHaveBeenCalledWith(
-      { type: 'chat.permission_response', chatId: 'c1', requestId: 'req-9', approve: false },
-      expect.any(Function),
-    );
+    expect(permissionSend).toHaveBeenCalledWith({
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId: 'req-9',
+      approve: false,
+    });
     expect(resolvePermission).toHaveBeenCalledWith('c1', 'req-9', 'deny');
     expect(result).toHaveBeenCalledWith('r1', true);
   });
@@ -131,17 +129,14 @@ describe('notificationActionBridge', () => {
         answer: 'North',
       },
     });
-    expect(permissionSend).toHaveBeenCalledWith(
-      {
-        type: 'chat.permission_response',
-        chatId: 'c1',
-        requestId: 'req-9',
-        approve: true,
-        decision: 'approve_with_edits',
-        editedNewString: JSON.stringify({ 'Which bed?': 'North' }),
-      },
-      expect.any(Function),
-    );
+    expect(permissionSend).toHaveBeenCalledWith({
+      type: 'chat.permission_response',
+      chatId: 'c1',
+      requestId: 'req-9',
+      approve: true,
+      decision: 'approve_with_edits',
+      editedNewString: JSON.stringify({ 'Which bed?': 'North' }),
+    });
     expect(resolvePermission).toHaveBeenCalledWith('c1', 'req-9', 'approve', {
       'Which bed?': 'North',
     });
@@ -159,6 +154,7 @@ describe('notificationActionBridge', () => {
 
   it('reports ok:false when there is no active socket even if presence says connected', () => {
     activeWs = null;
+    setActiveWs(null);
     const { send, result } = installBridge();
     initNotificationActionBridge();
     send({

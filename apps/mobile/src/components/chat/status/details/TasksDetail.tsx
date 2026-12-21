@@ -7,7 +7,7 @@ import React, { type ReactElement } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Circle, CircleCheck, CircleDot, Plus, X } from 'lucide-react-native';
 import type { TodoItem } from '@patch/wire';
-import type { ChatRow } from '../../../../stores/types';
+import { type ChatRow } from '@patch/client';
 import { NEXT_TODO_STATUS, TODO_STATUS_LABEL, writeTodos } from '../../../../lib/chatMeta';
 import { space, textMin, useTheme } from '../../../../lib/theme';
 import { useTaskDraftStore } from '../../../../stores/taskDraftStore';

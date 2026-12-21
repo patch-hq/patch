@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { lateAnswerMessage } from '../lib/lateAnswer.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
+import { type ChatEventEntry } from '@patch/client';
 
 const Q = 'Which rule?';
 const base = (over: Partial<ChatEventEntry> = {}): ChatEventEntry => ({

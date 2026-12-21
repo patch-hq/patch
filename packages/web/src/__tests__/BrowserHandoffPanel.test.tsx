@@ -6,13 +6,13 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { WireEvent } from '@patch/wire';
 import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { BrowserView } from '../components/BrowserView.js';
-import { useBrowserHandoffStore } from '../stores/browserHandoffStore.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useBrowserViewStore } from '../stores/browserViewStore.js';
+import { useBrowserHandoffStore, useChatStore, type Connection } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
 import { findTab } from '../model/select.js';
 import { chat, single } from './layoutFixtures.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import { setActiveWs } from '../api/ws.js';
 import {
   browsingSummary,
   canStopBrowser,
@@ -40,7 +40,7 @@ const frame = {
 function fakeWs() {
   const sent: WireEvent[] = [];
   const push = (e: WireEvent): number => sent.push(e);
-  setActiveWs({ send: push, safeSend: push } as unknown as PatchWs);
+  setActiveWs({ send: push, safeSend: push } as unknown as Connection);
   return sent;
 }
 
@@ -88,6 +88,7 @@ describe('clampPreviewWidth', () => {
 describe('the bar', () => {
   beforeEach(() => {
     useBrowserHandoffStore.getState().reset();
+    useBrowserViewStore.setState({ views: {} });
     useChatStore.getState()._reset();
     useLayoutStore.getState().load(single([chat('c1')]));
   });
@@ -148,12 +149,13 @@ describe('the bar', () => {
     }
   });
 
-  it('says the agent needs the user, and the preview opens by itself with Done', () => {
+  it('says the agent needs the user, with Done on the preview', () => {
     const sent = fakeWs();
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
       useBrowserHandoffStore.getState().applyState(waiting);
+      useBrowserViewStore.getState().setView('c1', 'mini');
     });
     render(<BrowserHandoffPanel chatId="c1" />);
     expect(screen.getByTestId('browser-mini-line').textContent).toBe('Sign in to pay');
@@ -211,7 +213,7 @@ describe('the preview', () => {
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
-      useBrowserHandoffStore.getState().setView('c1', 'mini');
+      useBrowserViewStore.getState().setView('c1', 'mini');
     });
     render(<BrowserHandoffPanel chatId="c1" />);
     const card = screen.getByTestId('browser-handoff');
@@ -221,12 +223,12 @@ describe('the preview', () => {
     fireEvent.pointerUp(card, { pointerId: 1, clientX: 60, clientY: 40 });
     expect({ left: card.style.left, top: card.style.top }).not.toEqual(before);
     expect(localStorage.getItem('patch.browserPreview.position')).not.toBeNull();
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('mini');
+    expect(useBrowserViewStore.getState().views.c1).toBe('mini');
 
     const picture = screen.getByTestId('browser-handoff-preview');
     fireEvent.pointerDown(picture, { pointerId: 2, button: 0, clientX: 60, clientY: 40 });
     fireEvent.pointerUp(picture, { pointerId: 2, clientX: 61, clientY: 41 });
-    expect(useBrowserHandoffStore.getState().views.c1).toBeUndefined();
+    expect(useBrowserViewStore.getState().views.c1).toBeUndefined();
     expect(findTab(useLayoutStore.getState(), { kind: 'browser', chatId: 'c1' })).toBeDefined();
   });
 
@@ -235,7 +237,7 @@ describe('the preview', () => {
     act(() => {
       useBrowserHandoffStore.getState().applyStatus(statusEvent());
       useBrowserHandoffStore.getState().applyFrame('c1', frame);
-      useBrowserHandoffStore.getState().setView('c1', 'mini');
+      useBrowserViewStore.getState().setView('c1', 'mini');
     });
     render(<BrowserHandoffPanel chatId="c1" />);
     fireEvent.click(screen.getByTestId('browser-take-over'));

@@ -6,6 +6,7 @@ import type { Layout } from '../model/types.js';
 import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useViewPositionStore } from '../stores/viewPositionStore.js';
 import { LAYOUT_KEY, LAYOUT_KEY_V2, LAYOUT_KEY_V3, loadLayout, saveLayout } from './persist.js';
 import { LayoutCorruptError } from './read.js';
 import { APP_BASE, startUrlOutput } from './url.js';
@@ -75,7 +76,11 @@ export function bootLayout(loc: Pick<Location, 'pathname' | 'search'> = location
     (!!localStorage.getItem(LAYOUT_KEY_V3) || !!localStorage.getItem(LAYOUT_KEY_V2));
   useLayoutStore.getState().load(tabWindow ? emptyLayout() : readSaved());
   if (migrating) saveLayout(localStorage, useLayoutStore.getState());
-  if (pathname !== '/') openStartPath(path);
+  if (pathname !== '/') {
+    // The address is a choice: the other surfaces' launch snapshot (spec/05 § Handover) is for a launch without one.
+    useViewPositionStore.setState({ launchTarget: true });
+    openStartPath(path);
+  }
   const stops = [startUrlOutput()];
   if (!tabWindow) stops.push(persistOnChange());
   return () => stops.forEach((stop) => stop());

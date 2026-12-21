@@ -5,11 +5,10 @@
 // the handover before anything changes: the server's draft of the recent
 // conversation, which the user edits or clears, and only "Move" sends it.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { Alert } from 'react-native';
 import { api } from '../../api/rest';
-import { usePresenceStore } from '../../stores/presenceStore';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { OptionPicker } from '../OptionPicker';
 import { SettingsSection } from '../SettingsSection';
 import { hostName, sortedHosts } from './hostText';
@@ -153,7 +152,7 @@ function ManagerFolderRow({ folder }: { folder: string }): React.ReactElement {
     setBusy(true);
     setProblem(null);
     try {
-      await useSettingsStore.getState().updatePreferences({ managerFolder: draft.trim() });
+      await usePreferencesStore.getState().update({ managerFolder: draft.trim() });
       setDraft(null);
     } catch (e) {
       setProblem((e as Error).message);

@@ -11,6 +11,9 @@
       "path": "packages/outbox"
     },
     {
+      "path": "packages/client"
+    },
+    {
       "path": "packages/relay"
     },
     {

@@ -4,11 +4,14 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
-import type { ChatRow } from '../stores/types.js';
+import {
+  type ChatRow,
+  useChatStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { deriveWaiting } from '../lib/waiting.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { WaitingPage } from '../components/WaitingPage.js';
-import { useChatStore } from '../stores/chatStore.js';
 
 const listJobs = vi.fn();
 vi.mock('../api/rest.js', () => ({

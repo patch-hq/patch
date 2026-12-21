@@ -7,19 +7,19 @@
 // Nothing is patched locally: a change goes to the server, and the list is read
 // again when the server says memories changed.
 
+import { usePreferencesStore } from '@patch/client';
 import { formatDay } from '../../lib/formatDateTime.js';
 import type { JSX } from 'react';
 import { useDeferredValue, useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ACCOUNT_MEMORY_SCOPE, errorCopy, type MemorySummary } from '@patch/wire';
 import { api } from '../../api/rest.js';
-import { MEMORIES_CHANGED_EVENT } from '../../api/ws.js';
+import { MEMORIES_CHANGED_EVENT } from '../../connection/accountEvents.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { Markdown } from '../../components/Markdown.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { patchShared, problemText } from './sharedWrite.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';
 
 const TYPES = ['user', 'feedback', 'project', 'reference'] as const;

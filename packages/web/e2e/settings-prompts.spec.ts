@@ -111,7 +111,7 @@ test('Agent page: each prompt is previewed on one line and links to its entry', 
   await expect(page.getByTestId('prompt-agent.question-expired-shown')).toContainText(
     'Do not stop',
   );
-  for (const id of ['oneshot.link-summary.instruction', 'job.autonomy']) {
+  for (const id of ['job.autonomy']) {
     await expect(page.getByTestId(`prompt-${id}`)).toBeVisible();
   }
   await page.getByTestId('prompt-agent.watch-check-in-open').click();

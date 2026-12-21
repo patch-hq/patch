@@ -16,10 +16,11 @@ import {
   actSync,
   textOf,
 } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { useBrowserHandoffStore } from '../src/stores/browserHandoffStore';
+import { useChatStore, useBrowserHandoffStore } from '@patch/client';
+import { useBrowserViewStore } from '../src/stores/browserViewStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet } from './testUtils/status';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const ws = vi.hoisted(() => ({ safeSend: vi.fn(), send: vi.fn() }));
 vi.mock('../src/api/ws', () => ({ getWs: () => ws }));
@@ -30,7 +31,7 @@ const apiMocks = vi.hoisted(() => ({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
   stopComputerUse: vi.fn(async () => ({ hostId: 'd1', active: false, tabs: 0 })),
 }));
-vi.mock('../src/api/rest', () => ({ api: apiMocks }));
+mockClientApi(apiMocks);
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
 
@@ -102,6 +103,7 @@ const tick = async (): Promise<void> => {
 beforeEach(() => {
   useChatStore.getState()._reset();
   useBrowserHandoffStore.getState().reset();
+  useBrowserViewStore.setState({ views: {} });
   routerMock.push.mockClear();
   ws.safeSend.mockReset();
   for (const m of Object.values(apiMocks)) m.mockClear();
@@ -374,12 +376,12 @@ describe('the agent’s browser', () => {
     expect(textOf(row)).toMatch(/1m 0\ds/);
     // Stop lives with the live card, which a tap brings up.
     actSync(() => findHost(r.root, byTestId('status-browser-open')).props.onPress());
-    expect(useBrowserHandoffStore.getState().views.c1).toBe('card');
+    expect(useBrowserViewStore.getState().views.c1).toBe('card');
     act(() => findHost(r.root, byTestId('status-browser-stop')).props.onPress());
     expect(ws.safeSend).toHaveBeenCalledWith({ type: 'patch.browser_view.stop', chatId: 'c1' });
     // Tapping again hides the card.
     actSync(() => findHost(r.root, byTestId('status-browser-open')).props.onPress());
-    expect(useBrowserHandoffStore.getState().views.c1).toBeUndefined();
+    expect(useBrowserViewStore.getState().views.c1).toBeUndefined();
   });
 
   it('the live card is reachable from the row', () => {

@@ -47,4 +47,25 @@ export default [
       '@typescript-eslint/no-explicit-any': 'warn',
     },
   },
+  {
+    files: ['packages/web/src/**/*.{ts,tsx}', 'apps/mobile/src/**/*.{ts,tsx}'],
+    ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+    rules: {
+      // The roster container is committed in place; only a changed row is a new object. Read rows through useChatRows / useChatRow.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.name='useChatStore'] > ArrowFunctionExpression > MemberExpression.body[property.name='chats']",
+          message:
+            'The roster container is stable; select a row with useChatRow(id) or all rows with useChatRows().',
+        },
+        {
+          selector:
+            "BinaryExpression[operator=/^[!=]==$/] > MemberExpression[property.name='chats']",
+          message: 'The roster container is stable; compare rowsVersion or the rows that moved.',
+        },
+      ],
+    },
+  },
 ];

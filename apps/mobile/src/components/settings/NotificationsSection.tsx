@@ -3,6 +3,7 @@
 // account settings, so from any one device you can see and change them all.
 // The bell in the app keeps collecting whatever a device is set to.
 
+import type { SettingsResponse } from '@patch/client';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import * as Notifications from 'expo-notifications';
@@ -14,7 +15,6 @@ import { Row } from '../ui/Row';
 import { patchShared } from './sharedWrite';
 import { writePreferences } from './PreferenceSections';
 import { useUiStore } from '../../stores/uiStore';
-import type { SettingsResponse } from '../../api/rest';
 import { errorCopy } from '@patch/wire';
 
 const LEVELS = ['all', 'urgent', 'off'] as const satisfies readonly NotificationLevel[];

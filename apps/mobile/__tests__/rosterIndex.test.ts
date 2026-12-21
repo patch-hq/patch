@@ -4,11 +4,11 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { folderGroupKey, SPECIAL_THREAD_IDS } from '@patch/wire';
-import { useChatStore } from '../src/stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
+import { seedChats } from '@patch/client/testing';
 import { needsAttention } from '../src/lib/attentionQueue';
 import { deriveChatTitle } from '../src/lib/labels';
 import { byProject, RECENT_CHATS, roster, sectionOf, subscribe } from '../src/stores/rosterIndex';
-import type { ChatRow } from '../src/stores/types';
 
 const project = (folder: string, hostId = 'h1') => ({
   key: folderGroupKey(hostId, folder),
@@ -52,10 +52,9 @@ function row(chatId: string, over: Partial<ChatRow> = {}): ChatRow {
 }
 
 const seed = (rows: ChatRow[]): void =>
-  useChatStore.setState({ chats: Object.fromEntries(rows.map((r) => [r.chatId, r])) });
+  seedChats(Object.fromEntries(rows.map((r) => [r.chatId, r])));
 
-const put = (r: ChatRow): void =>
-  useChatStore.setState({ chats: { ...useChatStore.getState().chats, [r.chatId]: r } });
+const put = (r: ChatRow): void => seedChats({ ...useChatStore.getState().chats, [r.chatId]: r });
 
 beforeEach(() => useChatStore.getState()._reset());
 afterEach(() => vi.useRealTimers());
@@ -309,7 +308,7 @@ describe('the index agrees with working it out from scratch', () => {
           rows[id] = { ...rows[id]!, continuedFrom: link };
         }
       }
-      useChatStore.setState({ chats: rows });
+      seedChats(rows);
       const want = oracle(Object.values(rows));
       expect(roster.pinned()).toEqual(want.pinned);
       expect(roster.snoozed()).toEqual(want.snoozed);
@@ -370,11 +369,11 @@ describe('commits keep what did not change', () => {
     const before = { ...useChatStore.getState().chats };
     const heard = vi.fn();
     const off = useChatStore.subscribe(heard);
-    useChatStore.getState().setName('a', 'a');
-    useChatStore.getState().setDisabled('a', false);
+    useChatStore.getState().patchRow('a', { name: 'a' });
+    useChatStore.getState().patchRow('a', { disabled: false });
     expect(heard).not.toHaveBeenCalled();
     expect(useChatStore.getState().chats).toEqual(before);
-    useChatStore.getState().setName('a', 'renamed');
+    useChatStore.getState().patchRow('a', { name: 'renamed' });
     const after = useChatStore.getState().chats;
     expect(heard).toHaveBeenCalledTimes(1);
     expect(after['a']).not.toBe(before['a']);

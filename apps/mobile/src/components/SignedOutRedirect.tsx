@@ -11,10 +11,10 @@
 // Every other state stays put on purpose — navigating away from a chat mid-turn
 // because the wifi blinked would be its own bug.
 
+import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { unpairedRoute } from '../lib/appVariant';
-import { usePresenceStore } from '../stores/presenceStore';
 
 export function SignedOutRedirect(): null {
   const connection = usePresenceStore((s) => s.connection);

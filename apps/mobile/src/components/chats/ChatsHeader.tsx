@@ -3,6 +3,7 @@
 // right. Searching swaps the row's content for the search field and a close button.
 // Fixed at HEADER_HEIGHT either way, so opening search never shifts the list.
 
+import { usePresenceStore, useNotificationsStore } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
@@ -10,8 +11,6 @@ import { Bell, MoreHorizontal, Search, X } from 'lucide-react-native';
 import { CHATS_SEARCH_PLACEHOLDER } from '../../lib/labels';
 import { connectionDotColor, hostsDown, hostsDownSummary } from '../../lib/connection';
 import { fonts, space, TAP_TARGET, typography, useTheme } from '../../lib/theme';
-import { usePresenceStore } from '../../stores/presenceStore';
-import { useNotificationsStore } from '../../stores/notificationsStore';
 import { showNotificationsDrawer } from '../NotificationsDrawer';
 
 export const HEADER_HEIGHT = TAP_TARGET;

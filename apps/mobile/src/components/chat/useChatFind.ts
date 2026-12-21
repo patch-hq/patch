@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatEventEntry } from '../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { findMessageSeqs, stepIndex } from '../../lib/chatFind';
 
 /** Find in this chat (spec/15 § Find in chat): the matches are messages, and each step jumps to one. */

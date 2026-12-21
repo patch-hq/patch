@@ -14,17 +14,15 @@ type Pos = { page: string; id?: string; seq?: number; surfaceId: string; updated
 async function phoneReports(page: Page, pos: Omit<Pos, 'surfaceId' | 'updatedAt'>): Promise<void> {
   await page.evaluate((p) => {
     const w = window as unknown as {
-      __viewPositionStore: {
-        getState: () => { applyUpdated: (p: Pos, own: string | null) => void };
-      };
+      __remotePositionStore: { setState: (s: { remote: Pos & { snapshot: boolean } }) => void };
     };
     // The user is on the phone, so this window is not focused: a position is
     // taken up as it arrives, and coming back finds the window already there.
     const realHasFocus = document.hasFocus.bind(document);
     document.hasFocus = () => false;
-    w.__viewPositionStore
-      .getState()
-      .applyUpdated({ ...p, surfaceId: 'phone', updatedAt: Date.now() }, 'desk');
+    w.__remotePositionStore.setState({
+      remote: { ...p, surfaceId: 'phone', updatedAt: Date.now(), snapshot: false },
+    });
     document.hasFocus = realHasFocus;
     window.dispatchEvent(new Event('focus'));
   }, pos);

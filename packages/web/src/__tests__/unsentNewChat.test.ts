@@ -13,9 +13,8 @@ import {
   discardUnsentNewChats,
   markUnsentNewChat,
 } from '../lib/unsentNewChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore, useComposerDraftStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
-import { useComposerDraftStore } from '../stores/composerDraftStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { clearCalls, seedCall } from './helpers/calls.js';
 
@@ -31,6 +30,7 @@ beforeEach(() => {
   deleteChat.mockImplementation(async () => ({ ok: true as const }));
   _resetUnsentNewChats();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('chat_created_empty');
   useChatStore.setState({ hydrated: true });
   useComposerDraftStore.getState()._reset();
   useComposerAttachmentStore.getState()._reset();
@@ -42,8 +42,9 @@ describe('unsentNewChat', () => {
   it('remembers an empty chat across a restart and removes it once the roster has loaded', async () => {
     created();
     vi.resetModules();
+    await import('../clientPlatform.js');
     const fresh = await import('../lib/unsentNewChat.js');
-    const store = (await import('../stores/chatStore.js')).useChatStore;
+    const store = (await import('@patch/client')).useChatStore;
     store.setState({ hydrated: false });
     store.getState().ensureChat(ID, '/home/tom/projects/portfolio');
 
@@ -69,7 +70,11 @@ describe('unsentNewChat', () => {
   it('keeps a chat that has only photos attached, and stops watching it', () => {
     created();
     useComposerAttachmentStore.setState({
-      byKey: { [ID]: [{ key: 'a1', name: 'p.jpg', kind: 'image', status: 'uploaded' }] },
+      byKey: {
+        [ID]: [
+          { key: 'a1', name: 'p.jpg', kind: 'image', mimeType: 'image/jpeg', status: 'uploaded' },
+        ],
+      },
     });
     discardUnsentNewChats(new Set(['chat_md']));
 

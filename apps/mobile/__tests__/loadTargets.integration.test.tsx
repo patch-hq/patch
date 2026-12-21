@@ -67,10 +67,11 @@ const authOk = {
  */
 async function launch() {
   vi.resetModules();
+  await import('../src/clientPlatform');
   const React = (await import('react')).default;
   const render = await import('./testUtils/render');
-  const { useChatStore } = await import('../src/stores/chatStore');
-  const { usePresenceStore } = await import('../src/stores/presenceStore');
+  const { useChatStore } = await import('@patch/client');
+  const { usePresenceStore } = await import('@patch/client');
   const { getWs, resetWs } = await import('../src/api/ws');
   const { saveCredential } = await import('../src/lib/credential');
   const router = await import('./stubs/expo-router');
@@ -167,6 +168,7 @@ describe('load targets on the phone', { timeout: 120_000 }, () => {
     expect(second.render.hasText(list.root, 'long chat')).toBe(true);
     second.router.__setLocalSearchParams({ chatId: SMALL });
     const chat = second.render.renderRN(second.el(second.ChatScreen));
+    await second.render.actAsync(async () => undefined);
     for (let seq = 0; seq < 5; seq++)
       expect(second.render.hasText(chat.root, entryText(seq))).toBe(true);
   });

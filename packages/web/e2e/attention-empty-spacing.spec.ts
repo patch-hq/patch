@@ -21,26 +21,23 @@ test.describe('needs-attention empty state spacing', () => {
     // however many times it has been seen, so any errored fixture would
     // otherwise keep the list populated.
     await page.evaluate(() => {
-      const w = window as unknown as {
-        __store: {
-          getState: () => { chats: Record<string, unknown> };
-          setState: (fn: (s: { chats: Record<string, unknown> }) => unknown) => void;
-        };
-      };
-      w.__store.setState((s) => ({
-        chats: Object.fromEntries(
-          Object.entries(s.chats).map(([id, row]) => [
-            id,
-            {
-              ...(row as object),
-              chatStatus: { state: 'idle', since: 0 },
-              status: 'active',
-              statusKind: null,
-              readSeq: (row as { lastMessageSeq?: number }).lastMessageSeq ?? 0,
-            },
-          ]),
-        ),
-      }));
+      const store = (
+        window as unknown as {
+          __store: {
+            getState: () => {
+              chats: Record<string, { lastMessageSeq?: number }>;
+              patchRow: (id: string, patch: object) => void;
+            };
+          };
+        }
+      ).__store.getState();
+      for (const [id, row] of Object.entries(store.chats))
+        store.patchRow(id, {
+          chatStatus: { state: 'idle', since: 0 },
+          status: 'active',
+          statusKind: null,
+          readSeq: row.lastMessageSeq ?? 0,
+        });
       // The harness's `?chat=chat_md` left chat_md active from page load: a chat you're
       // LOOKING AT stays visible in the needs-attention view (Sidebar.tsx's hold), so
       // leaving it active here would hold it and the list would never truly go empty.

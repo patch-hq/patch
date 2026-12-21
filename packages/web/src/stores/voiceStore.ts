@@ -14,19 +14,16 @@
 // holds an opaque handle to the live AudioSession so the overlays can mute /
 // end / read its sessionId without importing the audio module.
 
-import { callFacts, type IncomingCall } from '@patch/wire/call-controller';
+import { callFacts, type CallStore, type IncomingCall } from '@patch/wire/call-controller';
+import { createCallRecordSlice } from '@patch/client';
 import { pausedClock } from '@patch/wire/audio';
 import {
-  applyCallRecord,
   callOnChat,
-  EMPTY_CALL_SET,
   heldBy,
-  replaceCallSet,
   type CallRecord,
   type CallSet,
   type PauseReason,
 } from '@patch/wire/call-model';
-import { SWITCH_NOTICE_MAX_MS } from '@patch/wire/call-bar';
 import { create } from 'zustand';
 import type { AudioSession } from '../lib/audioSession.js';
 import type {
@@ -177,8 +174,7 @@ export interface VoicePermission {
   summary: string;
 }
 
-interface VoiceState {
-  incomingCall: IncomingCall | null;
+interface VoiceState extends CallStore {
   note: VoiceNoteState | null;
   /**
    * Text a note OWES BACK to a composer: what was typed before the note was
@@ -204,12 +200,10 @@ interface VoiceState {
    * events (`16-voice-device.md`). Backs the Speakers-row pill in the sidebar.
    */
   activeDevices: Record<string, string>;
-  /** Every call, as the hosts last said (spec/07 § A call is a record). `call` above is this surface's own, drawn from it. */
-  calls: CallSet;
+  /** `call` is this surface's own, drawn from the records the call slice holds. */
   /** What this surface asked of the call it has started and not yet been told of. */
   intent: CallIntent | null;
 
-  setIncoming(call: IncomingCall | null): void;
   setSession(session: AudioSession | null): void;
 
   // --- voice-note (mode 1) ---
@@ -230,12 +224,6 @@ interface VoiceState {
 
   // --- voice-call (modes 2 & 3) ---
   setIntent(intent: CallIntent | null): void;
-  /** A host's record of a call changed. */
-  applyCallRecord(record: CallRecord, surfaceId: string | null): void;
-  /** A host's whole set of calls, on connect. */
-  setCallSet(records: CallRecord[], surfaceId: string | null): void;
-  /** The call is over here already; the host's say-so will follow. */
-  markCallEnded(callId: string, surfaceId: string | null): void;
   setDirectStatus(status: DirectCallStatus): void;
   setCallMode(mode: AudioSessionMode): void;
   setCallUnaddressed(text: string | null): void;
@@ -337,36 +325,21 @@ export function remoteCallOnChat(
 
 export type { PauseReason };
 
-/**
- * The switch notice is bounded: whatever the new chat does, it goes after
- * `SWITCH_NOTICE_MAX_MS`, so a call that never says it is ready cannot wear it forever.
- */
-let expiring: object | null = null;
-function expireSwitchNotice(): void {
-  const notice = useVoiceStore.getState().call?.switchedTo;
-  if (!notice || notice === expiring) return;
-  expiring = notice;
-  setTimeout(() => {
-    if (useVoiceStore.getState().call?.switchedTo === notice) {
-      useVoiceStore.getState().clearSwitchedTo();
-    }
-  }, SWITCH_NOTICE_MAX_MS);
-}
-
-export const useVoiceStore = create<VoiceState>((set) => ({
-  incomingCall: null,
+export const useVoiceStore = create<VoiceState>((set, get) => ({
+  ...createCallRecordSlice<VoiceState>(set, get, {
+    view: viewOf,
+    refused: () => ({ intent: null }),
+    notice: (s) => s.call?.switchedTo,
+    clearNotice: (s) => (s.call?.switchedTo ? { call: { ...s.call, switchedTo: null } } : {}),
+  }),
   note: null,
   composerRestore: null,
   call: null,
   permission: null,
   session: null,
   activeDevices: {},
-  calls: EMPTY_CALL_SET,
   intent: null,
 
-  setIncoming(call) {
-    set({ incomingCall: call });
-  },
   setSession(session) {
     set({ session });
   },
@@ -407,27 +380,6 @@ export const useVoiceStore = create<VoiceState>((set) => ({
 
   setIntent(intent) {
     set({ intent });
-  },
-  applyCallRecord(record, surfaceId) {
-    set((s) => {
-      const view = viewOf(s, applyCallRecord(s.calls, record), surfaceId);
-      // A start this surface asked for that the host ended before it began is not pending any more.
-      const refused =
-        record.state === 'ended' && record.surfaceId === surfaceId && view.call === null;
-      return refused ? { ...view, intent: null } : view;
-    });
-    expireSwitchNotice();
-  },
-  setCallSet(records, surfaceId) {
-    set((s) => viewOf(s, replaceCallSet(s.calls, records), surfaceId));
-  },
-  markCallEnded(callId, surfaceId) {
-    set((s) => {
-      const record = s.calls.calls[callId];
-      if (record === undefined) return {};
-      const ended = { ...record, state: 'ended' as const, rev: record.rev + 1 };
-      return viewOf(s, applyCallRecord(s.calls, ended), surfaceId);
-    });
   },
   setDirectStatus(status) {
     set((s) =>

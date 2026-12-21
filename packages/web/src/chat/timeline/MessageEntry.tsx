@@ -1,23 +1,8 @@
 import type { JSX } from 'react';
-import { parseDecisionTurn } from '@patch/wire';
-import { DecisionRecordCard } from './DecisionRecordCard.js';
-import { useMemo, useState } from 'react';
-import { useLinkWait } from '../../lib/useLinkWait.js';
-import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
-import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
-import { WAITING_BUBBLE_TEXT, type TrackNav } from '@patch/wire';
-import { attemptPager } from '@patch/wire/rows';
-import { useChatStore } from '../../stores/chatStore.js';
-import { hostNameOf, usePresenceStore } from '../../stores/presenceStore.js';
-import { MessageEditor } from '../../components/composer/MessageEditor.js';
-import { outbox } from '../../lib/outbox.js';
-import { MeetingEditChips } from '../../components/MeetingPanel.js';
-import type { ChatEventEntry } from '../../stores/chatStore.js';
-import { useStreamingMarkdownText } from '../../components/Markdown.js';
-import { ContextMenu, useContextMenu } from '../../components/ContextMenu.js';
-import { openSideThreadDraft } from '../../lib/sideThreadActions.js';
-import { stripControlTokens } from '../../lib/controlTokens.js';
 import {
+  parseDecisionTurn,
+  WAITING_BUBBLE_TEXT,
+  type TrackNav,
   QUEUE_EDIT_LABEL,
   QUEUE_PROMOTE_LABEL,
   QUEUE_REMOVE_LABEL,
@@ -25,6 +10,25 @@ import {
   queueChip,
   type CreditPause,
 } from '@patch/wire';
+import { DecisionRecordCard } from './DecisionRecordCard.js';
+import { useMemo, useState } from 'react';
+import { sendToNewChat, selectionWithin } from '../../lib/sendToNewChat.js';
+import { quoteSelectionIntoComposer } from '../../lib/quoteSelection.js';
+import { attemptPager } from '@patch/wire/rows';
+import {
+  type ChatEventEntry,
+  hostNameOf,
+  outbox,
+  useChatStore,
+  useLinkWait,
+  usePresenceStore,
+} from '@patch/client';
+import { MessageEditor } from '../../components/composer/MessageEditor.js';
+import { MeetingEditChips } from '../../components/MeetingPanel.js';
+import { useStreamingMarkdownText } from '../../components/Markdown.js';
+import { ContextMenu, useContextMenu } from '../../components/ContextMenu.js';
+import { openSideThreadDraft } from '../../lib/sideThreadActions.js';
+import { stripControlTokens } from '../../lib/controlTokens.js';
 import {
   ChevronDown,
   ChevronLeft,

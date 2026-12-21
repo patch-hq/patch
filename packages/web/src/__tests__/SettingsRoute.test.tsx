@@ -6,12 +6,11 @@
 //
 // Backed by /api/auth/me, /api/settings and the live per-host reports.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { SETTINGS_PAGES } from '../routes/settings/pages.js';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
@@ -580,16 +579,6 @@ describe('Settings → Manager (account-wide)', () => {
         /34 messages · started today \d\d:\d\d/,
       ),
     );
-  });
-
-  it('link summary prompt: previewed on the Agent page, edited in Prompts', async () => {
-    vi.stubGlobal('fetch', makeFetch());
-    renderSettings('/settings/agent');
-    expect(
-      (await screen.findByTestId('prompt-oneshot.link-summary.instruction-open')).getAttribute(
-        'href',
-      ),
-    ).toBe('/app/settings/prompts?prompt=oneshot.link-summary.instruction');
   });
 
   it('keeps the saved special-thread model as an option and writes a new pick', async () => {

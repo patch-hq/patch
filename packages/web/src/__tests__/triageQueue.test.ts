@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatEventEntry, type ChatRow } from '@patch/client';
 import {
   awaitsReply,
   lastAssistantMessage,

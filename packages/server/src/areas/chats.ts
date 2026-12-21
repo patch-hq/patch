@@ -9,8 +9,6 @@ import { registerChatSearchRoutes } from '../chat-search-routes.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { startReadMarkPush } from '../read-marks-push.js';
 import { registerReadMarkRoutes } from '../read-marks-routes.js';
-import { registerLinkPreviewRoutes } from '../link-preview-routes.js';
-import { registerLinkSummaryRoutes } from '../link-summary-routes.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
 import type { SharedSettingsService } from '../shared-settings.js';
 import type { WsHub } from '../ws-hub.js';
@@ -111,16 +109,5 @@ export function buildChatsArea(
     records: core.store.records,
     newChatDrafts: drafts.newChatDrafts,
     idGenerator,
-  });
-  registerLinkPreviewRoutes(app, {
-    logger: log.child({ component: 'link-preview-routes' }),
-    registry,
-  });
-  registerLinkSummaryRoutes(app, {
-    logger: log.child({ component: 'link-summary-routes' }),
-    registry,
-    hostLink,
-    idGenerator,
-    settings: () => settings.current(),
   });
 }

@@ -23,9 +23,12 @@ import {
   reannounceDirect,
 } from './direct/directCall.js';
 import { openFeatureSetup } from './featureSetup.js';
-import { addressWordOrNull, usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import {
+  useChatStore,
+  usePresenceStore,
+  addressWordOrNull,
+  usePreferencesStore,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 

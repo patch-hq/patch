@@ -2,11 +2,11 @@
 // headline under its message, the provider's words behind Details, and the
 // newest failure of an idle chat offers Continue.
 
+import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
 const sendMock = vi.fn();
@@ -15,8 +15,6 @@ vi.mock('../src/api/ws', () => ({
     send: sendMock,
     safeSend: vi.fn(),
     requestHistory: vi.fn(),
-    reportFocus: vi.fn(),
-    restoreFromCache: vi.fn(),
   }),
 }));
 vi.mock('../src/api/rest', () => ({
@@ -33,6 +31,7 @@ let ChatDetailScreen: React.ComponentType;
 
 const seed = (state: string, error: Record<string, unknown>): void => {
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -65,10 +64,11 @@ const seed = (state: string, error: Record<string, unknown>): void => {
 beforeEach(async () => {
   vi.clearAllMocks();
   usePresenceStore.getState().setConnection('connected');
-  usePresenceStore.getState().setHost('online');
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   const mod = await import('../app/chats/[chatId]');
   ChatDetailScreen = mod.default;
   __setLocalSearchParams({ chatId: 'c1' });
+  useActiveChatStore.getState().setActiveChat('c1');
 });
 
 describe('turn failure', () => {

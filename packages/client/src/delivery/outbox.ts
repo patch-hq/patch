@@ -1,0 +1,143 @@
+// Outgoing turns, from Send to delivery (spec/12 § Guaranteed input delivery; spec/15 § Composer → Attachments): the
+// one `Outbox` (packages/outbox), wired to a surface through the adapter. A turn is stored before Send returns, then
+// uploads, sends in order and is dropped on the host's ack. The transcript's pending, uploading and failed rows are
+// drawn from it.
+
+import {
+  Outbox,
+  phaseOf,
+  type OutboxChange,
+  type OutboxEntry,
+  type OutboxTurn,
+} from '@patch/outbox';
+import { errorCopy, isTransientChatError, type WireEvent } from '@patch/wire';
+import { useChatStore } from '../chat/store.js';
+import type { ChatEventEntry } from '../chat/types.js';
+import { deliveryPlatform, platform } from '../platform.js';
+import { useToolsStore } from '../stores/toolsStore.js';
+
+export const outbox = new Outbox({
+  storage: {
+    set: (key, value) => platform().storage.set(key, value),
+    delete: (key) => platform().storage.remove(key),
+    entries: (prefix) =>
+      platform()
+        .storage.keys(prefix)
+        .map((k) => [k, platform().storage.getString(k)!]),
+  },
+  corrupt: (key, error) =>
+    platform().toast.error(errorCopy.failed('send'), {
+      detail: `${key} is unreadable: ${error.message}`,
+    }),
+  promote: (entry) => deliveryPlatform().outbox.promote(entry),
+  upload: (entry, file) => deliveryPlatform().outbox.upload(entry, file),
+  send: (event, entry) => {
+    deliveryPlatform().send(event as WireEvent);
+    if (entry.interrupt) {
+      deliveryPlatform().send({
+        type: 'chat.promote_request',
+        chatId: entry.chatId,
+        localId: entry.localId,
+      });
+    }
+  },
+  release: (entry) => deliveryPlatform().outbox.release?.(entry),
+});
+
+/** The transcript row an entry is drawn as, from what the outbox holds. */
+function rowPatch(entry: OutboxEntry): Partial<ChatEventEntry> {
+  const refs = entry.files.flatMap((f) => (f.ref ? [f.ref] : []));
+  const upload = { done: refs.length, total: entry.files.length };
+  switch (phaseOf(entry)) {
+    case 'failed':
+      return entry.failure!.stage === 'upload'
+        ? { upload: { ...upload, failed: true }, deliveryPending: false }
+        : { upload: undefined, deliveryPending: false, deliveryFailed: true };
+    case 'uploading':
+      return {
+        upload: { ...upload, failed: false },
+        deliveryPending: false,
+        deliveryFailed: false,
+      };
+    default:
+      return {
+        upload: undefined,
+        localAttachments: undefined,
+        attachments: refs,
+        held: phaseOf(entry) === 'held',
+        deliveryPending: true,
+        deliveryFailed: false,
+      };
+  }
+}
+
+/** Draw the entry's row, adding it when the transcript does not hold it yet. */
+export function echo(entry: OutboxEntry): void {
+  const chats = useChatStore.getState();
+  const { chatId, localId } = entry;
+  if (entry.retryOfSeq !== undefined) {
+    // A retry folds into the bubble it re-runs; it has no row of its own.
+    chats.beginRetryAttempt(chatId, entry.retryOfSeq);
+    return;
+  }
+  const shown = chats.timelines[chatId]?.some((e) => e.localId === localId);
+  if (!shown) {
+    const resolved = entry.files.every((f) => f.ref);
+    chats.addLocalMessage(
+      chatId,
+      entry.text,
+      localId,
+      entry.folder,
+      resolved ? entry.files.map((f) => f.ref!) : undefined,
+      resolved
+        ? undefined
+        : { localAttachments: deliveryPlatform().outbox.localAttachments(entry) },
+    );
+  }
+  chats.patchLocalMessage(chatId, localId, rowPatch(entry));
+}
+
+function mirror(change: OutboxChange): void {
+  const chats = useChatStore.getState();
+  switch (change.type) {
+    case 'failed':
+      if (change.entry.retryOfSeq !== undefined) {
+        chats.cancelRetryAttempt(change.entry.chatId, change.entry.retryOfSeq);
+        platform().toast.error(errorCopy.failed('send'), { detail: change.entry.failure!.message });
+        return;
+      }
+      echo(change.entry);
+      return;
+    case 'upsert':
+      echo(change.entry);
+      return;
+    case 'remove':
+      if (change.delivered) chats.clearDelivery(change.chatId, change.localId);
+      else chats.removeLocalMessage(change.chatId, change.localId);
+  }
+}
+outbox.subscribe(mirror);
+
+/** Every input that is taken is acked by its localId (the host, or the server's queue when it holds it). */
+export function observeDelivery(event: WireEvent): void {
+  if (event.type === 'chat.input_ack' || event.type === 'chat.queued') {
+    outbox.ack(event.chatId, event.localId);
+  } else if (event.type === 'chat.error' && !isTransientChatError(event.error.code)) {
+    outbox.refused(event.chatId);
+  }
+}
+
+/** Store `turn` in the outbox. Resolves with its localId, or null after saying why it could not be stored. */
+export async function sendTurn(
+  turn: Omit<OutboxTurn, 'disabledTools'> & Partial<Pick<OutboxTurn, 'disabledTools'>>,
+): Promise<string | null> {
+  try {
+    return await outbox.enqueue({
+      disabledTools: useToolsStore.getState().disabledFor(turn.chatId),
+      ...turn,
+    });
+  } catch (err) {
+    platform().toast.error(errorCopy.failed('send'), { detail: err as Error });
+    return null;
+  }
+}

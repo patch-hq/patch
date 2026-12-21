@@ -13,9 +13,10 @@ import {
   View,
 } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
-import { useChatStore, useRosterRows } from '../src/stores/chatStore';
-import { getWs } from '../src/api/ws';
+import { useChatStore } from '@patch/client';
 import { sendMessage } from '../src/lib/outbox';
+import { useRosterRows } from '../src/stores/rosterIndex';
+import { getWs } from '../src/api/ws';
 import { markChatRead } from '../src/lib/readMark';
 import { useGoBack } from '../src/lib/goBack';
 import { deriveChatTitle } from '../src/lib/labels';

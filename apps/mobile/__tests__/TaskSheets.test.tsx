@@ -18,13 +18,12 @@ import {
 } from './testUtils/render';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
-import { useTasksStore } from '../src/stores/tasksStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useTasksStore, useChatStore, type ChatRow } from '@patch/client';
 import { TaskSheets, closeTaskSheet, showTaskSheet as rawShow } from '../src/components/TaskSheets';
 import { ChatLongPressSheet, showChatLongPressSheet } from '../src/components/ChatLongPressSheet';
-import type { ChatRow } from '../src/stores/types';
 
 const wsSend = vi.fn();
+import '../src/lib/outbox';
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
 vi.mock('../src/api/rest', () => ({ api: {} }));
 vi.mock('../src/lib/voiceNote', () => ({ startVoiceNote: vi.fn() }));

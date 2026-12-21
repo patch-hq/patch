@@ -1,8 +1,8 @@
 // The server's `chats.moved` hint (spec/04 § Section change hints): chats moved
 // between sections, by any route. It carries no rows, so everything that shows
 // a section list or count listens here and asks again.
+import { usePresenceStore } from '@patch/client';
 import { useEffect, useRef } from 'react';
-import { usePresenceStore } from '../stores/presenceStore.js';
 
 const listeners = new Set<() => void>();
 

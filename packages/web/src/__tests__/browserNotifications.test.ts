@@ -1,9 +1,9 @@
 // A browser tab's own notification (spec/09 § `### desktop`): clicking one goes
 // to what it is about, the same places the desktop app's toast goes.
+import { useBatchStore } from '@patch/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { showBrowserNotification } from '../lib/browserNotifications.js';
-import { useBatchStore } from '../stores/batchStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath, single } from './layoutFixtures.js';
 

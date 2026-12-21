@@ -15,30 +15,16 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
+import { mockClientApi } from './mockClientApi.js';
 
-const loadTranscript = vi.fn();
-const dropTranscript = vi.fn();
-const setBranch = vi.fn();
-const trimCache = vi.fn();
-
-vi.mock('../lib/transcriptCache.js', () => ({
-  loadTranscript: (...a: unknown[]) => loadTranscript(...a),
-  dropTranscript: (...a: unknown[]) => dropTranscript(...a),
-  setBranch: (...a: unknown[]) => setBranch(...a),
-  trimCache: (...a: unknown[]) => trimCache(...a),
-  saveEvents: vi.fn(),
-  saveResolution: vi.fn(),
-}));
-vi.mock('../api/rest.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../api/rest.js')>();
-  return {
-    ...actual,
-    api: { ...actual.api, markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })) },
-  };
-});
+mockClientApi({ markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })) });
 
 const { RoutedChat: ChatRoute } = await import('./helpers/routedChat.js');
-const { useChatStore } = await import('../stores/chatStore.js');
+const { chatPlatform, useChatStore } = await import('@patch/client');
+
+const persistence = chatPlatform().persistence;
+const loadTranscript = vi.spyOn(persistence, 'loadTranscript');
+const setBranch = vi.spyOn(persistence, 'setBranch');
 
 function hydrate(chatId: string): void {
   useChatStore.getState().hydrate([
@@ -89,6 +75,8 @@ function fakeWs() {
 beforeEach(() => {
   vi.clearAllMocks();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c-cache');
+  setBranch.mockImplementation(() => undefined);
   loadTranscript.mockResolvedValue(null);
 });
 
@@ -125,7 +113,6 @@ describe('the device’s cached transcript', () => {
       span: { first: 3, last: 3, atStart: false },
       resolutions: [
         {
-          chatId: 'c-cache',
           requestId: 'r1',
           steps: [{ decision: 'approve', answers: { Pick: 'Luxon' } }],
         },
@@ -188,14 +175,14 @@ describe('the device’s cached transcript', () => {
       ],
     } as WireEvent);
 
-    await waitFor(() => expect(dropTranscript).toHaveBeenCalledWith('c-cache'));
-    expect(restartHistory).toHaveBeenCalledWith('c-cache');
+    await waitFor(() => expect(restartHistory).toHaveBeenCalledWith('c-cache'));
   });
 
   it('records the branch the cached events belong to when they agree', async () => {
     loadTranscript.mockResolvedValue(null);
     hydrate('c-cache');
-    renderChat('c-cache', fakeWs().ws);
+    const { ws, restartHistory } = fakeWs();
+    renderChat('c-cache', ws);
     useChatStore.getState().applyEvent({
       type: 'chat.branches',
       chatId: 'c-cache',
@@ -205,6 +192,6 @@ describe('the device’s cached transcript', () => {
       ],
     } as WireEvent);
     await waitFor(() => expect(setBranch).toHaveBeenCalledWith('c-cache', 'c-cache-b0'));
-    expect(dropTranscript).not.toHaveBeenCalled();
+    expect(restartHistory).not.toHaveBeenCalled();
   });
 });

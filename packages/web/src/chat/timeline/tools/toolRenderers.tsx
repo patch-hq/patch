@@ -1,13 +1,12 @@
 import type { JSX } from 'react';
 import { CalendarClock, ExternalLink } from 'lucide-react';
-import { parseAskHuman, sendToCall, todoCardItems } from '@patch/wire';
-import type { ChatEventEntry } from '../../../stores/chatStore.js';
+import { parseAskHuman, sendToCall, todoCardItems, toolLabel } from '@patch/wire';
+import { type ChatEventEntry } from '@patch/client';
 import { AskHumanCard } from '../../../components/AskHumanCard.js';
 import { Markdown } from '../../../components/Markdown.js';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { useSkillTarget } from '../../../components/SkillRef.js';
 import { ToolDisclosure, boxTime } from '../../../components/ToolDisclosure.js';
-import { toolLabel } from '../../../lib/toolsCatalog.js';
 import { TodoCard } from '../MessageAttachments.js';
 import { SentToCard } from '../NoticeLines.js';
 import { DelegateToolCall } from './DelegateToolCall.js';

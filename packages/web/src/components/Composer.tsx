@@ -20,9 +20,12 @@ import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
 import { hostOutage } from '../lib/usage.js';
 import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
+import {
+  useChatStore,
+  usePresenceStore,
+  providerConnectedForModel,
+  usePreferencesStore,
+} from '@patch/client';
 import { CONNECT_PATH, providerNameForModel } from './ClaudeDisconnectedBanner.js';
 import { ChatModelControl } from './ChatModelControl.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';

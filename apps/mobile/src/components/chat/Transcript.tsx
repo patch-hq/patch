@@ -1,6 +1,12 @@
 import React from 'react';
-import type { ChatRow } from '../../stores/types';
-import { type ChatEventEntry, useChatStore } from '../../stores/chatStore';
+import {
+  useChatStore,
+  useModelSwitchStore,
+  useBrowserHandoffStore,
+  type ChatEventEntry,
+  type ChatRow,
+} from '@patch/client';
+import { sendMessage } from '../../lib/outbox';
 import { ContinuationDivider } from '../ContinuationDivider';
 import { HandoffSignInCard } from './timeline/HandoffSignInCard';
 import { FlatList, View } from 'react-native';
@@ -8,7 +14,6 @@ import { SnoozeDivider } from '../SnoozeDivider';
 import { SystemLines } from './timeline/SystemLine';
 import { AttemptPager } from './timeline/AttemptPager';
 import { ModelSwitchRule } from './timeline/ModelSwitchRule';
-import { useModelSwitchStore } from '../../stores/modelSwitchStore';
 import { RateLimitCard } from './timeline/RateLimitCard';
 import { TimelineItem } from './timeline/TimelineItem';
 import { TrackSwitcher } from './timeline/TrackSwitcher';
@@ -21,9 +26,7 @@ import { WakeHoldBubble } from './timeline/WakeHoldBubble';
 import { WorkingIndicator } from './timeline/WorkingIndicator';
 import { radii, useTheme } from '../../lib/theme';
 import { getWs } from '../../api/ws';
-import { useBrowserHandoffStore } from '../../stores/browserHandoffStore';
 import { CONTINUE_TEXT, turnEndOffersContinue } from '@patch/wire';
-import { sendMessage } from '../../lib/outbox';
 
 // Hoisted so the style object identity is stable: an inline literal is a new prop every render.
 const LIST_CONTENT_STYLE = { padding: LIST_PADDING, flexGrow: 1 } as const;

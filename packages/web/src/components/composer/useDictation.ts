@@ -29,9 +29,8 @@ import {
   type VoiceRecording,
   type VoiceRecorderDeps,
 } from '../../lib/voiceRecorder.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { useDictationSessionStore } from '../../stores/dictationSessionStore.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 
@@ -261,7 +260,8 @@ export function useDictation({
           livePreview.stop();
         }
       } else {
-        const doTranscribe = transcribeClip ?? ((c: Blob) => api.voiceTranscribe(c));
+        const doTranscribe =
+          transcribeClip ?? ((c: Blob) => api.voiceTranscribe({ name: 'voice.wav', source: c }));
         ({ transcript } = await doTranscribe(clip));
       }
       const t = transcript.trim();
@@ -358,8 +358,10 @@ export function useDictation({
     const prefs = usePreferencesStore.getState().preferences;
     const mode = factory(
       {
-        transcribe: (c: Blob) => api.voiceTranscribe(c),
-        ...(prefs.dictationTurnDetection ? { turnCheck: (c: Blob) => api.voiceTurnCheck(c) } : {}),
+        transcribe: (c: Blob) => api.voiceTranscribe({ name: 'voice.wav', source: c }),
+        ...(prefs.dictationTurnDetection
+          ? { turnCheck: (c: Blob) => api.voiceTurnCheck({ name: 'turn.wav', source: c }) }
+          : {}),
         segmenter: dictationSpeechSettings(prefs),
         openPreview: (pcb: DictationPreviewCallbacks) =>
           (previewFactory ?? startDictationPreview)(chatId, pcb),

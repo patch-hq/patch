@@ -1,7 +1,7 @@
 // Unarchive a chat on the phone and chat in it, watched from the web app — the
 // user's report "when I unarchive a chat on mobile and start chatting, it's not
 // synced" (spec/03 § Account feed; decisions 26–28). REAL server and host
-// (packages/server/test/e2e/harness.ts); the web side is the app's own PatchWs
+// (packages/server/test/e2e/harness.ts); the web side is the app's own Connection
 // and chat store over a real socket; the phone is a wire client doing what the
 // phone app sends.
 
@@ -13,10 +13,13 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
-import { PatchWs } from '../api/ws.js';
+import { createWebConnection } from '../connection/index.js';
+import { webConnectionPlatform } from '../connection/platform.js';
+
+const realSocketUrl = webConnectionPlatform.socketUrl;
+import { webChatPersistence } from '../lib/chatPersistence.js';
 import { saveCredential } from '../lib/credential.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
+import { type Connection, useChatStore, usePresenceStore } from '@patch/client';
 
 // The browser's WebSocket, played by `ws` (the server's own dependency): jsdom
 // has none that reaches a real server, and Node's dispatches events from another
@@ -71,8 +74,9 @@ const { startHarness, expectReply, until } = (await import(
 )) as HarnessModule;
 
 let h: E2EHarness | undefined;
-let web: PatchWs | undefined;
+let web: Connection | undefined;
 afterEach(async () => {
+  webConnectionPlatform.socketUrl = realSocketUrl;
   web?.close();
   web = undefined;
   if (h) await h.close();
@@ -114,7 +118,8 @@ async function bootWeb(harness: E2EHarness): Promise<void> {
   });
   useChatStore.getState()._reset();
   useChatStore.getState().hydrate((list.json() as { chats: never[] }).chats);
-  web = new PatchWs(`${harness.wsUrl}/ws`);
+  webConnectionPlatform.socketUrl = () => `${harness.wsUrl}/ws`;
+  web = createWebConnection();
   web.connect();
   await until(() => usePresenceStore.getState().connection === 'connected', 5000, 'web connected');
   // The server has the web's feed resumed (its follow set) before the phone acts.
@@ -130,6 +135,15 @@ const seqs = (chatId: string): number[] =>
     .filter((e) => e.kind === 'message' && e.localId === undefined)
     .map((e) => e.seq)
     .sort((a, b) => a - b);
+
+/** The seqs of the messages the web holds for a chat it does not show: in persistence, not in memory. */
+async function heldSeqs(chatId: string): Promise<number[]> {
+  const held = await webChatPersistence.loadTranscript(chatId);
+  const messages = ((held?.events ?? []) as { type: string; seq: number }[]).filter(
+    (e) => e.type === 'chat.message' && e.seq >= 0,
+  );
+  return [...new Set(messages.map((e) => e.seq))].sort((a, b) => a - b);
+}
 
 /** The seqs of the chat's messages in the server's record. */
 async function recordSeqs(harness: E2EHarness, chatId: string): Promise<number[]> {
@@ -157,20 +171,20 @@ describe('the web app while the phone unarchives a chat and chats in it', () => 
       5000,
       'web lists the chat again',
     );
-    // The whole chat, live, though the web never opened it.
+    // The whole chat arrives live and is held in persistence, though the web never showed it.
     await until(
-      async () => seqs(chatId).length === (await recordSeqs(h!, chatId)).length,
+      async () => (await heldSeqs(chatId)).length === (await recordSeqs(h!, chatId)).length,
       5000,
       'web holds the chat',
     );
-    expect(seqs(chatId)).toEqual(await recordSeqs(h, chatId));
+    expect(await heldSeqs(chatId)).toEqual(await recordSeqs(h, chatId));
 
     // A reconnect resumes from what the web holds: nothing lost, nothing twice.
-    const before = seqs(chatId);
+    const before = await heldSeqs(chatId);
     web!.reconnectNow();
     await until(() => usePresenceStore.getState().connection === 'connected', 5000, 'reconnected');
     await new Promise((r) => setTimeout(r, 500));
-    expect(seqs(chatId)).toEqual(before);
+    expect(await heldSeqs(chatId)).toEqual(before);
     await phone.close();
   });
 

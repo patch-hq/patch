@@ -27,7 +27,7 @@ import { Check, ChevronDown, Cpu } from 'lucide-react-native';
 import { useModelCatalog } from '../lib/models';
 import { compactModelLabel } from '../lib/modelLabel';
 import { recentModelPicks } from '../lib/newChatSetup';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { AnchoredMenu } from './AnchoredMenu';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../lib/theme';
 

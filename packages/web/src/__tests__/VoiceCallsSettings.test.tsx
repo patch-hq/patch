@@ -3,14 +3,14 @@
 // description, the lists read by a host, Agents calling you and Calls.
 // Everything that is not the call itself folds into a row that opens.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import type { WireEvent } from '@patch/wire';
 import type { VoiceCatalog } from '@patch/wire/audio';
 import { playCallSound } from '../lib/callSound.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 import { reportHost, setAccountKeys } from './presenceHelpers.js';
 import {
   makeFetch,
@@ -59,7 +59,7 @@ const CATALOG: VoiceCatalog = {
 function fakeWs(): WireEvent[] {
   const sent: WireEvent[] = [];
   const push = (e: WireEvent): number => sent.push(e);
-  setActiveWs({ send: push, safeSend: push } as unknown as PatchWs);
+  setActiveWs({ send: push, safeSend: push } as unknown as Connection);
   usePresenceStore.setState({ connection: 'connected' });
   return sent;
 }

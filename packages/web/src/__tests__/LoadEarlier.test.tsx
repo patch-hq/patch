@@ -7,7 +7,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, render } from '@testing-library/react';
 import { HistoryLedger } from '@patch/wire';
 import { LoadEarlier } from '../chat/timeline/TurnStatus.js';
-import { setActiveWs, type PatchWs } from '../api/ws.js';
+import type { Connection } from '@patch/client';
+import { setActiveWs } from '../api/ws.js';
 
 class FakeObserver {
   static live: FakeObserver[] = [];
@@ -35,7 +36,7 @@ beforeEach(() => {
   ledger = new HistoryLedger();
   loadEarlier.mockReset();
   loadEarlier.mockImplementation((chatId: string) => ledger.earlier(chatId));
-  setActiveWs({ history: ledger, loadEarlier } as unknown as PatchWs);
+  setActiveWs({ history: ledger, loadEarlier } as unknown as Connection);
 });
 
 afterEach(() => setActiveWs(null));

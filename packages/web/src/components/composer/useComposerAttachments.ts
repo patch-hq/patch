@@ -11,6 +11,7 @@ import {
   useComposerAttachmentStore,
   type DraftAttachment,
 } from '../../stores/composerAttachmentStore.js';
+import { useAttachmentSending } from '../../stores/attachmentSending.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 interface Options {
@@ -36,8 +37,8 @@ export function useComposerAttachments({
   const scope = attachmentScope(chatId, newChatDraftId, isNewChat);
   const store = useComposerAttachmentStore;
   const all = store((s) => s.byKey[scope.key] ?? NO_ATTACHMENTS);
-  const sending = store((s) => s.sending[scope.key]);
-  const resolving = store((s) => s.resolving[scope.key] === true);
+  const sending = useAttachmentSending((s) => s.sending[scope.key]);
+  const resolving = useAttachmentSending((s) => s.resolving[scope.key] === true);
   const hidden = new Set((sending ?? []).flatMap((k) => [k, landedKey(scope.key, k)]));
   const visible = all.filter((a) => !hidden.has(a.key));
   const blocked = useAttachBlocked(scope.key, chatId, selectedModel);
@@ -131,8 +132,9 @@ export function useComposerAttachments({
     replaceFile: (key: string, file: File) =>
       store.getState().replaceFile(scope.key, scope.target, key, file),
     /** Hide the chips a send has taken while it is in flight. */
-    hide: (keys: string[], on: boolean) => store.getState().setSending(scope.key, keys, on),
-    setResolving: (on: boolean) => store.getState().setResolving(scope.key, on),
+    hide: (keys: string[], on: boolean) =>
+      useAttachmentSending.getState().setSending(scope.key, keys, on),
+    setResolving: (on: boolean) => useAttachmentSending.getState().setResolving(scope.key, on),
     release: (pending: DraftAttachment[]) => releaseSent(scope.key, chatId, isNewChat, pending),
   };
 }

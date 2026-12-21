@@ -26,7 +26,8 @@ import {
 import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 import { Text } from 'react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useSideThreadsStore, DRAFT_TAB_ID } from '../src/stores/sideThreadsStore';
+import { useSideThreadsStore } from '../src/stores/sideThreadsStore';
+import { DRAFT_TAB_ID } from '@patch/client';
 
 beforeEach(() => {
   __resetClipboard();
@@ -320,7 +321,7 @@ describe('MessageLongPress with edit', () => {
 
 describe('editSource', () => {
   it('only a settled text-only user message is editable', async () => {
-    const { useChatStore } = await import('../src/stores/chatStore');
+    const { useChatStore } = await import('@patch/client');
     const { editSource } = await import('../src/lib/turnForks');
     useChatStore.setState({
       timelines: {

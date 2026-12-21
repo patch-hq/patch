@@ -1,6 +1,7 @@
 // Settings → Goals (spec/14 § `/settings` details — Goals): the judge model, the
 // default judge for new goals, and the judge's prompts as link rows into Settings → Prompts. Account-wide shared settings.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -9,19 +10,17 @@ import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
 import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { useSettingsStore } from '../src/stores/settingsStore';
 import {
   reportHost,
   resetHosts,
   seedSettings,
   settingsFixture,
 } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
-vi.mock('../src/api/rest', () => ({
-  api: { settings: vi.fn(), setPreferences: vi.fn(), models: vi.fn() },
-}));
+mockClientApi({ settings: vi.fn(), setPreferences: vi.fn(), models: vi.fn() });
 
 const CATALOGUE = [
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
@@ -40,7 +39,7 @@ const get = (r: R, id: string): ReturnType<typeof findHost> => findHost(r.root, 
 beforeEach(() => {
   send.mockReset();
   __resetRouterMock();
-  useSettingsStore.getState()._reset();
+  usePreferencesStore.getState()._reset();
   vi.mocked(api.settings).mockReset().mockResolvedValue(settingsFixture());
   vi.mocked(api.setPreferences)
     .mockReset()

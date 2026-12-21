@@ -5,8 +5,12 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { actAsync, byLabel, findHost, renderRN } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import {
+  useChatStore,
+  usePresenceStore,
+  getComposerDraft,
+  useComposerDraftStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { seedDictation } from './testUtils/settingsFixtures';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -25,7 +29,6 @@ vi.mock('../src/lib/outbox', () => ({
 vi.mock('../src/lib/hookGate', () => ({ checkHeld: checked }));
 
 import { Composer } from '../src/components/Composer';
-import { getComposerDraft, useComposerDraftStore } from '../src/lib/composerDraft';
 import { useDictationSessionStore } from '../src/lib/dictationSession';
 
 function deferredFactory() {
@@ -48,7 +51,8 @@ beforeEach(() => {
   useDictationSessionStore.getState()._reset();
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });

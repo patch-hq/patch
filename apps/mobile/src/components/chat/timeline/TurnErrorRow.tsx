@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text, View } from 'react-native';
-import { type ChatEventEntry } from '../../../stores/chatStore';
+import { type ChatEventEntry } from '@patch/client';
 import { TurnFailure } from './TurnFailure';
 import { space, textMin, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';

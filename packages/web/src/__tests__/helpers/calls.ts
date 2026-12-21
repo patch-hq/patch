@@ -1,8 +1,8 @@
+import { callCommands } from '@patch/client';
 import { standInAnswer } from '@patch/wire/call-stand-in';
 import { EMPTY_CALL_SET, type CallRecord } from '@patch/wire/call-model';
 import { vi } from 'vitest';
 import type { DirectEngines } from '@patch/wire/direct-call';
-import { callCommands } from '../../lib/callCommands.js';
 import { saveCredential } from '../../lib/credential.js';
 import { useVoiceStore } from '../../stores/voiceStore.js';
 

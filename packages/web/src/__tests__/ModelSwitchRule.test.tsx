@@ -4,8 +4,7 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, act } from '@testing-library/react';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useModelSwitchStore } from '../stores/modelSwitchStore.js';
+import { useChatStore, useModelSwitchStore } from '@patch/client';
 
 beforeEach(() => {
   useChatStore.getState()._reset();

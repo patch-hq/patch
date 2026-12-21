@@ -3,8 +3,7 @@
 import { describe, it, expect } from 'vitest';
 import { outcomeLine, rowBack, snoozeDividerText, type SnoozeRecord } from '@patch/wire';
 import { groupChats } from '../lib/chatGroups.js';
-import { useChatStore } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, useChatStore } from '@patch/client';
 
 const at = (d: number, h: number, m: number): number => new Date(2026, 9, d, h, m).getTime();
 

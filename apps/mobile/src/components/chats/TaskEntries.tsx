@@ -8,8 +8,7 @@ import { folderName } from '@patch/wire';
 import { getSectionOpen, setSectionOpen } from '../../lib/sectionCollapse';
 import type { TasksInput } from '../../lib/chatList';
 import { taskEntryKey, type TaskListEntry } from '../../lib/tasksGrouping';
-import { useChatRow } from '../../stores/chatStore';
-import { newTaskId, useTasksStore } from '../../stores/tasksStore';
+import { useChatRow, newTaskId, sendTaskOp, useTasksStore } from '@patch/client';
 import { useTaskDragStore } from '../../stores/taskDragStore';
 import { deriveChatTitle } from '../../lib/labels';
 import { ChatRowItem } from '../ChatRow';
@@ -84,7 +83,7 @@ export function useTasksGrouping(enabled: boolean): {
   const tasks = useTasksStore((s) => s.tasks);
   const loaded = useTasksStore((s) => s.loaded);
   const loadError = useTasksStore((s) => s.loadError);
-  const ticked = useTasksStore((s) => s.ticked);
+  const pending = useTasksStore((s) => s.pending);
   const [areaOpenMap, setAreaOpenMap] = React.useState<Record<string, boolean>>({});
   const areaOpen = React.useCallback(
     (id: string): boolean => areaOpenMap[id] ?? getSectionOpen(`area:${id}`, true),
@@ -107,14 +106,14 @@ export function useTasksGrouping(enabled: boolean): {
             loadError,
             areaOpen,
             unsortedOpen,
-            ticked,
+            pending,
             addingIn,
             ...(drag === null
               ? {}
               : { drag: { kind: drag.subject.kind, label: drag.label, target: drag.target } }),
           }
         : null,
-    [enabled, areas, tasks, loaded, loadError, areaOpen, unsortedOpen, ticked, addingIn, drag],
+    [enabled, areas, tasks, loaded, loadError, areaOpen, unsortedOpen, pending, addingIn, drag],
   );
 
   // Stable while the entries it draws stay as they are, so mounted rows do not draw again.
@@ -176,9 +175,12 @@ export function useTasksGrouping(enabled: boolean): {
                 onDone={(name) => {
                   setAddingIn(null);
                   if (name !== null) {
-                    useTasksStore
-                      .getState()
-                      .send({ kind: 'task.create', id: newTaskId('task'), areaId: e.areaId, name });
+                    sendTaskOp({
+                      kind: 'task.create',
+                      id: newTaskId('task'),
+                      areaId: e.areaId,
+                      name,
+                    });
                   }
                 }}
               />
@@ -195,9 +197,7 @@ export function useTasksGrouping(enabled: boolean): {
                 onDone={(name) => {
                   setAddingArea(false);
                   if (name !== null) {
-                    useTasksStore
-                      .getState()
-                      .send({ kind: 'area.create', id: newTaskId('area'), name });
+                    sendTaskOp({ kind: 'area.create', id: newTaskId('area'), name });
                   }
                 }}
               />

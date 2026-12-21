@@ -11,7 +11,7 @@ import { inboundOf } from '@patch/wire/rows';
 import { AgentMessageCard } from '../../components/AgentMessageCard.js';
 import { CONNECT_PATH } from '../../components/ClaudeDisconnectedBanner.js';
 import { TurnFailure } from './TurnFailure.js';
-import type { ChatEventEntry, VoiceHandoffView } from '../../stores/chatStore.js';
+import { type ChatEventEntry, type VoiceHandoffView } from '@patch/client';
 import { VoiceHandoffRow } from '../../components/VoiceHandoffRow.js';
 import { QuestionCard } from '../../components/QuestionCard.js';
 import { ArtifactCard } from './MessageAttachments.js';

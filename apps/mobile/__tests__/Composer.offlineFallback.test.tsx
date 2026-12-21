@@ -20,9 +20,8 @@ import React from 'react';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { findAllHost, byType, hasText, renderRN } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 
 vi.mock('../src/api/rest', () => ({
@@ -40,7 +39,8 @@ beforeEach(() => {
   seedSettings();
   usePresenceStore.setState({
     connection: 'offline',
-    daemon: 'unknown',
+    hostOnline: false,
+    hostsSeeded: false,
     accountId: null,
     surfaceId: null,
   });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useChatStore } from '../../../stores/chatStore';
+import { isTurnOpen, useChatStore } from '@patch/client';
 import { ChevronDown, ChevronRight, CircleAlert } from 'lucide-react-native';
 import { InToolGroup, StateGlyph, type ToolBoxState, boxTime } from '../../ToolBox';
 import { Group } from '../../ui/Group';
@@ -10,7 +10,6 @@ import { View } from 'react-native';
 import { labelForRun, toolSource } from '@patch/wire';
 import { toolRunNarrative, type ToolCall } from '@patch/wire/rows';
 import type { LoggedPlacedEntry } from '../../../lib/transcriptRows';
-import { isTurnOpen } from '../../../stores/types';
 import { space, useTheme } from '../../../lib/theme';
 
 /**

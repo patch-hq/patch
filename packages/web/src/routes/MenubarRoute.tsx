@@ -10,7 +10,7 @@
 //   3. Manager text input at the bottom (placeholder "Manager…", ⏎ fires the
 //      typed text as a user turn into Manager).
 //
-// surface.heartbeat is driven by document visibility (PatchWs): the Electron
+// surface.heartbeat is driven by document visibility (Connection): the Electron
 // tray window hides when the dropdown closes → visibilitychange → backgrounded
 // → heartbeat stops. So the menu-bar heartbeats only while open (spec/05).
 
@@ -18,7 +18,7 @@ import type { JSX } from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { Phone, Mic, Send } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatRows, useChatStore } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { startVoiceNote } from '../lib/voiceController.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -83,7 +83,7 @@ function startManagerCall(managerId: string): void {
 }
 
 export function MenubarRoute(): JSX.Element {
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const addLocalMessage = useChatStore((s) => s.addLocalMessage);
   const pushError = useUiStore((s) => s.pushError);
   const [text, setText] = useState('');
@@ -92,10 +92,10 @@ export function MenubarRoute(): JSX.Element {
 
   // spec/05 ## Menu-bar surface: heartbeat ONLY while the dropdown is open.
   // Electron's tray popover `.hide()` does NOT fire `visibilitychange`, so the
-  // main process tells us via `patch:menubar-visibility`; we drive PatchWs
+  // main process tells us via `patch:menubar-visibility`; we drive Connection
   // foreground/background directly. On hide → background (heartbeat stops); on
   // show → foreground (heartbeat resumes). In a plain browser this bridge is
-  // absent and the document-visibility path in PatchWs governs as before.
+  // absent and the document-visibility path in Connection governs as before.
   useEffect(() => {
     const bridge = getMenubarBridge();
     if (!bridge?.onMenubarVisibility) return;

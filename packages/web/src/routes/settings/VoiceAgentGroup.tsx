@@ -3,6 +3,7 @@
 // appearing once the one before it is made. Model and voice lists are what a
 // host read from the provider's API (`host.host.voiceCatalog`), with Refresh.
 
+import { usePresenceStore, accountKeys, useAccountKeys, usePreferencesStore } from '@patch/client';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
 import {
@@ -38,9 +39,6 @@ import {
   type VoiceEngine,
 } from '@patch/wire/audio';
 import { modelAccountConnected, errorCopy } from '@patch/wire';
-import { accountKeys, useAccountKeys } from '../../lib/accountKeys.js';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { patchShared } from './sharedWrite.js';

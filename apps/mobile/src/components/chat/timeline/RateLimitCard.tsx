@@ -12,11 +12,14 @@ import {
 } from '@patch/wire';
 import { api } from '../../../api/rest';
 import { getWs } from '../../../api/ws';
-import { draftLinkedChat, linkedChatError } from '../../../lib/linkedChat';
 import { fonts, space, useTheme } from '../../../lib/theme';
-import { usePresenceStore } from '../../../stores/presenceStore';
-import { useSettingsStore } from '../../../stores/settingsStore';
-import type { ChatRow } from '../../../stores/types';
+import {
+  type ChatRow,
+  usePresenceStore,
+  draftLinkedChat,
+  linkedChatError,
+  usePreferencesStore,
+} from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
 import { useNow } from '../../CallParts';
 import { Group } from '../../ui/Group';
@@ -32,7 +35,7 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
   const colors = useTheme();
   const router = useRouter();
   const now = useNow(true, 10_000);
-  const secrets = useSettingsStore((s) => s.data?.shared?.secrets);
+  const secrets = usePreferencesStore((s) => s.shared?.secrets);
   const hosts = usePresenceStore((s) => s.hosts);
   const view = limitCardView({
     limit,

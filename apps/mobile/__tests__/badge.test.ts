@@ -2,7 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { badgeColor, previewLine } from '../src/lib/badge';
 import { lightColors } from '../src/lib/theme';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 function row(overrides: Partial<ChatRow>): ChatRow {
   return {
@@ -15,7 +15,7 @@ function row(overrides: Partial<ChatRow>): ChatRow {
     pinnedAt: null,
     lastUpdated: 0,
     readSeq: 0,
-    preview: '',
+    lastReply: '',
     pendingPermissions: [],
     ...overrides,
   } as ChatRow;
@@ -42,24 +42,26 @@ describe('badgeColor', () => {
 
 describe('previewLine', () => {
   it('prefers an explicit preview over activity-derived text', () => {
-    expect(previewLine(row({ preview: 'hello', chatStatus: { state: 'running', since: 0 } }))).toBe(
-      'hello',
-    );
+    expect(
+      previewLine(row({ lastReply: 'hello', chatStatus: { state: 'running', since: 0 } })),
+    ).toBe('hello');
   });
   it('shows a markdown preview as plain text', () => {
     expect(
-      previewLine(row({ preview: '**Done** — see [the PR](https://x.y/1) and `pnpm test`' })),
+      previewLine(row({ lastReply: '**Done** — see [the PR](https://x.y/1) and `pnpm test`' })),
     ).toBe('Done — see the PR and pnpm test');
   });
   it('shows "waiting on you" while awaiting permission with no preview', () => {
     expect(
-      previewLine(row({ preview: '', chatStatus: { state: 'waiting_for_user', since: 0 } })),
+      previewLine(row({ lastReply: '', chatStatus: { state: 'waiting_for_user', since: 0 } })),
     ).toBe('waiting on you');
   });
   it('shows an ellipsis while running with no preview', () => {
-    expect(previewLine(row({ preview: '', chatStatus: { state: 'running', since: 0 } }))).toBe('…');
+    expect(previewLine(row({ lastReply: '', chatStatus: { state: 'running', since: 0 } }))).toBe(
+      '…',
+    );
   });
   it('is empty when idle with no preview', () => {
-    expect(previewLine(row({ preview: '', chatStatus: { state: 'idle', since: 0 } }))).toBe('');
+    expect(previewLine(row({ lastReply: '', chatStatus: { state: 'idle', since: 0 } }))).toBe('');
   });
 });

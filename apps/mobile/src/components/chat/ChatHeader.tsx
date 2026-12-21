@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ChatRow } from '../../stores/types';
+import { type ChatRow, hostNameOf, usePresenceStore } from '@patch/client';
 import { ChatActionsMenu } from '../ChatActionsMenu';
 import { ChatCallButton } from './ChatCallButton';
 import { ChevronLeft, Search } from 'lucide-react-native';
@@ -8,7 +8,6 @@ import { Modal, Pressable, Text, View } from 'react-native';
 import { folderName, isReservedSpecialThread } from '@patch/wire';
 import { fixed, radii, space, typography, useTheme } from '../../lib/theme';
 import { goHome } from '../../lib/goBack';
-import { usePresenceStore, hostNameOf } from '../../stores/presenceStore';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
 export function ChatHeader({

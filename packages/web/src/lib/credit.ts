@@ -8,6 +8,7 @@
 // An API-key account has no rate limits to read, so a provider that has one
 // connected always has credit.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useMemo } from 'react';
 import {
   ACCOUNT_PROVIDERS,
@@ -18,8 +19,6 @@ import {
   type AccountUsageRow,
   type ProviderId,
 } from '@patch/wire';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { formatResetLocal, isBlocked } from './usage.js';
 
 /** The connected API-key accounts per provider, which `accountRows` leaves out. */

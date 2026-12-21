@@ -8,12 +8,11 @@ import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { ChevronLeft, Settings } from 'lucide-react';
 import { openRef } from '../lib/open.js';
 import { count } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
+import { type ChatRow, useChatRows } from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useUiStore, type SnoozeSheetTarget } from '../stores/uiStore.js';
 import { chatsInProject } from '../lib/chatGroups.js';
 import { chatName, snooze } from '../lib/snoozeApply.js';
-import type { ChatRow } from '../stores/types.js';
 import { ModalOverlay } from './ModalOverlay.js';
 import { SnoozeCustomStep } from './SnoozeCustomStep.js';
 import { SnoozeGoalStep } from './SnoozeGoalStep.js';
@@ -53,7 +52,7 @@ export function SnoozeSheet(): JSX.Element | null {
 
 function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
-  const chats = useChatStore((s) => s.chats);
+  const chats = useChatRows();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [step, setStep] = useState<Step>('list');
   const toList = useCallback(() => setStep('list'), []);

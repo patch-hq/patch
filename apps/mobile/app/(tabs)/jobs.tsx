@@ -12,6 +12,7 @@
 // on the Chats tab: one plain text field, filtering the already-loaded list on
 // every keystroke (`lib/jobsFilter.ts`), no request and nothing to submit.
 
+import { hostNameOf, usePresenceStore, useExperimental } from '@patch/client';
 import { Seg } from '../../src/components/webhooks/Seg';
 import { WebhooksList } from '../../src/components/webhooks/WebhooksList';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
@@ -43,9 +44,15 @@ import {
   type DescribableTrigger,
 } from '../../src/lib/jobDescribe';
 import { filterJobs } from '../../src/lib/jobsFilter';
-import { groupJobs, isArchivedJob, isExpiredJob } from '../../src/lib/jobGroups';
-import { groupByUserGroup } from '../../src/lib/jobUserGroups';
-import { JOB_SORTS, sortJobs, type JobSort } from '../../src/lib/jobSort';
+import {
+  groupJobs,
+  isArchivedJob,
+  isExpiredJob,
+  groupByUserGroup,
+  JOB_SORTS,
+  sortJobs,
+  type JobSort,
+} from '@patch/wire';
 import {
   filterJobsByStatus,
   isJobFilterActive,
@@ -56,8 +63,6 @@ import {
 } from '../../src/lib/jobStatusFilter';
 import { JOBS_SEARCH_PLACEHOLDER } from '../../src/lib/labels';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
-import { hostNameOf, usePresenceStore } from '../../src/stores/presenceStore';
-import { useExperimentalTriage } from '../../src/stores/settingsStore';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
 
 /** A job as this screen needs it — tolerant of whatever shape the server (or
@@ -156,7 +161,7 @@ function normalise(raw: Array<Record<string, unknown>>): JobShape[] {
 
 export default function Jobs(): React.ReactElement {
   const router = useRouter();
-  const triageOn = useExperimentalTriage();
+  const triageOn = useExperimental('experimentalTriage');
   const colors = useTheme();
   // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
   useRaisedStatusBar();

@@ -15,7 +15,7 @@ import {
   type TurnDetails,
 } from './chat-facts.js';
 import type { AwayHost, ChatStatusFacts } from './chat-status.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 import { HostGroup } from './host-group.js';
 import type { Roster } from './roster.js';
 import { HeldRows } from './held-rows.js';

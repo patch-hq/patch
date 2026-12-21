@@ -8,7 +8,7 @@
 // Pure derivation over what the client already holds, so it has no fetch of its own.
 
 import type { Job } from '@patch/wire/jobs';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 import { describeTrigger } from './jobDescribe.js';
 
 export type WaitingRow =

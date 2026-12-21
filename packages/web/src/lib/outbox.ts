@@ -1,25 +1,13 @@
-// Outgoing turns, from Send to delivery (spec/15 § Composer → Attachments, spec/12
-// § Guaranteed input delivery): the app's one `Outbox` (packages/outbox), wired to
-// this surface. A turn is stored (localStorage; file bytes in IndexedDB) before
-// Send returns, so it survives a closed tab, then uploads, sends and is dropped on
-// the host's ack. The transcript's pending / uploading / failed rows are drawn
-// from it.
+// The web half of the outbox (spec/15 § Composer → Attachments, spec/12 § Guaranteed input delivery): a turn is stored
+// (localStorage; file bytes in IndexedDB) before Send returns, so it survives a closed tab. This file holds what is
+// the page's own: the bytes, their previews and uploads in flight, and the hook check of a turn held across a reload.
 
-import {
-  Outbox,
-  phaseOf,
-  type OutboxChange,
-  type OutboxEntry,
-  type OutboxFile,
-  type OutboxTurn,
-} from '@patch/outbox';
+import { attachmentFile } from './attachmentFile.js';
+import { type OutboxEntry, type OutboxFile, type OutboxTurn } from '@patch/outbox';
 import type { HookRunResult } from '@patch/wire/hooks';
-import { errorCopy, isTransientChatError, type AttachmentRef, type WireEvent } from '@patch/wire';
+import { errorCopy, type AttachmentRef } from '@patch/wire';
+import { outbox, sendTurn, useChatStore, type OutboxPlatform } from '@patch/client';
 import { api } from '../api/rest.js';
-import { getActiveWs } from '../api/ws.js';
-import type { ChatEventEntry, LocalAttachment } from '../stores/chat/types.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useToolsStore } from '../stores/toolsStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { downscaleImageFile } from './imageResize.js';
 import { deleteBlob, getBlob, putBlob } from './outboxBlobs.js';
@@ -37,25 +25,7 @@ const inFlight = new Map<string, Promise<AttachmentRef>>();
 /** Thumbnails of files not yet uploaded, by blob key. */
 const previews = new Map<string, string>();
 
-function liveWs() {
-  const ws = getActiveWs();
-  if (!ws) throw new Error('no active ws');
-  return ws;
-}
-
-export const outbox = new Outbox({
-  storage: {
-    set: (key, value) => window.localStorage.setItem(key, value),
-    delete: (key) => window.localStorage.removeItem(key),
-    entries: (prefix) =>
-      Object.keys(window.localStorage)
-        .filter((k) => k.startsWith(prefix))
-        .map((k) => [k, window.localStorage.getItem(k)!]),
-  },
-  corrupt: (key, error) =>
-    useUiStore
-      .getState()
-      .pushError(errorCopy.failed('send'), { detail: `${key} is unreadable: ${error.message}` }),
+export const webOutboxPlatform: OutboxPlatform = {
   // Attach-time uploads still running when Send raced them land on the draft
   // first, so the move to the chat carries every file that has one.
   promote: async (entry) => {
@@ -77,21 +47,13 @@ export const outbox = new Outbox({
       const small = file.kind === 'image' ? await downscaleImageFile(bytes) : bytes;
       const { ref } = await api.uploadAttachment(
         entry.chatId,
-        bytes,
-        small === bytes ? undefined : small,
+        attachmentFile(bytes, small === bytes ? undefined : small),
       );
       return toRef(ref);
     } catch (err) {
       // An upload raced from the composer has said why it failed already; this one is the outbox's own.
       useUiStore.getState().pushError(errorCopy.failed('upload'), { detail: err as Error });
       throw err;
-    }
-  },
-  send: (event, entry) => {
-    const ws = liveWs();
-    ws.send(event as WireEvent);
-    if (entry.interrupt) {
-      ws.send({ type: 'chat.promote_request', chatId: entry.chatId, localId: entry.localId });
     }
   },
   release: async (entry) => {
@@ -104,94 +66,12 @@ export const outbox = new Outbox({
       await deleteBlob(f.source);
     }
   },
-});
-
-/** The transcript row an entry is drawn as, from what the outbox holds. */
-function rowPatch(entry: OutboxEntry): Partial<ChatEventEntry> {
-  const refs = entry.files.flatMap((f) => (f.ref ? [f.ref] : []));
-  const upload = { done: refs.length, total: entry.files.length };
-  switch (phaseOf(entry)) {
-    case 'failed':
-      return entry.failure!.stage === 'upload'
-        ? { upload: { ...upload, failed: true }, deliveryPending: false }
-        : { upload: undefined, deliveryPending: false, deliveryFailed: true };
-    case 'uploading':
-      return {
-        upload: { ...upload, failed: false },
-        deliveryPending: false,
-        deliveryFailed: false,
-      };
-    default:
-      return {
-        upload: undefined,
-        localAttachments: undefined,
-        attachments: refs,
-        deliveryPending: true,
-        deliveryFailed: false,
-      };
-  }
-}
-
-const localAttachments = (entry: OutboxEntry): LocalAttachment[] =>
-  entry.files.map((f) => {
-    const url = (f.source && previews.get(f.source)) || f.url;
-    return { name: f.name, kind: f.kind, ...(url ? { url } : {}) };
-  });
-
-function echo(entry: OutboxEntry): void {
-  const chats = useChatStore.getState();
-  const { chatId, localId } = entry;
-  if (entry.retryOfSeq !== undefined) {
-    // A retry folds into the bubble it re-runs; it has no row of its own.
-    chats.beginRetryAttempt(chatId, entry.retryOfSeq);
-    return;
-  }
-  const shown = chats.timelines[chatId]?.some((e) => e.localId === localId);
-  if (!shown) {
-    const resolved = entry.files.every((f) => f.ref);
-    chats.addLocalMessage(
-      chatId,
-      entry.text,
-      localId,
-      entry.folder,
-      resolved ? entry.files.map((f) => f.ref!) : undefined,
-      resolved ? undefined : { localAttachments: localAttachments(entry) },
-    );
-  }
-  chats.patchLocalMessage(chatId, localId, rowPatch(entry));
-}
-
-function mirror(change: OutboxChange): void {
-  const chats = useChatStore.getState();
-  switch (change.type) {
-    case 'failed':
-      if (change.entry.retryOfSeq !== undefined) {
-        chats.cancelRetryAttempt(change.entry.chatId, change.entry.retryOfSeq);
-        useUiStore
-          .getState()
-          .pushError(errorCopy.failed('send'), { detail: change.entry.failure!.message });
-        return;
-      }
-      echo(change.entry);
-      return;
-    case 'upsert':
-      echo(change.entry);
-      return;
-    case 'remove':
-      if (change.delivered) chats.clearDelivery(change.chatId, change.localId);
-      else chats.removeLocalMessage(change.chatId, change.localId);
-  }
-}
-outbox.subscribe(mirror);
-
-/** Every input that is taken is acked by its localId (the host, or the server's queue when it holds it). */
-export function observeDelivery(event: WireEvent): void {
-  if (event.type === 'chat.input_ack' || event.type === 'chat.queued') {
-    outbox.ack(event.chatId, event.localId);
-  } else if (event.type === 'chat.error' && !isTransientChatError(event.error.code)) {
-    outbox.refused(event.chatId);
-  }
-}
+  localAttachments: (entry) =>
+    entry.files.map((f) => {
+      const url = (f.source && previews.get(f.source)) || f.url;
+      return { name: f.name, kind: f.kind, ...(url ? { uri: url } : {}) };
+    }),
+};
 
 export type SendExtras = Partial<Omit<OutboxTurn, 'files' | 'chatId' | 'text'>>;
 
@@ -219,8 +99,9 @@ async function store(
   files: OutgoingFile[],
   extra: SendExtras,
 ): Promise<string | null> {
+  let stored: OutboxFile[];
   try {
-    const stored = await Promise.all(
+    stored = await Promise.all(
       files.map(async (f, i): Promise<OutboxFile> => {
         const source = f.file
           ? `${chatId}/${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`
@@ -242,17 +123,11 @@ async function store(
         };
       }),
     );
-    return await outbox.enqueue({
-      chatId,
-      text,
-      files: stored,
-      disabledTools: useToolsStore.getState().disabledFor(chatId),
-      ...extra,
-    });
   } catch (err) {
     useUiStore.getState().pushError(errorCopy.failed('send'), { detail: err as Error });
     return null;
   }
+  return sendTurn({ chatId, text, files: stored, ...extra });
 }
 
 /** The hooks' advice on a turn, drawn on its row. */
@@ -311,7 +186,7 @@ export async function resumeOutbox(): Promise<void> {
     }
     if (entry.files.some((f) => f.source && !f.ref)) {
       useChatStore.getState().patchLocalMessage(entry.chatId, entry.localId, {
-        localAttachments: localAttachments(entry),
+        localAttachments: webOutboxPlatform.localAttachments(entry),
       });
     }
     if (entry.held && !entry.failure) void recheck(entry, files);

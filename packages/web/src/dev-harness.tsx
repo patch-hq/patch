@@ -6,6 +6,8 @@
 // This file is never imported by the production entry (main.tsx); Vite only
 // bundles it for dev-harness.html.
 
+import './clientPlatform.js';
+import { useSidebarStore } from './stores/sidebarStore.js';
 import { startCallSwitchFollow } from './lib/callSwitchFollow.js';
 import { StrictMode, useEffect } from 'react';
 import { isLogged } from '@patch/wire/rows';
@@ -43,7 +45,6 @@ import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { TooltipHost } from './components/TooltipHost.js';
 import { useBatchWatcher } from './lib/batchNotifier.js';
-import { useBatchStore, useBatchView } from './stores/batchStore.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -55,31 +56,41 @@ import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { OfflineBanner } from './components/OfflineBanner.js';
 import { HostOfflineBanner } from './components/HostOfflineBanner.js';
-import { useChatStore } from './stores/chatStore.js';
+import {
+  callCommands,
+  chatPlatform,
+  outbox,
+  useChatStore,
+  usePresenceStore,
+  useBrowserHandoffStore,
+  useRemotePositionStore,
+  useTasksStore,
+  useNewChatDraftStore,
+  useComposerDraftStore,
+  type ChatEventEntry,
+  type Connection,
+  useBatchStore,
+  useBatchView,
+  usePreferencesStore,
+} from '@patch/client';
+import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
-import { usePreferencesStore } from './stores/preferencesStore.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
-import { useViewPositionStore } from './stores/viewPositionStore.js';
+import { useBrowserViewStore } from './stores/browserViewStore.js';
 import { useVoiceStore } from './stores/voiceStore.js';
 import { standInAnswer } from '@patch/wire/call-stand-in';
-import { callCommands } from './lib/callCommands.js';
 import { __setAudioOpenerForTests } from './lib/callDriver.js';
 import { callSurface } from './lib/callSurface.js';
 import { decodeSurfaceClaims, saveCredential } from './lib/credential.js';
 import { useMeetingStore } from './stores/meetingStore.js';
 import { DEMO_SCRIPT } from './dev/meetingScript.js';
 import { useServerMoveStore } from './stores/serverMoveStore.js';
-import { useBrowserHandoffStore } from './stores/browserHandoffStore.js';
 import {
   EXPERIMENTAL_FEATURES,
   applyMeetingNotesOp,
   meetingElapsedMs,
   type MeetingState,
 } from '@patch/wire';
-import { useDraftStore } from './stores/draftStore.js';
-import { useComposerDraftStore } from './stores/composerDraftStore.js';
-import type { ChatEventEntry } from './stores/chatStore.js';
-import { usePresenceStore } from './stores/presenceStore.js';
 import { useTerminalStore } from './stores/terminalStore.js';
 import { isBarePath, persistOnChange } from './layout/boot.js';
 import { loadLayout, saveLayout } from './layout/persist.js';
@@ -87,10 +98,8 @@ import { openPath, openRef, toggleRef } from './lib/open.js';
 import { focusedChatId, focusedTab } from './model/select.js';
 import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
-import { setActiveWs, type PatchWs } from './api/ws.js';
-import { useTasksStore } from './stores/tasksStore.js';
+import { setActiveWs } from './api/ws.js';
 import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
-import { outbox, resumeOutbox } from './lib/outbox.js';
 import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
 import { runSearchChord } from './lib/searchTarget.js';
@@ -155,6 +164,8 @@ const hostRecencyFixture = new URLSearchParams(window.location.search).get('rece
 
 // Hydrate the real chat store with the three special threads plus a regular
 // chat, exactly as the host would emit them.
+const surfaceShown = chatPlatform().isShown;
+chatPlatform().isShown = () => true;
 useChatStore.getState().hydrate([
   {
     chatId: 'thread_manager',
@@ -1067,21 +1078,6 @@ useChatStore.getState().hydrate([
     hostId: 'd1',
     permissionMode: 'auto' as const,
     name: 'long-user-message-fixture',
-    folder: '/home/tom/projects/portfolio',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 0,
-  },
-  // spec/14 § Message links — drives the link-preview e2e: an assistant
-  // message containing an http(s) link.
-  {
-    chatId: 'chat_link_preview',
-    hostId: 'd1',
-    permissionMode: 'auto' as const,
-    name: 'link-preview-fixture',
     folder: '/home/tom/projects/portfolio',
     chatStatus: { state: 'idle', since: 0 },
     status: 'active',
@@ -2932,23 +2928,6 @@ useChatStore.setState((s) => ({
         at: 2,
       },
     ],
-    // spec/14 § Message links — one link in an assistant reply.
-    chat_link_preview: [
-      {
-        seq: 0,
-        kind: 'message',
-        role: 'user',
-        content: 'find me an article about foraging',
-        at: 0,
-      },
-      {
-        seq: 1,
-        kind: 'message',
-        role: 'assistant',
-        content: 'Here you go: https://example.com/foraging-guide',
-        at: 1,
-      },
-    ],
     // spec/08 § Action — the job's raw trigger payload as the first turn,
     // then a normal assistant reply and a genuine the user-authored follow-up
     // (which must NOT get the furniture treatment — only the first turn is
@@ -3285,8 +3264,9 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 // Exposed so specs can play a `view_position.updated` from another surface
 // (spec/05 § Handover). The sync component itself is only mounted with
 // `?viewsync=1`, so no other spec sees it report positions.
-(window as unknown as { __viewPositionStore?: typeof useViewPositionStore }).__viewPositionStore =
-  useViewPositionStore;
+(
+  window as unknown as { __remotePositionStore?: typeof useRemotePositionStore }
+).__remotePositionStore = useRemotePositionStore;
 
 // Exposed so the dictation pop-up spec can start a session without a microphone.
 (window as unknown as { __dictationStore?: typeof useDictationSessionStore }).__dictationStore =
@@ -3306,7 +3286,8 @@ startBackendTaskSync();
 // Exposed so the scroll-band spec can save a draft the way the composer does
 // (`create` then `update`), which is the case where new sidebar content appears
 // without the user expanding anything.
-(window as unknown as { __draftStore?: typeof useDraftStore }).__draftStore = useDraftStore;
+(window as unknown as { __draftStore?: typeof useNewChatDraftStore }).__draftStore =
+  useNewChatDraftStore;
 // Exposed so specs can simulate a server-owned composer-draft frame
 // (`composer_draft.updated`/`.cleared`) the way the real WS would — the
 // harness has no live socket, so this is the only way to prove the
@@ -3327,6 +3308,8 @@ startBackendTaskSync();
 (
   window as unknown as { __browserHandoffStore?: typeof useBrowserHandoffStore }
 ).__browserHandoffStore = useBrowserHandoffStore;
+(window as unknown as { __browserViewStore?: typeof useBrowserViewStore }).__browserViewStore =
+  useBrowserViewStore;
 // A fake active WS that only records what a host-scoped control sends, so e2e
 // can click Save/remove in Settings → Hosts → Claude Code settings and assert
 // on the real frame — the harness otherwise runs with no live socket (`ws={null}`
@@ -3497,7 +3480,7 @@ const harnessSend = (event: WireEvent): void => {
 setActiveWs({
   send: harnessSend,
   safeSend: harnessSend,
-} as unknown as PatchWs);
+} as unknown as Connection);
 void resumeOutbox();
 // The model catalogue (spec/14 § Model selector). Seeded, not fetched: the
 // harness has no backend, and the chat header's model crumb is a live control —
@@ -3982,6 +3965,14 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
   ]);
   usePresenceStore.getState().setHostFolders('d2', ['/Users/dev/code'], []);
 }
+
+// The fixtures seed more timelines than a surface keeps, and no history source backs them:
+// while they load every chat counts as shown, then all of them are kept as recently shown.
+chatPlatform().recentChats = 1000;
+const fixtureTimelines = useChatStore.getState().timelines;
+chatPlatform().isShown = surfaceShown;
+for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
+useChatStore.setState({ timelines: fixtureTimelines });
 
 // Which thread to show in the main panel (default: the Manager).
 const params = new URLSearchParams(window.location.search);
@@ -5077,7 +5068,7 @@ const harnessShortcutHandlers = recordingHandlers();
 // command, echoing it) can happen before that. So this records every frame on
 // the same `__wsSent` array the rest of the harness asserts against, and
 // answers an open with a ready.
-const harnessWs: PatchWs | null =
+const harnessWs: Connection | null =
   params.get('ws') === 'fake'
     ? ({
         send: (event: WireEvent) => {
@@ -5092,7 +5083,7 @@ const harnessWs: PatchWs | null =
         },
         requestHistory: () => {},
         restartHistory: () => {},
-      } as unknown as PatchWs)
+      } as unknown as Connection)
     : null;
 
 // Mirrors AppShell's desktop-shell navigate subscription (spec/09 § `### desktop`
@@ -5140,7 +5131,7 @@ function Harness(): JSX.Element {
       const body = (await res.json()) as {
         folders: Array<{ folder: string; hostId: string; lastUpdated: number }>;
       };
-      useChatStore.getState().setFolderRoster(body.folders);
+      useSidebarStore.getState().setFolderRoster(body.folders);
     })();
   }, []);
   // Mirrors AppShell's section counts (spec/04 § Section counts) by calling the
@@ -5156,10 +5147,7 @@ function Harness(): JSX.Element {
   // the folder-roster fetch above rather than surfacing a toast no spec here
   // asserts on.
   useEffect(() => {
-    void usePreferencesStore
-      .getState()
-      .load()
-      .catch(() => {});
+    void usePreferencesStore.getState().load();
   }, []);
   // spec/14 ## Layout → Narrow widths: same auto-collapse/auto-close hook
   // AppShell uses, so the narrow-layout e2e specs exercise the real thing

@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { rowsOf, rowsStateOf } from '@patch/wire/rows';
 import { deriveTranscript, rowsFrom } from '../chat/derive/transcriptModel.js';
-import type { ChatEventEntry } from '../stores/chatStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatEventEntry, type ChatRow } from '@patch/client';
 
 const msg = (seq: number, role: 'user' | 'assistant', extra: Partial<ChatEventEntry> = {}) =>
   ({ kind: 'message', seq, role, content: `m${seq}`, ...extra }) as ChatEventEntry;

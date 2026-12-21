@@ -12,11 +12,10 @@ import { useEffect, useRef, useState, type DragEvent, type JSX, type ReactNode }
 import { create } from 'zustand';
 import { openPath } from '../lib/open.js';
 import { ChevronDown, ChevronRight, Check, GripVertical, MoreHorizontal, Plus } from 'lucide-react';
-import type { ChatRow } from '../stores/types.js';
+import { newTaskId, sendTaskOp, useTasksStore, type ChatRow } from '@patch/client';
 import type { TaskGroup, TasksView } from '../lib/chatGroups.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 import { createTask } from './taskMenu.js';
-import { newTaskId, sendTaskOp, useTasksStore } from '../stores/tasksStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { choose } from '../stores/choiceStore.js';

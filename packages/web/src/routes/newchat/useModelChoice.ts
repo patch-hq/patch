@@ -1,14 +1,16 @@
+import {
+  hostAccount,
+  hostDefaultModel,
+  usePresenceStore,
+  useNewChatDraftStore,
+  anyProviderConnected,
+  providerConnectedForModel,
+  usePreferencesStore,
+} from '@patch/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backendIdForModel, errorCopy, lockableAccounts, providerForModel } from '@patch/wire';
 import { creditDefaultAccountId, modelSpent, useCredit } from '../../lib/credit.js';
 import { loadModels, useModelCatalog } from '../../lib/models.js';
-import { useDraftStore } from '../../stores/draftStore.js';
-import {
-  anyProviderConnected,
-  providerConnectedForModel,
-  usePreferencesStore,
-} from '../../stores/preferencesStore.js';
-import { hostAccount, hostDefaultModel, usePresenceStore } from '../../stores/presenceStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 // How many models the Model row offers as chips (spec/14 §8): the account
@@ -27,8 +29,8 @@ export function useModelChoice({
   draftId: string;
   pickerHostId: string | null;
 }) {
-  const updateDraft = useDraftStore((s) => s.update);
-  const draftModel = useDraftStore((s) => s.drafts[draftId]?.model);
+  const updateDraft = useNewChatDraftStore((s) => s.update);
+  const draftModel = useNewChatDraftStore((s) => s.drafts[draftId]?.model);
   const pushError = useUiStore((s) => s.pushError);
   const [model, setModel] = useState<string | null>(draftModel ?? null);
   const [preferredAccountId, setPreferredAccountId] = useState<string | null>(null);

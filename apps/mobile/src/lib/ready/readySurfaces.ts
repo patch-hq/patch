@@ -11,10 +11,9 @@
 import { Platform } from 'react-native';
 import { errorCopy } from '@patch/wire';
 import { refreshRoster } from '../rosterRefresh';
-import { useChatStore } from '../../stores/chatStore';
+import { type ChatRow, useChatStore } from '@patch/client';
 import { roster, subscribe } from '../../stores/rosterIndex';
 import { useUiStore } from '../../stores/uiStore';
-import type { ChatRow } from '../../stores/types';
 import { readyChip } from './readyChip';
 import { readyWidget } from './readyWidget';
 

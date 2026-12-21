@@ -2,10 +2,10 @@
 // every host is offline. A chat on an away host says so from its own status
 // (ChatHostBanner.test.tsx).
 
+import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { HostOfflineBanner } from '../components/HostOfflineBanner.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import * as desktopBridge from '../lib/desktopBridge.js';
 

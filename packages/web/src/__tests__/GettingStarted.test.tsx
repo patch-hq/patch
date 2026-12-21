@@ -1,11 +1,10 @@
+import { usePresenceStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { GettingStartedCard } from '../components/GettingStarted.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { api } from '../api/rest.js';
 
 function renderCard(): ReturnType<typeof render> {

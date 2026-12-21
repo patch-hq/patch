@@ -8,7 +8,7 @@ import {
   ToolTurnClock,
   cancelRequested,
 } from './toolParts';
-import { type ChatEventEntry, useChatStore } from '../../../stores/chatStore';
+import { type ChatEventEntry, isTurnOpen, useChatStore } from '@patch/client';
 import { DelegateToolCallItem } from './DelegateToolCallItem';
 import { LinkFileCard, ViewFileCard } from './FileCards';
 import { SentToCard } from './AgentCards';
@@ -18,12 +18,17 @@ import { ToolBox, boxTime } from '../../ToolBox';
 import { ToolResultBody } from './ToolResultBody';
 import { UnifiedDiff, diffFromToolCall } from '../../UnifiedDiff';
 import { copyableText } from '../../../lib/messageText';
-import { isTurnOpen } from '../../../stores/types';
-import { labelForRun, parseAskHuman, sendToCall, todoCardItems, toolSource } from '@patch/wire';
+import {
+  labelForRun,
+  parseAskHuman,
+  sendToCall,
+  todoCardItems,
+  toolLabel,
+  toolSource,
+} from '@patch/wire';
 import { linkFilePayload, viewFilePayload } from './helpers';
 import { showMessageActions } from '../../MessageActions';
 import { toolCallSummary } from '@patch/wire/rows';
-import { toolLabel } from '../../../lib/toolsCatalog';
 import { turnStartOf } from '@patch/wire';
 
 export function ToolCallItem({

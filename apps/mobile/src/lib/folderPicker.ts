@@ -3,7 +3,7 @@
 // (`folder-picker.ts`).
 
 import { folderName, folderMatches, isJunkFolder, shortHomePath } from '@patch/wire';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow } from '@patch/client';
 
 /** One folder the picker can offer, on one host. */
 export interface FolderRecent {

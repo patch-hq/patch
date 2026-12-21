@@ -16,10 +16,10 @@
 // straight to signing in (routes/ConnectRoute), never to a settings page with
 // the button somewhere below.
 
+import { providerConnectedForModel, usePreferencesStore } from '@patch/client';
 import { providerLabelForModel } from '@patch/wire';
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
-import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
 
 /** Where every "Sign in" for a chat that can't run goes. */
 export const CONNECT_PATH = '/connect';

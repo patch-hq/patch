@@ -1,10 +1,9 @@
 // Settings → Connected services: the account's provider keys, one row each. They are
 // shared by every host, so the page has no host switch.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { knownProviderKeys, voiceLimitFor } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
 import { ProviderKeyRow } from './ProviderKeyRow.js';
 import { Note, SettingsPage } from './ui.js';
 

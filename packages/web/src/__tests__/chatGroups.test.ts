@@ -12,7 +12,7 @@ import {
   captureOrder,
   applyFrozenOrder,
 } from '../lib/chatGroups.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow } from '@patch/client';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {
   const merged = {

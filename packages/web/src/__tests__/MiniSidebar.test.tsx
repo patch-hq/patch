@@ -7,12 +7,15 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { MiniSidebar } from '../components/MiniSidebar.js';
-import { useChatStore } from '../stores/chatStore.js';
+import {
+  type ChatRow,
+  useChatStore,
+  useBatchStore,
+  usePreferencesStore,
+  DEFAULT_PREFERENCES,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { useBatchStore } from '../stores/batchStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import type { ChatRow } from '../stores/types.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 import { chat, single } from './layoutFixtures.js';
 

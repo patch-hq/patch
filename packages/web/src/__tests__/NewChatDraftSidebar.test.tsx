@@ -17,11 +17,9 @@ import { parseUrl } from '../layout/tabKinds.js';
 import type { RefOf } from '../model/types.js';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { Sidebar } from '../components/Sidebar.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { useDraftStore } from '../stores/draftStore.js';
+import { useChatStore, usePresenceStore, useNewChatDraftStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { newChatPath } from '../lib/newChat.js';
 import { reportHost, clearHosts } from './presenceHelpers.js';
@@ -40,7 +38,7 @@ function renderNewChat(entry = '/chats/new') {
 
 /** The ids the store currently holds, in display order. */
 function draftIds(): string[] {
-  return useDraftStore.getState().order;
+  return useNewChatDraftStore.getState().order;
 }
 
 describe('new-chat drafts in the sidebar', () => {
@@ -56,7 +54,8 @@ describe('new-chat drafts in the sidebar', () => {
     // The draft store is module-level and outlives a render, and its blob is
     // shared by every test in this file — clear both.
     window.localStorage.clear();
-    for (const id of [...useDraftStore.getState().order]) useDraftStore.getState().remove(id);
+    for (const id of [...useNewChatDraftStore.getState().order])
+      useNewChatDraftStore.getState().remove(id);
   });
   afterEach(() => {
     cleanup();
@@ -67,7 +66,17 @@ describe('new-chat drafts in the sidebar', () => {
     const id = draftIds()[0]!;
     act(() => {
       useComposerAttachmentStore.setState({
-        byKey: { [id]: [{ key: 'k', name: 'plan.pdf', kind: 'file', status: 'uploaded' }] },
+        byKey: {
+          [id]: [
+            {
+              key: 'k',
+              name: 'plan.pdf',
+              kind: 'file',
+              mimeType: 'application/pdf',
+              status: 'uploaded',
+            },
+          ],
+        },
       });
     });
     const row = screen.getByTestId(`draft-row-${id}`);
@@ -79,7 +88,7 @@ describe('new-chat drafts in the sidebar', () => {
     renderNewChat();
     const id = draftIds()[0]!;
     act(() => {
-      useDraftStore.getState().markFailed(id, 'a message that must not be lost', {
+      useNewChatDraftStore.getState().markFailed(id, 'a message that must not be lost', {
         sentence: 'That host has no models yet.',
       });
     });
@@ -152,7 +161,7 @@ describe('new-chat drafts in the sidebar', () => {
     newChatPath();
 
     expect(draftIds()).toContain(kept);
-    expect(useDraftStore.getState().drafts[kept]!.text).toBe('keep me');
+    expect(useNewChatDraftStore.getState().drafts[kept]!.text).toBe('keep me');
   });
 
   it('reopening a draft restores its unsent text', () => {
@@ -169,8 +178,8 @@ describe('new-chat drafts in the sidebar', () => {
   });
 
   it('opening a new chat collects blank drafts left behind earlier', () => {
-    const stale = useDraftStore.getState().create();
-    useDraftStore.getState().update(stale, { text: '   ' });
+    const stale = useNewChatDraftStore.getState().create();
+    useNewChatDraftStore.getState().update(stale, { text: '   ' });
     expect(draftIds()).toContain(stale);
 
     renderNewChat();
@@ -180,8 +189,8 @@ describe('new-chat drafts in the sidebar', () => {
   });
 
   it('opening a new chat leaves a real draft from earlier alone', () => {
-    const real = useDraftStore.getState().create();
-    useDraftStore.getState().update(real, { text: 'from yesterday' });
+    const real = useNewChatDraftStore.getState().create();
+    useNewChatDraftStore.getState().update(real, { text: 'from yesterday' });
 
     renderNewChat();
 

@@ -28,6 +28,15 @@ import {
   sttNoSpeechThreshold,
 } from '@patch/wire/silero-vad';
 import { directCallTurnComplete } from '@patch/wire/smart-turn';
+import {
+  directCallFluxSettings,
+  FLUX_EAGER_EOT_THRESHOLD_MAX,
+  FLUX_EAGER_EOT_THRESHOLD_MIN,
+  FLUX_EOT_THRESHOLD_MAX,
+  FLUX_EOT_THRESHOLD_MIN,
+  FLUX_EOT_TIMEOUT_MS_MAX,
+  FLUX_EOT_TIMEOUT_MS_MIN,
+} from '@patch/wire/flux';
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import {
   DIRECT_CALL_END_BAND_MAX,
@@ -41,10 +50,9 @@ import {
   STT_NO_SPEECH_THRESHOLD_MIN,
   compactModelLabel,
 } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { patchShared } from './sharedWrite.js';
 import { useDevices } from './DevicesPage.js';
-import { useChatStore } from '../../stores/chatStore.js';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { Disclosure, Note, Pills, Row } from './ui.js';
 import { NumberInput } from './NumberInput.js';
 import { Toggle } from '../../components/Toggle.js';
@@ -367,9 +375,91 @@ function ThresholdSlider({
  * How a direct call hands over to the agent (spec/07 § Direct calls): how much
  * speech over a reply interrupts it, and how long a quiet ends the turn.
  */
+/** How Deepgram Flux ends a turn (spec/07 § Direct calls): its own end-of-turn parameters. */
+export function FluxRows(): JSX.Element {
+  const prefs = usePreferencesStore((s) => s.preferences);
+  const loaded = usePreferencesStore((s) => s.loaded);
+  const flux = directCallFluxSettings(prefs);
+  const eager = flux.eagerEotThreshold;
+  return (
+    <>
+      <Row
+        title="Flux end-of-turn confidence"
+        sub="How sure Flux must be that you have finished. Higher waits longer. Deepgram's default is 0.7."
+        testid="flux-eot-threshold-row"
+        className="stack set-row-choices"
+      >
+        <ThresholdSlider
+          value={flux.eotThreshold}
+          disabled={!loaded}
+          min={FLUX_EOT_THRESHOLD_MIN}
+          max={FLUX_EOT_THRESHOLD_MAX}
+          step={0.05}
+          label="Flux end-of-turn confidence"
+          testid="flux-eot-threshold"
+          onCommit={(n) => void patchShared('Flux end of turn', { directCallFluxEotThreshold: n })}
+        />
+      </Row>
+      <Row
+        title="Flux eager end of turn"
+        sub="Flux says early when you may have finished, and again if you carry on. Patch only logs it. Off by default."
+        testid="flux-eager-row"
+        className="stack set-row-choices"
+      >
+        <Toggle
+          checked={eager !== undefined}
+          disabled={!loaded}
+          ariaLabel="Flux eager end of turn"
+          testid="flux-eager-enabled"
+          onChange={(on) =>
+            void patchShared('Flux eager end of turn', {
+              directCallFluxEagerEotThreshold: on ? FLUX_EAGER_EOT_THRESHOLD_MIN + 0.2 : null,
+            })
+          }
+        />
+        {eager !== undefined ? (
+          <ThresholdSlider
+            value={eager}
+            disabled={!loaded}
+            min={FLUX_EAGER_EOT_THRESHOLD_MIN}
+            max={FLUX_EAGER_EOT_THRESHOLD_MAX}
+            step={0.05}
+            label="Flux eager end-of-turn confidence"
+            testid="flux-eager-threshold"
+            onCommit={(n) =>
+              void patchShared('Flux eager end of turn', { directCallFluxEagerEotThreshold: n })
+            }
+          />
+        ) : null}
+      </Row>
+      <Row
+        title="Flux silence limit"
+        sub="Quiet after which Flux ends the turn whatever it thinks. Deepgram's default is 5000."
+        testid="flux-eot-timeout-row"
+      >
+        <NumberInput
+          value={flux.eotTimeoutMs}
+          integer
+          min={FLUX_EOT_TIMEOUT_MS_MIN}
+          max={FLUX_EOT_TIMEOUT_MS_MAX}
+          ariaLabel="Flux silence limit (milliseconds)"
+          testid="flux-eot-timeout"
+          disabled={!loaded}
+          onCommit={(next) =>
+            void patchShared('Flux silence limit', { directCallFluxEotTimeoutMs: next })
+          }
+        />
+        <span className="set-unit">ms</span>
+      </Row>
+    </>
+  );
+}
+
 export function DirectCallSpeechRows(): JSX.Element {
   const prefs = usePreferencesStore((s) => s.preferences);
   const loaded = usePreferencesStore((s) => s.loaded);
+  // Flux ends turns itself and tells when speech starts: the quiet timer, Smart Turn and the speech-length rows do not apply.
+  if (prefs.directCall?.stt.engine === 'deepgram-flux') return <FluxRows />;
   const { interruptMinSpeechMs, pauseMs, endBand } = directCallVadSettings(prefs);
   const turnEndQuietMs = prefs.directCallTurnEndQuietMs ?? DEFAULT_TURN_END_QUIET_MS;
   const turnEndQuietEnabled = prefs.directCallTurnEndQuietEnabled !== false;

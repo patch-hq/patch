@@ -9,7 +9,7 @@ import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { Check, Plus } from 'lucide-react-native';
 import type { TaskArea, TaskItem } from '@patch/wire';
-import { useTasksStore } from '../stores/tasksStore';
+import { useTasksStore } from '@patch/client';
 import { useTaskDragStore } from '../stores/taskDragStore';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { armDrag } from './chats/TaskDrag';

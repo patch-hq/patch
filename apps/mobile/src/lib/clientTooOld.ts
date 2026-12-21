@@ -4,12 +4,12 @@
 // happened and the refusal came back, the native app is too old: the install
 // banner shows "Update needed" and one tap installs the published APK.
 
+import { usePresenceStore } from '@patch/client';
 import * as Updates from 'expo-updates';
 import { store } from './credential';
 import { noteIntentionalRestart } from './exitLog';
 import { runUpdateCheck } from './updateCheck';
 import { refreshPublishedApk } from './publishedApk';
-import { usePresenceStore } from '../stores/presenceStore';
 
 const KEY = 'patch.clientTooOldReloadAt';
 /** A second refusal inside this window of a restart means the OTA did not fix it. */

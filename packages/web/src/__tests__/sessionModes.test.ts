@@ -8,8 +8,7 @@ import { __setAudioOpenerForTests } from '../lib/callDriver.js';
 import { startVoiceCall, setCallMode, endVoiceCall } from '../lib/voiceController.js';
 import { fakeHost, SELF } from './helpers/calls.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePreferencesStore, DEFAULT_PREFERENCES } from '../stores/preferencesStore.js';
+import { useChatStore, usePreferencesStore, DEFAULT_PREFERENCES } from '@patch/client';
 import type {
   AudioSession,
   AudioSessionCallbacks,

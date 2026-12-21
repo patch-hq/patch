@@ -3,13 +3,10 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_VOICE_AGENT, DEFAULT_VOICE_CONFIG, type VoiceConfig } from '@patch/wire/audio';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore, type SettingsResponse } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { reportHost, resetHosts, settingsFixture } from './testUtils/settingsFixtures';
-import type { SettingsResponse } from '../src/api/rest';
+import { reportHost, resetHosts, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('expo-router', async (orig) => ({
@@ -21,8 +18,8 @@ import { voiceGap, ensureVoiceReady, ensureDictationReady } from '../src/lib/voi
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 function seed(voiceConfig: VoiceConfig): void {
-  useSettingsStore.setState({
-    data: {
+  putSettings(
+    {
       devices: [],
       preferences: {
         addressWord: 'patch',
@@ -33,15 +30,15 @@ function seed(voiceConfig: VoiceConfig): void {
       },
       shared: settingsFixture().shared,
     } as unknown as SettingsResponse,
-    error: null,
-  });
+    { error: null },
+  );
 }
 
 beforeEach(() => {
   __clearAllMmkv();
   useUiStore.setState({ errors: [] });
   resetHosts();
-  usePresenceStore.setState({ daemon: 'online' });
+  usePresenceStore.setState({ hostOnline: true, hostsSeeded: true });
   push.mockReset();
 });
 

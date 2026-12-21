@@ -4,10 +4,10 @@
 // settings (spec/01 § Settings): every change is a server write and the card
 // settles on its answer.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX, ReactNode } from 'react';
 import { useState } from 'react';
 import type { AccountStrategy } from '@patch/wire';
-import { usePreferencesStore } from '../../stores/preferencesStore.js';
 import { AccountRow } from './AccountRow.js';
 import { AddAccount } from './AddAccount.js';
 import { RankedList } from './RankedList.js';

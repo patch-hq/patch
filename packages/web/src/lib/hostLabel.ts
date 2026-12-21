@@ -2,9 +2,7 @@
 // (spec/04 § Name). Everywhere else the row carries no host.
 
 import { titlesOnSeveralHosts } from '@patch/wire';
-import { useChatStore } from '../stores/chatStore.js';
-import { hostNameOf, usePresenceStore } from '../stores/presenceStore.js';
-import type { ChatRow } from '../stores/types.js';
+import { type ChatRow, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
 import { deriveChatTitle } from './chatTitle.js';
 
 // One scan per chats map, shared by every row: rows re-render on every store

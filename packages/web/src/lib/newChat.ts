@@ -5,8 +5,8 @@
 // visible somewhere, like top right?") — and they must behave identically, so
 // the behaviour lives here rather than being copied per button.
 
-import { useDraftStore } from '../stores/draftStore.js';
-import { useTasksStore } from '../stores/tasksStore.js';
+import { useNewChatDraftStore } from '@patch/client';
+import { useDraftTaskStore } from '../stores/draftTaskStore.js';
 
 /**
  * Mint a FRESH draft and return the route to open it.
@@ -16,7 +16,7 @@ import { useTasksStore } from '../stores/tasksStore.js';
  * section.
  */
 export function newChatPath(): string {
-  const st = useDraftStore.getState();
+  const st = useNewChatDraftStore.getState();
   st.pruneBlank();
   const id = st.create();
   return `/chats/new?draft=${id}`;
@@ -26,6 +26,6 @@ export function newChatPath(): string {
 export function newChatForTask(taskId: string): string {
   const path = newChatPath();
   const id = path.slice(path.indexOf('draft=') + 'draft='.length);
-  useTasksStore.getState().setDraftTask(id, taskId);
+  useDraftTaskStore.getState().setDraftTask(id, taskId);
   return path;
 }

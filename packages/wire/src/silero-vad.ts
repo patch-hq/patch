@@ -157,15 +157,18 @@ const SPEECH_TUNING_KEYS = [
   'directCallPauseMs',
   'directCallEndBand',
   'directCallTurnComplete',
+  'directCallFluxEotThreshold',
+  'directCallFluxEagerEotThreshold',
+  'directCallFluxEotTimeoutMs',
   'sttNoSpeechThreshold',
   'sttLogprobThreshold',
 ] as const;
 
 /** Whether any speech-detection threshold or timing has been set away from its default. */
 export function speechTuningIsCustom(
-  prefs: Partial<Record<(typeof SPEECH_TUNING_KEYS)[number], number | boolean | undefined>>,
+  prefs: Partial<Record<(typeof SPEECH_TUNING_KEYS)[number], number | boolean | null | undefined>>,
 ): boolean {
-  return SPEECH_TUNING_KEYS.some((k) => prefs[k] !== undefined);
+  return SPEECH_TUNING_KEYS.some((k) => prefs[k] !== undefined && prefs[k] !== null);
 }
 
 /** The speech-to-text "no speech" threshold, an absent one at Whisper's default. */

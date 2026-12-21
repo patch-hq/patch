@@ -46,25 +46,28 @@ import { FolderPickerSheet } from '../src/components/FolderPickerSheet';
 import { draftDictationChatId } from '@patch/wire/audio';
 import { Composer, type NewChatSetup } from '../src/components/Composer';
 import { FirstRunIntro } from '../src/components/FirstRunIntro';
-import { useExperimental, useSettingsStore } from '../src/stores/settingsStore';
-import { useChatStore } from '../src/stores/chatStore';
+import {
+  defaultHostId,
+  hostDefaultModel,
+  hostNameOf,
+  loadLastNewChat,
+  saveLastNewChat,
+  useChatStore,
+  usePresenceStore,
+  sendTaskOp,
+  useTasksStore,
+  useNewChatDraftStore,
+  useExperimental,
+  usePreferencesStore,
+} from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
-import {
-  defaultHostId,
-  hostDefaultModel,
-  usePresenceStore,
-  hostNameOf,
-} from '../src/stores/presenceStore';
 import { newChatRoute } from '../src/lib/newChat';
 import { startCall as startCallOnChat, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
-import { useNewChatDraftStore } from '../src/stores/newChatDraftStore';
-import { useTasksStore } from '../src/stores/tasksStore';
 import { buildRecentFolders } from '../src/lib/folderPicker';
-import { loadLastNewChat, saveLastNewChat } from '../src/lib/lastNewChat';
 import { modeForModel } from '../src/lib/permissionModes';
 import { fonts, radii, space, typography, useTheme } from '../src/lib/theme';
 import { useGoBack } from '../src/lib/goBack';
@@ -209,7 +212,7 @@ export default function NewChat(): React.ReactElement {
   // preferred account); null leaves it to the strategy.
   const [preferredAccountId, setPreferredAccountId] = React.useState<string | null>(null);
   const callsOn = useExperimental('experimentalCalls');
-  const sharedSecrets = useSettingsStore((st) => st.data?.shared?.secrets);
+  const sharedSecrets = usePreferencesStore((st) => st.shared?.secrets);
   const preferable = React.useMemo(() => {
     // A Bedrock account runs only on its own host, so a host change can rule one out.
     return lockableAccounts(sharedSecrets, effectiveModel, hostId).filter((a) => a.connected);
@@ -292,9 +295,7 @@ export default function NewChat(): React.ReactElement {
         // The create route does not carry the task (only `chat.spawn_request` does),
         // so file the chat the same way a task's tick or a move would.
         if (taskForChat !== undefined) {
-          useTasksStore
-            .getState()
-            .send({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
+          sendTaskOp({ kind: 'chat.assign', chatId: res.chatId, taskId: taskForChat.id });
         }
         return res.chatId;
       })
@@ -321,11 +322,9 @@ export default function NewChat(): React.ReactElement {
     } catch (e) {
       // The message stays as a failed chat (spec/04 § Spawn), with a resend.
       const drafts = useNewChatDraftStore.getState();
-      drafts.markFailed(
-        draftId,
-        drafts.get(draftId)?.text ?? '',
-        `${errorCopy.title('chatNotCreated').text}: ${(e as Error).message}`,
-      );
+      drafts.markFailed(draftId, drafts.get(draftId)?.text ?? '', {
+        sentence: `${errorCopy.title('chatNotCreated').text}: ${(e as Error).message}`,
+      });
       return null;
     }
   };

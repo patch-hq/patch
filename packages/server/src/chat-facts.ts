@@ -13,7 +13,7 @@ import {
   type AwayHost,
   type ChatStatusFacts,
 } from './chat-status.js';
-import type { ChatSummary } from './chat-summary.js';
+import type { ChatSummary } from '@patch/wire';
 
 /** Where the status reads the world outside the row: the queue, the accounts and whether a host is away. */
 export interface StatusLookups {

@@ -2,13 +2,22 @@
 
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
-import { archiveLosesGoal, confirmArchive } from '../lib/confirmArchive.js';
+import {
+  archiveLosesGoal,
+  isSnoozed,
+  useChatStore,
+  type ChatRow,
+  isAskOutstanding,
+  pressAskDone,
+  pressAskReject,
+} from '@patch/client';
+import { confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
 import { focusedChatId } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { renameChat, deleteChat } from './chatActions.js';
+import { renameChat, deleteChat, pinChat } from './chatActions.js';
 import { bulkContextItems } from './SidebarSelection.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import type { DragEvent, JSX, MouseEvent as ReactMouseEvent } from 'react';
@@ -46,16 +55,13 @@ import {
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
-import { useChatStore } from '../stores/chatStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
 import { api, ApiError } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
-import { isSnoozed, type ChatRow } from '../stores/types.js';
 import { Link } from 'react-router-dom';
-import { isAskOutstanding, pressAskDone, pressAskReject } from '../lib/askDone.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
@@ -220,17 +226,8 @@ export const ChatRowView = memo(function ChatRowView({
     void applyArchive();
   }
 
-  // E4: the sidebar pin control toggles pinned state — optimistic flip + REST
-  // POST (fires `chat.pin_request` host-side), reverting on failure. This is
-  // the same wire path the chat-header kebab uses; the sidebar affordance was
-  // previously a dead marker.
   function applyPin(): void {
-    const was = row.pinned;
-    useChatStore.getState().setPinned(row.chatId, !was);
-    void api.pinChat(row.chatId, !was).catch((err) => {
-      useChatStore.getState().setPinned(row.chatId, was);
-      useUiStore.getState().pushError(errorCopy.failed('pin'), { detail: err as Error });
-    });
+    pinChat(row.chatId, !row.pinned);
   }
 
   function handlePin(e: ReactMouseEvent): void {

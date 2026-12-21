@@ -15,13 +15,13 @@ import {
   textOf,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { useChatStore } from '../src/stores/chatStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import { useChatStore, usePreferencesStore } from '@patch/client';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
 import { GoalEditorSheet, showGoalEditor } from '../src/components/goal/GoalEditorSheet';
+import { mockClientApi } from './testUtils/mockClientApi';
 
-vi.mock('../src/api/rest', () => ({ api: { setGoal: vi.fn().mockResolvedValue({}) } }));
+mockClientApi({ setGoal: vi.fn().mockResolvedValue({}) });
 
 const press = (r: ReturnType<typeof renderRN>, id: string): void =>
   act(() => findHost(r.root, byTestId(id)).props.onPress());
@@ -39,6 +39,7 @@ function open(
 beforeEach(() => {
   vi.mocked(api.setGoal).mockClear();
   useChatStore.getState()._reset();
+  useChatStore.getState().show('c1');
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -116,14 +117,14 @@ describe('Goal editor', () => {
   it('editing an open goal keeps its ids and says Save', () => {
     useChatStore
       .getState()
-      .setGoalSet('c1', goalSetFixture({ goals: [goalView({ text: 'Existing' })] }));
+      .patchRow('c1', { goalSet: goalSetFixture({ goals: [goalView({ text: 'Existing' })] }) });
     const r = open();
     expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Existing');
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');
   });
 
   it('says so when the account’s settings have not loaded, rather than guessing a judge', () => {
-    useSettingsStore.getState()._reset();
+    usePreferencesStore.getState()._reset();
     const r = open();
     expect(hasText(r.root, 'Settings have not loaded')).toBe(true);
     expect(queryHost(r.root, byTestId('goal-card'))).toBeNull();

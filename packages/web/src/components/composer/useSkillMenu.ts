@@ -6,11 +6,7 @@ import { CLEAR_COMMAND_DESCRIPTION, CLEAR_COMMAND_NAME } from '../../lib/clearCo
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { GOAL_COMMAND_DESCRIPTION, GOAL_COMMAND_NAME } from '../../lib/goalCommand.js';
 import { JOB_COMMAND_DESCRIPTION, JOB_COMMAND_NAME } from '../../lib/jobCommand.js';
-import {
-  getLastUsedSkill,
-  orderSkillsByLastUsed,
-  setLastUsedSkill,
-} from '../../lib/lastUsedSkill.js';
+import { getLastUsedSkill, orderSkillsByLastUsed, setLastUsedSkill } from '@patch/client';
 import { rankByQuery } from '../../lib/skillMatch.js';
 import { activeSlashToken, findChipTokens, spliceCompletion } from '../../lib/skillToken.js';
 

@@ -2,12 +2,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { startDirectCall, type PatchDirectCallModule } from '../src/lib/directCall';
 import { endVoiceCall } from '../src/lib/voiceCall';
 import { clearCalls, fakeHost } from './testUtils/calls';
+import { putSettings } from './testUtils/settingsFixtures';
 
 vi.mock('../src/lib/callSounds', () => ({
   playCallSound: vi.fn(async () => {}),
@@ -57,14 +56,12 @@ beforeEach(async () => {
   spoken.length = 0;
   useVoiceStore.setState({ activeSession: null, callDirect: null, callPaused: null });
   usePresenceStore.setState({ hosts: {}, surfaceId: 's' } as never);
-  useSettingsStore.setState({
-    data: {
-      preferences: {
-        ...DEFAULT_SHARED_SETTINGS,
-        directCall: { stt: { engine: 'device' }, tts: { engine: 'device' } },
-      },
+  putSettings({
+    preferences: {
+      ...DEFAULT_SHARED_SETTINGS,
+      directCall: { stt: { engine: 'device' }, tts: { engine: 'device' } },
     },
-  } as never);
+  });
   useChatStore.setState({
     chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 1 } } },
     timelines: { c1: [] },

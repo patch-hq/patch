@@ -1,3 +1,4 @@
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 // Every prompt Patch sends is previewed on the page for the feature it drives, with a link to its
 // entry in Settings → Prompts, where it is edited (PromptsPage.test.tsx).
@@ -9,15 +10,12 @@ import {
   DEFAULT_MEETING_MODEL,
   DEFAULT_MEETING_NOTES_PROMPT,
   DEFAULT_MEETING_NOW_PROMPT,
-  DEFAULT_LINK_SUMMARY_PROMPT,
   DEFAULT_MANAGER_VOICE_PROMPT,
   DEFAULT_QUESTION_EXPIRED_PROMPT,
   DEFAULT_MANAGER_PROMPT,
   DEFAULT_WATCH_CHECK_IN_PROMPT,
 } from '@patch/wire';
 import { DEFAULT_JOB_AUTONOMY_PROMPT } from '@patch/wire/jobs';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { setActiveWs } from '../api/ws.js';
 import {
   makeFetch,
@@ -56,7 +54,6 @@ describe('Settings prompts', () => {
           ['agent.question-expired', DEFAULT_QUESTION_EXPIRED_PROMPT],
           ['agent.watch-check-in', DEFAULT_WATCH_CHECK_IN_PROMPT],
           ['job.autonomy', DEFAULT_JOB_AUTONOMY_PROMPT],
-          ['oneshot.link-summary.instruction', DEFAULT_LINK_SUMMARY_PROMPT],
         ],
       ],
       ['goals', [['goal.judge.guidance', 'None']]],

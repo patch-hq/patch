@@ -3,13 +3,13 @@
 // memory's text when it is opened, and nothing is patched locally: an edit or a
 // delete goes to the server and the list is read again.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import type { MemoryDetail } from '@patch/wire';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { scopeLabel } from '../routes/settings/MemoriesPage.js';
-import { MEMORIES_CHANGED_EVENT, setActiveWs } from '../api/ws.js';
+import { MEMORIES_CHANGED_EVENT } from '../connection/accountEvents.js';
+import { setActiveWs } from '../api/ws.js';
 import {
   json,
   makeFetch,

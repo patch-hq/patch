@@ -8,6 +8,7 @@
 // read when it is opened. Nothing is patched locally: a change goes to the
 // server and the list is read again when it says memories changed.
 
+import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -23,7 +24,6 @@ import {
 } from '../../lib/memories';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { useMemoriesStore } from '../../stores/memoriesStore';
-import { useSettingsStore } from '../../stores/settingsStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
@@ -92,7 +92,9 @@ export function MemoriesPage(): React.ReactElement {
   const [query, setQuery] = React.useState('');
   const [type, setType] = React.useState<MemoryTypeFilter>('all');
   const [scope, setScope] = React.useState(ALL_PROJECTS);
-  const enabled = useSettingsStore((st) => st.data?.preferences.harnessMemoryEnabled);
+  const enabled = usePreferencesStore((st) =>
+    st.loaded ? st.preferences.harnessMemoryEnabled : undefined,
+  );
   const list = useMemories(query, type, scope);
   const groups = groupByScope(list.entries);
   const filtered = query.trim() !== '' || type !== 'all' || scope !== ALL_PROJECTS;

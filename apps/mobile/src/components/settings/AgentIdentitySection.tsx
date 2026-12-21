@@ -1,8 +1,9 @@
+import { usePreferencesStore } from '@patch/client';
+import type { AccountPreferences, WebBotAuthStatus } from '@patch/client';
 import React from 'react';
 import { Alert, Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import { api, type AccountPreferences, type WebBotAuthStatus } from '../../api/rest';
-import { useSettingsStore } from '../../stores/settingsStore';
+import { api } from '../../api/rest';
 import { SettingsSection } from '../SettingsSection';
 import { Field, Muted, RowValue, SettingsButton, ToggleRow, WithSettings } from './ui';
 import { Row } from '../ui/Row';
@@ -11,9 +12,9 @@ import { SettingsPage } from './SettingsPage';
 const CLOUDFLARE_BOTBASE = 'https://dash.cloudflare.com/?to=/:account/application-security/botbase';
 
 function writeIdentity(agentIdentity: AccountPreferences['agentIdentity']): void {
-  void useSettingsStore
+  void usePreferencesStore
     .getState()
-    .updatePreferences({ agentIdentity })
+    .update({ agentIdentity })
     .catch((error: Error) => Alert.alert('Settings failed', error.message));
 }
 
@@ -118,7 +119,7 @@ export function AgentIdentityPage(): React.ReactElement {
   }, []);
   React.useEffect(load, [load]);
   React.useEffect(() => {
-    if (!useSettingsStore.getState().data) void useSettingsStore.getState().load();
+    if (!usePreferencesStore.getState().loaded) void usePreferencesStore.getState().load();
   }, []);
   const available = status?.ready === true;
 

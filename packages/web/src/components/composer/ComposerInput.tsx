@@ -6,8 +6,7 @@ import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
 import { chipEndingAt } from '../../lib/skillToken.js';
 import { cancelVoiceNote, sendVoiceNote } from '../../lib/voiceController.js';
-import { useLinkWait } from '../../lib/useLinkWait.js';
-import { usePresenceStore } from '../../stores/presenceStore.js';
+import { useLinkWait, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { CloseIcon } from '../icons.js';
 import { ChipMirror } from './ChipMirror.js';
@@ -119,7 +118,9 @@ export function ComposerInput({
           onPointerDown={dragGrip}
         />
       ) : null}
-      <div className={`composer-input-wrap${addButton ? ' has-add' : ''}`}>
+      <div
+        className={`composer-input-wrap${addButton ? ' has-add' : ''}${micState === 'recording' || micState === 'starting' ? ' is-dictating' : ''}`}
+      >
         {showChipMirror ? (
           <ChipMirror
             body={body}

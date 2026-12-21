@@ -1,6 +1,6 @@
 import { useState, type JSX, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import type { PatchWs } from '../../api/ws.js';
+import type { Connection } from '@patch/client';
 import { openRef } from '../../lib/open.js';
 import { focusedTab } from '../../model/select.js';
 import { newDraft } from '../../model/workspace.js';
@@ -10,7 +10,7 @@ import { NewChatRoute } from '../../routes/NewChatRoute.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 
 interface NewChatTabProps {
-  ws?: PatchWs | null;
+  ws?: Connection | null;
   /** What the opener asked for: a folder, host or model to start on. */
   start?: Omit<RefOf<'newChat'>, 'kind'>;
   /** What the tab shows once the first send has promoted it: the real chat, or a marker with its id. */

@@ -14,7 +14,6 @@ import { openLink } from '../lib/open.js';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
 import { Check, Copy, X } from 'lucide-react';
-import { LinkPreviewToggle } from './LinkPreview.js';
 import { SkillRef, SKILL_HREF_PREFIX } from './SkillRef.js';
 import { PathRef } from './PathRef.js';
 import { isHostPath } from '../lib/openHostPath.js';
@@ -234,12 +233,9 @@ const components = {
       return <PathRef path={href}>{children as JSX.Element}</PathRef>;
     }
     return (
-      <>
-        <a href={href} {...props}>
-          {children as JSX.Element}
-        </a>
-        {href ? <LinkPreviewToggle url={href} /> : null}
-      </>
+      <a href={href} {...props}>
+        {children as JSX.Element}
+      </a>
     );
   },
   // A table is centred on the panel rather than the reading column, so one

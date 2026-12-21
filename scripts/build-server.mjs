@@ -60,7 +60,9 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   // The server imports @patch/relay (and its /host entry) too, and tsc needs its
   // built declarations; a deploy builds everything first and so never noticed
   // that this script, run on its own, did not.
-  log('release → building @patch/wire + @patch/auth + @patch/relay + @patch/outbox');
+  log(
+    'release → building @patch/wire + @patch/auth + @patch/relay + @patch/outbox + @patch/client',
+  );
   sh(
     'pnpm',
     [
@@ -72,6 +74,8 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
       '@patch/relay',
       '--filter',
       '@patch/outbox',
+      '--filter',
+      '@patch/client',
       'build',
     ],
     { cwd: root },

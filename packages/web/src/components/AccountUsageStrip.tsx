@@ -13,6 +13,7 @@
 // Four accounts show at once; more are a page away, so the block keeps one
 // height however many accounts are connected.
 
+import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import { Fragment, useState, type JSX, type KeyboardEvent } from 'react';
 import {
   accountRows,
@@ -21,8 +22,6 @@ import {
   type AccountUsageRow,
   type ProviderId,
 } from '@patch/wire';
-import { usePresenceStore } from '../stores/presenceStore.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { formatReset } from '../lib/usage.js';
 import { bedrockSpendText } from '../routes/settings/bedrockAccounts.js';
 

@@ -81,14 +81,18 @@ export function buildTurns(lines) {
     const body = m[2];
     if (
       (m =
-        /^speech started \(vad ([\d.]+)\)( while a reply is being read)?(?:, (\d+)ms after u(\d+) was sent and before its reply began)?/.exec(
+        /^speech started \((?:vad ([\d.]+)|flux[^)]*)\)( while a reply is being read)?(?:, (\d+)ms after u(\d+) was sent and before its reply began)?/.exec(
           body,
         ))
     ) {
       if (id === null) id = ++counter;
       newest = id;
       const t = get(id);
-      Object.assign(t, { startAt: at, startVad: num(m[1]), overReply: Boolean(m[2]) });
+      Object.assign(t, {
+        startAt: at,
+        ...(m[1] !== undefined ? { startVad: num(m[1]) } : { flux: true }),
+        overReply: Boolean(m[2]),
+      });
       if (m[3] !== undefined) t.afterSentMs = num(m[3]);
       if (m[4] !== undefined) t.afterTurn = num(m[4]) + run * 100000;
     } else if ((m = /^speech dropped: (\d+)ms/.exec(body))) {
@@ -120,13 +124,35 @@ export function buildTurns(lines) {
         Object.assign(t, { endedBy: 'smart-turn', endAt: at, audioS: num(m[3]) });
         ended.push(t.id);
       }
+    } else if (
+      (m =
+        /^turn ended by flux after ([\d.]+)s \(confidence ([\d.]+), trigger (\w+)(?:, last word (\d+)ms before)?\)/.exec(
+          body,
+        ))
+    ) {
+      const t = get(id ?? newest);
+      Object.assign(t, {
+        endedBy: 'flux',
+        endAt: at,
+        audioS: num(m[1]),
+        fluxConfidence: num(m[2]),
+        fluxTrigger: m[3],
+        ...(m[4] !== undefined ? { fluxLastWordMs: num(m[4]) } : {}),
+      });
+      ended.push(t.id);
+    } else if ((m = /^flux eager end of turn \(confidence ([\d.]+)\)/.exec(body))) {
+      const t = get(id ?? newest);
+      t.eagerEnds = (t.eagerEnds ?? 0) + 1;
+    } else if (/^flux turn resumed/.test(body)) {
+      const t = get(id ?? newest);
+      t.resumed = (t.resumed ?? 0) + 1;
     } else if ((m = /^turn ended by (\d+)ms of quiet after ([\d.]+)s/.exec(body))) {
       const t = get(id ?? newest);
       Object.assign(t, { endedBy: 'quiet', endAt: at, quietMs: num(m[1]), audioS: num(m[2]) });
       ended.push(t.id);
     } else if (
       (m =
-        /^transcribe (\d+)ms for ([\d.]+)s of audio, peak (\S+?)dBFS(?:, (no words)|: (".*"))?$/.exec(
+        /^transcribe (\d+)ms for ([\d.]+)s of audio(?:, peak (\S+?)dBFS)?(?:, (no words)|: (".*"))?$/.exec(
           body,
         ))
     ) {
@@ -168,13 +194,17 @@ export function analyse(turns, { pauseMs = 500 } = {}) {
     // Silero reports the stop `pauseMs` of quiet after the last speech window; the quiet path ends `quietMs` after it.
     const sent = t.endedBy === 'smart-turn' ? t.checks.find((c) => c.result === 'sent') : null;
     const speechEnd =
-      t.endedBy === 'quiet'
-        ? t.endAt - quietBy32(t.quietMs)
-        : sent?.pausedAt !== undefined
-          ? sent.pausedAt - quietBy32(pauseMs)
-          : sent?.verdictAt !== undefined
-            ? sent.verdictAt - (sent.tookMs ?? 0) - quietBy32(pauseMs)
-            : undefined;
+      t.endedBy === 'flux'
+        ? t.fluxLastWordMs === undefined
+          ? undefined
+          : t.endAt - t.fluxLastWordMs
+        : t.endedBy === 'quiet'
+          ? t.endAt - quietBy32(t.quietMs)
+          : sent?.pausedAt !== undefined
+            ? sent.pausedAt - quietBy32(pauseMs)
+            : sent?.verdictAt !== undefined
+              ? sent.verdictAt - (sent.tookMs ?? 0) - quietBy32(pauseMs)
+              : undefined;
     t.speechEndAt = speechEnd;
     if (speechEnd !== undefined) {
       t.endLagMs = t.endAt - speechEnd; // from the last speech to the decision to send
@@ -197,6 +227,9 @@ export function analyse(turns, { pauseMs = 500 } = {}) {
     droppedSpeech: turns.filter((t) => t.dropped).length,
     endedBySmartTurn: real.filter((t) => t.endedBy === 'smart-turn').length,
     endedByQuiet: real.filter((t) => t.endedBy === 'quiet').length,
+    endedByFlux: real.filter((t) => t.endedBy === 'flux').length,
+    fluxEagerEnds: real.reduce((n, t) => n + (t.eagerEnds ?? 0), 0),
+    fluxResumed: real.reduce((n, t) => n + (t.resumed ?? 0), 0),
     possibleCutOffs: real.filter((t) => t.continuedBy).length,
     smartTurnChecks: real.reduce((n, t) => n + t.checks.length, 0),
     // Smart Turn said "not finished" and the quiet then ended the turn: the slow ends.
@@ -228,7 +261,9 @@ export function render({ turns, summary }, callId) {
     const scores =
       t.checks.map((c) => (c.score === undefined ? '?' : c.score.toFixed(2))).join(' → ') || 'none';
     out.push(
-      `${label(t.id)}  ${t.audioS ?? '?'}s  ended by ${t.endedBy ?? 'nothing'}  Smart Turn ${scores}${t.overReply ? '  (over a reply)' : ''}`,
+      t.endedBy === 'flux'
+        ? `${label(t.id)}  ${t.audioS ?? '?'}s  ended by Flux (confidence ${t.fluxConfidence.toFixed(2)}, ${t.fluxTrigger})${t.eagerEnds ? `  ${t.eagerEnds} eager` : ''}${t.resumed ? `  ${t.resumed} resumed` : ''}${t.overReply ? '  (over a reply)' : ''}`
+        : `${label(t.id)}  ${t.audioS ?? '?'}s  ended by ${t.endedBy ?? 'nothing'}  Smart Turn ${scores}${t.overReply ? '  (over a reply)' : ''}`,
     );
     out.push(
       `     end ${f(t.endLagMs)}ms · transcribe ${f(t.transcribeMs)}ms · send ${f(t.sendMs)}ms · speech end→sent ${f(t.sentLagMs)}ms · reply text ${f(t.replyTextMs)}ms · first sound ${f(t.firstSoundMs)}ms (speech end→sound ${f(t.toFirstSoundMs)}ms)`,
@@ -249,7 +284,7 @@ export function render({ turns, summary }, callId) {
     `  ${name.padEnd(26)} median ${f(x.median).padStart(6)}ms   p90 ${f(x.p90).padStart(6)}ms`;
   out.push(
     '',
-    `${s.turns} turns sent · ${s.endedBySmartTurn} ended by Smart Turn · ${s.endedByQuiet} by the quiet timer · ${s.possibleCutOffs} possible cut-offs · ${s.droppedSpeech} dropped bursts · ${s.smartTurnChecks} Smart Turn checks`,
+    `${s.turns} turns sent · ${s.endedBySmartTurn} ended by Smart Turn · ${s.endedByQuiet} by the quiet timer · ${s.endedByFlux} by Flux (${s.fluxEagerEnds} eager ends, ${s.fluxResumed} resumed) · ${s.possibleCutOffs} possible cut-offs · ${s.droppedSpeech} dropped bursts · ${s.smartTurnChecks} Smart Turn checks`,
     row('last speech → decision', s.endLagMs),
     row('transcribe', s.transcribeMs),
     row('send', s.sendMs),

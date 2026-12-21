@@ -8,7 +8,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore } from '../stores/chatStore.js';
+import { useChatStore } from '@patch/client';
 import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import type { WireEvent } from '@patch/wire';
@@ -41,6 +41,12 @@ const artifact = (chatId: string, artifactId: string, title: string, seq: number
 describe('ChatRoute — artifact chips', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-bar-empty');
+    useChatStore.getState().show('c-bar-multi');
+    useChatStore.getState().show('c-bar-click');
+    useChatStore.getState().show('c-bar-republish');
+    useChatStore.getState().show('c-chips-many');
+    useChatStore.getState().show('c-chips-archive');
   });
   afterEach(() => {
     delete (window as unknown as { patch?: unknown }).patch;
@@ -109,6 +115,12 @@ describe('ChatRoute — artifact chips', () => {
 describe('ChatRoute — artifact chips, many artifacts', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
+    useChatStore.getState().show('c-bar-empty');
+    useChatStore.getState().show('c-bar-multi');
+    useChatStore.getState().show('c-bar-click');
+    useChatStore.getState().show('c-bar-republish');
+    useChatStore.getState().show('c-chips-many');
+    useChatStore.getState().show('c-chips-archive');
   });
   afterEach(() => {
     vi.restoreAllMocks();

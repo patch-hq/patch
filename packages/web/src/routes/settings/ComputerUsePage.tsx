@@ -2,10 +2,11 @@
 // (spec/02 § Screen control), whether an agent is acting right now, and a Stop button that
 // cancels the action and closes the agent browser's windows (design/desktop-computer-use).
 
+import type { ComputerUseHost } from '@patch/client';
 import type { JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
-import { api, type ComputerUseHost } from '../../api/rest.js';
+import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { platformLabel } from './hostLabels.js';
 import { Group, Note, Row, SettingsPage } from './ui.js';

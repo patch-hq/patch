@@ -4,10 +4,10 @@
 
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
-import { useChatStore } from '../stores/chatStore';
+import { outbox, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
+import './outbox'; // registers the phone's delivery platform
 import { adviseNotes, checkHooks } from './hookCheck';
-import { outbox } from './outbox';
 
 export async function checkHeld(
   chatId: string,

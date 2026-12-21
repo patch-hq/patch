@@ -2,6 +2,7 @@
 // default judge for new goals, and the judge's prompts (links into Settings → Prompts). Account-wide
 // shared settings; every host applies them on its next judgement.
 
+import type { AccountPreferences } from '@patch/client';
 import React from 'react';
 import { SettingsSection } from '../SettingsSection';
 import { ModelChoice } from './ModelChoice';
@@ -12,7 +13,6 @@ import { Chips, WithSettings } from './ui';
 import { Row } from '../ui/Row';
 import { GOAL_STRICTNESS_LABELS, GOAL_STRINGENCIES, strictnessFromSetting } from '@patch/wire';
 import type { GoalStringency } from '@patch/wire';
-import type { AccountPreferences } from '../../api/rest';
 
 export function GoalsPage(): React.ReactElement {
   return (

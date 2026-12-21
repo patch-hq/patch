@@ -27,7 +27,7 @@ import {
   setCallMuted,
 } from './callControls';
 import { deriveChatTitle } from './labels';
-import { useChatStore } from '../stores/chatStore';
+import { useChatStore } from '@patch/client';
 import { outputsReady, useVoiceStore, type CallOutputs } from '../stores/voiceStore';
 
 /** Unsubscribe for the service's events (buttons, Android's doing, the outputs), while it is up. */

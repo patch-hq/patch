@@ -5,8 +5,7 @@
 
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { Href } from 'expo-router';
-import type { PadCreateBody, PadLibrary } from '../api/rest';
-import type { ChatRow } from '../stores/types';
+import { type ChatRow, type PadCreateBody, type PadLibrary } from '@patch/client';
 import { deriveChatTitle } from './labels';
 
 export const PATCH_APP = 'Patch';

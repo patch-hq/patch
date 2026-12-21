@@ -6,9 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { startVoiceAudioService } from '../src/lib/voiceAudioService';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
-import { usePresenceStore } from '../src/stores/presenceStore';
-import { useSettingsStore } from '../src/stores/settingsStore';
+import { callCommands, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import {
   deviceSpeechEngines,
@@ -19,8 +17,8 @@ import {
 } from '../src/lib/directCall';
 import { endVoiceCall, pauseVoiceCall, resumeVoiceCall } from '../src/lib/voiceCall';
 import { playCallSound, syncCallSoundLoop } from '../src/lib/callSounds';
-import { callCommands } from '../src/lib/callCommands';
 import { clearCalls, fakeHost, reviseCall, seedCall } from './testUtils/calls';
+import { putSettings } from './testUtils/settingsFixtures';
 
 /** What the call last asked of the working sound. */
 const workingSound = (): unknown =>
@@ -107,15 +105,13 @@ beforeEach(async () => {
   clearCalls();
   useVoiceStore.setState({ activeSession: null, callDirect: null, callPaused: null });
   usePresenceStore.setState({ hosts: {}, surfaceId: 's-phone' } as never);
-  useSettingsStore.setState({
-    data: {
-      preferences: {
-        ...DEFAULT_SHARED_SETTINGS,
-        // The account's direct-call setup: each device's own engines.
-        directCall: { stt: { engine: 'device' }, tts: { engine: 'device' } },
-      },
+  putSettings({
+    preferences: {
+      ...DEFAULT_SHARED_SETTINGS,
+      // The account's direct-call setup: each device's own engines.
+      directCall: { stt: { engine: 'device' }, tts: { engine: 'device' } },
     },
-  } as never);
+  });
   useChatStore.setState({
     chats: { c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 0 } } },
     timelines: { c1: [] },
@@ -336,9 +332,7 @@ describe('direct call refusals and pause', () => {
   });
 
   it('nothing picked yet opens Settings → Voice calls rather than failing', async () => {
-    useSettingsStore.setState({
-      data: { preferences: { ...DEFAULT_SHARED_SETTINGS } },
-    } as never);
+    putSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS } });
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     const pushInvitation = vi.spyOn(useUiStore.getState(), 'pushInvitation');
     const openSetup = vi.fn();
@@ -357,14 +351,12 @@ describe('direct call refusals and pause', () => {
   });
 
   it('On device calls on Android’s own speech', async () => {
-    useSettingsStore.setState({
-      data: {
-        preferences: {
-          ...DEFAULT_SHARED_SETTINGS,
-          directCall: { stt: { engine: 'device' }, tts: { engine: 'device' } },
-        },
+    putSettings({
+      preferences: {
+        ...DEFAULT_SHARED_SETTINGS,
+        directCall: { stt: { engine: 'device' }, tts: { engine: 'device' } },
       },
-    } as never);
+    });
     await start('c1', {
       mod: fakeModule().mod,
       mic: fakeMic().mic,

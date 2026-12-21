@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { groupByStatus, SIDEBAR_GROUPINGS } from '../src/lib/statusGroups';
-import type { ChatRow } from '../src/stores/types';
+import { type ChatRow } from '@patch/client';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {

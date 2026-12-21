@@ -5,9 +5,9 @@
 // hours at a time — before a drive, before an afternoon of plastering — not
 // configured once. It is account-wide, so every surface shows the same value.
 
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { Bell, Volume2 } from 'lucide-react';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { ensureVoiceReady } from '../lib/voiceReadiness.js';
 import { errorCopy } from '@patch/wire';

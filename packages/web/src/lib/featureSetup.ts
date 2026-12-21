@@ -9,10 +9,10 @@
 // `openFeatureSetup` is the entry point everything calls: the composer mic, a
 // call, read aloud, Getting started's "Set up dictation".
 
+import { type HostPresence, usePreferencesStore } from '@patch/client';
 import type { VoiceGap } from '@patch/wire/audio';
 import { PROVIDER_KEYS } from '@patch/wire';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
-import { type HostPresence } from '../stores/presenceStore.js';
 import { hostLabel } from '../routes/settings/hostScope.js';
 import { getDesktopBridge } from './desktopBridge.js';
 import { decodeSurfaceClaims } from './credential.js';
@@ -20,7 +20,6 @@ import { api } from '../api/rest.js';
 import { patchShared } from '../routes/settings/sharedWrite.js';
 import { sendToHost } from '../routes/settings/hostWrite.js';
 import { downloadLocalDictationModel } from './localDictationModel.js';
-import { usePreferencesStore } from '../stores/preferencesStore.js';
 
 export type FeatureSetupId = 'dictation' | 'calls' | 'readAloud' | 'voice';
 

@@ -23,9 +23,8 @@ import {
   flush,
   pickFromAddMenu,
 } from './testUtils/render';
-import { usePresenceStore } from '../src/stores/presenceStore';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '../src/stores/chatStore';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
@@ -108,7 +107,8 @@ let submitSpy: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   usePresenceStore.setState({
     connection: 'connected',
-    daemon: 'online',
+    hostOnline: true,
+    hostsSeeded: true,
     accountId: null,
     surfaceId: null,
   });
@@ -362,7 +362,7 @@ describe('Composer — camera (take a photo)', () => {
   });
 
   it('the + is disabled with a reason when the host is offline', () => {
-    usePresenceStore.setState({ connection: 'connected', daemon: 'offline' });
+    usePresenceStore.setState({ connection: 'connected', hostOnline: false, hostsSeeded: true });
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     const btn = findAllHost(r.root, byType('Pressable')).find((p) =>
       String(p.props['accessibilityLabel']).startsWith('Attach unavailable'),
@@ -538,7 +538,8 @@ describe('Composer — attach handler internal disabled guards (defensive, norma
   const offline = (): void =>
     usePresenceStore.setState({
       connection: 'connected',
-      daemon: 'offline',
+      hostOnline: false,
+      hostsSeeded: true,
       accountId: null,
       surfaceId: null,
     });
@@ -648,9 +649,8 @@ describe('Composer — upload-on-send', () => {
       await flush();
     });
     expect(uploadAttachmentSpy).toHaveBeenCalledWith('c1', {
-      uri: 'file:///doc.pdf',
       name: 'doc.pdf',
-      mimeType: 'application/pdf',
+      source: { uri: 'file:///doc.pdf', mimeType: 'application/pdf' },
     });
     expect(submitSpy).toHaveBeenCalledTimes(1);
   });

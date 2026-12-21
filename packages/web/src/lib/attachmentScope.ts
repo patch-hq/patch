@@ -1,10 +1,11 @@
-import { providerConnectedForModel, usePreferencesStore } from '../stores/preferencesStore.js';
-import { useChatStore } from '../stores/chatStore.js';
-import { usePresenceStore } from '../stores/presenceStore.js';
 import {
-  useComposerAttachmentStore,
-  type AttachmentTarget,
-} from '../stores/composerAttachmentStore.js';
+  useChatStore,
+  usePresenceStore,
+  providerConnectedForModel,
+  usePreferencesStore,
+} from '@patch/client';
+import { useAttachmentSending } from '../stores/attachmentSending.js';
+import type { AttachmentTarget } from '../stores/composerAttachmentStore.js';
 
 export interface AttachmentScope {
   /** The key the draft's attachments are held under. */
@@ -35,6 +36,6 @@ export function useAttachBlocked(
     usePreferencesStore((s) =>
       providerConnectedForModel(s.shared, selectedModel ?? storedModel),
     ) === false;
-  const resolving = useComposerAttachmentStore((s) => s.resolving[scopeKey] === true);
+  const resolving = useAttachmentSending((s) => s.resolving[scopeKey] === true);
   return offline || signedOut || resolving;
 }
