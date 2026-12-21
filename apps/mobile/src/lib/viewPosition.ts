@@ -2,7 +2,6 @@
 // app's routes and the surface-neutral page/position the wire carries.
 
 import type { ViewPositionTarget } from '@patch/client';
-import type { ViewPage } from '@patch/wire';
 
 /** The position a route stands for; null for screens with no cross-surface equivalent. */
 export function positionFromRoute(
