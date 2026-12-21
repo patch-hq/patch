@@ -77,13 +77,7 @@ import { Group, Pills, Row } from '../routes/settings/ui.js';
 import { Toggle } from './Toggle.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
-import {
-  savePrompts,
-  useChatStore,
-  useNow,
-  usePreference,
-  usePresenceStore,
-} from '@patch/client';
+import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
 

@@ -192,7 +192,9 @@ describe('UpdatesPage', () => {
       renderPage();
       await loaded();
       expect(screen.getByTestId('update-status')).toHaveTextContent('Up to date');
-      expect(screen.getByTestId('auto-update-toggle-row')).toHaveTextContent('Hosts and server update together');
+      expect(screen.getByTestId('auto-update-toggle-row')).toHaveTextContent(
+        'Hosts and server update together',
+      );
       expect(screen.queryByTestId('version-server')).toBeNull();
       expect(screen.getByTestId('version-last-updated')).not.toHaveTextContent('—');
       expect(screen.queryByTestId('update-all')).toBeNull();
@@ -236,7 +238,9 @@ describe('UpdatesPage', () => {
       await loaded();
       expect(screen.getByTestId('version-available')).toHaveTextContent('0.1.320');
       expect(screen.getByTestId('update-all-row')).toHaveTextContent(UPDATE_ALL_HINT);
-      expect(screen.getByTestId('auto-update-toggle-row')).not.toHaveTextContent('Hosts and server update together');
+      expect(screen.getByTestId('auto-update-toggle-row')).not.toHaveTextContent(
+        'Hosts and server update together',
+      );
       fireEvent.click(screen.getByTestId('update-all'));
       await waitFor(() =>
         expect(

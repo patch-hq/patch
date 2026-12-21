@@ -245,7 +245,6 @@ export function McpServersGroup(): JSX.Element {
   const servers = preferences.harnessMcpServers;
   const tokened = usePreferencesStore((s) => s.shared?.secrets.mcpTokens) ?? [];
   const groupsOff = preferences.voiceToolGroupsOff;
-  const agentGroupsOff = preferences.agentToolGroupsOff;
   const { read } = mcpToolsAcrossHosts(labelled(Object.values(hosts)));
   const screensOn = useExperimental('experimentalScreens');
 

@@ -141,7 +141,7 @@ describe('Move: choose', () => {
     await waitFor(() => expect(screen.queryByTestId('move-targets')).toBeNull());
     act(() => useServerMoveStore.getState().set(record({}, 0)));
     act(() => useServerMoveStore.getState().set(null));
-    expect(await screen.findByTestId('server-info')).toBeInTheDocument();
+    expect(await screen.findByTestId('server-machine')).toBeInTheDocument();
   });
 
   it('says the data size when it is large, and confirms it on start', async () => {
@@ -267,7 +267,7 @@ describe('Move: progress', () => {
     fireEvent.click(screen.getByTestId('move-done'));
     await waitFor(() => expect(post('/api/server-move/confirm')).toBe(true));
     act(() => useServerMoveStore.getState().set(null));
-    expect(await screen.findByTestId('server-info')).toBeInTheDocument();
+    expect(await screen.findByTestId('server-machine')).toBeInTheDocument();
   });
 
   it('says why a move failed', () => {

@@ -2,7 +2,7 @@
 // menu's "Advanced" fold (spec/14 § Sidebar ordering).
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import { SettingsPageFrame, spySave } from './helpers/settingsFrame.js';
+import { SettingsPageFrame } from './helpers/settingsFrame.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 describe('Settings → Chats → Order projects by', () => {

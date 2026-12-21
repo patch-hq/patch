@@ -8,7 +8,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import type { MemoryDetail } from '@patch/wire';
 import { scopeLabel } from '../routes/settings/MemoriesRows.js';
-import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { MEMORIES_CHANGED_EVENT } from '../connection/accountEvents.js';
 import { setActiveWs } from '../api/ws.js';
 import {

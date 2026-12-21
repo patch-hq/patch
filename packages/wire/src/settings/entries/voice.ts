@@ -75,12 +75,14 @@ export const VOICE_ENTRIES = {
     hint: 'Higher ignores more background noise but may miss quiet speech.',
     step: 0.05,
     default: DEFAULT_VAD_THRESHOLD,
+    when: direct,
   }),
   'direct-vad-min-speech': number({
     path: 'directCallMinSpeechMs',
     label: 'Shortest speech that counts',
     unit: 'ms',
     default: DEFAULT_MIN_SPEECH_MS,
+    when: direct,
   }),
   'direct-turn-complete': number({
     path: 'directCallTurnComplete',
@@ -88,6 +90,7 @@ export const VOICE_ENTRIES = {
     hint: "Smart Turn's confidence that you have finished before what you said is sent. Higher waits longer.",
     step: 0.01,
     default: TURN_COMPLETE,
+    when: direct,
   }),
   'stt-no-speech': number({
     path: 'sttNoSpeechThreshold',
@@ -95,6 +98,7 @@ export const VOICE_ENTRIES = {
     hint: 'A transcribed segment the speech model itself rates this likely to be silence or noise is dropped. Lower drops more.',
     step: 0.05,
     default: DEFAULT_NO_SPEECH_THRESHOLD,
+    when: direct,
   }),
   'stt-logprob': number({
     path: 'sttLogprobThreshold',
@@ -102,6 +106,7 @@ export const VOICE_ENTRIES = {
     hint: 'A transcribed segment whose words the speech model is less sure of than this is dropped. Higher drops more.',
     step: 0.1,
     default: DEFAULT_LOGPROB_THRESHOLD,
+    when: direct,
   }),
   'direct-interrupt': number({
     path: 'directCallInterruptMinSpeechMs',

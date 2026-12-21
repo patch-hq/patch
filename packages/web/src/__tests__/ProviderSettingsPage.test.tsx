@@ -5,8 +5,10 @@ import { spySave } from './helpers/settingsFrame.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { ClaudeSettingsEditor, ProviderOwnSettings } from '../routes/settings/ProviderSettingsGroups.js';
-import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
+import {
+  ClaudeSettingsEditor,
+  ProviderOwnSettings,
+} from '../routes/settings/ProviderSettingsGroups.js';
 
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 

@@ -9,11 +9,16 @@
 
 import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
 import { spySave } from './helpers/settingsFrame.js';
-import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import type { McpServerConfig } from '@patch/wire';
-import { envToLines, joinCommandLine, mcpListProblem, parseEnvLines, splitCommandLine } from '../routes/settings/McpGroups.js';
-import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
+import {
+  envToLines,
+  joinCommandLine,
+  mcpListProblem,
+  parseEnvLines,
+  splitCommandLine,
+} from '../routes/settings/McpGroups.js';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
@@ -252,9 +257,7 @@ describe('Settings → Tools', () => {
     expect(screen.getByTestId('mcp-editor')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('mcp-editor-remove'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await waitFor(() =>
-      expect(patch).toHaveBeenCalledWith({ harnessMcpServers: [DEVTOOLS] }),
-    );
+    await waitFor(() => expect(patch).toHaveBeenCalledWith({ harnessMcpServers: [DEVTOOLS] }));
     await waitFor(() => expect(screen.queryByTestId('mcp-editor')).toBeNull());
   });
 });

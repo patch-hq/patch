@@ -27,9 +27,9 @@ function ServerError({ error }: { error: Error | null }): JSX.Element | null {
 
 export function ServerInfoRows(): JSX.Element {
   const { data, error } = useServerInfo();
+  if (error !== null) return <ServerError error={error} />;
   return (
     <>
-      <ServerError error={error} />
       <Row title="Running on" testid="server-machine">
         <span className="set-val">{data?.machine ?? '—'}</span>
       </Row>
