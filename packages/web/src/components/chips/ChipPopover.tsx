@@ -24,6 +24,7 @@ export function ChipPopover({
       label={label}
       testId={testId}
       className="chip-popover"
+      maxHeight={Math.round(window.innerHeight * 0.6)}
     >
       {children}
     </Popover>

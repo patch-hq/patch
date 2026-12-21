@@ -67,7 +67,7 @@ test('a stuck update says what failed, and Try again updates the host', async ({
       outcome: { result: 'rolled-back', code: 'probation', message: 'exit 1', at: 1 },
     },
   );
-  await expect(page.getByTestId('needs-update')).toHaveText(
+  await expect(page.getByTestId('needs-update-banner')).toHaveText(
     /dev-host can’t update to 1\.1\.3500.*exit 1.*Try again/,
   );
   await page.getByTestId('needs-update-button').click();

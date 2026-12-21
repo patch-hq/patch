@@ -110,7 +110,6 @@
 }
 .chip-popover {
   width: min(480px, calc(100vw - 16px));
-  max-height: 60vh;
   padding: 6px;
 }
 .chip-popover-head {
