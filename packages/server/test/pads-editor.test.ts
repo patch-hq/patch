@@ -460,12 +460,10 @@ describe('pad editor in a browser', () => {
     await page.goto(frameUrl);
     const design = page.frameLocator('#frame');
     await design.locator('#t').waitFor();
-    const layoutWidth = () => design.locator('body').evaluate(() => window.innerWidth);
+    const layoutWidth = () => design.locator('html').evaluate((h) => h.clientWidth);
     expect(await layoutWidth()).toBe(1024);
     expect(await page.locator('#wrap').getAttribute('data-scale')).toBe(String(390 / 1024));
-    expect(
-      await page.evaluate(() => document.getElementById('stage')!.scrollWidth <= innerWidth),
-    ).toBe(true);
+    expect(await page.locator('#stage').evaluate((s) => s.scrollWidth <= s.clientWidth)).toBe(true);
     await page.locator('[data-device="phone"]').tap();
     await expect.poll(layoutWidth).toBe(390);
     expect(await page.locator('#wrap').getAttribute('data-scale')).toBe('1');
