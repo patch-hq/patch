@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SHARED_SETTINGS, SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, SNOOZE_UNTIL_COMPLETE, errorCopy } from '@patch/wire';
 import {
   api,
   chatsInProject,
@@ -131,7 +131,10 @@ describe('submitCustomSnooze', () => {
     submitCustomSnooze('2000-01-01 00:00', onPick);
     submitCustomSnooze('tomorrow', onPick);
     expect(onPick).not.toHaveBeenCalled();
-    expect(toasts.errors.map((e) => e.title.text)).toEqual(['Time in the past', 'Choose a time']);
+    expect(toasts.errors.map((e) => e.title)).toEqual([
+      errorCopy.title('timeInPast'),
+      errorCopy.title('chooseTime'),
+    ]);
   });
 });
 
