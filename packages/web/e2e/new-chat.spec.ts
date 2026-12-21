@@ -443,10 +443,10 @@ test.describe('new chat header', () => {
     await expect(page.getByTestId('new-chat-main')).toHaveCount(0);
   });
 
-  // spec/12 § Principles — one surface per failure. A refused spawn used to say
-  // the same sentence twice: the toast, plus an unstyled paragraph at the top of
-  // the chat panel. Two copies of one message read as a glitch.
-  test('a refused spawn shows the message ONCE, in the styled toast', async ({ page }) => {
+  // A refused spawn is a change the server answered with a refusal: it stays
+  // on the chat it belongs to as one "Not sent" line with the host's reason, and
+  // does not also raise a toast.
+  test('a refused spawn shows the reason once, on the chat, with no toast', async ({ page }) => {
     const MESSAGE = 'folder does not exist on the host: /home/tom/projects/portfolio';
     await page.route('**/api/chats', (r) =>
       r.fulfill({
@@ -456,9 +456,6 @@ test.describe('new chat header', () => {
       }),
     );
     await page.goto(NEW);
-    // Folder is MRU-seeded by the harness, so the send goes straight to spawn —
-    // once the seeded folder has landed (the pill shows it) and the typed text has held.
-    await expect(page.getByTestId('new-chat-folder-pill')).toBeVisible();
     const composer = page.getByTestId('composer-input');
     await expect(async () => {
       await composer.fill('my first message');
@@ -467,43 +464,12 @@ test.describe('new chat header', () => {
     }).toPass({ timeout: 20_000 });
     await composer.press('Enter');
 
-    const SENTENCE = 'Folder not found';
-    const toast = page.locator('.toast');
-    await expect(toast).toHaveCount(1);
-    await expect(toast.locator('.t-title')).toHaveText(SENTENCE);
-    // The toast announces it; the failed chat kept for the message holds the
-    // only other copy (spec/14 § New chat drafts).
-    await expect(page.getByText(SENTENCE, { exact: true })).toHaveCount(2);
-    await expect(page.getByTestId('new-chat-failed-error')).toHaveText(SENTENCE);
-    await expect(page.getByTestId('new-chat-error')).toHaveCount(0);
-
-    // The one surviving surface is STYLED, not a bare paragraph: it has the
-    // toast's fill, border and radius rather than the page background.
-    const style = await toast.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return {
-        background: cs.backgroundColor,
-        borderWidth: cs.borderTopWidth,
-        radius: cs.borderTopLeftRadius,
-      };
-    });
-    expect(style.background).not.toBe('rgba(0, 0, 0, 0)');
-    expect(parseFloat(style.borderWidth)).toBeGreaterThan(0);
-    expect(parseFloat(style.radius)).toBeGreaterThan(0);
-
-    // Still on /chats/new with the typed message restored — the failure did not
-    // eat the first message.
-    await expect(page.getByTestId('new-chat-main')).toBeVisible();
-    await expect(composer).toHaveValue('my first message');
+    await expect(page.getByTestId('delivery-failed').first()).toContainText(`Not sent: ${MESSAGE}`);
+    await expect(page.locator('.toast')).toHaveCount(0);
   });
 
-  // The server collapses a fast host rejection into a synchronous 400 and
-  // hands the host's own paragraph straight through. That paragraph is
-  // written for whoever wrote the host, so the toast must replace it — not
-  // repeat it — while keeping it (spec/12 § Principles).
-  test('a dispatch failure replaces the host paragraph with one sentence, code as the detail', async ({
-    page,
-  }) => {
+  // The host's own paragraph is the reason, shown once, on the chat.
+  test('a dispatch failure shows the host reason on the chat, with no toast', async ({ page }) => {
     const PARAGRAPH =
       'host dev-daemon-1 has never read a model catalogue, so it has no last-used model; ' +
       'name a model on the spawn or connect the backend credential on that host';
@@ -516,26 +482,14 @@ test.describe('new chat header', () => {
     );
     await page.goto(NEW);
     const composer = page.getByTestId('composer-input');
-
-    // The harness has no backend, so unrelated background errors also stay up: pick ours.
-    const toast = page.locator('.toast', { hasText: 'Choose a model' });
-    // A send pressed while the page is still settling can be lost to a reload; send again.
     await expect(async () => {
       await composer.fill('my first message');
       await composer.press('Enter');
-      await expect(toast.locator('.t-title')).toHaveText('Choose a model', { timeout: 3000 });
+      await expect(page.getByTestId('delivery-failed').first()).toContainText(PARAGRAPH, {
+        timeout: 3000,
+      });
     }).toPass({ timeout: 20_000 });
-    // The title is the one sentence; the code and the host's own words are the
-    // single detail line beneath it (full text on hover), not part of the title.
-    const detail = page.getByTestId('toast-detail');
-    await expect(detail).toContainText('no_model_catalogue');
-    await expect(detail).toHaveAttribute('title', new RegExp(PARAGRAPH.slice(0, 30)));
-    await expect(toast.locator('.t-title')).not.toContainText(PARAGRAPH);
-    // An error stays until it is dismissed.
-    await page.waitForTimeout(5000);
-    await expect(toast).toBeVisible();
-    await toast.getByLabel('Dismiss').click();
-    await expect(toast).toHaveCount(0);
+    await expect(page.locator('.toast')).toHaveCount(0);
   });
 
   // Todoist: "the new message should immediately appear in chat for a new

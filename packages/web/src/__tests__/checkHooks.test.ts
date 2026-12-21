@@ -75,13 +75,19 @@ describe('checkHooks skips all work when no user_message hook is enabled', () =>
 });
 
 describe('checkHooks never throws — a failed check sends with a note', () => {
-  it.each([502, 503, 504])('reports an HTTP %i as the server being unreachable', async (status) => {
-    fetchMock.mockResolvedValueOnce(enabledList());
-    fetchMock.mockResolvedValueOnce(new Response('Bad Gateway', { status }));
-    await expect(api.checkHooks('c1', 'hi')).resolves.toEqual(
-      failedNote(new RegExp(`Patch server unreachable \\(HTTP ${status}\\)`)),
-    );
-  });
+  it.each([502, 503, 504])(
+    'holds an HTTP %i proxy page like no answer, then checks',
+    async (status) => {
+      usePresenceStore.getState().setConnection('reconnecting');
+      fetchMock.mockResolvedValueOnce(enabledList());
+      fetchMock.mockResolvedValueOnce(new Response('Bad Gateway', { status }));
+      fetchMock.mockResolvedValueOnce(jsonResponse({ decision: 'pass', results: [] }, 200));
+      const done = api.checkHooks('c1', 'hi');
+      await new Promise((r) => setTimeout(r, 30));
+      usePresenceStore.getState().setConnection('connected');
+      await expect(done).resolves.toMatchObject({ decision: 'pass' });
+    },
+  );
 
   it('keeps the server-supplied error for a JSON failure', async () => {
     fetchMock.mockResolvedValueOnce(enabledList());

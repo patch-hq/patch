@@ -212,18 +212,6 @@ function PlainFileEditor({
     return () => URL.revokeObjectURL(url);
   }, [rawBlob]);
 
-  useEffect(() => {
-    if (rawBlobError) onError((rawBlobError as Error).message);
-  }, [rawBlobError, onError]);
-  useEffect(() => {
-    if (fileContentError) onError((fileContentError as Error).message);
-  }, [fileContentError, onError]);
-  useEffect(() => {
-    if (headContentError && !isNoHeadBaseline(headContentError)) {
-      onError((headContentError as Error).message);
-    }
-  }, [headContentError, onError]);
-
   // Draft is IN MEMORY ONLY, same convention the old rail's `browseByChat`
   // draft used — lost on tab close/reload, never written to
   // `localStorage`. Local `useState` gets that for free: nothing persists it.

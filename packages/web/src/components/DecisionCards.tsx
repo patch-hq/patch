@@ -3,10 +3,10 @@
 // first; one tap on a yes/no button or a single-choice row answers with it. Multi-choice and text
 // cards answer with Send. Settling a card steps to the next.
 
+import { usePad } from '../lib/pads.js';
 import type { JSX, KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
-import { useQuery } from '@tanstack/react-query';
 import {
   Check,
   ChevronLeft,
@@ -248,14 +248,14 @@ function RefChip({
 
 /** A Pad named on a card shows as its preview; it opens in a tab like any Pad link. */
 function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Element {
-  const pad = useQuery({ queryKey: ['pad', padId], queryFn: () => api.getPad(padId) });
-  if (pad.isError) {
+  const { pad, error } = usePad(padId);
+  if (pad === undefined && error !== null) {
     // The Pad could not be read (deleted, or another chat's): the chip still opens it and says why.
     return (
       <OpenableLink
         className="chip dc-ref"
         data-testid="decision-ref"
-        title={pad.error instanceof Error ? pad.error.message : String(pad.error)}
+        title={error}
         opens={{ kind: 'pad', padId }}
         intent="add"
       >
@@ -267,7 +267,7 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
       </OpenableLink>
     );
   }
-  const thumb = pad.data?.thumbUrl ?? null;
+  const thumb = pad?.thumbUrl ?? null;
   return (
     <OpenableLink
       className={thumb ? 'dc-pad' : 'chip dc-ref'}

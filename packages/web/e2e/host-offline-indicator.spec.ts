@@ -35,23 +35,6 @@ test.describe('host offline indicator', () => {
     );
   });
 
-  test('the daemon-offline banner appears on a non-chat route (Jobs), not only inside an open chat', async ({
-    page,
-  }) => {
-    await page.goto(JOBS_ROUTE);
-    await expect(page.getByTestId('jobs-route')).toBeVisible();
-    await expect(page.getByTestId('daemon-offline-banner')).toHaveCount(0);
-
-    await setHostOnline(page, false);
-    await expect(page.getByTestId('daemon-offline-banner')).toBeVisible();
-    await expect(page.getByTestId('daemon-offline-banner')).toContainText('No host is online');
-
-    // And clears once the host is back, without leaving the Jobs page.
-    await setHostOnline(page, true);
-    await expect(page.getByTestId('daemon-offline-banner')).toHaveCount(0);
-    await expect(page.getByTestId('jobs-route')).toBeVisible();
-  });
-
   test('the sidebar connection dot goes offline-styled when the host drops, even though the WS link stays connected', async ({
     page,
   }) => {

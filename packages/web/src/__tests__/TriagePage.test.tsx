@@ -1,3 +1,4 @@
+import { api as sharedApi } from '@patch/client';
 // spec/14 § Triage — every waiting chat as a card with the chat's own composer.
 import { serverRead } from '@patch/client/testing';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
@@ -24,7 +25,6 @@ import { HistoryLedger, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 vi.mock('../api/rest.js', () => ({
   api: {
     skills: vi.fn(async () => ({ skills: [] })),
-    readChats: vi.fn(async () => ({ done: 1, skipped: [] })),
     checkHooks: vi.fn(async () => ({ decision: 'pass' as const, results: [] })),
     markChatReportsDone: vi.fn(async () => ({ ok: true })),
   },
@@ -85,6 +85,7 @@ async function reply(card: HTMLElement, text: string): Promise<void> {
 }
 
 beforeEach(() => {
+  vi.spyOn(sharedApi, 'readChats').mockResolvedValue({ done: 1, skipped: [] });
   localStorage.clear();
   useLayoutStore.setState(useLayoutStore.getInitialState(), true);
   resetTriageSession();
@@ -205,7 +206,7 @@ describe('TriagePage', () => {
     mount();
     fireEvent.click(within(cards()[1]!).getByTestId('triage-mark-read'));
     await waitFor(() => expect(titles()).toEqual(['first chat']));
-    expect(api.readChats).toHaveBeenCalledWith(['b']);
+    await waitFor(() => expect(sharedApi.readChats).toHaveBeenCalledWith(['b'], expect.anything()));
     expect(ws.send).not.toHaveBeenCalled();
     cleanup();
     mount();

@@ -1,3 +1,4 @@
+import { api as sharedApi } from '@patch/client';
 // Sidebar multi-select — patch/todo.md "shift click should select multiple",
 // spec/14 § Sidebar → Selecting multiple rows (shift-click).
 //
@@ -16,7 +17,6 @@ import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
-import { api } from '../api/rest.js';
 import { goalSetOf } from '@patch/client/testing';
 
 function rowFixture(overrides: Partial<ChatRow> = {}): ChatRow {
@@ -157,7 +157,7 @@ describe('Sidebar — shift-click multi-select', () => {
 
   it('bulk archive confirms in the app modal first, naming the count', async () => {
     seedFour();
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(sharedApi, 'archiveChat').mockResolvedValue({ ok: true });
     const nativeConfirm = vi.spyOn(window, 'confirm');
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
@@ -174,7 +174,7 @@ describe('Sidebar — shift-click multi-select', () => {
   it('bulk archive warns once when the selection includes a chat with an open goal', async () => {
     seedFour();
     useChatStore.getState().patchRow('r3', { goalSet: goalSetOf('ship it') });
-    vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    vi.spyOn(sharedApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
     shiftClick('chat-row-r3');
@@ -185,7 +185,7 @@ describe('Sidebar — shift-click multi-select', () => {
 
   it('cancelling the archive confirm archives nothing and keeps the selection', async () => {
     seedFour();
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(sharedApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
     shiftClick('chat-row-r3');
@@ -200,37 +200,23 @@ describe('Sidebar — shift-click multi-select', () => {
 
   it('bulk archive archives every selected chat and clears the selection', async () => {
     seedFour();
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(sharedApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
     shiftClick('chat-row-r3');
     fireEvent.click(screen.getByTestId('selection-archive'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await waitFor(() => {
-      expect(archiveSpy).toHaveBeenCalledWith('r2', true);
+      expect(archiveSpy).toHaveBeenCalledWith('r2', true, expect.anything());
     });
-    expect(archiveSpy).not.toHaveBeenCalledWith('r1', true);
-    expect(archiveSpy).toHaveBeenCalledWith('r3', true);
+    expect(archiveSpy).not.toHaveBeenCalledWith('r1', true, expect.anything());
+    expect(archiveSpy).toHaveBeenCalledWith('r3', true, expect.anything());
     expect(useSelectionStore.getState().selected).toEqual([]);
-  });
-
-  it('a failed bulk archive reverts that row and toasts (no silent failure)', async () => {
-    seedFour();
-    vi.spyOn(api, 'archiveChat').mockRejectedValue(new Error('offline'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('chat-row-r2'), { button: 0 });
-    shiftClick('chat-row-r3');
-    fireEvent.click(screen.getByTestId('selection-archive'));
-    fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await waitFor(() => {
-      expect(useChatStore.getState().chats['r2']?.status).toBe('active');
-    });
-    expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
   });
 
   it('bulk delete confirms in the app modal first, then soft-deletes each chat', async () => {
     seedFour();
-    const deleteSpy = vi.spyOn(api, 'deleteChat').mockResolvedValue(undefined as never);
+    const deleteSpy = vi.spyOn(sharedApi, 'deleteChat').mockResolvedValue(undefined as never);
     const nativeConfirm = vi.spyOn(window, 'confirm');
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r1'), { button: 0 });
@@ -239,9 +225,9 @@ describe('Sidebar — shift-click multi-select', () => {
     expect(nativeConfirm).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await waitFor(() => {
-      expect(deleteSpy).toHaveBeenCalledWith('r1');
+      expect(deleteSpy).toHaveBeenCalledWith('r1', expect.anything());
     });
-    expect(deleteSpy).toHaveBeenCalledWith('r2');
+    expect(deleteSpy).toHaveBeenCalledWith('r2', expect.anything());
     expect(useSelectionStore.getState().selected).toEqual([]);
   });
 
@@ -259,7 +245,7 @@ describe('Sidebar — shift-click multi-select', () => {
 
   it('cancelling the delete confirm deletes nothing', async () => {
     seedFour();
-    const deleteSpy = vi.spyOn(api, 'deleteChat').mockResolvedValue(undefined as never);
+    const deleteSpy = vi.spyOn(sharedApi, 'deleteChat').mockResolvedValue(undefined as never);
     renderInRouter();
     fireEvent.click(screen.getByTestId('chat-row-r1'), { button: 0 });
     shiftClick('chat-row-r2');

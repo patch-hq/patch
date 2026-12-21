@@ -52,14 +52,12 @@ import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
-import { OfflineBanner } from './components/OfflineBanner.js';
-import { HostOfflineBanner } from './components/HostOfflineBanner.js';
+import { OfflineLine } from './components/OfflineLine.js';
 import {
   callCommands,
   chatPlatform,
   outbox,
   useChatStore,
-  useOutageStore,
   usePresenceStore,
   useBrowserHandoffStore,
   useRemotePositionStore,
@@ -3354,7 +3352,6 @@ useChatStore.getState().applyEvents([
 Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: cancelVoiceNote });
 (window as unknown as { __presenceStore?: typeof usePresenceStore }).__presenceStore =
   usePresenceStore;
-(window as unknown as { __outageStore?: typeof useOutageStore }).__outageStore = useOutageStore;
 (window as unknown as { __serverMoveStore?: typeof useServerMoveStore }).__serverMoveStore =
   useServerMoveStore;
 // Exposed so specs can play a `settings.changed` (spec/03 § Settings) the way
@@ -5337,8 +5334,7 @@ function Harness(): JSX.Element {
   // the DOM is byte-for-byte what it was, and no column measurement moves.
   const withChrome = (
     <>
-      <OfflineBanner />
-      <HostOfflineBanner />
+      <OfflineLine />
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />

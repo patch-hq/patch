@@ -130,7 +130,7 @@ describe('a refused request', () => {
 
   it('names only the status when the body says nothing', async () => {
     expect((await failure(new Response('', { status: 500 }))).message).toBe('HTTP 500');
-    expect((await failure(new Response('plain', { status: 502 }))).message).toBe('HTTP 502');
+    expect((await failure(new Response('plain', { status: 500 }))).message).toBe('HTTP 500');
     expect((await failure(json({ message: 'm' }, 400))).message).toBe('HTTP 400: m');
   });
 

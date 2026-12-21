@@ -5,13 +5,14 @@ import { hrefOf } from '../../layout/url.js';
 import { openClicks } from '../../lib/useOpenable.js';
 import { startCall } from '../../lib/voiceController.js';
 import { focusedChatId } from '../../model/select.js';
-import { type ChatRow, useChatStore, useExperimental } from '@patch/client';
+import { type ChatRow, useChatStore, useExperimental, useLinkDown } from '@patch/client';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { VoiceNoteButton } from './VoiceNoteButton.js';
 
 /** The Manager's pinned slot: a link to its chat plus a voice note and a call. */
 export function ManagerRow(): JSX.Element | null {
   const enabled = useExperimental('experimentalManager');
+  const linkDown = useLinkDown();
   const row = useChatStore((s): ChatRow | null => {
     const r = s.chats[SPECIAL_THREAD_IDS.manager];
     return r !== undefined && r.awaitingState !== true ? r : null;
@@ -46,7 +47,8 @@ export function ManagerRow(): JSX.Element | null {
       <button
         type="button"
         className="mic-btn"
-        title="Call"
+        title={linkDown ? 'Calls need a connection' : 'Call'}
+        disabled={linkDown}
         aria-label="call"
         data-testid="row-call"
         onClick={() => void startCall(row.chatId)}

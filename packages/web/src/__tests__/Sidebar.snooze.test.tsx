@@ -1,3 +1,4 @@
+import { api as sharedApi } from '@patch/client';
 // The sidebar side of snooze (spec/14 § Chat lifecycle → Snooze + Snoozed
 // section): a chat snoozed into the future leaves the active list and lives in
 // the collapsed Snoozed section with its wake time and an Unsnooze control; the
@@ -11,7 +12,6 @@ import { Sidebar } from '../components/Sidebar.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
 
 const NOW = 1_700_000_000_000;
 
@@ -66,7 +66,7 @@ describe('Sidebar — snoozed chats', () => {
     useUiStore.getState().setAttentionOnly(false);
     useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
-    vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    vi.spyOn(sharedApi, 'snoozeChat').mockResolvedValue(undefined as never);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
   });
   afterEach(() => {
