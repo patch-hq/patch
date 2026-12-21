@@ -1,6 +1,6 @@
 // A toolbar button with a pop-up under it, dismissed by a click off it or Esc
 // (spec/14 § Dismissing pop-ups). The one owner of that for the view's menus.
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useRef, useState, type JSX, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 
@@ -20,14 +20,6 @@ export function QueryMenu({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const popupRef = useRef<HTMLDivElement | null>(null);
   useDismissOnClickOff(open, [popupRef, triggerRef], () => setOpen(false));
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
   return (
     <div className="cq-menu">
       <button

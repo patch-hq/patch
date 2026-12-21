@@ -173,11 +173,6 @@ export function ContextMenu({
     }
 
     function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-        return;
-      }
       const inSearch = e.target instanceof HTMLInputElement;
       if (inSearch && e.key === 'Enter') {
         e.preventDefault();

@@ -4,7 +4,8 @@
 // ("YYYY-MM-DDTHH:mm", empty = unset), so callers don't change. The text box
 // also accepts typing; the calendar button opens the popover.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
+import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { CalendarDays } from 'lucide-react';
 import { TimeDial } from './TimeDial.js';
 
@@ -65,14 +66,7 @@ export function DateTimeField({
   });
   const rootRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    function onDown(e: MouseEvent): void {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [open]);
+  useDismissOnClickOff(open, [rootRef], () => setOpen(false));
 
   const time = parsed ? `${pad(parsed.hh)}:${pad(parsed.mm)}` : DEFAULT_TIME;
   const shown = draft ?? (parsed ? `${ymd(parsed.y, parsed.m, parsed.d)} ${time}` : '');
