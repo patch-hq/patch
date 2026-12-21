@@ -95,7 +95,7 @@ function setup(opts: {
     now: () => NOW,
     generateChatId: () => 'chat-credit',
     // Nowhere to fail over to: every key on this host is spent. This is the
-    // answer the real rotation gave 48 times.
+    // answer the account chooser gave 48 times.
   });
   // On, as it is on the hosts this happened to — it is what the Mac's
   // "scheduling auto-resume" line comes from. The runner defaults it off, so a
