@@ -56,8 +56,8 @@ describe('Claude on Amazon Bedrock accounts (spec/10 § Backend credentials)', (
     expect(SharedSettings.parse(older).backgroundAccount).toBe('auto');
     expect(DEFAULT_SHARED_SETTINGS.backgroundAccount).toBe('auto');
     // A patch that does not name it does not set it.
-    expect(SharedSettingsPatch.parse({ experimentalFeatures: true })).toEqual({
-      experimentalFeatures: true,
+    expect(SharedSettingsPatch.parse({ experimentalTerminal: true })).toEqual({
+      experimentalTerminal: true,
     });
   });
 

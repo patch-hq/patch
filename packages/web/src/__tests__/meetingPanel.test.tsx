@@ -11,7 +11,6 @@ import {
   ActionsList,
   actionSource,
   MeetingSwitches,
-  PromptBlock,
   feedTopics,
   justSaid,
   topicSpanLabel,
@@ -220,20 +219,5 @@ describe('action source', () => {
     fireEvent.click(screen.getByTestId('meeting-action-toggle'));
     expect(screen.getByTestId('meeting-action-topic').textContent).toBe('Discussion: Pricing');
     expect(screen.getByTestId('meeting-action-excerpt').textContent).toContain('Unknown 1:');
-  });
-});
-
-describe('PromptBlock', () => {
-  afterEach(cleanup);
-  it('disables Save for a blank or unchanged draft', () => {
-    render(<PromptBlock k="now" />);
-    fireEvent.click(screen.getByTestId('meeting-prompt-open-now'));
-    const save = screen.getByTestId('meeting-prompt-save') as HTMLButtonElement;
-    const box = screen.getByTestId('meeting-prompt-text');
-    expect(save.disabled).toBe(true);
-    fireEvent.change(box, { target: { value: '   ' } });
-    expect(save.disabled).toBe(true);
-    fireEvent.change(box, { target: { value: 'Only a headline.' } });
-    expect(save.disabled).toBe(false);
   });
 });

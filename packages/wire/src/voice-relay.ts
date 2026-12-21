@@ -26,18 +26,3 @@ export interface VoiceRelayInstructions {
   unprompted: string;
   failure: string;
 }
-
-/** The relay instructions out of the shared settings. */
-export function relayFrom(shared: {
-  voiceRelayHandoffAnswer: string;
-  voiceRelayChatReply: string;
-  voiceRelayUnprompted: string;
-  voiceRelayFailure: string;
-}): VoiceRelayInstructions {
-  return {
-    handoffAnswer: shared.voiceRelayHandoffAnswer,
-    chatReply: shared.voiceRelayChatReply,
-    unprompted: shared.voiceRelayUnprompted,
-    failure: shared.voiceRelayFailure,
-  };
-}

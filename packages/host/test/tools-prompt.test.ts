@@ -1,12 +1,7 @@
-// toolsPrompt.ts: the built-in patch-tools guidance, and what a Settings save
-// of it stores.
+// toolsPrompt.ts: the built-in patch-tools guidance.
 
 import { describe, it, expect } from 'vitest';
-import {
-  getPatchToolsPrompt,
-  toolsPromptForCodex,
-  toolsPromptOverride,
-} from '../src/toolsPrompt.js';
+import { getPatchToolsPrompt, toolsPromptForCodex } from '../src/toolsPrompt.js';
 
 describe('getPatchToolsPrompt', () => {
   it("says what patch's tools are for, and nothing about any particular host", () => {
@@ -23,21 +18,6 @@ describe('getPatchToolsPrompt', () => {
 describe('restart guidance', () => {
   it('tells the agent background work dies when patch restarts its session', () => {
     expect(getPatchToolsPrompt()).toContain('every background process you started');
-  });
-});
-
-describe('toolsPromptOverride: what a Settings save stores', () => {
-  it('null restores the built-in default', () => {
-    expect(toolsPromptOverride(null)).toBeUndefined();
-  });
-
-  it("saving the default's own text stores nothing, so later guidance still arrives", () => {
-    expect(toolsPromptOverride(getPatchToolsPrompt())).toBeUndefined();
-  });
-
-  it('an edit is kept, and so is an empty field (guidance turned off)', () => {
-    expect(toolsPromptOverride('# Mine')).toBe('# Mine');
-    expect(toolsPromptOverride('')).toBe('');
   });
 });
 

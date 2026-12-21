@@ -119,8 +119,6 @@ export interface HostDescriptionInput {
    */
   chatNameInterval?: number | undefined;
   autoJobs: AutoJobSettings;
-  /** Whether this host auto-resumes turns blocked by a rate limit. */
-  autoResumeRateLimit?: boolean | undefined;
   /**
    * Whether an unanswered question on this host expires, and the window in
    * seconds (spec/02 § Questions are not approvals). Stated together or not at
@@ -129,10 +127,6 @@ export interface HostDescriptionInput {
    */
   questionExpiry?: boolean | undefined;
   questionExpirySeconds?: number | undefined;
-  /** Per-host system prompt override for the Claude harness (Task 3). */
-  harnessSystemPrompt?: string | undefined;
-  /** Per-host override of the built-in patch-tools prompt; absent = default. */
-  harnessToolsPrompt?: string | undefined;
   /** The built-in patch-tools prompt, so a surface need not ship a copy. */
   harnessToolsPromptDefault?: string | undefined;
   /** Each Patch tool's built-in description, by tool name. */
@@ -147,8 +141,6 @@ export interface HostDescriptionInput {
   keepAwakeOnAc?: boolean | undefined;
   /** The tools each MCP server offered when last read, by server name. */
   mcpTools: Record<string, McpServerTools>;
-  /** Always true now: the shipped Manager CLAUDE.md always loads. */
-  harnessClaudeMdEnabled: boolean;
   /** The AWS profiles this host has, names and regions only (spec/10 § Backend credentials). */
   awsProfiles?: AwsProfileInfo[] | undefined;
 }
@@ -221,20 +213,11 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     ...(input.voiceLimits !== undefined ? { voiceLimits: input.voiceLimits } : {}),
     ...(input.chatNameInterval !== undefined ? { chatNameInterval: input.chatNameInterval } : {}),
     autoJobs: input.autoJobs,
-    ...(input.autoResumeRateLimit !== undefined
-      ? { autoResumeRateLimit: input.autoResumeRateLimit }
-      : {}),
     ...(input.questionExpiry !== undefined && input.questionExpirySeconds !== undefined
       ? {
           questionExpiry: input.questionExpiry,
           questionExpirySeconds: input.questionExpirySeconds,
         }
-      : {}),
-    ...(input.harnessSystemPrompt !== undefined
-      ? { harnessSystemPrompt: input.harnessSystemPrompt }
-      : {}),
-    ...(input.harnessToolsPrompt !== undefined
-      ? { harnessToolsPrompt: input.harnessToolsPrompt }
       : {}),
     ...(input.harnessToolsPromptDefault !== undefined
       ? { harnessToolsPromptDefault: input.harnessToolsPromptDefault }
@@ -250,7 +233,6 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     unsupportedMcpEntries: input.unsupportedMcpEntries,
     ...(input.keepAwakeOnAc !== undefined ? { keepAwakeOnAc: input.keepAwakeOnAc } : {}),
     mcpTools: input.mcpTools,
-    harnessClaudeMdEnabled: input.harnessClaudeMdEnabled,
     // Present, even empty, says this host runs Claude on Amazon Bedrock accounts.
     ...(input.awsProfiles !== undefined ? { awsProfiles: input.awsProfiles } : {}),
   };

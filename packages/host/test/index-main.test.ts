@@ -2275,7 +2275,6 @@ describe('src/index.ts main() — full host boot', () => {
         version: 41,
         settings: {
           ...DEFAULT_SHARED_SETTINGS,
-          goalGuidance: 'Judge harshly.',
           goalModel: 'claude-sonnet-5',
         },
         secrets: { claude: [], codex: [], providerKeys: {} },
@@ -2283,10 +2282,7 @@ describe('src/index.ts main() — full host boot', () => {
       const hostJson = (): Record<string, unknown> =>
         JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
       await waitFor(() => hostJson()['goalModel'] === 'claude-sonnet-5');
-      expect(hostJson()).toMatchObject({
-        goalGuidance: 'Judge harshly.',
-        goalModel: 'claude-sonnet-5',
-      });
+      expect(hostJson()).toMatchObject({ goalModel: 'claude-sonnet-5' });
     } finally {
       await boot.cleanup();
     }
@@ -2325,7 +2321,12 @@ describe('src/index.ts main() — full host boot', () => {
         type: 'settings.snapshot',
         hostId: 'd1',
         version: 42,
-        settings: { ...DEFAULT_SHARED_SETTINGS, toolPromptOverrides: { patch_peek: 'Edited.' } },
+        settings: {
+          ...DEFAULT_SHARED_SETTINGS,
+          promptOverrides: {
+            'tool.patch_peek': { text: 'Edited.', baseHash: 'test', editedAt: 1 },
+          },
+        },
         secrets: { claude: [], codex: [], providerKeys: {} },
       } as WireEvent);
       let after: unknown;
@@ -2336,7 +2337,7 @@ describe('src/index.ts main() — full host boot', () => {
       }
       expect(after).toEqual({ 'tool.patch_peek': 'Edited.' });
       const hostJson = JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
-      expect(hostJson.toolPromptOverrides).toEqual({ patch_peek: 'Edited.' });
+      expect(hostJson.promptOverrides['tool.patch_peek'].text).toBe('Edited.');
     } finally {
       await boot.cleanup();
     }

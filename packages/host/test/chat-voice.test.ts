@@ -1,9 +1,4 @@
-import {
-  DEFAULT_SHARED_SETTINGS,
-  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
-  DEFAULT_VOICE_RELAY_UNPROMPTED,
-  relayFrom,
-} from '@patch/wire';
+import { DEFAULT_VOICE_RELAY_HANDOFF_ANSWER, DEFAULT_VOICE_RELAY_UNPROMPTED } from '@patch/wire';
 // spec/07 § Keeping voice and text as one conversation / § Call cost — the
 // glue between open voice sessions and their chats, against a real chat
 // host (mock SDK backend, real history log).
@@ -27,6 +22,7 @@ import { createChatLookup, type ChatEntry } from '../src/audio/chatLookup.js';
 import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voiceCost.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { defaultRelay } from './helpers/defaultRelay.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -217,11 +213,11 @@ const messages = (events: WireEvent[]) =>
     (e): e is Extract<WireEvent, { type: 'chat.message' }> => e.type === 'chat.message',
   );
 
-let relay = relayFrom(DEFAULT_SHARED_SETTINGS);
+let relay = defaultRelay();
 
 describe('chat voice glue', () => {
   beforeEach(() => {
-    relay = relayFrom(DEFAULT_SHARED_SETTINGS);
+    relay = defaultRelay();
   });
 
   it('a fast voice exchange lands in the chat tagged with its surface, the reply streamed', async () => {
@@ -308,7 +304,7 @@ describe('chat voice glue', () => {
   });
 
   it('the defaults say nothing about where the content came from', () => {
-    for (const text of Object.values(relayFrom(DEFAULT_SHARED_SETTINGS))) {
+    for (const text of Object.values(defaultRelay())) {
       expect(text).not.toMatch(/\b(agent|chat|answered|says|said|message from|says that)\b/i);
     }
   });

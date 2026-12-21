@@ -130,15 +130,8 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       voiceLimits: p.providerLimits.list(),
       chatNameInterval: settings.chatNameInterval,
       autoJobs: settings.autoJobs,
-      autoResumeRateLimit: settings.autoResumeRateLimit || undefined,
       questionExpiry: settings.questionExpiry,
       questionExpirySeconds: settings.questionExpirySeconds,
-      ...(settings.harnessSystemPrompt !== undefined
-        ? { harnessSystemPrompt: settings.harnessSystemPrompt }
-        : {}),
-      ...(settings.harnessToolsPrompt !== undefined
-        ? { harnessToolsPrompt: settings.harnessToolsPrompt }
-        : {}),
       harnessToolsPromptDefault: getPatchToolsPrompt(),
       toolPromptDefaults: patchToolDescriptions(),
       ...(settings.harnessSkills !== undefined ? { harnessSkills: settings.harnessSkills } : {}),
@@ -146,7 +139,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
       keepAwakeOnAc: settings.keepAwakeOnAc,
       mcpTools: p.harness.mcpTools(),
-      harnessClaudeMdEnabled: true,
     });
   };
   return { describe, publish: (): void => parts().link.send(describe()) };

@@ -72,16 +72,6 @@ import {
   DEFAULT_CALL_COST_AUTO_STOP_USD,
 } from './audio.js';
 import { DEFAULT_SWEEP_PROMPT } from './sweep-prompt.js';
-import { DEFAULT_MANAGER_PROMPT } from './manager-prompt.js';
-import { DEFAULT_MANAGER_VOICE_PROMPT } from './manager-voice-prompt.js';
-import { DEFAULT_VOICE_INSTRUCTIONS } from './voice-instructions.js';
-import {
-  DEFAULT_VOICE_RELAY_CHAT_REPLY,
-  DEFAULT_VOICE_RELAY_FAILURE,
-  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
-  DEFAULT_VOICE_DIRECT_CALL_REPLY,
-  DEFAULT_VOICE_RELAY_UNPROMPTED,
-} from './voice-relay.js';
 import { DEFAULT_LINK_SUMMARY_PROMPT } from './link-summary-prompt.js';
 import {
   RecentVoice,
@@ -89,15 +79,8 @@ import {
   VOICE_PROFILES_MAX,
   VOICEPRINT_DIM,
   VoiceProfile,
-  DEFAULT_VOICE_GUEST_PROMPT,
 } from './voice-profiles.js';
-import { DEFAULT_QUESTION_EXPIRED_PROMPT } from './question-expired-prompt.js';
-import {
-  DEFAULT_MEETING_ACTIONS_PROMPT,
-  DEFAULT_MEETING_MODEL,
-  DEFAULT_MEETING_NOTES_PROMPT,
-  DEFAULT_MEETING_NOW_PROMPT,
-} from './meeting-prompts.js';
+import { DEFAULT_MEETING_MODEL } from './meeting-prompts.js';
 import { DEFAULT_GOAL_MODEL, DEFAULT_GOAL_STRINGENCY } from './goal-prompt.js';
 import {
   DEFAULT_MEETING_RESEARCH_SECONDS,
@@ -119,13 +102,9 @@ import {
   DirectTtsSound,
   SpeechEngineReport,
 } from './direct-call.js';
-import { DEFAULT_JOB_AUTONOMY_PROMPT } from './job-autonomy-prompt.js';
 import { ContextManifest } from './prompts/context.js';
 import { PromptOverrides, PromptOverridesPatch } from './prompts/types.js';
-import {
-  DEFAULT_WATCH_CHECK_IN_MINUTES,
-  DEFAULT_WATCH_CHECK_IN_PROMPT,
-} from './watch-check-in-prompt.js';
+import { DEFAULT_WATCH_CHECK_IN_MINUTES } from './watch-check-in-prompt.js';
 import { ANTHROPIC_WORKSPACE_ID, ProviderKeyCheck, ProviderKeyId } from './provider-keys.js';
 import { HostVoiceLimit } from './providerLimit.js';
 import { HostTtsVoices, TtsBackendId } from './tts.js';
@@ -436,12 +415,9 @@ export const ChatErrorCode = openEnum([
   // The ChatGPT/Codex counterpart: no ChatGPT login on the host is usable (never
   // signed in, or the sign-in expired). Surfaces offer a button to sign in again.
   'chatgpt_login_required',
-  // No longer sent (the local-model loop is retired); kept so older hosts' errors still parse.
   'local_endpoint_missing',
   // An ACP agent refused to start a session for want of a sign-in or key.
   'acp_agent_signed_out',
-  // A turn sent to a chat whose model is retired (`retiredModelNotice`): its
-  // history stays readable, and a surface offers a new chat on the successor model.
   'model_retired',
   // Surface `file.write` refused because the chat was not `idle` (the agent
   // may be editing the same files) or escaped the chat folder. See
@@ -2975,17 +2951,6 @@ export const LIMIT_BEHAVIOUR_LABELS: Record<LimitBehaviour, string> = {
   switch_provider: 'Offer to switch provider',
 };
 
-/**
- * The limit behaviour an older settings file meant, from the two settings it
- * replaced: account failover was always on, and `autoResumeRateLimit` decided
- * whether a turn waited for the reset by itself. On (the default) is exactly
- * `other_account`. Off asked the user before anything ran again, which is
- * what `switch_provider` does now; it no longer moves accounts by itself.
- */
-export function limitBehaviourFromAutoResume(autoResume: boolean): LimitBehaviour {
-  return autoResume ? 'other_account' : 'switch_provider';
-}
-
 /** The choices Settings offers for Pause when quiet for, in minutes; 0 is off. */
 export const PAUSE_WHEN_QUIET_CHOICES = [0, 2, 5, 10, 30] as const;
 export const PauseWhenQuietMinutes = z.union([
@@ -3003,30 +2968,6 @@ export type ManagerWake = z.infer<typeof ManagerWake>;
 
 /** The batch intervals Settings offers, in minutes. */
 export const MANAGER_WAKE_INTERVAL_CHOICES = [5, 15, 30, 60, 120, 240, 480, 1440] as const;
-
-/**
- * The retired sweep pair an older reader understands, for a `managerWake`:
- * off is the sweep off; each one is Instant (interval 0).
- */
-export function sweepFieldsForManagerWake(
-  wake: ManagerWake,
-  intervalMinutes: number,
-): { sweepEnabled: boolean; sweepIntervalMinutes: number } {
-  return {
-    sweepEnabled: wake !== 'off',
-    sweepIntervalMinutes: wake === 'each' ? 0 : intervalMinutes,
-  };
-}
-
-/** The `managerWake` the retired sweep pair meant. */
-export function managerWakeFromSweep(
-  enabled: boolean,
-  intervalMinutes: number,
-): { managerWake: ManagerWake; managerWakeIntervalMinutes?: number } {
-  if (!enabled) return { managerWake: 'off' };
-  if (intervalMinutes === 0) return { managerWake: 'each' };
-  return { managerWake: 'batched', managerWakeIntervalMinutes: intervalMinutes };
-}
 
 /** `SharedSettings.backgroundAccount` when no account is named. */
 export const BACKGROUND_ACCOUNT_AUTO = 'auto';
@@ -3049,10 +2990,38 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   keep: 14,
 };
 
+/** Unread. Removed in the next release once stored settings no longer carry them. */
+const UNREAD_SETTINGS = {
+  experimentalFeatures: z.boolean().optional(),
+  sweepEnabled: z.boolean().optional(),
+  sweepIntervalMinutes: z.number().int().nonnegative().optional(),
+  autoResumeRateLimit: z.boolean().optional(),
+  quietHoursStart: TimeOfDay.optional(),
+  quietHoursEnd: TimeOfDay.optional(),
+  managerPrompt: z.string().min(1).optional(),
+  managerVoicePrompt: z.string().min(1).optional(),
+  voiceInstructions: z.string().min(1).optional(),
+  voiceGuestPrompt: z.string().min(1).optional(),
+  voiceRelayHandoffAnswer: z.string().min(1).optional(),
+  voiceRelayChatReply: z.string().min(1).optional(),
+  voiceRelayUnprompted: z.string().min(1).optional(),
+  voiceRelayFailure: z.string().min(1).optional(),
+  voiceDirectCallReply: z.string().min(1).optional(),
+  goalGuidance: z.string().optional(),
+  meetingNowPrompt: z.string().min(1).optional(),
+  meetingNotesPrompt: z.string().min(1).optional(),
+  meetingActionsPrompt: z.string().min(1).optional(),
+  watchCheckInPrompt: z.string().min(1).optional(),
+  questionExpiredPrompt: z.string().min(1).optional(),
+  jobAutonomyPrompt: z.string().min(1).optional(),
+  harnessSystemPrompt: z.string().optional(),
+  harnessToolsPrompt: z.string().nullable().optional(),
+  toolPromptOverrides: z.record(z.string().min(1), z.string().min(1)).optional(),
+};
+
 export const SharedSettings = z
   .object({
-    /** Retired: the single switch that showed every experimental feature. Each feature has its own `experimental*` key now; the server copies a `true` here into all of them once, on load. Kept so older clients still parse snapshots. Nothing reads it. */
-    experimentalFeatures: z.boolean(),
+    ...UNREAD_SETTINGS,
     /** Whether the experimental Terminal feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
     experimentalTerminal: z.boolean().default(false),
     /** Whether the experimental Files feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
@@ -3113,8 +3082,6 @@ export const SharedSettings = z
     managerWake: ManagerWake.default('off'),
     /** The batch interval for `managerWake: 'batched'`, in minutes. */
     managerWakeIntervalMinutes: z.number().int().positive().default(30),
-    /** The Manager's role, appended to the system prompt of its turns (spec/06 § Manager prompt and folder); "Default" writes `DEFAULT_MANAGER_PROMPT` back. */
-    managerPrompt: z.string().min(1).default(DEFAULT_MANAGER_PROMPT),
     /** The absolute folder on the home host the Manager works in; `''` is the default `~/.patch/threads/manager`. */
     managerFolder: z.string().default(''),
     /** The address Patch Voice reaches this server at (spec/07 § Voice-only app): an https URL, or loopback http for a local stack. `''` is unset, and the pairing code's address is used. */
@@ -3124,27 +3091,12 @@ export const SharedSettings = z
       .default(''),
     /** The Manager's own bounded context window (spec/06 § Bounded context): a fresh session after this many messages, carrying half. */
     managerContextWindow: z.number().int().positive(),
-    /**
-     * Retired by `managerWake`, and kept only so a host or surface older than
-     * it still reads a settings snapshot. The server keeps `sweepEnabled` and
-     * `sweepIntervalMinutes` in step with `managerWake` (and reads a write of
-     * them from an older surface as the `managerWake` it means); the rest are
-     * ignored.
-     */
-    sweepEnabled: z.boolean(),
-    sweepIntervalMinutes: z.number().int().nonnegative(),
     sweepMessagesPerChat: z.number().int().positive(),
     sweepPrompt: z.string().min(1),
     sweepModel: z.string().min(1),
     sweepSpeak: z.boolean(),
     /** The instructions the message-link Summarise button runs with; "Reset to default" writes `DEFAULT_LINK_SUMMARY_PROMPT` back. */
     linkSummaryPrompt: z.string().min(1),
-    /** Meeting-mode instructions for the live "now" block; "Reset to default" writes `DEFAULT_MEETING_NOW_PROMPT` back. */
-    meetingNowPrompt: z.string().min(1),
-    /** Meeting-mode instructions for the topic notes (`DEFAULT_MEETING_NOTES_PROMPT`). */
-    meetingNotesPrompt: z.string().min(1),
-    /** Meeting-mode instructions for action cards (`DEFAULT_MEETING_ACTIONS_PROMPT`). */
-    meetingActionsPrompt: z.string().min(1),
     /** The model the meeting notes pass runs on. */
     meetingAnalysisModel: z.string().min(1),
     /** The model that repairs mis-heard names in transcript lines before analysis. */
@@ -3158,10 +3110,6 @@ export const SharedSettings = z
     /** The least number of seconds between live research passes: each one is a model plus web search. */
     meetingResearchSeconds: z.number().int().min(15).max(900),
     // ---- goals (spec/04 § Goals), applied on every host ----
-    /** Optional extra guidance added to the goal judge's fixed instructions. Empty by default. */
-    goalGuidance: z.string(),
-    /** The check-in a running background task sends its agent; "Back to default" writes `DEFAULT_WATCH_CHECK_IN_PROMPT` back. */
-    watchCheckInPrompt: z.string().min(1),
     /** Minutes between check-ins for a background task that has not set its own. */
     watchCheckInMinutes: z.number().int().positive(),
     /** The model that judges every chat's goal, whichever provider the chat runs on. */
@@ -3179,10 +3127,6 @@ export const SharedSettings = z
         message: `invalid IANA timezone: "${tz}"`,
       }),
     ),
-    /** Retired: nothing reads it. Kept so builds on protocol 11-14 still parse the settings. */
-    quietHoursStart: TimeOfDay,
-    /** Retired, as `quietHoursStart`. */
-    quietHoursEnd: TimeOfDay,
     addressWord: z.string().min(1).max(32),
     /** Every surface and host logs everything (spec/21). Set only from the CLI; absent is off. */
     developerLogging: z.boolean().optional(),
@@ -3203,30 +3147,10 @@ export const SharedSettings = z
     backup: BackupSettings.default(DEFAULT_BACKUP_SETTINGS),
     suppressProviderSwitchWarning: z.boolean(),
     providerContextVerbosity: ContextNotesVerbosity,
-    /**
-     * Text prepended to every job's first user-turn unless the job carries its
-     * own `autonomyPrompt` (spec/08 § Autonomy prompt). Read by the server per
-     * fire. There is no empty state: a job always has an autonomy prompt.
-     */
-    jobAutonomyPrompt: z.string().min(1),
     // ---- applied on every host ----
     voiceConfig: VoiceConfigSetting,
     /** How every call button starts a call: proxy (the voice agent) or direct (spec/07 § Two kinds of call). */
     callMode: CallMode,
-    /** Who the voice is on a call to the Manager chat (spec/07 § A call to the Manager). */
-    managerVoicePrompt: z.string().min(1),
-    /** What the voice agent on every other call is told it is (spec/07 § Voice instructions). */
-    voiceInstructions: z.string().min(1),
-    /** How the voice relays a hand-off's answer (spec/07 § Pushes). */
-    voiceRelayHandoffAnswer: z.string().min(1),
-    /** What the chat's agent is told on each turn spoken on a direct call (spec/07 § Direct calls). */
-    voiceDirectCallReply: z.string().min(1),
-    /** How the voice relays another chat's reply to a message the call sent it. */
-    voiceRelayChatReply: z.string().min(1),
-    /** How the voice relays a message the chat's agent sent unprompted, ending its turn. */
-    voiceRelayUnprompted: z.string().min(1),
-    /** How the voice relays a request or message that failed. */
-    voiceRelayFailure: z.string().min(1),
     /** How sharp the frames of a video call are: low, or high enough to read text (spec/07 § Video on a call). */
     videoSharpness: VideoSharpness,
     /** A call's cost passes this many US dollars and the call bar warns, and again at every multiple (spec/07 § Spend guards). */
@@ -3243,8 +3167,6 @@ export const SharedSettings = z
       .max(VOICE_START_MESSAGES_MAX),
     /** People recognised by voice on a voice device (spec/16 § Who is speaking). */
     voiceProfiles: z.array(VoiceProfile).max(VOICE_PROFILES_MAX),
-    /** What the voice is told about someone it does not recognise, and about a guest whose profile has no prompt. */
-    voiceGuestPrompt: z.string().min(1),
     /** How sure a voice match must be (cosine similarity); Settings offers relaxed, normal and strict. */
     voiceMatchThreshold: z.number().min(0.5).max(0.99),
     /**
@@ -3417,12 +3339,6 @@ export const SharedSettings = z
      */
     snoozeMorningHour: z.number().int().min(0).max(23),
     snoozeEveningHour: z.number().int().min(0).max(23),
-    /**
-     * Retired by `limitBehaviour`, and kept only so a host or surface older
-     * than it still reads a settings snapshot. The server keeps it in step:
-     * true unless the behaviour is `switch_provider`.
-     */
-    autoResumeRateLimit: z.boolean(),
     /** What a turn does after it pauses on a temporary limit (`LimitBehaviour`). */
     limitBehaviour: LimitBehaviour,
     /**
@@ -3443,12 +3359,6 @@ export const SharedSettings = z
       .int()
       .min(QUESTION_EXPIRY_SECONDS_MIN)
       .max(QUESTION_EXPIRY_SECONDS_MAX),
-    /** What the agent is told when a question expires; `{seconds}` is the window. "Reset to default" writes `DEFAULT_QUESTION_EXPIRED_PROMPT` back. */
-    questionExpiredPrompt: z.string().min(1),
-    /** `''` = no override; the SDK's own system prompt stands. */
-    harnessSystemPrompt: z.string(),
-    /** `null` = the built-in guidance; `''` = turned off. */
-    harnessToolsPrompt: z.string().nullable(),
     /** `null` = no explicit configuration. */
     harnessSkills: z.union([z.array(z.string().min(1)), z.literal('all')]).nullable(),
     harnessMemoryEnabled: z.boolean(),
@@ -3471,13 +3381,6 @@ export const SharedSettings = z
      * and this text does not are left alone.
      */
     claudeSettingsJson: z.string().refine(isJsonObjectText, 'must be a JSON object'),
-    /**
-     * The user's edits of Patch tools' descriptions (spec/06 § Tool prompts),
-     * keyed by tool name (`patch_spawn`). A tool absent here keeps the
-     * description it is built with; the host hands this to the MCP child at
-     * launch, so an edit reaches the next turn.
-     */
-    toolPromptOverrides: z.record(z.string().min(1), z.string().min(1)),
     /**
      * The user's edits of Patch's prompts (BUILD-PLAN § 1), one per catalogue id. A prompt absent
      * here is the default, so a better default reaches everyone who has not edited it. Written
@@ -3563,8 +3466,13 @@ export const SharedSettings = z
   })
   .strict();
 export type SharedSettings = z.infer<typeof SharedSettings>;
-/** A write: any subset of the settings. */
-export const SharedSettingsPatch = SharedSettings.omit({ promptOverrides: true })
+/** A write: any subset of the settings, other than the unread ones. */
+export const SharedSettingsPatch = SharedSettings.omit({
+  promptOverrides: true,
+  ...(Object.fromEntries(Object.keys(UNREAD_SETTINGS).map((k) => [k, true])) as {
+    [K in keyof typeof UNREAD_SETTINGS]: true;
+  }),
+})
   .partial()
   .extend({
     /** A merge by prompt id: an override sets that id, `null` removes it, other ids are untouched. */
@@ -3658,7 +3566,6 @@ export const EXPERIMENTAL_FEATURES = [
 export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key'];
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
-  experimentalFeatures: false,
   experimentalTerminal: false,
   experimentalFiles: false,
   experimentalEditor: false,
@@ -3688,34 +3595,24 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
-  managerPrompt: DEFAULT_MANAGER_PROMPT,
   managerFolder: '',
   voiceAppAddress: '',
   managerContextWindow: 80,
-  sweepEnabled: false,
-  sweepIntervalMinutes: 30,
   sweepMessagesPerChat: 1,
   sweepPrompt: DEFAULT_SWEEP_PROMPT,
   sweepModel: 'claude-sonnet-5',
   sweepSpeak: false,
   linkSummaryPrompt: DEFAULT_LINK_SUMMARY_PROMPT,
-  meetingNowPrompt: DEFAULT_MEETING_NOW_PROMPT,
-  meetingNotesPrompt: DEFAULT_MEETING_NOTES_PROMPT,
-  meetingActionsPrompt: DEFAULT_MEETING_ACTIONS_PROMPT,
   meetingAnalysisModel: DEFAULT_MEETING_MODEL,
   meetingCleanupModel: DEFAULT_MEETING_MODEL,
   meetingTranscriptionModel: '',
   meetingAnalyseSeconds: DEFAULT_MEETING_SETTINGS.analyseSeconds,
   meetingResearchModel: DEFAULT_MEETING_MODEL,
   meetingResearchSeconds: DEFAULT_MEETING_RESEARCH_SECONDS,
-  goalGuidance: '',
-  watchCheckInPrompt: DEFAULT_WATCH_CHECK_IN_PROMPT,
   watchCheckInMinutes: DEFAULT_WATCH_CHECK_IN_MINUTES,
   goalModel: DEFAULT_GOAL_MODEL,
   goalStringency: DEFAULT_GOAL_STRINGENCY,
   timezone: '',
-  quietHoursStart: '23:00',
-  quietHoursEnd: '07:00',
   addressWord: 'patch',
   reach: 'notify',
   sendToPhoneAfter: '1m',
@@ -3740,20 +3637,12 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   callMode: DEFAULT_CALL_MODE,
   voiceAgent: DEFAULT_VOICE_AGENT,
   voiceTones: {},
-  managerVoicePrompt: DEFAULT_MANAGER_VOICE_PROMPT,
-  voiceInstructions: DEFAULT_VOICE_INSTRUCTIONS,
-  voiceRelayHandoffAnswer: DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
-  voiceDirectCallReply: DEFAULT_VOICE_DIRECT_CALL_REPLY,
-  voiceRelayChatReply: DEFAULT_VOICE_RELAY_CHAT_REPLY,
-  voiceRelayUnprompted: DEFAULT_VOICE_RELAY_UNPROMPTED,
-  voiceRelayFailure: DEFAULT_VOICE_RELAY_FAILURE,
   videoSharpness: DEFAULT_VIDEO_SHARPNESS,
   callCostWarnUsd: DEFAULT_CALL_COST_WARN_USD,
   callCostAutoStop: false,
   callCostAutoStopUsd: DEFAULT_CALL_COST_AUTO_STOP_USD,
   voiceStartMessages: DEFAULT_VOICE_START_MESSAGES,
   voiceProfiles: [],
-  voiceGuestPrompt: DEFAULT_VOICE_GUEST_PROMPT,
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,
   dictationPauseSeconds: 10,
   dictationTurnDetection: true,
@@ -3767,16 +3656,11 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   snoozeEveningHour: 17,
   // On: a chat that hits a limit waits for the reset rather than being
   // silently abandoned mid-task.
-  autoResumeRateLimit: true,
   limitBehaviour: DEFAULT_LIMIT_BEHAVIOUR,
   autoUpdateHosts: true,
   syncPosition: true,
   questionExpiry: true,
   questionExpirySeconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
-  questionExpiredPrompt: DEFAULT_QUESTION_EXPIRED_PROMPT,
-  harnessSystemPrompt: '',
-  harnessToolsPrompt: null,
-  toolPromptOverrides: {},
   promptOverrides: {},
   smallJobModels: [...DEFAULT_SMALL_JOB_MODELS],
   harnessSkills: null,
@@ -3789,7 +3673,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   accountStrategy: { claude: 'priority', codex: 'priority' },
   backgroundAccount: BACKGROUND_ACCOUNT_AUTO,
   folderAccounts: [],
-  jobAutonomyPrompt: DEFAULT_JOB_AUTONOMY_PROMPT,
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,

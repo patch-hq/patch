@@ -17,9 +17,7 @@ import {
   isHostAway,
   modelAccountConnected,
   providerLabelForModel,
-  retiredModelNotice,
 } from '@patch/wire';
-import { openNewChatHere } from '../../../lib/chatActions';
 import { useUiStore } from '../../../stores/uiStore';
 import { type ChatRow, usePreferencesStore } from '@patch/client';
 import { useOfflineBanner } from '../../OfflineBanner';
@@ -105,28 +103,6 @@ function useSignedOutItem(row: ChatRow | undefined): StatusItem | null {
   };
 }
 
-/** A chat on the retired local-model loop keeps its history but cannot continue. */
-function useRetiredModelItem(row: ChatRow | undefined): StatusItem | null {
-  const router = useRouter();
-  const notice = retiredModelNotice(row?.model);
-  if (!row || !notice) return null;
-  return {
-    id: 'retired-model',
-    tier: 'aware',
-    tone: 'broken',
-    icon: CircleAlert,
-    summary: notice.message,
-    actions: [
-      {
-        id: 'new-chat',
-        label: 'New chat with this model',
-        onPress: () => openNewChatHere(router, row.chatId, row, notice.replacementModel),
-      },
-    ],
-    testID: 'status-retired-model',
-  };
-}
-
 /** A load failure of something the status line depends on: shown, never swallowed. */
 export function errorItem(id: string, summary: string): StatusItem {
   return { id, tier: 'aware', tone: 'broken', icon: CircleAlert, summary, testID: `status-${id}` };
@@ -141,6 +117,5 @@ export function useAwareItems(
     useOfflineItem(),
     useHostAwayItem(row),
     useSignedOutItem(row),
-    useRetiredModelItem(row),
   ];
 }

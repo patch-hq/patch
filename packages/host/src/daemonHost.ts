@@ -11,7 +11,6 @@ import { CodexAccounts } from './codexAccounts.js';
 import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { Daemon } from './chatRunner.js';
@@ -19,7 +18,6 @@ import { SharedMcpPool } from './sharedMcp.js';
 import { agentHeldSession, createClaudeSessionProbe, type SessionProbe } from './history.js';
 import type { ProviderId } from '@patch/wire';
 import { providerForSessionId } from '@patch/wire';
-import { isRetiredLocalSessionId } from '@patch/wire';
 import { type SdkBackend } from './sdkBackend.js';
 import type { MeetingManager } from './meeting.js';
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
@@ -34,8 +32,6 @@ import { MANAGER_CHAT_ID } from './audio/chatLookup.js';
 
 // The Daemon, built from the host's services: what it runs a chat on, how it names and judges one,
 // what its agents may call, and what it tells the server.
-
-const retiredLocalHistoryDir = (patchHome: string): string => join(patchHome, 'local-history');
 
 type DaemonOptions = ConstructorParameters<typeof Daemon>[0];
 
@@ -123,17 +119,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
         codex: codexSessions,
         acp: agentHeldSession,
       };
-      const retiredLocal: SessionProbe = {
-        hasSession: ({ sessionId }) =>
-          existsSync(join(retiredLocalHistoryDir(config.patchHome), `${sessionId}.jsonl`)),
-      };
-      return {
-        hasSession: (o) =>
-          (isRetiredLocalSessionId(o.sessionId)
-            ? retiredLocal
-            : probes[providerForSessionId(o.sessionId)!]
-          ).hasSession(o),
-      };
+      return { hasSession: (o) => probes[providerForSessionId(o.sessionId)!].hasSession(o) };
     })(),
     // OAuth gate: a no-op under SDK_BACKEND=mock; routed through the account with credit.
     accountService,

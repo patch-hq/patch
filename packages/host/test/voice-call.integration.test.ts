@@ -11,12 +11,7 @@ import { emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 // requests: a long unrelated turn finishing mid-call was charged to the call)
 // and no test drove a call through the real pieces to notice.
 
-import {
-  DEFAULT_SHARED_SETTINGS,
-  DEFAULT_VOICE_RELAY_HANDOFF_ANSWER,
-  DEFAULT_VOICE_RELAY_UNPROMPTED,
-  relayFrom,
-} from '@patch/wire';
+import { DEFAULT_VOICE_RELAY_HANDOFF_ANSWER, DEFAULT_VOICE_RELAY_UNPROMPTED } from '@patch/wire';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,6 +35,7 @@ import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { defaultRelay } from './helpers/defaultRelay.js';
 
 const keys = voiceTestKeys();
 const silent = pino({ level: 'silent' });
@@ -128,7 +124,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
   let server: (AudioServerHandle & { port: number }) | undefined;
   const glue = createChatVoice({
     replies: createVoiceReplyBridge(),
-    relayInstructions: () => relayFrom(DEFAULT_SHARED_SETTINGS),
+    relayInstructions: () => defaultRelay(),
     daemon,
     sessionsOnChat: (chatId) => server?.sessionsOnChat(chatId) ?? [],
     isDirectCall: () => false,

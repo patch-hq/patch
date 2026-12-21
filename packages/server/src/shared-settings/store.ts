@@ -1,5 +1,4 @@
 import { z } from 'zod';
-import { PROMPT_MIGRATION_VERSION } from '../prompt-overrides.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import {
@@ -14,9 +13,6 @@ import { generateWebBotAuthKey, parseWebBotAuthKey } from '@patch/wire/web-bot-a
 import { AccountStateTracker } from '../account-states.js';
 import { decrypt, encrypt, KeyMissing, obtainKey } from '../secrets-key/index.js';
 import { SettingsError, type SharedSettingsOptions } from './types.js';
-import { limitBehaviourInStep } from './in-step.js';
-import { migratePrompts } from './prompts.js';
-import { migrateSettingsFile } from './migrations.js';
 
 /** Server-at-rest format. The identity key is intentionally not in the wire SharedSecrets schema. */
 const StoredSecrets = SharedSecrets.extend({
@@ -71,18 +67,14 @@ export class SettingsStore {
     this.statePath = join(opts.dataDir, 'settings-state.json');
     this.secretsPath = join(opts.dataDir, 'secrets.json');
     this.settings = this.loadSettings();
-    let promptMigration = 0;
     if (existsSync(this.statePath)) {
       const state = JSON.parse(readFileSync(this.statePath, 'utf8')) as {
         version?: number;
         bedrockHosts?: string[];
-        promptMigration?: number;
       };
       this.version = state.version ?? 0;
       this.bedrockHosts = new Set(state.bedrockHosts ?? []);
-      promptMigration = state.promptMigration ?? 0;
     }
-    migratePrompts(this, promptMigration);
     this.accountStates = new AccountStateTracker({
       path: join(opts.dataDir, 'account-states.json'),
       logger: opts.logger,
@@ -104,12 +96,6 @@ export class SettingsStore {
     const key = parseWebBotAuthKey(this.secrets.webBotAuthKey);
     if (this.settings.agentIdentity.name === 'Patch') {
       this.settings.agentIdentity.name = `Patch agent ${key.keyId.slice(0, 8)}`;
-      changed = true;
-    }
-    const oldDescription =
-      'A personal AI agent that browses the web only when its user asks it to.';
-    if (this.settings.agentIdentity.description === oldDescription) {
-      this.settings.agentIdentity.description = DEFAULT_SHARED_SETTINGS.agentIdentity.description;
       changed = true;
     }
     if (changed) {
@@ -171,34 +157,21 @@ export class SettingsStore {
 
   private loadSettings(): SharedSettings {
     if (!existsSync(this.settingsPath)) return structuredClone(DEFAULT_SHARED_SETTINGS);
-    // A file written before a setting existed lacks that key; it gains the
-    // default rather than failing the whole read. A key that is present but
-    // wrong is a corrupt file, and that stops the server.
+    // A key the file lacks gains its default. A key that is present but wrong, or one this server
+    // does not have, is a corrupt file, and that stops the server.
     const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as Record<string, unknown>;
-    migrateSettingsFile(raw);
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);
     }
-    // A file from before `limitBehaviour` gains the behaviour its
-    // `autoResumeRateLimit` meant, so nobody's limits behave differently on
-    // upgrade (spec/10 § When an account hits a limit).
-    return { ...structuredClone(DEFAULT_SHARED_SETTINGS), ...limitBehaviourInStep(parsed.data) };
+    return { ...structuredClone(DEFAULT_SHARED_SETTINGS), ...parsed.data };
   }
 
   persist(opts: { secrets: boolean }): void {
     writeAtomic(this.settingsPath, JSON.stringify(this.settings, null, 2));
     writeAtomic(
       this.statePath,
-      JSON.stringify(
-        {
-          version: this.version,
-          bedrockHosts: [...this.bedrockHosts],
-          promptMigration: PROMPT_MIGRATION_VERSION,
-        },
-        null,
-        2,
-      ),
+      JSON.stringify({ version: this.version, bedrockHosts: [...this.bedrockHosts] }, null, 2),
     );
     if (opts.secrets) {
       if (this.problem !== undefined || !this.key) {

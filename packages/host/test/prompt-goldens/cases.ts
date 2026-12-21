@@ -115,7 +115,6 @@ const withGuidance = new PromptStore({
       editedAt: 0,
     },
   }),
-  legacy: () => undefined,
 });
 
 const STRICTNESS: readonly GoalStrictness[] = ['trust', 'review', 'full'];

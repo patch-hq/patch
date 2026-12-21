@@ -29,7 +29,7 @@ export interface HostAdminDeps {
   describe: () => HostInfoEvent;
   daemon: () => Pick<Daemon, 'specialThread'>;
   specialThreads: Pick<SpecialThreadsHost, 'create' | 'announce'>;
-  harness: Pick<Harness, 'refreshMcpTools' | 'ignoreClaudeMdOff'>;
+  harness: Pick<Harness, 'refreshMcpTools'>;
   sleepGuard: Pick<SleepGuard, 'holdWhilePluggedIn' | 'releasePluggedInHold'>;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'add' | 'refresh' | 'report'>;
   claudeAccounts: Pick<ClaudeAccounts, 'refreshAndOfferContinue' | 'buildReport'>;
@@ -128,7 +128,6 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
         logger.info({ keepAwakeOnAc: event.keepAwakeOnAc }, 'keep awake on AC toggled');
       }
       if (event.refreshMcpTools === true) void harness.refreshMcpTools();
-      if (event.harnessClaudeMdEnabled === false) harness.ignoreClaudeMdOff('host.settings');
       reply(send);
     },
     'host.backend_install': async (event, send) => {
