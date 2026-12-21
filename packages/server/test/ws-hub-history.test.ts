@@ -164,8 +164,10 @@ describe("answering history from the server's record", () => {
     await take(question('main-q', 'main'), question('side-q', 'side'));
     await ask();
     expect(last().pending.map((p) => (p as { requestId: string }).requestId)).toEqual(['main-q']);
+    expect(last().pending[0]).not.toHaveProperty('branchId');
     sent.length = 0;
     await ask({ branchId: 'side' });
     expect(last().pending.map((p) => (p as { requestId: string }).requestId)).toEqual(['side-q']);
+    expect(last().pending[0]).toMatchObject({ branchId: 'side' });
   });
 });

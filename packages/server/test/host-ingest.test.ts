@@ -129,6 +129,7 @@ describe('host ingest', () => {
           chatId: 'c1',
           requestId,
           seq: 3,
+          branchId: 'c1-b0',
           request: { tool, input: {} },
         }) as unknown as WireEvent;
       await ingest.record(ask('a', 'Bash'));

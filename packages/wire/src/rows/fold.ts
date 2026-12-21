@@ -500,7 +500,7 @@ function onNote(w: Work, e: Of<'chat.note'>): void {
 
 function onPermissionRequest(w: Work, e: Of<'chat.permission_request'>): void {
   // A side branch's own question goes to the side panel, not the main transcript.
-  if (e.branchId !== w.facts.activeBranchId) return;
+  if (e.branchId !== undefined && e.branchId !== w.facts.activeBranchId) return;
   const entry: Entry = {
     key: `p${e.requestId}`,
     seq: e.seq,

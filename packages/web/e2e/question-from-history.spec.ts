@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 
-// A question asked while nobody was looking comes back with the chat's history: the server sends the chat's
-// branches first, then the open request carrying the branch it was asked on. The card must be drawn, not left
-// as a spinning tool row under "Needs your answer".
+// A question asked while nobody was looking comes back with the chat's history. On the track the chat draws it
+// names no branch, so a surface that has not loaded the chat's branches still files it as the chat's own; a
+// side branch's question names its branch and goes to the side panel.
 const CHAT = 'chat_cache_question';
 const HARNESS = `/app/dev-harness.html?chat=${CHAT}&ws=fake`;
 const MAIN = `${CHAT}-b0`;
@@ -24,12 +24,12 @@ const branches = {
   ],
 };
 
-const question = (branchId: string): Record<string, unknown> => ({
+const question = (branchId?: string): Record<string, unknown> => ({
   type: 'chat.permission_request',
   chatId: CHAT,
   seq: 7,
   requestId: 'req-from-history',
-  branchId,
+  ...(branchId !== undefined ? { branchId } : {}),
   request: {
     tool: 'AskUserQuestion',
     description: 'Ask the user',
@@ -49,13 +49,12 @@ const question = (branchId: string): Record<string, unknown> => ({
   },
 });
 
-test('a question on the main branch is drawn when the chat is opened from history', async ({
+test("a question on the active track is drawn without the chat's branches loaded", async ({
   page,
 }) => {
   await page.goto(HARNESS);
   await page.waitForFunction(() => '__store' in window);
-  await apply(page, branches);
-  await apply(page, question(MAIN));
+  await apply(page, question());
   await expect(page.getByTestId('question-card')).toBeVisible();
 });
 

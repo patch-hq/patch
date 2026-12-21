@@ -96,7 +96,7 @@ export const sideHandlers: Handlers = {
       ...(e.expiry !== undefined ? { expiry: e.expiry } : {}),
     };
     // A side branch's own question goes to the side panel, not the main transcript.
-    if (e.branchId !== d.branchGraphs[e.chatId]?.activeBranchId) {
+    if (e.branchId !== undefined && e.branchId !== d.branchGraphs[e.chatId]?.activeBranchId) {
       const key = `${e.chatId}::${e.branchId}`;
       const held = d.sideThreadPermissions[key] ?? [];
       if (!held.some((p) => p.requestId === e.requestId)) {

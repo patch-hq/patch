@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { rootBranch, rootBranchId } from '@patch/wire';
 import { ChatMeta as ChatMetaSchema, createMetaStore, type ChatMeta } from '../src/meta.js';
 
 /**
@@ -70,8 +71,11 @@ import type * as fs from 'node:fs';
 import { chmodSync, symlinkSync } from 'node:fs';
 
 function makeMeta(over: Partial<ChatMeta> = {}): ChatMeta {
+  const chatId = over.chatId ?? 'c1';
   return {
-    chatId: 'c1',
+    chatId,
+    activeBranchId: rootBranchId(chatId),
+    branches: [rootBranch(chatId, 1)],
     folder: '/work',
     name: null,
     nextSeq: 0,
@@ -112,6 +116,18 @@ describe('meta store', () => {
     writeFileSync(join(dir, 'events.jsonl'), '');
     createMetaStore(home).read('c1');
     expect(readdirSync(dir).sort()).toEqual(['events.jsonl', 'meta.json']);
+  });
+
+  it('gives a meta written without a branch graph its main branch on read', () => {
+    const store = createMetaStore(home);
+    store.write(makeMeta({ chatId: 'bare', folder: home }));
+    const path = join(home, 'chats', 'bare', 'meta.json');
+    const { activeBranchId: _a, branches: _b, ...onDisk } = JSON.parse(readFileSync(path, 'utf8'));
+    writeFileSync(path, JSON.stringify(onDisk));
+    expect(createMetaStore(home).read('bare')).toMatchObject({
+      activeBranchId: 'bare-b0',
+      branches: [{ branchId: 'bare-b0', parentBranchId: null, label: 'main', createdAt: 1 }],
+    });
   });
 
   it('round-trips a chat meta', () => {

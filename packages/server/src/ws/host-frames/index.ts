@@ -1,6 +1,6 @@
 import type { WireEvent } from '@patch/wire';
 import type { ChatState } from '../../chat-state.js';
-import { forSurfaces } from '../../surface-entry.js';
+import { forSurfaces, onSurfaceTrack } from '../../surface-entry.js';
 import type { HostFrameVerdict } from '../../host-link.js';
 import type { HostIngest } from '../../host-ingest.js';
 import type { ChatHistory } from '../history.js';
@@ -176,7 +176,10 @@ export class HostFrames {
   }
 
   private show(event: WireEvent): void {
-    const surfaceEvent = forSurfaces(event);
+    const active = this.deps.chatState.held(
+      (event as { chatId?: string }).chatId ?? '',
+    )?.activeBranchId;
+    const surfaceEvent = forSurfaces(active === undefined ? event : onSurfaceTrack(event, active));
     if (NEVER_RELAYED.has(surfaceEvent.type)) return;
     const shape = this.shape[surfaceEvent.type] as ((e: WireEvent) => WireEvent) | undefined;
     fanOut(this.deps, shape ? shape(surfaceEvent) : surfaceEvent);
