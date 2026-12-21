@@ -99,7 +99,6 @@ function answer(
     nextOffset: null,
     counts: COUNTS,
     indexing: opts.indexing ?? null,
-    hosts: [],
   };
 }
 

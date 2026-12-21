@@ -71,7 +71,6 @@ function response(over: Partial<ChatSearchResponse> = {}): ChatSearchResponse {
     nextOffset: null,
     counts: { active: 0, snoozed: 0, archived: 0, hidden: 0 },
     indexing: null,
-    hosts: [],
     ...over,
   };
 }
