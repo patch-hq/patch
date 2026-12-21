@@ -18,6 +18,7 @@ function useWebBotAuth() {
 /** Whether this server can sign a browser's requests, and why not when it cannot. */
 export function IdentityStatusRow(): JSX.Element {
   const { data, error, refetch } = useWebBotAuth();
+  const enabled = usePreference((p) => p.agentIdentity.enabled);
   if (error) {
     return (
       <Row title="Status" sub={(error as Error).message}>
@@ -29,7 +30,15 @@ export function IdentityStatusRow(): JSX.Element {
   }
   if (!data) return <Row title="Status" sub="Checking…" />;
   return data.ready ? (
-    <Row title="Status" sub="Ready to sign browser requests" testid="identity-enabled-status" />
+    <Row
+      title="Status"
+      sub={
+        enabled
+          ? 'Browser requests are signed, so sites can tell they come from your agent.'
+          : 'Browser requests are unsigned.'
+      }
+      testid="identity-enabled-status"
+    />
   ) : (
     <Row title="Status" testid="settings-identity-unavailable" sub={data.issue ?? 'Unavailable'} />
   );

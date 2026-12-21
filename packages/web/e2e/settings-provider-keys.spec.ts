@@ -63,7 +63,7 @@ test.describe('Settings — Providers', () => {
 
     // Dictation follows the account's keys: Deepgram is now held.
     await page.getByTestId('settings-nav-dictation').click();
-    await expect(page.getByTestId('settings-voice-dictation-engines')).toBeVisible();
+    await expect(page.getByTestId('settings-dictation')).toBeVisible();
     await expect(page.getByTestId('dictation-web-1-keys')).toHaveCount(0);
     expect(await page.content()).not.toContain(FAKE_KEY);
   });

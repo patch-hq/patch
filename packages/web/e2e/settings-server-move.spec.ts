@@ -120,7 +120,7 @@ test.describe('Settings → Server → Move', () => {
     await page.getByTestId('move-done').click();
     await expect.poll(() => confirmed).toBe(true);
     await push(page, null);
-    await expect(page.getByTestId('server-info')).toBeVisible();
+    await expect(page.getByTestId('server-machine')).toBeVisible();
   });
 
   test('keeps its place across a reconnect: the new server hands the record back', async ({

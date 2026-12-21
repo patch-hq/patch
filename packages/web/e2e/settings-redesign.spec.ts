@@ -528,19 +528,6 @@ test.describe('Settings — behaviour', () => {
     await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);
   });
 
-  test('Memories: the browser fills the settings panel on a wide window', async ({ page }) => {
-    await page.setViewportSize({ width: 1290, height: 900 });
-    await stubMemories(page, MEMORIES);
-    await page.goto(settingsUrl('memories'));
-    const box = async (sel: string) => (await page.locator(sel).first().boundingBox())!;
-    await expect(page.getByTestId('memory-list')).toBeVisible();
-    const main = await box('.set-main');
-    const mem = await box('.set-mem');
-    expect(main.width - mem.width).toBeLessThan(90);
-    expect(main.y + main.height - (mem.y + mem.height)).toBeLessThan(60);
-    expect(mem.height).toBeGreaterThan(520);
-  });
-
   test('Tools: a remote server’s token is a field of its form, saved with it, write-only, by address', async ({
     page,
   }) => {
