@@ -19,6 +19,10 @@
   margin: 0;
   border-radius: var(--radius) 0 0 var(--radius);
 }
+.new-chat-split {
+  display: flex;
+  flex-shrink: 0;
+}
 .new-chat-split-toggle {
   flex-shrink: 0;
   width: 32px;
