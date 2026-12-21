@@ -2,13 +2,7 @@ import type { JSX } from 'react';
 import { labelForRun, toolSource, turnStartOf } from '@patch/wire';
 import { type ChatEventEntry, useChatStore } from '@patch/client';
 import { failureText, toolCallSummary } from '@patch/wire/rows';
-import {
-  ToolDisclosure,
-  boxTime,
-  cancelRequested,
-  requestToolCancel,
-  type ToolBoxState,
-} from '../../../components/ToolDisclosure.js';
+import { ToolDisclosure, boxTime, type ToolBoxState } from '../../../components/ToolDisclosure.js';
 import { chatNameOf, isQuestionTool, matchesPermission } from '../timelineShared.js';
 import { EditToolCall } from './EditToolCall.js';
 import { isEditToolCall, isFileWriteTool } from './toolKinds.js';
@@ -99,12 +93,6 @@ export function ToolCall({
       summary={summary}
       {...box}
       {...(runningSince !== undefined ? { runningSince } : {})}
-      {...(runningSince !== undefined && renderer?.cancellable && entry.callId
-        ? { onCancel: () => requestToolCancel(chatId, entry.callId!) }
-        : {})}
-      {...(result?.toolIsError && entry.callId && cancelRequested.has(entry.callId)
-        ? { cancelledChip: true }
-        : {})}
       {...(failure !== undefined
         ? {
             extra: (

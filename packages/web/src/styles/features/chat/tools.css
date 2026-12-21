@@ -153,35 +153,6 @@
   color: var(--waiting);
   font-variant-numeric: tabular-nums;
 }
-.tool-cancel {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  color: var(--ink-3);
-  border-radius: var(--radius-xs);
-  cursor: pointer;
-}
-.tool-cancel:hover {
-  color: var(--danger);
-  background: var(--danger-tint);
-}
-.tool-cancelling {
-  flex: none;
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
-.tool-cancelled-chip {
-  flex: none;
-  margin-left: auto;
-  font-size: var(--text-min);
-  color: var(--danger);
-  background: var(--danger-tint);
-  border-radius: var(--radius-pill);
-  padding: 2px 10px;
-}
 .tool-summary-failed {
   /* The summary failed: an error, so danger-coloured. A circle, not the
      triangle the sidebar uses for a failed chat. */

@@ -18,7 +18,6 @@ import { rows, type FrameTable } from './table.js';
 const LIVE_CHAT_REQUESTS: ReadonlySet<string> = new Set([
   'chat.stop_request',
   'chat.continue_request',
-  'chat.tool_cancel_request',
   'chat.resume_now_request',
 ]);
 
@@ -231,7 +230,6 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
 }
 
 const CHAT_REQUEST_TYPES = [
-  'chat.tool_cancel_request',
   'chat.resume_now_request',
   'chat.branch_switch_request',
   'chat.branch_rename_request',

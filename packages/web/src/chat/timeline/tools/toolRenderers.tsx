@@ -28,8 +28,6 @@ interface ToolRenderer {
   /** The call's whole row. Null when the call is not in this tool's shape: it then renders as an ordinary row. */
   card?: (p: ToolCardProps) => JSX.Element | null;
   summary?: (args: Record<string, unknown>, settled: boolean) => string;
-  /** A running call can be cancelled from its row. */
-  cancellable?: boolean;
   /** "Always allow" is stored for the host rather than the session. */
   allowStoredForHost?: boolean;
   /** The stored grant is worded "Always allow on <host>" (Screen control). */
@@ -222,7 +220,6 @@ const RENDERERS: Record<string, ToolRenderer> = {
   ...Object.fromEntries(Object.keys(JOB_CALL_VERBS).map((tool) => [tool, job])),
   Skill: { card: (p) => <SkillCard {...p} /> },
   Monitor: { card: (p) => <MonitorCard {...p} /> },
-  Bash: { cancellable: true },
   TaskStop: {
     summary: (args, settled) =>
       `${settled ? 'Stopped' : 'Stopping'} task ${String(args['task_id'] ?? args['taskId'] ?? '')}`,

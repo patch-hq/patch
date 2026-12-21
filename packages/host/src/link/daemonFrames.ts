@@ -106,7 +106,6 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
     // Taken, not finished: the server's inbox position is acknowledged once the message is accepted.
     'chat.input': (e) => submitWithGoal(daemon, e.goal, chatInputToSendOptions(e)),
     'hook.agent_response_outcome': (e) => daemon.agentHooks.handleOutcome(e),
-    'chat.tool_cancel_request': (e) => daemon.toolRuns.cancelBash(e.chatId, e.callId),
     'chat.held_input_expired': (e) =>
       daemon.chatEvents.heldInputExpired(e.chatId, e.text, e.hostName),
     'chat.host_offline_span': (e) =>
