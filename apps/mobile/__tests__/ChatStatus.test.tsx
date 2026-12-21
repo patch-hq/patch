@@ -38,6 +38,10 @@ const apiMocks = vi.hoisted(() => ({
   getJob: vi.fn(async () => ({ name: 'Nightly' })),
 }));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
+import '../src/stores/pendingRows';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import { outbox } from '@patch/client';
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
 
@@ -79,6 +83,8 @@ const flush = async (): Promise<void> => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetOutbox();
+  mockClientApi({ archiveChat: apiMocks.archiveChat, hideChat: apiMocks.hideChat });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({ hosts: {} });
@@ -377,8 +383,10 @@ describe('Archived', () => {
     expect(hasText(findHost(r.root, byTestId('status-archived')), 'Archived')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-archived-unarchive')).props.onPress());
     await flush();
-    expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
+    await vi.waitFor(() =>
+      expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false, expect.anything()),
+    );
+    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
   });
 });
 
@@ -390,22 +398,21 @@ describe('Hidden', () => {
     expect(hasText(findHost(r.root, byTestId('status-hidden')), 'Hidden')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await flush();
-    expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', false);
-    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
+    await vi.waitFor(() =>
+      expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', false, expect.anything()),
+    );
+    expect(useChatStore.getState().chats['c1']?.hidden).toBe(false);
   });
 
-  it('a refused Show leaves the chat Hidden and says so', async () => {
+  it('a refused Show stays as a change that was not sent, with no toast', async () => {
     apiMocks.hideChat.mockRejectedValueOnce(new Error('host offline'));
     seed({ hidden: true });
     const r = renderRN(<Harness />);
     openSheet(r);
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await actAsync(async () => {});
-    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
-    expect(queryHost(r.root, byTestId('status-chip-hidden'))).not.toBeNull();
-    expect(useUiStore.getState().errors.map((e) => toastText(e))).toContain(
-      'Show failed: host offline',
-    );
+    expect(outbox.list()[0]?.failure?.message).toBe('host offline');
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('an archived chat that keeps the flag shows Archived, not Hidden', () => {
@@ -505,16 +512,26 @@ describe('Usage limit', () => {
 });
 
 describe('Connection', () => {
-  it('a dropped link is a broken line that opens diagnostics; nothing shows while connected', () => {
+  it("a dropped link adds no line to the chat: the Offline line is the root layout's", () => {
     seed();
-    const ok = renderRN(<Harness />);
-    expect(queryHost(ok.root, byTestId('offline-banner'))).toBeNull();
     usePresenceStore.getState().setConnection('offline');
-    useOutageStore.setState({ outageVisible: true });
     const r = renderRN(<Harness />);
-    expect(queryHost(r.root, byTestId('offline-banner'))).not.toBeNull();
-    actSync(() => findHost(r.root, byTestId('offline-banner-action')).props.onPress());
-    expect(useUiStore.getState().diagnosticsOpen).toBe(true);
+    expect(queryHost(r.root, byTestId('offline-banner'))).toBeNull();
+  });
+
+  it('while the link is down the chat says nothing of its host: the phone cannot know', () => {
+    seed({
+      chatStatus: {
+        state: 'host_offline',
+        away: 'offline',
+        awaySince: 1,
+        hostName: 'Mac',
+        since: 1,
+      },
+    });
+    usePresenceStore.getState().setConnection('offline');
+    const r = renderRN(<Harness />);
+    expect(queryHost(r.root, byTestId('host-banner'))).toBeNull();
   });
 
   it('a chat the server says is offline is one line naming the host and when it was last seen', () => {

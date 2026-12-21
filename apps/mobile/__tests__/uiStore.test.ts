@@ -12,8 +12,6 @@ beforeEach(() => {
   useUiStore.setState({
     errors: [],
     conditions: [],
-    diagnosticsOpen: false,
-    diagnosticsBlockingClosed: false,
     attentionOnly: false,
     stateFilter: 'all',
     grouping: 'project',
@@ -128,22 +126,6 @@ describe('uiStore', () => {
     useUiStore.getState().pushError(testTitle('first'));
     useUiStore.getState().dismissError(999999);
     expect(useUiStore.getState().errors).toHaveLength(1);
-  });
-
-  it('setDiagnosticsOpen toggles the on-demand overlay', () => {
-    useUiStore.getState().setDiagnosticsOpen(true);
-    expect(useUiStore.getState().diagnosticsOpen).toBe(true);
-    useUiStore.getState().setDiagnosticsOpen(false);
-    expect(useUiStore.getState().diagnosticsOpen).toBe(false);
-  });
-
-  it('closeDiagnosticsBlocking latches for the session — it never flips back on its own', () => {
-    expect(useUiStore.getState().diagnosticsBlockingClosed).toBe(false);
-    useUiStore.getState().closeDiagnosticsBlocking();
-    expect(useUiStore.getState().diagnosticsBlockingClosed).toBe(true);
-    useUiStore.getState().setDiagnosticsOpen(true);
-    useUiStore.getState().setDiagnosticsOpen(false);
-    expect(useUiStore.getState().diagnosticsBlockingClosed).toBe(true);
   });
 
   // The Chats tab view dropdown (spec/15 § Chats tab) persists its choice —

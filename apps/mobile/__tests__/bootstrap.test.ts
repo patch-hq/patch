@@ -162,7 +162,7 @@ describe('bootstrap()', () => {
     expect(useFolderStore.getState().byHost).toEqual({});
   });
 
-  it('surfaces a folders failure as a banner but still boots', async () => {
+  it('a refused folders read raises no banner and still boots', async () => {
     const { saveCredential } = await import('../src/lib/credential');
     saveCredential('a.b.c');
     apiMocks.folders.mockRejectedValue(new Error('folders boom'));
@@ -171,7 +171,7 @@ describe('bootstrap()', () => {
     await bootstrap();
     expect(
       useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load projects')),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('starts the native ring once the chat list is in', async () => {

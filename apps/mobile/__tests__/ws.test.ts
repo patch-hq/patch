@@ -56,7 +56,6 @@ beforeEach(() => {
   // would spuriously suppress the connecting-state assertion below.
   usePresenceStore.getState().setConnection('connecting');
   usePresenceStore.setState({ hostOnline: false, hostsSeeded: false });
-  useOutageStore.setState({ outageVisible: false, serverLost: false });
   AppState.currentState = 'active';
   vi.spyOn(outbox, 'reconnected');
   vi.spyOn(outbox, 'ack');

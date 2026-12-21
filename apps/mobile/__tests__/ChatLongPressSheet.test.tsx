@@ -24,8 +24,11 @@ import {
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { lightColors as colors, darkColors } from '../src/lib/theme';
 import { __setColorScheme } from './stubs/react-native';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, outbox, useChatStore } from '@patch/client';
 import '../src/lib/outbox';
+import '../src/stores/pendingRows';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 import { useUiStore } from '../src/stores/uiStore';
 import { useSnoozeSheetStore } from '../src/components/SnoozeSheet';
 
@@ -38,16 +41,7 @@ const { renameChatSpy, archiveChatSpy, pinChatSpy, deleteChatSpy, snoozeChatSpy,
     deleteChatSpy: vi.fn().mockResolvedValue(undefined),
     snoozeChatSpy: vi.fn().mockResolvedValue(undefined),
   }));
-vi.mock('../src/api/rest', () => ({
-  api: {
-    archiveChat: archiveChatSpy,
-    pinChat: pinChatSpy,
-    deleteChat: deleteChatSpy,
-    snoozeChat: snoozeChatSpy,
-    hideChat: hideChatSpy,
-    renameChat: renameChatSpy,
-  },
-}));
+vi.mock('../src/api/rest', () => ({ api: { hideChat: hideChatSpy } }));
 
 const { startVoiceNoteSpy } = vi.hoisted(() => ({ startVoiceNoteSpy: vi.fn() }));
 vi.mock('../src/lib/voiceNote', () => ({ startVoiceNote: startVoiceNoteSpy }));
@@ -109,6 +103,16 @@ function menuItem(root: ReactTestInstance, label: string): ReactTestInstance {
 }
 
 beforeEach(() => {
+  resetOutbox();
+  mockClientApi({
+    archiveChat: archiveChatSpy,
+    pinChat: pinChatSpy,
+    deleteChat: deleteChatSpy,
+    snoozeChat: snoozeChatSpy,
+    renameChat: renameChatSpy,
+    hideChat: hideChatSpy,
+  });
+  renameChatSpy.mockClear();
   archiveChatSpy.mockClear();
   pinChatSpy.mockClear();
   deleteChatSpy.mockClear();
@@ -221,13 +225,15 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
 
     menuItem(r.root, 'Archive chat').props['onPress']();
 
-    expect(archiveChatSpy).toHaveBeenCalledWith('c1', true);
+    await vi.waitFor(() =>
+      expect(archiveChatSpy).toHaveBeenCalledWith('c1', true, expect.anything()),
+    );
     // Pressing an item closes the sheet (row goes back to null).
     update(r, <ChatLongPressSheet />);
     expect(r.toJSON()).toBeNull();
   });
 
-  it('an archived chat offers "Unarchive chat"; pressing unarchives', () => {
+  it('an archived chat offers "Unarchive chat"; pressing unarchives', async () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c2', status: 'archived' }));
     update(r, <ChatLongPressSheet />);
@@ -239,7 +245,9 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     ).not.toThrow();
 
     menuItem(r.root, 'Unarchive chat').props['onPress']();
-    expect(archiveChatSpy).toHaveBeenCalledWith('c2', false);
+    await vi.waitFor(() =>
+      expect(archiveChatSpy).toHaveBeenCalledWith('c2', false, expect.anything()),
+    );
   });
 
   it('"Send voice note" closes the sheet and starts a note for this chat', () => {
@@ -252,29 +260,29 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     expect(r.toJSON()).toBeNull();
   });
 
-  it('an unpinned chat offers "Pin chat"; pressing pins', () => {
+  it('an unpinned chat offers "Pin chat"; pressing pins', async () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1', pinned: false }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Pin chat').props['onPress']();
-    expect(pinChatSpy).toHaveBeenCalledWith('c1', true);
+    await vi.waitFor(() => expect(pinChatSpy).toHaveBeenCalledWith('c1', true, expect.anything()));
   });
 
-  it('a pinned chat offers "Unpin chat"; pressing unpins', () => {
+  it('a pinned chat offers "Unpin chat"; pressing unpins', async () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c2', pinned: true }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Unpin chat').props['onPress']();
-    expect(pinChatSpy).toHaveBeenCalledWith('c2', false);
+    await vi.waitFor(() => expect(pinChatSpy).toHaveBeenCalledWith('c2', false, expect.anything()));
   });
 
-  it('"Delete chat" (destructive) closes the sheet, deletes remotely and removes the row', () => {
+  it('"Delete chat" (destructive) closes the sheet and deletes remotely', async () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1' }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Delete chat').props['onPress']();
-    expect(deleteChatSpy).toHaveBeenCalledWith('c1');
-    expect(useChatStore.getState().chats['c1']).toBeUndefined();
+    await vi.waitFor(() => expect(deleteChatSpy).toHaveBeenCalledWith('c1', expect.anything()));
+    expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
   });
 
   it('pressing the backdrop closes the sheet without side effects', () => {
@@ -302,14 +310,14 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     expect(r.toJSON()).not.toBeNull();
   });
 
-  it('an active chat offers "Hide chat"; pressing hides it and closes the sheet (spec/04 § Hidden)', () => {
+  it('an active chat offers "Hide chat"; pressing hides it and closes the sheet (spec/04 § Hidden)', async () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1', status: 'active' }));
     update(r, <ChatLongPressSheet />);
 
     menuItem(r.root, 'Hide chat').props['onPress']();
 
-    expect(hideChatSpy).toHaveBeenCalledWith('c1', true);
+    await vi.waitFor(() => expect(hideChatSpy).toHaveBeenCalledWith('c1', true, expect.anything()));
     update(r, <ChatLongPressSheet />);
     expect(r.toJSON()).toBeNull();
   });
@@ -327,17 +335,14 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     }
   });
 
-  it('a failed hide surfaces the error', async () => {
+  it('a refused hide stays as a change that was not sent, with no toast', async () => {
     hideChatSpy.mockRejectedValueOnce(new Error('nope'));
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1' }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Hide chat').props['onPress']();
-    await vi.waitFor(() =>
-      expect(
-        useUiStore.getState().errors.some((e) => /hide failed: nope/i.test(toastText(e))),
-      ).toBe(true),
-    );
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('nope'));
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('a snoozable chat offers "Snooze chat"; a special thread does not (spec/04 § Snooze)', () => {
@@ -396,14 +401,16 @@ describe('ChatLongPressSheet — snooze (spec/04 § Snooze)', () => {
     useSnoozeSheetStore.getState().close();
   });
 
-  it('an already-snoozed chat offers "Unsnooze chat", clearing it in one tap (no preset list)', () => {
+  it('an already-snoozed chat offers "Unsnooze chat", clearing it in one tap (no preset list)', async () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1', snoozedUntil: NOW + 60_000 }));
     update(r, <ChatLongPressSheet />);
     expect(hasText(r.root, 'Snooze chat')).toBe(false);
 
     menuItem(r.root, 'Unsnooze chat').props['onPress']();
-    expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null);
+    await vi.waitFor(() =>
+      expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null, undefined, false, expect.anything()),
+    );
     expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBeNull();
   });
 
@@ -424,71 +431,43 @@ describe('ChatLongPressSheet — snooze (spec/04 § Snooze)', () => {
 
 describe('pin / archive / delete — refused by the server', () => {
   const failures = (): string[] => useUiStore.getState().errors.map((e) => toastText(e));
+  const refusal = (): string | undefined => outbox.list()[0]?.failure?.message;
   beforeEach(() => {
     useUiStore.setState({ errors: [] });
   });
 
-  it('a refused pin says so and leaves the chat as the server has it', async () => {
+  it("a refused pin stays as a change that was not sent, with the server's reason, and no toast", async () => {
     pinChatSpy.mockRejectedValueOnce(new Error('nope'));
     togglePin(useChatStore.getState().chats['c1']!);
-    await vi.waitFor(() => expect(failures().length).toBeGreaterThan(0));
-    expect(useChatStore.getState().chats['c1']?.pinned).toBe(false);
-    expect(failures().some((m) => /pin failed: nope/i.test(m))).toBe(true);
+    await vi.waitFor(() => expect(refusal()).toBe('nope'));
+    expect(failures()).toEqual([]);
   });
 
-  it('a refused archive says so and leaves the chat active', async () => {
+  it('a refused archive stays as a change that was not sent', async () => {
     archiveChatSpy.mockRejectedValueOnce(new Error('nope'));
     toggleArchive(useChatStore.getState().chats['c1']!);
-    await vi.waitFor(() => expect(failures().length).toBeGreaterThan(0));
-    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
-    expect(failures().some((m) => /archive failed: nope/i.test(m))).toBe(true);
+    await vi.waitFor(() => expect(refusal()).toBe('nope'));
+    expect(failures()).toEqual([]);
   });
 
-  it('a refused delete restores the chat with its transcript, branches and read mark, and says so', async () => {
+  it('a delete shows at once and is kept until the server has it', async () => {
     deleteChatSpy.mockRejectedValueOnce(new Error('nope'));
-    const s = useChatStore.getState();
-    s.applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'assistant',
-      content: 'hello',
-    });
-    s.applyEvent({
-      type: 'chat.branches',
-      chatId: 'c1',
-      activeBranchId: 'b0',
-      branches: [
-        { branchId: 'b0', parentBranchId: null, forkFromSeq: null, label: 'main', createdAt: 1 },
-      ],
-    });
-    useChatStore.setState((st) => ({
-      chats: { ...st.chats, c1: { ...st.chats['c1']!, readSeq: 1 } },
-    }));
-
     deleteChatRow(useChatStore.getState().chats['c1']!);
-    expect(useChatStore.getState().chats['c1']).toBeUndefined();
-    expect(useChatStore.getState().branchGraphs['c1']).toBeUndefined();
-
-    await vi.waitFor(() => expect(useChatStore.getState().chats['c1']).toBeDefined());
-    const after = useChatStore.getState();
-    expect(after.timelines['c1']?.map((e) => e.content)).toEqual(['hello']);
-    expect(after.branchGraphs['c1']?.activeBranchId).toBe('b0');
-    expect(after.chats['c1']?.readSeq).toBe(1);
-    expect(failures().some((m) => /delete failed: nope/i.test(m))).toBe(true);
+    expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
+    await vi.waitFor(() => expect(refusal()).toBe('nope'));
+    expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
   });
 
-  it('an accepted delete leaves the chat gone', async () => {
+  it('an accepted delete leaves the outbox empty', async () => {
     deleteChatRow(useChatStore.getState().chats['c1']!);
-    await Promise.resolve();
-    expect(deleteChatSpy).toHaveBeenCalledWith('c1');
-    expect(useChatStore.getState().chats['c1']).toBeUndefined();
+    await vi.waitFor(() => expect(deleteChatSpy).toHaveBeenCalledWith('c1', expect.anything()));
+    await vi.waitFor(() => expect(outbox.list()).toEqual([]));
     expect(failures()).toEqual([]);
   });
 });
 
 describe('ChatLongPressSheet — rename', () => {
-  it('Rename chat opens a field seeded with the stored name; Save renames optimistically', () => {
+  it('Rename chat opens a field seeded with the stored name; Save renames at once', async () => {
     useChatStore.getState().patchRow('c1', { name: 'old' });
     const r = renderRN(<ChatLongPressSheet />);
     actSync(() => showChatLongPressSheet(useChatStore.getState().chats['c1']!));
@@ -503,7 +482,9 @@ describe('ChatLongPressSheet — rename', () => {
     expect(input.props['value']).toBe('old');
     actSync(() => input.props['onChangeText'](' new '));
     actSync(() => findHost(r.root, byTestId('rename-input')).props['onSubmitEditing']());
-    expect(renameChatSpy).toHaveBeenCalledWith('c1', 'new');
+    await vi.waitFor(() =>
+      expect(renameChatSpy).toHaveBeenCalledWith('c1', 'new', expect.anything()),
+    );
     expect(useChatStore.getState().chats['c1']!.name).toBe('new');
   });
 });

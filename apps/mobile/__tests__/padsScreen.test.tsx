@@ -18,17 +18,18 @@ import {
 import PadsScreen, { PADS_POLL_MS } from '../app/pads/index';
 import PadScreen from '../app/pads/[padId]';
 import { api } from '../src/api/rest';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 import { setRoute } from '../src/config';
-import { useChatStore } from '@patch/client';
+import { clearDeviceCopies, outbox, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __clearAllMmkv, TEST_SERVER_URL } from './stubs/mmkv';
 import { toastText } from './helpers/errorTitle';
 
-vi.mock('../src/api/rest', () => ({
-  api: { listPads: vi.fn(), getPad: vi.fn(), patchPad: vi.fn(), deletePad: vi.fn() },
-}));
+vi.mock('../src/api/rest', () => ({ api: { deletePad: vi.fn() } }));
+const padApi = { listPads: vi.fn(), getPad: vi.fn(), patchPad: vi.fn() };
 
 const pad = (over: Partial<PadView> = {}): PadView => ({
   id: 'p1',
@@ -81,13 +82,12 @@ beforeEach(() => {
     },
   ]);
   useUiStore.setState({ errors: [] });
-  vi.mocked(api.listPads)
-    .mockReset()
-    .mockResolvedValue({ pads: [pad()] });
-  vi.mocked(api.getPad).mockReset().mockResolvedValue(pad());
-  vi.mocked(api.patchPad)
-    .mockReset()
-    .mockResolvedValue(pad({ name: 'Renamed' }));
+  clearDeviceCopies();
+  resetOutbox();
+  mockClientApi(padApi);
+  padApi.listPads.mockReset().mockResolvedValue({ pads: [pad()] });
+  padApi.getPad.mockReset().mockResolvedValue(pad());
+  padApi.patchPad.mockReset().mockResolvedValue(pad({ name: 'Renamed' }));
   vi.mocked(api.deletePad).mockReset().mockResolvedValue(null);
 });
 afterEach(() => {
@@ -103,7 +103,7 @@ afterEach(() => {
 
 describe('Pads list', () => {
   it('groups pads by app with chat name and badge, and a row opens the Pad', async () => {
-    vi.mocked(api.listPads).mockResolvedValue({
+    padApi.listPads.mockResolvedValue({
       pads: [pad(), pad({ id: 'p2', name: 'Blank', app: null, pending: 0, working: true })],
     });
     const r = await mount(<PadsScreen />);
@@ -123,21 +123,26 @@ describe('Pads list', () => {
   });
 
   it('says there are none, and hides search', async () => {
-    vi.mocked(api.listPads).mockResolvedValue({ pads: [] });
+    padApi.listPads.mockResolvedValue({ pads: [] });
     const r = await mount(<PadsScreen />);
     expect(hasText(get(r, 'pads-empty'), 'No pads yet')).toBe(true);
     expect(queryHost(r.root, byTestId('pads-search'))).toBeNull();
   });
 
-  it('a failed load is said, with Retry', async () => {
-    vi.mocked(api.listPads).mockRejectedValueOnce(new Error('down'));
-    const r = await mount(<PadsScreen />);
-    expect(hasText(get(r, 'pads-error'), 'Failed to load pads: down')).toBe(true);
-    await actAsync(() =>
-      findHost(r.root, (i) => i.props?.accessibilityLabel === 'Retry').props['onPress'](),
-    );
-    await flush();
+  it('a refused load is said in place, and the next poll recovers', async () => {
+    padApi.listPads.mockRejectedValueOnce(new Error('refused'));
+    vi.useFakeTimers();
+    const r = renderRN(<PadsScreen />);
+    mounted.push(r);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(hasText(get(r, 'pads-error'), 'Failed to load pads: refused')).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(PADS_POLL_MS + 1);
+    });
     expect(queryHost(r.root, byTestId('pads-error'))).toBeNull();
+    expect(get(r, 'pad-row-p1')).toBeTruthy();
   });
 
   it('polls, and back goes to the previous screen', async () => {
@@ -147,7 +152,7 @@ describe('Pads list', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PADS_POLL_MS * 2 + 1);
     });
-    expect(api.listPads).toHaveBeenCalledTimes(3);
+    expect(padApi.listPads).toHaveBeenCalledTimes(3);
     act(() => get(r, 'pads-back').props['onPress']());
     expect(routerMock.back).toHaveBeenCalled();
   });
@@ -156,7 +161,7 @@ describe('Pads list', () => {
 describe('Pad screen', () => {
   it('loads the editor from the signed frame url under the server origin', async () => {
     const r = await mount(<PadScreen />);
-    expect(api.getPad).toHaveBeenCalledWith('p1');
+    expect(padApi.getPad).toHaveBeenCalledWith('p1');
     expect(get(r, 'pad-webview').props['source'].uri).toBe(`${TEST_SERVER_URL}/api/padx/p1/sig/`);
     expect(hasText(get(r, 'pad-screen'), 'Design chat')).toBe(true);
     expect(hasText(get(r, 'pad-screen'), '2 changes')).toBe(true);
@@ -170,7 +175,7 @@ describe('Pad screen', () => {
   });
 
   it('shows the screens error instead of a frame', async () => {
-    vi.mocked(api.getPad).mockResolvedValue(pad({ screensError: 'bad manifest' }));
+    padApi.getPad.mockResolvedValue(pad({ screensError: 'bad manifest' }));
     const r = await mount(<PadScreen />);
     expect(hasText(get(r, 'pad-screens-error'), 'bad manifest')).toBe(true);
     expect(queryHost(r.root, byTestId('pad-webview'))).toBeNull();
@@ -185,6 +190,20 @@ describe('Pad screen', () => {
     });
     expect(hasText(get(r, 'pad-frame-error'), 'HTTP 404 from u')).toBe(true);
     expect(queryHost(r.root, byTestId('pad-webview'))).toBeNull();
+  });
+
+  it('says it opens when back online, not an error, when the page fails to load with the link down', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const r = await mount(<PadScreen />);
+    await act(async () => {
+      get(r, 'pad-webview').props['onError']({
+        nativeEvent: { description: 'net::ERR_CONNECTION_REFUSED' },
+      });
+    });
+    expect(queryHost(r.root, byTestId('pad-frame-error'))).toBeNull();
+    expect(hasText(get(r, 'not-loaded'), "Opens when you're back online")).toBe(true);
+    await act(async () => usePresenceStore.setState({ connection: 'connected' }));
+    expect(get(r, 'pad-webview')).toBeTruthy();
   });
 
   it('opens a link from a screen in the browser, and says so for one it cannot open', async () => {
@@ -203,32 +222,36 @@ describe('Pad screen', () => {
   });
 
   it('says so when the Pad cannot be loaded', async () => {
-    vi.mocked(api.getPad).mockRejectedValue(new Error('gone'));
+    padApi.getPad.mockRejectedValue(new Error('gone'));
     const r = await mount(<PadScreen />);
     expect(hasText(get(r, 'pad-error'), 'Failed to load this pad: gone')).toBe(true);
   });
 
   it('renames on submit, ignoring an empty or unchanged name', async () => {
+    padApi.patchPad.mockReturnValue(new Promise(() => {}));
     const r = await mount(<PadScreen />);
     await press(r, 'pad-name');
     await actAsync(() => get(r, 'pad-name-input').props['onChangeText']('Renamed'));
     await actAsync(() => get(r, 'pad-name-input').props['onSubmitEditing']());
-    expect(api.patchPad).toHaveBeenCalledWith('p1', { name: 'Renamed' });
+    await vi.waitFor(() =>
+      expect(padApi.patchPad).toHaveBeenCalledWith('p1', { name: 'Renamed' }, expect.anything()),
+    );
     expect(hasText(get(r, 'pad-name'), 'Renamed')).toBe(true);
 
     await press(r, 'pad-name');
     await actAsync(() => get(r, 'pad-name-input').props['onChangeText']('   '));
     await actAsync(() => get(r, 'pad-name-input').props['onBlur']());
-    expect(api.patchPad).toHaveBeenCalledTimes(1);
+    expect(padApi.patchPad).toHaveBeenCalledTimes(1);
   });
 
-  it('reports a failed rename', async () => {
-    vi.mocked(api.patchPad).mockRejectedValue(new Error('nope'));
+  it('keeps a refused rename in the outbox, with no toast', async () => {
+    padApi.patchPad.mockRejectedValue(new Error('nope'));
     const r = await mount(<PadScreen />);
     await press(r, 'pad-name');
     await actAsync(() => get(r, 'pad-name-input').props['onChangeText']('X'));
     await actAsync(() => get(r, 'pad-name-input').props['onSubmitEditing']());
-    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('nope'))).toBe(true);
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('nope'));
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('opens the owning chat', async () => {
@@ -263,7 +286,7 @@ describe('Pad screen', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5001);
     });
-    expect(api.getPad).toHaveBeenCalledTimes(2);
+    expect(padApi.getPad).toHaveBeenCalledTimes(2);
     act(() => get(r, 'pad-back').props['onPress']());
     expect(routerMock.back).toHaveBeenCalled();
   });
