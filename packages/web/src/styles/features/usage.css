@@ -201,7 +201,8 @@
 }
 .limit-unsent {
   margin: -6px 0 0;
-  color: var(--ink-3);
+  font-size: var(--text-min);
+  color: var(--ink-2);
 }
 .limit-menu button {
   padding: var(--space-sm) var(--space-md);

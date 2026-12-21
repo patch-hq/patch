@@ -71,7 +71,6 @@ export function OutOfUsageBanner({
   const hosts = usePresenceStore((s) => s.hosts);
   const providerControl = limitControls({
     now,
-    currentAccountId: undefined,
     currentProviderId: model === undefined ? '' : harnessForModel(model),
     rows: accountRows(hosts, shared),
     overageBlocked: false,

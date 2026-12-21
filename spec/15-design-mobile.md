@@ -185,6 +185,8 @@ Provider capabilities and switches. Edit (on a message's long-press sheet) and t
 
 A turn a person ended draws its own divider in the transcript, after the entry it ended on, from the server's `chat.stopped`/`lastEnd` as web does: `Stopped`, a thin rule and `Continue` on the right while it is the newest end (only for a stop by the user, `stoppedBy` not `other`; a stop by something else draws nothing). The status line names what the chat is parked on (`Needs your approval`, `Needs you: sign in`), and a goal held by a stop reads `Paused because you stopped the chat` in its sheet row.
 
+The usage-limit card is the same as web's (`12-error-and-offline.md` § Limits and sign-in): the first button filled, the rest outlined, all disabled while a choice waits for the host.
+
 Screen control (`14-design-web.md` § Main chat panel — Screen control; § `/settings` details — Computer use). The phone shows the same chat bar, permission card and Settings → Computer use rows as the web, in its own components.
 
 Sign-in card. When the agent hands the browser to the person, a card sits at the end of the live transcript (above the working indicator): the site's mark, the site, the reason on one line, then `Open browser` (primary, opens the browser over the whole screen) and `Done` (sends the hand-off's Done), full width side by side. It reads the same hand-off state as the live browser card and goes when the hand-off ends; the composer's send reads `Send and end sign-in` over it.
