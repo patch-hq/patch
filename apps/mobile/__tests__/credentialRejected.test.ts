@@ -18,7 +18,7 @@ import { createMobileConnection } from '../src/connection';
 import { saveCredential, loadCredential, clearCredential } from '../src/lib/credential';
 import { mobileCredentialPlatform } from '../src/lib/restPlatform';
 import { useUiStore } from '../src/stores/uiStore';
-import { RENEWAL_PROTOCOL } from '@patch/wire';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';
 
 // Renewal is its own module (renewCredential.test.ts); here only its outcome matters.
@@ -28,11 +28,11 @@ const renewal = vi.hoisted(() => ({
     | { kind: 'refused'; reason: string }
     | { kind: 'failed'; reason: string },
   calls: 0,
-  keyFor: [] as (number | undefined)[],
+  keyFor: 0,
 }));
 beforeEach(() => {
-  vi.spyOn(mobileCredentialPlatform, 'ensureDeviceKey').mockImplementation(async (protocol) => {
-    renewal.keyFor.push(protocol);
+  vi.spyOn(mobileCredentialPlatform, 'ensureDeviceKey').mockImplementation(async () => {
+    renewal.keyFor++;
     return false;
   });
   vi.spyOn(mobileCredentialPlatform, 'renew').mockImplementation(async () => {
@@ -42,7 +42,7 @@ beforeEach(() => {
   });
   renewal.next = { kind: 'renewed' };
   renewal.calls = 0;
-  renewal.keyFor = [];
+  renewal.keyFor = 0;
   useUiStore.setState({ errors: [] });
   installFakeWebSocket();
   vi.useFakeTimers();
@@ -133,7 +133,7 @@ describe('a 4401 that is not a revocation', () => {
       JSON.stringify({
         type: 'auth.expired',
         reason: 'credential expired',
-        protocol: RENEWAL_PROTOCOL,
+        protocol: WIRE_PROTOCOL_VERSION,
       }),
     );
     FakeWebSocket.last().emitClose(4401, 'credential expired');
@@ -165,31 +165,7 @@ describe('a 4401 that is not a revocation', () => {
     expect(useUiStore.getState().errors.map((e) => e.message)).not.toContain('Signed out');
   });
 
-  // A phone that updates before its server. Renewal used to 404 and sign it out.
-  it('keeps the pairing and says the server needs updating when it is too old to renew', async () => {
-    connect();
-    const before = FakeWebSocket.instances.length;
-    FakeWebSocket.last().emitMessage(
-      JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }),
-    );
-    FakeWebSocket.last().emitClose(4401, 'credential expired');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(renewal.calls).toBe(0);
-    expect(loadCredential()).toBe('a.b.c');
-    expect(usePresenceStore.getState().authRejected).toBeNull();
-    expect(usePresenceStore.getState().connection).toBe('offline');
-    const said = useUiStore.getState().errors.map((e) => [e.message, e.detail]);
-    expect(said).toHaveLength(1);
-    expect(said[0]![0]).toBe('Server out of date');
-    expect(said[0]![1]).toMatch(
-      /too old to renew this phone's sign-in\. Update the Patch server; the phone stays signed in/,
-    );
-    // It dials again, slowly, so an updated server is picked up.
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(FakeWebSocket.instances.length).toBe(before + 1);
-  });
-
-  it("asks to bind its device key on every greeting, with the server's protocol", () => {
+  it('asks to bind its device key on every greeting', () => {
     connect();
     FakeWebSocket.last().emitMessage(
       JSON.stringify({
@@ -197,10 +173,10 @@ describe('a 4401 that is not a revocation', () => {
         accountId: 'a',
         surfaceId: 's',
         hosts: [],
-        protocol: RENEWAL_PROTOCOL,
+        protocol: WIRE_PROTOCOL_VERSION,
       }),
     );
-    expect(renewal.keyFor).toEqual([RENEWAL_PROTOCOL]);
+    expect(renewal.keyFor).toBe(1);
   });
 
   it('keeps the pairing and tries again when the renewal gets no answer', async () => {

@@ -30,7 +30,6 @@ const frame = {
   height: 500,
   url: 'https://accounts.example.com/signin',
   title: 'Sign in',
-  inputVersion: 2,
   canGoBack: true,
   canGoForward: false,
 };
@@ -219,24 +218,6 @@ describe('the open browser', () => {
     ]);
     act(() => queryHost(r.root, byTestId('browser-live-minimise'))!.props.onPress());
     expect(useBrowserViewStore.getState().views.c1).toBe('card');
-  });
-
-  it('on a host that takes nothing else, uses a hand-off’s own input', () => {
-    act(() => {
-      useBrowserHandoffStore.getState().applyFrame('c1', { ...frame, inputVersion: undefined });
-      useBrowserHandoffStore.getState().applyState(waiting);
-    });
-    const r = openView();
-    const pic = queryHost(r.root, byTestId('browser-handoff-frame'))!;
-    act(() => pic.props.onPress({ nativeEvent: { locationX: 250, locationY: 125 } }));
-    expect(sentOfType('patch.browser_view.input')).toHaveLength(0);
-    expect(sentOfType('patch.browser_handoff.input').at(-1)).toEqual({
-      type: 'patch.browser_handoff.input',
-      chatId: 'c1',
-      handoffId: 'h1',
-      input: { kind: 'pointer', action: 'click', x: 500, y: 250 },
-    });
-    expect(queryHost(r.root, byTestId('browser-take-over'))).toBeNull();
   });
 
   it('keeps every control at least 44dp for a thumb', () => {

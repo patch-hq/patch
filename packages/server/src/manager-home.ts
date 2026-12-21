@@ -108,7 +108,6 @@ export class ManagerHome {
       type: 'host.manager_handover',
       hostId: h.hostId,
       epoch: h.epoch,
-      nextSeq: h.nextSeqs[SPECIAL_THREAD_IDS.manager] ?? 0,
       nextSeqs: h.nextSeqs,
       fromHostName: h.fromHostName,
       toHostName: h.toHostName,

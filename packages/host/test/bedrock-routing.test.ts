@@ -104,10 +104,12 @@ describe('no account set to switch to automatically', () => {
 
 describe('spend the server has not acknowledged', () => {
   const bedrock = { monthlyCapUsd: 100, spentUsd: 95, spentMonth: '2026-11' };
+  let spendSeq = 0;
   const spendEvent = (costUsd: number, at = NOW) => ({
     type: 'host.account_spend' as const,
     hostId: 'h1',
     accountId: 'bed',
+    spendId: `spend-${(spendSeq += 1)}`,
     costUsd,
     at,
   });

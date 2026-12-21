@@ -3,7 +3,6 @@ import {
   describeUpdateStatus,
   hostIssues,
   HostUpdateStatus,
-  HostUpdateStuck,
   updateStatusOf,
 } from '../src/index.js';
 import type { HostInfoEvent } from '../src/index.js';
@@ -45,25 +44,12 @@ describe('HostUpdateStatus', () => {
         .success,
     ).toBe(false);
   });
-  it('still validates the legacy stuck field', () => {
-    expect(HostUpdateStuck.safeParse({ reason: 'x', since: 1 }).success).toBe(false);
-  });
 });
 
 describe('updateStatusOf', () => {
-  it('prefers the host’s own status', () => {
+  it('is the host’s own status', () => {
     const update = { wanted: '2' };
-    expect(
-      updateStatusOf({ update, updateStuck: { reason: 'call', since: 1 } } as HostInfoEvent),
-    ).toBe(update);
-  });
-  it('derives one from an older host’s updateStuck', () => {
-    const status = updateStatusOf({
-      updateStuck: { reason: 'install', latestVersion: '1.0.9', error: 'boom', since: 5 },
-    } as HostInfoEvent);
-    expect(status?.stuck).toBe(true);
-    expect(status?.outcome).toMatchObject({ result: 'failed', message: 'boom' });
-    expect(status?.wanted).toBe('1.0.9');
+    expect(updateStatusOf({ update } as HostInfoEvent)).toBe(update);
   });
   it('is undefined for a host with nothing stuck', () => {
     expect(updateStatusOf({} as HostInfoEvent)).toBeUndefined();

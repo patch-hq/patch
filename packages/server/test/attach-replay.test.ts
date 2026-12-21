@@ -99,9 +99,6 @@ class WiredHostLink implements HostLink {
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
   }
-  hostProtocol(): number {
-    return WIRE_PROTOCOL_VERSION;
-  }
   sendTo(_hostId: string, surfaceId: string, event: WireEvent): boolean {
     this.send(surfaceId, event);
     return true;

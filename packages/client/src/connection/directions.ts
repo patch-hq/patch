@@ -11,7 +11,6 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'surface.*':
     'reports a surface sends; only the heartbeat ack comes back, and the connection reads it',
   'chat.*_request': 'a surface asking a host or the server to act on a chat',
-  'chats.changed': 'retired; chats.moved carries what it did',
   'chat.input': 'sent by surfaces',
   'chat.settings': 'sent by surfaces',
   'chat.focus_change': 'sent by surfaces',
@@ -66,7 +65,6 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'manager.*': 'between a host and the server',
   'meeting.*_request': 'a surface asking a host about a meeting',
   'meeting.audio': 'sent by surfaces',
-  'voice.end_call_request': 'sent by surfaces',
   'voice.result': 'between a host and the server',
   'call.command': 'sent by surfaces',
   'call.surface_gone': 'server to host only',

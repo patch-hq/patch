@@ -930,7 +930,6 @@ describe('src/index.ts main() — full host boot', () => {
         name: 'a spawned chat',
         model: 'claude-3-5-haiku-20241022',
         permissionMode: 'bypassPermissions',
-        archived: false,
       });
       await waitFor(() => boot.ready.daemon.chatState.has('chat-main-1'));
       await boot.fakeServer.waitForFrame((e) => e.type === 'folders.updated');
@@ -2426,7 +2425,7 @@ describe('src/index.ts main() — full host boot', () => {
         type: 'host.manager_handover',
         hostId: 'd1',
         epoch,
-        nextSeq: 12,
+        nextSeqs: { thread_manager: 12 },
         fromHostName: 'Laptop',
         toHostName: 'Server',
         message,
@@ -2472,7 +2471,7 @@ describe('src/index.ts main() — full host boot', () => {
         type: 'host.manager_handover',
         hostId: 'd1',
         epoch: 1,
-        nextSeq: 500,
+        nextSeqs: { thread_manager: 500 },
         fromHostName: 'Laptop',
         toHostName: 'Server',
         message: '',
@@ -2501,7 +2500,6 @@ describe('src/index.ts main() — full host boot', () => {
         type: 'host.manager_handover',
         hostId: 'd1',
         epoch: 1,
-        nextSeq: 40,
         nextSeqs: { thread_manager: 40 },
         fromHostName: 'Laptop',
         toHostName: 'Server',
@@ -2542,7 +2540,7 @@ describe('src/index.ts main() — full host boot', () => {
         type: 'host.manager_handover',
         hostId: 'someone-else',
         epoch: 1,
-        nextSeq: 0,
+        nextSeqs: { thread_manager: 0 },
         fromHostName: 'A',
         toHostName: 'B',
         message: 'x',

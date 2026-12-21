@@ -10,7 +10,7 @@ import { archiveCancelled } from '../pending-work.js';
 import { knownChat, sendUnknownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
-const ArchiveBody = z.object({ archived: z.boolean(), force: z.boolean().optional() }).strict();
+const ArchiveBody = z.object({ archived: z.boolean() }).strict();
 const DisableBody = z.object({ disabled: z.boolean() }).strict();
 const HideBody = z.object({ hidden: z.boolean() }).strict();
 const SendToBody = z
@@ -109,10 +109,6 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
             error: `Cannot ${action} the Manager while it is working. Try again when the turn has finished.`,
           });
         }
-        if (carry === false && !deps.hostTakesClear(row.hostId)) {
-          const name = deps.registry.hostLabel(row.hostId);
-          return reply.code(409).send({ error: `${name} needs updating to clear the Manager` });
-        }
         deps.hostLink.send(auth.surfaceId, {
           type: 'chat.rotate_request',
           chatId: req.params.id,
@@ -138,7 +134,6 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   );
 
   // Archive always works: whatever the chat had in flight is stopped with it, and the answer says what.
-  // `force` is sent by older clients and means nothing now.
   app.post(
     '/api/chats/:id/archive',
     authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {

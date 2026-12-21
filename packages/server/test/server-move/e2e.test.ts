@@ -95,14 +95,6 @@ describe('moving the server', () => {
       expect(res.body.error).toBe('not_relayed');
     }, 60_000);
 
-    it('refuses a target host too old to take a server over', async () => {
-      world = await makeWorld();
-      await world.addHost({ id: 'target', capable: false });
-      const pre = await world.api('/api/server-move/preflight');
-      expect(pre.body.targets[0]).toMatchObject({ hostId: 'target', eligible: false });
-      expect((await start()).body.error).toBe('host_too_old');
-    }, 60_000);
-
     it('refuses a host that is not there', async () => {
       world = await makeWorld();
       expect((await start('nobody')).body.error).toBe('unknown_host');

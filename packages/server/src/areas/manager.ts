@@ -114,7 +114,7 @@ export function buildManagerArea(
       const id = specialThreadHost();
       return id && hostLink.onlineHostIds().includes(id) ? id : undefined;
     },
-    hostTakesFinished: (hostId) => hub.hostManagerFinished(hostId),
+    hostDescribed: (hostId) => hub.hostDescribed(hostId),
     hostName: (hostId) => registry.hostName(hostId),
     deliver: (req) => {
       const id = specialThreadHost();

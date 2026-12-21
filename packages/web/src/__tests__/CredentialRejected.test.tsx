@@ -14,7 +14,7 @@ import { createWebConnection } from '../connection/index.js';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { PairingScreen } from '../components/PairingScreen.js';
-import { RENEWAL_PROTOCOL } from '@patch/wire';
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 
 describe('a rejected credential', () => {
@@ -189,7 +189,7 @@ describe('a 4401 that is not a refusal', () => {
     sock.receive({
       type: 'auth.expired',
       reason: 'credential expired',
-      protocol: RENEWAL_PROTOCOL,
+      protocol: WIRE_PROTOCOL_VERSION,
     });
     sock.close(4401, 'credential expired');
     await settle();
@@ -207,7 +207,7 @@ describe('a 4401 that is not a refusal', () => {
     sock.receive({
       type: 'auth.expired',
       reason: 'credential expired',
-      protocol: RENEWAL_PROTOCOL,
+      protocol: WIRE_PROTOCOL_VERSION,
     });
     sock.close(4401, 'credential expired');
     await settle();
@@ -232,22 +232,8 @@ describe('a 4401 that is not a refusal', () => {
     }
   });
 
-  it('keeps the session and says the server needs updating when it is too old to renew', async () => {
-    const { ws, sock } = await connect();
-    sock.receive({ type: 'auth.expired', reason: 'credential expired' });
-    sock.close(4401, 'credential expired');
-    await settle();
-    expect(renew).not.toHaveBeenCalled();
-    expect(heard).toEqual([]);
-    const said = useUiStore.getState().errors;
-    expect(said).toHaveLength(1);
-    expect(said[0]).toMatchObject({ message: 'Server out of date' });
-    expect(said[0]!.detail).toMatch(/too old to renew.*stays signed in/);
-    ws.close();
-  });
-
   // Sign-in by approval, a desktop join and a local credential carry no key this device holds.
-  it("binds a keyless credential to this device's key once greeted by a server that can", async () => {
+  it("binds a keyless credential to this device's key once greeted", async () => {
     const { devicePublicKey } = await import('../lib/deviceKey.js');
     const { ws, sock } = await connect();
     sock.receive({
@@ -255,20 +241,12 @@ describe('a 4401 that is not a refusal', () => {
       accountId: 'a',
       surfaceId: 'w',
       hosts: [],
-      protocol: RENEWAL_PROTOCOL,
+      protocol: WIRE_PROTOCOL_VERSION,
     });
     await settle();
     expect(bind).toHaveBeenCalledTimes(1);
     expect((bind.mock.calls[0] as [{ publicKey: string }])[0].publicKey).toBe(devicePublicKey());
     expect(localStorage.getItem('patch.credential.v1')).toBe(KEYLESS_RENEWED);
-    ws.close();
-  });
-
-  it('does not ask a server too old to take a key', async () => {
-    const { ws, sock } = await connect();
-    sock.receive({ type: 'auth.ok', accountId: 'a', surfaceId: 'w', hosts: [], protocol: 11 });
-    await settle();
-    expect(bind).not.toHaveBeenCalled();
     ws.close();
   });
 

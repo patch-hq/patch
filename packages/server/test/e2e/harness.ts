@@ -22,6 +22,7 @@
 // (packages/host/src/index.ts). The host-side frame routing below mirrors
 // index.ts's onFrame / onAuthed / emit closures faithfully.
 
+import { HOST_REQUIRED } from '../helpers/host-required.js';
 import * as nodeFs from 'node:fs';
 import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -382,12 +383,11 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
           describeHost({
             hostId: id,
             hostName: id,
+            ...HOST_REQUIRED,
             hostVersion: '1',
             updateAvailable: false,
             permissionModeDefault: 'default',
             runsManager: opts.specialThreads === true && id === hostId,
-            managerFinished: true,
-            managerClear: true,
             backends: [],
             components: [],
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -623,7 +623,6 @@ async function handleServerEvent(
           ...(event.name !== undefined ? { name: event.name } : {}),
           ...(event.chatId !== undefined ? { chatId: event.chatId } : {}),
           ...(event.localId !== undefined ? { localId: event.localId } : {}),
-          ...(event.archived !== undefined ? { archived: event.archived } : {}),
           ...(event.model !== undefined ? { model: event.model } : {}),
           ...(event.permissionMode !== undefined ? { permissionMode: event.permissionMode } : {}),
         });

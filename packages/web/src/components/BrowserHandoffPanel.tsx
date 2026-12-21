@@ -151,7 +151,6 @@ function BrowserMini({
   const handoff = useBrowserHandoffStore((s) => s.handoffs[chatId]);
   const state = driveState(handoff, status, tabId);
   const shown = frame && frame.tabId === tabId ? frame : undefined;
-  const v2 = (frame?.inputVersion ?? 0) >= 2;
   useBrowserWatch(chatId, true, tabId, null);
 
   const cardRef = useRef<HTMLElement>(null);
@@ -319,7 +318,6 @@ function BrowserMini({
           tabId={tabId}
           state={state}
           handoffId={handoff?.handoffId}
-          canDrive={v2}
           onTakeOver={() => expandBrowser(chatId)}
         />
       </footer>

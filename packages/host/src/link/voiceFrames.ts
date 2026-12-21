@@ -11,7 +11,6 @@ import {
 } from '../audio/direct-speech.js';
 import type { HostTtsEngine } from '@patch/wire/direct-call';
 import { costDirectCall } from '../audio/voiceCost.js';
-import { legacyEnd } from '@patch/wire';
 import type { CallRegistry } from '../calls/callRegistry.js';
 import { CatalogProvider, dictationEngineFor, type DictationEngine } from '@patch/wire/audio';
 import { handleVoiceNoteTranscribe, handleTurnCheck } from './voiceRequests.js';
@@ -201,11 +200,6 @@ export function createVoiceFrames(d: VoiceFramesDeps) {
       },
       'chat.call_request': (event) => d.calls.ring(event),
       'call.surface_gone': (event) => d.calls.surfaceGone(event.surfaceId),
-      // From a server that predates call commands.
-      'voice.end_call_request': (event) => {
-        const end = legacyEnd(event, d.calls.snapshot());
-        if (end !== null) d.calls.command(end);
-      },
       'patch.diag.voice_inject': (event) =>
         d.audioServer()?.injectUtterance(event.surfaceId, event.text),
     },

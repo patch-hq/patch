@@ -22,8 +22,8 @@ export type RenewalKeys = Pick<
 export function credentialRenewal(keys: RenewalKeys): {
   /** Renew the expired credential with the device key it is bound to. */
   renew(now?: () => number): Promise<RenewalOutcome>;
-  /** Bind the live credential to this device's key, if the server can and it is not already. */
-  ensureDeviceKey(serverProtocol: number | undefined, now?: () => number): Promise<boolean>;
+  /** Bind the live credential to this device's key, if it is not already. */
+  ensureDeviceKey(now?: () => number): Promise<boolean>;
 } {
   const keeper = (now: () => number): CredentialKeeper => ({
     ...keys,
@@ -34,7 +34,6 @@ export function credentialRenewal(keys: RenewalKeys): {
   });
   return {
     renew: (now = Date.now) => renewCredentialWith(keeper(now)),
-    ensureDeviceKey: (serverProtocol, now = Date.now) =>
-      ensureDeviceKeyWith(keeper(now), serverProtocol),
+    ensureDeviceKey: (now = Date.now) => ensureDeviceKeyWith(keeper(now)),
   };
 }

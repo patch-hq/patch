@@ -33,7 +33,7 @@ import {
   ClipboardPaste,
   TextSelect,
 } from 'lucide-react';
-import type { BrowserHandoffInput, BrowserViewInput } from '@patch/wire';
+import type { BrowserViewInput } from '@patch/wire';
 import { useBrowserHandoffStore, type BrowserForm } from '@patch/client';
 import {
   buttonOf,
@@ -105,22 +105,19 @@ export function DriveChip({ state, short }: { state: DriveState; short?: boolean
 
 /**
  * The one action that changes who has the tab: Take over, Hand back, or Done
- * when the agent asked for the user. `canDrive` is false for a host too old to
- * take a tab over outside a hand-off.
+ * when the agent asked for the user.
  */
 export function DriveAction({
   chatId,
   tabId,
   state,
   handoffId,
-  canDrive,
   onTakeOver,
 }: {
   chatId: string;
   tabId: string | undefined;
   state: DriveState | undefined;
   handoffId: string | undefined;
-  canDrive: boolean;
   onTakeOver?: () => void;
 }): JSX.Element | null {
   if (state === 'needs' && handoffId) {
@@ -137,7 +134,7 @@ export function DriveAction({
       </button>
     );
   }
-  if (!tabId || !state || !canDrive) return null;
+  if (!tabId || !state) return null;
   if (state === 'user') {
     return (
       <button
@@ -166,15 +163,7 @@ export function DriveAction({
 }
 
 /** The address as a person reads it: no scheme, the site in full weight. */
-function AddressField({
-  url,
-  disabled,
-  onGo,
-}: {
-  url: string;
-  disabled: boolean;
-  onGo: (text: string) => void;
-}): JSX.Element {
+function AddressField({ url, onGo }: { url: string; onGo: (text: string) => void }): JSX.Element {
   const [editing, setEditing] = useState(url === '');
   const [text, setText] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -220,7 +209,6 @@ function AddressField({
           type="button"
           className="bv-address-text"
           data-testid="browser-handoff-url"
-          disabled={disabled}
           onClick={() => {
             setText(url);
             setEditing(true);
@@ -377,13 +365,12 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
       ? picked
       : viewedTab(undefined, frame, status));
   const shown = frame && frame.tabId === tabId ? frame : undefined;
-  const v2 = (frame?.inputVersion ?? 0) >= 2;
   const state = driveState(handoff, status, tabId);
   const tabInfo = status?.tabs.find((t) => t.tabId === tabId);
   const appTarget = tabInfo?.appTarget;
   // The tab itself is laid over the stage: it takes the user's input directly.
   const native = useAppTab(appTarget);
-  const canInput = !native && Boolean(tabId) && (v2 || Boolean(handoff));
+  const canInput = !native && Boolean(tabId);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -420,26 +407,8 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
     if (canInput) keysRef.current?.focus({ preventScroll: true });
   }, [canInput]);
 
-  // An older host takes input only during a hand-off, in its own shapes.
-  const legacy = (input: BrowserHandoffInput): void => {
-    if (!handoff) return;
-    sendBrowser({
-      type: 'patch.browser_handoff.input',
-      chatId,
-      handoffId: handoff.handoffId,
-      input,
-    });
-  };
   const send = (input: BrowserViewInput): void => {
-    if (!tabId) return;
-    if (v2) {
-      sendViewInput(chatId, tabId, input);
-      return;
-    }
-    if (input.kind === 'text' || input.kind === 'scroll') legacy(input);
-    else if (input.kind === 'key' && (input.action ?? 'press') === 'press') {
-      legacy({ kind: 'key', key: input.key });
-    }
+    if (tabId) sendViewInput(chatId, tabId, input);
   };
 
   // Moves and wheel turns come far faster than a page repaints: at most one of each per frame.
@@ -448,17 +417,16 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
   const raf = useRef<number | null>(null);
   /** Where the page's pointer is now, as last sent. */
   const lastAt = useRef<{ x: number; y: number } | null>(null);
-  const live = useRef({ chatId, tabId, v2, send, legacy });
-  live.current = { chatId, tabId, v2, send, legacy };
+  const live = useRef({ chatId, tabId, send });
+  live.current = { chatId, tabId, send };
   const flush = useCallback((): void => {
     raf.current = null;
-    const { chatId: c, tabId: t, v2: modern, send: s, legacy: old } = live.current;
+    const { chatId: c, tabId: t, send: s } = live.current;
     const m = pendingMove.current;
     pendingMove.current = null;
     if (m && t) {
       lastAt.current = m;
-      if (modern) sendViewMove(c, t, { kind: 'pointer', action: 'move', ...m });
-      else old({ kind: 'pointer', action: 'move', ...m });
+      sendViewMove(c, t, { kind: 'pointer', action: 'move', ...m });
     }
     const w = pendingWheel.current;
     pendingWheel.current = null;
@@ -551,17 +519,15 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
     ripple(e);
     pressed.current = true;
     lastAt.current = p;
-    if (v2) {
-      const mods = modifiersOf(e);
-      sendViewInput(chatId, tabId!, {
-        kind: 'pointer',
-        action: 'down',
-        ...p,
-        button: buttonOf(e.button),
-        clickCount: Math.min(3, Math.max(1, e.detail || 1)),
-        ...(mods.length > 0 ? { modifiers: mods } : {}),
-      });
-    }
+    const mods = modifiersOf(e);
+    sendViewInput(chatId, tabId!, {
+      kind: 'pointer',
+      action: 'down',
+      ...p,
+      button: buttonOf(e.button),
+      clickCount: Math.min(3, Math.max(1, e.detail || 1)),
+      ...(mods.length > 0 ? { modifiers: mods } : {}),
+    });
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>): void => {
     if (!canInput) return;
@@ -596,8 +562,7 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
       const p = at(e);
       if (!p) return;
       ripple(e);
-      if (v2) send({ kind: 'pointer', action: 'click', ...p });
-      else legacy({ kind: 'pointer', action: 'click', ...p });
+      send({ kind: 'pointer', action: 'click', ...p });
       return;
     }
     if (e.button === 2 || !pressed.current) return;
@@ -611,19 +576,15 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
     if (p && (p.x !== lastAt.current?.x || p.y !== lastAt.current?.y)) pendingMove.current = p;
     flush();
     if (!p) return;
-    if (v2) {
-      const mods = modifiersOf(e);
-      sendViewInput(chatId, tabId!, {
-        kind: 'pointer',
-        action: 'up',
-        ...p,
-        button: buttonOf(e.button),
-        clickCount: Math.min(3, Math.max(1, e.detail || 1)),
-        ...(mods.length > 0 ? { modifiers: mods } : {}),
-      });
-    } else {
-      legacy({ kind: 'pointer', action: 'click', ...p });
-    }
+    const mods = modifiersOf(e);
+    sendViewInput(chatId, tabId!, {
+      kind: 'pointer',
+      action: 'up',
+      ...p,
+      button: buttonOf(e.button),
+      clickCount: Math.min(3, Math.max(1, e.detail || 1)),
+      ...(mods.length > 0 ? { modifiers: mods } : {}),
+    });
   };
 
   const menu = useContextMenu();
@@ -641,7 +602,7 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
     );
   };
   const nav = (action: 'back' | 'forward' | 'reload' | 'goto', url?: string): void => {
-    if (!tabId || !v2) return;
+    if (!tabId) return;
     sendViewInput(chatId, tabId, { kind: 'nav', action, ...(url ? { url } : {}) });
   };
   const pageMenu: ContextMenuItem[] = [
@@ -740,7 +701,6 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
             className="bv-icon"
             aria-label="Reload"
             data-testid="browser-reload"
-            disabled={!v2}
             onClick={() => nav('reload')}
           >
             <RotateCw size={15} aria-hidden />
@@ -748,17 +708,10 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
         </div>
         <AddressField
           url={shown?.url ?? tabInfo?.url ?? ''}
-          disabled={tabId ? !v2 : false}
           onGo={(t) => (tabId ? nav('goto', t) : sendOpen(chatId, t))}
         />
         {state ? <DriveChip state={state} short={stage.width > 0 && stage.width < 640} /> : null}
-        <DriveAction
-          chatId={chatId}
-          tabId={tabId}
-          state={state}
-          handoffId={handoff?.handoffId}
-          canDrive={v2}
-        />
+        <DriveAction chatId={chatId} tabId={tabId} state={state} handoffId={handoff?.handoffId} />
         <button
           type="button"
           className="bv-icon"
@@ -800,7 +753,7 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
               }}
               onContextMenu={(e) => {
                 e.preventDefault();
-                if (canInput && v2) menu.openAt(e);
+                if (canInput) menu.openAt(e);
               }}
             />
             {showCursor ? (
@@ -849,12 +802,12 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
             onKeyDown={(e) => {
               const cmd = (e.metaKey || e.ctrlKey) && !e.altKey;
               const letter = e.key.toLowerCase();
-              if (cmd && letter === 'c' && v2) {
+              if (cmd && letter === 'c') {
                 e.preventDefault();
                 send({ kind: 'copy' });
                 return;
               }
-              if (cmd && letter === 'x' && v2) {
+              if (cmd && letter === 'x') {
                 e.preventDefault();
                 send({ kind: 'copy' });
                 send({ kind: 'key', key: e.metaKey ? 'Meta+x' : 'Control+x' });

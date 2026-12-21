@@ -99,7 +99,7 @@ export function sendGreeting(
     const folders = deps.reports.foldersOf(hostId);
     if (folders) send(folders);
   }
-  for (const event of deps.calls.snapshot()) send(event);
+  send(deps.calls.snapshot());
   const shared = deps.sharedSettings?.();
   if (shared) send(shared);
   const timersNow = deps.timersSnapshot?.();

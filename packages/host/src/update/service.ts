@@ -21,7 +21,7 @@ import { currentVersion, flipCurrent, versionDir } from './current.js';
 import { FetchError, fetchBuild } from './fetch.js';
 import { checkForUpdate, type UpdateCheck } from './manifest.js';
 import { afterFailure, afterHold, nextWakeAt, retryDue, withWanted } from './policy.js';
-import { legacyUpdateFields, projectStatus } from './project.js';
+import { projectStatus, updateFlags } from './project.js';
 import {
   emptyRecord,
   updateRecord,
@@ -89,18 +89,13 @@ export class UpdateService {
     return this.rec.attempt !== undefined;
   }
 
-  /** The record as the host reports it: the `update` status and the older fields derived from it. */
+  /** The record as the host reports it: the `update` status and the flags derived from it. */
   report(): Pick<
     HostInfoEvent,
-    | 'update'
-    | 'updateAvailable'
-    | 'updatePending'
-    | 'updateRefused'
-    | 'updateWaitingForCalls'
-    | 'updateStuck'
+    'update' | 'updateAvailable' | 'updatePending' | 'updateRefused' | 'updateWaitingForCalls'
   > {
     const now = this.now();
-    return { update: projectStatus(this.rec, now), ...legacyUpdateFields(this.rec, now) };
+    return { update: projectStatus(this.rec, now), ...updateFlags(this.rec) };
   }
 
   /** Settle what an earlier run left, keep the probation heartbeat while this build is on probation, and check. */

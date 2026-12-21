@@ -175,9 +175,6 @@ export class MoveService {
 
   private targetRefusal(host: AuthOkHost): string | undefined {
     if (!host.online) return 'This host is offline.';
-    if (host.host?.serverMove !== true) {
-      return 'This host needs updating before it can take the server.';
-    }
     return undefined;
   }
 
@@ -248,13 +245,6 @@ export class MoveService {
     if (!host) throw new MoveRefused(404, 'unknown_host', `No host ${req.targetHostId}.`);
     const name = host.host?.hostName ?? host.registeredName ?? host.hostId;
     if (!host.online) throw new MoveRefused(409, 'host_offline', `${name} is offline.`);
-    if (host.host?.serverMove !== true) {
-      throw new MoveRefused(
-        409,
-        'host_too_old',
-        `${name} needs updating before it can take the server.`,
-      );
-    }
     const { bytes } = await folderSize(this.o.dataDir);
     if (bytes >= SERVER_MOVE_LARGE_COPY_BYTES && req.confirmLargeCopy !== true) {
       throw new MoveRefused(409, 'large_copy_unconfirmed', 'The copy is large: confirm it first.', {
@@ -368,7 +358,7 @@ export class MoveService {
       if (!relay)
         throw new MoveRefused(409, 'not_relayed', 'This server is not reached through a relay.');
       for (const h of this.hosts?.roster() ?? []) {
-        if (h.online && h.host?.serverMove === true) {
+        if (h.online) {
           this.hosts?.sendToHost(h.hostId, {
             type: 'server.endpoint',
             hostId: h.hostId,

@@ -93,11 +93,8 @@ export interface ManagerFinishedDeps {
   settings: () => AccountSettings;
   /** The Manager's home host when it is online, else undefined. */
   managerHostId: () => string | undefined;
-  /**
-   * Whether the host takes `manager.finished_run` (`host.host.managerFinished`);
-   * undefined until it has described itself since connecting.
-   */
-  hostTakesFinished: (hostId: string) => boolean | undefined;
+  /** Whether the host has described itself since connecting. */
+  hostDescribed: (hostId: string) => boolean;
   /** The name the user gave a host, when it has one. */
   hostName?: (hostId: string) => string | undefined;
   /** Ask the home host to deliver (fire-and-forget; the result arrives via `onResult`). */
@@ -132,7 +129,6 @@ export class ManagerFinishedCollector {
   private windowStartedAt: number | null = null;
   private lastSent: { at: number; chats: number } | null = null;
   /** The home host that has been reported as too old, so it is said once. */
-  private outdatedReported: string | undefined;
   /** The delivery whose result has not come back — one at a time — and its chats. */
   private inFlight: { runId: string; since: number; chats: string[] } | undefined;
   /** Set after a failed delivery: its chats are sent again once this passes. */
@@ -461,26 +457,16 @@ export class ManagerFinishedCollector {
   }
 
   /**
-   * Why a delivery cannot go to the home host now, if it cannot: offline, not
-   * yet described, or too old to take `manager.finished_run`. A host too old
-   * is told to the user once, until it is updated or the home moves.
+   * Why a delivery cannot go to the home host now, if it cannot: offline or
+   * not yet described.
    */
-  private heldBy(report = true): { reason: string } | undefined {
+  private heldBy(): { reason: string } | undefined {
     const hostId = this.deps.managerHostId();
     if (!hostId) return { reason: 'the Manager’s home host is offline' };
-    const takes = this.deps.hostTakesFinished(hostId);
-    if (takes === undefined) return { reason: 'the Manager’s home host is still connecting' };
-    if (takes) {
-      if (report) this.outdatedReported = undefined;
-      return undefined;
+    if (!this.deps.hostDescribed(hostId)) {
+      return { reason: 'the Manager’s home host is still connecting' };
     }
-    const message = `Manager host ${this.deps.hostName?.(hostId) ?? hostId} needs updating for finished chats`;
-    if (report && this.outdatedReported !== hostId) {
-      this.outdatedReported = hostId;
-      this.deps.logger.warn({ hostId }, 'manager-finished: home host too old, chats kept');
-      this.deps.reportFailure?.(message);
-    }
-    return { reason: message };
+    return undefined;
   }
 
   /**
@@ -546,7 +532,7 @@ export class ManagerFinishedCollector {
   async status(): Promise<ManagerFinishedStatus> {
     await this.openChats();
     const waiting = this.pending.size;
-    const held = waiting > 0 && !this.isOff() ? this.heldBy(false) : undefined;
+    const held = waiting > 0 && !this.isOff() ? this.heldBy() : undefined;
     return {
       waiting,
       sending: this.inFlight?.chats.length ?? 0,

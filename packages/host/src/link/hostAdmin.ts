@@ -103,21 +103,20 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
       deps.specialThreads.announce();
       // Every special thread continues from the server's high-water mark.
       const manager: SpecialThreadId = 'thread_manager';
-      const nextSeqs = event.nextSeqs ?? { [manager]: event.nextSeq };
       const { specialThread } = deps.daemon();
-      for (const [chatId, nextSeq] of Object.entries(nextSeqs)) {
+      for (const [chatId, nextSeq] of Object.entries(event.nextSeqs)) {
         if (chatId !== manager) specialThread.continueFrom(chatId, nextSeq);
       }
       specialThread
         .handOver(manager, {
-          nextSeq: nextSeqs[manager] ?? event.nextSeq,
+          nextSeq: event.nextSeqs[manager] ?? 0,
           fromHostName: event.fromHostName,
           toHostName: event.toHostName,
           message: event.message,
           ...(event.folderReset !== undefined ? { folderReset: event.folderReset } : {}),
         })
         .catch((err: unknown) => logger.error({ err }, 'manager: handover failed'));
-      logger.info({ epoch: event.epoch, nextSeqs }, 'manager: home moved here');
+      logger.info({ epoch: event.epoch, nextSeqs: event.nextSeqs }, 'manager: home moved here');
     },
     'host.settings': (event, send) => {
       // Only what stays with this host.

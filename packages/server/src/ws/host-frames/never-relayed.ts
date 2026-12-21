@@ -29,7 +29,6 @@ export const NEVER_RELAYED: ReadonlySet<WireEvent['type']> = new Set([
   'host.handoff',
   'host.memory_sync',
   'host.memory_up',
-  'patch.queue_pull.request',
   'host.record_import',
   'chat.turn_started',
   'chat.turn_ended',

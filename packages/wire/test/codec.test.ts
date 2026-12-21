@@ -358,6 +358,24 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     backends: [{ id: 'claude-code', label: 'Claude Code', version: '2.1.220', state: 'present' }],
     components: [{ id: 'kokoro', label: 'Kokoro TTS', bytes: 340_000_000, state: 'not-installed' }],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
+    questionExpiry: true,
+    questionExpirySeconds: 60,
+    harnessMemoryEnabled: true,
+    unsupportedMcpEntries: [],
+    keepAwakeOnAc: false,
+    mcpTools: {},
+    voiceUsage: {
+      monthUsd: 0,
+      monthCalls: 0,
+      allUsd: 0,
+      allCalls: 0,
+      monthTokens: 0,
+      allTokens: 0,
+      monthSubscriptionTokens: 0,
+      allSubscriptionTokens: 0,
+      monthCredits: 0,
+      allCredits: 0,
+    },
     voiceCatalog: {},
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
   },
@@ -465,7 +483,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     hosts: [{ hostId: 'host-a', appliedVersion: 3 }],
   },
   'notifications.changed': { type: 'notifications.changed', unread: 2 },
-  'chats.changed': { type: 'chats.changed', action: 'archive', count: 3 },
   'chats.moved': { type: 'chats.moved', count: 3 },
   'timers.changed': {
     type: 'timers.changed',
@@ -526,15 +543,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     account: { id: 'c2', label: 'me@example.com', kind: 'chatgpt', authJson: '{"tokens":{}}' },
   },
   'device.session': { type: 'device.session', deviceId: 'dev-1', name: 'kitchen', active: true },
-  'voice.call': {
-    type: 'voice.call',
-    sessionId: 'sess-1',
-    surfaceId: 'surf-1',
-    surfaceKind: 'mobile',
-    chatId: 'c1',
-    active: true,
-    startedAt: 1,
-  },
   'call.record': {
     type: 'call.record',
     record: {
@@ -559,19 +567,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   },
   'call.ack': { type: 'call.ack', requestId: 'r1' },
   'call.surface_gone': { type: 'call.surface_gone', surfaceId: 'surf-1' },
-  'voice.calls': {
-    type: 'voice.calls',
-    hostId: 'host-a',
-    calls: [
-      {
-        sessionId: 'sess-1',
-        surfaceId: 'surf-1',
-        surfaceKind: 'mobile',
-        chatId: 'c1',
-        startedAt: 1,
-      },
-    ],
-  },
   'folders.list': {
     type: 'folders.list',
     hostId: 'host-a',
@@ -736,13 +731,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'chat.resume_request': { type: 'chat.resume_request', chatId: 'c1' },
   'chat.focus_change': { type: 'chat.focus_change', chatId: 'c1' },
   'chat.pin_request': { type: 'chat.pin_request', chatId: 'c1', pinned: true },
-  'voice.end_call_request': {
-    type: 'voice.end_call_request',
-    chatId: 'c1',
-    sessionId: 's1',
-    requestId: 'r1',
-  },
-  'voice.call_ended': { type: 'voice.call_ended', requestId: 'r1', sessionId: 's1' },
   'meeting.control_request': { type: 'meeting.control_request', chatId: 'c1', action: 'start' },
   'meeting.get_request': { type: 'meeting.get_request', chatId: 'c1' },
   'meeting.audio': { type: 'meeting.audio', chatId: 'c1', source: 'mic', audioBase64: 'AA==' },
@@ -776,6 +764,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     chatId: 'c1',
     tabId: 't1',
     watch: true,
+    viewerId: 'v1',
   },
   'patch.browser_view.status': {
     type: 'patch.browser_view.status',
@@ -1349,16 +1338,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     hostId: 'h1',
     event: { type: 'chat.input', chatId: 'c1', message: 'hi', localId: 'L1' },
   },
-  'patch.queue_pull.request': {
-    type: 'patch.queue_pull.request',
-    requestId: 'qp1',
-    chatId: 'c1',
-  },
-  'patch.queue_pull.response': {
-    type: 'patch.queue_pull.response',
-    requestId: 'qp1',
-    items: [{ type: 'chat.input', chatId: 'c1', message: 'while you work', localId: 'L1' }],
-  },
   'chat.queue_held': {
     type: 'chat.queue_held',
     chats: [{ chatId: 'c1', held: true }],
@@ -1446,7 +1425,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'host.manager_handover',
     hostId: 'd1',
     epoch: 2,
-    nextSeq: 7,
+    nextSeqs: { thread_manager: 7 },
     fromHostName: 'Laptop',
     toHostName: 'Server',
     message: 'user: hello',
@@ -1704,6 +1683,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'host.account_spend',
     hostId: 'host-b',
     accountId: 'acc-1',
+    spendId: 'sp-1',
     costUsd: 0.42,
     at: 1_700_000_000_000,
   },
@@ -1976,7 +1956,11 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     requestId: 'ds-1',
     chatId: 'c1',
   },
-  'patch.voice.direct_call_start': { type: 'patch.voice.direct_call_start', chatId: 'c1' },
+  'patch.voice.direct_call_start': {
+    type: 'patch.voice.direct_call_start',
+    chatId: 'c1',
+    callId: 'call-1',
+  },
   'patch.voice.direct_call_end': {
     type: 'patch.voice.direct_call_end',
     chatId: 'c1',
@@ -2127,20 +2111,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     message: 'the bus chat is blocked on a permission',
   },
   'device.log_request': { type: 'device.log_request', requestId: 'req-1', sinceMs: 1_000 },
-  'chat.call_response': {
-    type: 'chat.call_response',
-    callId: 'call-1',
-    response: 'accept',
-  },
-  'chat.call_winner': {
-    type: 'chat.call_winner',
-    callId: 'call-1',
-    acceptedSurfaceId: 'srf-phone',
-  },
-  'chat.call_timeout': {
-    type: 'chat.call_timeout',
-    callId: 'call-1',
-  },
   'patch.diag.inject_permission': {
     type: 'patch.diag.inject_permission',
     chatId: 'thread_manager',
@@ -2156,6 +2126,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'hello',
     clientType: 'surface-web',
     clientVersion: '1.2.3',
+    protocol: 15,
     auth: 'jwt-token',
   },
   ack: { type: 'ack', chatId: 'c1', seq: 42 },
@@ -2172,9 +2143,10 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     credential: 'jwt',
   },
   'auth.revoked': { type: 'auth.revoked', reason: 'user-action' },
-  'auth.expired': { type: 'auth.expired', reason: 'credential expired' },
+  'auth.expired': { type: 'auth.expired', reason: 'credential expired', protocol: 15 },
   'auth.ok': {
     type: 'auth.ok',
+    protocol: 15,
     accountId: 'acct-1',
     surfaceId: 'srf-1',
     hosts: [
@@ -2523,11 +2495,6 @@ describe('codec', () => {
       localId: 'l',
       source: { kind: 'mystery', deviceId: 'x' },
     };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  test('decode rejects chat.call_response with invalid response', () => {
-    const bad = { type: 'chat.call_response', callId: 'c', response: 'maybe' };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 

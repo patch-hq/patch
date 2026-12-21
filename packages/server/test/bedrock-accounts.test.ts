@@ -14,6 +14,7 @@ import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { HOST_REQUIRED } from './helpers/host-required.js';
 
 const NOV_23 = Date.UTC(2026, 10, 23, 12);
 const DEC_2 = Date.UTC(2026, 11, 2, 9);
@@ -32,6 +33,7 @@ type ProfileAnswer = { exists: boolean; signedIn: boolean | null; error?: string
 const hostInfo = (hostId: string, awsProfiles?: AwsProfileInfo[]): WireEvent =>
   ({
     type: 'host.host',
+    ...HOST_REQUIRED,
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
     voiceCatalog: {},
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
@@ -117,7 +119,14 @@ describe('Bedrock accounts in the shared settings', () => {
     svc.secretsSummary().claude.find((a) => a.id === id);
 
   const spend = (svc: SharedSettingsService, accountId: string, costUsd: number, at = now) =>
-    svc.handleHostEvent({ type: 'host.account_spend', hostId: 'mac', accountId, costUsd, at });
+    svc.handleHostEvent({
+      type: 'host.account_spend',
+      hostId: 'mac',
+      accountId,
+      costUsd,
+      at,
+      spendId: `spend-${at}-${accountId}`,
+    });
 
   it('stores a Bedrock account checked by its host, off the order, with no credential', async () => {
     const svc = await ready();
@@ -344,6 +353,7 @@ describe('Bedrock accounts in the shared settings', () => {
       accountId: id,
       costUsd: 5,
       at: now,
+      spendId: 'spend-box-5',
     });
     spend(svc, max.id, 5);
     expect(row(svc, id)?.bedrock?.spentUsd).toBe(0);

@@ -1,7 +1,7 @@
 import { MIN_SERVER_PROTOCOL, decodeCompat, errorCopy, type WireEvent } from '@patch/wire';
 import { connectionPlatform } from '../platform.js';
 
-/** The toast condition for a server below `MIN_SERVER_PROTOCOL` or one that cannot renew; ended by a current server's greeting or `close()`. */
+/** The toast condition for a server below `MIN_SERVER_PROTOCOL`; ended by a current server's greeting or `close()`. */
 export const SERVER_TOO_OLD = 'serverTooOld' as const;
 
 /**

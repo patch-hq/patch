@@ -134,7 +134,7 @@ describe('ServerQueue', () => {
 
   describe('a host that takes messages straight into its running agent', () => {
     test('is handed a message at once while a turn runs and another is in flight', async () => {
-      const q = make({ takesStraightIn: () => true });
+      const q = make();
       await hostFrame(q, state('running'));
       q.enqueue('srf-1', input('L1'));
       q.enqueue('srf-1', input('L2'));
@@ -143,7 +143,7 @@ describe('ServerQueue', () => {
     });
 
     test('still holds a message while the host is away, and hands all of them on its return', async () => {
-      const q = make({ takesStraightIn: () => true });
+      const q = make();
       online = false;
       q.enqueue('srf-1', input('L1'));
       q.enqueue('srf-1', input('L2'));
@@ -155,14 +155,14 @@ describe('ServerQueue', () => {
     });
 
     test('is not handed a message while it is short of memory', async () => {
-      const q = make({ takesStraightIn: () => true, hostCritical: () => true });
+      const q = make({ hostCritical: () => true });
       await hostFrame(q, state('running'));
       q.enqueue('srf-1', input('L1'));
       expect(ids()).toEqual([]);
     });
 
     test('passes a cancel of a message it holds on to the host, tagged with the surface that asked', async () => {
-      const q = make({ takesStraightIn: () => true });
+      const q = make();
       await hostFrame(q, state('running'));
       q.enqueue('srf-1', input('L1'));
       ack(q, 'L1');
@@ -175,49 +175,6 @@ describe('ServerQueue', () => {
         event: { type: 'chat.unqueue_request', localId: 'L1', forSurfaceId: 'srf-2' },
       });
     });
-  });
-
-  test('a host that does not take messages straight in keeps its queue, and a control is not passed on', async () => {
-    const q = make();
-    await hostFrame(q, state('running'));
-    q.enqueue('srf-1', input('L1'));
-    expect(ids()).toEqual([]);
-    expect(
-      q.passToHost({ type: 'chat.unqueue_request', chatId: 'c1', localId: 'L1' }, 'srf-1'),
-    ).toBe(false);
-  });
-
-  test('a message sent right behind one in flight waits for it, and for the turn it starts', async () => {
-    const q = make();
-    await hostFrame(q, state('idle'));
-    q.enqueue('srf-1', input('L1'));
-    q.enqueue('srf-1', input('L2'));
-    expect(ids()).toEqual(['L1']);
-    expect(injected.filter((e) => e.type === 'chat.queued')).toHaveLength(1);
-    // The host takes L1 and starts its turn; the facts say running before the ack.
-    await hostFrame(q, state('running'));
-    ack(q, 'L1');
-    expect(ids()).toEqual(['L1']);
-    await hostFrame(q, state('idle'));
-    expect(ids()).toEqual(['L1', 'L2']);
-  });
-
-  test('holds a message that arrives behind a running turn, and acknowledges it', async () => {
-    const q = make();
-    await hostFrame(q, state('running'));
-    expect(q.enqueue('srf-1', input('L1'))).toBe(true);
-    expect(sent).toEqual([]);
-    expect(injected).toEqual([
-      { type: 'chat.input_ack', chatId: 'c1', localId: 'L1', forSurfaceId: 'srf-1' },
-      {
-        type: 'chat.queued',
-        chatId: 'c1',
-        localId: 'L1',
-        message: 'text L1',
-        queueSeq: 1,
-        delivery: { when: 'tool', since: expect.any(Number) },
-      },
-    ]);
   });
 
   describe('telling the host what the queue holds (chat.queue_held)', () => {
@@ -286,7 +243,8 @@ describe('ServerQueue', () => {
 
   test('takes a side-branch or voice-device message like any other', async () => {
     const q = make();
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     expect(q.enqueue('srf-1', input('L1', { branchId: 'b1' }))).toBe(true);
     expect(
       q.enqueue('srf-1', input('L2', { source: { kind: 'voice-device', deviceId: 'k' } } as never)),
@@ -329,15 +287,6 @@ describe('ServerQueue', () => {
       q.enqueue('srf-1', input('L1'));
       q.enqueue('srf-1', input('L2'));
       online = true;
-      await observe(chats, hostSnapshot('c1', {}, 'd1'));
-      expect(ids()).toEqual(['L1']);
-      // The host holds it as a turn before it acknowledges: the next one waits for that turn.
-      await observe(
-        chats,
-        hostSnapshot('c1', { turns: [{ turnId: 't', branchId: 'main' }] }, 'd1'),
-      );
-      ack(q, 'L1');
-      expect(ids()).toEqual(['L1']);
       await observe(chats, hostSnapshot('c1', {}, 'd1'));
       expect(ids()).toEqual(['L1', 'L2']);
     });
@@ -473,7 +422,8 @@ describe('ServerQueue', () => {
 
   test('a redelivered message is acknowledged again and held once', async () => {
     const q = make();
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     q.enqueue('srf-1', input('L1'));
     expect(q.enqueue('srf-1', input('L1'))).toBe(true);
     expect(injected.filter((e) => e.type === 'chat.queued')).toHaveLength(1);
@@ -488,37 +438,6 @@ describe('ServerQueue', () => {
     // Sent again: the host says whether it has it.
     expect(ids()).toEqual(['L1', 'L1']);
     expect(injected.filter((e) => e.type === 'chat.input_ack')).toEqual([]);
-  });
-
-  test('releases the next message when the chat goes idle, and the chat reads running throughout', async () => {
-    const q = make();
-    await hostFrame(q, state('running'));
-    q.enqueue('srf-1', input('L1'));
-    q.enqueue('srf-1', input('L2'));
-    injected.length = 0;
-
-    await hostFrame(q, state('idle'));
-    expect(chats.held('c1')?.chatStatus?.state).toBe('running');
-    expect(ids()).toEqual(['L1']);
-    expect(sent[0]).toMatchObject({ hostId: 'd1', surfaceId: 'srf-1' });
-    expect(injected).toEqual([
-      { type: 'chat.dequeued', chatId: 'c1', localId: 'L1', reason: 'running' },
-      // L1 is now ahead of it in flight: L2 goes in as its own turn, not at a tool boundary.
-      expect.objectContaining({
-        type: 'chat.queued',
-        localId: 'L2',
-        delivery: { when: 'turn', since: expect.any(Number) },
-      }),
-    ]);
-
-    await hostFrame(q, state('running'));
-    ack(q, 'L1');
-    await hostFrame(q, state('idle'));
-    expect(ids()).toEqual(['L1', 'L2']);
-    await hostFrame(q, state('running'));
-    ack(q, 'L2');
-    await hostFrame(q, state('idle'));
-    expect(chats.held('c1')?.chatStatus?.state).toBe('idle');
   });
 
   test('a message the host refuses is no longer in flight', async () => {
@@ -538,23 +457,12 @@ describe('ServerQueue', () => {
     expect(ids()).toEqual(['L1', 'L1']);
   });
 
-  test('a tool-boundary pull takes what is waiting, in order, once, and leaves what is in flight', async () => {
-    const q = make();
-    await hostFrame(q, state('idle'));
-    q.enqueue('srf-1', input('L0'));
-    await hostFrame(q, state('running'));
-    q.enqueue('srf-1', input('L1'));
-    q.enqueue('srf-1', input('L2'));
-    expect(q.pull('c1').map((e) => e.localId)).toEqual(['L1', 'L2']);
-    expect(q.pull('c1')).toEqual([]);
-    expect(q.owes('c1')).toBe(true);
-  });
-
   test('cancel and edit act on what is waiting, not on what is in flight', async () => {
     const q = make();
     await hostFrame(q, state('idle'));
     q.enqueue('srf-1', input('L0'));
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     q.enqueue('srf-1', input('L1'));
     expect(q.edit('c1', 'L0', 'x')).toBe(false);
     expect(q.unqueue('c1', 'L0')).toBe(false);
@@ -566,40 +474,11 @@ describe('ServerQueue', () => {
 
   test('editing a waiting message to nothing removes it', async () => {
     const q = make();
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     q.enqueue('srf-1', input('L1'));
     expect(q.edit('c1', 'L1', '  ')).toBe(true);
     expect(q.hasWaiting('c1')).toBe(false);
-  });
-
-  test('send now stops the running turn and sends that message and the ones above it, in order', async () => {
-    const q = make();
-    await hostFrame(q, state('running'));
-    q.enqueue('srf-1', input('L1'));
-    q.enqueue('srf-1', input('L2'));
-    q.enqueue('srf-1', input('L3'));
-    expect(q.promote('c1', 'L2', 'srf-9')).toBe(true);
-    expect(sent.at(-1)).toMatchObject({
-      surfaceId: 'srf-9',
-      event: { type: 'chat.promote_request', chatId: 'c1', localId: 'L2' },
-    });
-    await hostFrame(q, state('idle'));
-    const handed = sent.filter((s) => s.event.type === 'chat.input').map((s) => s.event);
-    expect(handed).toMatchObject([{ localId: 'L1' }, { localId: 'L2' }]);
-    // L3 is still waiting here, not handed over.
-    expect(q.hasWaiting('c1')).toBe(true);
-  });
-
-  test('send now on the first message sends only it; the later ones stay queued', async () => {
-    const q = make();
-    await hostFrame(q, state('idle'));
-    await hostFrame(q, state('running'));
-    q.enqueue('srf-1', input('L1'));
-    q.enqueue('srf-1', input('L2'));
-    expect(q.promote('c1', 'L1', 'srf-9')).toBe(true);
-    await hostFrame(q, state('idle'));
-    const handed = sent.filter((s) => s.event.type === 'chat.input').map((s) => s.event);
-    expect(handed).toMatchObject([{ localId: 'L1' }]);
   });
 
   const bounced = (localId: string, over: Partial<ChatInputEvent> = {}): WireEvent =>
@@ -619,7 +498,8 @@ describe('ServerQueue', () => {
 
   test('a turn the host began itself joins the end of the queue and is shown as waiting', async () => {
     const q = make();
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     q.enqueue('srf-1', input('L1'));
     q.gate(bounced('G1', { origin: 'machine' }));
     expect(
@@ -627,28 +507,15 @@ describe('ServerQueue', () => {
         .filter((e) => e.type === 'chat.queued')
         .map((e) => (e as { localId: string }).localId),
     ).toEqual(['L1', 'G1']);
-    await hostFrame(q, state('idle'));
-    expect(ids()).toEqual(['L1']);
-    ack(q, 'L1');
-    await hostFrame(q, state('running'));
-    ack(q, 'G1');
+    online = true;
     await hostFrame(q, state('idle'));
     expect(ids()).toEqual(['L1', 'G1']);
   });
 
-  test('a tool-boundary pull stops at a turn that needs a run of its own', async () => {
-    const q = make();
-    await hostFrame(q, state('running'));
-    q.enqueue('srf-1', input('L1'));
-    q.enqueue('srf-1', input('L2', { source: { kind: 'job' } } as never));
-    q.enqueue('srf-1', input('L3'));
-    expect(q.pull('c1').map((e) => e.localId)).toEqual(['L1']);
-    expect(q.pull('c1')).toEqual([]);
-  });
-
   test("a person's Stop drops what agents queued and keeps their own messages", async () => {
     const q = make();
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     q.enqueue('srf-1', input('L1'));
     q.enqueue('srf-1', input('M1', { origin: 'machine' }));
     q.dropMachine('c1');
@@ -657,7 +524,7 @@ describe('ServerQueue', () => {
         .filter((e) => e.type === 'chat.dequeued')
         .map((e) => (e as { localId: string }).localId),
     ).toEqual(['M1']);
-    expect(q.pull('c1').map((e) => e.localId)).toEqual(['L1']);
+    expect(q.owes('c1')).toBe(true);
   });
 
   test('holds everything while the host is short of memory, and sends it when it recovers', async () => {
@@ -683,14 +550,14 @@ describe('ServerQueue', () => {
 
   test('keeps a message when the host cannot be reached at release, and sends it on the next idle', async () => {
     const q = make();
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     q.enqueue('srf-1', input('L1'));
     online = false;
     await hostFrame(q, state('idle'));
     expect(sent).toEqual([]);
     expect(q.hasWaiting('c1')).toBe(true);
     online = true;
-    await hostFrame(q, state('running'));
     await hostFrame(q, state('idle'));
     expect(ids()).toEqual(['L1']);
   });
@@ -723,7 +590,8 @@ describe('ServerQueue', () => {
 
   test('numbers messages from the same count across a restart', async () => {
     const first = make();
-    await hostFrame(first, state('running'));
+    await hostFrame(first, state('idle'));
+    online = false;
     first.enqueue('srf-1', input('L1'));
     const second = make();
     second.enqueue('srf-1', input('L2'));
@@ -760,7 +628,8 @@ describe('ServerQueue', () => {
     writeFileSync(join(dir, 'server-queue.json'), '{}');
     const q = make();
     expect(q.owes('c1')).toBe(false);
-    await hostFrame(q, state('running'));
+    await hostFrame(q, state('idle'));
+    online = false;
     q.enqueue('srf-1', input('L1'));
     expect(injected.at(-1)).toMatchObject({ queueSeq: 1 });
   });
@@ -802,17 +671,6 @@ describe('ServerQueue', () => {
       await hostFrame(q, asking(false));
       expect(q.enqueue('srf-1', input('L1'))).toBe(true);
     });
-
-    test('messages already waiting are handed to the host when a question opens', async () => {
-      const q = make();
-      await hostFrame(q, state('running'));
-      q.enqueue('srf-1', input('L1'));
-      q.enqueue('srf-1', input('L2'));
-      await hostFrame(q, asking(true));
-      expect(ids()).toEqual(['L1', 'L2']);
-      expect(q.hasWaiting('c1')).toBe(false);
-      expect(injected.filter((e) => e.type === 'chat.dequeued')).toHaveLength(2);
-    });
   });
 
   describe('when a waiting message goes in, as the server states it', () => {
@@ -823,36 +681,6 @@ describe('ServerQueue', () => {
     };
     const lastQueued = (localId: string): { delivery?: Record<string, unknown> } | undefined =>
       injected.filter((e) => e.type === 'chat.queued' && e.localId === localId).at(-1) as never;
-
-    test('behind a running turn a plain message goes in at the next tool call, one that needs its own turn waits for the turn', async () => {
-      const q = make();
-      await facts(q, { turns: [turn] });
-      q.enqueue('srf-1', input('L1'));
-      q.enqueue('srf-1', input('L2', { afterTurn: true } as never));
-      q.enqueue('srf-1', input('L3'));
-      expect(lastQueued('L1')?.delivery).toMatchObject({ when: 'tool' });
-      expect(lastQueued('L2')?.delivery).toMatchObject({ when: 'turn' });
-      // Behind a message that needs its own run, nothing goes in at a tool boundary.
-      expect(lastQueued('L3')?.delivery).toMatchObject({ when: 'turn' });
-    });
-
-    test('an open approval holds it, and the answer to the approval releases it', async () => {
-      let clock = 1_000;
-      const q = make({ now: () => clock });
-      await facts(q, {
-        turns: [turn],
-        requests: [{ id: 'p', question: false, kind: 'permission' }],
-      });
-      q.enqueue('srf-1', input('L1'));
-      expect(lastQueued('L1')?.delivery).toEqual({
-        when: 'held',
-        reason: 'approval',
-        since: 1_000,
-      });
-      clock = 2_000;
-      await facts(q, { turns: [turn] });
-      expect(lastQueued('L1')?.delivery).toEqual({ when: 'tool', since: 2_000 });
-    });
 
     test('a hand-off a message settles does not hold it: it goes to the host, not the queue', async () => {
       const q = make();
@@ -884,24 +712,6 @@ describe('ServerQueue', () => {
       q.hostHealthChanged('d1');
       expect(ids()).toEqual(['L1']);
     });
-
-    test('a provider that cannot take input mid-turn waits for the turn', async () => {
-      const q = make();
-      await observe(chats, { ...spawned('c1', 'd1'), model: 'gemini-2.5-pro' } as WireEvent);
-      await facts(q, { turns: [turn] });
-      q.enqueue('srf-1', input('L1'));
-      const when = lastQueued('L1')?.delivery?.when;
-      expect(['tool', 'turn']).toContain(when);
-    });
-
-    test('is part of what a surface that opens the chat later is told', async () => {
-      const q = make();
-      await facts(q, { turns: [turn] });
-      q.enqueue('srf-1', input('L1'));
-      const tracker = new QueueTracker({ get: (chatId) => chats.held(chatId) });
-      for (const e of injected) tracker.observe(e);
-      expect(tracker.snapshot('c1')[0]?.delivery).toMatchObject({ when: 'tool' });
-    });
   });
 
   describe('a queue control the server refuses', () => {
@@ -923,16 +733,6 @@ describe('ServerQueue', () => {
           forSurfaceId: 'srf-9',
         },
       ]);
-    });
-
-    test('says delivered for a message taken in at a tool boundary', async () => {
-      const q = make();
-      await hostFrame(q, state('running'));
-      q.enqueue('srf-1', input('L1'));
-      q.pull('c1');
-      expect(q.promote('c1', 'L1', 'srf-1')).toBe(false);
-      q.refuse('promote', 'c1', 'L1', 'srf-1');
-      expect(refusals()).toMatchObject([{ action: 'promote', reason: 'delivered' }]);
     });
 
     test('says unknown for one it never held', () => {

@@ -31,13 +31,6 @@ export function projectStatus(rec: UpdateRecord, now: number): HostUpdateStatus 
   };
 }
 
-/** The install error as a surface shows it: one short line. */
-export function failureText(message: string): string {
-  if (/ENOSPC|No space left/i.test(message)) return 'this computer is out of disk space';
-  const flat = message.replace(/\s+/g, ' ').trim();
-  return flat.length > 200 ? `${flat.slice(0, 199)}…` : flat;
-}
-
 /**
  * The words a surface shows when an update is refused. `reason` is diagnostic text (target
  * names, internals); the user needs what it means and what to do.
@@ -52,12 +45,12 @@ export function describeUpdateRefusal(reason: string): string {
   return `Update failed: ${reason}`;
 }
 
-type LegacyFields = Pick<
+type UpdateFlags = Pick<
   HostInfoEvent,
-  'updateAvailable' | 'updatePending' | 'updateRefused' | 'updateWaitingForCalls' | 'updateStuck'
+  'updateAvailable' | 'updatePending' | 'updateRefused' | 'updateWaitingForCalls'
 >;
 
-export function legacyUpdateFields(rec: UpdateRecord, now: number): LegacyFields {
+export function updateFlags(rec: UpdateRecord): UpdateFlags {
   const o = rec.outcome?.version === rec.wanted ? rec.outcome : undefined;
   const refused = o?.result === 'failed' && o.code !== 'artifact-pending' ? o : undefined;
   const held = o?.result === 'held';
@@ -66,15 +59,5 @@ export function legacyUpdateFields(rec: UpdateRecord, now: number): LegacyFields
     ...(o?.code === 'artifact-pending' ? { updatePending: true } : {}),
     ...(refused ? { updateRefused: describeUpdateRefusal(refused.message) } : {}),
     ...(held ? { updateWaitingForCalls: true } : {}),
-    ...(isStuck(rec, now) && rec.since !== undefined && o
-      ? {
-          updateStuck: {
-            reason: held ? ('call' as const) : ('install' as const),
-            since: rec.since,
-            ...(rec.wanted !== undefined ? { latestVersion: rec.wanted } : {}),
-            ...(!held && o.message ? { error: failureText(o.message) } : {}),
-          },
-        }
-      : {}),
   };
 }

@@ -106,9 +106,8 @@ export class Bedrock {
     // A spend comes through the host's outbox, which resends whatever was not
     // acknowledged: one already added (its acknowledgement lost with the link,
     // or the server restarted) is not added twice. Ids are kept with the
-    // spend, so this holds across a restart; a host from before `spendId` is
-    // told apart by when and what it spent.
-    const spendId = event.spendId ?? `legacy:${event.at}:${event.costUsd}`;
+    // spend, so this holds across a restart.
+    const { spendId } = event;
     const sameMonth = month === b.spentMonth;
     const applied = sameMonth ? (b.spendIds ?? []) : [];
     if (applied.includes(spendId)) return;

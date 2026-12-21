@@ -1,8 +1,5 @@
 /** What the server can send this phone and no phone feature reads. */
 export const ignoredByPhone: Readonly<Record<string, string>> = {
-  'voice.call': 'this phone reads calls from call.set and call.record',
-  'voice.calls': 'this phone reads calls from call.set and call.record',
-  'voice.call_ended': 'this phone reads calls from call.set and call.record',
   'host.component_progress':
     'no phone screen shows component progress live; the host report carries the state',
   'patch.files.response': 'files are read over REST on this surface',

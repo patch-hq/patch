@@ -24,6 +24,7 @@ import { Registry } from '../../src/registry.js';
 import { writeChannel } from '../../src/release-channel.js';
 import { startServer, ServerNotStarted, MoveRefusal } from '../../src/start.js';
 import type { ServerConfig } from '../../src/config.js';
+import { HOST_REQUIRED } from '../helpers/host-required.js';
 
 const silent = pino({ level: process.env['WORLD_LOG'] ?? 'silent' });
 
@@ -195,7 +196,6 @@ export interface World {
     id: string;
     name?: string;
     mover?: boolean;
-    capable?: boolean;
     installer?: ServerInstaller;
     /** The mover's fetch: tests hold a call here to stop a move at a chosen step. */
     fetchImpl?: typeof fetch;
@@ -375,6 +375,7 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
           connects += 1;
           send({
             type: 'host.host',
+            ...HOST_REQUIRED,
             hostId: h.id,
             hostName: name,
             hostVersion: '1',
@@ -384,7 +385,6 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
             permissionModeDefault: 'default',
             permissionOverrides: 0,
             runsManager: false,
-            ...(h.capable === false ? {} : { serverMove: true }),
             backends: [],
             components: [],
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },

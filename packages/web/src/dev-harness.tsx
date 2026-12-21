@@ -3904,11 +3904,24 @@ usePresenceStore.getState().setHosts([
       runsManager: true,
       backends: [],
       components: [],
-      // Both halves, so Settings draws the Questions controls at all: their
-      // absence is how a surface tells "this host predates the setting"
-      // apart from "the setting is off" (spec/14 § `/settings` details).
       questionExpiry: true,
       questionExpirySeconds: 60,
+      harnessMemoryEnabled: true,
+      unsupportedMcpEntries: [],
+      keepAwakeOnAc: false,
+      mcpTools: {},
+      voiceUsage: {
+        monthUsd: 0,
+        monthCalls: 0,
+        allUsd: 0,
+        allCalls: 0,
+        monthTokens: 0,
+        allTokens: 0,
+        monthSubscriptionTokens: 0,
+        allSubscriptionTokens: 0,
+        monthCredits: 0,
+        allCredits: 0,
+      },
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
       voiceCatalog: {},
       autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },

@@ -20,7 +20,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import type { NotifyEvent, PatchCallEvent, ChatCallResponseEvent, SurfaceKind } from '@patch/wire';
+import type { NotifyEvent, PatchCallEvent, SurfaceKind } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -363,32 +363,7 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
     }
   });
 
-  it('B8 an accept from the phone reaches the host as a command, and older builds are told who won', async () => {
-    const h = await startServer({ dir });
-    const mobile = await connectSurface(h.url, h.registry, 'phone-srf', 'mobile');
-    try {
-      const ring = mobile.waitFor('chat.call_request', undefined, 3000);
-      await h.hostLink.emit(ringing());
-      expect(await ring).toMatchObject({ callId: 'call-1', chatId: 'c', message: 'pick up' });
-      const resp: ChatCallResponseEvent = {
-        type: 'chat.call_response',
-        callId: 'call-1',
-        response: 'accept',
-      };
-      const winner = mobile.waitFor('chat.call_winner', undefined, 3000);
-      mobile.send(resp);
-      await waitUntil(() => h.hostLink.sent.some((f) => f.event.type === 'call.command'));
-      await h.hostLink.emit(
-        ringing({ rev: 2, state: 'connecting', surfaceId: 'phone-srf', surfaceKind: 'mobile' }),
-      );
-      expect(await winner).toMatchObject({ callId: 'call-1', acceptedSurfaceId: 'phone-srf' });
-    } finally {
-      await mobile.close();
-      await h.close();
-    }
-  });
-
-  it('B9 a call that rang unanswered → chat.call_timeout + fallback push with reason text', async () => {
+  it('B9 a call that rang unanswered → fallback push with reason text', async () => {
     const h = await startServer({ dir });
     h.registry.registerPushToken({
       surfaceId: 'phone',
@@ -399,11 +374,9 @@ describe('TC3 [test-runner] patch_call — the host rings, the first accept wins
     const mobile = await connectSurface(h.url, h.registry, 'phone-srf', 'mobile');
     try {
       await h.hostLink.emit(ringing({ message: 'urgent reason text' }));
-      const timeout = mobile.waitFor('chat.call_timeout', undefined, 3000);
       await h.hostLink.emit(
         ringing({ message: 'urgent reason text', rev: 2, state: 'ended', endReason: 'unanswered' }),
       );
-      await timeout;
       await waitUntil(() => h.push.sent.some((p) => p.payload.body === 'urgent reason text'));
       const fb = h.push.sent.find((p) => p.payload.body === 'urgent reason text');
       // The ring was the alert; the fallback is a quiet record that opens the chat.

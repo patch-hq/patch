@@ -1431,22 +1431,6 @@ describe('Connection dispatch — terminal frames (spec/14 § Terminal)', () => 
     expect(useTerminalStore.getState().sessions['c1']?.status).toBe('ended');
     expect(useTerminalStore.getState().sessions['c2']?.status).toBe('error');
   });
-
-  it('still renders `too_many_sessions` from a host that has not been updated', async () => {
-    // The concurrency cap is gone, but hosts OTA separately from the server,
-    // so an out-of-date one can still emit this. It must stay legible rather
-    // than being dropped by the strict schema into a silently hanging prompt.
-    useTerminalStore.setState(useTerminalStore.getInitialState(), true);
-    useTerminalStore.getState().startSession('c1', '/p', 'sess-1');
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'patch.terminal.error',
-      sessionId: 'sess-1',
-      code: 'too_many_sessions',
-      message: 'too many terminal sessions open (max 4)',
-    });
-    expect(useTerminalStore.getState().sessions['c1']?.status).toBe('error');
-  });
 });
 
 // spec/14 § File browser — live updates.

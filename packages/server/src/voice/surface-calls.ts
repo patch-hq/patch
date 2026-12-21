@@ -49,11 +49,11 @@ export class SurfaceCalls {
   }
 
   /** `POST /api/voice/direct/start`. */
-  startDirect(surfaceId: string, chatId: string, callId?: string): void {
+  startDirect(surfaceId: string, chatId: string, callId: string): void {
     this.direct.set(SurfaceCalls.key(surfaceId, chatId), {
       surfaceId,
       chatId,
-      ...(callId === undefined ? {} : { callId }),
+      callId,
       until: this.deps.now() + DIRECT_CALL_ABANDONED_MS,
     });
     this.changed(surfaceId);

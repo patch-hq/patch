@@ -263,7 +263,6 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     it('offers no CLAUDE.md, Skills, Browser tools or Project folders control', async () => {
       vi.stubGlobal('fetch', makeFetch());
       reportHost('d1', {
-        harnessClaudeMdEnabled: true,
         harnessSkills: 'all',
       });
       const { container } = renderSettings('/settings/provider-settings');

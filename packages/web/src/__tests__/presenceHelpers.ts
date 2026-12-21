@@ -111,14 +111,27 @@ export function reportHost(
     components: [],
     voiceCatalog: voiceCatalog ?? {},
     voiceLocal: voiceLocal ?? { whisper: true, parakeet: true, kokoro: true },
+    questionExpiry: questionExpiry ?? true,
+    questionExpirySeconds: questionExpirySeconds ?? 60,
+    harnessMemoryEnabled: true,
+    unsupportedMcpEntries: [],
+    keepAwakeOnAc: false,
+    mcpTools: {},
+    voiceUsage: {
+      monthUsd: 0,
+      monthCalls: 0,
+      allUsd: 0,
+      allCalls: 0,
+      monthTokens: 0,
+      allTokens: 0,
+      monthSubscriptionTokens: 0,
+      allSubscriptionTokens: 0,
+      monthCredits: 0,
+      allCredits: 0,
+    },
     // Anything else the test names (harnessMcpServers, kokoroVoice, backends,
     // updateAvailable, …) is reported exactly as given.
     ...rest,
-    // Stated together or not at all — Settings reads the pair's absence as
-    // "this host predates the setting" and offers no control for it.
-    ...(questionExpiry === undefined || questionExpirySeconds === undefined
-      ? {}
-      : { questionExpiry, questionExpirySeconds }),
   });
 }
 

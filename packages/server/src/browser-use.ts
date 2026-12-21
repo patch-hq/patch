@@ -25,7 +25,7 @@ export interface HostComputerUse {
   tabs: number;
   lastStoppedAt?: number;
   closed?: number;
-  /** Screen control; absent from a host too old to have it. */
+  /** Screen control; absent when the host could not check it. */
   screen?: ScreenUseStatus;
   /** What the host could not do or check (a failed screen check, a mode it refused). */
   error?: string;
@@ -49,10 +49,10 @@ export class HostOfflineError extends Error {
   }
 }
 
-/** A screen action sent to a host that has not said it has Screen control (an older host). */
+/** A screen action sent to a host that has not reported its Screen control. */
 export class NoScreenControlError extends Error {
   constructor(hostId: string) {
-    super(`host ${hostId} does not have screen control; update it first`);
+    super(`host ${hostId} has not reported screen control`);
   }
 }
 
@@ -114,7 +114,7 @@ export function createBrowserUseReader(deps: {
       hostLink.sendTo(hostId, SURFACE_ID, { ...request, requestId });
     });
 
-  /** Refuses a host that is offline or has not said it has Screen control (an older host would not understand). */
+  /** Refuses a host that is offline or has not reported its Screen control. */
   const screenHost = async (hostId: string): Promise<void> => {
     if (!hostLink.isOnline(hostId)) throw new HostOfflineError(hostId);
     if (!screenHosts.has(hostId)) {

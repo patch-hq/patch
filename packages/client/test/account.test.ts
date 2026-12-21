@@ -246,8 +246,7 @@ describe('credential renewal', () => {
     const bind = vi
       .spyOn(api, 'registerDeviceKey')
       .mockResolvedValue({ credential: 'bound.jwt.sig' });
-    expect(await ensureDeviceKey(undefined)).toBe(false);
-    expect(await ensureDeviceKey(1000, () => 1_800_000_000_000)).toBe(true);
+    expect(await ensureDeviceKey(() => 1_800_000_000_000)).toBe(true);
     expect(bind).toHaveBeenCalled();
     expect(saved.at(-1)).toBe('bound.jwt.sig');
   });
