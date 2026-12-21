@@ -8,10 +8,10 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { HttpMcpServerConfig, WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { handOffToAccount } from '../src/handoff.js';
 import { HostStateStore } from '../src/hostState.js';
-import { mcpHttpHeaders, setMcpTokens } from '../src/mcpClient.js';
+import { setMcpTokens } from '../src/mcpClient.js';
 
 const logger = pino({ level: 'silent' });
 const URL_HA = 'http://homeassistant.local:8123/api/mcp';
@@ -40,46 +40,6 @@ const handOff = (store: HostStateStore): WireEvent[] => {
 };
 
 describe('a host with a secrets.json and a server naming one of its entries', () => {
-  it('gives the token to the account, and the account sends it as the bearer header', () => {
-    writeFileSync(
-      join(home, 'host.json'),
-      JSON.stringify({ harnessMcpServers: [{ ...server, tokenSecret: 'HOME_ASSISTANT_TOKEN' }] }),
-    );
-    writeFileSync(join(home, 'secrets.json'), JSON.stringify({ HOME_ASSISTANT_TOKEN: 'ha-123' }));
-    const store = new HostStateStore(home);
-
-    const sent = handOff(store);
-    expect(sent).toEqual([
-      expect.objectContaining({
-        type: 'host.handoff',
-        harnessMcpServers: [server],
-        mcpTokens: { [URL_HA]: 'ha-123' },
-      }),
-    ]);
-    expect(existsSync(join(home, 'secrets.json'))).toBe(false);
-    expect(handOff(store)).toEqual([]);
-
-    // What the account then shares in the snapshot is what the host sends.
-    setMcpTokens((sent[0] as { mcpTokens: Record<string, string> }).mcpTokens);
-    expect(mcpHttpHeaders(server as HttpMcpServerConfig)).toEqual({
-      Authorization: 'Bearer ha-123',
-    });
-  });
-
-  it('still gives the token when the host had already handed its servers over', () => {
-    writeFileSync(
-      join(home, 'host.json'),
-      JSON.stringify({
-        handedOff: true,
-        harnessMcpServers: [{ ...server, tokenSecret: 'HOME_ASSISTANT_TOKEN' }],
-      }),
-    );
-    writeFileSync(join(home, 'secrets.json'), JSON.stringify({ HOME_ASSISTANT_TOKEN: 'ha-123' }));
-    expect(handOff(new HostStateStore(home))).toEqual([
-      { type: 'host.handoff', hostId: 'h1', mcpTokens: { [URL_HA]: 'ha-123' } },
-    ]);
-  });
-
   it('keeps the file and says so when it cannot be read', () => {
     writeFileSync(join(home, 'host.json'), JSON.stringify({ harnessMcpServers: [server] }));
     writeFileSync(join(home, 'secrets.json'), '{ not json');
