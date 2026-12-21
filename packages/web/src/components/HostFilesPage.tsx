@@ -356,19 +356,14 @@ function HostSearchPanel({
         {search.status === 'running' ? (
           <button
             type="button"
-            className="host-search-btn"
+            className="btn btn-sm"
             data-testid="host-search-cancel"
             onClick={cancel}
           >
             Cancel
           </button>
         ) : (
-          <button
-            type="button"
-            className="host-search-btn"
-            data-testid="host-search-run"
-            onClick={run}
-          >
+          <button type="button" className="btn btn-sm" data-testid="host-search-run" onClick={run}>
             Search
           </button>
         )}
@@ -708,7 +703,7 @@ function HostBrowsePanel({
               </span>
               <button
                 type="button"
-                className="browse-meta-btn browse-meta-icon-btn"
+                className="btn btn-sm browse-meta-icon-btn"
                 aria-label="search in files"
                 aria-pressed={searchOpen}
                 title={shortcutTitle('Search in files', '⌘⇧F')}

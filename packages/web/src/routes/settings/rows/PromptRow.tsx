@@ -6,7 +6,7 @@ import type { JSX } from 'react';
 import { PROMPT_CATALOGUE, isEdited, notSentTo, promptText } from '@patch/wire';
 import type { PromptEntry } from '@patch/wire/settings';
 import { OpenableLink } from '../../../components/OpenableLink.js';
-import { Chip } from '../ui.js';
+import { Tag } from '../../../components/Tag.js';
 
 export function PromptRow({ entry }: { entry: PromptEntry }): JSX.Element {
   const { promptId: id } = entry;
@@ -23,15 +23,13 @@ export function PromptRow({ entry }: { entry: PromptEntry }): JSX.Element {
         <div className="set-row-text">
           <span className="set-row-title prompts-title">
             <span>{entry.title}</span>
-            <Chip state={edited ? 'on' : undefined} testid={`prompt-${id}-state`}>
+            <Tag tone={edited ? 'accent' : undefined} data-testid={`prompt-${id}-state`}>
               {edited ? 'Edited' : 'Default'}
-            </Chip>
+            </Tag>
             {missing.map((name) => (
               <span key={name}>
                 {' '}
-                <Chip state="wait" testid={`prompt-${id}-not-sent`}>
-                  Not sent to {name}
-                </Chip>
+                <Tag data-testid={`prompt-${id}-not-sent`}>Not sent to {name}</Tag>
               </span>
             ))}
           </span>

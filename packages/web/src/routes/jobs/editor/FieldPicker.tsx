@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react';
 import type { WebhookLast } from '@patch/wire/jobs';
 import { Field } from './Field.js';
+import { Tag } from '../../../components/Tag.js';
 
 interface Candidate {
   /** The template the field stands for. */
@@ -55,9 +56,9 @@ export function FieldPicker({
   return (
     <Field label="Item is" group>
       <div className="je-picker-row">
-        <span className="je-fieldchip" data-testid="job-item-chip">
+        <Tag className="je-fieldchip" data-testid="job-item-chip">
           {keyText(value)}
-        </span>
+        </Tag>
         <button
           type="button"
           className="link-btn"

@@ -391,17 +391,6 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.machine-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-min);
-  font-weight: 500;
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-  padding: var(--space-xs) 10px;
-  border-radius: var(--radius-pill);
-}
 .machine-add {
   display: grid;
   grid-template-columns: 40px 1fr;

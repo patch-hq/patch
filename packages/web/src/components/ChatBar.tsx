@@ -24,6 +24,7 @@ import { CallButton } from './composer/CallControls.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
 import { ReachSwitch } from './ReachSwitch.js';
 import { ChatChips } from './chips/ChatChips.js';
+import { Tag } from './Tag.js';
 
 const ICON = 18;
 
@@ -72,10 +73,15 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
     <header className="chat-bar" data-testid="chat-head">
       <ChatChips row={row} onEditGoal={editGoal} />
       {pill ? (
-        <span className="waiting-pill" data-testid="waiting-on-you" aria-label={pill.text}>
+        <Tag
+          tone="permission"
+          className="waiting-pill"
+          data-testid="waiting-on-you"
+          aria-label={pill.text}
+        >
           <CircleAlert size={14} aria-hidden />
           {pill.text}
-        </span>
+        </Tag>
       ) : null}
       {chatId === SPECIAL_THREAD_IDS.manager ? (
         <>

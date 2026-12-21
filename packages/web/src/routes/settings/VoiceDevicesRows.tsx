@@ -9,9 +9,10 @@ import { useState } from 'react';
 import { problemText, usePreferencesStore } from '@patch/client';
 import { api } from '../../api/rest.js';
 import { voiceDeviceState } from '@patch/wire/audio';
-import { Chip, Row } from './ui.js';
+import { Row } from './ui.js';
 import { useDevices, type LinkedDevice } from './DevicesRows.js';
 import { serverOrigin } from '../../lib/serverOrigin.js';
+import { Tag } from '../../components/Tag.js';
 
 /** Where the Voice PE firmware's web setup page lives. */
 const VOICE_PE_SETUP_URL = 'https://patch-hq.github.io/patch-voice-pe/';
@@ -138,12 +139,12 @@ export function VoiceDevicesRows(): JSX.Element {
             {...(d.fwVersion ? { sub: `Firmware ${d.fwVersion}` } : {})}
             testid={`device-${d.surfaceId}`}
           >
-            <Chip
-              {...(st.state === 'off' ? {} : { state: st.state })}
-              testid={`device-${d.surfaceId}-state`}
+            <Tag
+              {...(st.state === 'on' ? { tone: 'accent' as const } : {})}
+              data-testid={`device-${d.surfaceId}-state`}
             >
               {st.text}
-            </Chip>
+            </Tag>
             <button
               type="button"
               className="btn btn-ghost"

@@ -453,24 +453,6 @@ button.view-file-download {
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.diff-open-btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 var(--space-md);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elevated);
-  color: var(--ink);
-  font: inherit;
-  font-family: var(--font-body);
-  cursor: pointer;
-}
-.diff-open-btn:hover {
-  background: var(--bg-soft);
-}
 .diff-line {
   padding: 0 var(--space-xs);
   border-radius: 2px;

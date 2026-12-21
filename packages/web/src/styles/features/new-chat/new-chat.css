@@ -327,25 +327,6 @@
   flex-wrap: wrap;
   justify-content: center;
 }
-.folder-invite-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: 10px var(--space-lg);
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--bg-elevated);
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--ink);
-  cursor: pointer;
-}
-.folder-invite-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-}
 
 /* New chat: the task chip, with an × to start it outside the task. */
 .task-chip {

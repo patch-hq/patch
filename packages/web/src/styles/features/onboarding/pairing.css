@@ -173,25 +173,7 @@
   user-select: all;
 }
 .machine-copy-btn {
-  font: inherit;
-  font-size: var(--text-min);
-  font-weight: 500;
-  padding: 6px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: var(--bg-elevated);
-  color: var(--ink);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
   min-width: 74px;
-  justify-content: center;
-}
-.machine-copy-btn.copied {
-  border-color: var(--accent);
-  color: var(--accent-strong);
-  background: var(--accent-tint);
 }
 .machine-waiting,
 .machine-searching {

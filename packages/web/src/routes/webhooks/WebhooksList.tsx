@@ -13,6 +13,7 @@ import { useAddressList, useGroupList, useWebhookWrite } from './hooks.js';
 import { senderLabel } from './model.js';
 import { JobsSeg } from './JobsSeg.js';
 import { TickBox } from './TickBox.js';
+import { Tag } from '../../components/Tag.js';
 
 export function WebhooksList(): JSX.Element {
   const { addresses, loaded, error } = useAddressList();
@@ -226,9 +227,7 @@ export function WebhooksList(): JSX.Element {
               </button>
               <span className="wh-gchips">
                 {(a.groups ?? []).map((id) => (
-                  <span key={id} className="wh-gchip">
-                    {names.get(id) ?? id}
-                  </span>
+                  <Tag key={id}>{names.get(id) ?? id}</Tag>
                 ))}
               </span>
               <span className="wh-preset">{senderLabel(a)}</span>
