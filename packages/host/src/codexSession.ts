@@ -17,9 +17,9 @@ import type {
   SessionMessage,
 } from './providers/session.js';
 import type { ClaudeOutput } from './providers/claude/ClaudeSession.js';
-import { TurnFailedError } from './providers/claude/limits.js';
+import { TurnFailedError, type LimitFacts } from './providers/claude/limits.js';
 import { trackLiveRun } from './providers/claude/permissions.js';
-import { isAccountExhausted } from './accountFailover.js';
+import { isAccountExhausted } from './accounts/refusal.js';
 import type { CodexClient, CodexNotification, RpcObject } from './codexClient.js';
 import type { RecoveredCodexProcess } from './codexClient.js';
 import type { SessionRunner } from './providers/sessionRunner.js';
@@ -62,7 +62,7 @@ export interface CodexSessionDeps {
   /** End app-server and let go of it. */
   release(): Promise<void>;
   /** A turn found the account out of credit. */
-  accountExhausted(): void;
+  accountExhausted(message: string, limit: LimitFacts | undefined): void;
 }
 
 const text = (value: string): RpcObject => ({ type: 'text', text: value, text_elements: [] });
@@ -399,7 +399,7 @@ export class CodexSession implements ProviderSession {
     this.failed = true;
     const failure = error instanceof Error ? error : new Error(String(error));
     if (failure instanceof TurnFailedError && isAccountExhausted(failure.limit))
-      this.deps.accountExhausted();
+      this.deps.accountExhausted(failure.message, failure.limit);
     this.turn?.end();
     this.wakeIdle();
     this.handler({ type: 'failed', failure: { error: failure, startedUuids: taken ?? [] } });

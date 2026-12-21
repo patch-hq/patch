@@ -87,16 +87,18 @@ export class AccountLedger {
     const changed: string[] = [];
     for (const id of this.o.poolOf?.(accountId) ?? [accountId]) {
       const old = this.get(id);
-      if (old?.source === 'refusal' && mark.source === 'reading') continue;
       const until = stated ?? old?.until;
-      const next: LedgerEntry = {
-        accountId: id,
-        kind: old?.kind === 'out' ? 'out' : mark.kind,
-        source: mark.source,
-        ...(until !== undefined ? { until } : {}),
-        at: mark.source === 'reading' && old !== undefined ? old.at : (mark.at ?? now),
-        reason: mark.reason,
-      };
+      const next: LedgerEntry =
+        old?.source === 'refusal' && mark.source === 'reading'
+          ? { ...old, ...(until !== undefined ? { until } : {}) }
+          : {
+              accountId: id,
+              kind: old?.kind === 'out' ? 'out' : mark.kind,
+              source: mark.source,
+              ...(until !== undefined ? { until } : {}),
+              at: mark.source === 'reading' && old !== undefined ? old.at : (mark.at ?? now),
+              reason: mark.reason,
+            };
       if (old !== undefined && mark.source !== 'refusal' && sameEntry(old, next)) continue;
       this.#entries.set(id, next);
       changed.push(id);

@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import qrcode from 'qrcode-terminal';
 import type { Logger } from 'pino';
 import { loadOrCreateHostIdentity } from './identity.js';
-import { accountOrderMismatch } from './accountFailover.js';
+import { accountOrderMismatch } from './accounts/accountOrder.js';
 import {
   loadClaudeOAuth,
   loadLegacyClaudeOAuth,

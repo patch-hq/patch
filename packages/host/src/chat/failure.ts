@@ -1,7 +1,7 @@
 import { CONTINUE_TEXT, PromptRenderError } from '@patch/wire';
 import type { ChatErrorCode, ChatErrorEvent, ProviderError, TurnLimit } from '@patch/wire';
-import { accountKey } from './accountRoute.js';
-import { isAccountExhausted } from '../accountFailover.js';
+import { accountAsk, accountKey } from './accountRoute.js';
+import { isAccountExhausted } from '../accounts/refusal.js';
 import {
   harnessTraitsForModel,
   type CredentialRejection,
@@ -31,7 +31,6 @@ export interface FailureFacts {
   accountOutOfCredit: boolean;
   failover: {
     failed: string | undefined;
-    tried: ReadonlySet<string>;
     next: (failed: string | undefined) => string | undefined;
   };
   /** The reset instants the host knows of for this chat: per scope, and the account's own window. */
@@ -66,10 +65,9 @@ export type FailureAction =
       unclassified: boolean;
     };
 
-/** What to do about a failure, and the accounts the failover walk has now tried. */
+/** What to do about a failure. */
 export interface FailurePlan {
   action: FailureAction;
-  tried?: ReadonlySet<string>;
 }
 
 /** Network errors by errno, as Node and `fetch` (on `cause`) state them. */
@@ -119,22 +117,15 @@ export async function decideFailure(err: unknown, f: FailureFacts): Promise<Fail
   const { limit, traits } = f;
   const retrySafe = traits.turnRetrySafe(err);
   let hostOutOfCredit = f.hostOutOfCredit;
-  let tried: Set<string> | undefined;
   // A turn pauses only when no account it may use has credit (spec/10 § Limits).
   if (retrySafe && f.accountOutOfCredit) {
     const { failed } = f.failover;
     const next = f.failover.next(failed);
-    tried = new Set(f.failover.tried);
-    if (failed !== undefined) tried.add(failed);
-    if (next !== undefined && next !== failed && !tried.has(next)) {
-      // `next` counts as tried from here: a host that keeps handing out the spent key while its
-      // rotation keeps naming another would otherwise re-run this turn for ever.
-      tried.add(next);
-      return { action: { kind: 'failover', failed, next }, tried };
-    }
+    if (next !== undefined) return { action: { kind: 'failover', failed, next } };
     // Nowhere left to go: this IS a host with no credit.
     hostOutOfCredit = true;
   }
+  const planOf = (action: FailureAction): FailurePlan => ({ action });
   const stated = statedLimitOf(limit);
   const blockedOnCredit = stated !== undefined || hostOutOfCredit || limit?.resetsAt !== undefined;
   if (blockedOnCredit && f.canWait) {
@@ -144,32 +135,27 @@ export async function decideFailure(err: unknown, f: FailureFacts): Promise<Fail
       (t): t is number => t !== undefined && t > f.now,
     );
     const resumeAt = candidates.length > 0 ? Math.min(...candidates) : undefined;
-    return { action: { kind: 'credit', resumeAt }, ...(tried ? { tried } : {}) };
+    return { action: { kind: 'credit', resumeAt } };
   }
-  const withTried = (action: FailureAction): FailurePlan => ({
-    action,
-    ...(tried ? { tried } : {}),
-  });
-  if (f.credentialRejected) return withTried({ kind: 'credentialRejected' });
-  if (err instanceof PermissionModeDowngradedError)
-    return withTried({ kind: 'modeDowngraded', err });
+  if (f.credentialRejected) return planOf({ kind: 'credentialRejected' });
+  if (err instanceof PermissionModeDowngradedError) return planOf({ kind: 'modeDowngraded', err });
   const sessionInvalid = traits.sessionLost(err);
   if (!sessionInvalid && !blockedOnCredit && f.canWait && !permanentCause(err)) {
     // Safe to go on from, so one of the retry policy's three classes (retryPolicy.ts).
     if (!(await f.reachable()))
-      return withTried(
+      return planOf(
         f.linkUp
           ? { kind: 'wait', cause: 'outage', unreachable: true }
           : { kind: 'wait', cause: 'network' },
       );
-    if (passingCause(err)) return withTried({ kind: 'wait', cause: 'outage' });
+    if (passingCause(err)) return planOf({ kind: 'wait', cause: 'outage' });
     if (f.brokenTries + 1 < RETRY_POLICY.broken.tries)
-      return withTried({ kind: 'wait', cause: 'broken' });
+      return planOf({ kind: 'wait', cause: 'broken' });
   }
   // The catch-all: a provider's own refusal, a lost session, a credit block and a passing cause are all named.
   const unclassified =
     !sessionInvalid && !blockedOnCredit && !(err instanceof TurnFailedError) && !passingCause(err);
-  return withTried({
+  return planOf({
     kind: 'fail',
     sessionInvalid,
     blockedOnCredit,
@@ -256,26 +242,18 @@ export class FailureHandler {
       limit,
       now: host.now(),
       hostOutOfCredit:
-        traits.hostCreditAggregate && host.opts.accountService.hostOutOfCredit(chatId) === true,
+        traits.hostCreditAggregate &&
+        host.opts.accountService.hostOutOfCredit(accountAsk(host.chatState.get(chatId))),
       accountOutOfCredit: this.accountOutOfCredit(failed, limit),
       failover: {
         failed,
-        tried: host.accounts.triedOf(acct),
-        next: (spent: string | undefined) => {
-          const chat = host.chatState.get(chatId);
-          return host.opts.accountService.nextAfterExhausted(
-            {
-              chatId,
-              model: chat?.model,
-              ...(chat?.preferredAccountId !== undefined
-                ? { preferredAccountId: chat.preferredAccountId }
-                : {}),
-            },
+        next: (spent: string | undefined) =>
+          host.opts.accountService.nextAfterExhausted(
+            { chatId, ...accountAsk(host.chatState.get(chatId)) },
             spent,
             errMsg,
             limit,
-          );
-        },
+          ),
       },
       knownResets: [
         scopes?.session,
@@ -291,7 +269,6 @@ export class FailureHandler {
       reachable: async () =>
         traits.apiOrigin === undefined || (await host.opts.providerReachable(traits.apiOrigin)),
     });
-    if (plan.tried) host.accounts.setTried(acct, plan.tried);
     if (side && plan.action.kind !== 'wait') host.parks.forgetBranchTries(chatId, turn.track!);
     if (side) return this.applyOnTrack(chatId, err, errMsg, limit, plan.action, turn);
     // A turn that is not waiting again has used up its tries: the next one starts afresh.

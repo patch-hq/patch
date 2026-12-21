@@ -3136,7 +3136,9 @@ describe('src/index.ts main() — full host boot', () => {
         'chat-capped',
       )!;
       expect(paused.resetsAt).toBe(reset.getTime());
-      expect(paused.message).toContain('Work AWS: Monthly spending cap reached');
+      expect(paused.message).toContain(
+        'Pinned to Work AWS, which is at its monthly spending cap until',
+      );
 
       // No lock, and no account set to switch to automatically.
       spawn('chat-no-auto');

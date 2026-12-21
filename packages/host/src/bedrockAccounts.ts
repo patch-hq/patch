@@ -12,7 +12,6 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
-  bedrockCapResetsAt,
   bedrockMonth,
   bedrockSpentThisMonth,
   type AwsProfileInfo,
@@ -222,12 +221,6 @@ export async function checkAwsProfile(
 
 /** The refusal a Bedrock account at its monthly cap is recorded with (spec/10 § Spending caps). */
 export const BEDROCK_CAP_REACHED = 'Monthly spending cap reached';
-
-/** What a chat is told when a turn would start on a Bedrock account at its cap. */
-export function bedrockCapRefusal(label: string, now: number): string {
-  const until = new Date(bedrockCapResetsAt(now)).toISOString().replace(/\.\d{3}Z$/, 'Z');
-  return `${label}: ${BEDROCK_CAP_REACHED}. It is limited until ${until}.`;
-}
 
 /**
  * Spend this host has reported for an account in the month `now` falls in and
