@@ -26,3 +26,13 @@ export function withDisplayLabels<
     ...(codex !== undefined ? { codex } : {}),
   };
 }
+
+/**
+ * How a chat's account picker reads closed: a locked chat names its account; an
+ * unlocked one reads Auto, with the account its latest turn ran on, so a pick
+ * the strategy made never looks like a lock.
+ */
+export function chatAccountLabel(locked: string | undefined, ranOn: string | undefined): string {
+  if (locked !== undefined) return locked;
+  return ranOn === undefined ? 'Auto' : `Auto (${ranOn})`;
+}

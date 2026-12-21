@@ -1,5 +1,6 @@
 import { useRouter, type Href } from 'expo-router';
 import {
+  chatAccountLabel,
   errorCopy,
   harnessForModel,
   isReservedSpecialThread,
@@ -171,10 +172,11 @@ export function useChatSettings({
     accountBackend,
     accountSelected: setup ? setup.accountId : (row?.preferredAccountId ?? null),
     accountLabel: setup
-      ? setup.accountId === null
-        ? 'by strategy'
-        : setup.accountId
-      : (row?.account?.label ?? 'by strategy'),
+      ? chatAccountLabel(setup.accountId ?? undefined, undefined)
+      : chatAccountLabel(
+          row?.preferredAccountId ? row.account?.label : undefined,
+          row?.account?.label,
+        ),
     /** Takes effect from the next turn; the host's `chat.state` carrying the account confirms it. */
     onAccountSelect(accountId: string | null): void {
       if (setup) setup.onAccount(accountId);
