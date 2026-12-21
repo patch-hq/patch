@@ -32,10 +32,12 @@ import {
   togglePick,
   typeOther,
   useQuestionActivity,
+  useQuestionCountdown,
   type ChatEventEntry,
+  type QuestionExpiry,
   type QuestionPicks,
 } from '@patch/client';
-import { parseAskUserQuestion, type AskQuestion, count } from '@patch/wire';
+import { parseAskUserQuestion, type AskQuestion } from '@patch/wire';
 import { sendChordSpoken } from '../lib/sendChord.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
@@ -43,14 +45,6 @@ import { useQuestionDraftStore } from '../stores/questionDraftStore.js';
 
 /** The keys that move the cursor within one question's options. */
 const OPTION_NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
-
-/**
- * How often the countdown ring redraws. Four times a second reads as movement
- * rather than as a clock ticking, which is what "slowly going down" asks for,
- * and it is cheap: the card is one element and the tick only ever changes a
- * number and a dash offset.
- */
-const COUNTDOWN_TICK_MS = 250;
 
 /** The ring's geometry, in the SVG's own user units. */
 const RING_RADIUS = 9;
@@ -80,44 +74,13 @@ const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
  * that asks for it. The ring is not focusable and sits outside
  * `.question-options`, so the card's roving tabindex is untouched.
  */
-function QuestionCountdown({
-  expiry,
-  now,
-}: {
-  expiry: { at: number; windowMs: number; paused?: boolean };
-  now(): number;
-}): JSX.Element {
-  const [remainingMs, setRemainingMs] = useState(() => Math.max(0, expiry.at - now()));
-
-  useEffect(() => {
-    // Paused: the user is in the chat, so the clock is held at a full window.
-    if (expiry.paused) {
-      setRemainingMs(expiry.windowMs);
-      return;
-    }
-    setRemainingMs(Math.max(0, expiry.at - now()));
-    // An elapsed countdown has nothing left to animate; leaving an interval
-    // running on it would redraw the same empty ring forever.
-    if (expiry.at - now() <= 0) return;
-    const id = setInterval(() => {
-      const left = Math.max(0, expiry.at - now());
-      setRemainingMs(left);
-      if (left === 0) clearInterval(id);
-    }, COUNTDOWN_TICK_MS);
-    return () => clearInterval(id);
-  }, [expiry.at, expiry.windowMs, expiry.paused, now]);
-
-  const fraction = Math.min(1, Math.max(0, remainingMs / expiry.windowMs));
-  // Rounded UP, so the last whole second on screen is a second the user still
-  // has: a `floor` would show "0 seconds left" for the final 999ms of a window
-  // that has not run out.
-  const secondsLeft = Math.ceil(remainingMs / 1000);
-  const totalSeconds = Math.round(expiry.windowMs / 1000);
+function QuestionCountdown({ expiry }: { expiry: QuestionExpiry }): JSX.Element {
+  const { fraction, secondsLeft, totalSeconds, expired, paused, label } =
+    useQuestionCountdown(expiry);
   // Hover tooltip: how long is left out of the whole window.
-  const tooltip =
-    remainingMs === 0
-      ? `Expired (${totalSeconds}s window)`
-      : `${secondsLeft}s remaining of ${totalSeconds}s`;
+  const tooltip = expired
+    ? `Expired (${totalSeconds}s window)`
+    : `${secondsLeft}s remaining of ${totalSeconds}s`;
 
   return (
     <span
@@ -125,16 +88,10 @@ function QuestionCountdown({
       title={tooltip}
       data-testid="question-countdown"
       data-seconds-left={secondsLeft}
-      data-expired={remainingMs === 0 ? 'true' : 'false'}
-      data-paused={expiry.paused ? 'true' : 'false'}
+      data-expired={expired ? 'true' : 'false'}
+      data-paused={paused ? 'true' : 'false'}
       role="timer"
-      aria-label={
-        expiry.paused
-          ? `timer paused while you are in this chat, ${Math.round(expiry.windowMs / 1000)} seconds to answer once you leave`
-          : remainingMs === 0
-            ? 'question expired'
-            : `${count(secondsLeft, 'second')} left to answer`
-      }
+      aria-label={label}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <circle className="question-countdown-track" cx="12" cy="12" r={RING_RADIUS} />
@@ -229,7 +186,7 @@ export function QuestionCard({
             card CAN honestly say about a question it cannot render is how long
             is left to cancel it. */}
         {entry.permissionExpiry && !entry.permissionResolved ? (
-          <QuestionCountdown expiry={entry.permissionExpiry} now={Date.now} />
+          <QuestionCountdown expiry={entry.permissionExpiry} />
         ) : null}
         <p role="alert" data-testid="question-parse-error">
           Couldn’t read this question. Cancel it and ask again.
@@ -472,7 +429,7 @@ function QuestionForm({
           a fact about anything, and a resolved card that kept ticking would
           read as still wanting an answer. */}
       {entry.permissionExpiry && !resolved ? (
-        <QuestionCountdown expiry={entry.permissionExpiry} now={Date.now} />
+        <QuestionCountdown expiry={entry.permissionExpiry} />
       ) : null}
       {questions.map((q) => {
         const selected = resolved

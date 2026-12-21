@@ -13,7 +13,14 @@
 // - The phone reports its own position only when it changes, and once more as
 //   it is put away.
 
-import { usePresenceStore, useRemotePositionStore, usePreference } from '@patch/client';
+import {
+  usePresenceStore,
+  useRemotePositionStore,
+  usePreference,
+  samePosition,
+  positionTarget,
+  VIEW_POSITION_DEBOUNCE_MS,
+} from '@patch/client';
 import React from 'react';
 import { AppState } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -22,7 +29,7 @@ import { getWs } from '../api/ws';
 import { setWatchdogRoute } from '../lib/stallWatchdog';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { positionFromRoute, routeFromPosition } from '../lib/viewPosition';
-import type { ViewPositionTarget } from '../lib/viewPosition';
+import type { ViewPositionTarget } from '@patch/client';
 import {
   logDecision,
   readHandledAt,
@@ -34,9 +41,6 @@ import {
   type HandoverVia,
 } from '../lib/handover';
 import { useViewPositionStore } from '../stores/viewPositionStore';
-
-/** Quiet period after the last move before a position is reported. */
-export const VIEW_POSITION_DEBOUNCE_MS = 800;
 
 // The user has touched this surface since it launched / came to the front.
 // Module-level so the root layout's touch capture can set it.
@@ -74,18 +78,6 @@ export function resetViewPositionSync(now: number = Date.now()): void {
   sent = null;
 }
 
-function samePlace(a: ViewPositionTarget | null, b: ViewPositionTarget | null): boolean {
-  return a !== null && b !== null && a.page === b.page && a.id === b.id && a.seq === b.seq;
-}
-
-function target(p: HandoverPosition): ViewPositionTarget {
-  return {
-    page: p.page,
-    ...(p.id !== undefined ? { id: p.id } : {}),
-    ...(p.seq !== undefined ? { seq: p.seq } : {}),
-  };
-}
-
 /** The phone is in the user's hand right now. */
 function inUse(): boolean {
   return AppState.currentState === 'active';
@@ -120,7 +112,7 @@ export function ViewPositionSync(): null {
   const go = React.useCallback(
     (p: HandoverPosition, via: HandoverVia, why: string): void => {
       writeHandledAt(p.updatedAt);
-      sent = target(p);
+      sent = positionTarget(p);
       logDecision(p, via, 'applied', why);
       router.navigate(routeFromPosition(p) as Href);
     },
@@ -212,7 +204,7 @@ export function ViewPositionSync(): null {
       { ...(routeId !== undefined ? { id: routeId } : {}) },
       path === chatPath && sc !== null ? sc.seq : null,
     );
-    if (!pos || samePlace(pos, sent)) return;
+    if (!pos || samePosition(pos, sent)) return;
     sent = pos;
     getWs().safeSend({ type: 'view_position.set', ...pos });
   }, []);
@@ -248,7 +240,7 @@ export function acceptOffer(navigate: (href: Href) => void): void {
   const p = st.offer;
   if (!p) return;
   st.setOffer(null);
-  sent = target(p);
+  sent = positionTarget(p);
   noteExplicitNavigation();
   logDecision(p, 'socket', 'applied', 'Continue from tapped');
   navigate(routeFromPosition(p) as Href);

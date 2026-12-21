@@ -1,7 +1,7 @@
 // Handover (spec/05 § Handover): route <-> position mapping, and the phone's
 // rule — it only changes screen while the user is not looking at it.
 
-import { usePresenceStore, useRemotePositionStore } from '@patch/client';
+import { usePresenceStore, useRemotePositionStore, VIEW_POSITION_DEBOUNCE_MS } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
@@ -37,7 +37,6 @@ vi.mock('../src/api/ws', () => ({ getWs: vi.fn() }));
 
 import {
   ViewPositionSync,
-  VIEW_POSITION_DEBOUNCE_MS,
   noteExplicitNavigation,
   noteUserInput,
   resetViewPositionSync,
