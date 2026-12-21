@@ -1,5 +1,6 @@
 // One chat row of the sidebar: its status, title, hover tools and right-click menu.
 
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import {
@@ -654,6 +655,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         )}
       </a>
+      <NotSentChanges lane={row.chatId} />
       {/* Rendered as the row's sibling, not its child: a portal still bubbles
           its events through the React tree, so a menu item inside the <a>
           would reach the row's click handler and navigate into the chat. */}

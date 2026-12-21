@@ -38,10 +38,44 @@ describe('isNotReached', () => {
     new Error('read ECONNRESET'),
   ])('%s has no answer', (e) => expect(isNotReached(e)).toBe(true));
 
-  it('an answer, whatever its status, and any other error are not', () => {
-    expect(isNotReached(new ApiError(502, 'fetch failed', null))).toBe(false);
+  it.each([502, 503, 504])(
+    'a %i with no Patch error body is a proxy saying the server is not there',
+    (status) => {
+      expect(isNotReached(new ApiError(status, `HTTP ${status}`, null))).toBe(true);
+      expect(isNotReached(new ApiError(status, 'bad gateway', '<html>Bad Gateway</html>'))).toBe(
+        true,
+      );
+    },
+  );
+
+  it('a Patch error is an answer, on any status', () => {
+    expect(isNotReached(new ApiError(503, 'host_offline', { error: 'host_offline' }))).toBe(false);
+    expect(isNotReached(new ApiError(500, 'HTTP 500', null))).toBe(false);
+    expect(isNotReached(new ApiError(404, 'HTTP 404', null))).toBe(false);
+  });
+
+  it('an answer that is not a proxy gap, and any other error, are not', () => {
     expect(isNotReached(new Error('boom'))).toBe(false);
     expect(isNotReached(null)).toBe(false);
+  });
+});
+
+describe('a proxy gap', () => {
+  it('holds a 503 page until the link returns, then asks again', async () => {
+    fetchMock
+      .mockResolvedValueOnce(new Response('<html>503</html>', { status: 503 }))
+      .mockResolvedValueOnce(answer({ ok: true }));
+    link('reconnecting');
+    const done = request('/api/x');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    link('connected');
+    await expect(done).resolves.toEqual({ ok: true });
+  });
+
+  it('rejects a Patch JSON 503 at once', async () => {
+    fetchMock.mockResolvedValueOnce(answer({ error: 'host_offline' }, 503));
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 503, code: 'host_offline' });
   });
 });
 

@@ -171,7 +171,7 @@ describe('row actions', () => {
     expect(confirm.mock.calls[0]?.[0].message).toContain('Alpha');
     expect(del).not.toHaveBeenCalled();
     fireEvent.click(within(await menuFor('a')).getByText('Delete'));
-    await waitFor(() => expect(del).toHaveBeenCalledWith('a'));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('a', expect.anything()));
   });
 
   it('Duplicate and Add next step open a new job seeded with the right draft', async () => {

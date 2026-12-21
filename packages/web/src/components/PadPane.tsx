@@ -8,6 +8,8 @@
 // The editor tells this pane what it holds (`pad:state`) so the Pads list and
 // the sidebar count follow edits at once instead of waiting for their poll.
 
+import { hasOpenedPad, markPadOpened } from '../lib/openedPads.js';
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -212,6 +214,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
 
   return (
     <main className="pad-pane" data-testid="pad-pane">
+      <NotSentChanges lane={padId} />
       <header className="pad-pane-head">
         <div className="pad-pane-title">
           <h1 className="display">
@@ -318,6 +321,10 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
         <div className="route-error" data-testid="pad-screens-error">
           This pad's screens could not be read: {pad.screensError}
         </div>
+      ) : linkDown && !hasOpenedPad(padId) ? (
+        <div className="route-error" data-testid="pad-opens-online">
+          Opens when you're back online
+        </div>
       ) : (
         <iframe
           ref={frameRef}
@@ -325,6 +332,9 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
           data-testid="pad-frame"
           aria-label={pad.name}
           src={serverUrl(pad.frameUrl)}
+          onLoad={() => {
+            if (!linkDown) markPadOpened(padId);
+          }}
         />
       )}
     </main>

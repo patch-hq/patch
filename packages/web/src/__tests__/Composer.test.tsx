@@ -2754,6 +2754,14 @@ describe('Composer', () => {
       expect(callIcon.getAttribute('height')).toBe(attachIcon.getAttribute('height'));
     });
 
+    it('is off, with a calm reason, while the link is down — on a new chat too', () => {
+      usePresenceStore.getState().setConnection('reconnecting');
+      render(<Composer chatId="new" hostId="d1" onSend={() => {}} />);
+      const call = screen.getByTestId('call-btn') as HTMLButtonElement;
+      expect(call.disabled).toBe(true);
+      expect(call.title).toBe('Calls need a connection');
+    });
+
     it('starts a call on this chat directly when the chat already exists', async () => {
       const { startCall } = await import('../lib/voiceController.js');
       render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);

@@ -26,16 +26,32 @@ export interface JobsRead<T> {
 type JobRow = { id: string };
 
 function withChanges<T extends JobRow>(jobs: T[]): T[] {
-  const out = [...jobs];
+  let out = [...jobs];
   const at = new Map(out.map((j, i) => [j.id, i]));
-  for (const e of outbox.list()) {
-    if (e.kind !== 'change' || (e.name !== 'job.create' && e.name !== 'job.patch')) continue;
-    const { id, body } = e.body as { id: string; body: object };
+  const without = (ids: string[]): void => {
+    out = out.filter((j) => !ids.includes(j.id));
+    at.clear();
+    out.forEach((j, i) => at.set(j.id, i));
+  };
+  const patch = (id: string, body: object): void => {
     const i = at.get(id);
     if (i !== undefined) out[i] = { ...out[i]!, ...body };
-    else if (e.name === 'job.create') {
+  };
+  for (const e of outbox.list()) {
+    if (e.kind !== 'change') continue;
+    if (e.name === 'job.patch') {
+      const { id, body } = e.body as { id: string; body: object };
+      patch(id, body);
+    } else if (e.name === 'job.create') {
+      const { id, body } = e.body as { id: string; body: object };
       at.set(id, out.length);
       out.push({ id, ...body } as unknown as T);
+    } else if (e.name === 'job.delete') {
+      without([(e.body as { id: string }).id]);
+    } else if (e.name === 'job.sequence') {
+      const b = e.body as { patches: { id: string; body: object }[]; deletes: string[] };
+      for (const p of b.patches) patch(p.id, p.body);
+      without(b.deletes);
     }
   }
   return out;

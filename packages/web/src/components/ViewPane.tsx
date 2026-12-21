@@ -4,6 +4,7 @@
 // place; the user's marks are saved as they are made and go to the agent when
 // Send is pressed.
 
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -54,6 +55,7 @@ export function ViewPane({ viewId }: { viewId: string }): JSX.Element {
 
   return (
     <div className="view-pane" data-testid="view-pane">
+      <NotSentChanges lane={viewId} />
       <header className="view-head">
         <div>
           <h2 className="view-title" data-testid="view-title">

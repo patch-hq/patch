@@ -9,7 +9,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
-import { useChatStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { findTab } from '../model/select.js';
 import type { Ref } from '../model/types.js';
@@ -62,7 +62,10 @@ beforeEach(() => {
     .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/x' } as never);
   useChatStore.getState().patchRow('c1', { name: 'Puppy Care Logging' });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.removeItem('patch.pads.opened.v1');
+});
 
 describe('PadsPage', () => {
   it('groups pads by app, badges Working or the pending count, and searches', async () => {
@@ -146,6 +149,25 @@ describe('PadPane', () => {
     expect(frame).not.toHaveAttribute('title');
     expect(screen.getByText('Dog Log')).toBeInTheDocument();
     expect(screen.getByText('Working')).toBeInTheDocument();
+  });
+  it('a Pad never opened on this device waits for the link instead of framing a page it cannot load', async () => {
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
+    usePresenceStore.getState().setConnection('reconnecting');
+    wrap(<PadPane padId="care" />);
+    expect(await screen.findByTestId('pad-opens-online')).toHaveTextContent(
+      "Opens when you're back online",
+    );
+    expect(screen.queryByTestId('pad-frame')).toBeNull();
+  });
+  it('a Pad that has opened here is framed offline too, and a frame loaded online counts as opened', async () => {
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
+    const { unmount } = wrap(<PadPane padId="care" />);
+    fireEvent.load(await screen.findByTestId('pad-frame'));
+    unmount();
+    usePresenceStore.getState().setConnection('reconnecting');
+    wrap(<PadPane padId="care" />);
+    expect(await screen.findByTestId('pad-frame')).toBeInTheDocument();
+    expect(screen.queryByTestId('pad-opens-online')).toBeNull();
   });
   it('dictates for the frame: records on start, transcribes on stop, answers with the words', async () => {
     vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());

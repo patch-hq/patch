@@ -69,7 +69,7 @@ export function useRowActions(): RowActions {
           danger: true,
         });
         if (!ok) return;
-        await api.deleteJob(job.id);
+        await submitChange('job.delete', { id: job.id });
         useLayoutStore
           .getState()
           .closeWhere((r) =>

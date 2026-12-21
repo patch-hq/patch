@@ -479,7 +479,7 @@ export function MessageEntry({
           </div>
         )
       ) : entry.deliveryFailed ? (
-        <NotSentLine chatId={chatId} localId={entry.localId} />
+        <NotSentLine lane={chatId} localId={entry.localId} />
       ) : entry.deliveryPending && !entry.queued ? (
         <PendingLine hostOnline={hostOnline === true} />
       ) : null}

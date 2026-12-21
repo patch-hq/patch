@@ -7,6 +7,7 @@
 // keyboard-shortcut wiring, the offline banner, the incoming-call banner,
 // and the routed main panel.
 
+import { watchChangeNotices } from './lib/changeNotices.js';
 import type { JSX } from 'react';
 import { useSidebarStore } from './stores/sidebarStore.js';
 import { useEffect, useRef } from 'react';
@@ -239,6 +240,7 @@ export function AppShell(): JSX.Element {
 
   // Follow a call to the chat it moves to (spec/07 § Switching a call's chat).
   useEffect(() => startCallSwitchFollow(), []);
+  useEffect(() => watchChangeNotices(), []);
 
   // Hosts read as last known until the server greets this device.
   useEffect(() => {

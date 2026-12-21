@@ -4,6 +4,7 @@
 // deletes finish before the page reloads.
 
 import { clearDeviceCopies, usePreferencesStore } from '@patch/client';
+import { forgetOpenedPads } from './openedPads.js';
 import { clearCredential } from './credential.js';
 import { clearChatList } from './chatListCache.js';
 import { clearTranscripts } from './transcriptCache.js';
@@ -14,6 +15,7 @@ export async function forgetAccountOnDevice(): Promise<void> {
   clearCredential();
   usePreferencesStore.getState().forget();
   clearDeviceCopies();
+  forgetOpenedPads();
   try {
     window.localStorage.removeItem(FEED_POS_KEY);
   } catch {

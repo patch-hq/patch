@@ -1,16 +1,17 @@
-// Writes a sequence's changes one job at a time. The first failure stops the
-// save and is reported; whatever the server then holds is what the page shows,
-// so a partly written sequence is never presented as saved.
+// Stores a sequence's changes as one change in the head job's lane, so the order holds however long
+// the link takes: re-pointed steps head outwards, then the removed ones.
 
 import { useCallback, useState } from 'react';
 import { errorCopy } from '@patch/wire';
-import { api } from '../../../api/rest.js';
+import { draftFromJob, submitChange, toBody } from '@patch/client';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import type { SavePlan } from './edit.js';
-import { draftFromJob, jobsCopy, toBody } from '@patch/client';
 
-export function useSequenceSave(onDone: () => void): {
+export function useSequenceSave(
+  head: string,
+  onDone: () => void,
+): {
   saving: boolean;
   save(plan: SavePlan): Promise<void>;
 } {
@@ -30,12 +31,15 @@ export function useSequenceSave(onDone: () => void): {
       }
       setSaving(true);
       try {
-        for (const { job, trigger } of patches) {
-          const write = toBody({ ...draftFromJob(job), trigger });
-          if (write.kind === 'patch') await api.patchJob(write.id, write.body);
-        }
+        await submitChange('job.sequence', {
+          head,
+          patches: patches.flatMap(({ job, trigger }) => {
+            const write = toBody({ ...draftFromJob(job), trigger });
+            return write.kind === 'patch' ? [{ id: write.id, body: write.body }] : [];
+          }),
+          deletes: deletes.map((j) => j.id),
+        });
         for (const job of deletes) {
-          await api.deleteJob(job.id);
           useLayoutStore
             .getState()
             .closeWhere((r) =>
@@ -48,12 +52,11 @@ export function useSequenceSave(onDone: () => void): {
       } catch (e) {
         ui.pushError(errorCopy.failed('save'), { detail: e as Error });
       } finally {
-        await jobsCopy().refresh();
         setSaving(false);
         onDone();
       }
     },
-    [onDone],
+    [head, onDone],
   );
 
   return { saving, save };

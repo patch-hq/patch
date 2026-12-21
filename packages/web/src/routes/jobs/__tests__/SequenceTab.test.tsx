@@ -59,9 +59,11 @@ describe('SequenceTab', () => {
     fireEvent.change(await screen.findByTestId('step-cond-b'), { target: { value: 'any' } });
     fireEvent.click(screen.getByTestId('sequence-save'));
     await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
-    expect(patch).toHaveBeenCalledWith('b', {
-      trigger: { type: 'follows', jobId: 'a', on: 'any' },
-    });
+    expect(patch).toHaveBeenCalledWith(
+      'b',
+      { trigger: { type: 'follows', jobId: 'a', on: 'any' } },
+      expect.anything(),
+    );
   });
 
   it('a reorder re-points each step, head outwards', async () => {
@@ -79,26 +81,27 @@ describe('SequenceTab', () => {
     open();
     fireEvent.click(await screen.findByTestId('step-remove-a'));
     fireEvent.click(screen.getByTestId('sequence-save'));
-    await waitFor(() => expect(del).toHaveBeenCalledWith('a'));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('a', expect.anything()));
     const confirm = useUiStore.getState().confirm as ReturnType<typeof vi.fn>;
     expect(confirm.mock.calls[0]?.[0].message).toContain('Smoke');
-    expect(patch).toHaveBeenCalledWith('b', {
-      trigger: { type: 'follows', jobId: 'h', on: 'success' },
-    });
+    expect(patch).toHaveBeenCalledWith(
+      'b',
+      { trigger: { type: 'follows', jobId: 'h', on: 'success' } },
+      expect.anything(),
+    );
   });
 
-  it('stops at the first failure, reports it and reloads from the server', async () => {
+  it('stops at the first refusal and leaves the save on the head as not sent, to send again or discard', async () => {
     const patch = vi
       .spyOn(sharedApi, 'patchJob')
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(new Error('refused'));
-    const push = vi.spyOn(useUiStore.getState(), 'pushError');
     open();
     fireEvent.click(await screen.findByTestId('step-down-a'));
     fireEvent.click(screen.getByTestId('sequence-save'));
-    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(await screen.findByTestId('delivery-failed')).toHaveTextContent('Not sent: refused');
     expect(patch).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(sharedApi.listJobs).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByTestId('sequence-save')).toBeDisabled());
+    expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
+    expect(screen.getByTestId('delivery-discard')).toBeInTheDocument();
   });
 });

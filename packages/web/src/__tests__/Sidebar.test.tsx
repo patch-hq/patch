@@ -1,3 +1,4 @@
+import { useChatIndexError } from '../lib/chatIndex.js';
 import { serverRead } from '@patch/client/testing';
 import { focusChat } from './helpers/focusChat.js';
 import { useSidebarStore } from '../stores/sidebarStore.js';
@@ -518,6 +519,9 @@ describe('Sidebar', () => {
     expect(call.textContent?.trim()).toBe('');
     expect(mic.closest('.sb-manager')).toContainElement(call);
     expect(screen.queryByTestId('row-handsfree')).toBeNull();
+    act(() => usePresenceStore.getState().setConnection('reconnecting'));
+    expect(call).toBeDisabled();
+    expect(call.getAttribute('title')).toBe('Calls need a connection');
   });
 
   // Plain chat rows get no Call control — calls on an ordinary chat happen by
@@ -2179,5 +2183,20 @@ describe('Sidebar', () => {
       expect(badge.parentElement).toBe(toggle.parentElement);
       expect(toggle.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
+  });
+});
+
+describe('Sidebar when the server refuses the chat list', () => {
+  it('says why and offers Retry, never a skeleton forever', async () => {
+    useChatStore.getState()._reset();
+    useChatIndexError.setState({ message: 'HTTP 500' });
+    const list = vi.spyOn(api, 'listChats').mockResolvedValue({ chats: [] } as never);
+    renderInRouter();
+    expect(screen.queryByTestId('sidebar-skeleton')).toBeNull();
+    expect(screen.getByTestId('sidebar-error')).toHaveTextContent('HTTP 500');
+    fireEvent.click(screen.getByTestId('sidebar-retry'));
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId('sidebar-error')).toBeNull());
+    useChatIndexError.setState({ message: null });
   });
 });

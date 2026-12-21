@@ -21,25 +21,45 @@ export function PendingLine({ hostOnline }: { hostOnline: boolean }): JSX.Elemen
   );
 }
 
-/** A turn that did not go: why, and, when the device still holds it, what a person can do about it. */
+const CHANGE_LABEL: Record<string, string> = {
+  'chat.pin': 'Pin',
+  'chat.rename': 'Rename',
+  'chat.read': 'Mark read',
+  'chat.snooze': 'Snooze',
+  'chat.archive': 'Archive',
+  'chat.delete': 'Delete',
+  'chat.spawn': 'New chat',
+  'job.create': 'New job',
+  'job.patch': 'Job change',
+  'pad.patch': 'Pad change',
+  'view.mark': 'Answer',
+  'view.send': 'Send',
+};
+
+/** Something that did not go: why, and, when the device still holds it, what a person can do about it. */
 export function NotSentLine({
-  chatId,
+  lane,
   localId,
+  what,
 }: {
-  chatId: string;
+  lane: string;
   localId: string | undefined;
+  what?: string;
 }): JSX.Element {
-  const reason = useLaneChanges(chatId).find((c) => c.entry.localId === localId)?.reason;
+  const reason = useLaneChanges(lane).find((c) => c.entry.localId === localId)?.reason;
   return (
     <div className="delivery-status failed" data-testid="delivery-failed">
-      <span>{reason ? `Not sent. ${reason}` : 'Not sent'}</span>
+      <span>
+        {what ? `${what} · ` : ''}
+        {reason ? `Not sent: ${reason}` : 'Not sent'}
+      </span>
       {localId ? (
         <>
           <button
             type="button"
             className="delivery-retry"
             data-testid="delivery-retry"
-            onClick={() => sendAgain(chatId, localId)}
+            onClick={() => sendAgain(lane, localId)}
           >
             Send again
           </button>
@@ -47,12 +67,32 @@ export function NotSentLine({
             type="button"
             className="delivery-retry"
             data-testid="delivery-discard"
-            onClick={() => discardChange(chatId, localId)}
+            onClick={() => discardChange(lane, localId)}
           >
             Discard
           </button>
         </>
       ) : null}
+    </div>
+  );
+}
+
+/** The changes of one lane (a chat, a job, a Pad, a view) that the server refused or that ran out of their hour. */
+export function NotSentChanges({ lane }: { lane: string }): JSX.Element | null {
+  const failed = useLaneChanges(lane).filter(
+    (c) => c.entry.kind === 'change' && c.phase === 'notSent',
+  );
+  if (failed.length === 0) return null;
+  return (
+    <div data-testid="not-sent-changes">
+      {failed.map((c) => (
+        <NotSentLine
+          key={c.entry.localId}
+          lane={lane}
+          localId={c.entry.localId}
+          what={c.entry.kind === 'change' ? CHANGE_LABEL[c.entry.name] : undefined}
+        />
+      ))}
     </div>
   );
 }

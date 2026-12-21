@@ -2,6 +2,7 @@
 //
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { useChatRow } from '../lib/chatRows.js';
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
@@ -212,6 +213,7 @@ export function ChatRoute({
       <ArchivedBanner row={row} />
       <HiddenBanner row={row} />
       <SnoozedBanner row={row} />
+      <NotSentChanges lane={chatId} />
       {/* Provider accounts are shared by every host (spec/10): no host is named.
           Only when there is no composer: the composer says it itself, beside
           the field it disables, so the banner would say it twice. */}

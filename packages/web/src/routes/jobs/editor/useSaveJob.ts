@@ -9,8 +9,7 @@ import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { describeApiError } from './describeApiError.js';
-import { toBody, type JobDraft } from '@patch/client';
-import { jobsCopy } from '@patch/client';
+import { submitChange, toBody, type JobDraft } from '@patch/client';
 import { saveJobChange } from '../../../lib/jobs.js';
 
 export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
@@ -46,10 +45,9 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
   });
 
   const remove = useMutation({
-    mutationFn: () => api.deleteJob(jobId),
+    mutationFn: () => submitChange('job.delete', { id: jobId }),
     onSuccess: () => {
       useJobDraftStore.getState().clear(jobId);
-      void jobsCopy().refresh();
       void qc.invalidateQueries({ queryKey: ['addresses'] });
       void useLayoutStore
         .getState()

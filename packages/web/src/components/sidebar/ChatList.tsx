@@ -2,6 +2,7 @@ import { useMemo, type JSX } from 'react';
 import { MessageSquare } from 'lucide-react';
 import { useChatStore, useLinkDown } from '@patch/client';
 import { useHostNames } from '@patch/client';
+import { loadChatIndex, useChatIndexError } from '../../lib/chatIndex.js';
 import { useProjectLabel } from '../../lib/useProjectLabel.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { ChatRowView } from '../SidebarChatRow.js';
@@ -30,6 +31,7 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
   const hydrated = useChatStore((s) => s.hydrated);
   const hasChats = useHasChats();
   const linkDown = useLinkDown();
+  const loadError = useChatIndexError((s) => s.message);
   const loading = useChatStore((s) => !s.hydrated && Object.keys(s.chats).length === 0);
   const projectsManual = useUiStore(
     (s) => (s.groupSort === 'same-as-chats' ? s.chatSort : s.groupSort) === 'manual',
@@ -64,7 +66,20 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
       {attentionOnly ? null : (
         <DraftsSection {...(drawnTaskIds === null ? {} : { drawnTaskIds })} />
       )}
-      {loading && !linkDown ? <Skeleton /> : null}
+      {loading && !linkDown && loadError === null ? <Skeleton /> : null}
+      {loading && !linkDown && loadError !== null ? (
+        <div className="sb-empty" data-testid="sidebar-error">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            className="btn"
+            data-testid="sidebar-retry"
+            onClick={() => void loadChatIndex().catch(() => undefined)}
+          >
+            Retry
+          </button>
+        </div>
+      ) : null}
       {loading && linkDown ? (
         <p className="sb-empty" data-testid="sidebar-opens-online">
           Opens when you're back online
