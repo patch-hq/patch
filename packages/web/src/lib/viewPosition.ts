@@ -2,7 +2,6 @@
 // what a tab shows and the surface-neutral page/position the wire carries.
 
 import type { ViewPositionTarget } from '@patch/client';
-import type { ViewPage } from '@patch/wire';
 import type { Ref } from '../model/types.js';
 
 /** The position a ref stands for; null for pages with no cross-surface equivalent. */
