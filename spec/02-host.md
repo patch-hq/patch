@@ -1693,7 +1693,7 @@ is the web drawer's trade: its use case is clone/install/inspect.
 
 An open that carries a window size (`pty: {cols, rows}`) gets a real
 pseudo-terminal instead, for a surface that draws with a terminal emulator (the
-phone's host terminal, `15-design-mobile.md` § Host files and terminal). The
+phone's host terminal, `15-design-mobile.md` § Terminal). The
 shell is a login shell (`$SHELL -l`, else `bash -l`), like an ssh session, so
 the user's profile puts their own tools on PATH. It echoes, prompts, completes
 on Tab and runs full-screen programs.
@@ -1760,70 +1760,43 @@ alone, pipe and PTY alike (§ Host restarts).
 - A session record that cannot be read is discarded. The scrollback is on the
   host's disk, readable only by its user.
 
-## Host files
+## Files
 
-A surface can list, read and write files on a host by absolute path, with no
-chat in between (`03-wire-protocol.md` § Host files). The chat-scoped file
-browser resolves every path through a chat's folder; this is how a file outside
-every chat — a skill under `~/.claude/skills`, a dotfile — is reached: opening
-the file browser without a chat at all, or climbing a chat's own browser above
-its folder (`14-design-web.md` § File browser).
+One file service by absolute path, on the host that owns the disk (`03-wire-protocol.md` § Files). Every surface reaches files through it — the web sidebar, the phone's Files tab, a link in a chat — and nothing is relative to a chat. The host owns disk truth and agent-change tracking; `packages/client` owns what a surface holds of it (`14-design-web.md` § Files).
 
-- It is not confined to the project roots. A surface that can reach this can
-  already open a terminal on the host, which reaches every file the host's
-  user can, so a narrower file API would guard nothing.
-- A path must be absolute and already normal (no `.` or `..` segments, no
-  doubled or trailing slash); anything else is `path_invalid`, never resolved
-  against something the surface did not name. A `list` with no path lists the
-  host user's home directory and reports its absolute path.
-- A listing shows every entry, hidden ones included, directories first. A
-  symlink is listed as what it points at; a dangling one as `other`.
-- `read` returns UTF-8 text up to 1 MiB, with its `version` — the SHA-256 of
-  the bytes on disk. A directory, a binary file or a larger file is refused with
-  its own code rather than opened mangled or truncated.
-- `write` replaces an existing file's whole content and must name the `version`
-  it was edited from. If the file on disk no longer matches, the write is
-  refused with `conflict` and nothing is written. It never creates a file. It
-  writes through a symlink to its target, keeps the file's mode, and commits
-  atomically (temp file, fsync, rename), so a concurrent reader sees the old
-  file or the new one.
-- A committed write inside a chat's folder is announced to that chat's
-  surfaces with `patch.file_changed`, as its own editor's save would be.
-- A `recursive` `list` walks `path` flat instead of one level, for the host-wide
-  `⌘P` quick-open — the same git-aware walk the chat-scoped recursive index
-  uses (tracked + untracked-but-not-ignored files via `git ls-files` when
-  `path` is a work-tree, a bounded manual walk otherwise), capped at
-  `maxEntries` (default 20,000). `entries[].name` is a path relative to `path`
-  rather than a bare filename.
+- Not confined to the project roots. A surface that can reach this can already open a terminal on the host, which reaches every file the host's user can, so a narrower API would guard nothing.
+- A path must be absolute and already normal (no `.` or `..` segments, no doubled or trailing slash); anything else is `path_invalid`, never resolved against something the surface did not name. A `list` with no path lists the host user's home directory and reports its absolute path.
+- `list` is one level, the whole folder in one answer (a folder of 10,000 entries is a few hundred KB). Every entry is shown, hidden ones included, directories first then A→Z. A symlink is listed as what it points at; a dangling one as `other`. The directory is probed out of process first, because a macOS privacy prompt would otherwise block an in-process read indefinitely.
+- `read` returns UTF-8 text up to 8 MiB with its `version`, the SHA-256 of the bytes on disk. A directory, a binary file or a larger file is refused with its own code rather than opened mangled or truncated.
+- `write` replaces an existing file's whole content and names the `version` it was edited from. If the file on disk no longer matches, nothing is written and the answer is `conflict`. It never creates a file, writes through a symlink to its target, keeps the file's mode, and commits atomically (temp file, fsync, rename), so a reader sees the old file or the new one.
+- `create` makes one empty file and `mkdir` one directory; the parent must exist. `rename` moves a file or directory to another absolute path on the same filesystem. Neither overwrites: an occupied destination is `exists`. `delete` removes one file, one symlink or one empty directory; a directory with contents is `not_empty`. Nothing recurses.
+- `head` returns the content of a path at git `HEAD`, the baseline the change view compares against, or `hasBaseline: false` when the path is not in a repository or not in `HEAD`.
+- `status` returns the absolute paths under a root that differ from `HEAD` (modified, added, untracked), for the tree's "changed since the last commit" marks, capped with `truncated`. A root outside a repository answers `repo: false`.
+- `places` answers where a surface can start: Skills (`~/.claude/skills`), Claude settings (`~/.claude`), the host's published project folders (`04-chats-and-folders.md` § Folders), Home and `/`. Pins are the user's, not the host's (`14-design-web.md` § Files).
+- `tail` returns the last N bytes of a file from a line boundary, exempt from the size cap; it backs `patch logs --host`, whose `daemon.log` outgrows the editor's limit.
 
-## Host search
+Every committed change through the service (`write`, `create`, `mkdir`, `rename`, `delete`) is announced with `patch.host_file_changed`, so other surfaces' trees and open files re-read.
 
-A surface can search file CONTENTS under one absolute directory on a host, with
-no chat in between — the search-in-files half of the host-wide file browser
-(`03-wire-protocol.md` § Host search; `14-design-web.md` § File browser — `⌘⇧F`).
+### Searching
 
-- A SESSION, not a request/response: the surface mints `searchId`, opens with
-  `patch.host_search.request`, and the host streams zero or more
-  `patch.host_search.result` batches followed by exactly one
-  `patch.host_search.done`. `patch.host_search.cancel` ends it early — the
-  host stops the walk and sends nothing further for that `searchId`,
-  `done` included.
-- The query is a plain substring, never a regex — case-insensitive unless
-  `caseSensitive` is set. There is no query language to get wrong.
-- `root` must be absolute and already normal, exactly like host files' `path`
-  (`path_invalid` otherwise); it must exist and be a directory (`not_found` /
-  `not_a_directory`).
-- Prefers `rg` (ripgrep) on the host's PATH: already gitignore-aware, already
-  skips binary files, fast enough that most searches answer in one batch. A
-  host with no `rg` falls back to its own walk — the same git-aware listing
-  `recursive` host files / the chat-scoped index use, each file read (if UTF-8
-  text, within the editor's size cap) and scanned line by line.
-- Capped at 500 matches total; hitting the cap stops the walk and reports
-  `truncated: true` rather than running unbounded over a huge tree.
-- A search's own frames are per-surface the same way terminal output is
-  (`forSurfaceId`, stamped by the hub from `request`/`cancel` since those are
-  the only host-search frames a surface sends) — never fanned out to every
-  connected surface.
+Both searches run on `rg` (ripgrep), which Patch ships with the host (the `@vscode/ripgrep` prebuilt for the host's platform). The host resolves it at startup and refuses to start if it cannot run it, so there is no host that searches slowly or not at all.
+
+- Both are SESSIONS: the surface mints `searchId`, the host streams `patch.host_search.result` batches and ends with exactly one `patch.host_search.done`; `patch.host_search.cancel` ends one early and the host sends nothing further for it, `done` included. `root` must be absolute and normal, exist and be a directory (`path_invalid`, `not_found`, `not_a_directory`).
+- Content search takes a plain substring, never a regex, case-insensitive unless `caseSensitive` is set. `rg` already honours `.gitignore` and skips binary files. At 500 matches it stops and reports `truncated`.
+- Name search takes a fuzzy query and answers the best 100 paths relative to `root`, best first, with `truncated` when more matched. The list of files under a root comes from one `rg --files --hidden` (`.git` excluded) per index, kept for the surface's name-search session (`indexId`) and used for each following keystroke; it is dropped when the surface closes the index, disconnects, or asks about another root. It is never kept across sessions: agents also write through a shell, so a long-lived list would go stale unseen. A host keeps at most four indexes.
+- A search's frames are per-surface like a terminal's (`forSurfaceId`, stamped by the hub), never fanned out to every surface.
+
+### Agent changes
+
+The host sees every agent `Edit`, `Write` and `NotebookEdit` tool call. When one starts it emits `patch.host_file_activity` `{hostId, path, chatId, state: 'editing', at}` and when it finishes successfully, `state: 'done'`. The server fans it out to all of the account's surfaces, not only those showing the chat, and an open editor treats either state as "the file on disk is changing; re-read".
+
+The host keeps the latest 200 changed paths, one entry per path (newest state wins), for a surface to read on load (`recent`). The list is persisted beside the host's other state with an atomic write (temp file, rename). It is re-derivable, so a read that finds it unreadable logs loudly and starts empty rather than stopping the host.
+
+What is not tracked, by decision: a file an agent changes through Bash or an MCP tool (the host sees the command, not what it did to the disk), and a file changed outside Patch. Both show up the next time a surface reads the file, and as "changed since the last commit" in a tree.
+
+### Notes to the agent
+
+A user save through the service to a file inside a chat's folder reaches that chat's next turn as a diff note labelled "Document edited" (`04-chats-and-folders.md` § Notes to the agent). It is keyed by path and independent of which surface or tab saved. Several saves to one file before that turn diff from the first baseline to the latest as one change; a file saved back to what it was reports nothing; a binary or over-large diff is named without its text.
 
 ## Model catalogue
 
