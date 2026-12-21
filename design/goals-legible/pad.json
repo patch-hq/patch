@@ -1,0 +1,104 @@
+{
+ "screens": [
+  {
+   "id": "index",
+   "name": "Goal row in the chat header: every state",
+   "path": "index.html"
+  },
+  {
+   "id": "timeline",
+   "name": "Chat: goals start, get checked and complete",
+   "path": "timeline.html"
+  },
+  {
+   "id": "all-complete",
+   "name": "Chat: the last goal completes",
+   "path": "all-complete.html"
+  },
+  {
+   "id": "needs-you",
+   "name": "Needs you 1/3: a list of things to do, ticked off one by one",
+   "path": "needs-you.html"
+  },
+  {
+   "id": "needs-you-decision",
+   "name": "Needs you 2/3: a decision (the existing card)",
+   "path": "needs-you-decision.html"
+  },
+  {
+   "id": "needs-you-pad",
+   "name": "Needs you 3/3: review a Pad (answered in the Pad, or with a note)",
+   "path": "needs-you-pad.html"
+  },
+  {
+   "id": "needs-you-choice",
+   "name": "Needs you: a choice (the existing card)",
+   "path": "needs-you-choice.html"
+  },
+  {
+   "id": "panel",
+   "name": "Goal panel (from the goal row)",
+   "path": "panel.html"
+  },
+  {
+   "id": "judge",
+   "name": "The judge's own chat, opened from a check",
+   "path": "judge.html"
+  },
+  {
+   "id": "set-goal",
+   "name": "Setting a goal: the \u22ef menu, or /goal in the message box (both open the editor)",
+   "path": "set-goal.html"
+  },
+  {
+   "id": "editor",
+   "name": "Goal editor",
+   "path": "editor.html"
+  },
+  {
+   "id": "settings",
+   "name": "Settings \u2192 Goals",
+   "path": "settings.html"
+  },
+  {
+   "id": "snooze",
+   "name": "Snooze: a timer only (no \"until done\")",
+   "path": "snooze.html"
+  },
+  {
+   "id": "list",
+   "name": "Chat list: goal chats sit in Working until they complete or need you",
+   "path": "list.html"
+  },
+  {
+   "id": "p-chat",
+   "name": "Phone: chat with the needs-you stack",
+   "path": "p-chat.html"
+  },
+  {
+   "id": "p-timeline",
+   "name": "Phone: goal complete in the chat",
+   "path": "p-timeline.html"
+  },
+  {
+   "id": "p-sheet",
+   "name": "Phone: goal sheet (tap the goal row)",
+   "path": "p-sheet.html"
+  },
+  {
+   "id": "p-editor",
+   "name": "Phone: goal editor sheet",
+   "path": "p-editor.html"
+  },
+  {
+   "id": "p-notify",
+   "name": "Phone: the needs-you notification, and its reminder every 30 minutes",
+   "path": "p-notify.html"
+  },
+  {
+   "id": "p-list",
+   "name": "Phone: chat list",
+   "path": "p-list.html"
+  }
+ ]
+}
