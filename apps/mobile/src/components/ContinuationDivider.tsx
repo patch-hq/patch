@@ -8,13 +8,7 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import {
-  type ChatRow,
-  continuationChange,
-  hostNameOf,
-  useChatStore,
-  usePresenceStore,
-} from '@patch/client';
+import { continuationChange, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
 import { space, textMin, useTheme } from '../lib/theme';
 
 export function ContinuationDivider({
