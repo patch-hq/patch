@@ -42,7 +42,7 @@ export const VOICE_ENTRIES = {
       { value: 'proxy', label: 'Voice agent' },
     ],
   }),
-  'voice-agent': custom({ label: 'Voice agent' }),
+  'voice-agent': custom({ label: 'Voice agent', when: proxy }),
   'voice-start-messages': number({
     path: 'voiceStartMessages',
     label: 'Messages the voice starts with',

@@ -76,11 +76,12 @@ afterEach(() => {
 
 describe('Settings prompts', () => {
   it('every prompt sits on its own page previewed on one line, and opens Prompts at it', async () => {
-    const pages: Array<[React.ReactElement, string[]]> = [
-      [<AgentPage key="a" />, ['agent.question-expired', 'agent.watch-check-in', 'job.autonomy']],
-      [<ManagerPage key="m" />, ['agent.manager-prompt', 'voice.manager.prompt']],
+    const pages: Array<[string, string[]]> = [
+      ['agent', ['agent.question-expired', 'agent.watch-check-in']],
+      ['jobs', ['job.autonomy']],
+      ['manager', ['agent.manager-prompt', 'voice.manager.prompt']],
       [
-        <VoicePage key="v" />,
+        'voice',
         [
           'voice.instructions',
           'voice.relay.handoff-answer',
@@ -90,19 +91,14 @@ describe('Settings prompts', () => {
           'voice.guest',
         ],
       ],
-      [<MeetingsPage key="me" />, ['meeting.now', 'meeting.notes', 'meeting.actions']],
+      ['meetings', ['meeting.now', 'meeting.notes', 'meeting.actions']],
     ];
-    for (const [el, ids] of pages) {
-      const r = mount(el);
+    for (const [pageId, ids] of pages) {
+      const r = mount(<SettingsPageView pageId={pageId} />);
       await flush();
-      // Voice calls folds its instructions away until the row is opened.
-      if (queryTestId(r, 'voice-instructions-section') !== null) {
-        await actAsync(() => get(r, 'voice-instructions-section').props.onPress());
-      }
       for (const id of ids) {
-        expect(textOf(get(r, `prompt-${id}-shown`))).toBe(
-          PROMPT_CATALOGUE.get(id).default.split('\n')[0],
-        );
+        // The whole text is there; the row clamps it to two lines.
+        expect(textOf(get(r, `prompt-${id}-shown`))).toBe(PROMPT_CATALOGUE.get(id).default);
         expect(textOf(get(r, `prompt-${id}-state`))).toBe('Default');
       }
     }
@@ -209,7 +205,6 @@ describe("a recognised person's prompt", () => {
     seedPeople('');
     const r = mount(<SettingsPageView pageId="voice" />);
     await flush();
-    await actAsync(() => get(r, 'voice-more-speakers').props.onPress());
     expect(textOf(get(r, 'voice-person-p1-state'))).toBe('No voice yet');
     await actAsync(() => get(r, 'voice-person-p1-edit').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({

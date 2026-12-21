@@ -62,20 +62,19 @@ describe('mobile Settings → Provider settings → provider settings', () => {
     expect(findHost(r.root, byTestId(`${ROW}-input`)).props.value).toBe('14');
   });
 
-  it('saves only a valid whole number in range that changes the value', async () => {
+  it('saves only a valid whole number in range that changes the value, on blur', async () => {
     seedSettings();
     const update = vi.spyOn(usePreferencesStore.getState(), 'update').mockResolvedValue();
     const r = await open();
-    const save = (): ReturnType<typeof findHost> => findHost(r.root, byTestId(`${ROW}-save`));
-    expect(save().props.disabled).toBe(true);
+    const input = (): ReturnType<typeof findHost> => findHost(r.root, byTestId(`${ROW}-input`));
     for (const bad of ['0', '2.5', '4000', '']) {
-      await actAsync(() => findHost(r.root, byTestId(`${ROW}-input`)).props.onChangeText(bad));
-      expect(save().props.disabled).toBe(true);
+      await actAsync(() => input().props.onChangeText(bad));
+      await actAsync(() => input().props.onBlur());
+      expect(update).not.toHaveBeenCalled();
     }
-    await actAsync(() => findHost(r.root, byTestId(`${ROW}-input`)).props.onChangeText('90'));
-    expect(save().props.disabled).toBe(false);
+    await actAsync(() => input().props.onChangeText('90'));
     await actAsync(() => {
-      save().props.onPress();
+      input().props.onBlur();
     });
     expect(update).toHaveBeenCalledWith({
       providerSettings: { claude: { cleanupPeriodDays: 90 } },
@@ -102,7 +101,7 @@ describe('mobile Settings → Provider settings → provider settings', () => {
     expect(findHost(r.root, byTestId(`${age}-input`)).props.value).toBe('30');
     await actAsync(() => findHost(r.root, byTestId(`${age}-input`)).props.onChangeText('7'));
     await actAsync(() => {
-      findHost(r.root, byTestId(`${age}-save`)).props.onPress();
+      findHost(r.root, byTestId(`${age}-input`)).props.onBlur();
     });
     expect(update).toHaveBeenLastCalledWith({
       providerSettings: { 'acp:gemini': { 'general.sessionRetention.maxAge': 7 } },

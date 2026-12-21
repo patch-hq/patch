@@ -4,6 +4,8 @@
 // account shows its last four, never the key, and every change settles on the
 // server's answer. The strategy is the agent's own.
 
+import { useUiStore } from '../src/stores/uiStore';
+import { toastText } from './helpers/errorTitle';
 import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -92,6 +94,7 @@ afterEach(() => {
   });
 });
 beforeEach(() => {
+  useUiStore.setState({ errors: [] });
   vi.clearAllMocks();
   __clearLastAlert();
   resetHosts();
@@ -145,7 +148,9 @@ describe('mobile Settings → Providers → ACP agents', () => {
       get(r, 'add-acp-gemini-submit').props.onPress();
       await flush();
     });
-    expect(__getLastAlert()?.message).toBe('The provider refused this key (HTTP 400)');
+    expect(useUiStore.getState().errors.map(toastText).join(' ')).toContain(
+      'The provider refused this key (HTTP 400)',
+    );
     expect(query(r, 'add-acp-gemini-input')).not.toBeNull();
   });
 

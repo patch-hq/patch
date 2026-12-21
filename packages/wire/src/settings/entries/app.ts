@@ -59,7 +59,10 @@ export const APP_ENTRIES = {
     path: 'timezone',
     label: 'Time zone',
     hint: 'Agents and voice give times in this zone.',
-    options: (s) => timeZoneChoices(s.timezone).map((value) => ({ value, label: value })),
+    options: (s) => [
+      ...(s.timezone === '' ? [{ value: '', label: 'Not set' }] : []),
+      ...timeZoneChoices(s.timezone).map((value) => ({ value, label: value })),
+    ],
     control: { web: 'select', phone: 'picker' },
   }),
   'account-handover': local({ label: 'Handover', platforms: phoneOnly }),
