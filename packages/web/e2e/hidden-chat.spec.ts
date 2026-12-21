@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { serverAppliesPersonChanges } from './support/personChanges.js';
 
 // spec/04 § Hidden, spec/14 § Sidebar item 6: a hidden chat is running but out
 // of the active list. Its own panel carries a Hidden banner whose Show POSTs
@@ -57,11 +58,12 @@ async function stubServer(page: Page): Promise<Array<{ chatId: string; body: unk
       body: JSON.stringify({ chats: HIDDEN_LIST }),
     }),
   );
+  await serverAppliesPersonChanges(page);
   const posts: Array<{ chatId: string; body: unknown }> = [];
   await page.route('**/api/chats/*/hide', (route) => {
     const m = /\/api\/chats\/([^/]+)\/hide$/.exec(new URL(route.request().url()).pathname);
     posts.push({ chatId: m?.[1] ?? '', body: route.request().postDataJSON() });
-    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    return route.fallback();
   });
   return posts;
 }

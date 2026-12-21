@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { serverAppliesPersonChanges } from './support/personChanges.js';
 
 // spec/14 § Sidebar → Selecting multiple rows (shift-click) — both bulk actions
 // ask first. Bulk archive used to move N chats on a single click while the
@@ -28,9 +29,8 @@ test.describe('bulk archive from the selection bar', () => {
       nativeDialogFired = true;
       void d.dismiss();
     });
-    // Without the stub the harness has no backend, the REST archive 500s and
-    // the optimistic flip reverts mid-assertion.
     await page.route('**/api/chats/**', (r) => r.fulfill({ status: 200, body: '{"ok":true}' }));
+    await serverAppliesPersonChanges(page);
     await page.goto(HARNESS);
 
     const selected = await selectARange(page);

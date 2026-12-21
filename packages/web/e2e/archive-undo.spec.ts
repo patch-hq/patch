@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { serverAppliesPersonChanges } from './support/personChanges.js';
 
 // spec/14 ## Chat lifecycle → Manual archive: the archive chip removes the row
 // at once. There is no held row and no Undo chip.
@@ -6,9 +7,7 @@ const HARNESS = '/app/dev-harness.html';
 
 test.describe('archive from the row chip', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/chats/*/archive', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
-    );
+    await serverAppliesPersonChanges(page);
   });
 
   test('row leaves the folder immediately, with no undo chip', async ({ page }) => {
