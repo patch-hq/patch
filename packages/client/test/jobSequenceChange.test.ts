@@ -30,11 +30,26 @@ describe('job.sequence', () => {
     await expect(changeKinds['job.sequence'].send(body, signal)).resolves.toBeUndefined();
   });
 
+  it('a delete the server refuses for any other reason is a refusal', async () => {
+    vi.spyOn(api, 'patchJob').mockResolvedValue({});
+    vi.spyOn(api, 'deleteJob').mockRejectedValue(new ApiError(409, 'in use', null));
+    await expect(changeKinds['job.sequence'].send(body, signal)).rejects.toThrow('in use');
+  });
+
   it('stops at the first refusal', async () => {
     const patch = vi.spyOn(api, 'patchJob').mockRejectedValue(new ApiError(400, 'no', null));
     const del = vi.spyOn(api, 'deleteJob').mockResolvedValue({});
     await expect(changeKinds['job.sequence'].send(body, signal)).rejects.toThrow('no');
     expect(patch).toHaveBeenCalledTimes(1);
     expect(del).not.toHaveBeenCalled();
+  });
+});
+
+describe('job.delete', () => {
+  it('goes by the job and deletes it', async () => {
+    const del = vi.spyOn(api, 'deleteJob').mockResolvedValue({});
+    expect(changeKinds['job.delete'].lane({ id: 'j' })).toBe('j');
+    await changeKinds['job.delete'].send({ id: 'j' }, signal);
+    expect(del).toHaveBeenCalledWith('j', signal);
   });
 });

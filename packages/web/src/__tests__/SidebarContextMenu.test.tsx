@@ -1,4 +1,3 @@
-import { api as clientApi } from '@patch/client';
 // Right-click menu on a sidebar chat row (spec/14 § Row context menu).
 //
 // User: "patch add a right click context menu on a sidebar chat, for things like

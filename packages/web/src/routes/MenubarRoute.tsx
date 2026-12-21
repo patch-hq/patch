@@ -19,7 +19,7 @@ import type { JSX } from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { Phone, Mic, Send } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { relativeTime, useChatList, useChatStore } from '@patch/client';
+import { relativeTime, useChatStore } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { startVoiceNote } from '../lib/voiceController.js';
 import { useUiStore } from '../stores/uiStore.js';
