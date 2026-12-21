@@ -33,7 +33,6 @@ import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, type AddressInfo } from 'node:net';
 import { request as httpRequest, createServer as createHttpServer } from 'node:http';
-import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { WebSocketServer, WebSocket as WSClient } from 'ws';
 import pino from 'pino';

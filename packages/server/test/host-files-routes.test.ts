@@ -29,17 +29,18 @@ class FakeHostHost extends InProcessHostLink {
   ) {
     super();
   }
-  override sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
-    super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.host_files.request') return;
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (event.type !== 'patch.host_files.request') return sent;
     this.asked.push({ hostId, event });
     const r = this.respond(event);
-    if (r === null) return; // never answers
+    if (r === null) return sent; // never answers
     const from = this.answerAs ?? hostId;
     this.emit(
       { type: 'patch.host_files.response', requestId: event.requestId, hostId: from, ...r },
       from,
     );
+    return sent;
   }
 }
 

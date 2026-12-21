@@ -1,6 +1,6 @@
 // Host search sessions (spec/02 § Searching) on the real bundled `rg` over real files.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -196,7 +196,7 @@ describe('name search', () => {
     expect(
       (await search({ kind: 'names', query: 'late', indexId: 'ix', searchId: 's2' })).files,
     ).toEqual([]);
-    mgr.handle({ type: 'patch.host_search.close', indexId: 'ix' });
+    mgr.handle({ type: 'patch.host_search.close', hostId: 'd1', indexId: 'ix' });
     expect(
       (await search({ kind: 'names', query: 'late', indexId: 'ix', searchId: 's3' })).files,
     ).toEqual(['late.txt']);

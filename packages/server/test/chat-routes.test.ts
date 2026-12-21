@@ -4097,13 +4097,6 @@ describe('chat REST routes', () => {
         events: [],
       });
       await hostLink.emit({
-        type: 'patch.files.response',
-        requestId: 'no-such-request-id',
-        ok: true,
-        path: '',
-        entries: [],
-      });
-      await hostLink.emit({
         type: 'patch.skills.response',
         requestId: 'no-such-request-id',
         ok: true,

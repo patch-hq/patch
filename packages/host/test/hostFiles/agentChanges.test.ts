@@ -3,7 +3,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import pino from 'pino';
+import pino, { type Logger } from 'pino';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
 import { AGENT_CHANGES_MAX, AgentChanges } from '../../src/hostFiles/agentChanges.js';
@@ -21,7 +21,7 @@ function make(): AgentChanges {
     folderOf: (chatId) => (chatId === 'c1' ? '/work/proj' : undefined),
     emit: (e) => events.push(e),
     now: () => ++clock,
-    logger: { ...pino({ level: 'silent' }), error } as unknown as ReturnType<typeof pino>,
+    logger: { ...pino({ level: 'silent' }), error } as unknown as Logger,
   });
 }
 
