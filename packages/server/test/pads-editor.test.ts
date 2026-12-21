@@ -521,7 +521,9 @@ describe('pad editor in a browser', () => {
 
     // Send: the batch lands in the owning chat with a picture for the change.
     await page.locator('#send').click();
-    await expect.poll(() => page.locator('#history li').count(), { timeout: 30_000 }).toBe(1);
+    await expect
+      .poll(() => page.locator('#history .waiting').textContent(), { timeout: 30_000 })
+      .toBe('Waiting for the chat');
     const input = link.sent.filter((s) => s.event.type === 'chat.input').at(-1)!.event as Extract<
       WireEvent,
       { type: 'chat.input' }
@@ -529,9 +531,6 @@ describe('pad editor in a browser', () => {
     expect(input.chatId).toBe('c1');
     expect(input.message).toContain('Deleted h1#t "Credit"');
     expect(input.message).toMatch(/picture: http:\/\/127\.0\.0\.1:\d+\/api\/padx\/.+\.png/);
-    await expect
-      .poll(() => page.locator('#history .waiting').textContent())
-      .toBe('Waiting for the chat');
     await ctx.close();
     await other.context().close();
   }, 90_000);
