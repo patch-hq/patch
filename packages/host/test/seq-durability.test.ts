@@ -2,11 +2,11 @@
 //
 // Every seq the host hands out is recorded in the chat's history log
 // (~/.patch/chats/<chatId>/events.jsonl). On restart the seq resumes above the
-// highest one the log, meta.json or the legacy `seq` file remembers, so replay
+// highest one the log or meta.json remembers, so replay
 // survives crashes — seqs are never reused.
 
 import { describe, it, expect } from 'vitest';
-import { mkdtempSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -50,8 +50,6 @@ describe('C1 sequence durability', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 30));
 
-    // The per-emit `seq` file is no longer written — the log is the authority.
-    expect(existsSync(join(home, 'chats', chatId, 'seq'))).toBe(false);
     const seqs = readFileSync(join(home, 'chats', chatId, 'events.jsonl'), 'utf8')
       .split('\n')
       .filter((l) => l.length > 0)
@@ -103,29 +101,7 @@ describe('C1 sequence durability', () => {
     daemon.shutdown();
   });
 
-  it('hydrate takes the max of meta.nextSeq and the legacy seq file (older hosts wrote it)', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'patch-seq-skew-'));
-    const folder = mkdtempSync(join(tmpdir(), 'patch-seq-skew-folder-'));
-    mkdirSync(folder, { recursive: true });
-    const metaStore = createMetaStore(home);
-    // Simulate a crash where the seq file got ahead of meta.json.
-    metaStore.write({
-      chatId: 'skew-chat',
-      folder,
-      name: null,
-      nextSeq: 4,
-      createdAt: 1,
-      updatedAt: 2,
-    });
-    metaStore.writeSeq('skew-chat', 5);
-
-    const { daemon } = makeHost(home, createMockSdkBackend());
-    daemon.startup.hydrate();
-    expect(daemon.chatState.get('skew-chat')?.nextSeq).toBe(5);
-    daemon.shutdown();
-  });
-
-  it('hydrate resumes above the history log even when meta.json and the seq file lag behind', async () => {
+  it('hydrate resumes above the history log even when meta.json lags behind', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-seq-log-'));
     const folder = mkdtempSync(join(tmpdir(), 'patch-seq-log-folder-'));
     mkdirSync(folder, { recursive: true });

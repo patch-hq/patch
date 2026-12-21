@@ -81,10 +81,10 @@ import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 // hang still fails — 25s later, and it says so.
 vi.setConfig({ testTimeout: 30_000 });
 
-// registerHost is mocked ONLY so the "no daemon.key on disk" boot test can
+// registerHost is mocked ONLY so the "no host.key on disk" boot test can
 // control its result deterministically instead of actually dialing a (fake)
 // patch-server's pairing endpoint over HTTP. Every other test in this file
-// pre-writes a real daemon.key and never reaches this code path, so they are
+// pre-writes a real host.key and never reaches this code path, so they are
 // unaffected by the mock — the real implementation is used everywhere else
 // via `importOriginal`.
 vi.mock('../src/registration.js', async (importOriginal) => {
@@ -458,7 +458,7 @@ interface Boot {
   localKey: string;
   audioPort: number;
   healthzPort: number;
-  /** A voice token signed by the account key whose public half is in this host's daemon.key. */
+  /** A voice token signed by the account key whose public half is in this host's host.key. */
   voiceToken(claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string>;
   /** Shuts everything down cleanly (mocks process.exit for the duration). */
   cleanup(): Promise<void>;
@@ -606,7 +606,7 @@ async function bootMain(
   const healthzPort = await freePort();
   const audioPort = await freePort();
 
-  // Pre-write a valid (genuinely EdDSA-signed) daemon.key so boot skips the
+  // Pre-write a valid (genuinely EdDSA-signed) host.key so boot skips the
   // QR-registration flow by default — individual tests override this.
   const user = generateUserKeypair();
   if (envOverrides['__NO_DAEMON_KEY__'] === undefined) {
@@ -615,7 +615,7 @@ async function bootMain(
       hostId: 'd1',
       label: 'test',
     });
-    writeFileSync(join(home, 'daemon.key'), daemonKey, { mode: 0o600 });
+    writeFileSync(join(home, 'host.key'), daemonKey, { mode: 0o600 });
   }
 
   const previousCwd = process.cwd();
@@ -881,7 +881,7 @@ describe('src/index.ts main() — full host boot', () => {
       //
       // Every one of these names the host it is about — a host that could
       // not state its own id would leave the server unable to say which host a
-      // chat lives on, so `daemon_id` is read out of the daemon.key at boot.
+      // chat lives on, so `daemon_id` is read out of the host.key at boot.
       await boot.fakeServer.waitForFrame((e) => e.type === 'host.host' && e.hostId === 'd1');
       await boot.fakeServer.waitForFrame(
         (e) => e.type === 'host.account' && e.hostId === 'd1' && e.backendId === 'claude-code',
@@ -1993,7 +1993,7 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
-  it('a malformed daemon.key (no payload segment / missing sub) rejects boot before any listener starts', async () => {
+  it('a malformed host.key (no payload segment / missing sub) rejects boot before any listener starts', async () => {
     // Both cases fail inside main() BEFORE any socket/port is bound, so there
     // is nothing to clean up beyond the temp dirs bootMain itself made before
     // main() threw (bootMain's own promise rejects, so we build the pieces
@@ -2038,7 +2038,7 @@ describe('src/index.ts main() — full host boot', () => {
     });
     try {
       // Case 1: no payload segment at all.
-      writeFileSync(join(home, 'daemon.key'), 'onlyoneseg');
+      writeFileSync(join(home, 'host.key'), 'onlyoneseg');
       await expect(main()).rejects.toThrow(/no payload segment/);
 
       // Case 2: valid JSON payload, but no `sub` claim. A failed boot can retain
@@ -2050,7 +2050,7 @@ describe('src/index.ts main() — full host boot', () => {
         PATCH_DAEMON_HEALTHZ_PORT: String(await freePort()),
       });
       const payload = Buffer.from(JSON.stringify({ notSub: 'x' }), 'utf8').toString('base64url');
-      writeFileSync(join(secondHome, 'daemon.key'), `header.${payload}.sig`);
+      writeFileSync(join(secondHome, 'host.key'), `header.${payload}.sig`);
       await expect(main()).rejects.toThrow(/no `sub`/);
     } finally {
       restoreEnv();
@@ -2100,7 +2100,7 @@ describe('src/index.ts main() — full host boot', () => {
     }
     process.chdir(hostCwd);
     try {
-      writeFileSync(join(home, 'daemon.key'), 'onlyoneseg');
+      writeFileSync(join(home, 'host.key'), 'onlyoneseg');
       // Rejects with the port error, not the later daemon.key error: the bind comes first.
       await expect(main()).rejects.toThrow(/EADDRINUSE/);
       expect(existsSync(socketPath)).toBe(true);
@@ -2119,7 +2119,7 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
-  it('no daemon.key on disk -> runs the QR registration flow and persists the returned key', async () => {
+  it('no host.key on disk -> runs the QR registration flow and persists the returned key', async () => {
     vi.mocked(registerHost).mockResolvedValueOnce({
       daemonKey: await mintDaemonKey({
         userPrivateKey: generateUserKeypair().privateKey,
@@ -2137,7 +2137,7 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
-  it('no daemon.key + PATCH_PAIR_NONCE set -> forwards prePairedNonce to registerHost', async () => {
+  it('no host.key + PATCH_PAIR_NONCE set -> forwards prePairedNonce to registerHost', async () => {
     vi.mocked(registerHost).mockResolvedValueOnce({
       daemonKey: await mintDaemonKey({
         userPrivateKey: generateUserKeypair().privateKey,

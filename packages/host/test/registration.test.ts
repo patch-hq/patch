@@ -68,7 +68,7 @@ describe('registration', () => {
   it('readDaemonKey rethrows a non-ENOENT fs error', () => {
     // Point at a DIRECTORY where a file is expected — readFileSync throws
     // EISDIR, not ENOENT, so the rethrow branch (not the "absent" branch) fires.
-    const dirAsFile = join(home, 'daemon.key');
+    const dirAsFile = join(home, 'host.key');
     mkdirSync(dirAsFile);
     expect(() => readDaemonKey(home)).toThrow();
   });
