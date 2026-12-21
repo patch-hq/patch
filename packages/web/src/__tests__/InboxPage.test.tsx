@@ -4,18 +4,18 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { usePreferencesStore, useReportsStore } from '@patch/client';
+import { api as clientApi, usePreferencesStore, useReportsStore } from '@patch/client';
 import type { ReportView } from '@patch/wire';
 
 vi.mock('../api/rest.js', () => ({
   api: {
     listDoneReports: vi.fn(),
-    readChats: vi.fn(async () => ({ done: 1, skipped: [] })),
   },
 }));
 
 // The store's own hide-at-once behaviour is tested in @patch/client; here the
 // page only has to hand Done to it.
+const readChats = vi.spyOn(clientApi, 'readChats');
 const markDone = vi.fn(async (_id: string) => {});
 
 import { api } from '../api/rest.js';
@@ -71,12 +71,13 @@ describe('InboxPage', () => {
   });
 
   it('Done hands the report to the store and marks the chat read', async () => {
+    readChats.mockResolvedValue({ done: 1, skipped: [] } as never);
     useReportsStore.getState().apply({ type: 'reports.state', open: [report('r1')] });
     useReportsStore.setState({ markDone });
     renderPage();
     fireEvent.click(within(screen.getByTestId('inbox-report-r1')).getByTestId('report-done'));
     await waitFor(() => expect(markDone).toHaveBeenCalledWith('r1'));
-    await waitFor(() => expect(api.readChats).toHaveBeenCalledWith(['c1']));
+    await waitFor(() => expect(readChats).toHaveBeenCalledWith(['c1'], expect.anything()));
   });
 
   it('shows a load error from the server', () => {
