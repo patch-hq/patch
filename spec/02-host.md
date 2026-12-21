@@ -1775,7 +1775,7 @@ One file service by absolute path, on the host that owns the disk (`03-wire-prot
 - `places` answers where a surface can start: Skills (`~/.claude/skills`), Claude settings (`~/.claude`), the host's published project folders (`04-chats-and-folders.md` § Folders), Home and `/`. Pins are the user's, not the host's (`14-design-web.md` § Files).
 - `tail` returns the last N bytes of a file from a line boundary, exempt from the size cap; it backs `patch logs --host`, whose `daemon.log` outgrows the editor's limit.
 
-Every committed change through the service (`write`, `create`, `mkdir`, `rename`, `delete`) is announced with `patch.host_file_changed`, so other surfaces' trees and open files re-read.
+Every committed change through the service (`write`, `create`, `mkdir`, `rename`, `delete`) is announced with `patch.host_file_changed`, so other surfaces' trees and open files re-read. A write carries the new version, so the surface that saved does not read its own content back.
 
 ### Searching
 

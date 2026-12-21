@@ -23,7 +23,7 @@ export interface HostFilesDeps {
   /** The agent-change list, newest first. */
   recentChanges: () => readonly HostFileChange[];
   /** A create, write, rename, mkdir or delete landed on `path`. */
-  changed: (path: string) => void;
+  changed: (path: string, version?: string) => void;
   /** A user save replaced `before` with `after` at `path`. */
   saved: (path: string, before: string, after: string) => void;
 }
@@ -59,7 +59,7 @@ async function run(event: PatchHostFilesRequestEvent, deps: HostFilesDeps): Prom
       }
       const { before, ...written } = await ops.write(path, event.content, event.baseVersion);
       deps.saved(path, before, event.content);
-      deps.changed(path);
+      deps.changed(path, written.version);
       return written;
     }
     case 'create':

@@ -51,6 +51,7 @@ const STRUCTURED = new Set<string>([
   'accountStrategy',
   'backgroundAccount',
   'folderAccounts',
+  'filePins',
   'acpAgents',
   'modelEndpoints',
   'providerSettings',

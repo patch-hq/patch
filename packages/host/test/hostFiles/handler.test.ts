@@ -221,7 +221,7 @@ describe('write', () => {
     expect(res).toMatchObject({ ok: true, path: file, version: contentVersion('echo new\n') });
     expect(readFileSync(file, 'utf8')).toBe('echo new\n');
     expect(statSync(file).mode & 0o777).toBe(0o755);
-    expect(changed).toHaveBeenCalledWith(file);
+    expect(changed).toHaveBeenCalledWith(file, contentVersion('echo new\n'));
     expect(saved).toHaveBeenCalledWith(file, 'echo old\n', 'echo new\n');
     // No temp file left behind.
     expect(readdirSync(dir)).toEqual(['run.sh']);

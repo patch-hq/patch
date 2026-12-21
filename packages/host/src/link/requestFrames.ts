@@ -156,11 +156,12 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
           projectRoots: () => folderRegistry.roots(),
           recentChanges: () => daemon.agentChanges.list(),
-          changed: (path) =>
+          changed: (path, version) =>
             daemon.events.emit({
               type: 'patch.host_file_changed',
               hostId: selfHostId,
               path,
+              ...(version !== undefined ? { version } : {}),
               at: daemon.now(),
             }),
           saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),

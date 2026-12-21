@@ -3301,6 +3301,11 @@ export const SharedSettings = z
      * none adopts another's.
      */
     syncPosition: z.boolean(),
+    /**
+     * The folders and files pinned in the Files sidebar, by host id (spec/14 §
+     * Files). Absolute paths on that host, in the order the user keeps them.
+     */
+    filePins: z.record(z.string().min(1), z.array(z.string().min(1))),
     questionExpiry: z.boolean(),
     questionExpirySeconds: z
       .number()
@@ -3607,6 +3612,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   limitBehaviour: DEFAULT_LIMIT_BEHAVIOUR,
   autoUpdateHosts: true,
   syncPosition: true,
+  filePins: {},
   questionExpiry: true,
   questionExpirySeconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
   promptOverrides: {},
@@ -9201,6 +9207,8 @@ export const PatchHostFileChangedEvent = z
     type: z.literal('patch.host_file_changed'),
     ...hostIdField,
     path: z.string().min(1),
+    /** A write's new `version`: a surface already holding that content has nothing to re-read. */
+    version: z.string().optional(),
     at: z.number(),
   })
   .strict();
