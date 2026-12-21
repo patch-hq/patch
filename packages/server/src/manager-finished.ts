@@ -18,10 +18,10 @@ import type {
   ManagerFinishedStatus,
   WireEvent,
 } from '@patch/wire';
-import { goalSetOpen, SPECIAL_THREAD_IDS, spokenClock } from '@patch/wire';
+import { goalSetOpen, SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import { isSnoozedAt } from './roster.js';
-import { accountZone, type AccountSettings } from './settings.js';
+import type { AccountSettings } from './settings.js';
 import { turnPhase, type TurnPhase } from './chat-status.js';
 
 /**
@@ -36,49 +36,16 @@ export const RETRY_AFTER_FAILURE_MS = 5 * 60_000;
 
 const SPECIAL_IDS: ReadonlySet<string> = new Set(Object.values(SPECIAL_THREAD_IDS));
 
-/**
- * How long the Manager is held to a finished chat it was told about: past
- * this, the user writing to that chat is no longer news to it.
- */
-export const TOLD_KEPT_MS = 7 * 24 * 60 * 60_000;
-
-/** What survives a server restart: the chats still to deliver, the batch window, the last delivery and the chats the Manager was told about. */
+/** What survives a server restart: the chats still to deliver, the batch window and the last delivery. */
 const StoredFile = z
   .object({
-    version: z.literal(3),
+    version: z.literal(4),
     pending: z.array(z.string().min(1)),
     windowStartedAt: z.number().int().nonnegative().nullable(),
     lastSent: z
       .object({ at: z.number().int().nonnegative(), chats: z.number().int().positive() })
       .strict()
       .nullable(),
-    /** Chat id → when the Manager was told it finished, until the user writes to it. */
-    told: z.record(z.string().min(1), z.number().int().nonnegative()),
-    /** Chat id → when the user wrote to a told chat, until the Manager is told that. */
-    movedOn: z.record(z.string().min(1), z.number().int().nonnegative()),
-  })
-  .strict();
-
-/** The second release's file: no record of what the Manager was told. */
-const StoredFileV2 = z
-  .object({
-    version: z.literal(2),
-    pending: z.array(z.string().min(1)),
-    /** When the first chat joined an empty batch; null while nothing is waiting. */
-    windowStartedAt: z.number().int().nonnegative().nullable(),
-    lastSent: z
-      .object({ at: z.number().int().nonnegative(), chats: z.number().int().positive() })
-      .strict()
-      .nullable(),
-  })
-  .strict();
-
-/** The first release's file: its clock ran from the last delivery, and it kept no last delivery. */
-const StoredFileV1 = z
-  .object({
-    version: z.literal(1),
-    pending: z.array(z.string().min(1)),
-    lastDeliveryAt: z.number().int().nonnegative(),
   })
   .strict();
 
@@ -104,11 +71,6 @@ export interface ManagerFinishedDeps {
     req: { runId: string; chats: ManagerFinishedChat[]; windowMinutes?: number },
   ) => void;
   /**
-   * Send the Manager a machine turn (a `chat.input` on its home host): it
-   * shows in the thread and wakes the Manager. Throws when it cannot be sent.
-   */
-  tellManager: (hostId: string, req: { message: string; localId: string }) => void;
-  /**
    * Tell the user a delivery failed where the Manager's thread could not say
    * so itself (the home host never answered, or answered without writing it).
    */
@@ -127,6 +89,8 @@ export class ManagerFinishedCollector {
   /** Chats that finished since the last delivery, in the order they finished. */
   private pending = new Set<string>();
   private readonly lastActivity = new Map<string, TurnPhase>();
+  /** Chats whose last status was waiting on the user (a question or a permission). */
+  private readonly waitingOnUser = new Set<string>();
   /** Whether each chat's goals were open as last seen, so one ending on an idle chat is noticed. */
   private readonly lastGoalOpen = new Map<string, boolean>();
   /** When the first chat joined an empty batch; the batched interval runs from here. */
@@ -139,10 +103,6 @@ export class ManagerFinishedCollector {
   private retryAfter: number | undefined;
   /** Whether the user has been told about the current run of failures. */
   private failureReported = false;
-  /** Chats the Manager was told finished, and when: the user writing to one after that makes it out of date. */
-  private told = new Map<string, number>();
-  /** Told chats the user has written to since, and when, waiting to be sent to the Manager. */
-  private movedOn = new Map<string, number>();
 
   constructor(deps: ManagerFinishedDeps) {
     this.deps = deps;
@@ -167,20 +127,10 @@ export class ManagerFinishedCollector {
       return;
     }
     try {
-      const json: unknown = JSON.parse(text);
-      const v1 = StoredFileV1.safeParse(json);
-      if (v1.success) {
-        this.pending = new Set(v1.data.pending);
-        if (this.pending.size > 0) this.windowStartedAt = v1.data.lastDeliveryAt;
-        return;
-      }
-      const v2 = StoredFileV2.safeParse(json);
-      const stored = v2.success ? { ...v2.data, told: {}, movedOn: {} } : StoredFile.parse(json);
+      const stored = StoredFile.parse(JSON.parse(text));
       this.pending = new Set(stored.pending);
       this.windowStartedAt = this.pending.size > 0 ? stored.windowStartedAt : null;
       this.lastSent = stored.lastSent;
-      this.told = new Map(Object.entries(stored.told));
-      this.movedOn = new Map(Object.entries(stored.movedOn));
     } catch (err) {
       // Re-derivable: losing it costs one batch of finished chats, never the
       // server. Loud, so a broken file is seen.
@@ -197,12 +147,10 @@ export class ManagerFinishedCollector {
     if (path === undefined) return;
     const pending = [...new Set([...(this.inFlight?.chats ?? []), ...this.pending])];
     const body: z.infer<typeof StoredFile> = {
-      version: 3,
+      version: 4,
       pending,
       windowStartedAt: this.windowStartedAt,
       lastSent: this.lastSent,
-      told: Object.fromEntries(this.told),
-      movedOn: Object.fromEntries(this.movedOn),
     };
     try {
       mkdirSync(dirname(path), { recursive: true });
@@ -230,9 +178,7 @@ export class ManagerFinishedCollector {
   private clearPending(): void {
     this.retryAfter = undefined;
     this.failureReported = false;
-    if (this.pending.size === 0 && this.told.size === 0 && this.movedOn.size === 0) return;
-    this.told.clear();
-    this.movedOn.clear();
+    if (this.pending.size === 0) return;
     this.pending.clear();
     this.windowStartedAt = null;
     this.save();
@@ -273,10 +219,23 @@ export class ManagerFinishedCollector {
     const previous = this.lastActivity.get(chatId);
     const phase = turnPhase(event.chatStatus);
     if (phase !== undefined) this.lastActivity.set(chatId, phase);
+    const wasWaiting = this.waitingOnUser.has(chatId);
+    // A host that is away says nothing new about what the chat is waiting on.
+    if (event.chatStatus !== undefined && phase !== 'away') {
+      if (event.chatStatus.state === 'waiting_for_user') this.waitingOnUser.add(chatId);
+      else this.waitingOnUser.delete(chatId);
+    }
     const wasGoalOpen = this.lastGoalOpen.get(chatId);
     if (event.goalSet !== undefined) this.lastGoalOpen.set(chatId, goalSetOpen(event.goalSet));
     if (SPECIAL_IDS.has(chatId)) return;
-    this.noticeMovedOn(event);
+    // Started waiting on the user: the Manager fields it, goal or not.
+    // The first sighting since a restart is not a change, so is not said again.
+    if (previous !== undefined && !wasWaiting && this.waitingOnUser.has(chatId)) {
+      if (this.isOff(home) || !this.eligible(chatId)) return;
+      this.addPending(chatId);
+      if (this.deps.settings().managerWake === 'each') this.attempt(home);
+      return;
+    }
     // It started working again before the delivery went: it has not finished.
     if (phase === 'running') {
       this.removePending(chatId);
@@ -299,96 +258,22 @@ export class ManagerFinishedCollector {
   }
 
   /**
-   * The user wrote to a chat after the Manager was told it finished: what the
-   * Manager holds about it is out of date, so it is told that, on the next tick.
-   */
-  private noticeMovedOn(event: ChatStateEvent): void {
-    const chatId = event.chatId;
-    const toldAt = this.told.get(chatId);
-    if (toldAt === undefined) return;
-    // Only as the host says it: the registry falls back to `lastUpdated` for a host without it.
-    const wrote = event.lastUserActivity;
-    if (wrote === undefined || wrote <= toldAt) return;
-    this.told.delete(chatId);
-    this.movedOn.set(chatId, wrote);
-    this.save();
-  }
-
-  /** The Manager is told which chats the user has written to since it was told they finished; kept until it can be. */
-  private async sendMovedOn(home: ChatSummary | undefined): Promise<void> {
-    if (this.movedOn.size === 0) return;
-    const hostId = this.onlineHost(home);
-    if (hostId === undefined) return;
-    let zone: string;
-    try {
-      zone = accountZone(this.deps.settings());
-    } catch (err) {
-      this.deps.logger.error(
-        { err: (err as Error).message },
-        'manager-finished: cannot say when chats moved on, kept until the time zone is set',
-      );
-      return;
-    }
-    const now = this.now();
-    const rows = await Promise.all(
-      [...this.movedOn].map(([chatId]) => this.deps.chats.open(chatId)),
-    );
-    const lines = [...this.movedOn].flatMap(([chatId, wrote], i) => {
-      const chat = rows[i];
-      if (!chat) return [];
-      const name = (chat.name ?? basename(chat.folder)).replace(/\n/g, ' ');
-      return [
-        `Moved on · "${name}": the user wrote to it at ${spokenClock(wrote, now, zone)}, after you were told it finished. Its last reply you were given is out of date. (chat ${chatId})`,
-      ];
-    });
-    const chats = this.movedOn.size;
-    if (lines.length === 0) {
-      this.movedOn.clear();
-      this.save();
-      return;
-    }
-    try {
-      this.deps.tellManager(hostId, { message: lines.join('\n'), localId: this.idGenerator() });
-    } catch (err) {
-      this.deps.logger.error(
-        { err: (err as Error).message },
-        'manager-finished: could not tell the Manager chats moved on, kept for the next tick',
-      );
-      return;
-    }
-    this.movedOn.clear();
-    this.save();
-    this.deps.logger.info({ chats }, 'manager-finished: told the Manager chats moved on');
-  }
-
-  /** Told chats that are gone, or were told long ago, are no longer watched. */
-  private async pruneTold(): Promise<void> {
-    const cutoff = this.now() - TOLD_KEPT_MS;
-    let changed = false;
-    for (const [chatId, at] of [...this.told]) {
-      if (at < cutoff || (await this.deps.chats.open(chatId)) === undefined) {
-        this.told.delete(chatId);
-        changed = true;
-      }
-    }
-    if (changed) this.save();
-  }
-
-  /**
-   * Whether a chat is one the Manager is told about: active, idle, not
-   * snoozed, not hidden, no goal in progress, not a special thread. Checked
-   * when it finishes and again when the delivery goes.
+   * Whether a chat is one the Manager is told about: active, not snoozed, not
+   * hidden, not a special thread, and either waiting on the user or idle with
+   * no goal in progress. Checked when it finishes and again when the delivery goes.
    */
   private eligible(chatId: string): boolean {
     if (SPECIAL_IDS.has(chatId)) return false;
     const chat = this.deps.chats.held(chatId);
     if (!chat) return false;
     if (chat.status !== 'active') return false;
+    if (isSnoozedAt(chat, this.now())) return false;
+    if (chat.hidden) return false;
+    // Waiting on the user: the Manager fields it, whatever its turn or goal.
+    if (this.waitingOnUser.has(chatId)) return true;
     // As the host last said: the registry's own activity is the server's verdict.
     const activity = this.lastActivity.get(chatId);
     if (activity === 'running' || activity === 'permission') return false;
-    if (isSnoozedAt(chat, this.now())) return false;
-    if (chat.hidden) return false;
     // A goal keeps the chat working on its own; it is not finished yet.
     if (goalSetOpen(chat.goalSet)) return false;
     return true;
@@ -519,8 +404,6 @@ export class ManagerFinishedCollector {
       this.clearPending();
       return false;
     }
-    await this.pruneTold();
-    await this.sendMovedOn(home);
     const settings = this.deps.settings();
     // A failed delivery's chats go again when the pause is over, not at the next interval.
     if (
@@ -582,10 +465,6 @@ export class ManagerFinishedCollector {
     }
     if (event.delivered > 0) {
       this.lastSent = { at: this.now(), chats: event.delivered };
-      for (const chatId of this.inFlight.chats) {
-        this.told.set(chatId, this.now());
-        this.movedOn.delete(chatId);
-      }
     }
     this.inFlight = undefined;
     this.retryAfter = undefined;
