@@ -2,9 +2,8 @@
 
 import { useState, type JSX } from 'react';
 import { Clock } from 'lucide-react';
-import { errorCopy, formatWakeAt } from '@patch/wire';
-import { parseCustomSnooze } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
+import { formatWakeAt } from '@patch/wire';
+import { submitCustomSnooze } from '@patch/client';
 import { DateTimeField } from './DateTimeField.js';
 
 /** An hour out, rounded up to the next quarter hour, as the picker's local wall-clock string. */
@@ -20,11 +19,7 @@ export function SnoozeCustomStep({ onSnooze }: { onSnooze: (until: number) => vo
   const at = new Date(value).getTime();
 
   function submit(): void {
-    try {
-      onSnooze(parseCustomSnooze(value));
-    } catch (e) {
-      useUiStore.getState().pushError(errorCopy.title('chooseTime'), { detail: e as Error });
-    }
+    submitCustomSnooze(value, onSnooze);
   }
 
   return (

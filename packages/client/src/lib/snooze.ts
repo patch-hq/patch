@@ -93,17 +93,39 @@ export function chooseSnooze(
   else to.onPick(fresh.until);
 }
 
+/** A custom time that cannot be snoozed to; `title` is the copy the surface shows. */
+export class CustomSnoozeError extends Error {
+  constructor(
+    readonly title: 'chooseTime' | 'timeInPast',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** Parses a typed local `YYYY-MM-DD HH:mm` (or the picker's `T` form); throws on malformed, impossible or past input. */
 export function parseCustomSnooze(text: string, now: number = Date.now()): number {
   const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/.exec(text.trim());
-  if (!m) throw new Error('enter a date and time as YYYY-MM-DD HH:mm');
+  if (!m) throw new CustomSnoozeError('chooseTime', 'enter a date and time as YYYY-MM-DD HH:mm');
   const [y, mo, d, h, mi] = m.slice(1).map(Number) as [number, number, number, number, number];
   const at = new Date(y, mo - 1, d, h, mi, 0, 0);
   if (at.getMonth() !== mo - 1 || at.getDate() !== d || h > 23 || mi > 59) {
-    throw new Error('that date or time does not exist');
+    throw new CustomSnoozeError('chooseTime', 'that date or time does not exist');
   }
-  if (at.getTime() <= now) throw new Error('pick a time in the future');
+  if (at.getTime() <= now) throw new CustomSnoozeError('timeInPast', 'pick a time in the future');
   return at.getTime();
+}
+
+/** Snoozes to a typed custom time, or says why it can't. */
+export function submitCustomSnooze(text: string, onPick: (until: number) => void): void {
+  let until: number;
+  try {
+    until = parseCustomSnooze(text);
+  } catch (e) {
+    const err = e as CustomSnoozeError;
+    return platform().toast.error(errorCopy.title(err.title), { detail: err });
+  }
+  onPick(until);
 }
 
 /** What a snooze needs of its surface: the toast with Undo, and moving off the chat being put away. */
