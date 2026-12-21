@@ -6,6 +6,7 @@
 import { usePreference } from '@patch/client';
 import React from 'react';
 import { Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { runtimeTimeZone, timeZoneAction, timeZoneOfferText } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { readNotNow, writeNotNow } from '../lib/timezoneOffer';
@@ -14,6 +15,7 @@ import { SettingsButton } from './settings/ui';
 
 export function TimeZoneOffer(): React.ReactElement | null {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const setting = usePreference((p) => p.timezone);
   const [notNow, setNotNow] = React.useState<string | null>(readNotNow);
   const device = runtimeTimeZone();
@@ -31,7 +33,8 @@ export function TimeZoneOffer(): React.ReactElement | null {
         position: 'absolute',
         left: space.lg,
         right: space.lg,
-        bottom: space.lg,
+        // The top, below the status bar: the bottom is the tab bar and the system navigation bar.
+        top: insets.top + space.md,
         padding: space.md,
         borderRadius: radii.md,
         borderWidth: 1,

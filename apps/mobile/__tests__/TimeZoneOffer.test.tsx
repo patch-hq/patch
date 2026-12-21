@@ -20,6 +20,7 @@ import { api } from '../src/api/rest';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
 import { AccountPage } from '../src/components/settings/AccountSections';
 import { settingsFixture, putSettings } from './testUtils/settingsFixtures';
+import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { mockClientApi } from './testUtils/mockClientApi';
 
 let deviceZone = 'Europe/London';
@@ -76,6 +77,19 @@ describe('TimeZoneOffer', () => {
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ timezone: 'Europe/Paris' });
     expect(offerNode(view.root)).toBeNull();
+  });
+
+  it('sits clear of the tab bar and the system navigation bar: at the top, below the status bar', () => {
+    __setSafeAreaInsets({ top: 24, bottom: 48 });
+    deviceZone = 'Europe/Paris';
+    account('Europe/London');
+    const view = renderRN(<TimeZoneOffer />);
+    const style = findHost(view.root, byTestId('timezone-offer')).props.style as Record<
+      string,
+      unknown
+    >;
+    expect(style.bottom).toBeUndefined();
+    expect(style.top as number).toBeGreaterThanOrEqual(24);
   });
 
   it('Not now is remembered for that zone, and asked again when the zone changes', () => {
