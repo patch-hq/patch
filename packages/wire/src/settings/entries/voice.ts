@@ -42,14 +42,14 @@ export const VOICE_ENTRIES = {
       { value: 'proxy', label: 'Voice agent' },
     ],
   }),
-  'voice-agent': custom({ label: 'Voice agent' }),
+  'voice-agent': custom({ label: 'Voice agent', when: proxy }),
   'voice-start-messages': number({
     path: 'voiceStartMessages',
     label: 'Messages the voice starts with',
     unit: 'messages',
     when: proxy,
   }),
-  'direct-call-setup': custom({ label: 'Direct call' }),
+  'direct-call-setup': custom({ label: 'Direct call', when: direct }),
   'prompt:voice.direct-call-reply': prompt({
     promptId: 'voice.direct-call-reply',
     title: 'How the agent answers on a call',
@@ -222,7 +222,10 @@ export const VOICE_ENTRIES = {
     default: 'kokoro',
   }),
   'tts-voice': custom({ label: 'Voice' }),
-  'tts-elevenlabs-model': custom({ label: 'ElevenLabs model' }),
+  'tts-elevenlabs-model': custom({
+    label: 'ElevenLabs model',
+    when: (s) => s.ttsBackend === 'elevenlabs',
+  }),
 
   'dictation-engines': custom({ label: 'Dictate with' }),
   'dictation-tidy': custom({ label: 'Tidy up each phrase with' }),
