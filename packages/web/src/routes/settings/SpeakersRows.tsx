@@ -12,6 +12,7 @@ import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
   addVoiceSample,
+  promptTextById,
   voicePersonDefault,
   voicePersonPrompt,
   VOICE_MATCH_LEVELS,
