@@ -29,12 +29,13 @@ export class ReplyLine {
     return this.reply;
   }
 
-  /** Nothing more of the reply is coming; its message is complete unless the user cuts it. */
-  finish(): void {
-    if (!this.reply) return;
+  /** Nothing more of the reply is coming; its message is complete unless the user cuts it. False: no reply was open. */
+  finish(): boolean {
+    if (!this.reply) return false;
     this.reply.end();
     this.previous = this.reply;
     this.reply = undefined;
+    return true;
   }
 
   /** Reply audio has reached the surface, or the last reply is still playing there. */

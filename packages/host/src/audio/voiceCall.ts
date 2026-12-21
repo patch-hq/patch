@@ -250,14 +250,14 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     w?.reject(err);
   }
 
-  /** The provider is set up: listen, send what the mic caught meanwhile, and open the call to pushes. */
+  /** The provider is set up: listen, send what the mic caught meanwhile, then open the call to pushes. */
   markReady(): void {
     if (this.adapter.keepaliveBeat) this.keepalive.start();
     this.setState('listening');
     const queued = this.micQueue;
     this.micQueue = [];
-    this.attachCall();
     for (const send of queued) void send();
+    this.attachCall();
   }
 
   /** Open the call to pushes: the engine can be spoken to from here. */
@@ -341,7 +341,10 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       return { result: await this.call.runTool(name, args), isError: false };
     const manager = this.deps.manager;
     if (!manager || !MANAGER_QUICK_TOOL_NAMES.has(name)) {
-      this.failure.report(`the voice called a tool this call does not have: ${name}`);
+      this.failure.report(
+        `the voice called a tool this call does not have: ${name}`,
+        'voice_tool_failed',
+      );
       return { result: `There is no tool called ${name}.`, isError: true };
     }
     this.log('manager tool', { tool: name, args });
@@ -352,7 +355,7 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
       const reason = (err as Error).message;
       // A chat that cannot be found is the tool working as designed, not a failure to show.
       const refused = err instanceof ChatLookupError;
-      if (!refused) this.failure.report(`${name} failed: ${reason}`);
+      if (!refused) this.failure.report(`${name} failed: ${reason}`, 'voice_tool_failed');
       return { result: `That failed: ${reason}`, isError: !refused };
     }
   }

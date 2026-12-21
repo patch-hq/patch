@@ -251,7 +251,7 @@ describe('VoiceCall — the voice’s tools', () => {
     });
   });
 
-  test('a quick tool that fails answers “That failed” and shows on the call bar', async () => {
+  test('a quick tool that fails answers “That failed” and shows on the call bar, which carries on', async () => {
     const { call, errors } = setup({
       manager: manager(async () => {
         throw new Error('no network');
@@ -260,6 +260,7 @@ describe('VoiceCall — the voice’s tools', () => {
     const out = await call.callTool(MANAGER_QUICK_TOOLS[0]!.name, {});
     expect(out).toEqual({ result: 'That failed: no network', isError: true });
     expect(errors()[0]).toMatchObject({
+      code: 'voice_tool_failed',
       message: `${MANAGER_QUICK_TOOLS[0]!.name} failed: no network`,
     });
   });
@@ -281,6 +282,6 @@ describe('VoiceCall — the voice’s tools', () => {
       result: 'There is no tool called launch_rocket.',
       isError: true,
     });
-    expect(errors()).toHaveLength(1);
+    expect(errors()).toEqual([expect.objectContaining({ code: 'voice_tool_failed' })]);
   });
 });

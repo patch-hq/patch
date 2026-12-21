@@ -489,7 +489,7 @@ class OpenAIRealtimeAdapter implements EngineAdapter {
 
   /** Nothing more of the reply is coming; its message in the chat is complete unless the user cuts it. */
   private finishReply(): void {
-    this.host.replies.finish();
+    if (!this.host.replies.finish()) return;
     this.lastReplyItemId = this.replyItemId;
     this.replyItemId = undefined;
   }
