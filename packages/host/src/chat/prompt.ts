@@ -96,7 +96,6 @@ export interface PromptHost {
   /** What the fast voice said on this chat that the agent never saw (spec/07). */
   consumeVoice(chatId: string): string;
   consumeDocumentDiffs(chatId: string): string;
-  consumeDocumentComments(chatId: string): string;
   directCallNote(chatId: string): string | undefined;
   /** The absolute on-disk path of a stored attachment; throws when the file is gone (no fallback). */
   attachmentPath(chatId: string, att: AttachmentRef): string;
@@ -196,7 +195,6 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
     const callNote = host.directCallNote(input.chatId);
     if (callNote !== undefined) out.push(noteBlock('Direct call', callNote));
   }
-  out.push(host.consumeDocumentComments(input.chatId));
   return out;
 }
 

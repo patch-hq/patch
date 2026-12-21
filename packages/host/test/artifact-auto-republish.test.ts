@@ -26,8 +26,17 @@ const published = (
     updatedAt: 1,
     seq: 1,
   }) as WireEvent;
-const changed = (chatId: string, path: string): WireEvent =>
-  ({ type: 'patch.file_changed', chatId, path }) as WireEvent;
+const changed = (path: string): WireEvent =>
+  ({ type: 'patch.host_file_changed', hostId: 'h1', path, at: 1 }) as WireEvent;
+const agentDone = (chatId: string, path: string): WireEvent =>
+  ({
+    type: 'patch.host_file_activity',
+    hostId: 'h1',
+    chatId,
+    path,
+    state: 'done',
+    at: 1,
+  }) as WireEvent;
 
 describe('ArtifactAutoRepublisher', () => {
   let folder: string;
@@ -58,8 +67,8 @@ describe('ArtifactAutoRepublisher', () => {
   });
 
   it('republishes the page when its source file changes, once per burst', async () => {
-    r.observe(changed('c1', 'page.html'));
-    r.observe(changed('c1', 'page.html'));
+    r.observe(changed(join(folder, 'page.html')));
+    r.observe(agentDone('c1', join(folder, 'page.html')));
     await vi.advanceTimersByTimeAsync(150);
     expect(publish).toHaveBeenCalledTimes(1);
     expect(publish).toHaveBeenCalledWith(
@@ -74,18 +83,19 @@ describe('ArtifactAutoRepublisher', () => {
     });
   });
 
-  it('ignores files that were never published, and Pad cards', async () => {
+  it('ignores files that were never published, Pad cards, and an edit still in progress', async () => {
     r.observe(published('c1', 'pad-1', 'pad', { kind: 'pad', padId: '1' }));
-    r.observe(changed('c1', 'other.html'));
-    r.observe(changed('c1', 'pad'));
-    r.observe(changed('c2', 'page.html'));
+    r.observe(changed(join(folder, 'other.html')));
+    r.observe(changed(join(folder, 'pad')));
+    r.observe(changed(join(tmpdir(), 'page.html')));
+    r.observe({ ...agentDone('c1', join(folder, 'page.html')), state: 'editing' } as WireEvent);
     await vi.advanceTimersByTimeAsync(150);
     expect(publish).not.toHaveBeenCalled();
   });
 
   it('logs loudly, never throws, when the republish fails', async () => {
     publish.mockRejectedValueOnce(new Error('link down'));
-    r.observe(changed('c1', 'page.html'));
+    r.observe(changed(join(folder, 'page.html')));
     await vi.advanceTimersByTimeAsync(150);
     expect(error).toHaveBeenCalledTimes(1);
     expect(emitArtifact).not.toHaveBeenCalled();
@@ -93,7 +103,7 @@ describe('ArtifactAutoRepublisher', () => {
 
   it('logs loudly when the source is gone', async () => {
     rmSync(join(folder, 'page.html'));
-    r.observe(changed('c1', 'page.html'));
+    r.observe(changed(join(folder, 'page.html')));
     await vi.advanceTimersByTimeAsync(150);
     expect(error).toHaveBeenCalledTimes(1);
     expect(publish).not.toHaveBeenCalled();

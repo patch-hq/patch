@@ -1,4 +1,4 @@
-// Host files RPC on the host (spec/03 § Host files).
+// The host file service (spec/02 § Files, spec/03 § Files).
 //
 // Real files in a temp dir — the handler's whole job is what lands on disk, so
 // nothing about the filesystem is mocked.
@@ -22,10 +22,10 @@ import type { PatchHostFilesRequestEvent, WireEvent } from '@patch/wire';
 import {
   HOST_FILE_MAX_BYTES,
   contentVersion,
-  handleHostFilesRequest,
   isCanonicalAbsolute,
   isUtf8Text,
-} from '../src/hostFiles.js';
+} from '../../src/hostFiles/errors.js';
+import { handleHostFilesRequest, type HostFilesDeps } from '../../src/hostFiles/handler.js';
 
 type Response = Extract<WireEvent, { type: 'patch.host_files.response' }>;
 
@@ -41,9 +41,16 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+const noop: HostFilesDeps = {
+  projectRoots: () => [],
+  recentChanges: () => [],
+  changed: () => {},
+  saved: () => {},
+};
+
 async function ask(
   req: Omit<PatchHostFilesRequestEvent, 'type' | 'requestId' | 'hostId'>,
-  opts: Parameters<typeof handleHostFilesRequest>[4] = {},
+  opts: Partial<HostFilesDeps> = {},
 ): Promise<Response> {
   const sent: WireEvent[] = [];
   await handleHostFilesRequest(
@@ -51,7 +58,7 @@ async function ask(
     (e) => sent.push(e),
     logger,
     'd1',
-    opts,
+    { ...noop, ...opts },
   );
   expect(sent).toHaveLength(1);
   const res = sent[0] as Response;
@@ -78,6 +85,15 @@ describe('isUtf8Text', () => {
 });
 
 describe('list', () => {
+  it('lists a folder of 10,000 files in one answer, sorted', async () => {
+    for (let i = 0; i < 10_000; i++)
+      writeFileSync(join(dir, `f${String(i).padStart(5, '0')}.txt`), 'x');
+    const res = await ask({ op: 'list', path: dir });
+    expect(res.entries).toHaveLength(10_000);
+    expect(res.entries![0]!.name).toBe('f00000.txt');
+    expect(res.entries![9_999]!.name).toBe('f09999.txt');
+  }, 30_000);
+
   it('lists a directory, directories first then by name, with file sizes and the parent', async () => {
     mkdirSync(join(dir, 'skills'));
     writeFileSync(join(dir, 'b.md'), 'bb');
@@ -132,43 +148,6 @@ describe('list', () => {
   });
 });
 
-describe('recursive list (editor overhaul — host-wide ⌘P)', () => {
-  it('walks a non-git directory flat, names relative to the root', async () => {
-    mkdirSync(join(dir, 'src'));
-    writeFileSync(join(dir, 'src', 'a.ts'), 'x');
-    writeFileSync(join(dir, 'top.md'), 'x');
-    const res = await ask({ op: 'list', path: dir, recursive: true });
-    expect(res.ok).toBe(true);
-    expect(res.entries).toEqual(
-      expect.arrayContaining([
-        { name: 'src', type: 'dir' },
-        { name: 'src/a.ts', type: 'file' },
-        { name: 'top.md', type: 'file' },
-      ]),
-    );
-  });
-
-  it('caps the walk at maxEntries', async () => {
-    for (let i = 0; i < 10; i++) writeFileSync(join(dir, `f${i}.txt`), 'x');
-    const res = await ask({ op: 'list', path: dir, recursive: true, maxEntries: 3 });
-    expect(res.ok).toBe(true);
-    expect(res.entries).toHaveLength(3);
-  });
-
-  it('a path-less recursive list walks home', async () => {
-    writeFileSync(join(dir, 'a.txt'), 'x');
-    const res = await ask({ op: 'list', recursive: true }, { home: dir });
-    expect(res.ok).toBe(true);
-    expect(res.entries?.map((e) => e.name)).toEqual(['a.txt']);
-  });
-
-  it('still refuses a file as the root', async () => {
-    writeFileSync(join(dir, 'f.txt'), 'x');
-    const res = await ask({ op: 'list', path: join(dir, 'f.txt'), recursive: true });
-    expect(res.error?.code).toBe('not_a_directory');
-  });
-});
-
 describe('read', () => {
   it('returns the content, its size and a version that is the hash of the bytes', async () => {
     writeFileSync(join(dir, 'SKILL.md'), '# plant ☃\n');
@@ -185,7 +164,7 @@ describe('read', () => {
   it('tails the end of a file past the size cap, from a line boundary', async () => {
     const lines = Array.from({ length: 200_000 }, (_, i) => `line ${i}`).join('\n') + '\n';
     writeFileSync(join(dir, 'daemon.log'), lines);
-    const res = await ask({ op: 'read', path: join(dir, 'daemon.log'), tailBytes: 100 });
+    const res = await ask({ op: 'tail', path: join(dir, 'daemon.log'), tailBytes: 100 });
     expect(res.ok).toBe(true);
     expect(res.content!.endsWith('line 199999\n')).toBe(true);
     expect(res.content!.startsWith('line ')).toBe(true);
@@ -213,12 +192,23 @@ describe('read', () => {
   });
 });
 
+describe('read at scale', () => {
+  it('reads a file at the 8 MiB cap', async () => {
+    const text = 'x'.repeat(HOST_FILE_MAX_BYTES);
+    writeFileSync(join(dir, 'big.txt'), text);
+    const res = await ask({ op: 'read', path: join(dir, 'big.txt') });
+    expect(res).toMatchObject({ ok: true, size: HOST_FILE_MAX_BYTES });
+    expect(res.content).toHaveLength(HOST_FILE_MAX_BYTES);
+  });
+});
+
 describe('write', () => {
   it('saves over the version it was opened at, keeps the mode, and reports the new version', async () => {
     const file = join(dir, 'run.sh');
     writeFileSync(file, 'echo old\n');
     chmodSync(file, 0o755);
-    const onWritten = vi.fn();
+    const changed = vi.fn();
+    const saved = vi.fn();
     const res = await ask(
       {
         op: 'write',
@@ -226,12 +216,13 @@ describe('write', () => {
         content: 'echo new\n',
         baseVersion: contentVersion('echo old\n'),
       },
-      { onWritten },
+      { changed, saved },
     );
     expect(res).toMatchObject({ ok: true, path: file, version: contentVersion('echo new\n') });
     expect(readFileSync(file, 'utf8')).toBe('echo new\n');
     expect(statSync(file).mode & 0o777).toBe(0o755);
-    expect(onWritten).toHaveBeenCalledWith(file);
+    expect(changed).toHaveBeenCalledWith(file);
+    expect(saved).toHaveBeenCalledWith(file, 'echo old\n', 'echo new\n');
     // No temp file left behind.
     expect(readdirSync(dir)).toEqual(['run.sh']);
   });
@@ -260,29 +251,29 @@ describe('write', () => {
     writeFileSync(file, 'v1');
     const opened = contentVersion('v1');
     writeFileSync(file, 'v2 from the agent');
-    const onWritten = vi.fn();
+    const changed = vi.fn();
     const res = await ask(
       { op: 'write', path: file, content: 'v1 edited', baseVersion: opened },
-      { onWritten },
+      { changed },
     );
     expect(res.ok).toBe(false);
     expect(res.error?.code).toBe('conflict');
     expect(readFileSync(file, 'utf8')).toBe('v2 from the agent');
-    expect(onWritten).not.toHaveBeenCalled();
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it('writes THROUGH a symlink, leaving the link a link', async () => {
     const real = join(dir, 'real.md');
     writeFileSync(real, 'a');
     symlinkSync(real, join(dir, 'link.md'));
-    const onWritten = vi.fn();
-    const res = await ask(
-      { op: 'write', path: join(dir, 'link.md'), content: 'b', baseVersion: contentVersion('a') },
-      { onWritten },
-    );
+    const res = await ask({
+      op: 'write',
+      path: join(dir, 'link.md'),
+      content: 'b',
+      baseVersion: contentVersion('a'),
+    });
     expect(res.ok).toBe(true);
     expect(readFileSync(real, 'utf8')).toBe('b');
-    expect(onWritten).toHaveBeenCalledWith(real);
     expect(readdirSync(dir).sort()).toEqual(['link.md', 'real.md']);
   });
 
@@ -336,5 +327,110 @@ describe('write', () => {
     } finally {
       chmodSync(sub, 0o755);
     }
+  });
+});
+
+describe('create, mkdir, rename, delete', () => {
+  it('creates an empty file and a directory, and announces each', async () => {
+    const changed = vi.fn();
+    expect((await ask({ op: 'create', path: join(dir, 'a.txt') }, { changed })).ok).toBe(true);
+    expect((await ask({ op: 'mkdir', path: join(dir, 'sub') }, { changed })).ok).toBe(true);
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('');
+    expect(statSync(join(dir, 'sub')).isDirectory()).toBe(true);
+    expect(changed.mock.calls).toEqual([[join(dir, 'a.txt')], [join(dir, 'sub')]]);
+  });
+
+  it('never overwrites and never makes a missing parent', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'keep');
+    mkdirSync(join(dir, 'd'));
+    expect((await ask({ op: 'create', path: join(dir, 'a.txt') })).error?.code).toBe('exists');
+    expect((await ask({ op: 'mkdir', path: join(dir, 'd') })).error?.code).toBe('exists');
+    expect((await ask({ op: 'create', path: join(dir, 'no', 'x.txt') })).error?.code).toBe(
+      'not_found',
+    );
+    expect((await ask({ op: 'mkdir', path: join(dir, 'no', 'x') })).error?.code).toBe('not_found');
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('keep');
+  });
+
+  it('renames and moves a file or a directory, announcing both paths', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    mkdirSync(join(dir, 'd'));
+    writeFileSync(join(dir, 'd', 'inner'), 'i');
+    const changed = vi.fn();
+    const moved = await ask(
+      { op: 'rename', path: join(dir, 'a.txt'), to: join(dir, 'b.txt') },
+      { changed },
+    );
+    expect(moved).toMatchObject({ ok: true, path: join(dir, 'b.txt') });
+    expect((await ask({ op: 'rename', path: join(dir, 'd'), to: join(dir, 'e') })).ok).toBe(true);
+    expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('a');
+    expect(readFileSync(join(dir, 'e', 'inner'), 'utf8')).toBe('i');
+    expect(changed.mock.calls).toEqual([[join(dir, 'a.txt')], [join(dir, 'b.txt')]]);
+  });
+
+  it('refuses a rename onto something that is there, a file or a directory', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    writeFileSync(join(dir, 'b.txt'), 'b');
+    mkdirSync(join(dir, 'd1'));
+    mkdirSync(join(dir, 'd2'));
+    const file = await ask({ op: 'rename', path: join(dir, 'a.txt'), to: join(dir, 'b.txt') });
+    const folder = await ask({ op: 'rename', path: join(dir, 'd1'), to: join(dir, 'd2') });
+    expect([file.error?.code, folder.error?.code]).toEqual(['exists', 'exists']);
+    expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('b');
+  });
+
+  it('refuses a rename of nothing, or to a relative path', async () => {
+    expect(
+      (await ask({ op: 'rename', path: join(dir, 'none'), to: join(dir, 'x') })).error?.code,
+    ).toBe('not_found');
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    expect((await ask({ op: 'rename', path: join(dir, 'a.txt'), to: 'rel' })).error?.code).toBe(
+      'path_invalid',
+    );
+    expect((await ask({ op: 'rename', path: join(dir, 'a.txt') })).error?.code).toBe(
+      'path_invalid',
+    );
+  });
+
+  it('deletes a file, a link and an empty directory, but never recurses', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    symlinkSync(join(dir, 'a.txt'), join(dir, 'link'));
+    mkdirSync(join(dir, 'empty'));
+    mkdirSync(join(dir, 'full'));
+    writeFileSync(join(dir, 'full', 'x'), 'x');
+    for (const name of ['link', 'a.txt', 'empty']) {
+      expect((await ask({ op: 'delete', path: join(dir, name) })).ok, name).toBe(true);
+    }
+    expect((await ask({ op: 'delete', path: join(dir, 'full') })).error?.code).toBe('not_empty');
+    expect((await ask({ op: 'delete', path: join(dir, 'gone') })).error?.code).toBe('not_found');
+    expect(readdirSync(dir)).toEqual(['full']);
+  });
+});
+
+describe('places and recent', () => {
+  it('offers the places that exist, with the host project folders', async () => {
+    mkdirSync(join(dir, '.claude', 'skills'), { recursive: true });
+    const project = join(dir, 'proj');
+    mkdirSync(project);
+    const res = await ask({ op: 'places' }, { home: dir, projectRoots: () => [project] });
+    expect(res.home).toBe(dir);
+    expect(res.places).toEqual([
+      { kind: 'skills', label: 'Skills', path: join(dir, '.claude', 'skills') },
+      { kind: 'claude', label: 'Claude settings', path: join(dir, '.claude') },
+      { kind: 'project', label: 'proj', path: project },
+      { kind: 'home', label: 'Home', path: dir },
+      { kind: 'root', label: 'Whole disk', path: '/' },
+    ]);
+  });
+
+  it('leaves out a place that is not there', async () => {
+    const res = await ask({ op: 'places' }, { home: dir });
+    expect(res.places?.map((p) => p.kind)).toEqual(['home', 'root']);
+  });
+
+  it('answers recent with the host agent-change list', async () => {
+    const change = { path: '/a', chatId: 'c1', state: 'done' as const, at: 5 };
+    const res = await ask({ op: 'recent' }, { recentChanges: () => [change] });
+    expect(res.changes).toEqual([change]);
   });
 });

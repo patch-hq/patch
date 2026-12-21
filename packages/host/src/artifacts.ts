@@ -400,13 +400,18 @@ export interface ArtifactAutoRepublisherOptions {
  * Editing the source file of an artifact the chat has published republishes it
  * (spec/14 § Artifacts), so a surface showing it refreshes without the agent
  * calling `patch_artifact` again. Fed every host event: a `chat.artifact`
- * records (chat, path) → artifact, a `patch.file_changed` on a recorded path
- * triggers a debounced republish. Held in memory, so after a host restart a
- * page is tracked again from its next `patch_artifact` call.
+ * records the page's file → artifact, and a file event on a recorded path
+ * (an agent finished writing it, or a surface saved it) triggers a debounced
+ * republish. Held in memory, so after a host restart a page is tracked again
+ * from its next `patch_artifact` call.
  * A failed republish is logged, never swallowed or thrown into the event path.
  */
 export class ArtifactAutoRepublisher {
-  private readonly known = new Map<string, { artifactId: string; title: string }>();
+  /** Absolute path of the page's source file → the artifact it was published as. */
+  private readonly known = new Map<
+    string,
+    { chatId: string; path: string; artifactId: string; title: string }
+  >();
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly debounceMs: number;
 
@@ -416,29 +421,40 @@ export class ArtifactAutoRepublisher {
 
   observe(event: WireEvent): void {
     if (event.type === 'chat.artifact') {
-      if (event.ref?.kind !== 'artifact') return;
-      this.known.set(`${event.chatId}\0${event.path}`, {
+      const folder = this.opts.folderOf(event.chatId);
+      if (event.ref?.kind !== 'artifact' || folder === undefined) return;
+      this.known.set(resolve(folder, event.path), {
+        chatId: event.chatId,
+        path: event.path,
         artifactId: event.artifactId,
         title: event.title,
       });
-    } else if (event.type === 'patch.file_changed') {
-      const key = `${event.chatId}\0${event.path}`;
-      if (!this.known.has(key)) return;
-      clearTimeout(this.timers.get(key));
+    } else if (
+      event.type === 'patch.host_file_changed' ||
+      (event.type === 'patch.host_file_activity' && event.state === 'done')
+    ) {
+      const page = this.known.get(event.path);
+      if (page === undefined) return;
+      clearTimeout(this.timers.get(event.path));
       const timer = setTimeout(() => {
-        this.timers.delete(key);
-        void this.republish(event.chatId, event.path, key);
+        this.timers.delete(event.path);
+        void this.republish(page);
       }, this.debounceMs);
       timer.unref?.();
-      this.timers.set(key, timer);
+      this.timers.set(event.path, timer);
     }
   }
 
-  private async republish(chatId: string, path: string, key: string): Promise<void> {
-    const known = this.known.get(key);
+  private async republish(known: {
+    chatId: string;
+    path: string;
+    artifactId: string;
+    title: string;
+  }): Promise<void> {
+    const { chatId, path } = known;
     try {
       const folder = this.opts.folderOf(chatId);
-      if (!known || folder === undefined) throw new Error('chat or artifact no longer known');
+      if (folder === undefined) throw new Error('chat no longer known');
       const { absPath } = resolveArtifactPath(folder, path);
       const size = statSync(absPath).size;
       if (size > MAX_ARTIFACT_BYTES) throw new Error(`artifact is ${size} bytes`);

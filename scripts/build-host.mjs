@@ -378,6 +378,7 @@ export async function bundle(esb, entry, outfile) {
       'sherpa-onnx-node',
       'playwright-core',
       'playwright-core/*',
+      '@vscode/ripgrep',
       'sherpa-onnx-node',
       // dbus-next (Linux Screen control) requires these only for X11 autolaunch bus addresses
       // and abstract sockets; the host always passes an explicit session bus address.
@@ -533,6 +534,33 @@ export function copyPlaywrightCore(outDir) {
   const dest = join(outDir, 'node_modules', 'playwright-core');
   cpSync(dirname(pkgJson), dest, { recursive: true, dereference: true });
   if (!existsSync(join(dest, 'package.json'))) die('playwright-core did not land in the artifact');
+}
+
+/**
+ * Copy @vscode/ripgrep and the target's prebuilt `rg` package into the
+ * artifact's `node_modules`: the host's file search runs on that binary and
+ * resolves it from beside the bundle. The platform packages are optional
+ * dependencies of @vscode/ripgrep, so they are resolved from it.
+ */
+export function copyRipgrep(outDir, t) {
+  const require = createRequire(join(DAEMON, 'package.json'));
+  let pkgJson;
+  let platformJson;
+  try {
+    pkgJson = require.resolve('@vscode/ripgrep/package.json');
+    platformJson = createRequire(pkgJson).resolve(`@vscode/ripgrep-${t.platform}-${t.arch}/package.json`);
+  } catch (err) {
+    die(`@vscode/ripgrep for ${t.target} is not installed (run pnpm install): ${err.message}`);
+  }
+  const dest = join(outDir, 'node_modules', '@vscode');
+  cpSync(dirname(pkgJson), join(dest, 'ripgrep'), { recursive: true, dereference: true });
+  cpSync(dirname(platformJson), join(dest, `ripgrep-${t.platform}-${t.arch}`), {
+    recursive: true,
+    dereference: true,
+  });
+  if (!existsSync(join(dest, `ripgrep-${t.platform}-${t.arch}`, 'bin', 'rg'))) {
+    die(`@vscode/ripgrep-${t.platform}-${t.arch} has no bin/rg`);
+  }
 }
 
 /**
@@ -716,6 +744,7 @@ async function buildTarget(t, ctx) {
   // on a host that has nothing installed but this artifact.
   copyAgentSdk(outDir);
   copyPlaywrightCore(outDir);
+  copyRipgrep(outDir, t);
 
   // 5. the patch CLI itself. The artifact shipped the patch-cli SKILL — which
   // tells every chat on the host to run `patch chats list` and friends — but

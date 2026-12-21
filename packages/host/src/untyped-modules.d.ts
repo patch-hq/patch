@@ -1,6 +1,6 @@
 // Ambient declarations for CJS packages that ship no types of their own and
 // have no `@types/*` package on npm (checked before adding these — see
-// docConvert.ts). Each covers only the surface this codebase actually calls.
+// viewFilePreview.ts). Each covers only the surface this codebase actually calls.
 
 declare module 'mammoth' {
   export interface MammothMessage {
@@ -37,9 +37,4 @@ declare module 'mammoth' {
   export default mammoth;
 }
 
-declare module 'turndown-plugin-gfm' {
-  import type TurndownService from 'turndown';
-  const plugin: { gfm: (service: TurndownService) => void };
-  export default plugin;
-}
 declare module 'sherpa-onnx-node';

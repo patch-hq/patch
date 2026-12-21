@@ -1,0 +1,105 @@
+// Host files (spec/02 § Files, spec/03 § Files): one request, one response,
+// whichever of the twelve ops it is. Every outcome — success or a typed refusal
+// — goes back as exactly one `patch.host_files.response`.
+
+import { homedir } from 'node:os';
+import type { Logger } from 'pino';
+import type {
+  HostFileChange,
+  PatchHostFilesRequestEvent,
+  PatchHostFilesResponseEvent,
+  WireEvent,
+} from '@patch/wire';
+import { HostFileError, requireCanonical } from './errors.js';
+import { head, status } from './git.js';
+import * as ops from './ops.js';
+import { places } from './places.js';
+
+export interface HostFilesDeps {
+  /** Where a path-less `list` starts. The host user's home directory. */
+  home?: string;
+  /** The host's published project folders, offered as places. */
+  projectRoots: () => readonly string[];
+  /** The agent-change list, newest first. */
+  recentChanges: () => readonly HostFileChange[];
+  /** A create, write, rename, mkdir or delete landed on `path`. */
+  changed: (path: string) => void;
+  /** A user save replaced `before` with `after` at `path`. */
+  saved: (path: string, before: string, after: string) => void;
+}
+
+type Ok = Omit<PatchHostFilesResponseEvent, 'type' | 'requestId' | 'hostId' | 'ok' | 'error'>;
+
+async function run(event: PatchHostFilesRequestEvent, deps: HostFilesDeps): Promise<Ok> {
+  const { op } = event;
+  if (op === 'places') {
+    const home = deps.home ?? homedir();
+    return { home, places: await places(home, deps.projectRoots()) };
+  }
+  if (op === 'recent') return { changes: [...deps.recentChanges()] };
+  if (op === 'list' && event.path === undefined) return ops.list(deps.home ?? homedir());
+  const path = requireCanonical(event.path);
+  switch (op) {
+    case 'list':
+      return ops.list(path);
+    case 'read':
+      return ops.read(path);
+    case 'tail':
+      if (event.tailBytes === undefined) {
+        throw new HostFileError('path_invalid', 'tail needs tailBytes');
+      }
+      return ops.tail(path, event.tailBytes);
+    case 'head':
+      return { path, ...(await head(path)) };
+    case 'status':
+      return { path, ...(await status(path)) };
+    case 'write': {
+      if (event.content === undefined || event.baseVersion === undefined) {
+        throw new HostFileError('path_invalid', 'a write needs content and baseVersion');
+      }
+      const { before, ...written } = await ops.write(path, event.content, event.baseVersion);
+      deps.saved(path, before, event.content);
+      deps.changed(path);
+      return written;
+    }
+    case 'create':
+      await ops.create(path);
+      deps.changed(path);
+      return { path };
+    case 'mkdir':
+      await ops.makeDirectory(path);
+      deps.changed(path);
+      return { path };
+    case 'delete':
+      await ops.remove(path);
+      deps.changed(path);
+      return { path };
+    case 'rename': {
+      const to = requireCanonical(event.to, 'destination');
+      await ops.move(path, to);
+      deps.changed(path);
+      deps.changed(to);
+      return { path: to };
+    }
+  }
+}
+
+export async function handleHostFilesRequest(
+  event: PatchHostFilesRequestEvent,
+  sender: (e: WireEvent) => void,
+  logger: Logger,
+  hostId: string,
+  deps: HostFilesDeps,
+): Promise<void> {
+  const base = { type: 'patch.host_files.response' as const, requestId: event.requestId, hostId };
+  try {
+    sender({ ...base, ok: true, ...(await run(event, deps)) });
+  } catch (err) {
+    const e =
+      err instanceof HostFileError ? err : new HostFileError('internal', (err as Error).message);
+    if (e.code === 'internal') {
+      logger.warn({ op: event.op, path: event.path, err: e.message }, 'host files request failed');
+    }
+    sender({ ...base, ok: false, error: { code: e.code, message: e.message } });
+  }
+}

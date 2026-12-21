@@ -26,11 +26,11 @@ function resultUsage(raw: unknown): Record<string, unknown> | undefined {
 
 export type EnvelopeHost = ChatPart<
   | 'accounts'
+  | 'agentChanges'
   | 'branches'
   | 'chatLog'
   | 'contextCapture'
   | 'failures'
-  | 'files'
   | 'hostFacts'
   | 'parks'
   | 'permissionMode'
@@ -188,7 +188,7 @@ export class EnvelopeHandler {
     }
   }
 
-  /** What a tool call sets off in the chat around it: todos, plan mode and the file browser. */
+  /** What a tool call sets off in the chat around it: todos, plan mode and which files an agent is writing. */
   private watchToolUse(chatId: string, tool: NonNullable<SdkEnvelope['tool']>): void {
     const { host } = this;
     host.hostFacts.emit(chatId);
@@ -202,7 +202,7 @@ export class EnvelopeHandler {
       }
       host.permissionMode.automatic(chatId, 'plan');
     }
-    host.files.noteEditToolUse(
+    host.agentChanges.toolStarted(
       chatId,
       tool.name,
       tool.callId,
@@ -339,7 +339,7 @@ export class EnvelopeHandler {
         const ownTurn = run.policy.settlesChat;
         if (ownTurn) {
           host.hostFacts.emit(chatId);
-          host.files.noteEditToolResult(chatId, r.name, r.callId, isError);
+          host.agentChanges.toolFinished(chatId, r.callId);
         }
         run.events.emit({
           type: 'chat.tool_result',

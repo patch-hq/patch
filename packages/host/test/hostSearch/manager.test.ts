@@ -1,0 +1,260 @@
+// Host search sessions (spec/02 § Searching) on the real bundled `rg` over real files.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import type { PatchHostSearchRequestEvent, WireEvent } from '@patch/wire';
+import { HOST_SEARCH_MAX_MATCHES, HostSearchManager } from '../../src/hostSearch/index.js';
+import { MAX_NAME_INDEXES } from '../../src/hostSearch/names.js';
+
+type Result = Extract<WireEvent, { type: 'patch.host_search.result' }>;
+type Done = Extract<WireEvent, { type: 'patch.host_search.done' }>;
+
+const logger = pino({ level: 'silent' });
+let dir: string;
+let frames: WireEvent[];
+let mgr: HostSearchManager;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'patch-hostsearch-'));
+  frames = [];
+  mgr = new HostSearchManager({ emit: (e) => frames.push(e), logger });
+});
+afterEach(() => {
+  mgr.cancelAll();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const doneOf = (id: string): Done | undefined =>
+  frames.find((f): f is Done => f.type === 'patch.host_search.done' && f.searchId === id);
+const resultsOf = (id: string): Result[] =>
+  frames.filter((f): f is Result => f.type === 'patch.host_search.result' && f.searchId === id);
+
+async function until(cond: () => unknown): Promise<void> {
+  const start = Date.now();
+  while (!cond()) {
+    if (Date.now() - start > 10_000) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+async function search(
+  req: Omit<PatchHostSearchRequestEvent, 'type' | 'hostId' | 'searchId' | 'root'> & {
+    searchId?: string;
+    root?: string;
+  },
+): Promise<{ matches: NonNullable<Result['matches']>; files: string[]; done: Done }> {
+  const searchId = req.searchId ?? 's1';
+  mgr.handle({
+    type: 'patch.host_search.request',
+    hostId: 'd1',
+    searchId,
+    root: dir,
+    ...req,
+  });
+  await until(() => doneOf(searchId));
+  const results = resultsOf(searchId);
+  return {
+    matches: results.flatMap((r) => r.matches ?? []),
+    files: results.flatMap((r) => r.files ?? []),
+    done: doneOf(searchId)!,
+  };
+}
+
+describe('content search', () => {
+  it('finds a literal substring and reports line, column and preview', async () => {
+    writeFileSync(join(dir, 'a.ts'), 'const x = 1;\nfunction findMe() {}\n');
+    const r = await search({ kind: 'content', query: 'findMe' });
+    expect(r.matches).toEqual([
+      { path: 'a.ts', line: 2, column: 10, preview: 'function findMe() {}' },
+    ]);
+    expect(r.done).toMatchObject({ ok: true });
+  });
+
+  it('is case-insensitive by default and case-sensitive when asked', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'Hello World\n');
+    expect((await search({ kind: 'content', query: 'hello' })).matches).toHaveLength(1);
+    const strict = await search({
+      kind: 'content',
+      query: 'hello',
+      caseSensitive: true,
+      searchId: 's2',
+    });
+    expect(strict.matches).toHaveLength(0);
+  });
+
+  it('searches literally, not as a regex', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a.b matches literally\na*b would be a regex\n');
+    expect((await search({ kind: 'content', query: 'a.b' })).matches).toHaveLength(1);
+  });
+
+  it('searches hidden files but never .git', async () => {
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, '.git', 'config'), 'needle\n');
+    writeFileSync(join(dir, '.env'), 'needle\n');
+    expect((await search({ kind: 'content', query: 'needle' })).matches.map((m) => m.path)).toEqual(
+      ['.env'],
+    );
+  });
+
+  it('reads a path containing a colon', async () => {
+    writeFileSync(join(dir, 'a:b.txt'), 'needle\n');
+    expect((await search({ kind: 'content', query: 'needle' })).matches[0]?.path).toBe('a:b.txt');
+  });
+
+  it('truncates at the cap and says so', async () => {
+    writeFileSync(
+      join(dir, 'big.txt'),
+      Array.from({ length: HOST_SEARCH_MAX_MATCHES + 50 }, () => 'needle').join('\n'),
+    );
+    const r = await search({ kind: 'content', query: 'needle' });
+    expect(r.matches).toHaveLength(HOST_SEARCH_MAX_MATCHES);
+    expect(r.done).toMatchObject({ ok: true, truncated: true });
+  });
+
+  it('a cancelled search sends nothing, done included', async () => {
+    for (let i = 0; i < 50; i++) writeFileSync(join(dir, `f${i}.txt`), 'needle\n'.repeat(50));
+    mgr.handle({
+      type: 'patch.host_search.request',
+      hostId: 'd1',
+      searchId: 's1',
+      root: dir,
+      kind: 'content',
+      query: 'needle',
+    });
+    mgr.handle({ type: 'patch.host_search.cancel', searchId: 's1' });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(frames).toEqual([]);
+  });
+
+  it('refuses a missing root, a file as root, and a non-canonical path', async () => {
+    expect(
+      (await search({ kind: 'content', query: 'x', root: join(dir, 'nope') })).done,
+    ).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    writeFileSync(join(dir, 'f.txt'), 'x');
+    expect(
+      (await search({ kind: 'content', query: 'x', root: join(dir, 'f.txt'), searchId: 's2' }))
+        .done,
+    ).toMatchObject({ error: { code: 'not_a_directory' } });
+    expect(
+      (await search({ kind: 'content', query: 'x', root: 'relative/dir', searchId: 's3' })).done,
+    ).toMatchObject({ error: { code: 'path_invalid' } });
+  });
+
+  it('stamps forSurfaceId onto every frame', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'needle\n');
+    await search({ kind: 'content', query: 'needle', forSurfaceId: 'surf-1' });
+    expect(frames.length).toBeGreaterThan(1);
+    expect(frames.every((f) => 'forSurfaceId' in f && f.forSurfaceId === 'surf-1')).toBe(true);
+  });
+});
+
+describe('name search', () => {
+  function tree(): void {
+    mkdirSync(join(dir, 'src', 'components'), { recursive: true });
+    mkdirSync(join(dir, '.git'));
+    writeFileSync(join(dir, '.git', 'HEAD'), 'x');
+    writeFileSync(join(dir, '.gitignore'), 'ignored.txt\n');
+    writeFileSync(join(dir, 'src', 'components', 'Button.tsx'), 'x');
+    writeFileSync(join(dir, 'src', 'buttons.md'), 'x');
+    writeFileSync(join(dir, 'README.md'), 'x');
+    writeFileSync(join(dir, '.env'), 'x');
+    writeFileSync(join(dir, 'ignored.txt'), 'x');
+  }
+
+  it('ranks the file whose own name matches first, with paths relative to the root', async () => {
+    tree();
+    const r = await search({ kind: 'names', query: 'button', indexId: 'ix' });
+    expect(r.files.slice(0, 2).sort()).toEqual(['src/buttons.md', 'src/components/Button.tsx']);
+    expect(r.done).toMatchObject({ ok: true });
+    expect(r.done.truncated).toBeUndefined();
+  });
+
+  it('lists hidden files, skips .git, and honours .gitignore in a repository', async () => {
+    tree();
+    const all = (await search({ kind: 'names', query: 'e', indexId: 'ix' })).files;
+    expect(all).toContain('.env');
+    expect(all.some((f) => f.startsWith('.git/'))).toBe(false);
+    expect(
+      (await search({ kind: 'names', query: 'ignore', indexId: 'ix', searchId: 's2' })).files,
+    ).toEqual(['.gitignore']);
+  });
+
+  it('answers a typed path fragment by its folders', async () => {
+    tree();
+    expect((await search({ kind: 'names', query: 'comp/btn', indexId: 'ix' })).files).toEqual([
+      'src/components/Button.tsx',
+    ]);
+  });
+
+  it('lists the files once per session and answers each keystroke from that list', async () => {
+    tree();
+    await search({ kind: 'names', query: 'b', indexId: 'ix' });
+    writeFileSync(join(dir, 'late.txt'), 'x');
+    expect(
+      (await search({ kind: 'names', query: 'late', indexId: 'ix', searchId: 's2' })).files,
+    ).toEqual([]);
+    mgr.handle({ type: 'patch.host_search.close', indexId: 'ix' });
+    expect(
+      (await search({ kind: 'names', query: 'late', indexId: 'ix', searchId: 's3' })).files,
+    ).toEqual(['late.txt']);
+  });
+
+  it('lists again when the same session asks about another root', async () => {
+    tree();
+    mkdirSync(join(dir, 'other'));
+    writeFileSync(join(dir, 'other', 'only.txt'), 'x');
+    await search({ kind: 'names', query: 'b', indexId: 'ix' });
+    const r = await search({
+      kind: 'names',
+      query: 'only',
+      indexId: 'ix',
+      root: join(dir, 'other'),
+      searchId: 's2',
+    });
+    expect(r.files).toEqual(['only.txt']);
+  });
+
+  it('keeps at most a few sessions, dropping the oldest', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'x');
+    for (let i = 0; i <= MAX_NAME_INDEXES; i++) {
+      await search({ kind: 'names', query: 'a', indexId: `ix${i}`, searchId: `s${i}` });
+    }
+    writeFileSync(join(dir, 'new.txt'), 'x');
+    // The oldest session was dropped, so it lists again and sees the new file; a newer one does not.
+    const oldest = await search({ kind: 'names', query: 'new', indexId: 'ix0', searchId: 'sa' });
+    const newest = await search({
+      kind: 'names',
+      query: 'new',
+      indexId: `ix${MAX_NAME_INDEXES}`,
+      searchId: 'sb',
+    });
+    expect([oldest.files, newest.files]).toEqual([['new.txt'], []]);
+  });
+
+  it('says when more than the best hundred matched', async () => {
+    for (let i = 0; i < 130; i++) writeFileSync(join(dir, `file${i}.txt`), 'x');
+    const r = await search({ kind: 'names', query: 'file', indexId: 'ix' });
+    expect(r.files).toHaveLength(100);
+    expect(r.done).toMatchObject({ ok: true, truncated: true });
+  });
+
+  it('a cancelled keystroke sends nothing but the session survives for the next', async () => {
+    tree();
+    mgr.handle({
+      type: 'patch.host_search.request',
+      hostId: 'd1',
+      searchId: 's1',
+      root: dir,
+      kind: 'names',
+      query: 'b',
+      indexId: 'ix',
+    });
+    mgr.handle({ type: 'patch.host_search.cancel', searchId: 's1' });
+    const r = await search({ kind: 'names', query: 'readme', indexId: 'ix', searchId: 's2' });
+    expect(r.files).toEqual(['README.md']);
+    expect(doneOf('s1')).toBeUndefined();
+  });
+});

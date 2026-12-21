@@ -7,7 +7,7 @@ import type { ChatsDeps } from './chats.js';
 import type { CrossChatDeps } from './crossChat.js';
 import type { DeviceLogDeps } from './deviceLog.js';
 import type { DiagDeps } from './diag.js';
-import type { DocsDeps } from './docs.js';
+import type { MeetingNotesDeps } from './meetingNotes.js';
 import type { DecisionsDeps } from './decisions.js';
 import type { GoalsDeps } from './goals.js';
 import type { HostSettingsDeps } from './hostSettings.js';
@@ -41,7 +41,7 @@ export interface ControlDeps
     BackgroundDeps,
     GoalsDeps,
     BrowserDeps,
-    DocsDeps,
+    MeetingNotesDeps,
     DecisionsDeps,
     ArtifactsDeps,
     HostSettingsDeps,
