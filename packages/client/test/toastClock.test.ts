@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Timer } from '@patch/wire';
-import { TOAST_TTL_MS, timerView, useToastClock } from '../src/index.js';
+import { TOAST_TTL_MS, timerRowView, useToastClock } from '../src/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,26 +50,26 @@ describe('useToastClock', () => {
   });
 });
 
-describe('timerView', () => {
+describe('timerRowView', () => {
   const t = (over: Partial<Timer>): Timer =>
     ({ id: 'a', kind: 'timer', label: '', state: 'running', endsAt: 10_000, ...over }) as Timer;
 
   it('counts a running timer down and names it by kind when unlabelled', () => {
-    expect(timerView(t({}), 5_000)).toEqual({
+    expect(timerRowView(t({}), 5_000)).toEqual({
       name: 'Timer',
       ringing: false,
       paused: false,
       face: '0:05',
     });
-    expect(timerView(t({ kind: 'alarm' }), 0).name).toBe('Alarm');
-    expect(timerView(t({ label: 'Tea' }), 0).name).toBe('Tea');
+    expect(timerRowView(t({ kind: 'alarm' }), 0).name).toBe('Alarm');
+    expect(timerRowView(t({ label: 'Tea' }), 0).name).toBe('Tea');
   });
 
   it('shows the time held while paused, and Done once ringing', () => {
-    expect(timerView(t({ state: 'paused', leftMs: 61_000 }), 9_999)).toMatchObject({
+    expect(timerRowView(t({ state: 'paused', leftMs: 61_000 }), 9_999)).toMatchObject({
       paused: true,
       face: '1:01',
     });
-    expect(timerView(t({ state: 'ringing' }), 0)).toMatchObject({ ringing: true, face: 'Done' });
+    expect(timerRowView(t({ state: 'ringing' }), 0)).toMatchObject({ ringing: true, face: 'Done' });
   });
 });
