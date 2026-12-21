@@ -56,7 +56,7 @@ export const useDecisionDraftStore = create<DecisionDraftStore>((set) => ({
 /** How long a settled card may stay open on chat.state before it is shown again. */
 export const CONFIRM_MS = 15_000;
 
-/** Only web links open from a ref; anything else from an older host shows as its label. */
+/** Only web links open from a ref; anything else shows as its label. */
 const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url);
 
 export interface DeckEntry {

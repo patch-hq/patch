@@ -109,18 +109,14 @@ export function registerAuthCommands(program: Command): void {
       await run(opts, async () => {
         ensureConfigDir();
         // 1. Generate or reuse identity.
-        // Created only when there is none: any read error used to be taken as
-        // "missing", and a damaged key was overwritten with a new one.
+        // Created only when there is none: a damaged key is an error, never overwritten.
         const kp = loadOrCreateIdentity();
 
         // 2. Bootstrap the account on the server.
         //
         // The SERVER owns the account keypair (it calls generateUserKeypair()
-        // itself) and mints the first surface credential. This used to send
-        // `{userPublicKey}` from a locally-generated account key and then mint
-        // its own JWT — an older contract the server no longer speaks, so
-        // bootstrap failed outright with `{"error":"invalid body"}`. All this
-        // command supplies now is THIS device's public key.
+        // itself) and mints the first surface credential. This command
+        // supplies THIS device's public key.
         const config = loadConfig();
         const serverUrl = opts.server ?? config.serverUrl;
         const rest = new RestClient({ serverUrl, bearer: null });

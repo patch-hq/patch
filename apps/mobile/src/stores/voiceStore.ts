@@ -41,7 +41,7 @@ export interface CallOutputs {
   current: string;
   /**
    * The phone's own list, read while the call is let go of Android's call (paused or held):
-   * enough to see a headset arrive, not where a live call's audio is. Absent from older builds.
+   * enough to see a headset arrive, not where a live call's audio is.
    */
   watching?: boolean;
 }

@@ -63,9 +63,8 @@ interface PendingRetry {
   /**
    * The push's channel. The Sent / Not sent update replaces the notification,
    * and one posted without a channel lands in Android's fallback channel.
-   * Absent on a retry saved by an older build: those were all message pushes.
    */
-  channelId?: string;
+  channelId: string;
 }
 
 function loadRetryMap(): Record<string, PendingRetry> {
@@ -229,7 +228,7 @@ async function settle(
   result: NotificationDeliveryResult,
   retry: PendingRetry,
 ): Promise<void> {
-  const channelId = retry.channelId ?? DEFAULT_CHANNEL;
+  const { channelId } = retry;
   const trigger = { channelId };
   if (result === 'sent') {
     clearPendingRetry(identifier);

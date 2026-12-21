@@ -4,7 +4,6 @@ import { apiUrl } from './config';
 import { phoneChatPersistence } from './lib/chatPersistence';
 import { store } from './lib/credential';
 import { mobileCredentialPlatform, mobileRestPlatform } from './lib/restPlatform';
-import { migrateLegacyNewChatDraft } from './lib/legacyDrafts';
 import { useActiveChatStore } from './stores/activeChatStore';
 import { useUiStore } from './stores/uiStore';
 
@@ -17,8 +16,6 @@ const storage: KeyValueStorage = {
       .getAllKeys()
       .filter((k) => k.startsWith(prefix)),
 };
-
-migrateLegacyNewChatDraft(storage);
 
 configureClient({
   storage,

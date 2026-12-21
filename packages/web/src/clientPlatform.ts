@@ -7,7 +7,6 @@ import {
   type KeyValueStorage,
 } from '@patch/client';
 import { setAutoUpdateHosts } from './lib/autoUpdatePref.js';
-import { migrateWebDrafts } from './lib/draftMigrations.js';
 import { webOutboxPlatform } from './lib/outbox.js';
 import { webDraftsPlatform } from './stores/composerAttachmentStore.js';
 import { getActiveWs } from './api/ws.js';
@@ -25,8 +24,6 @@ const storage: KeyValueStorage = {
   remove: (key) => window.localStorage.removeItem(key),
   keys: (prefix) => Object.keys(window.localStorage).filter((k) => k.startsWith(prefix)),
 };
-
-migrateWebDrafts(storage);
 
 configureClient({
   storage,

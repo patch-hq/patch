@@ -19,20 +19,16 @@ export interface Held<T> {
 export interface DraftSyncOptions {
   /** Where the ids still owed are kept, so a reload does not forget them. */
   pendingKey: string;
-  /** Where the ids imported from an older place are kept until the server has been heard on them. */
-  importedKey: string;
   /** What the server should be told about `id` now: its current state, or its removal. */
   event(id: string): WireEvent;
   /** Whether `event(id)` is a removal. */
   removing(id: string): boolean;
 }
 
-export function createDraftSync<T>({ pendingKey, importedKey, event, removing }: DraftSyncOptions) {
+export function createDraftSync<T>({ pendingKey, event, removing }: DraftSyncOptions) {
   const pending = new Set<string>();
-  const imported = new Set<string>();
   whenConfigured(() => {
     readIds(pendingKey).forEach((id) => pending.add(id));
-    readIds(importedKey).forEach((id) => imported.add(id));
   });
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const editedAt = new Map<string, number>();
@@ -40,18 +36,16 @@ export function createDraftSync<T>({ pendingKey, importedKey, event, removing }:
   const held = new Map<string, Held<T>>();
   const lastEdit = (id: string): number => editedAt.get(id) ?? 0;
 
-  const saveIds = (key: string, ids: Set<string>): void => {
+  const savePending = (): void => {
     try {
-      platform().storage.set(key, JSON.stringify([...ids]));
+      platform().storage.set(pendingKey, JSON.stringify([...pending]));
     } catch (err) {
       platform().toast.error(errorCopy.title('draftNotSaved'), { detail: err as Error });
     }
   };
-  const savePending = (): void => saveIds(pendingKey, pending);
 
   const settle = (id: string): void => {
     if (pending.delete(id)) savePending();
-    if (imported.delete(id)) saveIds(importedKey, imported);
   };
 
   const flush = (id: string): void => {
@@ -75,7 +69,6 @@ export function createDraftSync<T>({ pendingKey, importedKey, event, removing }:
   /** A local edit of `id` the server has yet to hear: after the debounce, or at once. */
   const owe = (id: string, immediately = false): void => {
     editedAt.set(id, Date.now());
-    if (imported.delete(id)) saveIds(importedKey, imported);
     if (!pending.has(id)) {
       pending.add(id);
       savePending();
@@ -101,17 +94,6 @@ export function createDraftSync<T>({ pendingKey, importedKey, event, removing }:
 
     /** The server has told us where `id` stands, so what we owed for it is answered. */
     settle,
-
-    /**
-     * The server has listed every draft it holds, `answered`. A draft imported from an older place that it
-     * does not hold is owed to it; one it holds is the server's to say, so the server's copy stands.
-     */
-    reconcile(answered: ReadonlySet<string>): void {
-      const unanswered = [...imported].filter((id) => !answered.has(id));
-      imported.clear();
-      saveIds(importedKey, imported);
-      for (const id of unanswered) owe(id);
-    },
 
     /** An edit made after `updatedAt` is still owed: a server update older than it must not replace it. */
     owesNewerEdit: (id: string, updatedAt: number): boolean =>
@@ -150,12 +132,10 @@ export function createDraftSync<T>({ pendingKey, importedKey, event, removing }:
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       pending.clear();
-      imported.clear();
       editedAt.clear();
       focused.clear();
       held.clear();
       platform().storage.remove(pendingKey);
-      platform().storage.remove(importedKey);
     },
   };
 }

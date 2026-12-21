@@ -715,7 +715,7 @@ export function whenLabel(row: ChatRow, archivedAt?: number): string {
     : `Archived ${formatDateTime(archivedAt)}`;
 }
 
-/** The row's time: when the chat last did something. `lastUpdated` also moves on hide and snooze, so it is only the time for a host that predates `lastActivityAt`. */
+/** The row's time: when the chat last did something. `lastUpdated` also moves on hide and snooze, so it is only the time while a row has none. */
 function activityAt(row: ChatRow): number {
   return row.lastActivityAt ?? row.lastUpdated;
 }

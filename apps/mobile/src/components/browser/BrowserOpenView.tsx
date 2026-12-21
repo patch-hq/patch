@@ -52,9 +52,9 @@ export function BrowserOpenView({ chatId }: { chatId: string }): ReactElement {
   }, [stage?.width, stage?.height]);
   useBrowserWatch(chatId, true, tabId, viewport);
 
-  const send = (input: Parameters<typeof sendInput>[4]): void => {
+  const send = (input: Parameters<typeof sendInput>[2]): void => {
     if (!tabId) return;
-    sendInput(chatId, tabId, true, handoff?.handoffId, input);
+    sendInput(chatId, tabId, input);
   };
 
   // The picture's own box: the page at its shape, as wide as the screen allows.

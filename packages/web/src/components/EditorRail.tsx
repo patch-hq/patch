@@ -1392,8 +1392,8 @@ export interface TreeNode {
  * directory at a time. Pure + exported so the flat-to-tree conversion is
  * unit-testable without mounting anything.
  *
- * Tolerant of the flat list omitting some intermediate directory (an older
- * host, or a hand-built fixture in a test): a file whose parent directory
+ * The flat list names files, not the directories above them (the host's git
+ * listing carries only files and empty directories): a file whose parent directory
  * has no explicit entry gets one SYNTHESIZED so it still has somewhere to
  * live. When the real entry for that directory turns up later in the list
  * (order is not assumed), it fills in the synthesized placeholder's type/

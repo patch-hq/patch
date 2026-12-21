@@ -156,7 +156,7 @@ export function SignInCard({
       .map((f) => ({ field: f.field, value: values[f.field] ?? '' }))
       .filter((v) => v.value !== '');
     if (filled.length === 0) return;
-    sendInput(chatId, form.tabId, true, handoffId, {
+    sendInput(chatId, form.tabId, {
       kind: 'fill',
       formId: form.formId,
       values: filled,

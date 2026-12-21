@@ -30,7 +30,7 @@ export function listeners(
 ): Job[] {
   return jobs.filter((j) => {
     const t = j.trigger;
-    // An older server lists a subscription as a job too; the records are read from their own list.
+    // A subscription made by `patch watch webhook` is also listed as a job; the records are read from their own list.
     if (t.type !== 'webhook' || j.archived === true || j.subscription === true) return false;
     return (
       t.address === address.id ||
