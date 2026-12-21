@@ -8,6 +8,7 @@ import {
   configureClient,
   loadModels,
   resetModelCatalog,
+  setModelCatalog,
   useModelOptions,
   usePreferencesStore,
   usePresenceStore,
@@ -97,6 +98,16 @@ describe('useModelOptions', () => {
     expect(problem?.kind).toBe('error');
     expect(problem && 'detail' in problem && typeof problem.detail).toBe('string');
     expect(problem?.text).not.toBe('');
+    view.unmount();
+  });
+
+  it('words a failure that came with no code', () => {
+    connected(true);
+    usePresenceStore.setState({ hosts: { h: host('h') } } as never);
+    vi.spyOn(api, 'models').mockReturnValue(new Promise(() => undefined));
+    const view = mount('');
+    act(() => setModelCatalog({ status: 'error' }));
+    expect(view.current().problem?.kind).toBe('error');
     view.unmount();
   });
 });

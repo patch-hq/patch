@@ -3,6 +3,7 @@ import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   api,
   configureClient,
+  problemText,
   savePrompts,
   saveSettings,
   usePreferencesStore,
@@ -116,5 +117,11 @@ describe('savePrompts', () => {
     const got = await savePrompts({ 'agent.system-prompt': { text: 'x' } as never });
     expect(got).toEqual({ ok: false, byId: new Map(), rest: ['offline'] });
     expect(toasts.errors).toHaveLength(1);
+  });
+});
+
+describe('problemText', () => {
+  it('says a thrown non-error as text', () => {
+    expect(problemText('plain')).toBe('plain');
   });
 });
