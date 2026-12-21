@@ -1,0 +1,94 @@
+{
+ "screens": [
+  {
+   "id": "a1",
+   "name": "A1 \u00b7 No chat: press Files (or \u2318E)",
+   "path": "a1.html"
+  },
+  {
+   "id": "a2",
+   "name": "A2 \u00b7 No chat: click the file, it opens as a tab",
+   "path": "a2.html"
+  },
+  {
+   "id": "b1",
+   "name": "B1 \u00b7 From a link: the agent points at a file",
+   "path": "b1.html"
+  },
+  {
+   "id": "b2",
+   "name": "B2 \u00b7 From a link: it opens beside the chat, showing what changed",
+   "path": "b2.html"
+  },
+  {
+   "id": "c1",
+   "name": "C1 \u00b7 This project: the chat's Files button shows its folder",
+   "path": "c1.html"
+  },
+  {
+   "id": "c2",
+   "name": "C2 \u00b7 This project: the file opens as a tab next to the chat",
+   "path": "c2.html"
+  },
+  {
+   "id": "d1",
+   "name": "D1 \u00b7 Elsewhere: the folder menu: type any path, or pick a place or host",
+   "path": "d1.html"
+  },
+  {
+   "id": "d3",
+   "name": "D3 \u00b7 Elsewhere: or click / in the path to start from the top of the disk",
+   "path": "d3.html"
+  },
+  {
+   "id": "d2",
+   "name": "D2 \u00b7 Elsewhere: \u2318P takes a name, a line of text, or a path",
+   "path": "d2.html"
+  },
+  {
+   "id": "p-a1",
+   "name": "Phone A1 \u00b7 No chat: the Files tab",
+   "path": "p-a1.html"
+  },
+  {
+   "id": "p-a2",
+   "name": "Phone A2 \u00b7 No chat: tap Recent \u2192 straight into the file",
+   "path": "p-a2.html"
+  },
+  {
+   "id": "p-b1",
+   "name": "Phone B1 \u00b7 From a link: tap the file card",
+   "path": "p-b1.html"
+  },
+  {
+   "id": "p-b2",
+   "name": "Phone B2 \u00b7 From a link: the file, at the change",
+   "path": "p-b2.html"
+  },
+  {
+   "id": "p-c1",
+   "name": "Phone C1 \u00b7 This project: the chat's folder button",
+   "path": "p-c1.html"
+  },
+  {
+   "id": "p-c2",
+   "name": "Phone C2 \u00b7 This project: into src, then the file",
+   "path": "p-c2.html"
+  },
+  {
+   "id": "p-d1",
+   "name": "Phone D1 \u00b7 Elsewhere: tap the host to switch host or place",
+   "path": "p-d1.html"
+  },
+  {
+   "id": "p-d2",
+   "name": "Phone D2 \u00b7 Elsewhere: search takes a name, a line or a path",
+   "path": "p-d2.html"
+  },
+  {
+   "id": "p-d3",
+   "name": "Phone D3 \u00b7 Elsewhere: tap / in any path for the whole disk",
+   "path": "p-d3.html"
+  }
+ ]
+}
