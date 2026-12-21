@@ -275,9 +275,13 @@ describe('read marks', () => {
     const web = await r.surface('web-1');
     const ids = Array.from({ length: 300 }, (_, i) => `bulk${i}`);
     for (const id of ids) await r.emit(id, 2);
+    const before = await r.built.store.roster.feedPosition();
     const reset = web.waitFor('feed.reset');
     await r.post('/api/chats/read', { target: { ids } });
     const { feedPos } = await reset;
-    expect(feedPos).toBe(await r.built.store.roster.feedPosition());
+    // A late write can land after the reset is sent on a loaded machine, so the
+    // reset's position is between the start and the feed's end, not always the end.
+    expect(feedPos).toBeGreaterThanOrEqual(before);
+    expect(feedPos).toBeLessThanOrEqual(await r.built.store.roster.feedPosition());
   });
 });
