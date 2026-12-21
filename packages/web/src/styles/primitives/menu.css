@@ -18,6 +18,10 @@
   box-shadow: var(--shadow);
   color: var(--ink);
 }
+.popover {
+  z-index: var(--z-popover);
+  overflow-y: auto;
+}
 .menu-item {
   display: flex;
   align-items: center;

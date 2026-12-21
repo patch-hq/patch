@@ -2,10 +2,9 @@
 // The rules live in lib/jobFilter and lib/jobSort; this only draws the choices.
 
 import { useRef, useState, type JSX } from 'react';
-import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 import { compactModelLabel, JOB_SORTS, type JobSort } from '@patch/wire';
-import { useDismissOnClickOff } from '../../../lib/dismissOnClickOff.js';
+import { Popover } from '../../../components/Popover.js';
 import {
   ALL_MODELS,
   JOB_STATUS_FILTERS,
@@ -66,11 +65,9 @@ export function FilterMenu({
   models,
   hasUnsetModel,
 }: Props): JSX.Element {
-  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
   const catalog = useModelCatalog();
-  useDismissOnClickOff(at !== null, [button, menu], () => setAt(null));
 
   const active = [
     filter.status !== NO_JOB_FILTER.status,
@@ -82,16 +79,6 @@ export function FilterMenu({
       ? models
       : [...models, filter.model];
 
-  const toggle = (): void => {
-    if (at) return setAt(null);
-    const box = button.current?.getBoundingClientRect();
-    if (box)
-      setAt({
-        left: Math.max(8, Math.min(box.left, window.innerWidth - 328)),
-        top: box.bottom + 6,
-      });
-  };
-
   return (
     <>
       <button
@@ -99,79 +86,70 @@ export function FilterMenu({
         type="button"
         className="btn btn-lg"
         aria-haspopup="dialog"
-        aria-expanded={at !== null}
+        aria-expanded={open}
         data-testid="jobs-filter"
-        onClick={toggle}
+        onClick={() => setOpen((o) => !o)}
       >
         Filter
         {active > 0 ? <span className="jl-count">{active}</span> : null}
         <ChevronDown size={16} aria-hidden />
       </button>
-      {at
-        ? createPortal(
-            <div
-              ref={menu}
-              className="menu jf-menu"
-              role="dialog"
-              aria-label="Filter jobs"
-              data-testid="jobs-filter-menu"
-              style={at}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  setAt(null);
-                  button.current?.focus();
-                }
-              }}
+      {open ? (
+        <Popover
+          anchorRef={button}
+          onClose={() => setOpen(false)}
+          role="dialog"
+          label="Filter jobs"
+          testId="jobs-filter-menu"
+          className="jf-menu"
+        >
+          <Segmented label="Sort" options={JOB_SORTS} value={sort} onPick={setSort} />
+          <Segmented
+            label="Status"
+            options={JOB_STATUS_FILTERS}
+            value={filter.status}
+            onPick={(status) => setFilter({ ...filter, status })}
+          />
+          <Segmented
+            label="Trigger"
+            options={JOB_TRIGGER_FILTERS}
+            value={filter.trigger}
+            onPick={(trigger) => setFilter({ ...filter, trigger })}
+          />
+          <div className="jf-group">
+            <label className="jf-label" htmlFor="jobs-filter-model">
+              Model
+            </label>
+            <select
+              id="jobs-filter-model"
+              className="jf-select"
+              data-testid="jobs-filter-model"
+              value={filter.model}
+              onChange={(e) => setFilter({ ...filter, model: e.target.value })}
             >
-              <Segmented label="Sort" options={JOB_SORTS} value={sort} onPick={setSort} />
-              <Segmented
-                label="Status"
-                options={JOB_STATUS_FILTERS}
-                value={filter.status}
-                onPick={(status) => setFilter({ ...filter, status })}
-              />
-              <Segmented
-                label="Trigger"
-                options={JOB_TRIGGER_FILTERS}
-                value={filter.trigger}
-                onPick={(trigger) => setFilter({ ...filter, trigger })}
-              />
-              <div className="jf-group">
-                <label className="jf-label" htmlFor="jobs-filter-model">
-                  Model
-                </label>
-                <select
-                  id="jobs-filter-model"
-                  className="jf-select"
-                  data-testid="jobs-filter-model"
-                  value={filter.model}
-                  onChange={(e) => setFilter({ ...filter, model: e.target.value })}
-                >
-                  <option value={ALL_MODELS}>All</option>
-                  {modelIds.map((id) => (
-                    <option key={id} value={id}>
-                      {compactModelLabel(id, catalog.models.find((m) => m.id === id)?.label)}
-                    </option>
-                  ))}
-                  {hasUnsetModel || filter.model === UNSET_MODEL ? (
-                    <option value={UNSET_MODEL}>None set</option>
-                  ) : null}
-                </select>
-              </div>
-              {active > 0 ? (
-                <button
-                  type="button"
-                  className="jf-clear"
-                  data-testid="jobs-filter-clear"
-                  onClick={() => setFilter(NO_JOB_FILTER)}
-                >
-                  Clear
-                </button>
+              <option value={ALL_MODELS}>All</option>
+              {modelIds.map((id) => (
+                <option key={id} value={id}>
+                  {compactModelLabel(id, catalog.models.find((m) => m.id === id)?.label)}
+                </option>
+              ))}
+              {hasUnsetModel || filter.model === UNSET_MODEL ? (
+                <option value={UNSET_MODEL}>None set</option>
               ) : null}
-            </div>,
-            document.body,
-          )
-        : null}
+            </select>
+          </div>
+          {active > 0 ? (
+            <button
+              type="button"
+              className="jf-clear"
+              data-testid="jobs-filter-clear"
+              onClick={() => setFilter(NO_JOB_FILTER)}
+            >
+              Clear
+            </button>
+          ) : null}
+        </Popover>
+      ) : null}
     </>
   );
 }

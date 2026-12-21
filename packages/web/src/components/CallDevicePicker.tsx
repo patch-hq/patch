@@ -5,7 +5,7 @@
 
 import type { JSX } from 'react';
 import { useRef, useState } from 'react';
-import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
+import { Popover } from './Popover.js';
 import { Check, Headphones } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import {
@@ -59,8 +59,6 @@ export function CallDevicePicker(): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
 
-  useDismissOnClickOff(open, [root], () => setOpen(false));
-
   // Not offered before the browser has listed something to choose between.
   if (inputs.length === 0 && outputs.length === 0) return null;
 
@@ -84,7 +82,14 @@ export function CallDevicePicker(): JSX.Element | null {
         <Headphones size={18} aria-hidden />
       </button>
       {open ? (
-        <div className="cb-devices" role="menu" data-testid="voice-bar-device-menu">
+        <Popover
+          anchorRef={root}
+          onClose={() => setOpen(false)}
+          align="end"
+          role="menu"
+          testId="voice-bar-device-menu"
+          className="cb-devices"
+        >
           <Group
             title="Speaker"
             testId="call-output"
@@ -102,7 +107,7 @@ export function CallDevicePicker(): JSX.Element | null {
             current={inputId}
             onPick={(id) => void chooseCallInput(id).catch(fail)}
           />
-        </div>
+        </Popover>
       ) : null}
     </span>
   );

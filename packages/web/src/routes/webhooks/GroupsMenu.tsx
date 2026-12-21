@@ -1,6 +1,6 @@
-import { useRef, useState, type JSX } from 'react';
+import { useState, type JSX, type RefObject } from 'react';
 import type { WebhookGroupView } from '@patch/wire/jobs';
-import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
+import { Popover } from '../../components/Popover.js';
 import { groupState } from './model.js';
 import { TickBox } from './TickBox.js';
 
@@ -10,12 +10,14 @@ import { TickBox } from './TickBox.js';
  * makes one holding them.
  */
 export function GroupsMenu({
+  anchorRef,
   groups,
   ticked,
   onSet,
   onCreate,
   onClose,
 }: {
+  anchorRef: RefObject<HTMLElement | null>;
   groups: readonly WebhookGroupView[];
   ticked: readonly string[];
   /** Put the ticked webhooks into the group (`true`) or take them out. */
@@ -23,17 +25,17 @@ export function GroupsMenu({
   onCreate(name: string): void;
   onClose(): void;
 }): JSX.Element {
-  const root = useRef<HTMLDivElement>(null);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
-  useDismissOnClickOff(true, [root], onClose);
   return (
-    <div
-      className="menu wh-gpick"
-      ref={root}
+    <Popover
+      anchorRef={anchorRef}
+      onClose={onClose}
+      align="end"
       role="menu"
-      aria-label="Groups"
-      data-testid="wh-groups-menu"
+      label="Groups"
+      testId="wh-groups-menu"
+      className="wh-gpick"
     >
       {groups.map((g) => {
         const state = groupState(g, ticked);
@@ -80,6 +82,6 @@ export function GroupsMenu({
           New group…
         </button>
       )}
-    </div>
+    </Popover>
   );
 }

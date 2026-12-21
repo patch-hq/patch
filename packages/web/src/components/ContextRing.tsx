@@ -50,7 +50,6 @@ export function ContextRing({ chatId }: { chatId: string }): JSX.Element {
       {open ? (
         <UsagePopover
           anchorRef={ref}
-          direction="up"
           align="end"
           context={context}
           onClose={() => setOpen(false)}

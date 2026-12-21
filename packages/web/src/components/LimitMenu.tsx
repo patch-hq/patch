@@ -2,8 +2,7 @@
 // chat can move to, or sits disabled with the reason on hover.
 
 import { useRef, useState, type JSX } from 'react';
-import { usePopupPlacement } from '../lib/popupPlacement.js';
-import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
+import { Popover } from './Popover.js';
 import type { LimitControl } from '@patch/wire';
 
 export function LimitMenu({
@@ -24,10 +23,8 @@ export function LimitMenu({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const placement = usePopupPlacement(wrapRef, open);
-  useDismissOnClickOff(open, [wrapRef], () => setOpen(false));
   return (
-    <div className="limit-menu-wrap" ref={wrapRef}>
+    <div ref={wrapRef}>
       <button
         type="button"
         className={className}
@@ -45,11 +42,12 @@ export function LimitMenu({
         {label} <span aria-hidden>▾</span>
       </button>
       {open ? (
-        <div
-          className={`menu limit-menu place-${placement.direction}`}
+        <Popover
+          anchorRef={wrapRef}
+          onClose={() => setOpen(false)}
           role="menu"
-          data-testid={`rate-limit-${kind}-menu`}
-          style={{ maxHeight: placement.maxHeight }}
+          testId={`rate-limit-${kind}-menu`}
+          className="limit-menu"
         >
           {control.options.map((o) => (
             <button
@@ -66,7 +64,7 @@ export function LimitMenu({
               {o.label}
             </button>
           ))}
-        </div>
+        </Popover>
       ) : null}
     </div>
   );

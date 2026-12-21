@@ -10,9 +10,8 @@
 // cousin of `ModelPicker` — a pill + pop-up over a constant list, including a
 // `Default` row that clears the override.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
-import { createPortal } from 'react-dom';
 import { Brain } from 'lucide-react';
 import { type EffortLevel, modelSupportsEffort, errorCopy } from '@patch/wire';
 import {
@@ -23,8 +22,7 @@ import {
   usePresenceStore,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePopupPlacement } from '../lib/popupPlacement.js';
-import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
+import { Popover } from './Popover.js';
 import { getActiveWs } from '../api/ws.js';
 
 const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -55,9 +53,6 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
     onFail: () => pushError(errorCopy.title('effortNotSwitched'), { detail: hostLabel }),
   });
   const anchorRef = useRef<HTMLDivElement | null>(null);
-  const popupRef = useRef<HTMLDivElement | null>(null);
-  const placement = usePopupPlacement(anchorRef, open);
-  useDismissOnClickOff(open, [anchorRef, popupRef], () => setOpen(false));
 
   const current = pending.shown(row.effort);
 
@@ -75,32 +70,6 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
   // Unset reads as the icon alone: "Default" told the user nothing (spec/14 §
   // Composer — Effort control). The tooltip and the list say what it means.
   const label = current === null ? '' : EFFORT_LABELS[current];
-
-  // Portalled to the body, same reasoning as `ModelPicker`'s `crumb` variant:
-  // the composer action row sits low in the chat window and is painted over
-  // by surrounding chrome in place, so the pop-up is positioned from the
-  // anchor's measured rect instead of relying on in-flow absolute placement.
-  const [anchorRect, setAnchorRect] = useState<{
-    left: number;
-    top: number;
-    bottom: number;
-  } | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    function measure(): void {
-      const el = anchorRef.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      setAnchorRect({ left: r.left, top: r.top, bottom: r.bottom });
-    }
-    measure();
-    window.addEventListener('resize', measure);
-    window.addEventListener('scroll', measure, true);
-    return () => {
-      window.removeEventListener('resize', measure);
-      window.removeEventListener('scroll', measure, true);
-    };
-  }, [open]);
 
   return (
     <div className="model-picker as-crumb" ref={anchorRef}>
@@ -128,87 +97,62 @@ function Control({ chatId }: { chatId: string }): JSX.Element {
           ▾
         </span>
       </button>
-      {open &&
-        anchorRect !== null &&
-        createPortal(
-          <div
-            ref={popupRef}
-            className={`menu model-popup place-${placement.direction} is-portalled`}
-            style={
-              placement.direction === 'down'
-                ? {
-                    maxHeight: placement.maxHeight,
-                    position: 'fixed',
-                    left: anchorRect.left,
-                    top: anchorRect.bottom + 4,
-                  }
-                : anchorRect.top - 4 - placement.maxHeight >= 0
-                  ? {
-                      maxHeight: placement.maxHeight,
-                      position: 'fixed',
-                      left: anchorRect.left,
-                      bottom: window.innerHeight - anchorRect.top + 4,
-                    }
-                  : {
-                      maxHeight: placement.maxHeight,
-                      position: 'fixed',
-                      left: anchorRect.left,
-                      top: 8,
-                      bottom: 'auto',
-                    }
-            }
-            data-testid="effort-popup"
-            role="listbox"
-          >
-            <div className="model-popup-note" data-testid="effort-popup-note">
-              {isRunning(row)
-                ? 'Applies to your next message — this turn keeps its effort'
-                : 'Applies to your next message'}
-            </div>
-            <ul className="model-popup-list">
-              <li>
+      {open ? (
+        <Popover
+          anchorRef={anchorRef}
+          onClose={() => setOpen(false)}
+          role="listbox"
+          testId="effort-popup"
+          className="model-popup"
+        >
+          <div className="model-popup-note" data-testid="effort-popup-note">
+            {isRunning(row)
+              ? 'Applies to your next message — this turn keeps its effort'
+              : 'Applies to your next message'}
+          </div>
+          <ul className="model-popup-list">
+            <li>
+              <button
+                type="button"
+                className={`menu-item model-option ${current === null ? 'selected' : ''}`}
+                data-testid="effort-option-default"
+                role="option"
+                aria-selected={current === null}
+                onClick={() => choose(null)}
+              >
+                <span className="model-option-name">
+                  Let the model decide
+                  <span className="model-option-desc">The model’s own default</span>
+                </span>
+                {current === null ? (
+                  <span className="model-option-check" aria-hidden>
+                    ✓
+                  </span>
+                ) : null}
+              </button>
+            </li>
+            {EFFORT_LEVELS.map((level) => (
+              <li key={level}>
                 <button
                   type="button"
-                  className={`menu-item model-option ${current === null ? 'selected' : ''}`}
-                  data-testid="effort-option-default"
+                  className={`menu-item model-option ${level === current ? 'selected' : ''}`}
+                  data-testid={`effort-option-${level}`}
                   role="option"
-                  aria-selected={current === null}
-                  onClick={() => choose(null)}
+                  aria-selected={level === current}
+                  onClick={() => choose(level)}
                 >
-                  <span className="model-option-name">
-                    Let the model decide
-                    <span className="model-option-desc">The model’s own default</span>
-                  </span>
-                  {current === null ? (
+                  <span className="model-option-name">{EFFORT_LABELS[level]}</span>
+                  {level === current ? (
                     <span className="model-option-check" aria-hidden>
                       ✓
                     </span>
                   ) : null}
                 </button>
               </li>
-              {EFFORT_LEVELS.map((level) => (
-                <li key={level}>
-                  <button
-                    type="button"
-                    className={`menu-item model-option ${level === current ? 'selected' : ''}`}
-                    data-testid={`effort-option-${level}`}
-                    role="option"
-                    aria-selected={level === current}
-                    onClick={() => choose(level)}
-                  >
-                    <span className="model-option-name">{EFFORT_LABELS[level]}</span>
-                    {level === current ? (
-                      <span className="model-option-check" aria-hidden>
-                        ✓
-                      </span>
-                    ) : null}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>,
-          document.body,
-        )}
+            ))}
+          </ul>
+        </Popover>
+      ) : null}
     </div>
   );
 }

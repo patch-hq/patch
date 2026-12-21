@@ -8,6 +8,7 @@
 // combined this tree with a single inline editor pane. The tree half moves
 // here almost unchanged; the editor half is `FileEditorTab.tsx`.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import { type JSX, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -94,13 +95,7 @@ export function FilesPage({ chatId }: { chatId: string }): JSX.Element {
   // Esc closes the file picker — the pane/tab shell has no other Esc
   // handling to compete with (the old rail's "Esc closes the browser" is
   // gone: closing a tab/pane is ⌘W now, matching every other tab kind).
-  useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape' && filePickerOpen) setFilePickerOpen(false);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [filePickerOpen, setFilePickerOpen]);
+  useCloseOnEscape(filePickerOpen, () => setFilePickerOpen(false));
 
   // Each file is a tab of its own beside the Files tab, in the same group.
   function openFile(path: string): void {

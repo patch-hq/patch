@@ -11,7 +11,8 @@ import { Clock, CircleCheck } from 'lucide-react';
 import { type ChatRow, isSnoozed } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import { errorCopy, formatWakeAt } from '@patch/wire';
+import { formatWakeAt } from '@patch/wire';
+import { useRowAction } from '../lib/useRowAction.js';
 
 // With `label`, the trigger is a whole-row menu item (icon + text, the same
 // `.head-menu-item` its siblings in the ⋯ / hamburger menus use) so the word
@@ -25,16 +26,9 @@ export function SnoozeMenu({
   iconSize: number;
   label?: string;
 }): JSX.Element {
-  const pushError = useUiStore((s) => s.pushError);
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const snoozed = isSnoozed(row);
-  async function unsnooze(): Promise<void> {
-    try {
-      await api.snoozeChat(row.chatId, null);
-    } catch (err) {
-      pushError(errorCopy.failed('unsnooze'), { detail: err as Error });
-    }
-  }
+  const unsnooze = useRowAction('unsnooze', () => api.snoozeChat(row.chatId, null));
 
   return (
     <span className={label ? 'snooze-wrap snooze-wrap-row' : 'snooze-wrap'}>
@@ -46,7 +40,7 @@ export function SnoozeMenu({
         aria-label={snoozed ? 'Unsnooze' : 'Snooze chat'}
         title={snoozed ? `Snoozed until ${formatWakeAt(row.snoozedUntil!)}` : 'Snooze'}
         onClick={() =>
-          snoozed ? void unsnooze() : openSnoozeSheet({ kind: 'chat', chatId: row.chatId })
+          snoozed ? unsnooze() : openSnoozeSheet({ kind: 'chat', chatId: row.chatId })
         }
       >
         <Clock size={iconSize} aria-hidden />

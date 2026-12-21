@@ -3,6 +3,7 @@
 // (shared settings `guideStepsDismissed`, `introDismissed`), so they follow the
 // person across devices. The card goes when every step is done or dropped.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -36,14 +37,7 @@ function GettingStartedBody(): JSX.Element | null {
     setAnchor({ left: r.right + 8, top: r.top });
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') setOpen(false);
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open, setOpen]);
+  useCloseOnEscape(open, () => setOpen(false));
 
   // The panel is gone with the card: nothing left to list.
   useEffect(() => {

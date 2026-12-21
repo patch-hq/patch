@@ -1,0 +1,98 @@
+// A floating panel hung off an anchor element. It is portalled to the body and
+// positioned from the anchor's measured rect, so nothing in the page can clip or
+// paint over it; it opens on whichever side has room (usePopupPlacement) and
+// closes on a press outside the anchor and panel, or Escape. Mount it while it
+// is open.
+
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type JSX,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { createPortal } from 'react-dom';
+import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
+import { usePopupPlacement } from '../lib/popupPlacement.js';
+
+const GAP = 4;
+const EDGE = 8;
+
+export function Popover({
+  anchorRef,
+  onClose,
+  align = 'start',
+  role,
+  label,
+  testId,
+  className = '',
+  maxHeight,
+  children,
+}: {
+  anchorRef: RefObject<HTMLElement | null>;
+  onClose: () => void;
+  /** Which edge of the anchor the panel lines up with. */
+  align?: 'start' | 'end';
+  role?: 'menu' | 'listbox' | 'dialog';
+  label?: string;
+  testId?: string;
+  className?: string;
+  /** A ceiling under the room the placement finds. */
+  maxHeight?: number;
+  children: ReactNode;
+}): JSX.Element | null {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const placement = usePopupPlacement(anchorRef, true);
+  const [rect, setRect] = useState(() => anchorRef.current?.getBoundingClientRect() ?? null);
+  const [left, setLeft] = useState<number | null>(null);
+  useDismissOnClickOff(true, [panelRef, anchorRef], onClose);
+
+  useLayoutEffect(() => {
+    function measure(): void {
+      const el = anchorRef.current;
+      if (el) setRect(el.getBoundingClientRect());
+    }
+    measure();
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    return () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+    };
+  }, [anchorRef]);
+
+  // A list is as wide as its longest row: pull it back inside the window when the anchor sits near the right edge.
+  useLayoutEffect(() => {
+    if (align !== 'start' || rect === null || panelRef.current === null) return;
+    const room = window.innerWidth - panelRef.current.offsetWidth - EDGE;
+    setLeft(Math.max(EDGE, Math.min(rect.left, room)));
+  }, [align, rect]);
+
+  if (rect === null) return null;
+  const style: CSSProperties = {
+    position: 'fixed',
+    maxHeight: Math.min(placement.maxHeight, maxHeight ?? Infinity),
+    ...(align === 'start'
+      ? { left: left ?? rect.left }
+      : { right: Math.max(EDGE, window.innerWidth - rect.right) }),
+    ...(placement.direction === 'down'
+      ? { top: rect.bottom + GAP }
+      : { bottom: window.innerHeight - rect.top + GAP }),
+  };
+  return createPortal(
+    <div
+      ref={panelRef}
+      className={`menu popover ${className}`}
+      role={role}
+      aria-label={label}
+      data-testid={testId}
+      data-direction={placement.direction}
+      style={style}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}

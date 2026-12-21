@@ -19,6 +19,7 @@
 // or on another chat is editing a chat nobody is looking at. Switching the left
 // sidebar's view (Chats/Batch) is not a route change and leaves it alone.
 
+import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
 import { useEffect, type JSX } from 'react';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -82,17 +83,7 @@ export function ToolsPanel(): JSX.Element | null {
     if (chatId !== focusedChat) close(null);
   }, [chatId, focusedChat, close]);
 
-  useEffect(() => {
-    if (chatId === null) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close(null);
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [chatId, close]);
+  useCloseOnEscape(chatId !== null, () => close(null));
 
   // Renders only for the chat actually on screen, so the column goes in the
   // same frame as the navigation rather than one render later.
