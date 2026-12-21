@@ -72,18 +72,18 @@ import {
 import { writeupBodyHtml, writeupFromBody, writeupText } from '../lib/meetingWriteup.js';
 import { isMeetingShown, useMeetingStore, type MeetingView } from '../stores/meetingStore.js';
 import { parseMeetingNotes, type MeetingNote } from '../lib/meetingNotes.js';
-import { patchShared } from '../routes/settings/sharedWrite.js';
-import { MeetingModelRows, MeetingTimingRows } from '../routes/settings/MeetingRows.js';
+import { SettingRows } from '../routes/settings/SettingsPageView.js';
 import { Group, Pills, Row } from '../routes/settings/ui.js';
 import { Toggle } from './Toggle.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
 import {
-  useChatStore,
-  usePresenceStore,
   type AccountPreferences,
+  saveSettings,
+  useChatStore,
   usePreference,
   useNow,
+  usePresenceStore,
 } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
@@ -167,7 +167,7 @@ export function PromptBlock({ k }: { k: PromptKey }) {
     if (open) setDraft(saved);
   }, [open]);
   const save = (text: string) =>
-    void patchShared(`${title.toLowerCase()} prompt`, { [field]: text });
+    void saveSettings(`${title.toLowerCase()} prompt`, { [field]: text });
   return (
     <div className="mm-prompt" data-testid={`meeting-prompt-${k}`} data-open={open}>
       <button
@@ -646,10 +646,12 @@ function MeetingSettingsPane({ chatId, meeting }: { chatId: string; meeting: Mee
         ) : null}
       </Group>
       <Group label="Models" testid="meeting-models">
-        <MeetingModelRows />
+        <SettingRows
+          ids={['meeting-analysis-model', 'meeting-cleanup-model', 'meeting-research-model']}
+        />
       </Group>
       <Group label="Timing" testid="meeting-timing">
-        <MeetingTimingRows />
+        <SettingRows ids={['meeting-analyse-seconds', 'meeting-research-seconds']} />
       </Group>
       <Group label="Prompts">
         <div className="mm-prompts" data-testid="meeting-prompts">

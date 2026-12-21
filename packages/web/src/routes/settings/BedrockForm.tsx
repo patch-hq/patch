@@ -6,14 +6,13 @@
 // the profile before it stores anything, so a refusal here is the server's own
 // sentence.
 
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { type HostPresence, usePresenceStore, writeShared } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import type { BedrockRegionPrefix } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { formatUsd } from './bedrockAccounts.js';
 import { hostLabel, sortHosts } from './hostScope.js';
-import { writeShared } from './sharedWrite.js';
 import { Pills } from './ui.js';
 
 const PREFIXES: readonly BedrockRegionPrefix[] = ['auto', 'eu', 'us', 'apac', 'jp', 'au', 'global'];

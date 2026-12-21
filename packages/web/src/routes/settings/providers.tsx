@@ -9,13 +9,14 @@
 // twentieth provider is a twentieth entry — not a twentieth branch.
 
 import {
-  usePresenceStore,
   type HostPresence,
   type SharedBackendId,
   type SharedState,
-  usePreferencesStore,
   type UsageScope,
   usePreference,
+  usePreferencesStore,
+  usePresenceStore,
+  writeShared,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { useMemo } from 'react';
@@ -31,7 +32,6 @@ import {
 import { api } from '../../api/rest.js';
 import { ChatGPTSignIn } from '../../components/ChatGPTSignIn.js';
 import { ClaudeSignIn } from '../../components/ClaudeSignIn.js';
-import { writeShared } from './sharedWrite.js';
 import { acpChoices, chatgptChoices, claudeChoices, type AddChoice } from './addChoices.js';
 import { editBedrock, BedrockForm, type BedrockFormValues } from './BedrockForm.js';
 import { AddChatGPTAccount, WelcomeClaudeControls } from './addChoices.js';

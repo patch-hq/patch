@@ -12,10 +12,11 @@
 // in `welcomeSlots`, and draw it in `STEP_VIEWS`.
 
 import {
-  usePresenceStore,
   anyProviderConnected,
-  usePreferencesStore,
+  saveSettings,
   usePreference,
+  usePreferencesStore,
+  usePresenceStore,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
@@ -53,7 +54,6 @@ import { MachinesStep } from './welcome/MachinesStep.js';
 import { usePairedPhone } from '../lib/usePairedPhone.js';
 import { PROVIDERS as PROVIDER_CARDS } from './settings/providers.js';
 import { useModelOptions } from '@patch/client';
-import { patchShared } from './settings/sharedWrite.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 
 /** Where a new user gets the phone app. */
@@ -413,7 +413,7 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
   const shown = permissionModeForProviders(value, connectedIds);
   useEffect(() => {
     if (shown !== value) {
-      void patchShared('permission mode', { permissionModeDefault: shown });
+      void saveSettings('permission mode', { permissionModeDefault: shown });
     }
   }, [shown, value]);
   return (
@@ -429,7 +429,7 @@ function PermissionStep({ onNext }: { onNext: () => void }): JSX.Element {
             hint={permissionModeHint(m, connectedIds)}
             warn={PERMISSION_MODE_COPY[m].warns}
             onPick={() =>
-              void patchShared('permission mode', { permissionModeDefault: m as PermissionMode })
+              void saveSettings('permission mode', { permissionModeDefault: m as PermissionMode })
             }
           />
         ))}
@@ -503,7 +503,7 @@ function ModelStep({ onNext }: { onNext: () => void }): JSX.Element {
     // The Manager and jobs start on the model chosen here, so what is shown
     // chosen is what every new thing uses.
     const others = Object.fromEntries(CHAT_MODEL_SETTINGS.map((k) => [k, id]));
-    void patchShared('default model', { defaultModel: id, ...others });
+    void saveSettings('default model', { defaultModel: id, ...others });
   };
   // A default on a provider that isn't connected, or the untouched factory
   // default (the dearest model), reads as the recommended one and is written

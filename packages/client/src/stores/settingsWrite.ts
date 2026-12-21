@@ -4,7 +4,7 @@
 // state; hosts pick it up from the snapshot that follows. So a write needs the server, not any
 // particular host, and a refusal is the server's own sentence, said through the surface's toast port.
 
-import { errorCopy, isFailedVerb } from '@patch/wire';
+import { errorCopy, isFailedVerb, problemsByPrompt, type PromptOverridesPatch } from '@patch/wire';
 import { platform } from '../platform.js';
 import type { AccountPreferences } from '../rest/endpoints/settings.js';
 import type { SharedState } from '../rest/endpoints/types.js';
@@ -62,5 +62,34 @@ export async function saveSettings(
   } catch (e) {
     reportSettingsRefusal(label, e);
     return false;
+  }
+}
+
+export type PromptSave =
+  | { ok: true }
+  | {
+      ok: false;
+      /** What the server refused, by prompt, to show inline where the text was typed. */
+      byId: Map<string, string[]>;
+      /** Refusals that name no prompt on the page; shown with the row being saved. */
+      rest: string[];
+    };
+
+/**
+ * Save or delete prompts (a merge by id). The server's `invalid_prompt` refusal comes back by
+ * prompt so the page can show each problem under its own text; any other failure is reported
+ * like every other settings write.
+ */
+export async function savePrompts(patch: PromptOverridesPatch): Promise<PromptSave> {
+  try {
+    await usePreferencesStore.getState().updatePrompts(patch);
+    return { ok: true };
+  } catch (e) {
+    const body = (e as { body?: { error?: unknown } } | null)?.body;
+    if (body && typeof body === 'object' && body.error === 'invalid_prompt') {
+      return { ok: false, ...problemsByPrompt(problemText(e)) };
+    }
+    reportSettingsRefusal('prompts', e);
+    return { ok: false, byId: new Map(), rest: [problemText(e)] };
   }
 }

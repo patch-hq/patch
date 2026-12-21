@@ -10,7 +10,7 @@ import { tvSetupCommands } from '@patch/wire/device-control';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Note, OnlineDot, Row } from './ui.js';
-import { useDevices } from './DevicesPage.js';
+import { useDevices } from './DevicesRows.js';
 import { errorCopy } from '@patch/wire';
 import { serverOrigin } from '../../lib/serverOrigin.js';
 

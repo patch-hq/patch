@@ -3,10 +3,9 @@
 // `deviceNotifications`, both ways: a level set from another device lands here,
 // and a tray flip is written back so every device sees it.
 
-import { usePreference, usePreferencesStore } from '@patch/client';
+import { saveSettings, usePreference, usePreferencesStore } from '@patch/client';
 import { useEffect } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
-import { patchShared } from '../routes/settings/sharedWrite.js';
 import { getDesktopBridge } from './desktopBridge.js';
 import { levelOf, writeNotificationsOff } from './notificationsMaster.js';
 
@@ -28,9 +27,9 @@ export function useNotificationLevelSync(): void {
     if (ownId === null || level === null) return;
     return getDesktopBridge()?.onNotificationsOffChange?.((off) => {
       if (off && level !== 'off') {
-        void patchShared('notifications', { deviceNotifications: { ...levels, [ownId]: 'off' } });
+        void saveSettings('notifications', { deviceNotifications: { ...levels, [ownId]: 'off' } });
       } else if (!off && level === 'off') {
-        void patchShared('notifications', { deviceNotifications: { ...levels, [ownId]: 'all' } });
+        void saveSettings('notifications', { deviceNotifications: { ...levels, [ownId]: 'all' } });
       }
     });
   }, [ownId, level, levels]);

@@ -6,11 +6,10 @@
 // this just waits for it. Used by Settings and by the welcome
 // steps after the desktop app's first run.
 
-import { usePreferencesStore } from '@patch/client';
+import { problemText, usePreferencesStore } from '@patch/client';
 import type { JSX, ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { api } from '../api/rest.js';
-import { problemText } from '../routes/settings/sharedWrite.js';
 import { SignInTrouble } from './SignInTrouble.js';
 import { noteSignInStarted } from '../lib/signInConfirm.js';
 

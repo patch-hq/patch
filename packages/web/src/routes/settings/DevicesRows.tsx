@@ -1,17 +1,16 @@
 // Settings → Devices: the surfaces linked to this account, and linking another.
 
-import { useExperimental, usePreference, usePreferencesStore } from '@patch/client';
+import { usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../../api/rest.js';
-import { Toggle } from '../../components/Toggle.js';
-import { patchShared } from './sharedWrite.js';
+
 import { useUiStore } from '../../stores/uiStore.js';
 import { AddDevice } from '../../components/AddDevice.js';
 import { LinkDeviceQr } from '../../components/LinkDeviceQr.js';
-import { Disclosure, Group, Note, OnlineDot, Row, SettingsPage } from './ui.js';
-import { TvGroup } from './TvGroup.js';
+import { Disclosure, Group, Note, OnlineDot, Row } from './ui.js';
+
 import { splitByUse } from '@patch/wire/audio';
 import { errorCopy } from '@patch/wire';
 
@@ -106,10 +105,10 @@ export function DeviceRow({
   );
 }
 
-export function DevicesPage(): JSX.Element {
+/** The signed-in phones, browsers and desktops, with the way to link another (spec/10 § Surface linking). */
+export function DevicesListRows(): JSX.Element {
   const { devices, pushCount, revoke } = useDevices();
   const [linking, setLinking] = useState(false);
-  const screensOn = useExperimental('experimentalScreens');
   const linked =
     devices?.filter(
       (d) =>
@@ -130,79 +129,44 @@ export function DevicesPage(): JSX.Element {
       }
     />
   );
-
   return (
-    <SettingsPage
-      intro="The phones, browsers and desktops signed in to this account."
-      title="Linked devices"
-      testid="settings-devices"
-      actions={
-        <button
-          type="button"
-          className="btn btn-primary"
-          data-testid="link-device-open"
-          disabled={linking}
-          onClick={() => setLinking(true)}
-        >
-          Link a device
-        </button>
-      }
-    >
-      {/* spec/10 § Surface linking — any linked surface can link another, so
-          this works from desktop. */}
+    <>
       {linking ? (
-        <Group>
-          <div className="set-row stack">
-            <LinkDeviceQr onClose={() => setLinking(false)} />
-          </div>
-        </Group>
-      ) : null}
-
-      <Group label="Linked" testid="settings-linked">
-        {linked === null ? (
-          <Note>Loading…</Note>
-        ) : linked.length === 0 ? (
-          <Note>No linked surfaces.</Note>
-        ) : (
-          <>
-            {active.map(row)}
-            {unused.length > 0 ? (
-              <Disclosure
-                title="Not seen lately"
-                summary={`${unused.length}`}
-                testid="devices-unused"
-              >
-                {unused.map(row)}
-                <RemoveUnused unused={unused} />
-              </Disclosure>
-            ) : null}
-          </>
-        )}
-      </Group>
-      <AppVersionsGroup />
-      {screensOn ? (
+        <div className="set-row stack">
+          <LinkDeviceQr onClose={() => setLinking(false)} />
+        </div>
+      ) : (
+        <Row title="Link a device">
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="link-device-open"
+            onClick={() => setLinking(true)}
+          >
+            Link a device
+          </button>
+        </Row>
+      )}
+      {linked === null ? (
+        <Note>Loading…</Note>
+      ) : linked.length === 0 ? (
+        <Note>No linked surfaces.</Note>
+      ) : (
         <>
-          <ScreensGroup />
-          <TvGroup />
+          {active.map(row)}
+          {unused.length > 0 ? (
+            <Disclosure
+              title="Not seen lately"
+              summary={`${unused.length}`}
+              testid="devices-unused"
+            >
+              {unused.map(row)}
+              <RemoveUnused unused={unused} />
+            </Disclosure>
+          ) : null}
         </>
-      ) : null}
-    </SettingsPage>
-  );
-}
-
-/** Whether chats may read the app version installed on each device (`patch surfaces list`). */
-function AppVersionsGroup(): JSX.Element {
-  const share = usePreference((p) => p.shareAppVersions);
-  return (
-    <Group label="Chats" testid="settings-app-versions">
-      <Row title="Let chats see each device's app version" testid="share-app-versions">
-        <Toggle
-          checked={share === true}
-          onChange={(next) => void patchShared('app versions', { shareAppVersions: next })}
-          testid="share-app-versions-toggle"
-        />
-      </Row>
-    </Group>
+      )}
+    </>
   );
 }
 
@@ -240,7 +204,7 @@ function RemoveUnused({ unused }: { unused: LinkedDevice[] }): JSX.Element {
  * Screens (spec/16 § Screens): displays that show what Patch puts on them. A
  * screen is set up with its own token, and revoked like any device.
  */
-function ScreensGroup(): JSX.Element {
+export function ScreensGroup(): JSX.Element {
   const { devices, revoke } = useDevices();
   const [adding, setAdding] = useState(false);
   const screens = devices?.filter((d) => d.surfaceKind === 'screen') ?? null;

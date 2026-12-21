@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { setActiveWs } from '../api/ws.js';
 import { __resetIdleDetection } from '../lib/inputPresence.js';
-import { presenceLine } from '../routes/settings/DevicesPage.js';
+import { presenceLine } from '../routes/settings/DevicesRows.js';
 import {
   makeFetch,
   preferencesServer,

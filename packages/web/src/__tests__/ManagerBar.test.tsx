@@ -6,8 +6,8 @@ import { type ChatRow, useChatStore } from '@patch/client';
 import { ManagerBar } from '../components/ManagerBar.js';
 import { api } from '../api/rest.js';
 
-vi.mock('../routes/settings/ManagerPage.js', () => ({
-  ManagerOptions: () => <div data-testid="options-stub" />,
+vi.mock('../routes/settings/SettingsPageView.js', () => ({
+  SettingsSections: () => <div data-testid="options-stub" />,
 }));
 
 function row(disabled: boolean): ChatRow {

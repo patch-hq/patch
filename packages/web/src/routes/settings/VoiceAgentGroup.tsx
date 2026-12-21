@@ -4,12 +4,13 @@
 // host read from the provider's API (`host.host.voiceCatalog`), with Refresh.
 
 import {
-  usePresenceStore,
   accountKeys,
-  useAccountKeys,
-  usePreferencesStore,
-  usePreference,
   requirePreferences,
+  saveSettings,
+  useAccountKeys,
+  usePreference,
+  usePreferencesStore,
+  usePresenceStore,
 } from '@patch/client';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
@@ -48,10 +49,8 @@ import {
 import { modelAccountConnected, errorCopy } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import { patchShared } from './sharedWrite.js';
 import { sendToHost } from './hostWrite.js';
 import { Disclosure, Pills, Row } from './ui.js';
-import { PromptLink } from './PromptLink.js';
 import { ThinkingModelPicker } from './ThinkingModelPicker.js';
 import { providerAttentionLines, TtsBackendId, TTS_BACKEND_LABEL } from '@patch/wire';
 import { plural } from '@patch/wire';
@@ -300,7 +299,7 @@ export function ToneRow({
           const next = { ...requirePreferences().voiceTones };
           if (draft.trim() === '') delete next[key];
           else next[key] = draft;
-          void patchShared('tone', { voiceTones: next });
+          void saveSettings('tone', { voiceTones: next });
         }}
       />
     </Row>
@@ -414,7 +413,7 @@ export function VoiceAgentRows(): JSX.Element {
         value={agent.provider}
         testid="voice-agent-provider"
         onChange={(next) =>
-          void patchShared('voice agent', { voiceAgent: { ...agent, provider: next } })
+          void saveSettings('voice agent', { voiceAgent: { ...agent, provider: next } })
         }
       />
     </Row>
@@ -445,7 +444,7 @@ function HostedAgentRows({
   const setup = agent.setups[provider];
   const voice = setupVoice(agent);
   const writeSetup = (next: typeof setup): void =>
-    void patchShared('voice agent', {
+    void saveSettings('voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, [provider]: next } },
     });
   const keys = useAccountKeys();
@@ -536,7 +535,7 @@ function LocalAgentRows(): JSX.Element {
   const hosts = usePresenceStore((s) => s.hosts);
   const local = agent.setups.local;
   const write = (next: LocalSetup): void =>
-    void patchShared('voice agent', {
+    void saveSettings('voice agent', {
       voiceAgent: { ...agent, setups: { ...agent.setups, local: next } },
     });
   const list = Object.values(hosts)
@@ -632,41 +631,6 @@ function LocalAgentRows(): JSX.Element {
   );
 }
 
-/** What the voice agent is told it is (spec/07 § Voice instructions): the user's own text. */
-export function VoiceInstructionsRow(): JSX.Element {
-  return <PromptLink id="voice.instructions" title="Voice instructions" />;
-}
-
-const RELAY_ROWS = [
-  {
-    id: 'voice.relay.handoff-answer',
-    title: 'Hand-off answer',
-  },
-  {
-    id: 'voice.relay.chat-reply',
-    title: 'Reply from another chat',
-  },
-  {
-    id: 'voice.relay.unprompted',
-    title: 'Unprompted message',
-  },
-  {
-    id: 'voice.relay.failure',
-    title: 'Failure',
-  },
-] as const;
-
-/** How the voice relays each kind of push (spec/07 § Pushes): the user's own instruction per kind. */
-export function VoiceRelayRows(): JSX.Element {
-  return (
-    <>
-      {RELAY_ROWS.map((r) => (
-        <PromptLink key={r.id} id={r.id} title={r.title} />
-      ))}
-    </>
-  );
-}
-
 /**
  * An ElevenLabs speech model (spec/07 § Speech engines for everything outside a call). Two
  * account settings: `call`, a Local call's voice, offers only the models the live speech
@@ -697,7 +661,7 @@ export function ElevenLabsModelRow({ use }: { use: 'call' | 'speech' }): JSX.Ele
         data-testid={use === 'call' ? 'elevenlabs-model' : 'elevenlabs-speech-model'}
         value={elevenLabsModel ?? ''}
         disabled={models.length === 0}
-        onChange={(e) => void patchShared('model', { [setting]: e.target.value })}
+        onChange={(e) => void saveSettings('model', { [setting]: e.target.value })}
       >
         {elevenLabsModel === undefined ? <option value="">Automatic</option> : null}
         {models.map((m) => (
