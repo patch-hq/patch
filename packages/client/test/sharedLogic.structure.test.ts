@@ -23,7 +23,7 @@ const OWNED: Record<string, string> = {
   SNOOZE_TITLES: 'lib/snooze',
   TOAST_TTL_MS: 'lib/toastClock',
   TOAST_STACK_MAX: 'lib/toastClock',
-  timerView: 'lib/timerView',
+  timerRowView: 'lib/timerView',
   useDelegateHistory: 'lib/useDelegateHistory',
   groupModelsByProvider: 'lib/modelGroups',
   useQuestionCountdown: 'lib/questionCountdown',

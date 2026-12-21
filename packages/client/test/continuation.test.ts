@@ -24,8 +24,10 @@ describe('continuationChange', () => {
     expect(continuationChange({ hostId: 'a', model: 'm' }, { hostId: 'a', model: 'm' }, name)).toBe(
       null,
     );
-    expect(continuationChange({ hostId: 'a' }, { hostId: 'a', model: 'm' }, name)).toBe(null);
-    expect(continuationChange(undefined, { hostId: 'a' }, name)).toBe(null);
-    expect(continuationChange({ hostId: 'a' }, undefined, name)).toBe(null);
+    expect(
+      continuationChange({ hostId: 'a', model: null }, { hostId: 'a', model: 'm' }, name),
+    ).toBe(null);
+    expect(continuationChange(undefined, { hostId: 'a', model: 'm' }, name)).toBe(null);
+    expect(continuationChange({ hostId: 'a', model: 'm' }, undefined, name)).toBe(null);
   });
 });
