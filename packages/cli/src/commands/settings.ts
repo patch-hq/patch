@@ -12,6 +12,7 @@ import {
   describeOwnSetting,
   invalidOwnSettingValue,
   ownSettingsGroups,
+  type LockableAccount,
   type OwnSetting,
   accountsKeyForBackend,
   BedrockRegionPrefix,
@@ -46,7 +47,6 @@ import { usageLine } from './accountUsageLines.js';
 import { CLI_SETTINGS, RETIRED_SETTINGS, type CliEntry } from './settingKeys.js';
 
 type SharedState = Omit<SettingsChangedEvent, 'type'>;
-type ClaudeAccountRow = SharedState['secrets']['claude'][number];
 export type AcpAccountView = NonNullable<SharedState['secrets']['acp']>[number];
 
 type ServerCalls = {
@@ -81,7 +81,7 @@ export function acpAccountLines(list: readonly AcpAccountView[] | undefined): st
   if (!list || list.length === 0) return ['  (no accounts)'];
   return list.map(
     (a) =>
-      `  ${a.agentId}: ${a.label}${a.last4 ? ` · ends ${a.last4}` : ''}${a.state ? `  [${a.state.state}${a.state.message ? `: ${a.state.message}` : ''}]` : ''}  ${a.id}`,
+      `  ${a.agentId}: ${a.label}${a.last4 ? ` · ends ${a.last4}` : ''}${a.state ? `  [${a.state.state}${'message' in a.state ? `: ${a.state.message}` : ''}]` : ''}  ${a.id}`,
   );
 }
 
@@ -211,6 +211,8 @@ function parseEntryValue(name: string, entry: CliEntry, raw: string, s: SharedSe
     case 'toggle':
       return parseBooleanValue(name, raw);
     case 'number':
+      if (entry.off?.value === null && ['null', 'off'].includes(raw.trim().toLowerCase()))
+        return null;
       return checked(validateNumber(entry, raw));
     case 'text':
       return checked(validateText(entry, raw));
@@ -320,10 +322,7 @@ const usd = (n: number): string => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
  * with auto off, unnumbered (spec/10 § Choosing an account). A Bedrock account
  * adds its host, profile, region and the month's estimated spend.
  */
-export function accountLines(
-  list: readonly ClaudeAccountRow[],
-  now: number = Date.now(),
-): string[] {
+export function accountLines(list: readonly LockableAccount[], now: number = Date.now()): string[] {
   if (list.length === 0) return ['  (no accounts)'];
   const ordered = [
     ...list.filter((a) => a.auto !== false),

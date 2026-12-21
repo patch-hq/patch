@@ -34,7 +34,8 @@ export function writePath(
 
 /** The value an entry shows: the saved one, or its default while the key is absent. */
 export function readValue(entry: GenericEntry, s: SharedSettings): unknown {
-  return readPath(s, entry.path) ?? ('default' in entry ? entry.default : undefined);
+  const saved = readPath(s, entry.path);
+  return saved === undefined ? ('default' in entry ? entry.default : undefined) : saved;
 }
 
 export function writeValue(

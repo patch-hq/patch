@@ -98,9 +98,9 @@ export interface NumberEntry extends Labelled {
   integer: boolean;
   step?: number | undefined;
   /** What an absent value means. Required for an optional key. */
-  default?: number | undefined;
-  /** One value that means "off", shown as its own switch beside the field (cleanup 0 = Never). */
-  off?: { value: number; label: string } | undefined;
+  default?: number | null | undefined;
+  /** One value that means "off", shown as its own switch beside the field (cleanup 0 = Never); `null` for a key that is cleared rather than zeroed. */
+  off?: { value: number | null; label: string } | undefined;
 }
 
 export interface TextEntry extends Labelled {

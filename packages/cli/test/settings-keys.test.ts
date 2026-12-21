@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LEGACY_PROMPT_FIELDS, SharedSettings } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, LEGACY_PROMPT_FIELDS, SharedSettings } from '@patch/wire';
 import { SETTINGS } from '@patch/wire/settings';
 import { CLI_SETTINGS } from '../src/commands/settingKeys.js';
 import { settingPatch } from '../src/commands/settings.js';
@@ -19,6 +19,12 @@ const RETIRED = new Set<string>([
   'quietHoursEnd',
   'harnessClaudeMdEnabled',
   'harnessBrowserToolsEnabled',
+  'sweepMessagesPerChat',
+  'sweepPrompt',
+  'sweepModel',
+  'sweepSpeak',
+  'chatNameInterval',
+  'linkSummaryPrompt',
   ...LEGACY_PROMPT_FIELDS.map((f) => f.field),
 ]);
 
@@ -38,6 +44,13 @@ const STRUCTURED = new Set<string>([
   'voiceProfiles',
   'deviceDictation',
   'backup',
+  'harnessSkills',
+  'voiceToolGroupsOff',
+  'agentToolGroupsOff',
+  'directCall',
+  'deviceNotifications',
+  'introDismissed',
+  'guideStepsDismissed',
 ]);
 
 const described = new Set(
@@ -60,7 +73,7 @@ test('a retired or structured setting is not also live', () => {
   );
 });
 
-const current = SharedSettings.parse({});
+const current = DEFAULT_SHARED_SETTINGS;
 
 test('set validates by the entry kind and writes the whole parent of a nested path', () => {
   assert.deepEqual(settingPatch('auto-job-title', 'off', current).patch, {

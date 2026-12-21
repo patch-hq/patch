@@ -1,13 +1,8 @@
 // The names `patch settings set` takes, and what each sets. Settings with a
 // row in the Settings definition are named from it; the rest are listed here.
 
-import {
-  AUTO_JOB_SWITCHES,
-  LimitBehaviour,
-  SpeechToTextEngine,
-  TTS_VOICE_SETTING,
-  TtsBackendId,
-} from '@patch/wire';
+import { AUTO_JOB_SWITCHES, LimitBehaviour, TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
+import { SpeechToTextEngine } from '@patch/wire/audio';
 import {
   SETTINGS,
   choice,
@@ -28,7 +23,8 @@ export type CliEntry = GenericEntry | ListEntry;
 
 const kebab = (s: string): string => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
-const named = (values: readonly string[]) => values.map((value) => ({ value, label: value }));
+const named = <V extends string>(values: readonly V[]) =>
+  values.map((value) => ({ value, label: value }));
 
 /** Settings that have no row on any page. */
 const CLI_ONLY: Record<string, CliEntry> = {
@@ -49,11 +45,31 @@ const CLI_ONLY: Record<string, CliEntry> = {
   }),
   'dictation-tidy': toggle({ path: 'voiceConfig.dictation.tidy', label: 'Dictation tidy-up' }),
   'voice-match-threshold': number({ path: 'voiceMatchThreshold', label: 'Voice match threshold' }),
+  'direct-call-flux-eager-eot-threshold': number({
+    path: 'directCallFluxEagerEotThreshold',
+    label: 'Flux eager end of turn',
+    default: null,
+    off: { value: null, label: 'Off' },
+  }),
   'elevenlabs-model': text({ path: 'elevenLabsModel', label: 'ElevenLabs model' }),
   'elevenlabs-speech-model': text({
     path: 'elevenLabsSpeechModel',
     label: 'ElevenLabs speech model',
   }),
+  'meeting-transcription-model': text({
+    path: 'meetingTranscriptionModel',
+    label: 'Meeting transcription model',
+  }),
+  reach: choice({
+    path: 'reach',
+    label: 'Reach',
+    options: named(['notify', 'auto-notify']),
+  }),
+  'suppress-provider-switch-warning': toggle({
+    path: 'suppressProviderSwitchWarning',
+    label: 'Suppress provider-switch warning',
+  }),
+  'patch-mcp': toggle({ path: 'patchMcpEnabled', label: 'Patch tools server' }),
   'manager-folder': text({ path: 'managerFolder', label: 'Manager folder' }),
   'voice-app-address': text({ path: 'voiceAppAddress', label: 'Voice app address' }),
   'small-job-models': { kind: 'list', path: 'smallJobModels' },
