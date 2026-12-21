@@ -7,7 +7,7 @@
 // never given a fabricated name or platform. Every edit is addressed to that
 // host and refused up front, naming it, when it cannot hear it.
 
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { useLinkDown, usePresenceStore, type HostPresence } from '@patch/client';
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import { hostSubtitle } from '../../lib/hostLabels';
@@ -73,16 +73,17 @@ function HostRow({
   open: boolean;
   onToggle: (hostId: string) => void;
 }): React.ReactElement {
+  const linkDown = useLinkDown();
   return (
     <>
       <Row
         testID={`host-${host.hostId}`}
         accessibilityLabel={hostName(host)}
         onPress={() => onToggle(host.hostId)}
-        leading={<Dot on={host.online} />}
+        leading={linkDown ? undefined : <Dot on={host.online} />}
         title={hostName(host)}
         titleTestID={`host-${host.hostId}-name`}
-        subtitle={hostSubtitle(host)}
+        subtitle={hostSubtitle(host, linkDown)}
         subtitleTestID={`host-${host.hostId}-status`}
       />
       {open ? <HostDetails host={host} /> : null}

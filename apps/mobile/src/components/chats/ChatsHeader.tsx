@@ -3,13 +3,11 @@
 // right. Searching swaps the row's content for the search field and a close button.
 // Fixed at HEADER_HEIGHT either way, so opening search never shifts the list.
 
-import { usePresenceStore, useNotificationsStore } from '@patch/client';
+import { useNotificationsStore } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
 import { Bell, MoreHorizontal, Search, X } from 'lucide-react-native';
 import { CHATS_SEARCH_PLACEHOLDER } from '../../lib/labels';
-import { connectionDotColor, hostsDown, hostsDownSummary } from '../../lib/connection';
 import { fonts, space, TAP_TARGET, typography, useTheme } from '../../lib/theme';
 import { showNotificationsDrawer } from '../NotificationsDrawer';
 
@@ -34,14 +32,7 @@ export function ChatsHeader({
   onToggleMenu: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const router = useRouter();
-  // The dot reflects the WS link ONLY (spec/15 § Offline / error states); the
-  // host being down is its own app-level banner, never this dot.
-  const conn = usePresenceStore((s) => s.connection);
-  const hosts = usePresenceStore((s) => s.hosts);
   const unread = useNotificationsStore((s) => s.unread);
-  const hostDown = conn === 'connected' && hostsDown(hosts).length > 0;
-  const dotColor = connectionDotColor(conn, colors, hostDown);
   // Side by side, never overlapping: each button is its own TAP_TARGET square.
   const iconButton = {
     width: TAP_TARGET,
@@ -94,30 +85,6 @@ export function ChatsHeader({
       ) : (
         <>
           <Text style={{ ...typography.wordmark, color: colors.leafSoft }}>patch</Text>
-          {/* Rides the wordmark's ascender, as on web (spec/14 § Sidebar §1).
-              No dot at all before the first connect lands. */}
-          {dotColor === null ? null : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={
-                hostDown ? `hosts down:\n${hostsDownSummary(hosts)}` : 'connection state'
-              }
-              testID={hostDown ? 'connection-dot-host-down' : `connection-dot-${conn}`}
-              onPress={() => router.push('/settings/hosts' as Href)}
-              style={{ width: TAP_TARGET, height: TAP_TARGET, justifyContent: 'center' }}
-            >
-              <View
-                style={{
-                  width: 8,
-                  height: 8,
-                  borderRadius: 4,
-                  backgroundColor: dotColor,
-                  marginLeft: space.xs,
-                  marginBottom: space.md,
-                }}
-              />
-            </Pressable>
-          )}
           <View style={{ flex: 1 }} />
           <Pressable
             testID="chats-menu-button"

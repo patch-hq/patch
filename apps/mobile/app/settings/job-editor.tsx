@@ -9,6 +9,7 @@ import { ChevronLeft, Trash2 } from 'lucide-react-native';
 import { buildGroupOptions } from '@patch/client';
 import { api } from '../../src/api/rest';
 import { useRosterRows } from '../../src/stores/rosterIndex';
+import { NotLoaded } from '../../src/components/NotLoaded';
 import { useJobEditor } from '../../src/lib/useJobEditor';
 import { useJobLookups } from '../../src/lib/useJobLookups';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
@@ -185,9 +186,7 @@ export default function JobEditor(): React.ReactElement {
       </View>
 
       {loading ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Spinner color={colors.leaf} size={24} />
-        </View>
+        <NotLoaded error={editor.error} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxxl }}>
           <IdentityFields draft={draft} update={update} groups={buildGroupOptions(lookups.jobs)} />

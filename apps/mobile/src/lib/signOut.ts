@@ -4,7 +4,7 @@
 // what happened is visible. Shared by the phone app's Settings → Account and
 // Patch Voice's Settings.
 
-import { usePresenceStore } from '@patch/client';
+import { clearDeviceCopies, usePresenceStore } from '@patch/client';
 import { api } from '../api/rest';
 import { teardown } from './bootstrap';
 import { clearCredential, decodeSurfaceClaims } from './credential';
@@ -24,6 +24,7 @@ export async function deactivateThisDevice(): Promise<string | null> {
     }
   }
   clearCredential();
+  clearDeviceCopies();
   teardown();
   return failure;
 }

@@ -25,7 +25,8 @@ import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react-native';
 import { api } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
-import { useChatStore } from '@patch/client';
+import { padCopy, submitChange, useChatStore, useLaneChanges, useLinkDown } from '@patch/client';
+import { NotLoaded } from '../../src/components/NotLoaded';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
@@ -41,43 +42,34 @@ export default function PadScreen(): React.ReactElement {
   const router = useRouter();
   const { padId } = useLocalSearchParams<{ padId: string }>();
   const goBack = useGoBack('/pads' as Href);
-  const [pad, setPad] = React.useState<PadView | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const copy = padCopy(padId).use();
   const [name, setName] = React.useState<string | null>(null);
   const [frameError, setFrameError] = React.useState<string | null>(null);
+  const linkDown = useLinkDown();
+  const renamed = useLaneChanges(padId).flatMap(({ entry }) => {
+    const to = entry.kind === 'change' ? (entry.body as { name?: string }).name : undefined;
+    return to === undefined ? [] : [to];
+  });
+  const pad =
+    copy.value === undefined ? null : { ...copy.value, name: renamed.at(-1) ?? copy.value.name };
   const chatName = useChatStore((s) => (pad ? (s.chats[pad.chatId]?.name ?? pad.chatId) : ''));
 
+  // A page that could not load while the link was down is tried again when it returns.
   React.useEffect(() => {
-    let live = true;
-    const load = (): void => {
-      api.getPad(padId).then(
-        (p) => {
-          if (!live) return;
-          setPad(p);
-          setError(null);
-        },
-        (e: Error) => {
-          if (live) setError(e.message);
-        },
-      );
-    };
-    load();
-    const t = setInterval(load, PAD_POLL_MS);
-    return () => {
-      live = false;
-      clearInterval(t);
-    };
+    if (!linkDown) setFrameError(null);
+  }, [linkDown]);
+
+  React.useEffect(() => {
+    void padCopy(padId).refresh();
+    const t = setInterval(() => void padCopy(padId).refresh(), PAD_POLL_MS);
+    return () => clearInterval(t);
   }, [padId]);
 
-  const rename = async (next: string): Promise<void> => {
+  const rename = (next: string): void => {
     setName(null);
     const trimmed = next.trim();
     if (!pad || trimmed === '' || trimmed === pad.name) return;
-    try {
-      setPad(await api.patchPad(padId, { name: trimmed }));
-    } catch (e) {
-      useUiStore.getState().pushError(errorCopy.failed('rename'), { detail: e as Error });
-    }
+    void submitChange('pad.patch', { id: padId, name: trimmed });
   };
 
   const remove = (): void => {
@@ -95,18 +87,19 @@ export default function PadScreen(): React.ReactElement {
     });
   };
 
-  if (error && pad === null) {
+  if (pad === null) {
     return (
-      <View
-        testID="pad-error"
-        style={{ flex: 1, padding: space.md, backgroundColor: colors.paper }}
-      >
-        <Text style={{ color: colors.red }}>Failed to load this pad: {error}</Text>
+      <View testID="pad-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
+        {copy.error ? (
+          <Text testID="pad-error" style={{ color: colors.red, padding: space.md }}>
+            Failed to load this pad: {copy.error}
+          </Text>
+        ) : (
+          <NotLoaded />
+        )}
       </View>
     );
   }
-  if (pad === null)
-    return <View testID="pad-screen" style={{ flex: 1, backgroundColor: colors.paper }} />;
 
   const badge = padBadge(pad);
   return (
@@ -142,8 +135,8 @@ export default function PadScreen(): React.ReactElement {
               value={name}
               autoFocus
               onChangeText={setName}
-              onSubmitEditing={() => void rename(name)}
-              onBlur={() => void rename(name)}
+              onSubmitEditing={() => rename(name)}
+              onBlur={() => rename(name)}
               style={{
                 color: colors.ink,
                 borderBottomWidth: 1,
@@ -181,6 +174,7 @@ export default function PadScreen(): React.ReactElement {
           accessibilityRole="button"
           accessibilityLabel="Delete pad"
           onPress={remove}
+          disabled={linkDown}
           hitSlop={space.sm}
         >
           <Trash2 size={20} color={colors.ink2} />
@@ -195,7 +189,9 @@ export default function PadScreen(): React.ReactElement {
           The Pad editor needs a direct connection to the server; this phone reaches it through a
           relay.
         </Text>
-      ) : frameError ? (
+      ) : frameError !== null && linkDown ? (
+        <NotLoaded />
+      ) : frameError !== null ? (
         <Text testID="pad-frame-error" style={{ color: colors.red, padding: space.md }}>
           The Pad editor failed to load: {frameError}
         </Text>

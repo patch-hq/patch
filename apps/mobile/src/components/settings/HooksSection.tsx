@@ -2,7 +2,7 @@
 // every configured message hook as a row with its enable switch, an editor
 // opened by row or by Add with the same fields as web, and Save / Delete.
 
-import { usePresenceStore, hostNameOf } from '@patch/client';
+import { usePresenceStore, hostNameOf, projectsCopy } from '@patch/client';
 import React from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import type { Hook, HookKind } from '@patch/wire/hooks';
@@ -171,18 +171,16 @@ function HookEditor({
 }): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
   const chats = useRosterRows();
-  const [folders, setFolders] = React.useState<string[]>([]);
-  const [folderError, setFolderError] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    api
-      .folders()
-      .then((r) =>
-        setFolders(
-          r.hosts.flatMap((h) => [...h.roots, ...h.recent.filter((f) => !isJunkFolder(f))]),
-        ),
-      )
-      .catch((e: Error) => setFolderError(e.message));
-  }, []);
+  const projects = projectsCopy().use((c) => c.value);
+  React.useEffect(() => void projectsCopy().refresh(), []);
+  const folders = React.useMemo(
+    () =>
+      (projects?.hosts ?? []).flatMap((h) => [
+        ...h.roots,
+        ...h.recent.filter((f) => !isJunkFolder(f)),
+      ]),
+    [projects],
+  );
 
   const hostOptions = Object.values(hosts).map((h) => ({
     value: h.hostId,
@@ -262,12 +260,6 @@ function HookEditor({
         options={folderOptions}
         onChange={(fs) => onChange({ ...draft, folders: fs })}
       />
-      {folderError ? (
-        <ErrorLine
-          testID="hook-editor-folders-error"
-          message={`Couldn’t load folders: ${folderError}`}
-        />
-      ) : null}
       <MultiChips
         label="Chats (none selected = any)"
         testID="hook-editor-chatids"

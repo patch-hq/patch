@@ -18,7 +18,6 @@ import { SearchResults } from '../../src/components/chats/SearchResults';
 import { setDragEnabled, useTaskDragLayer } from '../../src/components/chats/TaskDrag';
 import { useTasksGrouping } from '../../src/components/chats/TaskEntries';
 import { NeedsUpdateBanner } from '../../src/components/NeedsUpdateBanner';
-import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { SidebarViewRow, useEffectiveGrouping } from '../../src/components/ViewRow';
 import { useHeldAttention } from '../../src/lib/attentionHold';
 import { buildList, entryKey, type Grouping, type ListEntry } from '../../src/lib/chatList';
@@ -151,7 +150,6 @@ export default function ChatsScreen(): React.ReactElement {
         onToggleMenu={() => setMenuOpen((open) => !open)}
       />
       {batchRunning || serverQuery !== null ? null : <SidebarViewRow />}
-      <OfflineBanner />
       <AppUpdateBanner />
       <NeedsUpdateBanner />
       {batchMode ? (

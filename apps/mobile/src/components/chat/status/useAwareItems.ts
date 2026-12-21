@@ -8,7 +8,6 @@ import {
   KeyRound,
   RefreshCw,
   Unplug,
-  WifiOff,
   type LucideIcon,
 } from 'lucide-react-native';
 import {
@@ -18,8 +17,7 @@ import {
   modelAccountConnected,
   providerLabelForModel,
 } from '@patch/wire';
-import { useUiStore } from '../../../stores/uiStore';
-import { type ChatRow, useConnectionBanner, usePreferencesStore } from '@patch/client';
+import { type ChatRow, useLinkDown, usePreferencesStore } from '@patch/client';
 import type { StatusItem } from './types';
 
 function usePermissionItem(row: ChatRow | undefined, onReview: () => void): StatusItem | null {
@@ -39,29 +37,13 @@ function usePermissionItem(row: ChatRow | undefined, onReview: () => void): Stat
   };
 }
 
-function useOfflineItem(): StatusItem | null {
-  const banner = useConnectionBanner();
-  const diagnose = useUiStore((s) => s.setDiagnosticsOpen);
-  if (banner === null) return null;
-  return {
-    id: 'offline',
-    tier: 'aware',
-    tone: 'broken',
-    icon: WifiOff,
-    summary: banner.label,
-    actions: banner.restarting
-      ? undefined
-      : [{ id: 'diagnose', label: 'Diagnose', onPress: () => diagnose(true) }],
-    testID: 'offline-banner',
-  };
-}
-
 /**
  * This chat's host is away: offline, or updating. Read from the server's status for the
  * chat (spec/05 § Chat status), never from host presence, and kept while a message waits.
  */
 export function useHostAwayItem(row: ChatRow | undefined): StatusItem | null {
-  if (!row || !isHostAway(row.chatStatus)) return null;
+  const linkDown = useLinkDown();
+  if (linkDown || !row || !isHostAway(row.chatStatus)) return null;
   const banner = hostBanner(row.chatStatus, clock);
   if (banner === null) return null;
   return {
@@ -111,10 +93,5 @@ export function useAwareItems(
   row: ChatRow | undefined,
   onReviewPending: () => void,
 ): Array<StatusItem | null> {
-  return [
-    usePermissionItem(row, onReviewPending),
-    useOfflineItem(),
-    useHostAwayItem(row),
-    useSignedOutItem(row),
-  ];
+  return [usePermissionItem(row, onReviewPending), useHostAwayItem(row), useSignedOutItem(row)];
 }

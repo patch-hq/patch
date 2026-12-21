@@ -91,19 +91,6 @@ interface UiState {
   /** Conditions raised through `pushError` and not yet ended. */
   conditions: ToastCondition[];
   /**
-   * Connection diagnostics screen opened on demand from a banner's Diagnose
-   * action (spec/12 § Connection diagnostics screen). The BLOCKING variant is
-   * derived from presence state, not this flag.
-   */
-  diagnosticsOpen: boolean;
-  /**
-   * The user has closed the BLOCKING diagnostics takeover (spec/12 §
-   * Connection diagnostics screen). Latched for the session so a phone that
-   * has still never connected does not have the window taken back off the user
-   * on the next failed attempt; the banners' Diagnose action is how it returns.
-   */
-  diagnosticsBlockingClosed: boolean;
-  /**
    * The Chats tab view dropdown's Unread option (spec/15 § Needs attention). Off by default; persisted.
    */
   attentionOnly: boolean;
@@ -135,8 +122,6 @@ interface UiState {
   dismissError(id: number): void;
   /** The condition is over: forget it and take its toast down. */
   endCondition(condition: ToastCondition): void;
-  setDiagnosticsOpen(v: boolean): void;
-  closeDiagnosticsBlocking(): void;
   setAttentionOnly(v: boolean): void;
   setStateFilter(v: ChatStateFilter): void;
   /** How the Chats tab groups its active chats: by project or by status. */
@@ -149,8 +134,6 @@ let _id = 0;
 export const useUiStore = create<UiState>((set, get) => ({
   errors: [],
   conditions: [],
-  diagnosticsOpen: false,
-  diagnosticsBlockingClosed: false,
   taskAddChatId: null,
   contextSheet: null,
   openContextSheet(target) {
@@ -273,11 +256,5 @@ export const useUiStore = create<UiState>((set, get) => ({
       conditions: get().conditions.filter((c) => c !== condition),
       errors: get().errors.filter((e) => e.condition !== condition),
     });
-  },
-  setDiagnosticsOpen(v) {
-    set({ diagnosticsOpen: v });
-  },
-  closeDiagnosticsBlocking() {
-    set({ diagnosticsBlockingClosed: true });
   },
 }));

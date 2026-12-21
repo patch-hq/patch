@@ -9,13 +9,16 @@ import {
   defaultHostId,
   draftFromJob,
   isDirty,
-  saveJob,
+  submitChange,
+  toBody,
   usePresenceStore,
   usePreference,
   validateDraft,
   type JobDraft,
 } from '@patch/client';
+import { randomUUID } from 'expo-crypto';
 import { api } from '../api/rest';
+import { useJobs } from './useJobs';
 import { buildRecentFolders } from './folderPicker';
 import { useFolderStore } from '../stores/folderStore';
 import { useRosterRows } from '../stores/rosterIndex';
@@ -26,6 +29,7 @@ export interface JobEditor {
   draft: JobDraft;
   update: (change: (d: JobDraft) => JobDraft) => void;
   loading: boolean;
+  error: string | null;
   dirty: boolean;
   /** The host and folder a job placed nowhere starts on. */
   where: { hostId: string; folder: string };
@@ -61,23 +65,16 @@ export function useJobEditor(id: string | undefined): JobEditor {
   );
   const where = React.useMemo(() => ({ hostId, folder }), [hostId, folder]);
 
+  const { jobs, error } = useJobs();
+  const copied = jobs?.find((j) => j['id'] === id);
   React.useEffect(() => {
-    if (isNew) return;
-    let live = true;
-    api
-      .getJob(id)
-      .then((raw) => {
-        if (!live) return;
-        const loaded = draftFromJob(JobWithCounts.parse(raw));
-        setDraft(loaded);
-        setFresh(loaded);
-      })
-      .catch((e: Error) => reportFailure('load', e))
-      .finally(() => live && setLoading(false));
-    return () => {
-      live = false;
-    };
-  }, [id, isNew]);
+    if (isNew || copied === undefined || !loading) return;
+    const { latestRun: _run, ...stored } = copied;
+    const loaded = draftFromJob(JobWithCounts.parse(stored));
+    setDraft(loaded);
+    setFresh(loaded);
+    setLoading(false);
+  }, [isNew, copied, loading]);
 
   // The host and folder arrive after the screen opens; they are not the user's edits.
   React.useEffect(() => {
@@ -93,7 +90,11 @@ export function useJobEditor(id: string | undefined): JobEditor {
       return false;
     }
     try {
-      await saveJob(api, draft);
+      const out = toBody(draft);
+      if (out.address) await api.patchAddress(out.address.id, out.address.body);
+      await (out.kind === 'create'
+        ? submitChange('job.create', { id: randomUUID(), body: out.body })
+        : submitChange('job.patch', { id: out.id, body: out.body }));
       return true;
     } catch (e) {
       reportFailure(isNew ? 'create' : 'save', e);
@@ -101,5 +102,5 @@ export function useJobEditor(id: string | undefined): JobEditor {
     }
   };
 
-  return { draft, update: setDraft, loading, dirty: isDirty(draft, fresh), where, save };
+  return { draft, update: setDraft, loading, error, dirty: isDirty(draft, fresh), where, save };
 }

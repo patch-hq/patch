@@ -9,11 +9,12 @@ import React from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Clock } from 'lucide-react-native';
-import { api } from '../api/rest';
+import { NotLoaded } from './NotLoaded';
+import { useJobs } from '../lib/useJobs';
 import { EmptyState } from './EmptyState';
 import { EMPTY_STATES } from '../lib/emptyStates';
 import { triggerLabel } from '../lib/jobDescribe';
-import { loadCachedJobs, saveCachedJobs } from '@patch/client';
+import { submitChange } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { reportFailure } from '../lib/dialogs';
 
@@ -51,38 +52,15 @@ function normalise(raw: Array<Record<string, unknown>>): JobShape[] {
 
 export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React.ReactElement {
   const colors = useTheme();
-  // Painted from the last answer on disk so the list is there on first render;
-  // the fetch below replaces it (spec/15 § Instant open (read cache)).
-  const [cached] = React.useState(() => loadCachedJobs());
-  const [jobs, setJobs] = React.useState<JobShape[]>(() =>
-    cached ? normalise(cached as Array<Record<string, unknown>>) : [],
+  const held = useJobs();
+  const jobs = React.useMemo(
+    () => (held.jobs === undefined ? [] : normalise(held.jobs)),
+    [held.jobs],
   );
-  const [loading, setLoading] = React.useState(cached === undefined);
-
-  const load = React.useCallback((): void => {
-    void api
-      .listJobs()
-      .then((r) => {
-        saveCachedJobs(r.jobs);
-        setJobs(normalise(r.jobs as Array<Record<string, unknown>>));
-      })
-      .catch((e: Error) => reportFailure('load', e))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useFocusEffect(
-    React.useCallback(() => {
-      load();
-    }, [load]),
-  );
+  const loading = held.jobs === undefined;
 
   const toggle = (job: JobShape, on: boolean): void => {
-    setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: on } : j)));
-    const p = on ? api.enableJob(job.id) : api.disableJob(job.id);
-    void p.catch((e: Error) => {
-      reportFailure('toggle', e);
-      setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: !on } : j)));
-    });
+    void submitChange('job.patch', { id: job.id, body: { enabled: on } });
   };
 
   // The add affordance is ALWAYS present — even with zero jobs (spec/15 §
@@ -110,7 +88,7 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
     </Pressable>
   );
 
-  if (loading) return <Text style={{ color: colors.ink3 }}>Loading…</Text>;
+  if (loading) return <NotLoaded error={held.error} />;
   if (jobs.length === 0) {
     return (
       <>

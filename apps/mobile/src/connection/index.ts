@@ -34,7 +34,6 @@ export function createMobileConnection(): Connection {
   });
   registerPresenceEvents(conn);
   registerPresenceEffects(conn);
-  registerOutage(conn);
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
