@@ -125,7 +125,7 @@ describe('Bedrock accounts in the shared settings', () => {
       accountId,
       costUsd,
       at,
-      spendId: `spend-${at}-${accountId}`,
+      spendId: `spend-${accountId}-${at}-${costUsd}`,
     });
 
   it('stores a Bedrock account checked by its host, off the order, with no credential', async () => {

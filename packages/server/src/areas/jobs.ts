@@ -31,7 +31,6 @@ import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
-import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { NotificationsArea } from './notifications.js';
 
@@ -73,7 +72,6 @@ export function buildJobsArea(
     jobs: JobsInterface & AddressBook;
     settings: SharedSettingsService;
     notifications: NotificationsArea;
-    hub: WsHub;
   },
 ): JobsArea {
   const {
@@ -87,7 +85,7 @@ export function buildJobsArea(
     chatState,
     hostLink,
   } = core;
-  const { jobs, settings, notifications, hub } = deps;
+  const { jobs, settings, notifications } = deps;
   // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
   const promptText = promptTextFrom(() => settings.current().promptOverrides);
 

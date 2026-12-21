@@ -1,3 +1,4 @@
+import { HOST_REQUIRED } from './support/hostRequired.js';
 import { describe, expect, it } from 'vitest';
 import {
   bedrockAtCap,
@@ -64,6 +65,7 @@ describe('Claude on Amazon Bedrock accounts (spec/10 § Backend credentials)', (
   it('host.host carries awsProfiles, and a host without them still decodes', () => {
     const report = {
       type: 'host.host',
+      ...HOST_REQUIRED,
       hostId: 'host-a',
       hostName: 'Mac',
       platform: 'darwin',

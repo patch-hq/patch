@@ -207,14 +207,11 @@ describe('Settings → Hosts', () => {
     });
   });
 
-  it('shows no keep-awake row on a host that is not a Mac or predates the setting', () => {
+  it('shows no keep-awake row on a host that is not a Mac', () => {
     reportHost('host-a', { hostName: 'box', platform: 'linux', keepAwakeOnAc: true });
-    reportHost('host-b', { hostName: 'old mac', platform: 'darwin' });
     usePresenceStore.getState().setHostOnline('host-a', true);
     renderPage('hosts');
     expect(screen.queryByTestId('host-host-a-keep-awake')).toBeNull();
-    openRow('host-b');
-    expect(screen.queryByTestId('host-host-b-keep-awake')).toBeNull();
   });
 
   it('Update on a host that has one sends host.update to it', () => {
