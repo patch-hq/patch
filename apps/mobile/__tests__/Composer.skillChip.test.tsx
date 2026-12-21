@@ -255,6 +255,76 @@ describe('Composer — skill chips (mobile)', () => {
     );
   });
 
+  it('a refresh that fails keeps the chips up and still reports the error', async () => {
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now');
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(chipRanges(r)).toHaveLength(1);
+    skillsSpy.mockRejectedValue(new Error('HTTP 502'));
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now /');
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(chipRanges(r)).toHaveLength(1);
+    expect(useUiStore.getState().errors.map((e) => e.detail)).toContain('HTTP 502');
+  });
+
+  it('a first load that fails leaves no chips and reports the error', async () => {
+    skillsSpy.mockRejectedValue(new Error('HTTP 502'));
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now /');
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(chipRanges(r)).toHaveLength(0);
+    expect(useUiStore.getState().errors.map((e) => e.detail)).toContain('HTTP 502');
+  });
+
+  it('`/` pressed again while the host is still answering does not ask twice', async () => {
+    let answer: (v: unknown) => void = () => {};
+    skillsSpy.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    for (const text of ['run /', 'run /p', 'run /pl']) {
+      await actAsync(async () => {
+        findHost(r.root, byType('TextInput')).props['onChangeText'](text);
+        await flush();
+      });
+      update(r, <Composer chatId="c1" folder="work" />);
+    }
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onChangeText']('run ');
+      await flush();
+    });
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onChangeText']('run /');
+      await flush();
+    });
+    expect(skillsSpy).toHaveBeenCalledTimes(1);
+    answer({ skills: ['plant'], paths: {} });
+  });
+
+  it('a selected range ending in a `/` token does not open the menu', async () => {
+    const r = renderRN(<Composer chatId="c1" folder="work" />);
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onChangeText']('run /plant now');
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    await actAsync(async () => {
+      findHost(r.root, byType('TextInput')).props['onSelectionChange']({
+        nativeEvent: { selection: { start: 5, end: 10 } },
+      });
+      await flush();
+    });
+    update(r, <Composer chatId="c1" folder="work" />);
+    expect(queryHost(r.root, byTestId('skill-option-plant'))).toBeNull();
+  });
+
   it('opening `/` asks the host again even within the minute the list is kept', async () => {
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(async () => {

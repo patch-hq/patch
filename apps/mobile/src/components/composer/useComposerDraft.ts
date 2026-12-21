@@ -109,8 +109,9 @@ export function useComposerDraft({
   // The caret is paired with the text it was measured against: a render can
   // briefly see the new text with the old position, so a stale pairing reads
   // as "end of the text".
-  const [cursorState, setCursorState] = React.useState({ text: '', pos: 0 });
+  const [cursorState, setCursorState] = React.useState({ text: '', pos: 0, end: 0 });
   const cursorPos = cursorState.text === body ? cursorState.pos : body.length;
+  const selecting = cursorState.text === body && cursorState.end !== cursorState.pos;
   const selectionRef = React.useRef({ start: 0, end: 0 });
   const pendingCursorRef = React.useRef<number | null>(null);
   const [forcedSelection, setForcedSelection] = React.useState<{
@@ -121,7 +122,7 @@ export function useComposerDraft({
   // raced the native text update on Android and left the caret at the start.
   const commitCaret = (pos: number): void => {
     setForcedSelection({ start: pos, end: pos });
-    setCursorState({ text: body, pos });
+    setCursorState({ text: body, pos, end: pos });
     selectionRef.current = { start: pos, end: pos };
   };
   // A caret position tied to new text can only be applied once the input holds that
@@ -142,6 +143,8 @@ export function useComposerDraft({
     /** Replace the body, keeping the quotes. */
     setBody: (text: string): void => updateDraft(joinQuotes(quotes, text)),
     cursorPos,
+    /** A range is selected, so there is no caret for a `/` token to end at. */
+    selecting,
     /** The selection as the input last reported it, which Backspace reads before any render has caught up. */
     selectionRef,
     forcedSelection,
@@ -154,12 +157,12 @@ export function useComposerDraft({
     /** Typing lands the caret at the end of what was typed. */
     typed: (text: string): void => {
       updateDraft(joinQuotes(quotes, text));
-      setCursorState({ text, pos: text.length });
+      setCursorState({ text, pos: text.length, end: text.length });
       selectionRef.current = { start: text.length, end: text.length };
       setForcedSelection(null);
     },
     selectionChanged: (start: number, end: number): void => {
-      setCursorState({ text: body, pos: start });
+      setCursorState({ text: body, pos: start, end });
       selectionRef.current = { start, end };
       setForcedSelection(null);
     },

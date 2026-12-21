@@ -7,7 +7,9 @@
 // asking the host separately would be dozens of round trips for one answer.
 // The answer is kept for a minute, so a skill added on the host shows up
 // without restarting the app; a caller that is about to offer the list (the
-// composer's `/` menu) asks for `fresh` and replaces the kept answer.
+// composer's `/` menu) asks for `fresh` and replaces the kept answer, unless
+// the host is already being asked. A refresh that fails keeps the list already
+// loaded and reports the error alongside it.
 
 import React from 'react';
 import { useRouter } from 'expo-router';
@@ -23,7 +25,7 @@ export interface SkillFiles {
   descriptions: Record<string, string>;
 }
 
-type Entry = { at: number; promise: Promise<SkillFiles> };
+type Entry = { at: number; pending: boolean; promise: Promise<SkillFiles> };
 
 const FRESH_MS = 60_000;
 const cache = new Map<string, Entry>();
@@ -36,17 +38,23 @@ export function resetSkillFilesCache(): void {
 function load(hostId: string, folder: string, now: number, fresh: boolean): Promise<SkillFiles> {
   const key = `${hostId}\n${folder}`;
   const hit = cache.get(key);
-  if (!fresh && hit && now - hit.at < FRESH_MS) return hit.promise;
+  if (hit && (hit.pending || (!fresh && now - hit.at < FRESH_MS))) return hit.promise;
   const promise = api.skills(folder, hostId).then((r) => ({
     names: new Set(r.skills ?? []),
     paths: r.paths,
     descriptions: r.descriptions ?? {},
   }));
+  const entry: Entry = { at: now, pending: true, promise };
   // A failed lookup is not kept: the next chip to ask tries again.
-  promise.catch(() => {
-    if (cache.get(key)?.promise === promise) cache.delete(key);
-  });
-  cache.set(key, { at: now, promise });
+  promise.then(
+    () => {
+      entry.pending = false;
+    },
+    () => {
+      if (cache.get(key) === entry) cache.delete(key);
+    },
+  );
+  cache.set(key, entry);
   return promise;
 }
 
@@ -59,25 +67,30 @@ export function useSkillFiles(
   folder: string,
   fresh = false,
 ): { files: SkillFiles | undefined; error: string | null } {
-  const [state, setState] = React.useState<{ files: SkillFiles | undefined; error: string | null }>(
-    { files: undefined, error: null },
-  );
+  const key = `${hostId}\n${folder}`;
+  const [state, setState] = React.useState<{
+    key: string;
+    files: SkillFiles | undefined;
+    error: string | null;
+  }>({ key, files: undefined, error: null });
   React.useEffect(() => {
     if (hostId.trim() === '' || folder.trim() === '') return;
     let live = true;
     load(hostId, folder, Date.now(), fresh).then(
       (files) => {
-        if (live) setState({ files, error: null });
+        if (live) setState({ key, files, error: null });
       },
       (e: unknown) => {
-        if (live) setState({ files: undefined, error: e instanceof Error ? e.message : String(e) });
+        if (!live) return;
+        const error = e instanceof Error ? e.message : String(e);
+        setState((prev) => ({ key, files: prev.key === key ? prev.files : undefined, error }));
       },
     );
     return () => {
       live = false;
     };
-  }, [hostId, folder, fresh]);
-  return state;
+  }, [hostId, folder, fresh, key]);
+  return state.key === key ? state : { files: undefined, error: null };
 }
 
 /** The skills visible from a chat's folder. */
