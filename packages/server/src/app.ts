@@ -5,6 +5,7 @@ import type { SurfaceConnections } from './areas/connections.js';
 import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildAccountsArea } from './areas/accounts.js';
+import { managerFolderProblem, type ManagerFolderCheck } from './manager-folder-check.js';
 import { buildActivityArea } from './areas/activity.js';
 import { buildArtifactsArea } from './areas/artifacts.js';
 import { buildAuthArea } from './areas/auth.js';
@@ -145,7 +146,7 @@ export interface BuildOptions {
   chatgptDevice?: import('./settings-routes.js').SettingsRoutesDeps['chatgptDevice'];
   mcpOAuth?: import('./settings-routes.js').SettingsRoutesDeps['mcpOAuth'];
   /** Inject the OpenAI key check (tests). */
-  validateOpenAIKey?: import('./shared-settings.js').ValidateOpenAIKey;
+  validateOpenAIKey?: import('./shared-settings/index.js').ValidateOpenAIKey;
   /** Inject the HTTP client for provider-key checks (tests). */
   keyCheckFetch?: import('./provider-key-check.js').FetchLike;
 }
@@ -240,7 +241,17 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
   buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
-  buildAccountsArea(app, opts, core, { settings });
+  const checkManagerFolder: ManagerFolderCheck = (path) =>
+    managerFolderProblem(
+      {
+        managerHostId: manager.specialThreadHost,
+        hostName: (id) => core.registry.hostName(id),
+        isOnline: (id) => core.hostLink.isOnline(id),
+        hostFiles: hosts.hostFiles,
+      },
+      path,
+    );
+  buildAccountsArea(app, opts, core, { settings, checkManagerFolder });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
     hostFiles: hosts.hostFiles,
@@ -250,10 +261,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     hub,
     settings,
     devices,
-    hosts,
     notifications,
     downloadsDir: downloads.dir,
-    specialThreadHost: manager.specialThreadHost,
+    checkManagerFolder,
   });
   const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications, hub });
 

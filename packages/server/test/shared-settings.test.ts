@@ -37,7 +37,7 @@ import {
   SettingsError,
   SharedSettingsService,
   type SharedSettingsOptions,
-} from '../src/shared-settings.js';
+} from '../src/shared-settings/index.js';
 import { forgetKey, memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';

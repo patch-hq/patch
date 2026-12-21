@@ -10,7 +10,7 @@ import { HostHealthTracker } from '../host-health.js';
 import { InboundHostLink } from '../host-link.js';
 import { QueueTracker } from '../queue-tracker.js';
 import { ServerQueue } from '../server-queue.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { VERSION } from '../version.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ringEndedPush } from '../notifications/ring-ended-push.js';

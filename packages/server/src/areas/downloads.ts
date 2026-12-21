@@ -8,7 +8,7 @@ import { multipartByteRanges, parseByteRanges } from '../byte-range.js';
 import { MobileUpdateNotifier, registerMobileUpdateRoutes } from '../mobile-updates.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { RELEASE_REPO } from '../release-channel.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { UpdateControl } from '../update-control.js';
 import { GIT_SHA, VERSION } from '../version.js';
 import { desktopBuild, type ReleaseRun, releaseRunFor } from '../version-report.js';

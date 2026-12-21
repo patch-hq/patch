@@ -31,7 +31,7 @@ import { WebhookService } from '../jobs/webhook/service.js';
 import { registerJobsDiagRoutes } from '../dev-diag.js';
 import { accountZone, DEFAULT_SETTINGS } from '../settings.js';
 import { promptTextFrom } from '../prompt-text.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { NotificationsArea } from './notifications.js';

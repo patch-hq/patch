@@ -15,7 +15,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import type { Logger } from 'pino';
 import { SignInContext } from '@patch/wire';
-import { writeAtomic } from './shared-settings.js';
+import { writeAtomic } from './shared-settings/index.js';
 
 export const SIGNIN_REQUEST_TTL_MS = 5 * 60 * 1000;
 /** Wrong codes allowed before the request is burned. */

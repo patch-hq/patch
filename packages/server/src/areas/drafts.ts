@@ -9,7 +9,7 @@ import { TaskStore } from '../tasks.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ViewPositionStore } from '../view-position.js';
 import { startHandoverPush } from '../view-position-push.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 
 export interface DraftsArea {

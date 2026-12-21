@@ -5,7 +5,7 @@ import { authed } from '../http/authed.js';
 import { ManagerFinishedCollector } from '../manager-finished.js';
 import { registerManagerFinishedRoutes } from '../manager-finished-routes.js';
 import { ManagerHome, ManagerHomeError } from '../manager-home.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { ThreadRotator } from '../thread-rotation.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';

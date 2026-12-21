@@ -12,7 +12,7 @@ import pino from 'pino';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { ThreadRotator } from '../src/thread-rotation.js';
 import { DEFAULT_SETTINGS, type AccountSettings } from '../src/settings.js';
-import { SharedSettingsService } from '../src/shared-settings.js';
+import { SharedSettingsService } from '../src/shared-settings/index.js';
 import { memoryKeyStore } from './helpers/key-store.js';
 
 const logger = pino({ level: 'silent' });

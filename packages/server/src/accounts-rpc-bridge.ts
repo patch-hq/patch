@@ -11,7 +11,11 @@
 import type { Logger } from 'pino';
 import { PatchAccountsRequestEvent, type WireEvent } from '@patch/wire';
 import type { HostLink } from './host-link.js';
-import { SettingsError, type BackendId, type SharedSettingsService } from './shared-settings.js';
+import {
+  SettingsError,
+  type BackendId,
+  type SharedSettingsService,
+} from './shared-settings/index.js';
 
 const BRIDGE_SURFACE_ID = 'accounts-rpc-bridge';
 

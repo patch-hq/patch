@@ -4,6 +4,11 @@
 // named it.
 
 import type { HostFilesClient } from './host-files-routes.js';
+import {
+  isManagerFolder,
+  SettingsError,
+  type SharedSettingsService,
+} from './shared-settings/index.js';
 
 export interface ManagerFolderCheckDeps {
   managerHostId: () => string | null;
@@ -15,6 +20,28 @@ export interface ManagerFolderCheckDeps {
 export interface ManagerFolderProblem {
   status: number;
   message: string;
+}
+
+export type ManagerFolderCheck = (path: string) => Promise<ManagerFolderProblem | null>;
+
+/** The one write of shared settings from a surface: a new Manager folder is checked before anything is saved. */
+export async function applySettingsPatch(
+  shared: SharedSettingsService,
+  check: ManagerFolderCheck | undefined,
+  patch: Parameters<SharedSettingsService['update']>[0],
+) {
+  const folder = patch.managerFolder;
+  if (
+    folder !== undefined &&
+    folder !== '' &&
+    isManagerFolder(folder) &&
+    folder !== shared.current().managerFolder
+  ) {
+    if (!check) throw new SettingsError(503, 'manager_folder', 'Cannot check the folder');
+    const problem = await check(folder);
+    if (problem) throw new SettingsError(problem.status, 'manager_folder', problem.message);
+  }
+  return shared.update(patch);
 }
 
 /** Null when `path` is a folder on the Manager's home host; otherwise why it is refused. */
