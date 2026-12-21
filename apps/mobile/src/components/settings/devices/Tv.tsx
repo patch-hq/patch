@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../../../api/rest';
 import { getRoute } from '../../../config';
@@ -7,6 +7,7 @@ import { space } from '../../../lib/theme';
 import { Dot, ErrorLine, Field, Muted, SettingsButton } from '../ui';
 import { tvSetupCommands } from '@patch/wire/device-control';
 import { Row } from '../../ui/Row';
+import { reportFailure } from '../../../lib/dialogs';
 
 type TvState = Awaited<ReturnType<typeof api.tv>>;
 
@@ -109,7 +110,7 @@ export function TvSection(): React.ReactElement {
                       void api
                         .revoke(t.id)
                         .then(load)
-                        .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                        .catch((e: Error) => reportFailure('Revoke', e));
                     }}
                   />
                 }

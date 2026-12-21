@@ -9,7 +9,7 @@
 // server and the list is read again when it says memories changed.
 
 import React from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { MemoryDetail as MemoryText, MemoryList } from '@patch/wire';
 import { api } from '../../api/rest';
@@ -29,6 +29,7 @@ import { SettingsPage } from './SettingsPage';
 import { problemText } from '@patch/client';
 import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
+import { confirmDestructive } from '../../lib/dialogs';
 
 const ALL_PROJECTS = '';
 
@@ -244,14 +245,12 @@ export function MemoryDetail({ id }: { id: string }): React.ReactElement {
     }
   };
   const remove = (): void =>
-    Alert.alert(`Delete ${memoryTitle(memory)}?`, 'It is removed from every host.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => void run('delete', () => api.deleteMemory(id)),
-      },
-    ]);
+    confirmDestructive({
+      title: `Delete ${memoryTitle(memory)}?`,
+      message: 'It is removed from every host.',
+      action: 'Delete',
+      onConfirm: () => void run('delete', () => api.deleteMemory(id)),
+    });
 
   return (
     <SettingsPage

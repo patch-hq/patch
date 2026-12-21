@@ -1,5 +1,4 @@
 import React from 'react';
-import { Alert } from 'react-native';
 import type { OutboxFile } from '@patch/outbox';
 import { errorCopy, modelHasCapability, sendLabel, stopOffered, stopWarning } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
@@ -30,6 +29,7 @@ import type { HostLink } from './useHostLink';
 import type { MicState } from './useDictation';
 import { toOutboxFile, type Attachments } from './useAttachments';
 import type { ComposerDraft, ComposerEdit } from './useComposerDraft';
+import { confirmDestructive } from '../../lib/dialogs';
 
 /** How a send differs from a plain one. */
 export interface SendFlags {
@@ -369,10 +369,12 @@ export function useSendPipeline({
         go();
         return;
       }
-      Alert.alert(warning.title, warning.message, [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Stop', style: 'destructive', onPress: go },
-      ]);
+      confirmDestructive({
+        title: warning.title,
+        message: warning.message,
+        action: 'Stop',
+        onConfirm: go,
+      });
     },
     sendLabel: (): string =>
       sendLabel(row?.chatStatus, d.draft.trim().length > 0) ??

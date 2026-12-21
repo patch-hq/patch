@@ -1,6 +1,6 @@
 import { usePreferencesStore } from '@patch/client';
 import React from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { api } from '../../../api/rest';
 import { friendlyDeviceName } from '../../../lib/labels';
 import { space } from '../../../lib/theme';
@@ -9,6 +9,7 @@ import { deviceSubtitle } from './DevicesList';
 import { Row } from '../../ui/Row';
 import { useRouter } from 'expo-router';
 import { setScreenToken } from '../../../lib/screenMode';
+import { reportFailure } from '../../../lib/dialogs';
 
 /**
  * Screens (spec/16 § Screens): displays that show what Patch puts on them. This
@@ -60,7 +61,7 @@ export function ScreensSection(): React.ReactElement {
                         void api
                           .revoke(d.surfaceId)
                           .then(() => usePreferencesStore.getState().load())
-                          .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                          .catch((e: Error) => reportFailure('Revoke', e));
                       }}
                     />
                   }

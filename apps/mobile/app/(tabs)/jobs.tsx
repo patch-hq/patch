@@ -18,7 +18,7 @@ import { WebhooksList } from '../../src/components/webhooks/WebhooksList';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
 import { webhookPreset } from '@patch/wire/jobs';
 import React from 'react';
-import { Alert, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import {
   Archive,
@@ -64,6 +64,7 @@ import {
 import { JOBS_SEARCH_PLACEHOLDER } from '../../src/lib/labels';
 import { getSectionOpen, setSectionOpen } from '../../src/lib/sectionCollapse';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../src/lib/theme';
+import { confirmDestructive, reportFailure } from '../../src/lib/dialogs';
 
 /** A job as this screen needs it — tolerant of whatever shape the server (or
  * an older/newer host relaying one) actually sends, same convention the old
@@ -202,7 +203,7 @@ export default function Jobs(): React.ReactElement {
         );
         setJobs(normalise(r.jobs as Array<Record<string, unknown>>));
       })
-      .catch((e: Error) => Alert.alert('Failed to load jobs', e.message))
+      .catch((e: Error) => reportFailure('Load jobs', e))
       .finally(() => setLoading(false));
   }, []);
 
@@ -217,7 +218,7 @@ export default function Jobs(): React.ReactElement {
     setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: on } : j)));
     const p = on ? api.enableJob(job.id) : api.disableJob(job.id);
     void p.catch((e: Error) => {
-      Alert.alert('Toggle failed', e.message);
+      reportFailure('Toggle', e);
       setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: !on } : j)));
     });
   };
@@ -227,7 +228,7 @@ export default function Jobs(): React.ReactElement {
   const archive = (job: JobShape, next: boolean): void => {
     setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, archived: next } : j)));
     void api.patchJob(job.id, { archived: next }).catch((e: Error) => {
-      Alert.alert('Archive failed', e.message);
+      reportFailure('Archive', e);
       setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, archived: !next } : j)));
     });
   };
@@ -238,25 +239,23 @@ export default function Jobs(): React.ReactElement {
     void api
       .runJob(job.id)
       .then(() => openEditor(job.id))
-      .catch((e: Error) => Alert.alert('Run now failed', e.message));
+      .catch((e: Error) => reportFailure('Run now', e));
   };
 
   // Delete is permanent and asks first, the same confirmation the editor's
   // Delete asks for.
   const remove = (job: JobShape): void => {
-    Alert.alert('Delete job?', 'Delete this job? This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void api
-            .deleteJob(job.id)
-            .then(() => setJobs((curr) => curr.filter((j) => j.id !== job.id)))
-            .catch((e: Error) => Alert.alert('Delete failed', e.message));
-        },
+    confirmDestructive({
+      title: 'Delete job?',
+      message: 'Delete this job? This cannot be undone.',
+      action: 'Delete',
+      onConfirm: () => {
+        void api
+          .deleteJob(job.id)
+          .then(() => setJobs((curr) => curr.filter((j) => j.id !== job.id)))
+          .catch((e: Error) => reportFailure('Delete', e));
       },
-    ]);
+    });
   };
 
   // The row's rendered trigger/action summaries are computed once here and

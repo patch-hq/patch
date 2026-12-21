@@ -18,15 +18,7 @@ import { bytesToBase64 } from '../../../src/lib/base64';
 // `docAction` whose answer replaces the view.
 
 import React from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Download } from 'lucide-react-native';
 import type { DocAction, DocView } from '@patch/wire';
@@ -60,6 +52,7 @@ import { useGoBack } from '../../../src/lib/goBack';
 import { isHostOffline } from '../../../src/lib/hostFiles';
 import { useChatStore, usePresenceStore, getComposerDraft, setComposerDraft } from '@patch/client';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
+import { confirmDestructive, inform, reportFailure } from '../../../src/lib/dialogs';
 
 type Panel = 'text' | 'suggestions' | 'comments' | 'history';
 
@@ -161,7 +154,7 @@ export default function ChatDoc(): React.ReactElement {
         setLoaded({ path: loaded.path, saved: draft });
         setNotice('Host offline — will save when it reconnects');
       } catch (e) {
-        Alert.alert('Save failed', (e as Error).message);
+        reportFailure('Save', e);
       } finally {
         setSaving(false);
       }
@@ -170,14 +163,13 @@ export default function ChatDoc(): React.ReactElement {
     try {
       const onDisk = (await api.getFileContent(chatId, loaded.path)).content;
       if (detectSaveConflict({ baseline: loaded.saved, onDisk, draft })) {
-        Alert.alert(
-          'Changed on disk',
-          'This file changed since you opened it, so your save was not written.',
-          [
-            { text: 'Keep editing', style: 'cancel' },
-            { text: 'Reload', style: 'destructive', onPress: () => void load() },
-          ],
-        );
+        confirmDestructive({
+          title: 'Changed on disk',
+          message: 'This file changed since you opened it, so your save was not written.',
+          cancel: 'Keep editing',
+          action: 'Reload',
+          onConfirm: () => void load(),
+        });
         return;
       }
       writeChatFile(chatId, loaded.path, draft);
@@ -186,14 +178,14 @@ export default function ChatDoc(): React.ReactElement {
         draft,
       );
       if (!landed) {
-        Alert.alert('Save not confirmed', 'The host did not report the new content back.');
+        inform('Save not confirmed', 'The host did not report the new content back.');
         return;
       }
       setLoaded({ path: loaded.path, saved: draft });
       // A save is a new version: show the history it just made.
       setView(await api.getDoc(chatId, loaded.path));
     } catch (e) {
-      Alert.alert('Save failed', (e as Error).message);
+      reportFailure('Save', e);
     } finally {
       setSaving(false);
     }
@@ -216,7 +208,7 @@ export default function ChatDoc(): React.ReactElement {
         }
       } catch (e) {
         if (isHostOffline(e)) setNotice('Host offline');
-        else Alert.alert('Action failed', (e as Error).message);
+        else reportFailure('Action', e);
       }
     })();
   };
@@ -228,10 +220,13 @@ export default function ChatDoc(): React.ReactElement {
         then();
         return true;
       }
-      Alert.alert('Discard changes?', 'Your edits to this file have not been saved.', [
-        { text: 'Keep editing', style: 'cancel' },
-        { text: 'Discard', style: 'destructive', onPress: then },
-      ]);
+      confirmDestructive({
+        title: 'Discard changes?',
+        message: 'Your edits to this file have not been saved.',
+        cancel: 'Keep editing',
+        action: 'Discard',
+        onConfirm: then,
+      });
       return true;
     },
     [dirty],
@@ -261,10 +256,7 @@ export default function ChatDoc(): React.ReactElement {
 
   const exportAs = async (format: ExportFormat): Promise<void> => {
     if (dirty) {
-      Alert.alert(
-        'Unsaved changes',
-        'Save the document first: the export is made from the saved file.',
-      );
+      inform('Unsaved changes', 'Save the document first: the export is made from the saved file.');
       return;
     }
     setNotice(null);
@@ -280,7 +272,7 @@ export default function ChatDoc(): React.ReactElement {
       setExportWarnings(out.warnings);
     } catch (e) {
       if (isHostOffline(e)) setNotice('Host offline');
-      else Alert.alert('Export failed', (e as Error).message);
+      else reportFailure('Export', e);
     }
   };
 

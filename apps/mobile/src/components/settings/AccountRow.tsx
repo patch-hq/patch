@@ -3,7 +3,7 @@
 // (accountRowView.ts): a state line only when the account cannot run.
 
 import React from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { accountStateLine } from '@patch/wire';
 import { space } from '../../lib/theme';
 import { formatReset } from '../../lib/usage';
@@ -14,6 +14,7 @@ import type { ProviderEntry, SharedRow } from './providers';
 import { UsageBars } from './UsageBars';
 import { ErrorLine, Muted } from './ui';
 import { Row } from '../ui/Row';
+import { confirmDestructive } from '../../lib/dialogs';
 
 type Panel = 'rename' | 'key' | 'signIn' | 'edit';
 
@@ -92,10 +93,12 @@ export function AccountRow({
     if (action === 'up') onMove(-1);
     else if (action === 'down') onMove(1);
     else if (action === 'remove') {
-      Alert.alert(`Remove ${row.label}?`, 'It is forgotten on every host.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => void entry.remove(row.id) },
-      ]);
+      confirmDestructive({
+        title: `Remove ${row.label}?`,
+        message: 'It is forgotten on every host.',
+        action: 'Remove',
+        onConfirm: () => void entry.remove(row.id),
+      });
     } else setPanel(action as Panel);
   };
 

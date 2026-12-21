@@ -4,7 +4,6 @@
 
 import { usePresenceStore, type HostPresence, useExperimental } from '@patch/client';
 import React from 'react';
-import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { hostIssues, type HostIssue } from '@patch/wire';
 import { api, ApiError } from '../../api/rest';
@@ -15,6 +14,7 @@ import { hostName } from './hostText';
 import { sendHostSettings, sendToHost } from './hostSend';
 import { Row } from '../ui/Row';
 import { Chevron, Field, SettingsButton, ToggleRow } from './ui';
+import { confirm, confirmDestructive, reportFailure } from '../../lib/dialogs';
 
 export function HostDetails({ host }: { host: HostPresence }): React.ReactElement | null {
   const report = host.host;
@@ -92,7 +92,7 @@ function NameRow({ host, name }: { host: HostPresence; name: string }): React.Re
   const commit = (): void => {
     const next = draft.trim();
     if (next.length === 0) {
-      Alert.alert('Rename failed', 'A host name cannot be empty.');
+      reportFailure('Rename', 'A host name cannot be empty.');
       setDraft(name);
       return;
     }
@@ -158,19 +158,17 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
                   label="Remove"
                   variant="danger"
                   onPress={() =>
-                    Alert.alert(`Remove ${c.label}?`, `Delete it from ${report.hostName}.`, [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Remove',
-                        style: 'destructive',
-                        onPress: () =>
-                          void sendToHost(
-                            hostId,
-                            { type: 'host.component_remove', hostId, componentId: c.id },
-                            'Remove',
-                          ),
-                      },
-                    ])
+                    confirmDestructive({
+                      title: `Remove ${c.label}?`,
+                      message: `Delete it from ${report.hostName}.`,
+                      action: 'Remove',
+                      onConfirm: () =>
+                        void sendToHost(
+                          hostId,
+                          { type: 'host.component_remove', hostId, componentId: c.id },
+                          'Remove',
+                        ),
+                    })
                   }
                 />
               ) : c.state === 'downloading' ? null : (
@@ -247,7 +245,7 @@ function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
         e instanceof ApiError && e.status === 404
           ? `${name} is not on this account any more.`
           : (e as Error).message;
-      Alert.alert('Remove failed', message);
+      reportFailure('Remove', message);
       setBusy(false);
     }
   };
@@ -260,33 +258,28 @@ function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
       try {
         home = (await api.managerHome()).hostId;
       } catch (e) {
-        Alert.alert('Remove failed', (e as Error).message);
+        reportFailure('Remove', e);
         return;
       }
       if (home === host.hostId) {
-        Alert.alert(
-          `${name} is the Manager's home`,
-          `Choose a new home for the Manager before removing ${name}.`,
-          [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Choose new home',
-              onPress: () =>
-                router.push({ pathname: '/settings/[page]', params: { page: 'manager' } }),
-            },
-          ],
-        );
+        if (
+          await confirm(
+            `${name} is the Manager's home`,
+            'Choose new home',
+            `Choose a new home for the Manager before removing ${name}.`,
+          )
+        ) {
+          router.push({ pathname: '/settings/[page]', params: { page: 'manager' } });
+        }
         return;
       }
     }
-    Alert.alert(
-      `Remove ${name}?`,
-      `${name} is signed out and has to be paired again to come back.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => void remove() },
-      ],
-    );
+    confirmDestructive({
+      title: `Remove ${name}?`,
+      message: `${name} is signed out and has to be paired again to come back.`,
+      action: 'Remove',
+      onConfirm: () => void remove(),
+    });
   };
   return (
     <Row

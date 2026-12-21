@@ -187,7 +187,7 @@ describe('JobEditor — create vs edit mode', () => {
     const r = renderRN(<JobEditor />);
     await flush();
     expect(__getLastAlert()).toEqual({
-      title: 'Failed to load job',
+      title: 'Load job failed',
       message: 'not found',
       buttons: undefined,
     });

@@ -1,11 +1,11 @@
 // The Manager's own rows on Settings → Manager (spec/06 § Finished chats, § Bounded context).
 
 import React from 'react';
-import { Alert } from 'react-native';
 import { SPECIAL_THREAD_IDS, count, finishedStatusLine } from '@patch/wire';
 import { api } from '../../api/rest';
 import { Row } from '../ui/Row';
 import { SettingsButton } from './ui';
+import { reportFailure } from '../../lib/dialogs';
 
 /** What is waiting for the Manager and when the last delivery went (spec/06 § Finished chats). */
 function useFinishedStatusLine(): string {
@@ -79,7 +79,7 @@ export function ManagerSession(): React.ReactElement {
             api
               .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })
               .then(load)
-              .catch((e: Error) => Alert.alert('Could not clear the session', e.message));
+              .catch((e: Error) => reportFailure('Clear the session', e));
           }}
         />
       }

@@ -78,7 +78,7 @@ describe('JobList — loading state', () => {
     });
     expect(hasText(r.root, 'Loading…')).toBe(false);
     expect(__getLastAlert()).toEqual({
-      title: 'Failed to load jobs',
+      title: 'Load jobs failed',
       message: 'network down',
       buttons: undefined,
     });

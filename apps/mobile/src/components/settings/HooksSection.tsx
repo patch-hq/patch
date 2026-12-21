@@ -4,7 +4,7 @@
 
 import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
-import { Alert, Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
 import type { Hook, HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api } from '../../api/rest';
@@ -32,6 +32,7 @@ import {
   ToggleRow,
 } from './ui';
 import { Row } from '../ui/Row';
+import { confirmDestructive } from '../../lib/dialogs';
 
 const KINDS: readonly HookKind[] = ['script', 'prompt'];
 
@@ -74,22 +75,16 @@ export function HooksList(): React.ReactElement {
   };
 
   const remove = (id: string, name: string): void => {
-    Alert.alert(
-      `Delete ${name}`,
-      `Delete the hook "${name}"? It stops checking messages immediately.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: () => {
-            void run(() => api.deleteHook(id)).then((ok) => {
-              if (ok) setEditing(null);
-            });
-          },
-        },
-      ],
-    );
+    confirmDestructive({
+      title: `Delete ${name}`,
+      message: `Delete the hook "${name}"? It stops checking messages immediately.`,
+      action: 'Delete',
+      onConfirm: () => {
+        void run(() => api.deleteHook(id)).then((ok) => {
+          if (ok) setEditing(null);
+        });
+      },
+    });
   };
 
   return (

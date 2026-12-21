@@ -3,7 +3,6 @@
 // confirmed with the count the user is about to act on; if chats moved since
 // the count was taken the server refuses with the new one and the user is asked
 // again before anything happens.
-import { Alert } from 'react-native';
 import {
   BULK_ACTION_LABELS,
   count,
@@ -19,20 +18,7 @@ import { api, ApiError } from '../api/rest';
 import { useChatStore } from '@patch/client';
 import type { Project } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
-
-function confirm(title: string, confirmLabel: string, message?: string): Promise<boolean> {
-  return new Promise((resolve) =>
-    Alert.alert(
-      title,
-      message,
-      [
-        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-        { text: confirmLabel, onPress: () => resolve(true) },
-      ],
-      { cancelable: true, onDismiss: () => resolve(false) },
-    ),
-  );
-}
+import { confirm } from './dialogs';
 
 /** How many chats the target would act on that have an open goal. */
 async function openGoalChats(target: BulkTarget): Promise<number> {

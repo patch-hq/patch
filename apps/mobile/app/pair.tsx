@@ -24,13 +24,14 @@
 
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
-import { Alert, BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
+import { BackHandler, Linking, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { homeRoute, isVoiceApp, unpairedRoute } from '../src/lib/appVariant';
 import { pairWithCode } from '../src/lib/pairing';
 import { parsePairingUri, signedOutReason } from '@patch/wire';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
+import { reportFailure } from '../src/lib/dialogs';
 
 const SITE_URL = 'https://patchhq.dev';
 
@@ -79,7 +80,7 @@ export default function Pair(): React.ReactElement {
 
   const shareLink = (): void => {
     Share.share({ message: SITE_URL }).catch((e: Error) => {
-      Alert.alert('Could not share', e.message);
+      reportFailure('Share', e);
     });
   };
 
