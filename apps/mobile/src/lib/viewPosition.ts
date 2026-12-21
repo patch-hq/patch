@@ -1,13 +1,8 @@
 // Handover between surfaces (spec/05 § Handover): the pure mapping between the
 // app's routes and the surface-neutral page/position the wire carries.
 
+import type { ViewPositionTarget } from '@patch/client';
 import type { ViewPage } from '@patch/wire';
-
-export interface ViewPositionTarget {
-  page: ViewPage;
-  id?: string;
-  seq?: number;
-}
 
 /** The position a route stands for; null for screens with no cross-surface equivalent. */
 export function positionFromRoute(

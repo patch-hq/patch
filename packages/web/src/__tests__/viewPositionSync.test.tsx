@@ -6,6 +6,7 @@ import {
   useRemotePositionStore,
   type Connection,
   usePreferencesStore,
+  VIEW_POSITION_DEBOUNCE_MS,
 } from '@patch/client';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -15,7 +16,7 @@ import { parseUrl } from '../layout/tabKinds.js';
 import { bootLayout } from '../layout/boot.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { chat, shownPath, single } from './layoutFixtures.js';
-import { ViewPositionSync, VIEW_POSITION_DEBOUNCE_MS } from '../components/ViewPositionSync.js';
+import { ViewPositionSync } from '../components/ViewPositionSync.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
 
 /** Reports the chat as scrolled to `seq`'s top, or pinned to the end when null. */

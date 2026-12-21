@@ -24,7 +24,7 @@ import { Pressable, ScrollView, Text } from 'react-native';
 import { ChevronDown, Cpu } from 'lucide-react-native';
 import { compactModelLabel } from '../lib/modelLabel';
 import { recentModelPicks } from '../lib/newChatSetup';
-import { useChatStore, useHostModels } from '@patch/client';
+import { groupModelsByProvider, useChatStore, useHostModels } from '@patch/client';
 import { AnchoredMenu } from './AnchoredMenu';
 import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
@@ -219,19 +219,21 @@ export function ModelPicker({
             <PopoverNote testID="new-chat-model-empty">No models on this host.</PopoverNote>
           ) : (
             <ScrollView>
-              {catalog.models.map((m) => (
-                <PressableRow
-                  popover
-                  key={m.id}
-                  testID={`new-chat-model-option-${m.id}`}
-                  label={m.label}
-                  current={m.id === selected}
-                  onPress={() => {
-                    close();
-                    onSelect(m.id);
-                  }}
-                />
-              ))}
+              {groupModelsByProvider(catalog.models)
+                .flatMap((g) => g.models)
+                .map((m) => (
+                  <PressableRow
+                    popover
+                    key={m.id}
+                    testID={`new-chat-model-option-${m.id}`}
+                    label={m.label}
+                    current={m.id === selected}
+                    onPress={() => {
+                      close();
+                      onSelect(m.id);
+                    }}
+                  />
+                ))}
             </ScrollView>
           )}
         </Popover>
