@@ -63,7 +63,7 @@ const CLI_ONLY: Record<string, CliEntry> = {
   reach: choice({
     path: 'reach',
     label: 'Reach',
-    options: named(['notify', 'auto-notify']),
+    options: named(['notify', 'auto-notify'] as const),
   }),
   'suppress-provider-switch-warning': toggle({
     path: 'suppressProviderSwitchWarning',
