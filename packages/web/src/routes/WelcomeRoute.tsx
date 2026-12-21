@@ -52,7 +52,7 @@ import { noUsageText, useBackendLimit } from '../lib/accountLimits.js';
 import { MachinesStep } from './welcome/MachinesStep.js';
 import { usePairedPhone } from '../lib/usePairedPhone.js';
 import { PROVIDERS as PROVIDER_CARDS } from './settings/providers.js';
-import { useModelOptions } from './settings/modelOptions.js';
+import { useModelOptions } from '@patch/client';
 import { patchShared } from './settings/sharedWrite.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 

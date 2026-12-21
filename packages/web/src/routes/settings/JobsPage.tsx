@@ -8,7 +8,7 @@ import { errorCopy } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Row, SettingsPage } from './ui.js';
 import { PromptLink } from './PromptLink.js';
-import { useModelOptions } from './modelOptions.js';
+import { useModelOptions } from '@patch/client';
 
 export function JobsPage(): JSX.Element {
   return (

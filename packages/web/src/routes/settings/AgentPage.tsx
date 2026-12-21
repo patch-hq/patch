@@ -21,7 +21,7 @@ import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../lib/approvalModes.js';
 import { patchShared } from './sharedWrite.js';
-import { useModelOptions } from './modelOptions.js';
+import { useModelOptions } from '@patch/client';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
 import {} from '@patch/wire/jobs';
 import { PromptLink } from './PromptLink.js';

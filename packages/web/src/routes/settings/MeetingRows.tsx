@@ -4,7 +4,7 @@
 import { usePreference } from '@patch/client';
 import type { AccountPreferences } from '@patch/client';
 import type { JSX } from 'react';
-import { useModelOptions } from './modelOptions.js';
+import { useModelOptions } from '@patch/client';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { Row } from './ui.js';
 import { patchShared } from './sharedWrite.js';

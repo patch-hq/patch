@@ -12,7 +12,7 @@ import { SPECIAL_THREAD_IDS, finishedStatusLine, type ManagerWake, errorCopy } f
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Toggle } from '../../components/Toggle.js';
-import { useModelOptions } from './modelOptions.js';
+import { useModelOptions } from '@patch/client';
 import { Group, Pills, Row, SettingsPage } from './ui.js';
 import { PositiveNumberInput } from './PositiveNumberInput.js';
 import { BatchIntervalSlider } from './BatchIntervalSlider.js';

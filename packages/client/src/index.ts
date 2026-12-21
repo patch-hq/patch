@@ -17,6 +17,7 @@ export * from './lib/useLinkWait.js';
 export * from './lib/usePendingConfirm.js';
 export * from './stores/migrationStore.js';
 export * from './stores/modelCatalogStore.js';
+export * from './stores/modelOptions.js';
 export * from './stores/modelSwitchStore.js';
 export * from './stores/signInStore.js';
 export * from './stores/toolsStore.js';

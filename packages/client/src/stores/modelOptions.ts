@@ -6,14 +6,9 @@
 // saved value is always kept as an option, so an unrelated visit to the page
 // can never unpin it.
 
-import {
-  catalogueHostId,
-  usePresenceStore,
-  anyProviderConnected,
-  usePreferencesStore,
-  loadModels,
-  useModelCatalog,
-} from '@patch/client';
+import { anyProviderConnected, usePreferencesStore } from './preferencesStore.js';
+import { catalogueHostId, usePresenceStore } from './presenceStore.js';
+import { loadModels, useModelCatalog } from './modelCatalogStore.js';
 import { useEffect } from 'react';
 import { errorCopy } from '@patch/wire';
 
