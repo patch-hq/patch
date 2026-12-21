@@ -766,11 +766,6 @@ describe('Host → history log', () => {
       await new Promise((r) => setTimeout(r, 20));
       daemon.shutdown();
     }
-    const metaStore = createMetaStore(home);
-    metaStore.update('ids', (m) => ({
-      ...m,
-      pendingTurn: { message: 'second', localId: 'L-second' },
-    }));
     {
       const { daemon, sdk } = makeHost(home);
       // chatState is empty until hydrate; the log already knows L-second.
