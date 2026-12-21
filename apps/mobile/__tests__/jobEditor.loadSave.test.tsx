@@ -8,6 +8,7 @@
 // and action-type-specific fields are covered in
 // jobEditor.triggers.test.tsx / jobEditor.actions.test.tsx.
 
+import { lastFailure } from './helpers/errorTitle';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import JobEditor from '../app/settings/job-editor';
@@ -186,10 +187,9 @@ describe('JobEditor — create vs edit mode', () => {
     vi.mocked(api.getJob).mockRejectedValue(new Error('not found'));
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(__getLastAlert()).toEqual({
-      title: 'Load job failed',
+    expect(lastFailure()).toEqual({
+      title: 'Load failed',
       message: 'not found',
-      buttons: undefined,
     });
     expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
   });
@@ -450,10 +450,9 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Create failed',
       message: 'server exploded',
-      buttons: undefined,
     });
     expect(routerMock.back).not.toHaveBeenCalled();
   });
@@ -468,10 +467,9 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Save failed',
       message: 'conflict',
-      buttons: undefined,
     });
   });
 });
@@ -507,10 +505,9 @@ describe('JobEditor — delete', () => {
       alert!.buttons!.find((b) => b.text === 'Delete')!.onPress!();
       await flush();
     });
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Delete failed',
       message: 'cannot delete',
-      buttons: undefined,
     });
     expect(routerMock.back).not.toHaveBeenCalled();
   });
@@ -569,10 +566,9 @@ describe('JobEditor — run now (spec/08 ## Manual run, spec/15 § Jobs editor)'
       findHost(r.root, byTestId('job-run-now')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toEqual({
-      title: 'Run now failed',
+    expect(lastFailure()).toEqual({
+      title: 'Run failed',
       message: 'host offline',
-      buttons: undefined,
     });
   });
 });

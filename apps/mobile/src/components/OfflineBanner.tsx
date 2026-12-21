@@ -30,19 +30,21 @@ export function OfflineBanner(): React.ReactElement | null {
   return (
     <Banner
       testID="offline-banner"
-      tone="waiting"
+      tone="warn"
       dot
       lines={[banner.label]}
       // spec/12 § Connection diagnostics screen: 'Reconnecting…' on its own is a dead end.
-      {...(banner.restarting
-        ? {}
-        : {
-            action: {
-              label: 'Diagnose',
-              testID: 'offline-diagnose',
-              onPress: () => setDiagnosticsOpen(true),
-            },
-          })}
+      actions={
+        banner.restarting
+          ? []
+          : [
+              {
+                label: 'Diagnose',
+                testID: 'offline-diagnose',
+                onPress: () => setDiagnosticsOpen(true),
+              },
+            ]
+      }
     />
   );
 }

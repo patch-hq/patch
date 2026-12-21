@@ -7,6 +7,7 @@
 // pairing). The server's build is no longer shown here: it is on Updates →
 // Versions (settings.version.test.tsx).
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -255,10 +256,9 @@ describe('Settings — This device', () => {
     expect(loadCredential()).toBeNull();
     expect(teardown).toHaveBeenCalled();
     expect(routerMock.replace).toHaveBeenCalledWith('/pair');
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Revoke failed',
       message: 'HTTP 500',
-      buttons: undefined,
     });
   });
 
@@ -266,10 +266,9 @@ describe('Settings — This device', () => {
     const r = renderRN(<AccountDevice />);
     await confirmDeactivate(r.root);
     expect(api.revoke).not.toHaveBeenCalled();
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Revoke failed',
       message: 'this phone does not know its own surface id, so it could not be revoked',
-      buttons: undefined,
     });
     expect(teardown).toHaveBeenCalled();
     expect(routerMock.replace).toHaveBeenCalledWith('/pair');

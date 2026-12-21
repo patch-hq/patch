@@ -110,7 +110,7 @@ export function TvSection(): React.ReactElement {
                       void api
                         .revoke(t.id)
                         .then(load)
-                        .catch((e: Error) => reportFailure('Revoke', e));
+                        .catch((e: Error) => reportFailure('revoke', e));
                     }}
                   />
                 }

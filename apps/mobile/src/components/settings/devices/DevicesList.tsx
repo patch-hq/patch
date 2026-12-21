@@ -39,7 +39,7 @@ function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
               void api
                 .revoke(d.surfaceId)
                 .then(() => usePreferencesStore.getState().load())
-                .catch((e: Error) => reportFailure('Revoke', e));
+                .catch((e: Error) => reportFailure('revoke', e));
             }}
           />
         )
@@ -84,7 +84,7 @@ export function DevicesList(): React.ReactElement {
                         variant="quiet"
                         onPress={() => {
                           void Promise.all(unused.map((d) => api.revoke(d.surfaceId)))
-                            .catch((e: Error) => reportFailure('Revoke', e))
+                            .catch((e: Error) => reportFailure('revoke', e))
                             .finally(() => void usePreferencesStore.getState().load());
                         }}
                       />

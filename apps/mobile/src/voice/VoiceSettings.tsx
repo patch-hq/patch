@@ -19,7 +19,7 @@ export function VoiceSettings(): React.ReactElement {
   const signOut = async (): Promise<void> => {
     const failure = await deactivateThisDevice();
     router.replace(unpairedRoute());
-    if (failure !== null) reportFailure('Revoke', failure);
+    if (failure !== null) reportFailure('revoke', failure);
   };
   return (
     <SettingsPage title="Settings" testID="voice-settings">

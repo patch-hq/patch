@@ -3,6 +3,7 @@
 // refuses to overwrite a changed file, mode + panels, ask-about-this, comment,
 // export, and Word import.
 
+import { lastFailure } from './helpers/errorTitle';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
@@ -256,7 +257,7 @@ describe('saving', () => {
     const r = await open();
     type(r, 'my edit');
     await press(r, 'doc-save');
-    expect(__getLastAlert()).toMatchObject({
+    expect(lastFailure()).toMatchObject({
       title: 'Save failed',
       message: 'Connection: not connected',
     });
@@ -304,7 +305,7 @@ describe('mode', () => {
     const r = await open();
     await press(r, 'doc-mode-select');
     await press(r, 'doc-mode-select-option-comment');
-    expect(__getLastAlert()).toMatchObject({ title: 'Action failed', message: 'conflict: moved' });
+    expect(lastFailure()).toMatchObject({ title: 'Run failed', message: 'conflict: moved' });
     expect(hasText(r.root, 'Change')).toBe(true);
   });
 });
@@ -516,7 +517,7 @@ describe('export', () => {
     const r = await open();
     await press(r, 'doc-export');
     await press(r, 'doc-export-pdf');
-    expect(__getLastAlert()).toMatchObject({
+    expect(lastFailure()).toMatchObject({
       title: 'Export failed',
       message: 'browser_missing: no chromium',
     });

@@ -12,6 +12,6 @@ export async function toggleReach(): Promise<void> {
   try {
     await usePreferencesStore.getState().update({ reach: auto ? 'notify' : 'auto-notify' });
   } catch (e) {
-    reportFailure('Settings', e);
+    reportFailure('save settings', e);
   }
 }

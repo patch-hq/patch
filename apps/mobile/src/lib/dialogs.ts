@@ -1,11 +1,14 @@
 // What the app says through a system dialog: a failure, a notice, and a question before
 // something that cannot be undone. Wording and presentation live here and nowhere else.
 import { Alert } from 'react-native';
+import { errorCopy, type FailedVerb } from '@patch/wire';
+import { useUiStore } from '../stores/uiStore';
 
-/** "Revoke failed", with the error's own message under it. */
-export function reportFailure(what: string, error: unknown): void {
-  const message = error instanceof Error ? error.message : String(error);
-  Alert.alert(`${what.charAt(0).toUpperCase()}${what.slice(1)} failed`, message);
+/** A "Revoke failed" toast carrying the error's own message. */
+export function reportFailure(what: FailedVerb, error: unknown): void {
+  useUiStore
+    .getState()
+    .pushError(errorCopy.failed(what), { detail: error instanceof Error ? error : String(error) });
 }
 
 /** A fact the user should know, with no choice to make. */

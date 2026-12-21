@@ -5,6 +5,7 @@
 // exactly when the listJobs promise resolves, letting us also pin the
 // "Loading…" state itself, not just the settled result.
 
+import { lastFailure } from './helpers/errorTitle';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
@@ -21,7 +22,7 @@ import { JobList } from '../src/components/JobList';
 import { api } from '../src/api/rest';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { saveCachedJobs } from '@patch/client';
-import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { __clearLastAlert } from './stubs/react-native';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -77,10 +78,9 @@ describe('JobList — loading state', () => {
       await flush();
     });
     expect(hasText(r.root, 'Loading…')).toBe(false);
-    expect(__getLastAlert()).toEqual({
-      title: 'Load jobs failed',
+    expect(lastFailure()).toEqual({
+      title: 'Load failed',
       message: 'network down',
-      buttons: undefined,
     });
   });
 });
@@ -255,10 +255,9 @@ describe('JobList — job rows', () => {
     expect(switchesAfter[0]!.props.value).toBe(true);
     // The revert map also only touches the matching row.
     expect(switchesAfter.slice(1).map((s) => s.props.value)).toEqual(otherSwitchesBefore);
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Toggle failed',
       message: 'server rejected',
-      buttons: undefined,
     });
   });
 

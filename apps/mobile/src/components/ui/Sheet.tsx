@@ -48,7 +48,7 @@ export function Sheet({
           backgroundColor: colors.paperRaised,
           borderTopLeftRadius: radii.lg,
           borderTopRightRadius: radii.lg,
-          paddingTop: space.sm,
+          paddingTop: space.lg,
           paddingHorizontal: space.lg,
           paddingBottom: space.md + insets.bottom,
           maxHeight: '90%',
@@ -62,6 +62,7 @@ export function Sheet({
             height: 4,
             borderRadius: 2,
             backgroundColor: colors.divider,
+            marginTop: -space.sm,
             marginBottom: space.md,
           }}
         />

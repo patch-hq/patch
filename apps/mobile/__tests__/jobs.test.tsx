@@ -6,6 +6,7 @@
 // Re-fetches on focus (useFocusEffect fires once on mount under the
 // expo-router stub).
 
+import { lastFailure } from './helpers/errorTitle';
 import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -21,7 +22,7 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { __clearLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
@@ -161,10 +162,9 @@ describe('Jobs — loading + failure', () => {
       await flush();
     });
     expect(hasText(r.root, 'Loading…')).toBe(false);
-    expect(__getLastAlert()).toEqual({
-      title: 'Load jobs failed',
+    expect(lastFailure()).toEqual({
+      title: 'Load failed',
       message: 'network down',
-      buttons: undefined,
     });
   });
 });
@@ -294,10 +294,9 @@ describe('Jobs — job rows', () => {
     const switchesAfter = findAllHost(r.root, byType('Switch'));
     expect(switchesAfter[0]!.props.value).toBe(true); // reverted
     expect(switchesAfter.slice(1).map((s) => s.props.value)).toEqual(otherSwitchesBefore);
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Toggle failed',
       message: 'server rejected',
-      buttons: undefined,
     });
   });
 });

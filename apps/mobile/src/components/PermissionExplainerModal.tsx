@@ -4,8 +4,8 @@ import React from 'react';
 import { Text } from 'react-native';
 import { space, typography, useTheme } from '../lib/theme';
 import { Dialog } from './ui/Dialog';
+import { SheetActions, SheetButton } from './ui/SheetActions';
 import { SheetHeader } from './ui/SheetHeader';
-import { SettingsButton, ButtonRow } from './settings/ui';
 import { PERMISSION_EXPLAINERS, answerExplainer, usePermissionGate } from '../lib/permissionGate';
 
 export function PermissionExplainerModal(): React.ReactElement | null {
@@ -19,18 +19,19 @@ export function PermissionExplainerModal(): React.ReactElement | null {
       <Text style={{ ...typography.body, color: colors.ink, marginBottom: space.md }}>
         {copy.body}
       </Text>
-      <ButtonRow>
-        <SettingsButton
+      <SheetActions>
+        <SheetButton
           label="Not now"
           testID="permission-explainer-decline"
           onPress={() => answerExplainer(false)}
         />
-        <SettingsButton
+        <SheetButton
+          primary
           label="Continue"
           testID="permission-explainer-continue"
           onPress={() => answerExplainer(true)}
         />
-      </ButtonRow>
+      </SheetActions>
     </Dialog>
   );
 }

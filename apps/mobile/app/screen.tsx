@@ -104,7 +104,7 @@ export default function ScreenRoute(): React.ReactElement {
         javaScriptEnabled
         domStorageEnabled
         mediaPlaybackRequiresUserAction={false}
-        onError={(e) => reportFailure('Load the screen', e.nativeEvent.description)}
+        onError={(e) => reportFailure('load', e.nativeEvent.description)}
       />
     </View>
   );

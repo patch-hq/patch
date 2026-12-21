@@ -3,6 +3,7 @@
 // link, and per-row Archive/Delete. `jobs.test.tsx` covers the base
 // list/toggle behaviour; this file covers everything added for parity.
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -314,7 +315,7 @@ describe('Jobs tab — archive', () => {
       findHost(r.root, byTestId('job-run-now-j1')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()?.title).toBe('Run now failed');
+    expect(lastFailure()?.title).toBe('Run failed');
     expect(routerMock.push).not.toHaveBeenCalled();
   });
 
@@ -327,10 +328,9 @@ describe('Jobs tab — archive', () => {
       findHost(r.root, byTestId('job-archive-j1')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Archive failed',
       message: 'offline',
-      buttons: undefined,
     });
     // Reverted: still in the plain (ungrouped) list, not Archived.
     expect(hasText(r.root, 'Archived')).toBe(false);

@@ -1,10 +1,17 @@
-// A notice strip at the top of a list: lines of text, an optional status dot, and either the
-// whole strip tappable (`onPress`) or one labelled action at its end (`action`).
+// A notice strip: a tinted line of text with an optional status dot and right-aligned actions.
+// Tapping anywhere on it is `onPress`; each `actions` entry is its own 32dp button.
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { radii, space, typography, useTheme } from '../../lib/theme';
+import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 
-export type BannerTone = 'waiting' | 'accent';
+export type BannerTone = 'info' | 'warn' | 'danger' | 'muted';
+
+interface BannerAction {
+  label: string;
+  testID: string;
+  onPress: () => void;
+  disabled?: boolean;
+}
 
 export function Banner({
   testID,
@@ -13,7 +20,7 @@ export function Banner({
   dot = false,
   onPress,
   disabled = false,
-  action,
+  actions = [],
 }: {
   testID: string;
   tone: BannerTone;
@@ -22,54 +29,80 @@ export function Banner({
   dot?: boolean;
   onPress?: () => void;
   disabled?: boolean;
-  action?: { label: string; testID: string; onPress: () => void; disabled?: boolean };
+  actions?: readonly BannerAction[];
 }): React.ReactElement {
   const colors = useTheme();
-  const palette =
-    tone === 'waiting'
-      ? { ground: colors.waitingTint, edge: colors.waiting, ink: colors.waiting }
-      : { ground: colors.accentTint, edge: colors.leaf, ink: colors.leafSoft };
-  const style = {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    backgroundColor: palette.ground,
-    borderColor: palette.edge,
-    borderWidth: 1,
-    borderRadius: radii.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-    margin: space.sm,
-  } as const;
+  const palette = {
+    info: { ground: colors.accentTint, ink: colors.leafSoft, button: colors.paperRaised },
+    warn: { ground: colors.amberTint, ink: colors.amber, button: colors.paperRaised },
+    danger: { ground: colors.dangerTint, ink: colors.red, button: colors.paperRaised },
+    muted: { ground: colors.paperRaised, ink: colors.ink3, button: colors.paper },
+  }[tone];
   const body = (
     <>
       {dot ? (
         <View
           testID={`${testID}-dot`}
-          style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.edge }}
+          style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.ink }}
         />
       ) : null}
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         {lines.map((line) => (
-          <Text key={line} style={{ color: palette.ink, ...typography.meta }}>
+          <Text
+            key={line}
+            style={{
+              color: palette.ink,
+              fontFamily: fonts.body,
+              fontSize: textMin,
+              lineHeight: 20,
+            }}
+          >
             {line}
           </Text>
         ))}
       </View>
-      {action ? (
+      {actions.map((a) => (
         <Pressable
-          testID={action.testID}
+          key={a.testID}
+          testID={a.testID}
           accessibilityRole="button"
-          disabled={action.disabled === true}
-          onPress={action.onPress}
+          disabled={a.disabled === true}
+          onPress={a.onPress}
+          style={{
+            minHeight: 32,
+            paddingHorizontal: space.md,
+            borderRadius: radii.sm,
+            justifyContent: 'center',
+            backgroundColor: palette.button,
+            opacity: a.disabled === true ? 0.5 : 1,
+          }}
         >
-          <Text style={{ color: palette.ink, ...typography.meta, textDecorationLine: 'underline' }}>
-            {action.label}
+          <Text
+            style={{
+              color: palette.ink,
+              fontFamily: fonts.bodyBold,
+              fontSize: textMin,
+              lineHeight: 20,
+            }}
+          >
+            {a.label}
           </Text>
         </Pressable>
-      ) : null}
+      ))}
     </>
   );
+  const style = {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 40,
+    marginHorizontal: space.sm,
+    marginTop: space.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    borderRadius: radii.md,
+    backgroundColor: palette.ground,
+  } as const;
   if (onPress === undefined) {
     return (
       <View testID={testID} accessibilityRole="alert" style={style}>

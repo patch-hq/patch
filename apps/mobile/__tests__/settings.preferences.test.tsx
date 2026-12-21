@@ -5,6 +5,7 @@
 // than swallowing it. Voice's Speaking group is per host (the one picked in
 // the switcher) and writes that host with `host.settings`.
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -23,7 +24,7 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { __clearLastAlert } from './stubs/react-native';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { saveSettings } from '@patch/client';
 import { playCallSound } from '../src/lib/callSounds';
@@ -835,7 +836,7 @@ describe('Manager page', () => {
       findHost(r.root, byTestId('manager-home-move')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toMatchObject({
+    expect(lastFailure()).toMatchObject({
       title: 'Move failed',
       message: 'unknown_host: no host mac',
     });
@@ -977,7 +978,7 @@ describe('Manager page', () => {
       findHost(r.root, byTestId('manager-clear')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toMatchObject({ title: 'Clear the session failed', message });
+    expect(lastFailure()).toMatchObject({ title: 'Clear session failed', message });
   });
 
   it('address word saves a new word, and an emptied field returns to the saved one', async () => {

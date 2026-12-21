@@ -21,27 +21,30 @@ export function NeedsUpdateBanner(): React.ReactElement | null {
   if (!notice) return null;
   const press = (): void => {
     for (const hostId of notice.hostIds) {
-      sendToHost(hostId, { type: 'host.update', hostId }, 'Update');
+      sendToHost(hostId, { type: 'host.update', hostId }, 'update');
     }
     if (notice.updateServer) {
       setBusy(true);
       api.updateAll().catch((e: Error) => {
         setBusy(false);
-        reportFailure('Update', e);
+        reportFailure('update', e);
       });
     }
   };
   return (
     <Banner
       testID="needs-update"
-      tone="accent"
+      tone="warn"
+      dot
       lines={notice.lines}
-      action={{
-        label: busy ? 'Updating…' : 'Try again',
-        testID: 'needs-update-button',
-        disabled: busy,
-        onPress: press,
-      }}
+      actions={[
+        {
+          label: busy ? 'Updating…' : 'Try again',
+          testID: 'needs-update-button',
+          disabled: busy,
+          onPress: press,
+        },
+      ]}
     />
   );
 }

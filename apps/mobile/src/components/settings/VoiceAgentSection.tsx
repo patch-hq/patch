@@ -99,7 +99,7 @@ export function refreshVoiceCatalog(provider: CatalogProvider): void {
     sendToHost(
       h.hostId,
       { type: 'host.voice_catalog_refresh', hostId: h.hostId, provider },
-      'Refresh',
+      'update',
     );
   }
 }

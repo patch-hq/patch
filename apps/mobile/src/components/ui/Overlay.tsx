@@ -3,7 +3,7 @@
 import React from 'react';
 import { BackHandler, Modal, Pressable, useWindowDimensions, View } from 'react-native';
 import { registerOverlay } from '../../lib/stallWatchdog';
-import { space, useTheme } from '../../lib/theme';
+import { fixed, space } from '../../lib/theme';
 
 export type OverlayPlace = 'bottom' | 'center' | 'free';
 
@@ -40,7 +40,6 @@ export function Overlay({
   nonModal?: boolean;
   children: React.ReactNode;
 }): React.ReactElement | null {
-  const colors = useTheme();
   const { height } = useWindowDimensions();
 
   React.useEffect(() => {
@@ -66,7 +65,7 @@ export function Overlay({
         flex: 1,
         justifyContent: place === 'bottom' ? 'flex-end' : place === 'center' ? 'center' : undefined,
         padding: place === 'center' ? space.xl : 0,
-        backgroundColor: dim ? colors.shade : undefined,
+        backgroundColor: dim ? fixed.backdrop : undefined,
       }}
     >
       {children}

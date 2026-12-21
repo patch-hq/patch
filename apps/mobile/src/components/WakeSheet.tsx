@@ -11,6 +11,7 @@ import { useUiStore } from '../stores/uiStore';
 import { parseCustomSnooze } from '../lib/snooze';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
+import { SheetActions, SheetButton } from './ui/SheetActions';
 import { SheetHeader } from './ui/SheetHeader';
 import { errorCopy } from '@patch/wire';
 
@@ -119,21 +120,16 @@ export function WakeSheet({
           style={input}
         />
       )}
-      <Pressable
-        testID="wake-sheet-save"
-        accessibilityRole="button"
-        disabled={!valid || saving}
-        onPress={() => void save()}
-        style={{
-          alignItems: 'center',
-          padding: space.md,
-          borderRadius: radii.sm,
-          backgroundColor: colors.ink,
-          opacity: !valid || saving ? 0.4 : 1,
-        }}
-      >
-        <Text style={{ ...typography.secondary, color: colors.paperRaised }}>Save</Text>
-      </Pressable>
+      <SheetActions>
+        <SheetButton label="Cancel" onPress={onClose} />
+        <SheetButton
+          primary
+          testID="wake-sheet-save"
+          label="Save"
+          disabled={!valid || saving}
+          onPress={() => void save()}
+        />
+      </SheetActions>
     </Sheet>
   );
 }

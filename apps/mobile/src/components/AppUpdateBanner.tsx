@@ -32,7 +32,7 @@ export function AppUpdateBanner(): React.ReactElement | null {
   return (
     <Banner
       testID="app-update-banner"
-      tone="accent"
+      tone="info"
       lines={[text]}
       disabled={busy}
       onPress={() => void installApk(apk.url, apk.version)}

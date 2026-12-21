@@ -83,7 +83,7 @@ export default function HostFileEditor(): React.ReactElement {
           onConfirm: () => void load(),
         });
       } else {
-        reportFailure('Save', e);
+        reportFailure('save', e);
       }
     } finally {
       setSaving(false);

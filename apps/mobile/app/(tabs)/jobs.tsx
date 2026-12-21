@@ -203,7 +203,7 @@ export default function Jobs(): React.ReactElement {
         );
         setJobs(normalise(r.jobs as Array<Record<string, unknown>>));
       })
-      .catch((e: Error) => reportFailure('Load jobs', e))
+      .catch((e: Error) => reportFailure('load', e))
       .finally(() => setLoading(false));
   }, []);
 
@@ -218,7 +218,7 @@ export default function Jobs(): React.ReactElement {
     setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: on } : j)));
     const p = on ? api.enableJob(job.id) : api.disableJob(job.id);
     void p.catch((e: Error) => {
-      reportFailure('Toggle', e);
+      reportFailure('toggle', e);
       setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: !on } : j)));
     });
   };
@@ -228,7 +228,7 @@ export default function Jobs(): React.ReactElement {
   const archive = (job: JobShape, next: boolean): void => {
     setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, archived: next } : j)));
     void api.patchJob(job.id, { archived: next }).catch((e: Error) => {
-      reportFailure('Archive', e);
+      reportFailure('archive', e);
       setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, archived: !next } : j)));
     });
   };
@@ -239,7 +239,7 @@ export default function Jobs(): React.ReactElement {
     void api
       .runJob(job.id)
       .then(() => openEditor(job.id))
-      .catch((e: Error) => reportFailure('Run now', e));
+      .catch((e: Error) => reportFailure('run', e));
   };
 
   // Delete is permanent and asks first, the same confirmation the editor's
@@ -253,7 +253,7 @@ export default function Jobs(): React.ReactElement {
         void api
           .deleteJob(job.id)
           .then(() => setJobs((curr) => curr.filter((j) => j.id !== job.id)))
-          .catch((e: Error) => reportFailure('Delete', e));
+          .catch((e: Error) => reportFailure('delete', e));
       },
     });
   };

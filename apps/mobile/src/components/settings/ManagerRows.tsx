@@ -79,7 +79,7 @@ export function ManagerSession(): React.ReactElement {
             api
               .rotateChat(SPECIAL_THREAD_IDS.manager, { carry: false })
               .then(load)
-              .catch((e: Error) => reportFailure('Clear the session', e));
+              .catch((e: Error) => reportFailure('clear session', e));
           }}
         />
       }

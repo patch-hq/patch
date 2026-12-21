@@ -80,7 +80,7 @@ export default function Pair(): React.ReactElement {
 
   const shareLink = (): void => {
     Share.share({ message: SITE_URL }).catch((e: Error) => {
-      reportFailure('Share', e);
+      reportFailure('share', e);
     });
   };
 
