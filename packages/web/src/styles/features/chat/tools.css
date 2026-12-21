@@ -32,7 +32,7 @@
 .tool-summary {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   width: 100%;
   text-align: left;
   background: transparent;
@@ -69,7 +69,7 @@
 .tool-time {
   flex: none;
   margin-left: auto;
-  padding-left: 12px;
+  padding-left: var(--space-md);
   font-size: var(--text-min);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
@@ -146,7 +146,7 @@
 .tool-running {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   margin-left: auto;
   flex: none;
   font-size: var(--text-min);
@@ -176,7 +176,7 @@
 .tool-detail {
   font-family: var(--font-mono);
   font-size: var(--text-min);
-  padding: 4px 10px 10px 22px;
+  padding: var(--space-xs) 10px 10px 22px;
   border-top: 1px solid var(--bg-panel);
 }
 .tool-detail code {
@@ -195,7 +195,7 @@
 .tool-field-row {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .tool-field-key {
   flex: 0 0 auto;
@@ -255,7 +255,7 @@
 .tool-field-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
   min-width: 0;
 }
 .tool-field-item {
@@ -287,8 +287,8 @@
 .view-file-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--line);
 }
 .view-file-name {
@@ -313,7 +313,7 @@
 }
 .view-file-file .view-file-bar {
   border-bottom: none;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   color: var(--ink-3);
 }
 .view-file-size {
@@ -336,14 +336,14 @@ button.view-file-download {
   cursor: pointer;
 }
 .view-file-path {
-  padding: 0 10px 8px;
+  padding: 0 10px var(--space-sm);
   color: var(--ink-3);
   font-family: var(--font-mono);
   font-size: var(--text-min);
   overflow-wrap: anywhere;
 }
 .view-file-error {
-  padding: 4px 10px 8px;
+  padding: var(--space-xs) 10px var(--space-sm);
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -356,7 +356,7 @@ button.view-file-download {
 .view-file-more {
   display: block;
   width: 100%;
-  padding: 4px;
+  padding: var(--space-xs);
   border: none;
   border-top: 1px solid var(--line);
   background: none;
@@ -443,8 +443,8 @@ button.view-file-download {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 0 0 8px;
+  gap: var(--space-md);
+  padding: 0 0 var(--space-sm);
 }
 .diff-path {
   min-width: 0;
@@ -459,20 +459,20 @@ button.view-file-download {
   align-items: center;
   gap: 6px;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   color: var(--ink);
   font: inherit;
-  font-family: 'Figtree Variable', system-ui, sans-serif;
+  font-family: var(--font-body);
   cursor: pointer;
 }
 .diff-open-btn:hover {
   background: var(--bg-soft);
 }
 .diff-line {
-  padding: 0 4px;
+  padding: 0 var(--space-xs);
   border-radius: 2px;
 }
 .diff-sign {
@@ -538,8 +538,8 @@ button.view-file-download {
   background: var(--bg-panel);
   border: 1px solid var(--danger);
   border-radius: var(--radius-sm);
-  padding: 12px;
-  margin: 0 0 8px;
+  padding: var(--space-md);
+  margin: 0 0 var(--space-sm);
 }
 .hook-block-entry + .hook-block-entry {
   margin-top: 10px;
@@ -567,10 +567,10 @@ button.view-file-download {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .tool-blob-load {
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: none;
@@ -649,7 +649,7 @@ button.view-file-download {
 .mcp-app-error,
 .mcp-app-call-error {
   margin: 6px 0;
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   font-size: var(--text-min);
   color: var(--danger);
 }

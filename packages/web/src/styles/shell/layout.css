@@ -150,14 +150,14 @@
   align-items: flex-end;
   flex: 0 0 56px;
   box-sizing: border-box;
-  gap: 4px;
+  gap: var(--space-xs);
   padding: 0 10px;
   background: var(--bg-soft);
 }
 .tab-scroll {
   display: flex;
   align-items: flex-end;
-  gap: 4px;
+  gap: var(--space-xs);
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -209,7 +209,7 @@
   width: 200px;
   min-width: 44px;
   height: 36px;
-  padding: 0 8px 0 12px;
+  padding: 0 var(--space-sm) 0 var(--space-md);
   box-sizing: border-box;
   font-size: var(--text-min);
   color: var(--ink-3);
@@ -294,7 +294,7 @@
   align-self: flex-end;
   width: 28px;
   height: 28px;
-  margin: 0 4px 4px auto;
+  margin: 0 var(--space-xs) var(--space-xs) auto;
   padding: 0;
   color: var(--ink-2);
   background: none;

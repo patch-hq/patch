@@ -115,7 +115,7 @@
 .chip-popover-head {
   display: flex;
   justify-content: flex-end;
-  gap: 12px;
+  gap: var(--space-md);
   padding: 2px 10px 6px;
   color: var(--ink-3);
 }
@@ -143,7 +143,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   border-radius: var(--radius-sm);
 }
 .prow:hover {
@@ -204,8 +204,8 @@
 .goal-controls {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 10px;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 10px;
   overflow-wrap: anywhere;
 }
 .goal-controls-goal {
@@ -213,7 +213,7 @@
 }
 .goal-controls-actions {
   display: flex;
-  gap: 12px;
+  gap: var(--space-md);
 }
 /* The candidates the row measures before planning: laid out, never seen or reachable. */
 .chips-measure {

@@ -12,8 +12,8 @@
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 12px;
+  gap: var(--space-sm);
+  padding: var(--space-xs) var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   /* White field so it reads as editable against the panel (spec/14 § Palette). */
@@ -51,8 +51,4 @@
    blank blob — so only unselected chips fade; the fill speaks for itself. */
 .chip:disabled:not(.selected) {
   opacity: 0.5;
-}
-.chip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }

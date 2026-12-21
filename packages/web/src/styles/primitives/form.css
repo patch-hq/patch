@@ -11,7 +11,7 @@
 /* Group label — also the nav's group headings and a memory project's name. */
 .set-label {
   display: block;
-  margin: 0 0 8px 2px;
+  margin: 0 0 var(--space-sm) 2px;
   font-size: var(--text-min);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -29,7 +29,7 @@
   align-items: center;
   gap: 14px;
   min-height: 52px;
-  padding: 13px 16px;
+  padding: 13px var(--space-lg);
 }
 .set-row.stack {
   flex-direction: column;
@@ -70,7 +70,7 @@
    rather than squeezing the text to nothing. */
 .set-row-head.wrap {
   flex-wrap: wrap;
-  gap: 8px 14px;
+  gap: var(--space-sm) 14px;
 }
 /* The label claims ~10em before the control drops below it, at every width:
    the settings pane can be narrow beside the sidebar on a wide window. */
@@ -84,7 +84,7 @@
 .set-row-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-weight: 500;
   color: var(--ink);
   font-size: var(--text-min);
@@ -113,7 +113,7 @@
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-sm);
   flex: none;
   max-width: 100%;
   margin-left: auto;
@@ -140,7 +140,7 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm);
   letter-spacing: 0.04em;
-  padding: 2px 8px;
+  padding: 2px var(--space-sm);
   border-radius: var(--radius-sm);
   background: var(--bg-soft);
 }
@@ -153,7 +153,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .set-grow {
   flex: 1;
@@ -164,7 +164,7 @@
   justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .set-actions.start {
   justify-content: flex-start;
@@ -175,7 +175,7 @@
 .set-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .set-error {
   color: var(--danger);
@@ -201,7 +201,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 14px;
+  padding: var(--space-xs) 14px;
   border: 0;
   border-radius: var(--radius-pill);
   background: none;
@@ -219,7 +219,7 @@
 .set-pills {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .set-pills button {
   padding: 3px 10px;
@@ -266,9 +266,9 @@
 .set-bars {
   display: grid;
   grid-template-columns: 6em minmax(60px, 1fr) 3em 12em;
-  gap: 4px 12px;
+  gap: var(--space-xs) var(--space-md);
   align-items: center;
-  margin-top: 8px;
+  margin-top: var(--space-sm);
   color: var(--ink-3);
   font-size: var(--text-min);
 }

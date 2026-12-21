@@ -14,7 +14,7 @@
 }
 .seq-list {
   list-style: none;
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-md);
   padding: 0;
 }
 .seq-item {

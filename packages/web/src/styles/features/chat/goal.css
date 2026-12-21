@@ -14,7 +14,7 @@
   flex-direction: column;
 }
 .g-seq {
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .g-seq > li,
 .g-list li,
@@ -35,7 +35,7 @@
 }
 .g-seq .sub {
   margin: 6px 0 2px;
-  gap: 4px;
+  gap: var(--space-xs);
   color: var(--ink-3);
 }
 .g-seq .sub li.done .m {
@@ -51,7 +51,7 @@
   color: var(--ink-3);
 }
 .g-foot .status-link {
-  margin-left: 8px;
+  margin-left: var(--space-sm);
 }
 
 /* Goal editor (spec/04 § Goals): the modal, the snooze step and the job editor share it. */
@@ -76,7 +76,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px 14px 10px;
+  padding: var(--space-md) 14px 10px;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--bg-elevated);
@@ -203,7 +203,7 @@
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
   align-items: start;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .ge-opt > .l {
   padding-top: 6px;
@@ -211,7 +211,7 @@
 }
 .ge-opt select,
 .ge-cadence input {
-  padding: 5px 8px;
+  padding: 5px var(--space-sm);
   font: inherit;
   color: var(--ink);
   background: var(--bg-elevated);
@@ -222,7 +222,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .ge-cadence input {
   width: 72px;
@@ -249,8 +249,8 @@
 .ny-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px 6px;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg) 6px;
   font-weight: 600;
   color: var(--amber);
 }
@@ -263,11 +263,11 @@
   color: var(--ink-3);
 }
 .ny .modal-actions {
-  padding: 0 12px 10px;
+  padding: 0 var(--space-md) 10px;
 }
 .ny .g-list {
   gap: 6px;
-  padding: 2px 16px 12px;
+  padding: 2px var(--space-lg) var(--space-md);
   max-height: 40vh;
   overflow-y: auto;
 }

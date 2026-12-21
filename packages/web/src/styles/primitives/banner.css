@@ -10,8 +10,8 @@
 .banner {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 8px 16px;
+  gap: var(--space-md);
+  padding: var(--space-sm) var(--space-lg);
   font-size: var(--text-min);
   line-height: 1.4;
   background: var(--banner-bg);
@@ -39,7 +39,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .banner:not(.banner-muted) .banner-text::before {
   content: '';
@@ -53,7 +53,7 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   margin-left: auto;
 }
 .banner a {

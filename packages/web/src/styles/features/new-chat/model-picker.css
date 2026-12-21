@@ -76,7 +76,7 @@
   width: max-content;
   max-width: min(360px, calc(100vw - 32px));
   display: block;
-  padding: 8px;
+  padding: var(--space-sm);
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -97,7 +97,7 @@
   z-index: var(--z-popover);
 }
 .model-group-label {
-  padding: 8px 8px 2px;
+  padding: var(--space-sm) var(--space-sm) 2px;
   color: var(--ink-3);
   font-size: var(--text-min);
   font-weight: 600;
@@ -110,13 +110,13 @@
 /* The list is loaded from the host's live catalogue, so the pop-up has a
    loading and an error state — NO FALLBACK list to show instead. */
 .model-popup-status {
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   color: var(--text-muted);
   font-size: var(--text-min);
 }
 .model-option {
   justify-content: space-between;
-  padding: 8px;
+  padding: var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-2);
   white-space: normal;
@@ -158,7 +158,7 @@
    Model). Only the chat header uses it — at spawn there is no "next turn" to
    distinguish from. */
 .model-popup-note {
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   color: var(--text-muted);
   font-size: var(--text-min);
 }
@@ -174,7 +174,7 @@
 .new-chat-make-default {
   background: none;
   border: 0;
-  padding: 0 4px;
+  padding: 0 var(--space-xs);
   font: inherit;
   font-size: var(--text-min);
   color: var(--text-muted);

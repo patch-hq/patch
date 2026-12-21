@@ -16,9 +16,9 @@
   align-items: center;
   /* A second line (preview, project, status) reads as part of the title above
      it, so the lines sit together. */
-  column-gap: 8px;
+  column-gap: var(--space-sm);
   row-gap: 0;
-  padding: 8px 14px;
+  padding: var(--space-sm) 14px;
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
   border-radius: var(--radius);
   color: var(--ink);
@@ -33,7 +33,7 @@
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 /* The shared top-right slot: same cell, same top, same right edge. */
 .row-when,
@@ -102,7 +102,7 @@
   align-items: center;
   gap: 6px;
   margin: 0 var(--sb-inset-right) 6px var(--sb-inset);
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   border-radius: var(--radius);
   background: var(--accent-tint);
   border: 1px solid var(--accent-soft);
@@ -131,9 +131,9 @@
 .sb-manager {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   margin: 6px var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 0 4px 0 0;
+  padding: 0 var(--space-xs) 0 0;
   border: 1px solid var(--accent-soft);
   border-radius: var(--radius);
   background: var(--accent-tint);
@@ -152,8 +152,8 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 4px 6px 10px;
+  gap: var(--space-sm);
+  padding: 6px var(--space-xs) 6px 10px;
   color: inherit;
   text-decoration: none;
 }
@@ -235,7 +235,7 @@
 }
 
 .sb-folder {
-  margin-top: 12px;
+  margin-top: var(--space-md);
 }
 .folder-head {
   text-transform: uppercase;
@@ -243,7 +243,7 @@
   font-size: var(--text-min);
   font-weight: 600;
   color: var(--ink-3);
-  padding: 8px 20px 4px;
+  padding: var(--space-sm) 20px var(--space-xs);
   /* The row's action buttons (22px) show only on hover; the header keeps their
      height so the rows below do not jump when the pointer arrives. */
   min-height: 34px;
@@ -279,7 +279,7 @@
 .row-tools {
   display: none;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 /* Keyboard parity for the reveal (spec/14 § Row tools) — the tools are reachable
    by focus as well as hover, the same rule `.msg-edit` follows. That selector is
@@ -424,7 +424,7 @@ a.drop-target,
   grid-template-columns: 18px 1fr auto;
   grid-template-rows: minmax(24px, auto);
   align-items: center;
-  column-gap: 8px;
+  column-gap: var(--space-sm);
   padding: 6px 14px;
   margin: 2px var(--sb-inset-right) 0 var(--sb-inset);
   border-radius: var(--radius);
@@ -511,7 +511,7 @@ a.drop-target,
   padding-left: 40px;
 }
 .task-chats {
-  margin-bottom: 4px;
+  margin-bottom: var(--space-xs);
 }
 /* Typing a new task in place. */
 .task-new .task-tick {
@@ -536,7 +536,7 @@ a.drop-target,
   gap: 6px;
   width: calc(100% - 40px);
   margin: 6px 20px 14px;
-  padding: 10px 0 4px;
+  padding: 10px 0 var(--space-xs);
   border: 0;
   border-top: 1px solid var(--line-soft);
   background: transparent;
@@ -557,7 +557,7 @@ a.drop-target,
   display: grid;
   grid-template-columns: 18px 1fr;
   align-items: center;
-  column-gap: 8px;
+  column-gap: var(--space-sm);
   width: calc(100% - var(--sb-inset) - var(--sb-inset-right));
   margin: 2px var(--sb-inset-right) 6px var(--sb-inset);
   padding: 6px 14px;
@@ -668,7 +668,7 @@ a.drop-target,
   margin-bottom: 6px;
 }
 .drop-slot-area {
-  margin: 8px 12px;
+  margin: var(--space-sm) var(--space-md);
   padding-left: 26px;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -686,7 +686,7 @@ a.drop-target,
 }
 .sb-autoscroll.is-up {
   align-items: flex-start;
-  padding-top: 4px;
+  padding-top: var(--space-xs);
   border-top: 2px solid var(--accent);
   background: linear-gradient(
     to bottom,
@@ -696,7 +696,7 @@ a.drop-target,
 }
 .sb-autoscroll.is-down {
   align-items: flex-end;
-  padding-bottom: 4px;
+  padding-bottom: var(--space-xs);
   border-bottom: 2px solid var(--accent);
   background: linear-gradient(
     to top,

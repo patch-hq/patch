@@ -7,7 +7,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  padding: 20px 24px;
+  padding: 20px var(--space-xl);
   min-width: 320px;
   max-width: calc(100vw - 24px);
   text-align: center;
@@ -28,7 +28,7 @@
   font-family: var(--font-mono);
   font-size: 36px;
   letter-spacing: 0.25em;
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-lg);
   user-select: all;
 }
 .signin-buttons {
@@ -40,7 +40,7 @@
   background: var(--accent);
   color: var(--on-accent);
   border: 0;
-  padding: 8px 18px;
+  padding: var(--space-sm) 18px;
   border-radius: var(--radius);
   cursor: pointer;
 }
@@ -57,12 +57,12 @@
 .signin-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   flex-wrap: wrap;
   align-self: stretch;
   max-width: 560px;
-  margin: 4px 0 8px;
-  padding: 12px 14px;
+  margin: var(--space-xs) 0 var(--space-sm);
+  padding: var(--space-md) 14px;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -113,7 +113,7 @@
   box-sizing: border-box;
   font-family: var(--font-mono);
   font-size: var(--text-min);
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);

@@ -13,7 +13,7 @@
   box-sizing: border-box;
   width: 100%;
   height: 100%;
-  padding: 24px;
+  padding: var(--space-xl);
   border: 0;
   outline: none;
   resize: none;
@@ -32,7 +32,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow);
-  padding: 6px 12px;
+  padding: 6px var(--space-md);
   font-size: var(--text-min);
   font-weight: 500;
   color: var(--accent-strong);
@@ -44,7 +44,7 @@
 .document-editor-selection-popover {
   z-index: var(--z-dropdown);
   display: flex;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .document-editor-selection-popover .document-editor-ask-popover {
   position: static;
@@ -60,7 +60,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow);
-  padding: 8px;
+  padding: var(--space-sm);
   width: 260px;
 }
 .document-editor-comment-form textarea {
@@ -72,7 +72,7 @@
   background: var(--bg-panel);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
 }
 .document-editor-comment-form-actions {
   display: flex;
@@ -96,12 +96,12 @@
   min-height: 0;
   overflow: auto;
   background: var(--bg-elevated);
-  padding: 12px 16px;
+  padding: var(--space-md) var(--space-lg);
 }
 .doc-panel-empty {
   color: var(--ink-3);
   font-size: var(--text-min);
-  padding: 12px 0;
+  padding: var(--space-md) 0;
 }
 .doc-panel-header {
   display: flex;
@@ -109,11 +109,11 @@
   justify-content: space-between;
   font-size: var(--text-min);
   color: var(--ink-2);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-sm);
 }
 .doc-panel-header-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .doc-suggestions-list,
 .doc-threads-list {
@@ -127,7 +127,7 @@
 .doc-suggestion {
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -165,7 +165,7 @@
 .doc-thread {
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
 }
 .doc-thread-resolved {
   opacity: 0.6;
@@ -182,7 +182,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .doc-comment {
   font-size: var(--text-min);
@@ -200,7 +200,7 @@
 .doc-thread-footer {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .doc-thread-reply {
   display: flex;
@@ -213,13 +213,13 @@
   background: var(--bg-panel);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
-  padding: 4px 8px;
+  padding: var(--space-xs) var(--space-sm);
   color: var(--ink);
 }
 .doc-history-layout {
   display: flex;
   height: 100%;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .doc-history-list {
   list-style: none;
@@ -261,7 +261,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .doc-history-content {
   flex: 1;

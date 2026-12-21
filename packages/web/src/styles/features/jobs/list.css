@@ -5,20 +5,20 @@
   flex: 1;
   overflow-y: auto;
   background: var(--bg-elevated);
-  padding: 16px 28px 40px;
+  padding: var(--space-lg) 28px 40px;
   container-type: inline-size;
 }
 
 .jl-toolbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: var(--space-md);
+  margin-bottom: var(--space-sm);
 }
 .jl-search {
   flex: 0 1 442px;
   min-width: 0;
-  padding: 9px 12px;
+  padding: 9px var(--space-md);
   font: inherit;
   font-size: var(--text-sm);
   color: var(--ink);
@@ -53,13 +53,13 @@
   color: var(--ink);
 }
 .jl-empty {
-  margin: 24px 0;
+  margin: var(--space-xl) 0;
   color: var(--ink-3);
 }
 
 .jl {
   list-style: none;
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-md);
   padding: 0;
   background: var(--bg-elevated);
   border: 1px solid var(--line-soft);
@@ -73,7 +73,7 @@
   display: grid;
   grid-template-columns: minmax(0, 2.4fr) 150px minmax(0, 1.3fr) 90px 44px 32px;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-lg);
   padding: 14px 18px;
   border-top: 1px solid var(--line-soft);
 }
@@ -189,7 +189,7 @@
 .jl-footer {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-md);
   margin-top: 28px;
 }
 .jl-link,
@@ -209,24 +209,24 @@
 }
 
 .jf-menu {
-  gap: 12px;
+  gap: var(--space-md);
   box-sizing: border-box;
   width: 320px;
   max-width: calc(100vw - 16px);
-  padding: 12px;
+  padding: var(--space-md);
   box-shadow: var(--shadow-lg);
 }
 .jf-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .jf-label {
   font-size: var(--text-min);
   color: var(--ink-3);
 }
 .jf-select {
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   font: inherit;
   font-size: var(--text-sm);
   color: var(--ink);
@@ -258,7 +258,7 @@
     grid-template-areas:
       'name last toggle more'
       'when when when more';
-    row-gap: 4px;
+    row-gap: var(--space-xs);
     gap: 10px;
   }
   .jr-name {
