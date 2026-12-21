@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TimerRinger, ringText, type RingingTimer } from './timer-ring';
+import { TimerRinger, TimerSounds, ringText, type RingingTimer } from './timer-ring';
 
 const timer = (over: Partial<RingingTimer> = {}): RingingTimer => ({
   id: 'a1',
@@ -72,4 +72,27 @@ test('a timer that stops ringing is withdrawn; the repeat stops with the last on
 
 test('names an unlabelled alarm', () => {
   assert.deepEqual(ringText({ label: '', kind: 'alarm' }), { title: 'Alarm', body: 'Time is up' });
+});
+
+test('a timer plays one sound at a time, and every way it stops kills it', () => {
+  const killed: string[] = [];
+  const player = (name: string) => ({ kill: () => killed.push(name) });
+  const sounds = new TimerSounds();
+  sounds.play('t1', () => player('first'));
+  sounds.play('t1', () => player('second'));
+  assert.deepEqual(killed, ['first']);
+  assert.equal(sounds.size, 1);
+  sounds.play('t2', () => player('other'));
+  sounds.silence('t1');
+  assert.deepEqual(killed, ['first', 'second']);
+  sounds.silenceAll();
+  assert.deepEqual(killed, ['first', 'second', 'other']);
+  assert.equal(sounds.size, 0);
+});
+
+test('a sound that could not start is not held', () => {
+  const sounds = new TimerSounds();
+  sounds.play('t1', () => undefined);
+  assert.equal(sounds.size, 0);
+  sounds.silenceAll();
 });
