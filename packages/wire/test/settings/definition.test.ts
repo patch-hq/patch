@@ -23,7 +23,6 @@ import {
   FLUX_EOT_TIMEOUT_MS_MAX,
   FLUX_EOT_TIMEOUT_MS_MIN,
 } from '../../src/flux.js';
-import { LEGACY_PROMPT_FIELDS } from '../../src/prompts/legacy.js';
 import {
   SETTINGS,
   SETTINGS_GROUPS,
@@ -49,7 +48,25 @@ const RETIRED = [
   'quietHoursEnd',
   'harnessClaudeMdEnabled',
   'harnessBrowserToolsEnabled',
-  ...LEGACY_PROMPT_FIELDS,
+  'managerPrompt',
+  'managerVoicePrompt',
+  'voiceInstructions',
+  'voiceGuestPrompt',
+  'voiceRelayHandoffAnswer',
+  'voiceRelayChatReply',
+  'voiceRelayUnprompted',
+  'voiceRelayFailure',
+  'voiceDirectCallReply',
+  'goalGuidance',
+  'meetingNowPrompt',
+  'meetingNotesPrompt',
+  'meetingActionsPrompt',
+  'watchCheckInPrompt',
+  'questionExpiredPrompt',
+  'jobAutonomyPrompt',
+  'harnessSystemPrompt',
+  'harnessToolsPrompt',
+  'toolPromptOverrides',
 ];
 
 describe('the settings definition', () => {

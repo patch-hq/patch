@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SHARED_SETTINGS, LEGACY_PROMPT_FIELDS, SharedSettings } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, SharedSettings } from '@patch/wire';
 import { SETTINGS } from '@patch/wire/settings';
 import { CLI_SETTINGS } from '../src/commands/settingKeys.js';
 import { settingPatch } from '../src/commands/settings.js';
@@ -25,7 +25,25 @@ const RETIRED = new Set<string>([
   'sweepSpeak',
   'chatNameInterval',
   'linkSummaryPrompt',
-  ...LEGACY_PROMPT_FIELDS.map((f) => f.field),
+  'managerPrompt',
+  'managerVoicePrompt',
+  'voiceInstructions',
+  'voiceGuestPrompt',
+  'voiceRelayHandoffAnswer',
+  'voiceRelayChatReply',
+  'voiceRelayUnprompted',
+  'voiceRelayFailure',
+  'voiceDirectCallReply',
+  'goalGuidance',
+  'meetingNowPrompt',
+  'meetingNotesPrompt',
+  'meetingActionsPrompt',
+  'watchCheckInPrompt',
+  'questionExpiredPrompt',
+  'jobAutonomyPrompt',
+  'harnessSystemPrompt',
+  'harnessToolsPrompt',
+  'toolPromptOverrides',
 ]);
 
 /** Settings with their own commands or editors, not a single value to set. */
