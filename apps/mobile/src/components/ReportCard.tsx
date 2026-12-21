@@ -34,7 +34,7 @@ export function ReportCard({
     justifyContent: 'center' as const,
     gap: space.xs,
     minHeight: 44,
-    borderRadius: radii.md,
+    borderRadius: radii.radius,
     borderWidth: 1,
     borderColor: colors.divider,
   };

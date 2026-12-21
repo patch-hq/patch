@@ -125,7 +125,7 @@ function QuestionFooter({
           style={{
             flex: 1,
             backgroundColor: submit.disabled ? colors.divider : colors.leaf,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingVertical: space.md,
             alignItems: 'center',
           }}
@@ -140,7 +140,7 @@ function QuestionFooter({
           flex: submit ? undefined : 1,
           paddingVertical: space.md,
           paddingHorizontal: space.md,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           backgroundColor: colors.paperRaised,
           alignItems: 'center',
         }}
@@ -318,7 +318,7 @@ function answerField(colors: ReturnType<typeof useTheme>) {
     ...typography.body,
     color: colors.ink,
     backgroundColor: colors.paperRaised,
-    borderRadius: radii.md,
+    borderRadius: radii.radius,
     padding: space.sm,
     marginTop: space.sm,
   } as const;

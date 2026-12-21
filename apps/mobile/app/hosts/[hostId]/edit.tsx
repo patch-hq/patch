@@ -131,7 +131,7 @@ export default function HostFileEditor(): React.ReactElement {
               paddingHorizontal: space.md,
               paddingVertical: space.xs,
               marginRight: space.xs,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               backgroundColor: dirty ? colors.leaf : colors.paperRaised,
               opacity: saving ? 0.6 : 1,
             }}

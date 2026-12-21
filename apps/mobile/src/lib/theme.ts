@@ -151,7 +151,7 @@ export function useTheme(): ThemeColors {
 // pills and segmented controls.
 export const radii = {
   sm: 6,
-  md: 10,
+  radius: 10,
   lg: 16,
   pill: 999,
 } as const;

@@ -257,7 +257,7 @@ export function FolderPickerSheet({
             gap: space.sm,
             paddingHorizontal: space.md,
             height: 48,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.paper,
           }}
         >
@@ -320,7 +320,7 @@ export function FolderPickerSheet({
                 color: colors.ink,
                 paddingHorizontal: space.md,
                 height: 44,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 backgroundColor: colors.paper,
               }}
             />

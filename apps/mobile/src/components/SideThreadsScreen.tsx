@@ -160,7 +160,7 @@ export function SideThreadsScreen({ chatId }: { chatId: string }): React.ReactEl
             style={{
               paddingHorizontal: space.md,
               paddingVertical: space.sm,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               backgroundColor: resolvedActive === DRAFT_TAB_ID ? colors.accentTint : 'transparent',
             }}
           >
@@ -207,7 +207,7 @@ function ThreadTab({
         gap: space.xs,
         paddingHorizontal: space.md,
         paddingVertical: space.sm,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         backgroundColor: active ? colors.accentTint : 'transparent',
       }}
     >
@@ -261,7 +261,7 @@ function DraftPane({
             flex: 1,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.md,
             paddingVertical: space.sm,
             color: colors.ink,
@@ -273,7 +273,7 @@ function DraftPane({
           onPress={send}
           style={{
             backgroundColor: colors.leaf,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.lg,
             justifyContent: 'center',
           }}
@@ -352,7 +352,7 @@ function ThreadPane({
             testID="side-threads-permission-card"
             style={{
               backgroundColor: colors.waitingTint,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               padding: space.md,
               marginBottom: space.sm,
             }}
@@ -419,7 +419,7 @@ function ThreadPane({
               style={{
                 borderWidth: 1,
                 borderColor: colors.divider,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 paddingHorizontal: space.md,
                 justifyContent: 'center',
               }}
@@ -434,7 +434,7 @@ function ThreadPane({
             style={{
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.md,
               justifyContent: 'center',
               opacity: branch.sentBack ? 0.5 : 1,
@@ -456,7 +456,7 @@ function ThreadPane({
               flex: 1,
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.md,
               paddingVertical: space.sm,
               color: colors.ink,
@@ -468,7 +468,7 @@ function ThreadPane({
             onPress={send}
             style={{
               backgroundColor: colors.leaf,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.lg,
               justifyContent: 'center',
             }}

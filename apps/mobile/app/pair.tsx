@@ -162,7 +162,7 @@ export default function Pair(): React.ReactElement {
           flex: 1,
           color: colors.ink,
           backgroundColor: colors.paper,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           paddingHorizontal: space.md,
           paddingVertical: space.sm,
         }}
@@ -176,7 +176,7 @@ export default function Pair(): React.ReactElement {
           backgroundColor: colors.leaf,
           paddingHorizontal: space.lg,
           justifyContent: 'center',
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
         }}
       >
         <Text style={{ color: colors.onAccent, fontFamily: fonts.bodyMedium }}>Pair</Text>

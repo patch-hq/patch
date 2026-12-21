@@ -74,7 +74,7 @@ function LiveMark(): React.ReactElement {
                 ...typography.meta,
                 color: colors.paperRaised,
                 backgroundColor: colors.ink,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 overflow: 'hidden',
                 paddingHorizontal: space.sm,
                 paddingVertical: space.xs,

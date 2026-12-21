@@ -100,7 +100,7 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
         marginTop: space.md,
         paddingVertical: space.xs,
         paddingHorizontal: space.sm,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         backgroundColor: colors.leaf,
       }}
     >

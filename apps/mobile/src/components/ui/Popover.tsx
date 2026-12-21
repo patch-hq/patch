@@ -43,7 +43,7 @@ export function Popover({
           position: 'absolute',
           ...place,
           backgroundColor: colors.paperRaised,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,
           paddingVertical: space.xs,

@@ -169,7 +169,7 @@ export function RequestsTab({ address }: { address: string }): React.ReactElemen
             backgroundColor: colors.paperRaised,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.md,
             paddingVertical: space.sm,
           }}

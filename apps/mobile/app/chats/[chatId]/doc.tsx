@@ -318,7 +318,7 @@ export default function ChatDoc(): React.ReactElement {
                 paddingHorizontal: space.md,
                 paddingVertical: space.xs,
                 marginRight: space.xs,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 backgroundColor: dirty ? colors.leaf : colors.paperRaised,
                 opacity: saving ? 0.6 : 1,
               }}
@@ -360,7 +360,7 @@ export default function ChatDoc(): React.ReactElement {
               alignSelf: 'flex-start',
               paddingHorizontal: space.md,
               paddingVertical: space.xs,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               backgroundColor: colors.paperRaised,
             }}
           >
@@ -481,7 +481,7 @@ export default function ChatDoc(): React.ReactElement {
                     color: colors.ink,
                     borderWidth: 1,
                     borderColor: colors.divider,
-                    borderRadius: radii.md,
+                    borderRadius: radii.radius,
                     paddingHorizontal: space.sm,
                     paddingVertical: space.xs,
                   }}
@@ -549,7 +549,7 @@ function SelectionButton({
       style={{
         paddingHorizontal: space.md,
         paddingVertical: space.xs,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         borderColor: colors.leaf,
       }}

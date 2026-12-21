@@ -60,7 +60,7 @@ export function LifecycleToolbar({
             color: colors.ink,
             paddingVertical: space.sm,
             paddingHorizontal: space.md,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.paperRaised,
           }}
         />

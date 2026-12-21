@@ -29,7 +29,7 @@ export function DecisionRecordCard({
         marginBottom: space.sm,
         gap: space.xs,
         padding: space.md,
-        borderRadius: radii.md + 4,
+        borderRadius: radii.radius + 4,
         borderWidth: 1,
         borderColor: colors.lineSoft,
         backgroundColor: colors.paperRaised,

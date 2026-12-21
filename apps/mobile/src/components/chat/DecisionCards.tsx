@@ -442,7 +442,7 @@ function DecisionCard({
             style={{
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md + 2,
+              borderRadius: radii.radius + 2,
               backgroundColor: colors.paper,
             }}
           >

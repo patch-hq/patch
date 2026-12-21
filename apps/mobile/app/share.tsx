@@ -100,7 +100,11 @@ export default function Share(): React.ReactElement | null {
       {pending.text !== null ? (
         <View style={{ paddingHorizontal: space.lg, marginTop: space.sm }}>
           <ScrollView
-            style={{ maxHeight: 96, borderRadius: radii.md, backgroundColor: colors.accentTint }}
+            style={{
+              maxHeight: 96,
+              borderRadius: radii.radius,
+              backgroundColor: colors.accentTint,
+            }}
           >
             <Text testID="share-text" style={{ color: colors.ink2, padding: space.md }}>
               {pending.text}
@@ -158,7 +162,7 @@ export default function Share(): React.ReactElement | null {
           marginHorizontal: space.lg,
           paddingVertical: space.sm,
           paddingHorizontal: space.md,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           backgroundColor: pressed ? colors.accentSoft : colors.accentTint,
         })}
       >
@@ -179,7 +183,7 @@ export default function Share(): React.ReactElement | null {
           marginHorizontal: space.lg,
           marginBottom: space.xs,
           paddingHorizontal: space.sm,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,
           backgroundColor: colors.paperRaised,

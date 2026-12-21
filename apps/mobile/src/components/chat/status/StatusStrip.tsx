@@ -22,7 +22,7 @@ function Chip({ chip, onPress }: { chip: StatusChip; onPress: () => void }): Rea
         minHeight: 36,
         maxWidth: 220,
         paddingHorizontal: space.md,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         backgroundColor: running ? colors.accentTint : colors.paperRaised,
       }}
     >

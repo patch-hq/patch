@@ -36,7 +36,7 @@ export function TimeZoneOffer(): React.ReactElement | null {
         // The top, below the status bar: the bottom is the tab bar and the system navigation bar.
         top: insets.top + space.md,
         padding: space.md,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         borderColor: colors.divider,
         backgroundColor: colors.paperRaised,

@@ -61,7 +61,7 @@ function TextButton({
       style={({ pressed }) => ({
         paddingHorizontal: space.md,
         paddingVertical: space.xs,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         borderColor: primary ? colors.leaf : colors.divider,
         backgroundColor: pressed ? colors.accentTint : 'transparent',
@@ -207,7 +207,7 @@ function ThreadCard({
               color: colors.ink,
               borderWidth: 1,
               borderColor: colors.divider,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               paddingHorizontal: space.sm,
               paddingVertical: space.xs,
             }}

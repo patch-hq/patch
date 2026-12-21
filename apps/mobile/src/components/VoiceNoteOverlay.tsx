@@ -199,7 +199,7 @@ export function VoiceNoteOverlay(): React.ReactElement | null {
               backgroundColor: colors.leaf,
               paddingHorizontal: space.md,
               paddingVertical: space.sm,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               marginLeft: space.sm,
               opacity: state === 'sending' ? 0.4 : 1,
             }}

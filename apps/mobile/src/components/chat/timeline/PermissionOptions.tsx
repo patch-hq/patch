@@ -66,7 +66,7 @@ export function PermissionOptions({
             ...typography.body,
             color: colors.ink,
             backgroundColor: colors.bgSoft,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             padding: space.md,
           }}
         />

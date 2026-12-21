@@ -384,7 +384,7 @@ export function CallStrip(): React.ReactElement | null {
             gap: 6,
             paddingVertical: 10,
             paddingHorizontal: 14,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             borderWidth: 1,
             borderColor: colors.divider,
             backgroundColor: colors.bgElevated,
