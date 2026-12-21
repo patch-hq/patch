@@ -2,7 +2,7 @@
 // One row per wait: the chat, what it is waiting for (a time, or a trigger
 // firing) and what it will do then. Click a row to open the chat.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
