@@ -18,7 +18,6 @@ import {
   chooseView,
   clockText,
   deviceIdOf,
-  formatLeft,
   leftMs,
   pickActive,
   timerName,
@@ -44,7 +43,7 @@ import { reportCallToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { getActiveWs } from '../api/ws.js';
-import { useChatStore } from '@patch/client';
+import { formatDuration, useChatStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -379,7 +378,7 @@ function syncBubbles(shown: readonly ScreenTimer[], now: number): void {
       bubblesEl.append(b.root);
     }
     b.name.textContent = timerName(t);
-    b.time.textContent = formatLeft(leftMs(t, now, state.skewMs));
+    b.time.textContent = formatDuration(leftMs(t, now, state.skewMs), 'clock');
   });
 }
 

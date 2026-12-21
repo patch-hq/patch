@@ -10,6 +10,7 @@ import {
   isAskOutstanding,
   pressAskDone,
   pressAskReject,
+  relativeTime,
 } from '@patch/client';
 import { confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
@@ -617,7 +618,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         ) : hidden ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{formatWhen(activityAt(row))}</span>
+            <span className="when-time mono">{timeLabel(activityAt(row))}</span>
             <button
               type="button"
               className="restore-btn"
@@ -631,7 +632,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         ) : deleted ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{formatWhen(activityAt(row))}</span>
+            <span className="when-time mono">{timeLabel(activityAt(row))}</span>
             <button
               type="button"
               className="restore-btn"
@@ -710,7 +711,7 @@ export const ChatRowView = memo(function ChatRowView({
  */
 export function whenLabel(row: ChatRow, archivedAt?: number): string {
   return archivedAt === undefined
-    ? formatWhen(activityAt(row))
+    ? timeLabel(activityAt(row))
     : `Archived ${formatDateTime(archivedAt)}`;
 }
 
@@ -719,14 +720,6 @@ function activityAt(row: ChatRow): number {
   return row.lastActivityAt ?? row.lastUpdated;
 }
 
-/** Compact relative time for sidebar rows (e.g. `2m`, `3h`, `5d`). */
-function formatWhen(ms: number): string {
-  if (!ms) return '';
-  const delta = Date.now() - ms;
-  if (delta < 60_000) return 'now';
-  const mins = Math.floor(delta / 60_000);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+function timeLabel(ms: number): string {
+  return ms === 0 ? '' : relativeTime(ms, { style: 'compact' });
 }

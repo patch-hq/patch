@@ -3,7 +3,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   activeCount,
-  ago,
   callTurns,
   groupForScreen,
   stateLabel,
@@ -67,14 +66,6 @@ describe('groupForScreen', () => {
     expect(stateLabel(row('f', { state: 'failed' }))).toBe('Failed');
     expect(stateLabel(row('r', { state: 'running' }))).toBe('Working');
     expect(stateLabel(row('i'))).toBe('Idle');
-  });
-});
-
-describe('ago', () => {
-  it('is the compact age', () => {
-    expect(ago(0, 30_000)).toBe('just now');
-    expect(ago(0, 6 * 60_000)).toBe('6m');
-    expect(ago(0, 3 * 86_400_000)).toBe('3d');
   });
 });
 

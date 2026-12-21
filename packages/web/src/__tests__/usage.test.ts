@@ -11,7 +11,6 @@ import {
   EXTRA_USAGE_OFF_SENTENCE,
   EXTRA_USAGE_OFF_TEXT,
   listLabels,
-  formatDurationWords,
   formatReadAt,
   formatReset,
   formatResetDetail,
@@ -59,41 +58,6 @@ describe('formatResetLocal', () => {
 
   it('gives the time alone for today', () => {
     expect(formatResetLocal(AT, AT)).toMatch(/^\d{2}:\d{2}$/);
-  });
-});
-
-describe('formatDurationWords', () => {
-  // The whole reason this exists beside formatUntil: "1 h" is a unit symbol,
-  // not something a person says, and it was being read by someone stuck
-  // waiting. Minutes stay alongside hours because "1 hour" for anything
-  // between one and two is a worse answer than the truth.
-  it('spells the wait out, keeping the minutes', () => {
-    expect(formatDurationWords(63 * 60_000)).toBe('1 hour 3 minutes');
-    expect(formatDurationWords(125 * 60_000)).toBe('2 hours 5 minutes');
-  });
-
-  it('drops the minutes only when there are none', () => {
-    expect(formatDurationWords(60 * 60_000)).toBe('1 hour');
-    expect(formatDurationWords(180 * 60_000)).toBe('3 hours');
-  });
-
-  it('singular and plural are both right', () => {
-    expect(formatDurationWords(2 * 60_000)).toBe('2 minutes');
-    expect(formatDurationWords(61 * 60_000)).toBe('1 hour 1 minute');
-  });
-
-  it('under a minute is a wait, not "0 minutes"', () => {
-    expect(formatDurationWords(30_000)).toBe('less than a minute');
-  });
-
-  it('a reset already past says so rather than counting backwards', () => {
-    expect(formatDurationWords(0)).toBe('any moment now');
-    expect(formatDurationWords(-5_000)).toBe('any moment now');
-  });
-
-  it('a weekly window reads in days', () => {
-    expect(formatDurationWords(50 * 3_600_000)).toBe('2 days 2 hours');
-    expect(formatDurationWords(48 * 3_600_000)).toBe('2 days');
   });
 });
 

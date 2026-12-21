@@ -6,7 +6,6 @@ import {
   chooseView,
   clockText,
   deviceIdOf,
-  formatLeft,
   fractionLeft,
   leftMs,
   pickActive,
@@ -84,12 +83,6 @@ describe('timer arithmetic', () => {
     expect(leftMs(t, 500_000, 0)).toBe(0);
     expect(leftMs(timer({ state: 'paused', leftMs: 7_000 }), 0, 0)).toBe(7_000);
     expect(leftMs(timer({ state: 'ringing' }), 0, 0)).toBe(0);
-  });
-  it('formats whole seconds rounded up, with hours only when there are some', () => {
-    expect(formatLeft(384_000)).toBe('6:24');
-    expect(formatLeft(4_100)).toBe('0:05');
-    expect(formatLeft(3_723_000)).toBe('1:02:03');
-    expect(formatLeft(0)).toBe('0:00');
   });
   it('draws the ring as the share still to run', () => {
     expect(fractionLeft(timer({ endsAt: 5_000, totalMs: 10_000 }), 0, 0)).toBe(0.5);

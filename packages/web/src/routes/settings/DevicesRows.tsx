@@ -1,6 +1,6 @@
 // Settings → Devices: the surfaces linked to this account, and linking another.
 
-import { usePreferencesStore } from '@patch/client';
+import { relativeTime, usePreferencesStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -44,15 +44,8 @@ export function useDevices(): {
 export function presenceLine(p: NonNullable<LinkedDevice['presence']>): string {
   if (p.state === 'not-reporting') return 'Not reporting';
   if (p.state === 'away') return p.away === 'asleep' ? 'Away: asleep' : 'Away: screen locked';
-  const idle = p.idleMs === undefined ? '' : ` ${formatIdle(p.idleMs)} ago`;
+  const idle = p.idleMs === undefined ? '' : ` ${relativeTime(Date.now() - p.idleMs)}`;
   return p.state === 'active' ? `Active, last input${idle}` : `Away: idle, last input${idle}`;
-}
-
-function formatIdle(ms: number): string {
-  const s = Math.round(ms / 1000);
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
 const KIND_LABEL: Record<string, string> = {

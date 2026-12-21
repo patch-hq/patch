@@ -6,16 +6,8 @@
 
 import type { GlanceCard } from '@patch/wire';
 import { formatCallCost, type LiveCallCost } from '@patch/wire/audio';
+import { formatTotal, fractionLeft, leftMs, timerName, type ScreenTimer } from './model.js';
 import {
-  formatLeft,
-  formatTotal,
-  fractionLeft,
-  leftMs,
-  timerName,
-  type ScreenTimer,
-} from './model.js';
-import {
-  ago,
   chatTitle,
   stateLabel,
   stateOf,
@@ -23,7 +15,7 @@ import {
   type ScreenChats,
   type ThreadItem,
 } from './chats.js';
-import { type ChatRow } from '@patch/client';
+import { formatDuration, relativeTime, type ChatRow } from '@patch/client';
 
 export interface View {
   root: HTMLElement;
@@ -219,7 +211,10 @@ export function chatsView(p: ChatsProps): View {
       left.append(el('div', 'tt', chatTitle(r)));
       if (r.chatStatus?.message) left.append(el('div', 'st', r.chatStatus.message));
       const right = el('div', 'rcol');
-      right.append(chip(r), el('span', 'ago', ago(r.lastUpdated, p.now)));
+      right.append(
+        chip(r),
+        el('span', 'ago', relativeTime(r.lastUpdated, { now: p.now, style: 'compact' })),
+      );
       row.append(left, right);
       list.append(row);
     }
@@ -232,7 +227,7 @@ export function chatsView(p: ChatsProps): View {
       const row = el('div', 'min-row');
       row.addEventListener('click', () => p.open(r.chatId));
       row.append(el('span', 'dot idle'), document.createTextNode(chatTitle(r)));
-      row.append(el('span', 'ago', ago(r.lastUpdated, p.now)));
+      row.append(el('span', 'ago', relativeTime(r.lastUpdated, { now: p.now, style: 'compact' })));
       box.append(row);
     }
     list.append(box);
@@ -435,7 +430,7 @@ export function timerView(p: TimerProps): View {
   return {
     root,
     tick(now) {
-      rn.textContent = formatLeft(leftMs(t, now, p.skewMs));
+      rn.textContent = formatDuration(leftMs(t, now, p.skewMs), 'clock');
       fg.setAttribute('stroke-dasharray', `${RING * fractionLeft(t, now, p.skewMs)} ${RING}`);
     },
   };
