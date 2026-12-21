@@ -58,7 +58,6 @@ import {
   chatPlatform,
   outbox,
   useChatStore,
-  useOutageStore,
   usePresenceStore,
   useBrowserHandoffStore,
   useRemotePositionStore,
@@ -3353,7 +3352,6 @@ useChatStore.getState().applyEvents([
 Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: cancelVoiceNote });
 (window as unknown as { __presenceStore?: typeof usePresenceStore }).__presenceStore =
   usePresenceStore;
-(window as unknown as { __outageStore?: typeof useOutageStore }).__outageStore = useOutageStore;
 (window as unknown as { __serverMoveStore?: typeof useServerMoveStore }).__serverMoveStore =
   useServerMoveStore;
 // Exposed so specs can play a `settings.changed` (spec/03 § Settings) the way

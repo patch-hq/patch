@@ -266,10 +266,6 @@ const BANNERS: {
         p.noteWsOpen('ws://harness');
         p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
         p.setConnection('reconnecting');
-        // The banner shows once the outage has outlasted the grace.
-        (
-          window as unknown as { __outageStore: { setState: (s: unknown) => void } }
-        ).__outageStore.setState({ outageVisible: true });
       }),
   },
   {
@@ -350,10 +346,6 @@ test('the top row does not move when a banner appears or goes', async ({ page })
     p.noteWsOpen('ws://harness');
     p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
     p.setConnection('reconnecting');
-    // The banner shows once the outage has outlasted the grace.
-    (
-      window as unknown as { __outageStore: { setState: (s: unknown) => void } }
-    ).__outageStore.setState({ outageVisible: true });
   });
   await expect(page.getByTestId('offline-line')).toBeVisible();
   const during = (await page.getByTestId('sidebar-collapse').boundingBox())!;
