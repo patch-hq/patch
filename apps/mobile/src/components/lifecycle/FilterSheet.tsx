@@ -16,7 +16,7 @@ import {
 } from '@patch/wire';
 import { useChoiceOptions, useOptionLabel, type Option } from '../../lib/filterOptions';
 import { space } from '../../lib/theme';
-import { BottomSheet } from '../BottomSheet';
+import { Sheet } from '../ui/Sheet';
 import { CountRangeStep, TimeRangeStep } from './RangeStep';
 import { Chip, PickRow, SheetTitle } from './SheetParts';
 
@@ -119,14 +119,14 @@ export function FilterSheet({
   const values = new Map(activeFilters(query, Date.now(), label).map((f) => [f.key, f.value]));
   if (editing !== null) {
     return (
-      <BottomSheet testID="filter-sheet" onClose={onClose}>
+      <Sheet testID="filter-sheet" onClose={onClose}>
         <SheetTitle title={FILTER_FIELDS[editing].label} onDone={() => setEditing(null)} />
         <Editor fieldKey={editing} query={query} onChange={onChange} />
-      </BottomSheet>
+      </Sheet>
     );
   }
   return (
-    <BottomSheet testID="filter-sheet" onClose={onClose}>
+    <Sheet testID="filter-sheet" onClose={onClose}>
       <SheetTitle title="Filter" onDone={onClose} />
       {SECTION_VIEWS[kind].filters.map((key) => (
         <PickRow
@@ -149,6 +149,6 @@ export function FilterSheet({
           />
         </View>
       )}
-    </BottomSheet>
+    </Sheet>
   );
 }

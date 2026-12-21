@@ -5,12 +5,13 @@
 // native date picker — that would need a new APK, as in SnoozeSheet).
 
 import React, { useState, type ReactElement } from 'react';
-import { Modal, Pressable, Text, TextInput, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { api } from '../api/rest';
 import { useUiStore } from '../stores/uiStore';
 import { parseCustomSnooze } from '../lib/snooze';
 import { radii, space, typography, useTheme } from '../lib/theme';
+import { Sheet } from './ui/Sheet';
+import { SheetHeader } from './ui/SheetHeader';
 import { errorCopy } from '@patch/wire';
 
 export function WakeSheet({
@@ -21,7 +22,6 @@ export function WakeSheet({
   onClose: () => void;
 }): ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const [loop, setLoop] = useState(true);
   const [message, setMessage] = useState('');
   const [every, setEvery] = useState('10m');
@@ -81,75 +81,59 @@ export function WakeSheet({
   };
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: colors.shade }} onPress={onClose}>
-        <View style={{ flex: 1 }} />
-        <Pressable
-          testID="wake-sheet"
-          onPress={() => {}}
-          style={{
-            backgroundColor: colors.paperRaised,
-            borderTopLeftRadius: radii.lg,
-            borderTopRightRadius: radii.lg,
-            padding: space.lg,
-            paddingBottom: space.md + insets.bottom,
-            gap: space.md,
-          }}
-        >
-          <Text style={{ ...typography.title, color: colors.ink }}>Loop or wake</Text>
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
-            {kind(true, 'Loop')}
-            {kind(false, 'Wake once')}
-          </View>
-          <TextInput
-            testID="wake-sheet-message"
-            accessibilityLabel="Message"
-            placeholder="Message"
-            placeholderTextColor={colors.ink3}
-            value={message}
-            onChangeText={setMessage}
-            multiline
-            style={{ ...input, minHeight: 72 }}
-          />
-          {loop ? (
-            <TextInput
-              testID="wake-sheet-every"
-              accessibilityLabel="Every"
-              placeholder="Every: 10m, 1h30m"
-              placeholderTextColor={colors.ink3}
-              value={every}
-              onChangeText={setEvery}
-              autoCapitalize="none"
-              style={input}
-            />
-          ) : (
-            <TextInput
-              testID="wake-sheet-at"
-              accessibilityLabel="Wake at"
-              placeholder="YYYY-MM-DD HH:mm"
-              placeholderTextColor={colors.ink3}
-              value={at}
-              onChangeText={setAt}
-              style={input}
-            />
-          )}
-          <Pressable
-            testID="wake-sheet-save"
-            accessibilityRole="button"
-            disabled={!valid || saving}
-            onPress={() => void save()}
-            style={{
-              alignItems: 'center',
-              padding: space.md,
-              borderRadius: radii.sm,
-              backgroundColor: colors.ink,
-              opacity: !valid || saving ? 0.4 : 1,
-            }}
-          >
-            <Text style={{ ...typography.secondary, color: colors.paperRaised }}>Save</Text>
-          </Pressable>
-        </Pressable>
+    <Sheet testID="wake-sheet" onClose={onClose}>
+      <SheetHeader title="Loop or wake" />
+      <View style={{ flexDirection: 'row', gap: space.sm }}>
+        {kind(true, 'Loop')}
+        {kind(false, 'Wake once')}
+      </View>
+      <TextInput
+        testID="wake-sheet-message"
+        accessibilityLabel="Message"
+        placeholder="Message"
+        placeholderTextColor={colors.ink3}
+        value={message}
+        onChangeText={setMessage}
+        multiline
+        style={{ ...input, minHeight: 72 }}
+      />
+      {loop ? (
+        <TextInput
+          testID="wake-sheet-every"
+          accessibilityLabel="Every"
+          placeholder="Every: 10m, 1h30m"
+          placeholderTextColor={colors.ink3}
+          value={every}
+          onChangeText={setEvery}
+          autoCapitalize="none"
+          style={input}
+        />
+      ) : (
+        <TextInput
+          testID="wake-sheet-at"
+          accessibilityLabel="Wake at"
+          placeholder="YYYY-MM-DD HH:mm"
+          placeholderTextColor={colors.ink3}
+          value={at}
+          onChangeText={setAt}
+          style={input}
+        />
+      )}
+      <Pressable
+        testID="wake-sheet-save"
+        accessibilityRole="button"
+        disabled={!valid || saving}
+        onPress={() => void save()}
+        style={{
+          alignItems: 'center',
+          padding: space.md,
+          borderRadius: radii.sm,
+          backgroundColor: colors.ink,
+          opacity: !valid || saving ? 0.4 : 1,
+        }}
+      >
+        <Text style={{ ...typography.secondary, color: colors.paperRaised }}>Save</Text>
       </Pressable>
-    </Modal>
+    </Sheet>
   );
 }

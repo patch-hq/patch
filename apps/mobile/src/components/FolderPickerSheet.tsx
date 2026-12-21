@@ -6,16 +6,7 @@
 // shown. Picking a folder picks its host too.
 
 import React from 'react';
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import {
   Check,
   ChevronDown,
@@ -36,7 +27,8 @@ import {
 } from '@patch/wire';
 import { api, ApiError } from '../api/rest';
 import { filterRows, type FolderRecent } from '../lib/folderPicker';
-import { fixed, radii, space, typography, useTheme } from '../lib/theme';
+import { radii, space, typography, useTheme } from '../lib/theme';
+import { Sheet } from './ui/Sheet';
 
 interface PickerHost {
   hostId: string;
@@ -81,7 +73,6 @@ export function FolderPickerSheet({
   selected?: { hostId: string; folder: string } | null;
 }): React.ReactElement {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   // Several hosts and none chosen: no host is guessed — the header says so.
   const initialHost = currentHostId ?? (hosts.length === 1 ? hosts[0]!.hostId : null);
   const [hostId, setHostId] = React.useState<string | null>(initialHost);
@@ -516,75 +507,48 @@ export function FolderPickerSheet({
   }
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onDismiss}>
-      <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: fixed.backdrop }}>
-        <Pressable
-          style={{ flex: 1 }}
-          onPress={onDismiss}
-          accessibilityLabel="Dismiss folder picker"
-          testID="folder-sheet-backdrop"
-        />
-        <View
-          testID="folder-sheet"
-          style={{
-            height: '80%',
-            backgroundColor: colors.paperRaised,
-            borderTopLeftRadius: radii.lg + 4,
-            borderTopRightRadius: radii.lg + 4,
-            paddingBottom: insets.bottom,
-          }}
+    <Sheet testID="folder-sheet" onClose={onDismiss} visible={visible} scroll={false} fill>
+      <View
+        testID={browsing ? 'folder-sheet-browser' : undefined}
+        style={{ flex: 1, marginHorizontal: -space.lg }}
+      >
+        {header}
+        <ScrollView
+          testID="folder-sheet-list"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingHorizontal: space.sm, paddingVertical: space.xs }}
         >
+          {body}
+        </ScrollView>
+        {browsing && browsedDir && hostId !== null && !loading ? (
           <View
             style={{
-              alignSelf: 'center',
-              width: 36,
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: colors.divider,
-              marginTop: space.sm,
-              marginBottom: space.md,
+              paddingHorizontal: space.lg,
+              paddingTop: space.md,
+              paddingBottom: space.md,
+              borderTopWidth: 1,
+              borderTopColor: colors.divider,
             }}
-          />
-          <View testID={browsing ? 'folder-sheet-browser' : undefined} style={{ flex: 1 }}>
-            {header}
-            <ScrollView
-              testID="folder-sheet-list"
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingHorizontal: space.sm, paddingVertical: space.xs }}
+          >
+            <Pressable
+              testID="folder-sheet-use-folder"
+              onPress={() => onPick(hostId, browsedDir)}
+              style={({ pressed }) => ({
+                height: 50,
+                borderRadius: radii.md,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: colors.leaf,
+                opacity: pressed ? 0.85 : 1,
+              })}
             >
-              {body}
-            </ScrollView>
-            {browsing && browsedDir && hostId !== null && !loading ? (
-              <View
-                style={{
-                  paddingHorizontal: space.lg,
-                  paddingTop: space.md,
-                  paddingBottom: space.md,
-                  borderTopWidth: 1,
-                  borderTopColor: colors.divider,
-                }}
-              >
-                <Pressable
-                  testID="folder-sheet-use-folder"
-                  onPress={() => onPick(hostId, browsedDir)}
-                  style={({ pressed }) => ({
-                    height: 50,
-                    borderRadius: radii.md,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.leaf,
-                    opacity: pressed ? 0.85 : 1,
-                  })}
-                >
-                  <Text style={{ ...typography.label, fontSize: 16, color: colors.onAccent }}>
-                    Use {folderName(browsedDir)}
-                  </Text>
-                </Pressable>
-              </View>
-            ) : null}
+              <Text style={{ ...typography.label, fontSize: 16, color: colors.onAccent }}>
+                Use {folderName(browsedDir)}
+              </Text>
+            </Pressable>
           </View>
-        </View>
+        ) : null}
       </View>
-    </Modal>
+    </Sheet>
   );
 }

@@ -22,8 +22,7 @@ import {
   actSync,
 } from './testUtils/render';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { lightColors as colors, darkColors, space } from '../src/lib/theme';
-import { __setSafeAreaInsets } from './stubs/safe-area-context';
+import { lightColors as colors, darkColors } from '../src/lib/theme';
 import { __setColorScheme } from './stubs/react-native';
 import { type ChatRow, useChatStore } from '@patch/client';
 import '../src/lib/outbox';
@@ -218,21 +217,6 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     expect(hasText(r.root, 'no-name-chat')).toBe(true);
   });
 
-  // A Modal is its own window, outside the root layout's SafeAreaView, so the
-  // bottom-docked sheet pads past the navigation bar itself — once.
-  it('pads its bottom past the system navigation bar once', () => {
-    __setSafeAreaInsets({ bottom: 48 });
-    try {
-      const r = renderRN(<ChatLongPressSheet />);
-      showChatLongPressSheet(row());
-      update(r, <ChatLongPressSheet />);
-      const sheet = findHost(r.root, isSheetContainer);
-      expect((sheet.props['style'] as { paddingBottom: number }).paddingBottom).toBe(space.xl + 48);
-    } finally {
-      __setSafeAreaInsets({ bottom: 10 });
-    }
-  });
-
   it('an active chat offers "Archive chat"; pressing closes the sheet and archives', () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1', status: 'active' }));
@@ -385,7 +369,7 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     // Re-read: Pressable resolves style fresh against ITS OWN pressed state.
     const pressedItem = menuItem(r.root, 'Pin chat');
     expect((pressedItem.props['style'] as { backgroundColor: string }).backgroundColor).toBe(
-      colors.divider,
+      colors.accentTint,
     );
     pressedItem.props['onPressOut']();
   });

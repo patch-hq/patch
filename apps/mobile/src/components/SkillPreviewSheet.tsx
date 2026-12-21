@@ -9,10 +9,11 @@
 // filler line (matches packages/web/src/components/SkillPreviewPanel.tsx).
 
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { radii, space, typography, fonts, useTheme } from '../lib/theme';
+import { space, typography, fonts, useTheme } from '../lib/theme';
+import { Sheet } from './ui/Sheet';
+import { SheetHeader } from './ui/SheetHeader';
 import { editRoute } from '../lib/hostFiles';
 import { resolveSkillEditTarget } from '../lib/skillEditTarget';
 
@@ -35,13 +36,10 @@ export function SkillPreviewSheet({
   paths,
   hostId,
   onClose,
-}: SkillPreviewSheetProps): React.ReactElement {
+}: SkillPreviewSheetProps): React.ReactElement | null {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
-  if (!skill) {
-    return <Modal visible={false} transparent animationType="fade" />;
-  }
+  if (!skill) return null;
   const fields = frontmatter?.[skill.name];
   const extraFields = fields
     ? Object.entries(fields).filter(([key]) => !SHOWN_ELSEWHERE.has(key))
@@ -49,78 +47,56 @@ export function SkillPreviewSheet({
   const editTarget = resolveSkillEditTarget({ skill: skill.name, paths, hostId });
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        testID="skill-preview-backdrop"
-        style={{ flex: 1, backgroundColor: colors.shade }}
-        onPress={onClose}
-      >
-        <View style={{ flex: 1 }} />
-        <Pressable onPress={() => {}}>
-          <ScrollView
-            testID="skill-preview-sheet"
-            style={{
-              maxHeight: 320,
-              backgroundColor: colors.paperRaised,
-              borderTopLeftRadius: radii.lg,
-              borderTopRightRadius: radii.lg,
-            }}
-            contentContainerStyle={{ padding: space.lg, paddingBottom: space.lg + insets.bottom }}
-          >
-            <Text style={{ ...typography.title, fontSize: 16, color: colors.ink }}>
-              /{skill.name}
-            </Text>
-            {skill.description ? (
+    <Sheet testID="skill-preview-sheet" onClose={onClose}>
+      <SheetHeader title={`/${skill.name}`} />
+      {skill.description ? (
+        <Text
+          testID="skill-preview-desc"
+          style={{ ...typography.secondary, color: colors.ink2, marginTop: space.xs }}
+        >
+          {skill.description}
+        </Text>
+      ) : null}
+      {extraFields.length > 0 ? (
+        <View testID="skill-preview-fields" style={{ marginTop: space.sm, gap: space.xs }}>
+          {extraFields.map(([key, value]) => (
+            <View key={key} style={{ flexDirection: 'row', gap: space.xs }}>
               <Text
-                testID="skill-preview-desc"
-                style={{ ...typography.secondary, color: colors.ink2, marginTop: space.xs }}
-              >
-                {skill.description}
-              </Text>
-            ) : null}
-            {extraFields.length > 0 ? (
-              <View testID="skill-preview-fields" style={{ marginTop: space.sm, gap: space.xs }}>
-                {extraFields.map(([key, value]) => (
-                  <View key={key} style={{ flexDirection: 'row', gap: space.xs }}>
-                    <Text
-                      style={{
-                        ...typography.secondary,
-                        fontFamily: fonts.bodyBold,
-                        color: colors.ink3,
-                      }}
-                    >
-                      {key}
-                    </Text>
-                    <Text style={{ ...typography.secondary, color: colors.ink3, flexShrink: 1 }}>
-                      {value}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            {editTarget && 'hostId' in editTarget ? (
-              <Pressable
-                testID="skill-preview-edit"
-                style={{ marginTop: space.sm }}
-                onPress={() => {
-                  onClose();
-                  router.push(editRoute(editTarget.hostId, editTarget.path));
+                style={{
+                  ...typography.secondary,
+                  fontFamily: fonts.bodyBold,
+                  color: colors.ink3,
                 }}
               >
-                <Text
-                  style={{
-                    ...typography.secondary,
-                    color: colors.leaf,
-                    fontFamily: fonts.bodyBold,
-                  }}
-                >
-                  Edit
-                </Text>
-              </Pressable>
-            ) : null}
-          </ScrollView>
+                {key}
+              </Text>
+              <Text style={{ ...typography.secondary, color: colors.ink3, flexShrink: 1 }}>
+                {value}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {editTarget && 'hostId' in editTarget ? (
+        <Pressable
+          testID="skill-preview-edit"
+          style={{ marginTop: space.sm }}
+          onPress={() => {
+            onClose();
+            router.push(editRoute(editTarget.hostId, editTarget.path));
+          }}
+        >
+          <Text
+            style={{
+              ...typography.secondary,
+              color: colors.leaf,
+              fontFamily: fonts.bodyBold,
+            }}
+          >
+            Edit
+          </Text>
         </Pressable>
-      </Pressable>
-    </Modal>
+      ) : null}
+    </Sheet>
   );
 }

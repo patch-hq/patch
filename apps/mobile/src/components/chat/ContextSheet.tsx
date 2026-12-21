@@ -22,7 +22,7 @@ import {
 import { api } from '../../api/rest';
 import { space, typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
-import { BottomSheet } from '../BottomSheet';
+import { Sheet } from '../ui/Sheet';
 import { promptHref } from '../settings/rows/PromptRow';
 import { problemText } from '@patch/client';
 import { Chips, ErrorLine, GroupLabel, Muted, SettingsButton } from '../settings/ui';
@@ -67,10 +67,10 @@ export function ContextSheet(): React.ReactElement | null {
   const close = useUiStore((s) => s.openContextSheet);
   if (target === null) return null;
   return (
-    <BottomSheet testID="context-sheet" onClose={() => close(null)}>
+    <Sheet testID="context-sheet" onClose={() => close(null)}>
       <SheetTitle />
       <ContextBody chatId={target.chatId} openedAt={target.seq} onClose={() => close(null)} />
-    </BottomSheet>
+    </Sheet>
   );
 }
 

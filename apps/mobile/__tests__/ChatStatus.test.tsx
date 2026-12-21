@@ -227,7 +227,7 @@ describe('Tasks', () => {
     expect(hasText(findHost(r.root, byTestId('status-tasks-open')), 'Add tasks')).toBe(true);
     expect(queryHost(r.root, byTestId('task-add-input'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('status-chip-tasks'))).not.toBeNull();
-    actSync(() => findHost(r.root, byTestId('status-sheet-backdrop')).props.onPress());
+    actSync(() => findHost(r.root, byTestId('status-sheet-scrim')).props.onPress());
     expect(queryHost(r.root, byTestId('status-strip'))).toBeNull();
     expect(useUiStore.getState().taskAddChatId).toBeNull();
   });

@@ -568,7 +568,7 @@ describe('NewChat — folder picker sheet', () => {
   it('the backdrop dismisses without changing the choice', async () => {
     const r = await renderReady();
     await openSheet(r);
-    await press(r, 'folder-sheet-backdrop');
+    await press(r, 'folder-sheet-scrim');
     expect(findAllHost(r.root, byTestId('folder-sheet'))).toHaveLength(0);
     expect(pillText(r)).toBe('one · d1-box');
   });

@@ -163,7 +163,7 @@ describe('Composer — skill chips (mobile)', () => {
     expect(findHost(r.root, byTestId('skill-preview-desc')).props['children']).toBe(
       'Sow what is in season.',
     );
-    findHost(r.root, byTestId('skill-preview-backdrop')).props['onPress']();
+    findHost(r.root, byTestId('skill-preview-sheet-scrim')).props['onPress']();
     update(r, <Composer chatId="c1" folder="work" />);
     expect(queryHost(r.root, byTestId('skill-preview-sheet'))).toBeNull();
   });

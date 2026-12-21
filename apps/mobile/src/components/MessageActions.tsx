@@ -59,6 +59,8 @@ import { useUiStore } from '../stores/uiStore';
 import { openSideThreadDraft } from '../lib/sideThreadActions';
 import { speakOrToast, useReadAloud } from '../lib/readAloud';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
+import { PressableRow } from './ui/PressableRow';
+import { Sheet } from './ui/Sheet';
 import { QUEUE_EDIT_LABEL, QUEUE_PROMOTE_LABEL, QUEUE_REMOVE_LABEL, errorCopy } from '@patch/wire';
 
 /** How long the "Copied" confirmation stays up. */
@@ -306,41 +308,6 @@ export function MessageLongPress({
   );
 }
 
-function SheetItem({
-  icon,
-  label,
-  onPress,
-  testID,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  onPress: () => void;
-  testID: string;
-}): React.ReactElement {
-  const colors = useTheme();
-  return (
-    <Pressable
-      testID={testID}
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: space.lg,
-        paddingVertical: space.md,
-        backgroundColor: pressed ? colors.divider : 'transparent',
-      })}
-    >
-      <View style={{ width: 24 }}>{icon}</View>
-      <Text
-        style={{ marginLeft: space.md, fontSize: 15, fontFamily: fonts.body, color: colors.ink }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 /** The sheet, the select view and the toast. Mount once per screen. */
 export function MessageActionsHost(): React.ReactElement {
   const colors = useTheme();
@@ -367,152 +334,143 @@ export function MessageActionsHost(): React.ReactElement {
 
   return (
     <>
-      <Modal
+      <Sheet
+        testID="message-actions-sheet"
         visible={text !== null && view === 'sheet'}
-        transparent
-        animationType="fade"
-        onRequestClose={close}
+        onClose={close}
+        scroll={false}
+        floating={
+          toast !== null && view === 'sheet' ? <Toast message={toast} anchor="top" /> : null
+        }
       >
-        <Pressable
-          style={{ flex: 1, backgroundColor: colors.shade }}
-          onPress={close}
-          accessibilityLabel="Dismiss"
-        >
-          <View style={{ flex: 1 }} />
-          <Pressable
-            onPress={() => {}}
-            testID="message-actions-sheet"
-            style={{
-              backgroundColor: colors.paperRaised,
-              borderTopLeftRadius: radii.lg,
-              borderTopRightRadius: radii.lg,
-              paddingTop: space.sm,
-              // The Modal is its own window: clear the system nav bar once.
-              paddingBottom: insets.bottom + space.md,
-            }}
-          >
-            {queued !== undefined ? (
-              <>
-                {queued.promote !== undefined ? (
-                  <SheetItem
-                    testID="message-action-promote"
-                    icon={<ArrowUp size={18} color={colors.ink2} />}
-                    label={QUEUE_PROMOTE_LABEL}
-                    onPress={() => {
-                      const run = queued.promote;
-                      close();
-                      run?.();
-                    }}
-                  />
-                ) : null}
-                {queued.edit !== undefined ? (
-                  <SheetItem
-                    testID="message-action-queued-edit"
-                    icon={<Pencil size={18} color={colors.ink2} />}
-                    label={QUEUE_EDIT_LABEL}
-                    onPress={() => {
-                      const run = queued.edit;
-                      close();
-                      run?.();
-                    }}
-                  />
-                ) : null}
-                <SheetItem
-                  testID="message-action-remove"
-                  icon={<X size={18} color={colors.ink2} />}
-                  label={QUEUE_REMOVE_LABEL}
-                  onPress={() => {
-                    const run = queued.remove;
-                    close();
-                    run();
-                  }}
-                />
-                <View
-                  style={{
-                    height: 1,
-                    backgroundColor: colors.divider,
-                    marginVertical: space.xs,
-                  }}
-                />
-              </>
+        {queued !== undefined ? (
+          <>
+            {queued.promote !== undefined ? (
+              <PressableRow
+                bleed
+                testID="message-action-promote"
+                icon={<ArrowUp size={18} color={colors.ink2} />}
+                label={QUEUE_PROMOTE_LABEL}
+                onPress={() => {
+                  const run = queued.promote;
+                  close();
+                  run?.();
+                }}
+              />
             ) : null}
-            <SheetItem
-              testID="message-action-copy"
-              icon={<Copy size={18} color={colors.ink2} />}
-              label="Copy text"
+            {queued.edit !== undefined ? (
+              <PressableRow
+                bleed
+                testID="message-action-queued-edit"
+                icon={<Pencil size={18} color={colors.ink2} />}
+                label={QUEUE_EDIT_LABEL}
+                onPress={() => {
+                  const run = queued.edit;
+                  close();
+                  run?.();
+                }}
+              />
+            ) : null}
+            <PressableRow
+              bleed
+              testID="message-action-remove"
+              icon={<X size={18} color={colors.ink2} />}
+              label={QUEUE_REMOVE_LABEL}
               onPress={() => {
-                const t = text;
+                const run = queued.remove;
                 close();
-                if (t !== null) void copyMessageText(t);
+                run();
               }}
             />
-            <SheetItem
-              testID="message-action-select"
-              icon={<TextSelect size={18} color={colors.ink2} />}
-              label="Select text"
-              onPress={() => useMessageActionStore.getState().select()}
+            <View
+              style={{
+                height: 1,
+                backgroundColor: colors.divider,
+                marginVertical: space.xs,
+              }}
             />
-            {readKey !== undefined ? (
-              <SheetItem
-                testID="message-action-read"
-                icon={
-                  reading ? (
-                    <Square size={18} color={colors.ink2} />
-                  ) : (
-                    <Volume2 size={18} color={colors.ink2} />
-                  )
-                }
-                label={reading ? 'Stop reading' : 'Read aloud'}
-                onPress={() => {
-                  const t = text;
-                  close();
-                  if (reading) useReadAloud.getState().stop();
-                  else if (t !== null) speakOrToast(readKey, t);
-                }}
-              />
-            ) : null}
-            {edit !== undefined ? (
-              <SheetItem
-                testID="message-action-edit"
-                icon={<Pencil size={18} color={colors.ink2} />}
-                label="Edit"
-                onPress={() => {
-                  setDraft(text ?? '');
-                  useMessageActionStore.getState().startEdit();
-                }}
-              />
-            ) : null}
-            {retry !== undefined ? (
-              <SheetItem
-                testID="message-action-retry"
-                icon={<RotateCcw size={18} color={colors.ink2} />}
-                label="Retry"
-                onPress={() => {
-                  const run = retry;
-                  close();
-                  run();
-                }}
-              />
-            ) : null}
-            {sideThread !== undefined ? (
-              <SheetItem
-                testID="message-action-side-thread"
-                icon={<GitFork size={18} color={colors.ink2} />}
-                label="Open side thread"
-                onPress={() => {
-                  const t = text;
-                  const origin = sideThread;
-                  close();
-                  if (t === null) return;
-                  openSideThreadDraft(origin.chatId, origin.seq, t);
-                  router.push(`/chats/${origin.chatId}/threads`);
-                }}
-              />
-            ) : null}
-          </Pressable>
-          {toast !== null && view === 'sheet' ? <Toast message={toast} anchor="top" /> : null}
-        </Pressable>
-      </Modal>
+          </>
+        ) : null}
+        <PressableRow
+          bleed
+          testID="message-action-copy"
+          icon={<Copy size={18} color={colors.ink2} />}
+          label="Copy text"
+          onPress={() => {
+            const t = text;
+            close();
+            if (t !== null) void copyMessageText(t);
+          }}
+        />
+        <PressableRow
+          bleed
+          testID="message-action-select"
+          icon={<TextSelect size={18} color={colors.ink2} />}
+          label="Select text"
+          onPress={() => useMessageActionStore.getState().select()}
+        />
+        {readKey !== undefined ? (
+          <PressableRow
+            bleed
+            testID="message-action-read"
+            icon={
+              reading ? (
+                <Square size={18} color={colors.ink2} />
+              ) : (
+                <Volume2 size={18} color={colors.ink2} />
+              )
+            }
+            label={reading ? 'Stop reading' : 'Read aloud'}
+            onPress={() => {
+              const t = text;
+              close();
+              if (reading) useReadAloud.getState().stop();
+              else if (t !== null) speakOrToast(readKey, t);
+            }}
+          />
+        ) : null}
+        {edit !== undefined ? (
+          <PressableRow
+            bleed
+            testID="message-action-edit"
+            icon={<Pencil size={18} color={colors.ink2} />}
+            label="Edit"
+            onPress={() => {
+              setDraft(text ?? '');
+              useMessageActionStore.getState().startEdit();
+            }}
+          />
+        ) : null}
+        {retry !== undefined ? (
+          <PressableRow
+            bleed
+            testID="message-action-retry"
+            icon={<RotateCcw size={18} color={colors.ink2} />}
+            label="Retry"
+            onPress={() => {
+              const run = retry;
+              close();
+              run();
+            }}
+          />
+        ) : null}
+        {sideThread !== undefined ? (
+          <PressableRow
+            bleed
+            testID="message-action-side-thread"
+            icon={<GitFork size={18} color={colors.ink2} />}
+            label="Open side thread"
+            onPress={() => {
+              const t = text;
+              const origin = sideThread;
+              close();
+              if (t === null) return;
+              openSideThreadDraft(origin.chatId, origin.seq, t);
+              router.push(`/chats/${origin.chatId}/threads`);
+            }}
+          />
+        ) : null}
+      </Sheet>
 
       <Modal
         visible={text !== null && view === 'edit'}
