@@ -217,8 +217,8 @@ export class LiveChatState implements ChatState {
     return this.hosts.awayChanged(hostId, away);
   }
 
-  chatsTouchedByOutage(hostId: string, activeSince: number): Promise<string[]> {
-    return this.hosts.touchedByOutage(hostId, activeSince);
+  chatsTouchedByOutage(hostId: string): Promise<string[]> {
+    return this.hosts.touchedByOutage(hostId);
   }
 
   midTurnChatIds(hostId: string): string[] {

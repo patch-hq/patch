@@ -1,5 +1,4 @@
 import type { ChatPart } from './context.js';
-import { goalOpen } from './goalSet.js';
 
 export type PendingWorkHost = ChatPart<
   | 'watch'
@@ -53,19 +52,6 @@ export class PendingWork {
       host.permissions.hasPending(chatId) ||
       this.queueHeld.has(chatId) ||
       host.delegates.running(chatId).length > 0
-    );
-  }
-
-  /**
-   * What an until-done snooze waits for: anything that stops the chat being at rest, an open goal, or
-   * a one-shot wake. Unowned watches and looping wakes do not hold it.
-   */
-  holds(chatId: string): boolean {
-    const wake = this.host.wake.peek(chatId);
-    return (
-      !this.atRest(chatId) ||
-      goalOpen(this.host.chatState.get(chatId)?.goalSet) ||
-      (wake !== null && wake.every === undefined)
     );
   }
 

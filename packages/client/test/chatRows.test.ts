@@ -19,7 +19,7 @@ const base = {
 describe('rowFromServer', () => {
   it('leaves out what the server did not send', () => {
     const row = rowFromServer(base);
-    for (const k of ['createdAt', 'chatStatus', 'snoozeRecords', 'snoozeShown', 'runningSince']) {
+    for (const k of ['createdAt', 'chatStatus', 'snoozeRecords', 'runningSince']) {
       expect(k in row).toBe(false);
     }
     expect(row.disabled).toBe(false);
@@ -31,7 +31,6 @@ describe('rowFromServer', () => {
       createdAt: 1,
       chatStatus: { state: 'running', since: 0 },
       snoozeRecords: [],
-      snoozeShown: true,
       runningSince: 3,
       statusItems: [],
       lastMessagePreview: 'hi',
@@ -40,7 +39,6 @@ describe('rowFromServer', () => {
     } as unknown as ChatSummaryRow;
     expect(rowFromServer(full)).toMatchObject({
       createdAt: 1,
-      snoozeShown: true,
       runningSince: 3,
       lastSeq: 4,
       lastMessagePreview: 'hi',

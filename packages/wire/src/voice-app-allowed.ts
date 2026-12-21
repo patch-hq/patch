@@ -164,7 +164,6 @@ export const VOICE_APP_CHAT_ROW_KEYS = [
   'disabled',
   'hidden',
   'snoozedUntil',
-  'snoozeShown',
   'runningSince',
   'lastUpdated',
   'lastActivityAt',

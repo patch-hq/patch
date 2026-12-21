@@ -107,13 +107,6 @@ describe('groupChats: snoozed chats stay in their project', () => {
     expect(g.folders.some((f) => f.folder === '/p/home')).toBe(false);
     expect(g.snoozed.map((r) => r.chatId).sort()).toEqual(['b', 'c']);
   });
-
-  it('draws a snoozed chat that needs the user in its project, not in Snoozed', () => {
-    const future = Date.now() + 3_600_000;
-    const g = groupChats([row('a', '/p/work', { snoozedUntil: future, snoozeShown: true })]);
-    expect(g.folders[0]!.rows.map((r) => r.chatId)).toEqual(['a']);
-    expect(g.snoozed).toEqual([]);
-  });
 });
 
 describe('chat.state carries the records to every surface', () => {
@@ -136,25 +129,5 @@ describe('chat.state carries the records to every surface', () => {
     expect(useChatStore.getState().chats['c1']?.snoozeRecords).toEqual([rec()]);
     apply({ snoozeRecords: [rec({ backCleared: true })] });
     expect(rowBack(useChatStore.getState().chats['c1']!)).toBeNull();
-  });
-  it('carries snoozeShown the same way', () => {
-    useChatStore.getState()._reset();
-    const apply = (extra: object): void =>
-      useChatStore.getState().applyEvent({
-        type: 'chat.state',
-        chatId: 'c1',
-        chatStatus: { state: 'idle', since: 0 },
-        permissionMode: 'auto',
-        lastUpdated: 1,
-        status: 'active',
-        folder: '/p',
-        ...extra,
-      } as never);
-    apply({ snoozeShown: true });
-    expect(useChatStore.getState().chats['c1']?.snoozeShown).toBe(true);
-    apply({});
-    expect(useChatStore.getState().chats['c1']?.snoozeShown).toBe(true);
-    apply({ snoozeShown: false });
-    expect(useChatStore.getState().chats['c1']?.snoozeShown).toBe(false);
   });
 });

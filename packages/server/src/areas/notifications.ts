@@ -141,11 +141,12 @@ export function buildNotificationsArea(
   hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
 
   // What an agent or host raised: logged on the bell, then routed.
-  const routeNotify = async (event: NotifyEvent, agentSent: boolean): Promise<void> => {
-    // Snoozed chats are silent everywhere, the bell included, except for what
-    // the agent chose to alert about: the user is not watching that chat, so
-    // that is the only way they hear from it.
-    if (!agentSent && (await isChatSnoozed(event.chatId))) return;
+  const routeNotify = async (event: NotifyEvent): Promise<void> => {
+    // Snoozed chats are silent everywhere, the bell included, and nothing dropped is replayed.
+    if (await isChatSnoozed(event.chatId)) {
+      log.info({ chatId: event.chatId, kind: event.kind }, 'notify dropped: chat is snoozed');
+      return;
+    }
     // A call ring is not a message.
     if (event.kind !== 'call') {
       notificationLog.add({
@@ -155,27 +156,23 @@ export function buildNotificationsArea(
         ...(event.deepLink ? { deepLink: event.deepLink } : {}),
       });
     }
-    void router.route(event, { agentSent }).catch((err: unknown) => {
+    void router.route(event).catch((err: unknown) => {
       log.warn({ err: (err as Error).message }, 'notify route failed');
     });
   };
-  const notifyUser = (event: NotifyEvent, agentSent: boolean): void =>
-    void routeNotify(event, agentSent).catch((err: unknown) => {
+  const notifyUser = (event: NotifyEvent): void =>
+    void routeNotify(event).catch((err: unknown) => {
       log.warn({ err: (err as Error).message }, 'notify failed');
     });
   hostLink.onEvent((event) => {
     if (event.type === 'notify') {
-      notifyUser(
-        event,
-        event.kind === undefined || event.kind === 'message' || event.kind === 'ask',
-      );
+      notifyUser(event);
       return;
     }
     // An answer a call was owed lands once it has ended, by the same rules as any other interrupt.
     if (event.type === 'voice.result') {
       deliverVoiceResult(event, {
-        // A call's answer is not something an agent chose to alert about: a snoozed chat stays silent.
-        notify: (notify) => notifyUser(notify, false),
+        notify: notifyUser,
         speak: (speak) =>
           void callOrchestrator.startCall(speak).catch((err: unknown) => {
             log.warn({ err: (err as Error).message }, 'voice result: speaking it failed');
@@ -244,7 +241,7 @@ export function buildNotificationsArea(
     chatCompletionNotifier,
     batchStore,
     batchNotifier,
-    notify: (event) => notifyUser(event, false),
+    notify: notifyUser,
     deviceLogs,
   };
 }

@@ -9,6 +9,7 @@ import { formatWhen } from '../../lib/formatDateTime.js';
 import { describeApiError } from '../jobs/editor/describeApiError.js';
 import { CopyIcon } from './CopyIcon.js';
 import { count, oneLine, prettyBody, startOfToday } from './model.js';
+import { Tag } from '../../components/Tag.js';
 
 export type LogOf = { address: string } | { group: string };
 
@@ -40,9 +41,9 @@ function Woke({ reached }: { reached: readonly WebhookReached[] }): JSX.Element 
   return (
     <>
       {reached.map((r) => (
-        <span key={r.jobId} className="wh-by" data-testid="wh-reached">
+        <Tag key={r.jobId} data-testid="wh-reached">
           {r.name ?? r.jobId}
-        </span>
+        </Tag>
       ))}
     </>
   );
@@ -110,7 +111,7 @@ function Row({
         {sender ? <span className="wh-f">{r.addressName ?? r.addressId}</span> : null}
         <span className="wh-x wh-pre">{oneLine(r.body) || r.method}</span>
         <span className="wh-chips-end">
-          {r.outcome === 'rejected' ? <span className="wh-by wh-by-bad">Turned away</span> : null}
+          {r.outcome === 'rejected' ? <Tag tone="danger">Turned away</Tag> : null}
           <Woke reached={r.reached} />
         </span>
       </button>

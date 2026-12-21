@@ -19,7 +19,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import type { NotifyEvent, WireEvent } from '@patch/wire';
 import { startHarness, record, until, type E2EHarness } from './harness.js';
-import type { RouteOptions } from '../../src/notifications/router.js';
 
 let h: E2EHarness | undefined;
 afterEach(async () => {
@@ -31,7 +30,7 @@ afterEach(async () => {
 function recordNotifications(harness: E2EHarness): NotifyEvent[] {
   const raised: NotifyEvent[] = [];
   const router = harness.built.notificationRouter;
-  router.route = async (event: NotifyEvent, _opts: RouteOptions = {}): Promise<void> => {
+  router.route = async (event: NotifyEvent): Promise<void> => {
     raised.push(event);
   };
   return raised;

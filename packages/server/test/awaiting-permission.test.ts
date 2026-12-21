@@ -8,7 +8,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatState } from '../src/chat-state.js';
 import { stateRig } from './helpers/chat-state-rig.js';
 import { AwaitingPermissionNotifier } from '../src/notifications/awaiting-permission.js';
-import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
+import type { NotificationRouter } from '../src/notifications/router.js';
 import { createHostFacts } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -72,7 +72,6 @@ function questionArgs(question: string): unknown {
 
 interface Routed {
   event: NotifyEvent;
-  opts: RouteOptions;
 }
 
 describe('AwaitingPermissionNotifier', () => {
@@ -87,8 +86,8 @@ describe('AwaitingPermissionNotifier', () => {
     routed = [];
     failRouter = false;
     const router = {
-      route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
-        routed.push({ event, opts });
+      route: async (event: NotifyEvent) => {
+        routed.push({ event });
         if (failRouter) throw new Error('router is down');
       },
     } as unknown as NotificationRouter;
@@ -135,7 +134,6 @@ describe('AwaitingPermissionNotifier', () => {
     await seedRunning('c1');
     await blockOn('c1', { tool: 'Bash', description: 'Run: rm -rf build' });
     expect(routed[0]?.event.channel).toBeUndefined();
-    expect(routed[0]?.opts).toEqual({});
   });
 
   // --- What it says -------------------------------------------------------

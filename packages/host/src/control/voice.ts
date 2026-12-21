@@ -39,7 +39,7 @@ export interface VoiceDeps {
   serverApi: ServerApiRpc;
 }
 
-/** Alerting from a snoozed chat is delivered; this tells the chat it is snoozed so it keeps alerting for what the user must see. */
+/** What a chat is told when it alerts from a snooze. */
 const DELIVERED_WHILE_SNOOZED = {
   ok: true,
   snoozed: true,
@@ -74,10 +74,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     chatOrRefuse(callerChatId);
     // A notification takes its chat out of Archived only; Hidden is the user's call.
     daemon.lifecycle.unarchiveForNotify(callerChatId);
-    // Urgent means the user must see this now: a snoozed chat shows as needing them and keeps its snooze.
-    if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
-      await daemon.lifecycle.declareStatus(callerChatId, 'report', message);
-    }
     emitWire({
       type: 'notify',
       chatId: callerChatId,

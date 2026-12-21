@@ -23,17 +23,21 @@ import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 
+import { clearDeviceCopies } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
   api: {
-    listJobs: vi.fn(),
     listAddresses: vi.fn(),
     enableJob: vi.fn(),
     disableJob: vi.fn(),
-    patchJob: vi.fn(),
     deleteJob: vi.fn(),
     runJob: vi.fn(),
   },
 }));
+
+const listJobsSpy = vi.fn();
+const patchJobSpy = vi.fn();
 
 function openPicker(r: ReturnType<typeof renderRN>, pickerTestId: string): void {
   findHost(r.root, byTestId(pickerTestId)).props.onPress();
@@ -49,11 +53,16 @@ function visibleRowIds(r: ReturnType<typeof renderRN>): string[] {
 }
 
 beforeEach(() => {
-  vi.mocked(api.listJobs).mockReset();
+  clearDeviceCopies();
+  resetOutbox();
+  listJobsSpy.mockReset();
+  patchJobSpy.mockReset().mockReturnValue(new Promise(() => {}));
+  mockClientApi({ listJobs: listJobsSpy, patchJob: patchJobSpy });
+  listJobsSpy.mockReset();
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   vi.mocked(api.enableJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.disableJob).mockReset().mockResolvedValue(undefined);
-  vi.mocked(api.patchJob).mockReset().mockResolvedValue({});
+  patchJobSpy.mockReset().mockReturnValue(new Promise(() => {}));
   vi.mocked(api.deleteJob).mockReset().mockResolvedValue(undefined);
   vi.mocked(api.runJob).mockReset().mockResolvedValue({ status: 'sent', fireId: 'f1' });
   __clearLastAlert();
@@ -94,7 +103,7 @@ describe('Jobs tab — sections', () => {
   ];
 
   it('draws no section headers when only recurring jobs exist', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOBS[0]] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOBS[0]] });
     const r = renderRN(<Jobs />);
     await flush();
     expect(hasText(r.root, 'Recurring')).toBe(false);
@@ -102,7 +111,7 @@ describe('Jobs tab — sections', () => {
   });
 
   it('splits into four sections, Expired/Archived collapsed behind a count', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     expect(hasText(r.root, 'Recurring')).toBe(true);
@@ -116,7 +125,7 @@ describe('Jobs tab — sections', () => {
   });
 
   it('tapping the Expired header opens it, revealing its row with a disabled switch', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('jobs-jobsExpired-toggle')).props.onPress();
@@ -126,7 +135,7 @@ describe('Jobs tab — sections', () => {
   });
 
   it('tapping the Archived header opens it, revealing its row with a disabled switch', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('jobs-jobsArchived-toggle')).props.onPress();
@@ -162,14 +171,14 @@ describe('Jobs tab — sort', () => {
   ];
 
   it('defaults to Last fired, and offers Name / Created', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     expect(hasText(findHost(r.root, byTestId('jobs-sort')), 'Last fired')).toBe(true);
   });
 
   it('Name orders case-insensitively', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     pickOption(r, 'jobs-sort', 'name');
@@ -177,7 +186,7 @@ describe('Jobs tab — sort', () => {
   });
 
   it('Created orders newest first', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     pickOption(r, 'jobs-sort', 'created');
@@ -197,7 +206,7 @@ describe('Jobs tab — filters', () => {
   ];
 
   it('narrows by status', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     pickOption(r, 'jobs-filter-status', 'disabled');
@@ -205,7 +214,7 @@ describe('Jobs tab — filters', () => {
   });
 
   it('narrows by trigger type', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     pickOption(r, 'jobs-filter-trigger', 'webhook');
@@ -213,7 +222,7 @@ describe('Jobs tab — filters', () => {
   });
 
   it('composes with search', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: JOBS });
+    listJobsSpy.mockResolvedValue({ jobs: JOBS });
     const r = renderRN(<Jobs />);
     await flush();
     pickOption(r, 'jobs-filter-status', 'enabled');
@@ -233,7 +242,7 @@ describe('Jobs tab — last-fired, queued, chat link', () => {
   };
 
   it('shows "never" with no latestRun, and the queued count', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
     expect(hasText(findHost(r.root, byTestId('job-last-fired-j1')), 'never')).toBe(true);
@@ -241,7 +250,7 @@ describe('Jobs tab — last-fired, queued, chat link', () => {
   });
 
   it('an unkeyed persistent chat action always has an open-chat link, which navigates', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('job-chat-j1')).props.onPress();
@@ -249,7 +258,7 @@ describe('Jobs tab — last-fired, queued, chat link', () => {
   });
 
   it('a spawn job with no run yet has no chat link', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({
+    listJobsSpy.mockResolvedValue({
       jobs: [{ ...JOB, action: { type: 'spawn', hostId: 'd1', folder: '/p', skill: 'digest' } }],
     });
     const r = renderRN(<Jobs />);
@@ -258,7 +267,7 @@ describe('Jobs tab — last-fired, queued, chat link', () => {
   });
 
   it('a spawn job that has fired links to the latest run’s chat', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({
+    listJobsSpy.mockResolvedValue({
       jobs: [
         {
           ...JOB,
@@ -283,18 +292,18 @@ describe('Jobs tab — archive', () => {
   };
 
   it('archiving moves the row into the Archived section, no confirmation asked', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('job-archive-j1')).props.onPress();
     await flush();
-    expect(api.patchJob).toHaveBeenCalledWith('j1', { archived: true });
+    expect(patchJobSpy).toHaveBeenCalledWith('j1', { archived: true }, expect.anything());
     expect(__getLastAlert()).toBeNull();
     expect(hasText(r.root, 'Archived')).toBe(true);
   });
 
   it('run now fires the job and opens it, with no alert', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
     await actAsync(async () => {
@@ -307,7 +316,7 @@ describe('Jobs tab — archive', () => {
   });
 
   it('a failed run now alerts and stays on the list', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     vi.mocked(api.runJob).mockRejectedValue(new Error('offline'));
     const r = renderRN(<Jobs />);
     await flush();
@@ -319,32 +328,29 @@ describe('Jobs tab — archive', () => {
     expect(routerMock.push).not.toHaveBeenCalled();
   });
 
-  it('a failed archive reverts and alerts', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
-    vi.mocked(api.patchJob).mockRejectedValue(new Error('offline'));
+  it('a refused archive reverts with no Alert', async () => {
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
+    patchJobSpy.mockRejectedValue(new Error('refused'));
     const r = renderRN(<Jobs />);
     await flush();
     await actAsync(async () => {
       findHost(r.root, byTestId('job-archive-j1')).props.onPress();
       await flush();
     });
-    expect(lastFailure()).toEqual({
-      title: 'Archive failed',
-      message: 'offline',
-    });
+    expect(__getLastAlert()).toBeNull();
     // Reverted: still in the plain (ungrouped) list, not Archived.
     expect(hasText(r.root, 'Archived')).toBe(false);
   });
 
   it('unarchiving an archived row brings it back', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [{ ...JOB, archived: true }] });
+    listJobsSpy.mockResolvedValue({ jobs: [{ ...JOB, archived: true }] });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('jobs-jobsArchived-toggle')).props.onPress();
     await flush();
     findHost(r.root, byTestId('job-archive-j1')).props.onPress();
     await flush();
-    expect(api.patchJob).toHaveBeenCalledWith('j1', { archived: false });
+    expect(patchJobSpy).toHaveBeenCalledWith('j1', { archived: false }, expect.anything());
   });
 });
 
@@ -357,7 +363,7 @@ describe('Jobs tab — delete', () => {
   };
 
   it('asks for confirmation before deleting', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('job-delete-j1')).props.onPress();
@@ -368,7 +374,7 @@ describe('Jobs tab — delete', () => {
   });
 
   it('confirming removes the row and calls deleteJob', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValueOnce({ jobs: [JOB] }).mockResolvedValue({ jobs: [] });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('job-delete-j1')).props.onPress();
@@ -382,7 +388,7 @@ describe('Jobs tab — delete', () => {
   });
 
   it('cancelling does nothing', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({ jobs: [JOB] });
+    listJobsSpy.mockResolvedValue({ jobs: [JOB] });
     const r = renderRN(<Jobs />);
     await flush();
     findHost(r.root, byTestId('job-delete-j1')).props.onPress();
@@ -405,7 +411,7 @@ describe('Jobs tab — search matches the action label too', () => {
         },
       },
     });
-    vi.mocked(api.listJobs).mockResolvedValue({
+    listJobsSpy.mockResolvedValue({
       jobs: [
         {
           id: 'j1',

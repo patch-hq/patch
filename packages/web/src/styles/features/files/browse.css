@@ -444,35 +444,6 @@ input.browse-filter {
   color: var(--ink);
   font-weight: 600;
 }
-.browse-meta button.browse-meta-btn {
-  flex: 0 0 auto;
-  text-decoration: none;
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-sm);
-  padding: 2px var(--space-sm);
-  font-size: var(--text-min);
-  color: var(--ink-3);
-}
-.browse-meta button.browse-meta-btn:hover:not(:disabled) {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-/* Redesign: "Git diff" / "Agent's edits" are TOGGLES now, not links to a
-   separate screen — the pressed one reads like the app's other pressed
-   controls (`aria-pressed`, not a CSS-only convention). */
-.browse-meta button.browse-meta-btn[aria-pressed='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg-elevated);
-}
-/* Greyed out (not merely explained after a click) when there is nothing to
-   diff — Tom: "SKILL.md is unchanged since HEAD — instead just grey out that
-   button if there's no diff, instead of allowing to open it." */
-.browse-meta button.browse-meta-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-  text-decoration: none;
-}
 /* Keep the meta strip on ONE line: the path truncates from its directory side
    (the basename always stays, full path on hover) instead of pushing the diff
    buttons onto a second row. No auto margin — in a wrapping flex row an auto
@@ -700,19 +671,6 @@ input.browse-filter {
 .host-search-bar input:focus {
   border-color: var(--accent);
 }
-.host-search-btn {
-  flex: 0 0 auto;
-  padding: 3px 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  font-size: var(--text-min);
-  cursor: pointer;
-}
-.host-search-btn:hover {
-  background: var(--bg-soft);
-}
 .host-search-close {
   padding: var(--space-xs);
 }
@@ -824,7 +782,6 @@ input.browse-filter {
 .artifact-pane-btn {
   color: var(--ink-2);
 }
-
 
 .artifact-pane-address {
   flex: 1;

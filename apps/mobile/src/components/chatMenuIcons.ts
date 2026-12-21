@@ -45,7 +45,6 @@ export const CHAT_MENU_ICONS: Record<string, LucideIcon> = {
   show: Eye,
   pin: Pin,
   snooze: Clock,
-  'snooze-until-done': Clock,
   hide: EyeOff,
   archive: Archive,
   move: ArrowRightLeft,

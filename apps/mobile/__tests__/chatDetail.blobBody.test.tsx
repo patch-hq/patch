@@ -103,7 +103,7 @@ describe('a blob-backed tool result', () => {
   it('fetches by sha, and renders what comes back in place of the preview', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      json: async () => ({ stdout: 'the whole thing' }),
+      text: async () => JSON.stringify({ stdout: 'the whole thing' }),
     });
     vi.stubGlobal('fetch', fetchMock);
     emitBlobResult({ $blob: SHA, bytes: 4096, preview: 'start' });
@@ -111,7 +111,7 @@ describe('a blob-backed tool result', () => {
     expandRow(r.root as never);
     // The PATH is the contract; the base is whatever this surface is pointed
     // at, which differs between running this file alone and the whole suite.
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(String(fetchMock.mock.calls[0]![0])).toMatch(
       new RegExp(`^https?://[^/]+/api/chats/c1/blob/${SHA}$`),
     );
@@ -121,7 +121,15 @@ describe('a blob-backed tool result', () => {
   });
 
   it('says so when the body cannot be loaded, rather than leaving the preview looking whole', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503 }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        text: async () => '',
+        headers: new Headers(),
+      }),
+    );
     emitBlobResult({ $blob: SHA, bytes: 4096, preview: 'start' });
     const r = renderRN(<ChatDetailScreen />);
     expandRow(r.root as never);

@@ -90,7 +90,7 @@ export function createChatCommands(
       daemon.lifecycle.resolveAsk(target(id), 'user', rejected),
     reportSeen: (id: string) => daemon.lifecycle.reportSeen(target(id)),
 
-    snooze: (id: string, until: number | null, opts?: { setId?: string; waitForSet?: boolean }) =>
+    snooze: (id: string, until: number | null, opts?: { setId?: string }) =>
       daemon.snooze.set(target(id), until, opts),
     clearSnoozeBack: (id: string) => daemon.snooze.clearBack(target(id)),
 
@@ -145,10 +145,7 @@ export const chatFrames = {
   'chat.ask_done_request': (c, e) => c.askDone(e.chatId, e.rejected === true),
   'chat.report_seen_request': (c, e) => c.reportSeen(e.chatId),
   'chat.snooze_request': (c, e) =>
-    c.snooze(e.chatId, e.snoozedUntil, {
-      ...(e.setId !== undefined ? { setId: e.setId } : {}),
-      ...(e.waitForSet === true ? { waitForSet: true } : {}),
-    }),
+    c.snooze(e.chatId, e.snoozedUntil, e.setId !== undefined ? { setId: e.setId } : {}),
   'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
   'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals),
   'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos),

@@ -158,7 +158,7 @@ export function CommandBox({ command }: { command: string }): JSX.Element {
         </code>
         <button
           type="button"
-          className={`machine-copy-btn${state === 'copied' ? ' copied' : ''}`}
+          className={`btn machine-copy-btn${state === 'copied' ? ' btn-primary' : ''}`}
           data-testid="add-machine-copy"
           onClick={copy}
         >

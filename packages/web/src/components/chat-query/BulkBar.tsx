@@ -79,7 +79,7 @@ export function BulkBar({
         <button
           key={action}
           type="button"
-          className={`cq-bulk-action${action === 'delete' ? ' danger' : ''}`}
+          className={`btn btn-sm${action === 'delete' ? ' btn-ghost btn-danger' : ''}`}
           data-testid={`cq-bulk-${action}`}
           disabled={busy || count === 0}
           onClick={() => void run(action, selection)}

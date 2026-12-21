@@ -130,7 +130,6 @@ export async function peekChat(
     pinned: row.pinned,
     pinnedAt: row.pinnedAt,
     snoozedUntil: row.snoozedUntil,
-    snoozeShown: row.snoozeShown === true,
     model: row.model,
     lastUpdated: row.lastUpdated,
     // When the user last sent it a message (chat creation if never).

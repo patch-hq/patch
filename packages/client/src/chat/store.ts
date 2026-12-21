@@ -121,8 +121,7 @@ function paintsAtStart(prev: ChatRow | undefined, next: ChatRow | null): boolean
   if (prev === undefined || next === null) return true;
   return (
     Boolean(prev.hidden) !== Boolean(next.hidden) ||
-    (prev.snoozedUntil ?? null) !== (next.snoozedUntil ?? null) ||
-    Boolean(prev.snoozeShown) !== Boolean(next.snoozeShown)
+    (prev.snoozedUntil ?? null) !== (next.snoozedUntil ?? null)
   );
 }
 

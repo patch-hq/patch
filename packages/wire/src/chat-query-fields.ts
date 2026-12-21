@@ -3,7 +3,6 @@
 // menus, chips and group headings agree everywhere. Pure data and helpers; no
 // surface draws anything here.
 import { CHAT_STATUS_STATES } from './events.js';
-import { isSnoozeUntilComplete } from './snooze.js';
 import type {
   BulkAction,
   ChatQuery,
@@ -344,7 +343,7 @@ function timeOf(row: GroupableRow, by: ChatSortKey): number | undefined {
   }
 }
 
-const WAKE_GROUPS = ['Today', 'Tomorrow', 'Later', 'Until done'] as const;
+const WAKE_GROUPS = ['Today', 'Tomorrow', 'Later'] as const;
 
 /** The group a row sits under when the list is sorted by `by`; `null` is a row with no value. `''` when the sort has no groups. */
 export function groupKey(
@@ -366,7 +365,6 @@ export function groupKey(
     case 'wake': {
       const until = row.snoozedUntil;
       if (until === undefined || until === null) return null;
-      if (isSnoozeUntilComplete(until)) return WAKE_GROUPS[3];
       const day = startOfDay(now);
       return until < day + DAY_MS
         ? WAKE_GROUPS[0]

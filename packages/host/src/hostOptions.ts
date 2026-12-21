@@ -277,7 +277,7 @@ export interface HostOptions {
   /** The model every goal's judge chat runs on (Settings → Goals), read per check. Absent: no goal is checked, and the check says so. */
   goalModel?: () => string;
   /**
-   * Writes the goal offered to a chat snoozed "until done" that has none
+   * Writes the goal the editor offers from a chat's conversation
    * (`goalDraft.ts`). Null when it cannot, and the request then fails. Optional
    * so existing host tests never touch the SDK.
    */

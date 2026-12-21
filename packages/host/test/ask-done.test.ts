@@ -1,12 +1,11 @@
 // Done on a patch_ask_human (spec/04 § Current status): the ask clears, the
-// agent is told (user path), and the chat the ask showed drops back into its snooze.
+// agent is told (user path).
 
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
@@ -29,7 +28,7 @@ function gated() {
   return { backend, release };
 }
 
-async function snoozedThenAsked(task: string) {
+async function asked(task: string) {
   const { backend, release } = gated();
   const home = mkdtempSync(join(tmpdir(), 'patch-askdone-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-askdone-f-')));
@@ -47,30 +46,26 @@ async function snoozedThenAsked(task: string) {
   const chatId = await daemon.spawner.spawn({ folder });
   void daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'user' });
   await sleep(20);
-  await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
   await daemon.lifecycle.declareStatus(chatId, 'question', task);
   await sleep(20);
   return { daemon, chatId, release };
 }
 
 describe('resolveAsk', () => {
-  it('the ask shows the snoozed chat without ending the snooze; the agent clearing it drops it back', async () => {
-    const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
+  it('the agent clearing the ask removes the mark', async () => {
+    const { daemon, chatId, release } = await asked('plug the drive in');
     const st = daemon.chatState.get(chatId)!;
-    expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(true);
+    expect(st.declaredStatus).not.toBe(null);
 
     await daemon.lifecycle.resolveAsk(chatId, 'agent');
     expect(st.declaredStatus).toBe(null);
     expect(st.statusKind).toBe(null);
-    expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(false);
     release();
     daemon.shutdown();
   });
 
-  it('the user pressing Done clears the ask, sends an explicit "user says they have done this" message and the chat drops back into its snooze', async () => {
-    const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
+  it('the user pressing Done clears the ask, sends an explicit "user says they have done this" message', async () => {
+    const { daemon, chatId, release } = await asked('plug the drive in');
     const send = vi.spyOn(daemon.pump, 'sendInput');
     await daemon.lifecycle.resolveAsk(chatId, 'user');
     expect(send).toHaveBeenCalledWith(
@@ -83,13 +78,12 @@ describe('resolveAsk', () => {
     );
     const st = daemon.chatState.get(chatId)!;
     expect(st.declaredStatus).toBe(null);
-    expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     release();
     daemon.shutdown();
   });
 
   it('the user rejecting sends "Rejected: <task>"', async () => {
-    const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
+    const { daemon, chatId, release } = await asked('plug the drive in');
     const send = vi.spyOn(daemon.pump, 'sendInput');
     await daemon.lifecycle.resolveAsk(chatId, 'user', true);
     expect(send).toHaveBeenCalledWith(
@@ -104,7 +98,7 @@ describe('resolveAsk', () => {
   });
 
   it('refuses when nothing is outstanding', async () => {
-    const { daemon, chatId, release } = await snoozedThenAsked('x');
+    const { daemon, chatId, release } = await asked('x');
     await daemon.lifecycle.resolveAsk(chatId, 'agent');
     await expect(daemon.lifecycle.resolveAsk(chatId, 'user')).rejects.toThrow(
       /not waiting on an action/,

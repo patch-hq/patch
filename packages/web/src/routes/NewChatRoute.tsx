@@ -238,7 +238,7 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
                   <div className="folder-invite-row">
                     <button
                       type="button"
-                      className="folder-invite-btn primary"
+                      className="btn btn-lg btn-primary"
                       data-testid="folder-invite-choose"
                       onClick={() => setOpenPicker('folder')}
                     >
@@ -247,7 +247,7 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
                     {homeFolder ? (
                       <button
                         type="button"
-                        className="folder-invite-btn"
+                        className="btn btn-lg"
                         data-testid="folder-invite-home"
                         onClick={() => chooseFolder(homeFolder)}
                       >

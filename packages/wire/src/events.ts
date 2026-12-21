@@ -2221,12 +2221,7 @@ export const ChatStateEvent = z
      * the Back state and the transcript divider. ABSENT ⇒ unchanged.
      */
     snoozeRecords: z.array(SnoozeRecord).optional(),
-    /**
-     * A snoozed chat that needs the user (a permission, a question, an error
-     * it has stopped retrying) is shown in the active list until that is dealt
-     * with, then drops back into its snooze (spec/04 § Snooze). The host
-     * derives it; surfaces read it. ABSENT ⇒ unchanged.
-     */
+    /** Sent by hosts from before snooze became a timer only; read by no one. */
     snoozeShown: z.boolean().optional(),
     /**
      * How far this host had applied the server's inbox (spec/01 § Host inbox) when it made this frame: the
@@ -6092,8 +6087,6 @@ export const ChatSnoozeRequestEvent = z
     snoozedUntil: z.number().int().nullable(),
     /** The set this snooze belongs to (one id per user action); the host makes one if absent. */
     setId: z.string().min(1).optional(),
-    /** Until-complete only: wait for every chat of the set (a project snooze), not just this one. */
-    waitForSet: z.boolean().optional(),
   })
   .strict();
 export type ChatSnoozeRequestEvent = z.infer<typeof ChatSnoozeRequestEvent>;
@@ -10164,7 +10157,7 @@ export const ChatSearchHit = z
     section: ChatSearchSection,
     pinned: z.boolean(),
     snoozedUntil: z.number().int().nullable(),
-    /** The snoozed chat needs the user, so it is listed as active (`section` is not `snoozed`). ABSENT ⇒ not shown. */
+    /** Sent by servers from before snooze became a timer only; read by no one. */
     snoozeShown: z.boolean().optional(),
     lastUpdated: z.number().int(),
     /**

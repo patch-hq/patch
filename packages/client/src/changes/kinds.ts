@@ -4,7 +4,10 @@
 
 import type { ChatRow } from '../chat/row.js';
 import { emptyRow } from '../chat/rows.js';
+import { taskOpFrame, type ChatEffortRequestEvent, type WireEvent } from '@patch/wire';
 import { api, type PadCreateBody } from '../rest/endpoints/index.js';
+import { untilConnected } from '../rest/hold.js';
+import { deliveryPlatform } from '../platform.js';
 
 type Spawn = Parameters<typeof api.createChat>[0] & { chatId: string };
 
@@ -21,11 +24,26 @@ interface Kind<B> {
 
 const kind = <B>(k: Kind<B>): Kind<B> => k;
 
+/** A frame the server takes over the socket: it goes once the socket is connected. */
+const frame = async (event: WireEvent, signal: AbortSignal): Promise<void> => {
+  await untilConnected(signal);
+  deliveryPlatform().send(event);
+};
+
 export const changeKinds = {
   'chat.spawn': kind<Spawn>({
     lane: (b) => b.chatId,
     idOf: (b) => b.chatId,
     send: (b, signal) => api.createChat({ ...b, localId: b.chatId }, signal),
+  }),
+  'chat.effort': kind<{ chatId: string; effort: ChatEffortRequestEvent['effort'] }>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal) => frame({ type: 'chat.effort_request', ...b }, signal),
+  }),
+  'chat.assign': kind<{ chatId: string; taskId: string }>({
+    lane: (b) => b.chatId,
+    send: (b, signal) => frame(taskOpFrame({ kind: 'chat.assign', ...b }), signal),
   }),
   'chat.pin': kind<{ chatId: string; pinned: boolean }>({
     lane: (b) => b.chatId,
@@ -49,8 +67,14 @@ export const changeKinds = {
   'chat.snooze': kind<{ chatId: string; snoozedUntil: number | null; setId?: string }>({
     lane: (b) => b.chatId,
     replaces: true,
-    send: (b, signal) => api.snoozeChat(b.chatId, b.snoozedUntil, b.setId, false, signal),
+    send: (b, signal) => api.snoozeChat(b.chatId, b.snoozedUntil, b.setId, signal),
     apply: (row, b) => ({ ...row, snoozedUntil: b.snoozedUntil }),
+  }),
+  'chat.hide': kind<{ chatId: string; hidden: boolean }>({
+    lane: (b) => b.chatId,
+    replaces: true,
+    send: (b, signal) => api.hideChat(b.chatId, b.hidden, signal),
+    apply: (row, b) => ({ ...row, hidden: b.hidden }),
   }),
   'chat.archive': kind<{ chatId: string; archived: boolean }>({
     lane: (b) => b.chatId,

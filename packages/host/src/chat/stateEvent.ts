@@ -164,8 +164,8 @@ export class StateEventBuilder {
 
   /**
    * The chat is stopped on a person: a permission or question it is parked on, a status it
-   * declared, or a turn that failed. Hidden and snooze both show a chat
-   * through this, and it hides or snoozes again when it settles.
+   * declared, or a turn that failed. Hidden shows a chat through this, and hides it
+   * again when it settles.
    */
   needsUser(chatId: string): boolean {
     const state = this.host.chatState.get(chatId);
@@ -180,8 +180,7 @@ export class StateEventBuilder {
   }
 
   /**
-   * Why the chat is stuck, in words; null when it is not: its last turn failed, or it waits for credit. A snoozed
-   * chat that is stuck leaves its snooze; one that asks or reports is shown and stays snoozed.
+   * Why the chat is stuck, in words; null when it is not: its last turn failed, or it waits for credit.
    */
   attention(chatId: string): string | null {
     if (this.aggregateActivity(chatId) === 'errored') return 'its last turn failed';
@@ -223,7 +222,6 @@ export class StateEventBuilder {
         : {}),
       snoozedUntil: s.snoozedUntil,
       snoozeRecords: s.snoozeRecords,
-      snoozeShown: s.snoozedUntil !== null && this.needsUser(chatId),
       runningSince: this.runningSince.get(chatId) ?? null,
     };
   }

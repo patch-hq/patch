@@ -10,9 +10,6 @@ export type SortBy = Exclude<ChatSortKey, 'relevance'>;
 export type Dir = 'asc' | 'desc';
 export type Value = number | string;
 
-/** `SNOOZE_UNTIL_COMPLETE` in the wire package, repeated so a worker thread need not load the wire schemas; a test holds them equal. */
-export const SNOOZE_COMPLETE = 8_640_000_000_000_000;
-
 export interface Key {
   sql: string;
   dir: Dir;
@@ -42,14 +39,7 @@ export function primary(by: SortBy, dir: Dir): Key[] {
     case 'deletedAt':
       return [key('deleted_at', dir, 'number', true), ACTIVITY];
     case 'snoozedUntil':
-      return [
-        key(
-          `(CASE WHEN snoozed_until = ${SNOOZE_COMPLETE} THEN NULL ELSE snoozed_until END)`,
-          dir,
-          'number',
-          true,
-        ),
-      ];
+      return [key('snoozed_until', dir, 'number', true)];
     case 'lastActivity':
       return [key('last_user_activity', dir, 'number')];
     case 'created':

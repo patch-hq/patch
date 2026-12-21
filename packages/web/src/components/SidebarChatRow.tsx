@@ -4,7 +4,6 @@ import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import {
   archiveLosesGoal,
-  isSnoozed,
   useChatStore,
   type ChatRow,
   isAskOutstanding,
@@ -40,12 +39,10 @@ import {
 import { CloseIcon, DeleteIcon } from './icons.js';
 import {
   chatStatusLabel,
-  isSnoozeUntilComplete,
   errorCopy,
   formatWakeAt,
   goalSetOpen,
   rowBack,
-  snoozeStateLine,
   deriveBadge,
   archiveCancelledNote,
   isUnread,
@@ -168,8 +165,6 @@ export const ChatRowView = memo(function ChatRowView({
   const preview = rawPreview ? stripMarkdown(rawPreview) : null;
   // spec/04 § Snooze → Back: a chat back from a snooze says what it did.
   const back = snoozed || archived || deleted || hidden ? null : rowBack(row);
-  const stateLine =
-    !snoozed && row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
   const cls = [
     'sb-row',
     pinned ? 'pinned' : '',
@@ -379,17 +374,6 @@ export const ChatRowView = memo(function ChatRowView({
                 useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
             },
           ]),
-      ...(snoozed
-        ? []
-        : [
-            {
-              id: 'snooze-until-done',
-              label: 'Snooze until done',
-              icon: <Clock size={14} aria-hidden />,
-              run: () =>
-                useUiStore.getState().openSnoozeSheet({ kind: 'chat', chatId: row.chatId }),
-            },
-          ]),
       ...(hidden
         ? []
         : [
@@ -583,12 +567,6 @@ export const ChatRowView = memo(function ChatRowView({
             {back.line.text}
           </span>
         ) : null}
-        {stateLine ? (
-          <span className="snooze-back-line" data-testid={`snooze-state-${row.chatId}`}>
-            <Clock size={12} aria-hidden />
-            {stateLine}
-          </span>
-        ) : null}
         {hostLabel ? (
           <span className="preview" data-testid={`row-host-${row.chatId}`}>
             {hostLabel}
@@ -600,9 +578,7 @@ export const ChatRowView = memo(function ChatRowView({
         {snoozed ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
             <span className="when-time mono" data-testid={`snooze-when-${row.chatId}`}>
-              {row.snoozedUntil === null
-                ? ''
-                : `${isSnoozeUntilComplete(row.snoozedUntil) ? 'until ' : ''}${formatWakeAt(row.snoozedUntil)}`}
+              {row.snoozedUntil === null ? '' : formatWakeAt(row.snoozedUntil)}
             </span>
             <button
               type="button"

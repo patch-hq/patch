@@ -87,7 +87,7 @@ export function useSendPipeline({
   requestDictationSend(): void;
   chooseModel(modelId: string): void;
 }) {
-  const { linkDown, linkReason, daemon } = link;
+  const { linkDown, daemon } = link;
   const running = isRunning(row);
 
   // One press at a time: a new chat's first send waits on the chat being created.
@@ -272,7 +272,6 @@ export function useSendPipeline({
     submit,
     busy,
     linkDown,
-    linkReason,
     /** Greyed out, as opposed to held busy while something is under way. */
     looksInactive: sendDisabled && !busy,
     sendDisabled,

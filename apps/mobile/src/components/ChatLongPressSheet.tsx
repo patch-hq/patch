@@ -35,11 +35,9 @@ import {
 } from 'lucide-react-native';
 import { create } from 'zustand';
 import type { LucideIcon } from 'lucide-react-native';
-import { isReservedSpecialThread, snoozeUntilDone as snoozeUntilDoneWith } from '@patch/wire';
+import { isReservedSpecialThread } from '@patch/wire';
 import { type ChatRow as ChatRowT, isHidden, isSnoozed, useExperimental } from '@patch/client';
 import { startVoiceNote } from '../lib/voiceNote';
-import { deriveChatTitle } from '../lib/labels';
-import { snoozeDeps } from '../lib/snoozeApply';
 import { showSnoozeSheet } from './SnoozeSheet';
 import { showTaskSheet } from './TaskSheets';
 import {
@@ -91,13 +89,6 @@ export function showChatLongPressSheet(row: ChatRowT): void {
 /** Open the Snooze sheet for a chat (spec/15 § Snooze sheet) — the row sheet's and the chat-detail kebab's "Snooze chat". */
 export function showChatSnoozeSheet(row: ChatRowT): void {
   showSnoozeSheet({ kind: 'chat', chatId: row.chatId });
-}
-
-/** "Snooze until done" from a menu: at once, or on the sheet's goal step for a chat with nothing to wait on. */
-export function snoozeUntilDone(row: ChatRowT): void {
-  snoozeUntilDoneWith(snoozeDeps(), row, deriveChatTitle(row), () =>
-    showSnoozeSheet({ kind: 'chat', chatId: row.chatId, step: 'goal' }),
-  );
 }
 
 function RenamePage({ row, onDone }: { row: ChatRowT; onDone: () => void }): React.ReactElement {

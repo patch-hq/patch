@@ -92,14 +92,13 @@ describe('LifecycleRoute', () => {
     expect(screen.getByTestId('cq-total')).toHaveTextContent('3 chats');
   });
 
-  it('Snoozed opens in wake order, under Today, Tomorrow, Later and Until done', async () => {
+  it('Snoozed opens in wake order, under Today, Tomorrow, Later', async () => {
     const day = (n: number): number => new Date().setHours(12, 0, 0, 0) + n * 86_400_000;
     vi.mocked(api.queryChats).mockResolvedValue(
       answer([
         chat('s1', { status: 'active', snoozedUntil: day(0) + 3_600_000 }),
         chat('s2', { status: 'active', snoozedUntil: day(1) }),
         chat('s3', { status: 'active', snoozedUntil: day(9) }),
-        chat('s4', { status: 'active', snoozedUntil: 8_640_000_000_000_000 }),
       ]),
     );
     renderAt('snoozed');
@@ -109,7 +108,6 @@ describe('LifecycleRoute', () => {
       'Today',
       'Tomorrow',
       'Later',
-      'Until done',
     ]);
     expect(screen.getByTestId('cq-sort-trigger')).toHaveTextContent('Wakes, soonest');
   });

@@ -258,7 +258,7 @@ export function SideThreadMarker({
   return (
     <button
       type="button"
-      className="msg-side-thread-marker"
+      className="tag tag-accent msg-side-thread-marker"
       data-testid={`side-thread-marker-${branch.branchId}`}
       onClick={() => openExistingSideThread(chatId, branch.branchId)}
     >

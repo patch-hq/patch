@@ -4,18 +4,13 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderRN, actSync } from './testUtils/render';
 import { __emitAppStateChange } from './stubs/react-native';
-import { useChatStore } from '@patch/client';
+import { outbox, useChatStore } from '@patch/client';
+import { useUiStore } from '../src/stores/uiStore';
 import { useMarkOpenChatRead } from '../src/lib/readMark';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 
-const marked = vi.hoisted(() => [] as string[][]);
-vi.mock('../src/api/rest', () => ({
-  api: {
-    readChats: (ids: string[]) => {
-      marked.push(ids);
-      return Promise.resolve({});
-    },
-  },
-}));
+const marked: string[][] = [];
 
 function Probe(): null {
   useMarkOpenChatRead('c1');
@@ -36,26 +31,41 @@ const setMarks = (lastMessageSeq: number, readSeq: number): void =>
 
 beforeEach(() => {
   marked.length = 0;
+  resetOutbox();
+  mockClientApi({
+    readChats: (ids: string[]) => {
+      marked.push(ids);
+      return Promise.resolve({});
+    },
+  });
   __emitAppStateChange('active');
   useChatStore.getState()._reset();
 });
 
 describe('useMarkOpenChatRead', () => {
-  it('marks once per new agent message, and not once read', () => {
+  it('marks once per new agent message, and not once read', async () => {
     setMarks(3, 1);
     renderRN(<Probe />);
-    expect(marked).toEqual([['c1']]);
+    await vi.waitFor(() => expect(marked).toEqual([['c1']]));
     setMarks(3, 3);
     setMarks(4, 3);
-    expect(marked).toEqual([['c1'], ['c1']]);
+    await vi.waitFor(() => expect(marked).toEqual([['c1'], ['c1']]));
   });
 
-  it('waits for the app to come to the front', () => {
+  it('waits for the app to come to the front', async () => {
     __emitAppStateChange('background');
     setMarks(3, 1);
     renderRN(<Probe />);
-    expect(marked).toEqual([]);
+    expect(outbox.list()).toEqual([]);
     actSync(() => __emitAppStateChange('active'));
-    expect(marked).toEqual([['c1']]);
+    await vi.waitFor(() => expect(marked).toEqual([['c1']]));
+  });
+
+  it('shows no error when the server cannot be reached: the mark is held, not failed', () => {
+    mockClientApi({ readChats: () => new Promise(() => {}) });
+    setMarks(3, 1);
+    renderRN(<Probe />);
+    expect(outbox.list()).toHaveLength(1);
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 });

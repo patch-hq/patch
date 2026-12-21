@@ -30,6 +30,7 @@ import {
   usePresenceStore,
   type UploadedAttachment,
 } from '@patch/client';
+import { outbox } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
@@ -264,7 +265,7 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
     expect(inputs(send).map((i) => i.message)).toEqual(['first', 'second']);
   });
 
-  it('a failed upload does not hold up the message behind it', async () => {
+  it('a failed upload holds the message behind it until it is discarded', async () => {
     const uploads = deferredUploads();
     seedChat('c-pu-nohold');
     renderChat('c-pu-nohold', ws);
@@ -279,6 +280,10 @@ describe('ChatRoute — a message with attachments shows at once, pending, while
     fireEvent.click(screen.getByTestId('send-btn'));
     await waitFor(() => expect(uploads).toHaveLength(1));
     await act(async () => uploads[0]!.reject(new Error('boom')));
+    await act(async () => {});
+    expect(inputs(send)).toHaveLength(0);
+    const failed = outbox.list().find((e) => e.kind === 'turn' && e.failure);
+    await act(async () => outbox.discard('c-pu-nohold', failed!.localId));
     await waitFor(() => expect(inputs(send)).toHaveLength(1));
     expect(inputs(send)[0]!.message).toBe('second');
   });

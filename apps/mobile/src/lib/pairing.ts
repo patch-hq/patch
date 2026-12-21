@@ -60,8 +60,6 @@ export async function pairWithCode(raw: string): Promise<void> {
     throw e;
   }
   teardown();
-  useUiStore.getState().setDiagnosticsOpen(false);
-  useUiStore.getState().closeDiagnosticsBlocking();
   void bootstrap().catch((e: Error) =>
     useUiStore.getState().pushError(errorCopy.title('connectionSetupFailed'), { detail: e }),
   );

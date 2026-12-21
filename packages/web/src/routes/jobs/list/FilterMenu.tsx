@@ -14,6 +14,7 @@ import {
   type JobFilter,
 } from '../../../lib/jobFilter.js';
 import { useModelCatalog } from '@patch/client';
+import { Tag } from '../../../components/Tag.js';
 
 interface Props {
   filter: JobFilter;
@@ -91,7 +92,7 @@ export function FilterMenu({
         onClick={() => setOpen((o) => !o)}
       >
         Filter
-        {active > 0 ? <span className="jl-count">{active}</span> : null}
+        {active > 0 ? <Tag tone="accent">{active}</Tag> : null}
         <ChevronDown size={16} aria-hidden />
       </button>
       {open ? (

@@ -15,7 +15,13 @@ import {
   touchRows,
 } from './testUtils/render';
 import LifecycleScreen from '../app/lifecycle/[kind]';
-import { QUERY_PAGE_SIZE, TEXT_DEBOUNCE_MS, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  QUERY_PAGE_SIZE,
+  TEXT_DEBOUNCE_MS,
+  outbox,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -27,19 +33,20 @@ vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
   releaseVoiceNoteIfHeld: vi.fn(),
 }));
-const { queryChatsSpy, bulkChatsSpy, hideChatSpy } = vi.hoisted(() => ({
+import { clearDeviceCopies } from '@patch/client';
+import '../src/stores/pendingRows';
+import { mockClientApi } from './testUtils/mockClientApi';
+const { queryChatsSpy, bulkChatsSpy, hideChatSpy, archiveChatSpy } = vi.hoisted(() => ({
   queryChatsSpy: vi.fn(),
   bulkChatsSpy: vi.fn(),
   hideChatSpy: vi.fn(),
+  archiveChatSpy: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock('../src/api/rest', async (orig) => ({
   ...(await orig<typeof import('../src/api/rest')>()),
   api: {
     queryChats: queryChatsSpy,
     bulkChats: bulkChatsSpy,
-    listChatFolders: vi.fn().mockResolvedValue({
-      folders: [{ folder: '/jobs', hostId: 'd1', lastUpdated: 1 }],
-    }),
     hideChat: hideChatSpy,
   },
 }));
@@ -65,6 +72,14 @@ const lastQuery = (): { query: Record<string, unknown>; limit: number; cursor?: 
 
 beforeEach(() => {
   __clearAllMmkv();
+  clearDeviceCopies();
+  mockClientApi({
+    hideChat: hideChatSpy,
+    archiveChat: archiveChatSpy,
+    listChatFolders: async () => ({
+      folders: [{ folder: '/jobs', hostId: 'd1', lastUpdated: 1 }],
+    }),
+  });
   __clearLastAlert();
   served = [];
   queryChatsSpy.mockReset().mockImplementation((req) => serveQuery(() => served)(req));
@@ -202,7 +217,7 @@ describe('the list', () => {
       ).props.onPress(),
     );
     await settle();
-    expect(hideChatSpy).toHaveBeenCalledWith('h1', false);
+    expect(hideChatSpy).toHaveBeenCalledWith('h1', false, expect.anything());
     serve([]);
     actSync(() => useChatStore.getState().hydrate([]));
     await settle();
@@ -283,11 +298,10 @@ describe('search, filter and sort', () => {
       wireChat('a', { snoozedUntil: day(0) + 3_600_000 }),
       wireChat('b', { snoozedUntil: day(1) }),
       wireChat('c', { snoozedUntil: day(9) }),
-      wireChat('d', { snoozedUntil: 8_640_000_000_000_000 }),
     ]);
     const r = screen('snoozed');
     await settle();
-    for (const head of ['Today', 'Tomorrow', 'Later', 'Until done']) {
+    for (const head of ['Today', 'Tomorrow', 'Later']) {
       expect(
         findAllHost(r.root, (i) => i.props.accessibilityRole === 'header' && hasText(i, head)),
       ).toHaveLength(1);
@@ -320,16 +334,33 @@ describe('selecting', () => {
     expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
   });
 
-  it('picked rows go by id, with no confirmation', async () => {
+  it('picked rows are a change each, with no confirmation', async () => {
     serve([wireChat('a'), wireChat('b')]);
     const r = screen('archived');
     await settle();
     longPress(r, 'b');
     press(r, 'bulk-unarchive');
     await settle();
-    expect(bulkChatsSpy).toHaveBeenCalledWith({ action: 'unarchive', target: { ids: ['b'] } });
+    expect(bulkChatsSpy).not.toHaveBeenCalled();
+    expect(archiveChatSpy).toHaveBeenCalledWith('b', false, expect.anything());
     expect(__getLastAlert()).toBeNull();
     expect(findAllHost(r.root, byTestId('selection-bar'))).toHaveLength(0);
+  });
+
+  it('picked rows are held offline and sent when the link is back', async () => {
+    archiveChatSpy.mockReturnValue(new Promise(() => {}));
+    usePresenceStore.setState({ connection: 'offline' });
+    serve([wireChat('a'), wireChat('b')]);
+    const r = screen('archived');
+    await settle();
+    longPress(r, 'b');
+    press(r, 'bulk-unarchive');
+    await settle();
+    expect(outbox.list().map((e) => (e.kind === 'change' ? e.name : e.kind))).toEqual([
+      'chat.archive',
+    ]);
+    expect(bulkChatsSpy).not.toHaveBeenCalled();
+    expect(__getLastAlert()).toBeNull();
   });
 
   it('a new query clears it', async () => {

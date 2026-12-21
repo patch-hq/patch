@@ -84,34 +84,12 @@ describe('PendingWork', () => {
     });
   });
 
-  it('a snooze until done is held by anything that stops the chat being at rest, a goal, or a one-shot wake', () => {
-    for (const over of [
-      { activity: 'running' as const },
-      { turnRunning: true },
-      { owed: true },
-      { goal: true },
-      { delegates: true },
-      { wake: { fireAt: 1 } },
-    ]) {
-      expect(make(over).holds('c'), JSON.stringify(over)).toBe(true);
-    }
-  });
-
-  it('nothing holds it, nor a watch alone, nor a looping wake alone', () => {
-    expect(make().holds('c')).toBe(false);
-    expect(make({ watches: 1 }).holds('c')).toBe(false);
-    expect(make({ wake: { fireAt: 1, every: 60_000 } }).holds('c')).toBe(false);
-  });
-
-  it('work the server queue holds, or a message sent back and not yet answered, holds it until the server says otherwise', () => {
+  it('work the server queue holds, or a message sent back and not yet answered, is released when the server says otherwise', () => {
     const work = make();
     emitted.length = 0;
     work.holdQueue('c');
-    expect(work.holds('c')).toBe(true);
     work.setQueueHeld([{ chatId: 'c', held: true }], false);
-    expect(work.holds('c')).toBe(true);
     work.setQueueHeld([{ chatId: 'c', held: false }], false);
-    expect(work.holds('c')).toBe(false);
     expect(emitted).toEqual(['c']);
   });
 

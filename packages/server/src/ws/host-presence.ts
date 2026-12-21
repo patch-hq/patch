@@ -12,7 +12,6 @@ import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { CallRelay } from './call-relay.js';
 import type { AwayHost } from '../chat-status.js';
-import { OUTAGE_RELEVANCE_MS } from '../host-group.js';
 import type { ChatStateRelay } from './chat-state.js';
 import type { ChatHistory } from './history.js';
 import type { HostReports } from './host-reports.js';
@@ -199,12 +198,7 @@ export class HostPresence {
     for (const chatId of midTurn) deps.onChatLinkLost?.(chatId);
     const touched = this.outageChats.get(hostId) ?? new Set<string>();
     this.outageChats.set(hostId, touched);
-    for (const chatId of await deps.chatState.chatsTouchedByOutage(
-      hostId,
-      Date.now() - OUTAGE_RELEVANCE_MS,
-    )) {
-      touched.add(chatId);
-    }
+    for (const chatId of await deps.chatState.chatsTouchedByOutage(hostId)) touched.add(chatId);
     const changed = await deps.chatState.hostAwayChanged(hostId, away);
     for (const event of changed) deps.chatRelay.broadcast(event);
     if (changed.length > 0) {

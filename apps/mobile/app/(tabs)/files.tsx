@@ -5,7 +5,7 @@
 // The tab bar below this screen already clears the system navigation bar, so
 // the list pads only its own spacing at the bottom — the inset is counted once.
 
-import { usePresenceStore } from '@patch/client';
+import { useLinkDown, usePresenceStore } from '@patch/client';
 import React from 'react';
 import { ScrollView, Text } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -21,6 +21,7 @@ export default function FilesTab(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const hosts = usePresenceStore((s) => s.hosts);
+  const linkDown = useLinkDown();
   const rows = sortedHosts(hosts);
   return (
     <ScrollView
@@ -55,9 +56,9 @@ export default function FilesTab(): React.ReactElement {
               testID={`files-host-${h.hostId}`}
               accessibilityLabel={hostName(h)}
               onPress={() => router.push(filesRoute(h.hostId))}
-              leading={<Dot on={h.online} />}
+              leading={linkDown ? undefined : <Dot on={h.online} />}
               title={hostName(h)}
-              subtitle={hostSubtitle(h)}
+              subtitle={hostSubtitle(h, linkDown)}
               right={<Chevron />}
             />
           ))

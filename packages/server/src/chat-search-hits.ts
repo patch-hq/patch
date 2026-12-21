@@ -35,7 +35,6 @@ export function toSearchHit(
     section: sectionOf(chat, roster),
     pinned: chat.pinned,
     snoozedUntil: chat.snoozedUntil,
-    ...(chat.snoozeShown === true ? { snoozeShown: true } : {}),
     lastUpdated: chat.lastUpdated,
     jobId: chat.jobId,
     nameMatch: hit.nameMatch,

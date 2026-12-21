@@ -42,7 +42,7 @@ describe('chatKebabItems', () => {
     expect(items).not.toContain('Disable');
   });
 
-  it('leaves Pin, Hide, Show, Snooze until done, Copy chat ID and reading speed off the phone menu', () => {
+  it('leaves Pin, Hide, Show, Copy chat ID and reading speed off the phone menu', () => {
     for (const state of [PLAIN, { ...PLAIN, hidden: true }, { ...PLAIN, pinned: true }]) {
       const items = chatKebabItems('01HXREGULARCHATID', state);
       for (const gone of [
@@ -50,7 +50,6 @@ describe('chatKebabItems', () => {
         'Unpin',
         'Hide',
         'Show chat',
-        'Snooze until done',
         'Copy chat ID',
         'Video call',
         'Hands-free',

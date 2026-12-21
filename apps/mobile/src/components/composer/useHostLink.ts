@@ -1,4 +1,4 @@
-import { hostLinkState, usePresenceStore } from '@patch/client';
+import { hostLinkState, useLinkDown, usePresenceStore } from '@patch/client';
 import { hostControlDisabledReason, hostControlsDisabled } from '../../lib/connection';
 
 /**
@@ -10,11 +10,11 @@ import { hostControlDisabledReason, hostControlsDisabled } from '../../lib/conne
 export function useHostLink() {
   const conn = usePresenceStore((s) => s.connection);
   const daemon = usePresenceStore(hostLinkState);
+  const linkDown = useLinkDown();
   const reason = hostControlDisabledReason(conn, daemon);
   return {
     daemon,
-    linkDown: conn !== 'connected',
-    linkReason: conn !== 'connected' ? reason : null,
+    linkDown,
     hostDisabled: hostControlsDisabled(conn, daemon),
     hostReason: reason,
   };

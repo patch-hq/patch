@@ -3,7 +3,14 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { GoalSetShape, parseDelayMs, ReminderEvery, TodoItem, type WireEvent } from '@patch/wire';
+import {
+  GoalSetShape,
+  parseDelayMs,
+  ReminderEvery,
+  SNOOZE_UNTIL_COMPLETE,
+  TodoItem,
+  type WireEvent,
+} from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 import { authed } from '../http/authed.js';
 import { knownChat } from './shared.js';
@@ -87,13 +94,8 @@ const SnoozeBody = z
     snoozedUntil: z.number().int().nullable(),
     /** One id per user action: a project snooze sends the same id for each chat. */
     setId: z.string().min(1).optional(),
-    /** Until-complete only: wait for the whole set. */
-    waitForSet: z.boolean().optional(),
   })
-  .strict()
-  .refine((b) => b.waitForSet !== true || b.setId !== undefined, {
-    message: 'waitForSet needs a setId',
-  });
+  .strict();
 
 const notAsking = (row: ChatSummary) =>
   row.statusKind === 'question' && row.statusDeclared === true
@@ -121,13 +123,14 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     refuse: (_row, b) =>
       b.snoozedUntil !== null && b.snoozedUntil <= Date.now()
         ? { status: 400, body: { error: `snoozedUntil is in the past: ${b.snoozedUntil}` } }
-        : null,
-    frame: (chatId, { snoozedUntil, setId, waitForSet }) => ({
+        : b.snoozedUntil === SNOOZE_UNTIL_COMPLETE
+          ? { status: 400, body: { error: 'snoozing until done is no longer supported' } }
+          : null,
+    frame: (chatId, { snoozedUntil, setId }) => ({
       type: 'chat.snooze_request',
       chatId,
       snoozedUntil,
       ...(setId !== undefined ? { setId } : {}),
-      ...(waitForSet === true ? { waitForSet: true } : {}),
     }),
   });
   // The user opened a chat that came back from a snooze: the host clears Back for its whole set.

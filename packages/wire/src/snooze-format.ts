@@ -48,7 +48,6 @@ function startOfDay(d: Date): number {
  * (spec/14 § Snooze sheet). Always 24-hour, whatever the locale.
  */
 export function formatWakeAt(at: number, now: number = Date.now()): string {
-  if (isSnoozeUntilComplete(at)) return 'done';
   const d = new Date(at);
   const days = Math.round((startOfDay(d) - startOfDay(new Date(now))) / DAY);
   if (days === 0) return clockOf(d);
@@ -94,17 +93,12 @@ export function outcomeLine(
   }
 }
 
-/** A snoozed chat sits in the Snoozed section unless it needs the user, which shows it in the active list. */
+/** A snoozed chat sits in the Snoozed section until its wake time. */
 export function inSnoozedSection(
-  row: { snoozedUntil: number | null; snoozeShown?: boolean | undefined },
+  row: { snoozedUntil: number | null },
   now: number = Date.now(),
 ): boolean {
-  return row.snoozedUntil !== null && row.snoozedUntil > now && !row.snoozeShown;
-}
-
-/** The quiet line on a snoozed chat that needs you: "snoozed until done", "snoozed until Thu 11:00". */
-export function snoozeStateLine(until: number, now: number = Date.now()): string {
-  return `snoozed until ${formatWakeAt(until, now)}`;
+  return row.snoozedUntil !== null && row.snoozedUntil > now;
 }
 
 /** Which of a snooze's two transcript lines: where it began, or where the chat came back from it. */

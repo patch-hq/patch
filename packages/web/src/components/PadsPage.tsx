@@ -14,21 +14,22 @@ import { openRef } from '../lib/open.js';
 import { OpenableButton } from './OpenableLink.js';
 import { count, type PadView } from '@patch/wire';
 import { serverUrl } from '../lib/serverOrigin.js';
+import { Tag } from './Tag.js';
 
 export function PadBadge({ pad }: { pad: PadView }): JSX.Element | null {
   if (pad.working) {
     return (
-      <span className="pads-badge working" data-testid={`pad-badge-${pad.id}`}>
+      <Tag tone="waiting" data-testid={`pad-badge-${pad.id}`}>
         <span className="pads-dot" />
         Working
-      </span>
+      </Tag>
     );
   }
   if (pad.pending > 0) {
     return (
-      <span className="pads-badge" data-testid={`pad-badge-${pad.id}`}>
+      <Tag tone="accent" data-testid={`pad-badge-${pad.id}`}>
         {count(pad.pending, 'change')}
-      </span>
+      </Tag>
     );
   }
   return null;

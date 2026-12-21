@@ -62,7 +62,7 @@ export function BatchPanel(): JSX.Element {
             <button
               key={label}
               type="button"
-              className="batch-start-btn"
+              className="chip"
               data-testid={`batch-start-${choice.type === 'time' ? choice.minutes : 'all-done'}`}
               onClick={() =>
                 void start(choice).catch((err: unknown) =>
@@ -95,7 +95,7 @@ export function BatchPanel(): JSX.Element {
         {!batch.checkedIn ? (
           <button
             type="button"
-            className="batch-checkin-now-btn"
+            className="chip"
             data-testid="batch-checkin-now"
             onClick={() =>
               void checkInNow().catch((err: unknown) =>
@@ -108,7 +108,7 @@ export function BatchPanel(): JSX.Element {
         ) : null}
         <button
           type="button"
-          className="batch-checkin-now-btn"
+          className="chip"
           data-testid="batch-end"
           onClick={() =>
             void end().catch((err: unknown) =>

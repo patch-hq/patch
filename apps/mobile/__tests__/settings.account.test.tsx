@@ -275,11 +275,9 @@ describe('Settings — This device', () => {
   });
 });
 
-it('opens recovery without waiting for the account request', async () => {
-  const { useUiStore } = await import('../src/stores/uiStore');
-  useUiStore.setState({ diagnosticsOpen: false });
+it('opens the Connection page without waiting for the account request', () => {
   seedSettings();
   const r = renderRN(<SettingsPageView pageId="account" />);
   findHost(r.root, byTestId('account-connection')).props.onPress();
-  expect(useUiStore.getState().diagnosticsOpen).toBe(true);
+  expect(routerMock.push).toHaveBeenCalledWith('/settings/connection');
 });

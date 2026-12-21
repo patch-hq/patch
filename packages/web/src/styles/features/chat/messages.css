@@ -93,17 +93,8 @@
 /* spec/14 § Side threads panel — "IN THE MAIN CHAT" marker under a message
    that has a side thread forked from it. */
 .msg-side-thread-marker {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
   align-self: flex-start;
   margin-top: 6px;
-  font-size: var(--text-min);
-  color: var(--accent-strong);
-  background: var(--accent-tint);
-  border-radius: var(--radius-pill);
-  padding: 3px 10px;
-  border: 0;
 }
 .msg-user {
   align-items: flex-end;
@@ -532,7 +523,6 @@ button.msg-skill-chip:hover {
   color: inherit;
 }
 
-
 .track-count {
   font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
@@ -621,7 +611,6 @@ button.msg-skill-chip:hover {
   --icon-btn-size: 20px;
   color: inherit;
 }
-
 
 /* spec/14 § Messages — the per-message meta strip. Facts ABOUT the turn, not
    of it, so it is hidden at rest and revealed on hover or keyboard focus of

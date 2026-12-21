@@ -82,16 +82,14 @@ describe('credit seen while chats wait for it', () => {
 });
 
 describe('a snoozed chat that parks for credit', () => {
-  it('leaves its snooze and says why', async () => {
+  it('stays snoozed, and says nothing about leaving it', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.snooze.set(chatId, NOW + 3_600_000);
     await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L3' });
     expect(daemon.parks.waitingOnCredit(chatId)).toBe(true);
-    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBeNull();
-    expect(JSON.stringify(daemon.chatLog.read(chatId))).toContain(
-      'Snooze ended: it is waiting for credit.',
-    );
+    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(NOW + 3_600_000);
+    expect(JSON.stringify(daemon.chatLog.read(chatId))).not.toContain('Snooze ended');
     daemon.shutdown();
   });
 });

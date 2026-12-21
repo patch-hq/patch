@@ -23,6 +23,8 @@ specificity.
   (`btn-ghost btn-danger` for a quiet destructive action), and `btn-lg` for
   dialog and page buttons.
 - Small pill controls: `chip`, with `selected` for the pressed choice.
+- Small static labels: `tag`, with `tag-accent`, `tag-waiting`, `tag-permission`
+  or `tag-danger` for the tone (`<Tag tone>` in `components/Tag.tsx`).
 - Floating lists: `menu` on the surface and `menu-item` on each row,
   `menu-sep` between groups.
 

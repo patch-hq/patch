@@ -7,7 +7,7 @@
 // and reverts on failure with a toast (NO FALLBACK).
 
 import type { JSX } from 'react';
-import { Clock, CircleCheck } from 'lucide-react';
+import { Clock } from 'lucide-react';
 import { type ChatRow, isSnoozed } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
@@ -46,18 +46,6 @@ export function SnoozeMenu({
         <Clock size={iconSize} aria-hidden />
         {label === undefined ? undefined : snoozed ? 'Unsnooze' : label}
       </button>
-      {label !== undefined && !snoozed ? (
-        <button
-          type="button"
-          className="head-menu-item"
-          role="menuitem"
-          data-testid="action-snooze-until-done"
-          onClick={() => openSnoozeSheet({ kind: 'chat', chatId: row.chatId })}
-        >
-          <CircleCheck size={iconSize} aria-hidden />
-          Snooze until done
-        </button>
-      ) : null}
     </span>
   );
 }

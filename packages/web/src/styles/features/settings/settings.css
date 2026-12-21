@@ -599,20 +599,6 @@ button.set-row-open.vs-more-btn {
   flex: 1;
   min-width: 0;
 }
-.vs-chip {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  border: 1px solid var(--line-soft);
-  border-radius: var(--radius-pill);
-  padding: 1px 9px;
-}
-.vs-chip.on {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.vs-chip.wait {
-  color: var(--ink-2);
-}
 .vs-score {
   font-variant-numeric: tabular-nums;
   color: var(--danger);
@@ -680,7 +666,7 @@ button.set-row-open.prompts-more {
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-sm);
 }
-.prompts-title .vs-chip {
+.prompts-title .tag {
   max-width: 100%;
 }
 /* A prompt row linking to its entry on the Prompts page. */

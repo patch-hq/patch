@@ -375,12 +375,6 @@
 .report-card .report-title {
   margin: 0;
 }
-.report-chip {
-  padding: 1px var(--space-sm);
-  border-radius: var(--radius-pill);
-  background: var(--accent-tint);
-  color: var(--accent-strong);
-}
 .report-card.in-transcript {
   margin: 14px 0;
   border-color: var(--accent-soft);

@@ -589,15 +589,19 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
     expect(hasText(r.root, 'Waiting')).toBe(true);
   });
 
-  it('shows "Not delivered — tap to retry" when failed, and tapping retries', () => {
+  it('shows Not sent with its reason when the outbox refused it; Send again retries', () => {
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
-    useChatStore.getState().failDelivery('c1', 'L1');
+    vi.spyOn(outbox, 'turn').mockReturnValue({
+      failure: { stage: 'send', message: 'too long' },
+    } as never);
     const r = renderRN(<ChatDetailScreen />);
+    expect(hasText(findHost(r.root, byTestId('delivery-not-sent')), 'Not sent: too long')).toBe(
+      true,
+    );
     const retrySpy = vi.spyOn(outbox, 'retry').mockImplementation(() => {});
-    const retry = findHost(r.root, byTestId('delivery-retry'));
-    retry.props.onPress();
+    findHost(r.root, byTestId('delivery-retry')).props.onPress();
     expect(retrySpy).toHaveBeenCalledWith('c1', 'L1');
-    retrySpy.mockRestore();
+    vi.restoreAllMocks();
   });
 
   it('shows neither line once delivery clears', () => {

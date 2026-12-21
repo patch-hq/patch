@@ -13,6 +13,8 @@ import { SubscribedRows } from '../src/components/chat/SubscribedRows';
 import { SubscriptionAskCards } from '../src/components/chat/SubscriptionAskCard';
 import { subscriptionsOf, useSubscriptionsStore } from '../src/stores/subscriptionsStore';
 import { api } from '../src/api/rest';
+import { clearDeviceCopies } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 import {
@@ -30,7 +32,6 @@ vi.mock('../src/api/rest', () => ({
   api: {
     listAddresses: vi.fn(),
     listWebhookGroups: vi.fn(),
-    listJobs: vi.fn(),
     listWebhookSubscriptions: vi.fn(),
     webhookRequests: vi.fn(),
     webhookRequest: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock('../src/api/rest', () => ({
   },
 }));
 
+const listJobsSpy = vi.fn();
 const check = { type: 'token', from: { in: 'header', name: 'authorization' }, prefix: 'Bearer ' };
 const address = (id: string, name: string, groups: string[] = [], extra = {}) => ({
   id,
@@ -71,11 +73,13 @@ const request = (id: string, body: string, extra = {}) => ({
 });
 
 beforeEach(() => {
+  clearDeviceCopies();
+  mockClientApi({ listJobs: listJobsSpy });
   vi.useRealTimers();
   for (const f of Object.values(api)) (f as ReturnType<typeof vi.fn>).mockReset();
   vi.mocked(api.listAddresses).mockResolvedValue({ addresses } as never);
   vi.mocked(api.listWebhookGroups).mockResolvedValue({ groups } as never);
-  vi.mocked(api.listJobs).mockResolvedValue({ jobs: [] });
+  listJobsSpy.mockResolvedValue({ jobs: [] });
   vi.mocked(api.listWebhookSubscriptions).mockResolvedValue({ subscriptions: [] });
   __resetRouterMock();
   __resetClipboard();
@@ -345,7 +349,7 @@ describe('ListeningTab', () => {
   });
 
   it('lists them, opening a subscription’s chat and a job’s editor', async () => {
-    vi.mocked(api.listJobs).mockResolvedValue({
+    listJobsSpy.mockResolvedValue({
       jobs: [
         job('plain', { type: 'webhook', address: 'a1' }, { enabled: false }),
         // An older server lists the subscription as a job too; it is not drawn twice.
@@ -379,7 +383,8 @@ describe('ListeningTab', () => {
     const r = renderRN(<ListeningTab address={addresses[0] as never} groups={[]} />);
     await flush();
     expect(hasText(r.root, 'Nothing is listening')).toBe(true);
-    vi.mocked(api.listJobs).mockRejectedValue(new Error('offline'));
+    listJobsSpy.mockRejectedValue(new Error('offline'));
+    clearDeviceCopies();
     const r2 = renderRN(<ListeningTab address={addresses[0] as never} groups={[]} />);
     await flush();
     expect(hasText(r2.root, 'offline')).toBe(true);

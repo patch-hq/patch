@@ -1,0 +1,44 @@
+/* Tags — small static labels. Not pressable: a pressable pill is a .chip.
+
+   .tag              neutral label (a count, a kind, a source)
+   .tag-accent       the accent wash, for what is current or active
+   .tag-waiting      the waiting wash
+   .tag-permission   the permission wash
+   .tag-danger       danger text on the neutral wash
+
+   Set on a <button> it still reads as a tag, so a removable filter or a marker
+   that opens something does not need a chip's border. */
+.tag {
+  flex: none;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-min);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tag-accent {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.tag-waiting {
+  background: var(--waiting-tint);
+  color: var(--ink);
+}
+.tag-permission {
+  background: var(--permission-tint);
+  color: var(--permission);
+}
+button.tag {
+  cursor: pointer;
+}
+.tag-danger {
+  color: var(--danger);
+}

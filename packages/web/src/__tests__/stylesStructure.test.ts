@@ -123,6 +123,20 @@ describe('src/styles is one system', () => {
     expect(raw.map(({ file, value }) => `${file}: ${value}`)).toEqual([]);
   });
 
+  // A pill with text in it is a `.chip` (pressable) or a `.tag` (a label), set on
+  // the element beside its own class. The pill radius in a feature or the shell
+  // is what is left: segmented controls, swatches and overlay captions. The
+  // count may only fall, so a new chip does not grow it.
+  it('does not add more feature pills', () => {
+    const FEATURE_PILL_RULES_MAX = 13;
+    const pills = declarations('border-radius').filter(
+      ({ file, value }) =>
+        (file.startsWith('features/') || file.startsWith('shell/')) &&
+        value === 'var(--radius-pill)',
+    );
+    expect(pills.length).toBeLessThanOrEqual(FEATURE_PILL_RULES_MAX);
+  });
+
   // A glyph-only button is `.icon-btn`. Rules that strip a button down to nothing
   // (no border, no fill, a pointer) are mostly text links, rows and tabs; the
   // count may only fall, so a new icon button does not grow it.

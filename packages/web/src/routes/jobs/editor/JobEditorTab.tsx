@@ -16,6 +16,7 @@ import { WhenSection } from './WhenSection.js';
 import { useJobDraft } from './useJobDraft.js';
 import { useSaveJob } from './useSaveJob.js';
 import { NEW_JOB_ID } from '@patch/client';
+import { Tag } from '../../../components/Tag.js';
 
 export function JobEditorTab({
   jobId,
@@ -111,22 +112,17 @@ function Editor({
                 </span>
               ) : null}
               {base?.oneOff ? (
-                <span
-                  className="je-chip"
-                  data-testid="job-editor-oneoff"
-                  title="Disables after one successful fire"
-                >
+                <Tag data-testid="job-editor-oneoff" title="Disables after one successful fire">
                   One-off
-                </span>
+                </Tag>
               ) : null}
               {base?.expiredAt !== undefined ? (
-                <span
-                  className="je-chip"
+                <Tag
                   data-testid="job-editor-expired"
                   title={`Expired ${formatDateTime(base.expiredAt)}; enable to fire once more`}
                 >
                   Expired
-                </span>
+                </Tag>
               ) : null}
             </header>
           ) : null}

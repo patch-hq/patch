@@ -78,6 +78,7 @@ import { Toggle } from './Toggle.js';
 import type { ReactNode } from 'react';
 import type { MeetingEngine } from '@patch/wire/audio';
 import { savePrompts, useChatStore, useNow, usePreference, usePresenceStore } from '@patch/client';
+import { Tag, type TagTone } from './Tag.js';
 
 const DECISION = /^Decision:\s*/;
 
@@ -172,7 +173,7 @@ export function PromptBlock({ k }: { k: PromptKey }) {
           <div className="mm-prompt-actions">
             <button
               type="button"
-              className="mm-btn"
+              className="btn"
               data-testid="meeting-prompt-reset"
               onClick={() => {
                 setDraft(promptTextById(id, {}));
@@ -183,7 +184,7 @@ export function PromptBlock({ k }: { k: PromptKey }) {
             </button>
             <button
               type="button"
-              className="mm-do"
+              className="btn btn-primary"
               data-testid="meeting-prompt-save"
               disabled={draft.trim() === '' || draft === saved}
               onClick={() => save(draft)}
@@ -293,14 +294,15 @@ function MeetingPill({ meeting, prefix }: { meeting: MeetingState; prefix?: stri
   const now = useNow(meeting.status === 'live');
   const elapsed = meetingElapsedMs(meeting, now);
   return (
-    <span
-      className={meeting.status === 'ended' ? 'mm-pill ended' : 'mm-pill'}
+    <Tag
+      tone={meeting.status === 'ended' ? undefined : 'accent'}
+      className="mm-pill"
       data-testid="meeting-pill"
     >
       {meeting.status === 'live' ? <span className="mm-dot" /> : null}
       {prefix ?? (meeting.status === 'paused' ? 'Paused · ' : '')}
       {formatMeetingClock(elapsed)}
-    </span>
+    </Tag>
   );
 }
 
@@ -561,7 +563,7 @@ function MeetingAlerts({ chatId, meeting }: { chatId: string; meeting: MeetingSt
         >
           <button
             type="button"
-            className="mm-btn"
+            className="btn btn-sm"
             data-testid="meeting-listen-here"
             onClick={(e) => {
               e.stopPropagation();
@@ -934,7 +936,7 @@ function FeedItemRow({ chatId, item }: { chatId: string; item: FeedItem }) {
   const a = item.action;
   return (
     <div className="mm-line" data-testid="meeting-feed-action" data-status={a.status}>
-      <span className="mm-chip act">{a.kind === 'agent' ? 'Agent task' : 'Action'}</span>
+      <Tag tone="waiting">{a.kind === 'agent' ? 'Agent task' : 'Action'}</Tag>
       <span className="mm-line-t">
         {actionOwnerLabel(a) ? `${actionOwnerLabel(a)}: ` : ''}
         {a.title}
@@ -947,7 +949,7 @@ function FeedItemRow({ chatId, item }: { chatId: string; item: FeedItem }) {
 function NoteRow({ chatId, note }: { chatId: string; note: MeetingNote }) {
   return (
     <div className="mm-line mine" data-testid="meeting-note">
-      <span className="mm-chip note">Note</span>
+      <Tag>Note</Tag>
       <Editable
         value={note.text}
         testid="meeting-note-text"
@@ -1172,7 +1174,7 @@ function WriteupFold({ chatId, meeting }: { chatId: string; meeting: MeetingStat
           <ChevronRight size={14} aria-hidden="true" />
         </button>
         <div className="nm">
-          <span className="mm-chip">Write-up</span>
+          <Tag tone="accent">Write-up</Tag>
           {w ? null : failure ? null : (
             <span className="mm-wait" data-testid="meeting-writeup-wait">
               Writing…
@@ -1281,7 +1283,17 @@ const CARD_LABEL: Record<MeetingCard['kind'], string> = {
   fact: 'Fact check',
   answer: 'Answer',
 };
+const CARD_TONE: Record<MeetingCard['kind'], TagTone> = {
+  explained: 'accent',
+  fact: 'waiting',
+  answer: 'permission',
+};
 const VERDICT_LABEL = { correct: 'Correct', off: 'Off', unclear: 'Unclear' } as const;
+const VERDICT_TONE: Record<keyof typeof VERDICT_LABEL, TagTone | undefined> = {
+  correct: 'accent',
+  off: 'waiting',
+  unclear: undefined,
+};
 
 /** A research card on one line: kind, what it is about, the verdict and source. Open by default, folds to one line. */
 function ResearchCard({ card }: { card: MeetingCard }) {
@@ -1294,20 +1306,20 @@ function ResearchCard({ card }: { card: MeetingCard }) {
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <span className="mm-chip" data-testid="meeting-card-kind">
+        <Tag tone={CARD_TONE[card.kind]} data-testid="meeting-card-kind">
           {CARD_LABEL[card.kind]}
-        </span>
+        </Tag>
         <span className="mm-line-t" data-testid="meeting-card-title">
           {card.title}
         </span>
         {card.verdict ? (
-          <span
-            className="mm-verdict"
+          <Tag
+            tone={VERDICT_TONE[card.verdict]}
             data-testid="meeting-card-verdict"
             data-verdict={card.verdict}
           >
             {VERDICT_LABEL[card.verdict]}
-          </span>
+          </Tag>
         ) : null}
         <ChevronDown className="mm-card-chev" size={14} aria-hidden="true" />
       </button>
@@ -1362,9 +1374,9 @@ export function MeetingEditChips({
   return (
     <div className="mm-edit-chips">
       {mine.map((e) => (
-        <span key={e.id} className="mm-edit-chip" data-testid="meeting-edit-chip">
+        <Tag key={e.id} tone="accent" data-testid="meeting-edit-chip">
           ✓ {e.label}
-        </span>
+        </Tag>
       ))}
     </div>
   );

@@ -14,16 +14,21 @@ import {
   actAsync,
 } from './testUtils/render';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { useChatStore, usePresenceStore, useComposerDraftStore } from '@patch/client';
+import {
+  useChatStore,
+  usePresenceStore,
+  useComposerDraftStore,
+  clearDeviceCopies,
+} from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const { listJobsSpy, runJobSpy } = vi.hoisted(() => ({ listJobsSpy: vi.fn(), runJobSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({
   api: {
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi.fn(),
-    listJobs: listJobsSpy,
     runJob: runJobSpy,
   },
 }));
@@ -66,8 +71,10 @@ beforeEach(() => {
   __clearAllMmkv();
   useComposerDraftStore.getState()._reset();
   submitSpy = captureSends();
+  clearDeviceCopies();
   listJobsSpy.mockReset();
   runJobSpy.mockReset();
+  mockClientApi({ listJobs: listJobsSpy });
   listJobsSpy.mockResolvedValue({
     jobs: [
       { id: 'j1', name: 'Daily timesheet' },
@@ -122,13 +129,13 @@ describe('Composer — run a job with !', () => {
     expect(useUiStore.getState().errors.some((e) => JSON.stringify(e).includes('nope'))).toBe(true);
   });
 
-  it('surfaces a failed job read', async () => {
+  it('a refused job read offers no jobs and raises no error', async () => {
     listJobsSpy.mockRejectedValue(new Error('down'));
     const r = renderRN(<Composer chatId="c1" folder="work" />);
     await actAsync(async () => {
       findHost(r.root, byType('TextInput')).props['onChangeText']('#');
     });
     await actAsync(async () => {});
-    expect(useUiStore.getState().errors.some((e) => JSON.stringify(e).includes('down'))).toBe(true);
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 });

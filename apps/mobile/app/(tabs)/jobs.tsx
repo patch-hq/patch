@@ -12,14 +12,21 @@
 // on the Chats tab: one plain text field, filtering the already-loaded list on
 // every keystroke (`lib/jobsFilter.ts`), no request and nothing to submit.
 
-import { hostNameOf, usePresenceStore, useExperimental } from '@patch/client';
+import {
+  hostNameOf,
+  jobsCopy,
+  submitChange,
+  useExperimental,
+  useLinkDown,
+  usePresenceStore,
+} from '@patch/client';
+import { useJobs, useSenders } from '../../src/lib/useJobs';
 import { Seg } from '../../src/components/webhooks/Seg';
 import { WebhooksList } from '../../src/components/webhooks/WebhooksList';
 import { useRaisedStatusBar } from '../../src/lib/statusBarTone';
-import { webhookPreset } from '@patch/wire/jobs';
 import React from 'react';
 import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
-import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import {
   Archive,
   ArchiveRestore,
@@ -31,6 +38,7 @@ import {
 } from 'lucide-react-native';
 import { api } from '../../src/api/rest';
 import { EmptyState } from '../../src/components/EmptyState';
+import { NotLoaded } from '../../src/components/NotLoaded';
 import { OptionPicker } from '../../src/components/OptionPicker';
 import { EMPTY_STATES } from '../../src/lib/emptyStates';
 import { agoLabel } from '../../src/lib/agoLabel';
@@ -167,8 +175,12 @@ export default function Jobs(): React.ReactElement {
   const colors = useTheme();
   // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
   useRaisedStatusBar();
-  const [jobs, setJobs] = React.useState<JobShape[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const held = useJobs();
+  const jobs = React.useMemo(
+    () => (held.jobs === undefined ? [] : normalise(held.jobs)),
+    [held.jobs],
+  );
+  const loading = held.jobs === undefined;
   const [view, setView] = React.useState<'jobs' | 'webhooks'>('jobs');
   // The search box's raw text. The visible list is derived from it on every
   // render rather than stored, so the two can never disagree.
@@ -189,49 +201,16 @@ export default function Jobs(): React.ReactElement {
     [hosts],
   );
 
-  const [senders, setSenders] = React.useState<Record<string, string>>({});
-
-  const load = React.useCallback((): void => {
-    void Promise.all([api.listJobs(), api.listAddresses()])
-      .then(([r, a]) => {
-        setSenders(
-          Object.fromEntries(
-            a.addresses.flatMap((x) => {
-              const label = webhookPreset(x.preset)?.label;
-              return label ? [[x.id, label] as const] : [];
-            }),
-          ),
-        );
-        setJobs(normalise(r.jobs as Array<Record<string, unknown>>));
-      })
-      .catch((e: Error) => reportFailure('load', e))
-      .finally(() => setLoading(false));
-  }, []);
-
-  // Re-fetch on focus so returning from the editor shows fresh state.
-  useFocusEffect(
-    React.useCallback(() => {
-      load();
-    }, [load]),
-  );
+  const senders = useSenders();
 
   const toggle = (job: JobShape, on: boolean): void => {
-    setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: on } : j)));
-    const p = on ? api.enableJob(job.id) : api.disableJob(job.id);
-    void p.catch((e: Error) => {
-      reportFailure('toggle', e);
-      setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: !on } : j)));
-    });
+    void submitChange('job.patch', { id: job.id, body: { enabled: on } });
   };
 
   // Archive/unarchive is reversible and asks nothing (spec/15 § Jobs screen) —
   // the same control flips it back.
   const archive = (job: JobShape, next: boolean): void => {
-    setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, archived: next } : j)));
-    void api.patchJob(job.id, { archived: next }).catch((e: Error) => {
-      reportFailure('archive', e);
-      setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, archived: !next } : j)));
-    });
+    void submitChange('job.patch', { id: job.id, body: { archived: next } });
   };
 
   // Run now (spec/08 § Manual run): no success alert — landing on the job is
@@ -253,7 +232,7 @@ export default function Jobs(): React.ReactElement {
       onConfirm: () => {
         void api
           .deleteJob(job.id)
-          .then(() => setJobs((curr) => curr.filter((j) => j.id !== job.id)))
+          .then(() => jobsCopy().refresh())
           .catch((e: Error) => reportFailure('delete', e));
       },
     });
@@ -497,7 +476,7 @@ export default function Jobs(): React.ReactElement {
           ) : null}
           <ScrollView contentContainerStyle={{ padding: space.lg }}>
             {loading ? (
-              <Text style={{ color: colors.ink3 }}>Loading…</Text>
+              <NotLoaded error={held.error} />
             ) : jobs.length === 0 ? (
               <EmptyState
                 icon={Clock}
@@ -670,6 +649,7 @@ function FoldedSection({
 
 function JobRow({ job: j, actions }: { job: Row; actions: RowActions }): React.ReactElement {
   const colors = actions.colors;
+  const linkDown = useLinkDown();
   const expired = isExpiredJob(j);
   const archived = isArchivedJob(j);
   const dead = expired || archived;
@@ -755,6 +735,7 @@ function JobRow({ job: j, actions }: { job: Row; actions: RowActions }): React.R
         {dead ? null : (
           <Pressable
             onPress={() => actions.run(j)}
+            disabled={linkDown}
             testID={`job-run-now-${j.id}`}
             accessibilityLabel="Run now"
             hitSlop={8}
@@ -778,6 +759,7 @@ function JobRow({ job: j, actions }: { job: Row; actions: RowActions }): React.R
         </Pressable>
         <Pressable
           onPress={() => actions.remove(j)}
+          disabled={linkDown}
           testID={`job-delete-${j.id}`}
           accessibilityLabel="Delete"
           hitSlop={8}

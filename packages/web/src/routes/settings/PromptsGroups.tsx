@@ -24,7 +24,8 @@ import {
 } from '@patch/wire';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutLabel } from '../../lib/shortcuts.js';
-import { Chip, Group, Pills, useRequestedPrompt } from './ui.js';
+import { Group, Pills, useRequestedPrompt } from './ui.js';
+import { Tag } from '../../components/Tag.js';
 
 type Filter = 'All' | 'Edited';
 /** A group longer than this shows its first rows and "N more". */
@@ -150,27 +151,25 @@ function PromptItem({
         <div className="set-row-text">
           <span className="set-row-title prompts-title">
             <span>{row.title}</span>
-            <Chip state={edited ? 'on' : undefined} testid={`prompt-${row.id}-state`}>
+            <Tag tone={edited ? 'accent' : undefined} data-testid={`prompt-${row.id}-state`}>
               {edited ? 'Edited' : 'Default'}
-            </Chip>
+            </Tag>
             {moved ? (
               <>
                 {' '}
-                <Chip testid={`prompt-${row.id}-moved`}>Default has changed since</Chip>
+                <Tag data-testid={`prompt-${row.id}-moved`}>Default has changed since</Tag>
               </>
             ) : null}
             {missing.map((name) => (
               <span key={name}>
                 {' '}
-                <Chip state="wait" testid={`prompt-${row.id}-not-sent`}>
-                  Not sent to {name}
-                </Chip>
+                <Tag data-testid={`prompt-${row.id}-not-sent`}>Not sent to {name}</Tag>
               </span>
             ))}
             {main.sentTo.condition !== undefined ? (
               <>
                 {' '}
-                <Chip testid={`prompt-${row.id}-condition`}>{main.sentTo.condition}</Chip>
+                <Tag data-testid={`prompt-${row.id}-condition`}>{main.sentTo.condition}</Tag>
               </>
             ) : null}
           </span>
@@ -293,9 +292,9 @@ function PromptEditor({
             <div className="prompts-slots" data-testid={`prompt-${e.id}-slots`}>
               Filled in when sent:
               {e.slots.map((s) => (
-                <Chip key={s.name} state={s.required ? 'on' : undefined}>
+                <Tag key={s.name} tone={s.required ? 'accent' : undefined}>
                   <span title={s.meaning}>{`{${s.name}}`}</span>
-                </Chip>
+                </Tag>
               ))}
             </div>
           ) : null}
