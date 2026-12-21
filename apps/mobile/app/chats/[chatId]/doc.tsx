@@ -18,7 +18,7 @@ import { bytesToBase64 } from '../../../src/lib/base64';
 // `docAction` whose answer replaces the view.
 
 import React from 'react';
-import { ActivityIndicator, BackHandler, Pressable, Text, TextInput, View } from 'react-native';
+import { BackHandler, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Download } from 'lucide-react-native';
 import type { DocAction, DocView } from '@patch/wire';
@@ -53,6 +53,7 @@ import { isHostOffline } from '../../../src/lib/hostFiles';
 import { useChatStore, usePresenceStore, getComposerDraft, setComposerDraft } from '@patch/client';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
 import { confirmDestructive, inform, reportFailure } from '../../../src/lib/dialogs';
+import { Spinner } from '../../../src/components/ui/Spinner';
 
 type Panel = 'text' | 'suggestions' | 'comments' | 'history';
 
@@ -367,7 +368,7 @@ export default function ChatDoc(): React.ReactElement {
           </Pressable>
         </View>
       ) : loaded === null || view === null ? (
-        <ActivityIndicator testID="doc-loading" color={colors.leaf} style={{ margin: space.xl }} />
+        <Spinner testID="doc-loading" color={colors.leaf} style={{ margin: space.xl }} size={24} />
       ) : (
         <>
           <View

@@ -3,7 +3,7 @@
 // save, run, delete); the fields live in src/components/jobEditor.
 
 import React from 'react';
-import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Trash2 } from 'lucide-react-native';
 import { buildGroupOptions } from '@patch/client';
@@ -21,6 +21,7 @@ import { IdentityFields } from '../../src/components/jobEditor/IdentityFields';
 import { SectionTitle } from '../../src/components/jobEditor/fields';
 import { TriggerFields } from '../../src/components/jobEditor/TriggerFields';
 import { confirmDestructive, inform, reportFailure } from '../../src/lib/dialogs';
+import { Spinner } from '../../src/components/ui/Spinner';
 
 function Button({
   label,
@@ -185,7 +186,7 @@ export default function JobEditor(): React.ReactElement {
 
       {loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.leaf} />
+          <Spinner color={colors.leaf} size={24} />
         </View>
       ) : (
         <ScrollView contentContainerStyle={{ padding: space.lg, paddingBottom: space.xxxl }}>

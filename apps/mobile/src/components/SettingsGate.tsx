@@ -5,9 +5,10 @@
 
 import { usePreferencesStore } from '@patch/client';
 import React from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { space, useTheme } from '../lib/theme';
 import { ErrorLine } from './settings/ui';
+import { Spinner } from './ui/Spinner';
 
 /** Routes a device without an account reaches, so they cannot wait for its settings. */
 const UNGATED_ROUTES = new Set(['index', 'pair', 'voice/first-run']);
@@ -44,7 +45,7 @@ export function SettingsGate({
           onRetry={() => void usePreferencesStore.getState().load()}
         />
       ) : (
-        <ActivityIndicator size="small" color={colors.ink3} accessibilityLabel="Loading" />
+        <Spinner color={colors.ink3} />
       )}
     </View>
   );

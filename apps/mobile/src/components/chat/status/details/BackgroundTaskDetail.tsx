@@ -1,10 +1,11 @@
 // A background task's full text: description, command and its output tail (re-read while it runs).
 
 import React, { useEffect, useState, type ReactElement } from 'react';
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { isLive, type RunningItem } from '@patch/wire';
 import { api } from '../../../../api/rest';
 import { fonts, space, textMin, useTheme } from '../../../../lib/theme';
+import { Spinner } from '../../../ui/Spinner';
 
 const LOG_POLL_MS = 3_000;
 
@@ -63,7 +64,7 @@ export function BackgroundTaskDetail({
           Couldn't load the log: {error}
         </Text>
       ) : output === null ? (
-        <ActivityIndicator size="small" color={colors.ink2} />
+        <Spinner color={colors.ink2} />
       ) : (
         <ScrollView style={{ maxHeight: 240 }} nestedScrollEnabled>
           <Text

@@ -4,7 +4,7 @@
 // says so here too, with Retry or Resume where they apply.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Pressable, Text, View, type ViewInstance } from 'react-native';
 import { ChevronDown, Pause, Phone, PhoneOff, Play, RotateCw } from 'lucide-react-native';
 import { callActivity, callBarView } from '@patch/wire/call-bar';
 import { callElapsedMs } from '@patch/wire/audio';
@@ -28,6 +28,7 @@ import {
   useCurrentCallOutput,
 } from '../components/CallOutputMenu';
 import { useNow } from '@patch/client';
+import { Spinner } from '../components/ui/Spinner';
 
 function Seg({
   testID,
@@ -209,11 +210,7 @@ function OutputButton(): React.ReactElement | null {
         accessibilityState={{ expanded: menu !== null, busy: pending }}
         style={{ ...buttonStyle(colors.paper), maxWidth: '55%' }}
       >
-        {pending ? (
-          <ActivityIndicator size="small" color={colors.ink2} />
-        ) : (
-          <Icon size={18} color={colors.ink2} />
-        )}
+        {pending ? <Spinner color={colors.ink2} /> : <Icon size={18} color={colors.ink2} />}
         <Text numberOfLines={1} style={{ ...labelStyle(colors.ink2), flexShrink: 1 }}>
           {outputLabel(current)}
         </Text>

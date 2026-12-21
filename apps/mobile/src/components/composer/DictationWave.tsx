@@ -1,11 +1,12 @@
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { X } from 'lucide-react-native';
 import { formatElapsed } from '../../lib/callStatus';
 import { space, textMin, typography, useTheme } from '../../lib/theme';
 import { Waveform } from '../CallParts';
 import { FIELD_BUTTON_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
 import { useNow } from '@patch/client';
+import { Spinner } from '../ui/Spinner';
 
 /** While dictating: how long it has run and the mic as a rolling waveform, or a spinner while the words are read. */
 export function DictationWave({
@@ -44,7 +45,7 @@ export function DictationWave({
           testID="dictation-waiting"
           style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm }}
         >
-          <ActivityIndicator size="small" color={colors.ink3} />
+          <Spinner color={colors.ink3} />
           <Text style={{ color: colors.ink3, fontSize: textMin }}>{busyLabel}</Text>
         </View>
       ) : (

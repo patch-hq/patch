@@ -275,7 +275,7 @@ describe('the call panel on the call screen', () => {
       useVoiceStore.setState({ ...live, callOutputs: outputs, callOutputPending: 's' });
       const r = renderRN(<VoiceCall />);
       expect(button(r).props['accessibilityLabel']).toBe('Audio output: changing');
-      expect(queryHost(button(r), (i) => i.type === 'ActivityIndicator')).not.toBeNull();
+      expect(queryHost(button(r), byTestId('spinner'))).not.toBeNull();
     });
 
     it('is left off a paused call', () => {

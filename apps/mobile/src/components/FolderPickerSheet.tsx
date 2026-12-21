@@ -6,7 +6,7 @@
 // shown. Picking a folder picks its host too.
 
 import React from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import {
   Check,
   ChevronDown,
@@ -29,6 +29,7 @@ import { api, ApiError } from '../api/rest';
 import { filterRows, type FolderRecent } from '../lib/folderPicker';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
+import { Spinner } from './ui/Spinner';
 
 interface PickerHost {
   hostId: string;
@@ -378,7 +379,7 @@ export function FolderPickerSheet({
           </View>
         ) : null}
         {loading ? (
-          <ActivityIndicator color={colors.leaf} style={{ margin: space.lg }} />
+          <Spinner color={colors.leaf} style={{ margin: space.lg }} size={24} />
         ) : error ? (
           <Text testID="folder-sheet-error" style={errorText}>
             {error}
@@ -429,7 +430,7 @@ export function FolderPickerSheet({
           </Pressable>
         ) : null}
         {loading ? (
-          <ActivityIndicator color={colors.leaf} style={{ margin: space.lg }} />
+          <Spinner color={colors.leaf} style={{ margin: space.lg }} size={24} />
         ) : error ? (
           <Text testID="folder-sheet-error" style={errorText}>
             {error}

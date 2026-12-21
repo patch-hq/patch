@@ -4,12 +4,13 @@
 // open and again whenever the agent's item in the running list changes.
 
 import React from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { useAgent } from '../stores/running';
 import { api } from '../api/rest';
 import { ChatMarkdown } from './ChatMarkdown';
 import { Text } from 'react-native';
 import { space, typography, useTheme } from '../lib/theme';
+import { Spinner } from './ui/Spinner';
 
 interface DelegateHistoryEvent {
   seq: number;
@@ -88,7 +89,7 @@ export function DelegateTranscript({
         </Text>
       ) : null}
       {events.length === 0 && !failed ? (
-        <ActivityIndicator color={colors.ink3} />
+        <Spinner color={colors.ink3} size={24} />
       ) : (
         events.map((e) => (
           <View key={e.seq} testID="delegate-transcript-msg" style={{ marginBottom: space.md }}>

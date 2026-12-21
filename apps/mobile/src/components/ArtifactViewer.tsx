@@ -11,7 +11,6 @@
 
 import React from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -28,6 +27,7 @@ import { ExternalLink, X } from 'lucide-react-native';
 import { space, typography, useTheme } from '../lib/theme';
 import { isRelayed, useLocalUri } from '../lib/servedFile';
 import { useArtifactViewerStore } from '../stores/artifactViewerStore';
+import { Spinner } from './ui/Spinner';
 
 /** Open the full-screen artifact viewer for the artifact served at `url`. */
 export function openArtifactViewer(url: string, title: string): void {
@@ -126,7 +126,7 @@ function Loading(): React.ReactElement {
       testID="artifact-viewer-loading"
       style={{ ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center' }}
     >
-      <ActivityIndicator size="large" color={colors.ink2} />
+      <Spinner color={colors.ink2} size={32} />
     </View>
   );
 }

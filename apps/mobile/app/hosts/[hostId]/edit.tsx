@@ -12,7 +12,7 @@
 
 import { usePresenceStore, hostNameOf } from '@patch/client';
 import React from 'react';
-import { ActivityIndicator, BackHandler, Pressable, Text, TextInput, View } from 'react-native';
+import { BackHandler, Pressable, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { folderName } from '@patch/wire';
 import { api } from '../../../src/api/rest';
@@ -21,6 +21,7 @@ import { isHostOffline, isSaveConflict } from '../../../src/lib/hostFiles';
 import { useGoBack } from '../../../src/lib/goBack';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
 import { confirmDestructive, reportFailure } from '../../../src/lib/dialogs';
+import { Spinner } from '../../../src/components/ui/Spinner';
 
 interface Loaded {
   /** What is on disk as of the last read or save. */
@@ -158,10 +159,11 @@ export default function HostFileEditor(): React.ReactElement {
           {loadError}
         </Text>
       ) : loaded === null ? (
-        <ActivityIndicator
+        <Spinner
           testID="editor-loading"
           color={colors.leaf}
           style={{ margin: space.xl }}
+          size={24}
         />
       ) : (
         <TextInput

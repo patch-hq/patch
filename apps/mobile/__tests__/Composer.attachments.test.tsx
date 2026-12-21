@@ -16,6 +16,7 @@ import {
   findAllHost,
   byLabel,
   byType,
+  byTestId,
   renderRN,
   update,
   actSync,
@@ -694,7 +695,7 @@ describe('Composer — upload-on-send', () => {
     expect(findHost(r.root, byType('TextInput')).props['value']).toBe('');
     expect(findHost(r.root, byType('TextInput')).props['editable']).not.toBe(false);
     expect(findAllHost(r.root, byType('Image'))).toHaveLength(0);
-    expect(findAllHost(r.root, byType('ActivityIndicator'))).toHaveLength(0);
+    expect(findAllHost(r.root, byTestId('spinner'))).toHaveLength(0);
     // The + stays live for the next message.
     expect(findHost(r.root, byLabel('Add to message')).props['disabled']).toBe(false);
 
