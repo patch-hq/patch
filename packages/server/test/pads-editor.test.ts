@@ -90,7 +90,7 @@ describe('pad editor in a browser', () => {
 
   it('desktop: dragging a box with the mouse selects what it encloses', async () => {
     const frameUrl = await newPad();
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    const ctx = await browser.newContext({ viewport: { width: 1800, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     const design = page.frameLocator('#frame');
@@ -335,7 +335,7 @@ describe('pad editor in a browser', () => {
 
   it('zoom: ctrl-wheel and keyboard enlarge the screen past fit, and ctrl+0 returns to fit', async () => {
     const frameUrl = await newPad();
-    const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+    const ctx = await browser.newContext({ viewport: { width: 1800, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('#t').waitFor();
@@ -408,7 +408,7 @@ describe('pad editor in a browser', () => {
     const frameUrl = await newPad();
     // Playwright hides scrollbars by default; a real browser shows one.
     const shown = await pw.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] });
-    const ctx = await shown.newContext({ viewport: { width: 1200, height: 800 } });
+    const ctx = await shown.newContext({ viewport: { width: 1800, height: 800 } });
     const page = await ctx.newPage();
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('#t').waitFor();
@@ -451,6 +451,25 @@ describe('pad editor in a browser', () => {
     if (scrollbar > 0) expect(gap).toBeGreaterThan(0);
     await ctx.close();
     await shown.close();
+  });
+
+  it('phone: a desktop design lays out at desktop width and is scaled to fit, and the Phone switch reflows it to the phone', async () => {
+    const frameUrl = await newPad();
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
+    const page = await ctx.newPage();
+    await page.goto(frameUrl);
+    const design = page.frameLocator('#frame');
+    await design.locator('#t').waitFor();
+    const layoutWidth = () => design.locator('body').evaluate(() => window.innerWidth);
+    expect(await layoutWidth()).toBe(1024);
+    expect(await page.locator('#wrap').getAttribute('data-scale')).toBe(String(390 / 1024));
+    expect(
+      await page.evaluate(() => document.getElementById('stage')!.scrollWidth <= innerWidth),
+    ).toBe(true);
+    await page.locator('[data-device="phone"]').tap();
+    await expect.poll(layoutWidth).toBe(390);
+    expect(await page.locator('#wrap').getAttribute('data-scale')).toBe('1');
+    await ctx.close();
   });
 
   it('phone: the screen bar has a + that adds a screen', async () => {
