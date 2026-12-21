@@ -25,7 +25,7 @@ import {
   resetDurableTurnsForTest,
   type DurableTurnConfig,
 } from '../src/durableTurn.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { sideAt } from './forkPointFromLog.js';
 import { readBack } from './helpers/readBack.js';
 import { endRunners } from './helpers/runners.js';
@@ -64,7 +64,7 @@ function startHost(
     hostId: 'd1',
     metaStore: createMetaStore(rig.home),
     sdkBackend: fakeClaudeSessions(rig.attached),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     durableTurns: rig.cfg,
     ...(idleCloseMs !== undefined ? { sessionIdleCloseMs: idleCloseMs } : {}),
     emit: (e) => void rig.events.push(e),
@@ -167,7 +167,7 @@ describe('a message to a branch while the main track is busy', () => {
     const r = rig();
     const { chatId, userSeq } = await chatWithOneTurn(r);
 
-    void r.daemon.pump.sendInput({ chatId, message: 'second job', localId: 'M2' });
+    void r.daemon.intake.sendInput({ chatId, message: 'second job', localId: 'M2' });
     await until(() => received(r).includes('second job'), 'the main track to take its message');
     const side = sideAt(r.daemon, {
       chatId,
@@ -242,7 +242,12 @@ describe('a message to a branch while the main track is busy', () => {
     await until(() => received(r).includes('sidequest one'), 'the side branch to take its message');
     const sideId = sideBranchOf(r, chatId);
 
-    await r.daemon.pump.sendInput({ chatId, branchId: sideId, message: 'and more', localId: 'S2' });
+    await r.daemon.intake.sendInput({
+      chatId,
+      branchId: sideId,
+      message: 'and more',
+      localId: 'S2',
+    });
     await until(
       () => texts(readBack(r.daemon, chatId, { branchId: sideId }), 'user').includes('and more'),
       'the second message to be recorded on the branch',
@@ -271,7 +276,7 @@ describe('switching the active branch', () => {
     expect(r.attached).toEqual([false, false]);
 
     release(r, 'again');
-    await r.daemon.pump.sendInput({ chatId, message: 'again here', localId: 'M3' });
+    await r.daemon.intake.sendInput({ chatId, message: 'again here', localId: 'M3' });
     expect(r.attached).toEqual([false, false]);
     expect(argvs(r)).toHaveLength(2);
     expect(texts(readBack(r.daemon, chatId), 'assistant')).toContain('done again');
@@ -303,7 +308,12 @@ describe('a branch’s session idles on its own deadline', () => {
 
     // The next message to the side branch starts a new process that resumes its session.
     release(r, 'later');
-    await r.daemon.pump.sendInput({ chatId, branchId: sideId, message: 'later on', localId: 'S2' });
+    await r.daemon.intake.sendInput({
+      chatId,
+      branchId: sideId,
+      message: 'later on',
+      localId: 'S2',
+    });
     const [, side, resumed] = argvs(r);
     expect(flag(resumed!, '--resume')).toBe(flag(side!, '--session-id'));
     expect(resumed).not.toContain('--fork-session');
@@ -329,7 +339,7 @@ describe('stopping a branch', () => {
   it('ends its turn and nothing else', async () => {
     const r = rig();
     const { chatId, userSeq } = await chatWithOneTurn(r);
-    void r.daemon.pump.sendInput({ chatId, message: 'second job', localId: 'M2' });
+    void r.daemon.intake.sendInput({ chatId, message: 'second job', localId: 'M2' });
     await until(() => received(r).includes('second job'), 'the main track to take its message');
     const side = sideAt(r.daemon, {
       chatId,
@@ -340,7 +350,7 @@ describe('stopping a branch', () => {
     await until(() => received(r).includes('sidequest one'), 'the side branch to take its message');
     const sideId = sideBranchOf(r, chatId);
 
-    await r.daemon.sideTurns.stop(chatId, sideId, 'user');
+    await r.daemon.sessionTurns.stopBranch(chatId, sideId, 'user');
     await side;
     const sideEnds = r.daemon.chatLog
       .read(chatId)
@@ -364,7 +374,7 @@ describe('stopping a branch', () => {
   it('stopping the chat ends every branch', async () => {
     const r = rig();
     const { chatId, userSeq } = await chatWithOneTurn(r);
-    void r.daemon.pump.sendInput({ chatId, message: 'second job', localId: 'M2' });
+    void r.daemon.intake.sendInput({ chatId, message: 'second job', localId: 'M2' });
     await until(() => received(r).includes('second job'), 'the main track to take its message');
     const side = sideAt(r.daemon, {
       chatId,
@@ -375,7 +385,8 @@ describe('stopping a branch', () => {
     await until(() => received(r).includes('sidequest one'), 'the side branch to take its message');
     const sideId = sideBranchOf(r, chatId);
 
-    await r.daemon.sideTurns.stopAll(chatId, 'user');
+    await r.daemon.sessionTurns.stopOthers(chatId, 'user');
+    await r.daemon.stopChat(chatId, 'user');
     await side;
     expect(r.daemon.turnControl.isRunning(chatId, sideId)).toBe(false);
     await until(() => r.daemon.chatState.get(chatId)?.activity === 'idle', 'the chat to rest');

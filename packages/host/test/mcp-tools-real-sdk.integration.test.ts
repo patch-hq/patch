@@ -52,7 +52,7 @@ import {
   assertToolsServerBuilt,
   liveChatIds,
 } from './helpers/live-state.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 /**
  * Tools that let a session act on the host outside its own host. The
@@ -181,12 +181,14 @@ maybe(
         metaStore: createMetaStore(home),
         sdkBackend: createRealSdkBackend(),
         // Real OAuth gate — re-reads the host credential per query, no API key.
-        accountService: fakeAccountService({
-          resolveCredential: async () => {
-            const token = loadClaudeOAuth().accessToken;
-            return { ok: true, accessToken: token };
-          },
-        }),
+        ...withAvailability(
+          fakeAccountService({
+            resolveCredential: async () => {
+              const token = loadClaudeOAuth().accessToken;
+              return { ok: true, accessToken: token };
+            },
+          }),
+        ),
         emit: (e) => {
           events.push(e);
           answerPermissionLikeASurface(daemon, e);
@@ -273,7 +275,7 @@ maybe(
       // agent that cannot find the tool it was told to call will reach for the
       // `patch` CLI. Removing the shell removes that route entirely, so the only
       // host this session can act on is the one under test.
-      await daemon.pump.sendInput({
+      await daemon.intake.sendInput({
         chatId: callerChatId,
         message: 'Begin.',
         localId: 'real-mcp-1',

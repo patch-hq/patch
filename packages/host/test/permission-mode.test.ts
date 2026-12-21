@@ -19,7 +19,11 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { chatStateFromMeta } from '../src/chatState.js';
-import { fakeAccountService, okCredential } from '../src/testingAccountService.js';
+import {
+  fakeAccountService,
+  withAvailability,
+  okCredential,
+} from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -41,9 +45,11 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService({
-      resolveCredential: okCredential(opts.token ?? 'fake-token'),
-    }),
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: okCredential(opts.token ?? 'fake-token'),
+      }),
+    ),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -134,7 +140,7 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     daemon.permissionMode.set(chatId, 'plan');
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.permissionMode).toBe('plan');
   });
@@ -144,7 +150,7 @@ describe('permission mode: a chat is stamped at creation and keeps it', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'go' });
     await new Promise((r) => setTimeout(r, 20));
     daemon.permissionMode.setDefault('bypassPermissions');
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.permissionMode).toBe('auto');
   });
@@ -174,7 +180,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -194,7 +200,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -224,7 +230,7 @@ describe("permission mode: a chat's mode survives a host restart", () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -288,7 +294,7 @@ describe('permission mode: degraded to fit the model, out loud', () => {
   it('runs `auto` on a model that cannot, as `default`, and says which', async () => {
     const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
     const chatId = await daemon.spawner.spawn({ folder, model: 'claude-haiku-4-5-20251001' });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     const notice = systemMessages(events).find((c) => c.includes('Permission mode'));
     expect(notice).toBeDefined();
     expect(notice).toContain("'auto'");
@@ -307,16 +313,16 @@ describe('permission mode: degraded to fit the model, out loud', () => {
   it('says it ONCE, not on every turn of a long chat', async () => {
     const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
     const chatId = await daemon.spawner.spawn({ folder, model: 'claude-haiku-4-5-20251001' });
-    await daemon.pump.sendInput({ chatId, message: 'one' });
-    await daemon.pump.sendInput({ chatId, message: 'two' });
-    await daemon.pump.sendInput({ chatId, message: 'three' });
+    await daemon.intake.sendInput({ chatId, message: 'one' });
+    await daemon.intake.sendInput({ chatId, message: 'two' });
+    await daemon.intake.sendInput({ chatId, message: 'three' });
     expect(systemMessages(events).filter((c) => c.includes('Permission mode'))).toHaveLength(1);
   });
 
   it('says nothing when the model can honour the mode', async () => {
     const { daemon, folder, events } = setup({ permissionModeDefault: 'auto' });
     const chatId = await daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(systemMessages(events).filter((c) => c.includes('Permission mode'))).toHaveLength(0);
   });
 
@@ -325,7 +331,7 @@ describe('permission mode: degraded to fit the model, out loud', () => {
     // capable model starts honouring `auto` without them setting it again.
     const { daemon, folder } = setup({ permissionModeDefault: 'auto' });
     const chatId = await daemon.spawner.spawn({ folder, model: 'claude-haiku-4-5-20251001' });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(daemon.permissionMode.of(chatId)).toBe('auto');
   });
 
@@ -335,7 +341,7 @@ describe('permission mode: degraded to fit the model, out loud', () => {
       token: 'sk-ant-api03-test',
     });
     const chatId = await daemon.spawner.spawn({ folder, model: 'claude-opus-5' });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(sdk.lastOptions()?.permissionMode).toBe('default');
     const notice = systemMessages(events).find((c) => c.includes('API-key'));
     expect(notice).toBeDefined();

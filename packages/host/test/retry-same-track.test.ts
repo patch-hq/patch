@@ -10,7 +10,7 @@ import { CONTINUE_TEXT, type ChatMessageEvent, type WireEvent } from '@patch/wir
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { refused } from './support/refused.js';
 
@@ -42,13 +42,13 @@ async function failedTurn(before: SdkEnvelope[]) {
     hostId: 'd1',
     metaStore,
     sdkBackend: failsFirst(prompts, before),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     generateChatId: () => 'chat-1',
   });
   const chatId = await daemon.spawner.spawn({ folder });
-  await daemon.pump.sendInput({ chatId, message: 'light the porch', localId: 'l1' });
+  await daemon.intake.sendInput({ chatId, message: 'light the porch', localId: 'l1' });
   await new Promise((r) => setTimeout(r, 80));
   const userSeq = (
     events.find(
@@ -56,7 +56,7 @@ async function failedTurn(before: SdkEnvelope[]) {
     ) as ChatMessageEvent
   ).seq;
   const retry = async (): Promise<void> => {
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'light the porch',
       localId: 'r1',

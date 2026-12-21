@@ -18,7 +18,7 @@ import { CONTINUE_TEXT } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type MockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 /** A real, complete 1x1 PNG — so the IHDR parse has something true to read. */
@@ -565,7 +565,7 @@ function makeHost(
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     ...extra,
@@ -673,7 +673,7 @@ describe('Host → history log', () => {
       },
     ]);
     await daemon.spawner.spawn({ folder, chatId: 'dc' });
-    await daemon.pump.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     daemon.shutdown();
     const recs = lines(home, 'dc');
@@ -716,7 +716,7 @@ describe('Host → history log', () => {
     const { daemon, sdk } = makeHost(home);
     sdk.enqueue([{ type: 'assistant', content: 'one', sessionId: 'S' }]);
     await daemon.spawner.spawn({ folder, chatId: 'drawn' });
-    await daemon.pump.sendInput({ chatId: 'drawn', message: 'first', localId: 'L-drawn' });
+    await daemon.intake.sendInput({ chatId: 'drawn', message: 'first', localId: 'L-drawn' });
     await new Promise((r) => setTimeout(r, 20));
     const seq = daemon.chatLog.drawnSeqOf('drawn', 'L-drawn');
     expect(seq).toBeTypeOf('number');
@@ -732,7 +732,7 @@ describe('Host → history log', () => {
       const { daemon, sdk } = makeHost(home);
       sdk.enqueue([{ type: 'assistant', content: 'one', sessionId: 'S' }]);
       await daemon.spawner.spawn({ folder, chatId: 'ids' });
-      await daemon.pump.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
+      await daemon.intake.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
       await new Promise((r) => setTimeout(r, 20));
       daemon.shutdown();
     }
@@ -740,7 +740,7 @@ describe('Host → history log', () => {
     {
       const { daemon, sdk, events } = makeHost(home);
       daemon.startup.hydrate();
-      await daemon.pump.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
+      await daemon.intake.sendInput({ chatId: 'ids', message: 'first', localId: 'L-first' });
       expect(sdk.lastOptions()).toBeUndefined();
       expect(events.filter((e) => e.type === 'chat.input_ack')).toHaveLength(1);
       daemon.shutdown();
@@ -762,7 +762,7 @@ describe('Host → history log', () => {
       }) as unknown as MockSdkBackend;
       const { daemon } = makeHost(home, heldOpen);
       daemon.startup.hydrate();
-      void daemon.pump.sendInput({ chatId: 'ids', message: 'second', localId: 'L-second' });
+      void daemon.intake.sendInput({ chatId: 'ids', message: 'second', localId: 'L-second' });
       await new Promise((r) => setTimeout(r, 20));
       daemon.shutdown();
     }

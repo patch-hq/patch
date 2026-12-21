@@ -9,7 +9,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const T0 = 1_700_000_000_000;
 
@@ -18,7 +18,7 @@ async function chat() {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-shown-'))),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => T0,
@@ -108,7 +108,7 @@ describe('needs the user', () => {
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-shown-'))),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: pino({ level: 'silent' }),
       now: () => now,

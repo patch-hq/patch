@@ -29,7 +29,7 @@ import {
   SPECIAL_THREAD_IDS,
   SPECIAL_THREAD_FOLDER_NAMES,
 } from '../src/specialThreads.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -78,7 +78,7 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
         yield { type: 'result', sessionId: 'S1' };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => upstream.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -117,7 +117,7 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
     // the ingress source, then sendInput.
     deliver: async (chatId, message, localId, source) => {
       const voicePrefix = voicePrefixForSource(source);
-      await daemon.pump.sendInput({
+      await daemon.intake.sendInput({
         chatId,
         message,
         localId,

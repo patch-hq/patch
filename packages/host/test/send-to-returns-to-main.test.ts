@@ -11,7 +11,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
@@ -33,7 +33,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => NOW,
@@ -97,7 +97,7 @@ describe('patch_send_to returns a chat to the main view', () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
     await daemon.snooze.set(chatId, NOW + 3_600_000);
-    await daemon.pump.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'tick', localId: 'L1', origin: 'machine' });
     await tick();
     expect(daemon.chatState.get(chatId)?.hidden).toBe(true);
     expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(NOW + 3_600_000);

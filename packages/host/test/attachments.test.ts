@@ -15,7 +15,7 @@ import { attachmentsDirFor } from '../src/chatMove.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend, type MockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { sideAt } from './forkPointFromLog.js';
 import { withSessions } from './support/sessions.js';
 
@@ -34,7 +34,7 @@ function setup(): { daemon: Daemon; sdk: MockSdkBackend; folder: string; home: s
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -79,7 +79,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', name: 'shot.png', mimeType: 'image/png', kind: 'image' },
     ];
-    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.intake.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     const prompt = sdk.lastOptions()?.prompt ?? '';
     expect(prompt).toContain('what is this?');
@@ -99,7 +99,7 @@ describe('composer attachments — host', () => {
       kind: 'image',
       bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]),
     });
-    await daemon.pump.sendInput({ chatId, message: 'main question', localId: 'm1' });
+    await daemon.intake.sendInput({ chatId, message: 'main question', localId: 'm1' });
     const answer = daemon
       .readHistory({ chatId })
       .events.find((e) => e.type === 'chat.message' && e.role === 'assistant') as { seq: number };
@@ -111,7 +111,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01ARZ3NDEKTSV4RRFFQ69G5FAW', name: 'side.png', mimeType: 'image/png', kind: 'image' },
     ];
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       branchId,
       message: 'look at this on the side',
@@ -132,7 +132,7 @@ describe('composer attachments — host', () => {
       { id: 'MISSINGID', name: 'ghost.png', mimeType: 'image/png', kind: 'image' },
     ];
     await expect(
-      daemon.pump.sendInput({ chatId, message: 'hi', localId: 'l2', attachments }),
+      daemon.intake.sendInput({ chatId, message: 'hi', localId: 'l2', attachments }),
     ).rejects.toThrow(/attachment not found on disk/);
   });
 
@@ -151,7 +151,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01ARZ3NDEKTSV4RRFFQ69G5FAV', name: 'shot.png', mimeType: 'image/png', kind: 'image' },
     ];
-    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.intake.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     // Replay (the leave-and-return path): the persisted transcript carries the
     // prompt with the appended [Attachments] block. The host must reconstruct
@@ -193,7 +193,7 @@ describe('composer attachments — host', () => {
         kind: 'image',
       },
     ];
-    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.intake.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     const { events } = daemon.readHistory({ chatId });
     const userMsg = events.find(
@@ -230,7 +230,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01ABC', name: 'photo (1).jpg', mimeType: 'image/jpeg', kind: 'image' },
     ];
-    await daemon.pump.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
+    await daemon.intake.sendInput({ chatId, message: 'what is this?', localId: 'l1', attachments });
 
     const { events } = daemon.readHistory({ chatId });
     const userMsg = events.find(
@@ -260,7 +260,7 @@ describe('composer attachments — host', () => {
     ];
     // Attachment-only turn (no typed text) — also exercises the
     // message.length===0 branch that folds the block in without a separator.
-    await daemon.pump.sendInput({ chatId, message: '', localId: 'l1', attachments });
+    await daemon.intake.sendInput({ chatId, message: '', localId: 'l1', attachments });
 
     // Corrupt the manifest AFTER storeAttachment already wrote it validly.
     const manifestPath = join(
@@ -298,7 +298,7 @@ describe('composer attachments — host', () => {
     const attachments: AttachmentRef[] = [
       { id: '01XYZ', name: 'note.pdf', mimeType: 'application/pdf', kind: 'file' },
     ];
-    await daemon.pump.sendInput({ chatId, message: 'a doc', localId: 'l1', attachments });
+    await daemon.intake.sendInput({ chatId, message: 'a doc', localId: 'l1', attachments });
 
     // Valid JSON, but a top-level number rather than an object.
     const manifestPath = join(

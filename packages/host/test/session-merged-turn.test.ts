@@ -12,7 +12,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { resetDurableTurnsForTest, type DurableTurnConfig } from '../src/durableTurn.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { asServerSees } from './serverView.js';
 import { fakeClaudeSessions } from './support/sessionBackend.js';
 
@@ -47,7 +47,7 @@ describe('a message the agent takes into the turn running', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: fakeClaudeSessions(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       durableTurns: cfg,
       emit: (e) => void events.push(e),
       logger: silent,
@@ -58,7 +58,7 @@ describe('a message the agent takes into the turn running', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'first job' });
     await until(() => events.some((e) => e.type === 'chat.turn_started'), 'the turn to start');
 
-    void daemon.pump.sendInput({ chatId, message: 'second thing', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'second thing', localId: 'L2' });
     await until(
       () =>
         events.some(
@@ -98,7 +98,7 @@ describe('a message the agent takes into the turn running', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: fakeClaudeSessions(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       durableTurns: {
         turnsDir: join(home, 'turns'),
         runner: {
@@ -115,7 +115,7 @@ describe('a message the agent takes into the turn running', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'first job' });
     await until(() => events.some((e) => e.type === 'chat.turn_started'), 'the turn to start');
 
-    void daemon.pump.sendInput({
+    void daemon.intake.sendInput({
       chatId,
       message: 'still there?',
       localId: 'L2',
@@ -146,7 +146,7 @@ describe('a webhook delivery the agent takes into the turn running', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: fakeClaudeSessions(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       durableTurns: {
         turnsDir: join(home, 'turns'),
         runner: {
@@ -164,7 +164,7 @@ describe('a webhook delivery the agent takes into the turn running', () => {
     await until(() => events.some((e) => e.type === 'chat.turn_started'), 'the turn to start');
 
     const event = { payload: { subject: 'Hi' }, webhook: { id: 'a', name: 'Phone' } };
-    void daemon.pump.sendInput({
+    void daemon.intake.sendInput({
       chatId,
       message: 'Sort the parcels.',
       localId: 'L2',
@@ -209,7 +209,7 @@ describe('an agent process left idle', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: fakeClaudeSessions(opened),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       durableTurns: {
         turnsDir: join(home, 'turns'),
         runner: {
@@ -232,7 +232,7 @@ describe('an agent process left idle', () => {
       'the session to close',
     );
 
-    await daemon.pump.sendInput({ chatId, message: 'again please', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'again please', localId: 'L2' });
     expect(opened).toHaveLength(2);
     await daemon.sessionTurns.close(chatId, 'archive');
   }, 30_000);

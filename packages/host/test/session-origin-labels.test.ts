@@ -11,7 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const tick = (ms = 15): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -36,7 +36,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-sqe-'))),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -56,21 +56,21 @@ describe('what the agent is told about a message that reaches it while it works'
   it('says whether a person or Patch sent it, keeping the source\u2019s own tag', async () => {
     const { daemon, folder, prompts, release } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({
+    void daemon.intake.sendInput({
       chatId,
       message: `${WAKE_PREFIX} check in`,
       localId: 'L2',
       origin: 'machine',
     });
-    void daemon.pump.sendInput({
+    void daemon.intake.sendInput({
       chatId,
       message: `${WATCH_PREFIX} build finished`,
       localId: 'L3',
       origin: 'machine',
     });
-    void daemon.pump.sendInput({ chatId, message: 'and one more thing', localId: 'L4' });
+    void daemon.intake.sendInput({ chatId, message: 'and one more thing', localId: 'L4' });
     await tick();
     release();
     await vi.waitFor(() => expect(prompts).toHaveLength(2));
@@ -89,7 +89,7 @@ describe('what the agent is told about a message that reaches it while it works'
   it('labels an automatic message that finds the agent idle, and adds nothing to a person\u2019s', async () => {
     const { daemon, folder, prompts, release } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({
+    void daemon.intake.sendInput({
       chatId,
       message: `${WAKE_PREFIX} check in`,
       localId: 'L1',
@@ -98,7 +98,7 @@ describe('what the agent is told about a message that reaches it while it works'
     await vi.waitFor(() => expect(prompts).toHaveLength(1));
     release();
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'thanks', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'thanks', localId: 'L2' });
     await vi.waitFor(() => expect(prompts).toHaveLength(2));
     release();
     expect(prompts).toEqual([

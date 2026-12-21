@@ -17,7 +17,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { permissionModeChangeLine } from '../src/permissionMode.js';
 import { readBack } from './helpers/readBack.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -32,7 +32,7 @@ function setup() {
     hostId: 'd1',
     metaStore,
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -46,7 +46,7 @@ function restart(home: string): Daemon {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => {},
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -159,7 +159,7 @@ describe('the record survives the host that wrote it', () => {
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'first' });
     await new Promise((r) => setTimeout(r, 30));
     daemon.permissionMode.set(chatId, 'plan');
-    await daemon.pump.sendInput({ chatId, message: 'second', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'second', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 30));
 
     const replayed = readBack(daemon, chatId);

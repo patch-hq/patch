@@ -17,7 +17,7 @@ import { type OAuthCheckResult } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { refused } from './support/refused.js';
 
@@ -34,7 +34,7 @@ function setup(resolveOAuth: () => OAuthCheckResult) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService({ resolveCredential: async () => resolveOAuth() }),
+    ...withAvailability(fakeAccountService({ resolveCredential: async () => resolveOAuth() })),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -59,11 +59,9 @@ describe('C1 OAuth gate', () => {
     // The SDK backend was never invoked — refused before query().
     expect(sdk.lastOptions()).toBeUndefined();
 
-    // No assistant message ever flowed; chat is left idle (re-runnable once
-    // `claude login` happens), not errored.
-    const messages = events.filter((e) => e.type === 'chat.message');
-    expect(messages).toHaveLength(0);
-    expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
+    // The refused turn ends where the person sees it: their message, then why it could not run.
+    expect(events.filter((e) => e.type === 'chat.error')).toHaveLength(1);
+    expect(daemon.chatState.get(chatId)?.activity).toBe('errored');
   });
 
   it('OAuth present → query runs and the resolved token reaches the SDK', async () => {
@@ -99,11 +97,12 @@ describe('C1 OAuth gate', () => {
     await daemon.sessionTurns.close(chatId, 'idle');
     valid = false;
     events.length = 0;
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L2' });
     expect(events.some((e) => e.type === 'host.unauthenticated')).toBe(true);
-    // A turn refused at the gate never reaches the SDK, so it is never
-    // persisted — and must therefore never consume a canonical seq either.
-    expect(events.filter((e) => e.type === 'chat.message')).toHaveLength(0);
+    // The refused turn is the person's message and its reason, never a reply from the SDK.
+    expect(
+      events.filter((e) => e.type === 'chat.message').map((e) => (e as { role: string }).role),
+    ).toEqual(['user']);
   });
 });
 
@@ -129,7 +128,16 @@ function setupBackend(runImpl: () => AsyncGenerator<SdkEnvelope>): {
     sdkBackend: withSessions({ run: () => runImpl() }),
     // The gate PASSES: the credential is present and not locally expired. Only
     // the API knows it is dead.
-    accountService: fakeAccountService(),
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: async (_m, turn) => ({
+          ok: true as const,
+          accessToken: 'tok',
+          accountId: turn?.chosenAccountId,
+        }),
+      }),
+      { accounts: ['a1'] },
+    ),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -148,7 +156,7 @@ function errorEntries(events: WireEvent[]): { code: string; message: string }[] 
 // handled identically to a missing one (spec/10 § Backend credentials) — not as
 // a generic SDK fault with the raw API JSON as its message.
 describe('C1 credential rejected by the API', () => {
-  it('thrown 401 authentication_error → daemon.unauthenticated, human chat.error, chat left idle', async () => {
+  it('thrown 401 authentication_error → daemon.unauthenticated, the turn waits for a sign-in, chat left idle', async () => {
     const { daemon, events, folder } = setupBackend(async function* () {
       throw new Error(REJECTED_MESSAGE);
     });
@@ -161,16 +169,12 @@ describe('C1 credential rejected by the API', () => {
     const unauth = events.find((e) => e.type === 'host.unauthenticated');
     expect(unauth).toMatchObject({ hostId: 'd1', backendId: CLAUDE_BACKEND_ID });
 
-    const errors = errorEntries(events);
-    expect(errors).toHaveLength(1);
-    expect(errors[0]!.code).toBe('claude_oauth_missing');
-    // The raw API JSON is log-only: not something a person can act on.
-    expect(errors[0]!.message).not.toContain('{"type":"error"');
-    expect(errors[0]!.message).not.toContain('401');
-    expect(errors[0]!.message).toMatch(/sign in/i);
-
-    // The turn never ran, so the chat is re-runnable the moment the credential
-    // is replaced — not errored (which would also inflate doctor's count).
+    // Waiting for a sign-in is no error: nothing is said in the chat, and the turn is still owed.
+    expect(errorEntries(events)).toEqual([]);
+    await vi.waitFor(() =>
+      expect(daemon.sessionTurns.waitOf(chatId)?.reason.kind).toBe('signedOut'),
+    );
+    expect(daemon.sessionTurns.owes(chatId)).toBe(true);
     expect(daemon.chatState.get(chatId)?.activity).toBe('idle');
     expect(daemon.chatState.get(chatId)?.status).not.toBe('errored');
   });

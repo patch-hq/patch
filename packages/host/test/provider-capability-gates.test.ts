@@ -2,13 +2,14 @@
 // capabilities every real provider declares today: interrupt, steer and resume.
 // A provider without them is simulated by narrowing what `local/` models declare.
 
+import { refuseUnlessCapable } from '../src/chat/errors.js';
 import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ProviderCapability, WireEvent } from '@patch/wire';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const WITHHELD: ReadonlySet<ProviderCapability> = new Set(['interrupt', 'steer', 'resume']);
 
@@ -40,7 +41,7 @@ function setup(extra: Partial<import('../src/chatRunner.js').HostOptions> = {}) 
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend({ claudeProjectsRoot: projectsRoot }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -60,7 +61,7 @@ describe('interrupt', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder, model: 'local/qwen' });
     events.length = 0;
-    expect(daemon.refusals.refuseUnlessCapable(chatId, 'interrupt')).toBe(true);
+    expect(refuseUnlessCapable(daemon, chatId, 'interrupt')).toBe(true);
     expect(codes(events)).toEqual(['capability_unsupported']);
   });
 
@@ -68,7 +69,7 @@ describe('interrupt', () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
-    expect(daemon.refusals.refuseUnlessCapable(chatId, 'interrupt')).toBe(false);
+    expect(refuseUnlessCapable(daemon, chatId, 'interrupt')).toBe(false);
     expect(codes(events)).toEqual([]);
   });
 
@@ -97,7 +98,7 @@ describe('steer', () => {
       },
     });
     const chatId = await daemon.spawner.spawn({ folder, model: 'local/qwen' });
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     // Still waiting on the server: it runs as its own turn when this one ends.
     expect(await boundary?.()).toBeUndefined();
     expect(pull).not.toHaveBeenCalled();

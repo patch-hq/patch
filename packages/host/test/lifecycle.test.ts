@@ -16,7 +16,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -34,7 +34,7 @@ function setup(opts: { now?: () => number; claudeProjectsRoot?: string } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: opts.now ?? (() => 1_700_000_000_000),
@@ -53,7 +53,7 @@ describe('Host lifecycle (group 7)', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
     });
@@ -195,7 +195,7 @@ describe('Host lifecycle (group 7)', () => {
     await daemon.lifecycle.setArchived(chatId, true);
     events.length = 0;
     sdk.enqueue([{ type: 'assistant', content: 'reply' }]);
-    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
+    await daemon.intake.sendInput({ chatId, message: 'hi', localId: 'L1', fromUser: true });
     // The turn still ran — the reply was produced.
     const assistant = events.find(
       (e) => e.type === 'chat.message' && (e as { role?: string }).role === 'assistant',
@@ -224,7 +224,7 @@ describe('Host lifecycle (group 7)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setArchived(chatId, true);
     sdk.enqueue([{ type: 'assistant', content: 'reply' }]);
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'hi',
       localId: 'L1',
@@ -288,7 +288,7 @@ describe('Host lifecycle (group 7)', () => {
     });
     daemon.startup.hydrate();
     sdk.enqueue([{ type: 'assistant', content: 'continued' }]);
-    await daemon.pump.sendInput({ chatId: 'rehy-1', message: 'continue', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId: 'rehy-1', message: 'continue', localId: 'L1' });
     const last = sdk.lastOptions();
     expect(last?.resumeSessionId).toBe('sess-resume');
   });
@@ -314,7 +314,7 @@ describe('Host lifecycle (group 7)', () => {
       hostId: 'd1',
       metaStore: metaStoreLocal,
       sdkBackend: withSessions(customSdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -327,7 +327,7 @@ describe('Host lifecycle (group 7)', () => {
 
     events.length = 0;
     throwSessionInvalid = true;
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
 
     const errEv = events.find((e) => e.type === 'chat.error');
     expect(errEv).toBeDefined();
@@ -368,7 +368,7 @@ describe('Host lifecycle (group 7)', () => {
       hostId: 'd1',
       metaStore: metaStoreLocal,
       sdkBackend: withSessions(customSdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -393,7 +393,7 @@ describe('Host lifecycle (group 7)', () => {
 
     events.length = 0;
     throwLost = true;
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
 
     const errEv = events.find((e) => e.type === 'chat.error');
     expect(errEv && 'error' in errEv && errEv.error).toMatchObject({
@@ -408,7 +408,7 @@ describe('Host lifecycle (group 7)', () => {
     // `claude_session_missing` forever.
     events.length = 0;
     throwLost = false;
-    await daemon.pump.sendInput({ chatId, message: 'recover', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: 'recover', localId: 'L2' });
     // The failed process may still be closing, in which case the message is taken and runs once it has gone.
     await vi.waitFor(() =>
       expect(

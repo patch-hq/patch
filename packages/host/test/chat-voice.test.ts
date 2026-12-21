@@ -20,7 +20,7 @@ import type { VoiceSessionLike } from '../src/audio/voice-session-like.js';
 import type { SessionInit } from '../src/audio/session.js';
 import { createChatLookup, type ChatEntry } from '../src/audio/chatLookup.js';
 import { costDirectCall, ZERO_TOKENS, type RealCharge } from '../src/audio/voiceCost.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { defaultRelay } from './helpers/defaultRelay.js';
 
@@ -76,7 +76,7 @@ function setup(
         };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => {
       events.push(e);
       observe(e);
@@ -295,10 +295,10 @@ describe('chat voice glue', () => {
     const { session, pushed } = fakeSession(chatId);
     open.push(session);
     relay = { ...relay, unprompted: 'UNPROMPTED-ONE' };
-    await daemon.pump.sendInput({ chatId, message: 'typed one', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'typed one', localId: randomUUID() });
     expect(pushed[0]!.text.startsWith('UNPROMPTED-ONE')).toBe(true);
     relay = { ...relay, unprompted: 'UNPROMPTED-TWO' };
-    await daemon.pump.sendInput({ chatId, message: 'typed two', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'typed two', localId: randomUUID() });
     expect(pushed[1]!.text.startsWith('UNPROMPTED-TWO')).toBe(true);
     expect(glue).toBeDefined();
   });
@@ -329,7 +329,11 @@ describe('chat voice glue', () => {
       turn.set('my own words');
       turn.finish();
     }
-    await daemon.pump.sendInput({ chatId, message: 'typed with progress', localId: randomUUID() });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'typed with progress',
+      localId: randomUUID(),
+    });
 
     expect(pushed).toHaveLength(1);
     expect(pushed[0]!.text).toContain('agent says hi');
@@ -354,7 +358,7 @@ describe('chat voice glue', () => {
       const chatId = await daemon.spawner.spawn({ folder });
       const { session, pushed } = fakeSession(chatId);
       open.push(session);
-      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      await daemon.intake.sendInput({ chatId, message: 'hello', localId: randomUUID() });
       expect(pushed).toHaveLength(1);
       // Its notification is held back, so a call that ends first still reaches the user with it.
       expect(pushed[0]!.afterHangup).toBe('agent says hi');
@@ -378,7 +382,7 @@ describe('chat voice glue', () => {
     it('a direct call open on the chat reads the reply, so the turn is marked', async () => {
       const { daemon, events, folder } = setup({ isDirectCall: () => true });
       const chatId = await daemon.spawner.spawn({ folder });
-      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      await daemon.intake.sendInput({ chatId, message: 'hello', localId: randomUUID() });
       expect(settled(events, chatId).turnSpokenInCall).toBe(true);
     });
 
@@ -387,11 +391,11 @@ describe('chat voice glue', () => {
       const chatId = await daemon.spawner.spawn({ folder });
       const other = await daemon.spawner.spawn({ folder });
       open.push(fakeSession(other).session);
-      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      await daemon.intake.sendInput({ chatId, message: 'hello', localId: randomUUID() });
       expect(settled(events, chatId).turnSpokenInCall).toBeUndefined();
       // A dictation or local session takes no push: nothing was said.
       open.push(fakeSession(chatId, false).session);
-      await daemon.pump.sendInput({ chatId, message: 'again', localId: randomUUID() });
+      await daemon.intake.sendInput({ chatId, message: 'again', localId: randomUUID() });
       expect(settled(events, chatId).turnSpokenInCall).toBeUndefined();
     });
 
@@ -400,11 +404,11 @@ describe('chat voice glue', () => {
       const chatId = await daemon.spawner.spawn({ folder });
       const { session } = fakeSession(chatId);
       open.push(session);
-      await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+      await daemon.intake.sendInput({ chatId, message: 'hello', localId: randomUUID() });
       expect(settled(events, chatId).turnSpokenInCall).toBe(true);
       open.length = 0;
       holdTurns();
-      const next = daemon.pump.sendInput({ chatId, message: 'again', localId: randomUUID() });
+      const next = daemon.intake.sendInput({ chatId, message: 'again', localId: randomUUID() });
       await vi.waitFor(() => expect(settled(events, chatId).turnSpokenInCall).toBeUndefined());
       releaseTurns();
       await next;
@@ -523,7 +527,7 @@ describe('chat voice glue', () => {
     ).toThrow();
     // A chat the agent will not take: its turn fails, and the call hears it.
     const failing = vi
-      .spyOn(daemon.pump, 'sendInput')
+      .spyOn(daemon.intake, 'sendInput')
       .mockRejectedValueOnce(new Error('folder gone'));
     glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Tidy up', source });
     await vi.waitFor(() => expect(pushed).toHaveLength(1));
@@ -924,7 +928,7 @@ describe('chat voice glue', () => {
     const { daemon, folder, glue, startMessages } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     for (const m of ['one', 'two', 'three']) {
-      await daemon.pump.sendInput({ chatId, message: m, localId: randomUUID() });
+      await daemon.intake.sendInput({ chatId, message: m, localId: randomUUID() });
     }
     startMessages.mockReturnValue(2); // the last message and its reply
     const last = await glue.link.startContext(chatId);
@@ -942,7 +946,7 @@ describe('chat voice glue', () => {
     const { daemon, events, folder, glue, ledger, onCosted } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     // Agent turns on the chat are the chat's own, not a call's expense.
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'one',
       localId: randomUUID(),
@@ -1414,7 +1418,7 @@ describe('chat voice glue', () => {
       const { daemon, events, folder, glue, byId } = setup();
       const chatId = await daemon.spawner.spawn({ folder });
       byId.set('sess-1', fakeSession(chatId).session);
-      daemon.pump.sendInput = (): Promise<void> => Promise.reject(new Error('the agent is gone'));
+      daemon.intake.sendInput = (): Promise<void> => Promise.reject(new Error('the agent is gone'));
       glue.link.passToAgent({ sessionId: 'sess-1', chatId, request: 'Add milk', source });
       byId.delete('sess-1');
       endCall(glue, chatId);
@@ -1464,7 +1468,7 @@ describe('chat voice glue', () => {
     const { daemon, events, folder, glue, holdTurns, releaseTurns } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     holdTurns();
-    const turn = daemon.pump.sendInput({
+    const turn = daemon.intake.sendInput({
       chatId,
       message: 'one',
       localId: randomUUID(),

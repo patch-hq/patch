@@ -10,7 +10,7 @@ import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const T0 = 1_700_000_000_000;
@@ -38,14 +38,14 @@ async function snoozedThenAsked(task: string) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => T0,
     generateChatId: () => `chat-${++id}`,
   });
   const chatId = await daemon.spawner.spawn({ folder });
-  void daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'user' });
+  void daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'user' });
   await sleep(20);
   await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
   await daemon.lifecycle.declareStatus(chatId, 'question', task);
@@ -71,7 +71,7 @@ describe('resolveAsk', () => {
 
   it('the user pressing Done clears the ask, sends an explicit "user says they have done this" message and the chat drops back into its snooze', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
-    const send = vi.spyOn(daemon.pump, 'sendInput');
+    const send = vi.spyOn(daemon.intake, 'sendInput');
     await daemon.lifecycle.resolveAsk(chatId, 'user');
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -90,7 +90,7 @@ describe('resolveAsk', () => {
 
   it('the user rejecting sends "Rejected: <task>"', async () => {
     const { daemon, chatId, release } = await snoozedThenAsked('plug the drive in');
-    const send = vi.spyOn(daemon.pump, 'sendInput');
+    const send = vi.spyOn(daemon.intake, 'sendInput');
     await daemon.lifecycle.resolveAsk(chatId, 'user', true);
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({

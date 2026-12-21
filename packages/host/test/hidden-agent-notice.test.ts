@@ -10,7 +10,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 function setup() {
@@ -28,7 +28,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-hidenotice-'))),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -44,12 +44,17 @@ describe('the agent is told its chat was hidden or shown', () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setHidden(chatId, true);
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'carry on',
+      localId: 'L1',
+      origin: 'machine',
+    });
     await tick();
     expect(prompts[0]).toContain('[Note: ');
     expect(prompts[0]).not.toContain('system-reminder');
     expect(prompts[0]).toMatch(/now in hidden mode/i);
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L2', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L2', origin: 'machine' });
     await tick();
     expect(prompts[1]).not.toContain('hidden mode');
   });
@@ -58,10 +63,10 @@ describe('the agent is told its chat was hidden or shown', () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setHidden(chatId, true);
-    await daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1', origin: 'machine' });
     await tick();
     await daemon.lifecycle.setHidden(chatId, false);
-    await daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2', origin: 'machine' });
     await tick();
     expect(prompts[1]).toMatch(/no longer in hidden mode/i);
     expect(prompts[1]).not.toMatch(/now in hidden mode/i);
@@ -72,7 +77,12 @@ describe('the agent is told its chat was hidden or shown', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setHidden(chatId, true);
     await daemon.lifecycle.setHidden(chatId, false);
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'carry on',
+      localId: 'L1',
+      origin: 'machine',
+    });
     await tick();
     expect(prompts[0]).not.toContain('hidden mode');
   });
@@ -81,7 +91,12 @@ describe('the agent is told its chat was hidden or shown', () => {
     const { daemon, prompts, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.lifecycle.setHidden(chatId, false);
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'carry on',
+      localId: 'L1',
+      origin: 'machine',
+    });
     await tick();
     expect(prompts[0]).not.toContain('hidden mode');
   });

@@ -22,7 +22,7 @@ import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { describeRealBrowser } from './helpers/realBrowser.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'test-local-key';
 const silent = pino({ level: 'silent' });
@@ -69,7 +69,7 @@ describeRealBrowser('patch_browser_handoff — MCP to Chromium', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       browser,

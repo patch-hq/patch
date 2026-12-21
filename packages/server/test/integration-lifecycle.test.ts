@@ -19,7 +19,7 @@ import { createClaudeSessionProbe } from '../../host/src/history.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import type { HostEventHandler, HostLink } from '../src/host-link.js';
-import { fakeAccountService } from '../../host/src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -63,7 +63,7 @@ class WiredHostLink implements HostLink {
           });
           return;
         case 'chat.input':
-          await this.daemon.pump.sendInput({
+          await this.daemon.intake.sendInput({
             chatId: event.chatId,
             message: event.message,
             localId: event.localId,
@@ -205,7 +205,7 @@ describe('integration: spawn → message → pin → archive → resume → repl
       hostId: 'd1',
       metaStore: createMetaStore(patchHome),
       sdkBackend: sdk,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => link.emit(e),
       logger: silent,
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: claudeRoot }),
@@ -337,7 +337,7 @@ describe('integration: spawn → message → pin → archive → resume → repl
       hostId: 'd1',
       metaStore: createMetaStore(patchHome),
       sdkBackend: sdk,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => link.emit(e),
       logger: silent,
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: claudeRoot }),
@@ -407,7 +407,7 @@ describe('integration: spawn → message → pin → archive → resume → repl
       hostId: 'd1',
       metaStore: createMetaStore(patchHome),
       sdkBackend: sdk,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => link.emit(e),
       logger: silent,
       // claudeRoot stays empty: the mock backend never writes a JSONL.
@@ -507,7 +507,7 @@ describe('integration: archiving on one surface reaches the other', () => {
         hostId: 'd1',
         metaStore: createMetaStore(patchHome),
         sdkBackend: createMockSdkBackend(),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: (e) => link.emit(e),
         logger: silent,
         sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: patchHome }),

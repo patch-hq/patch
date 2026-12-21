@@ -10,7 +10,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 describe('a start while the shell PATH is still being read', () => {
@@ -32,7 +32,7 @@ describe('a start while the shell PATH is still being read', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: backend,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       userEnv: { refusal: () => undefined, untilRead: () => pathRead },
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
@@ -40,7 +40,7 @@ describe('a start while the shell PATH is still being read', () => {
       generateChatId: () => 'chat-1',
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'hello', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'hello', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 100));
     expect(prompts).toEqual([]);
     expect(events.filter((e) => e.type === 'chat.error')).toEqual([]);

@@ -11,7 +11,7 @@ import { type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { handleServerEvent } from './helpers/handleServerEvent.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -28,9 +28,11 @@ function setup() {
         yield { type: 'result', sessionId: 's', content: '', raw: {} };
       },
     }),
-    accountService: fakeAccountService({
-      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-    }),
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+      }),
+    ),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),

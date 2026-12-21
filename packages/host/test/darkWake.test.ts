@@ -13,7 +13,7 @@ import { createDarkWake, type DarkWake } from '../src/darkWake.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -38,7 +38,7 @@ function makeHost(backend: SdkBackend, darkWake: DarkWake, tag: string) {
     hostId: `d-${tag}`,
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService(), { darkWake }),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),

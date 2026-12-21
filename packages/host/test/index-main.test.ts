@@ -92,7 +92,7 @@ vi.mock('../src/registration.js', async (importOriginal) => {
   return { ...actual, registerHost: vi.fn(actual.registerHost) };
 });
 import { registerHost } from '../src/registration.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 /**
  * The turn this test started has answered. A host sends no activity (the
@@ -174,7 +174,7 @@ function makeHost(): {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -688,6 +688,8 @@ async function bootMain(
   // a person running the CLI on this host does — and it is the only way to
   // get it, since nothing outside the host may set it.
   const localKey = readFileSync(join(home, 'local.key'), 'utf8').trim();
+  // The server has reconciled ownership with this host (`host.reconciled`): turns may start.
+  ready.daemon.startup.resumeAfterReconciliation();
 
   return {
     ready,
@@ -3066,7 +3068,7 @@ describe('src/index.ts main() — full host boot', () => {
       )!;
       expect(paused.accountId).toBe('acct-b');
       expect(paused.resetsAt).toBe(now + 2 * 3_600_000);
-      expect(paused.message).toContain('No account this chat may use has credit');
+      expect(paused.message).toBe('session');
       // Neither the turn nor its title reached the model.
       await new Promise((r) => setTimeout(r, 200));
       expect(mockSdk.lastOptions()).toBeUndefined();

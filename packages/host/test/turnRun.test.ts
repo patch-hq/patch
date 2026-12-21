@@ -17,7 +17,7 @@ import type { ChatEvents } from '../src/chat/events.js';
 import { SESSION_TURN_POLICY, TurnRun } from '../src/chat/turnRun.js';
 import { forkAt } from './forkPointFromLog.js';
 import { readBack } from './helpers/readBack.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
@@ -36,7 +36,7 @@ function setup(opts: { turnDelayMs?: number } = {}) {
       ...(opts.turnDelayMs !== undefined ? { turnDelayMs: opts.turnDelayMs } : {}),
     }),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -133,7 +133,7 @@ describe('a turn on a Daemon', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     const control = daemon['turnControl'];
 
-    const sent = daemon.pump.sendInput({ chatId, message: 'work', localId: 'l1' });
+    const sent = daemon.intake.sendInput({ chatId, message: 'work', localId: 'l1' });
     await tick(40);
     expect(control.isRunning(chatId)).toBe(true);
     expect(control.runOf(chatId)?.chatId).toBe(chatId);
@@ -146,7 +146,7 @@ describe('a turn on a Daemon', () => {
     daemon.shutdown();
   });
 
-  it('gives the chat back in order: settle, history, owed record, line, partial reply, delegates', async () => {
+  it('gives the chat back in order: settle, history, partial reply, delegates', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const order: string[] = [];
@@ -160,13 +160,11 @@ describe('a turn on a Daemon', () => {
     seen(daemon as never, 'forgetRun', 'forget');
     seen(daemon['turnControl'], 'settle', 'settle');
     seen(daemon as never, 'closeTurnInHistory', 'history');
-    seen(daemon.pump, 'persistPendingTurn', 'owed');
-    seen(daemon.parks, 'admit', 'line');
     seen(daemon as never, 'finalisePartialReply', 'partial');
     seen(daemon.delegates, 'onTurnSettled', 'delegates');
     const settled = () => order.slice(order.indexOf('forget'));
 
-    await daemon.pump.sendInput({ chatId, message: 'work', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'work', localId: 'l1' });
     await daemon['runs'].get(chatId);
     await tick();
 
@@ -174,10 +172,8 @@ describe('a turn on a Daemon', () => {
       'forget',
       'settle',
       'history',
-      'line',
       'partial',
       'delegates',
-      'owed',
     ]);
     daemon.shutdown();
   });
@@ -185,7 +181,7 @@ describe('a turn on a Daemon', () => {
   it('writes the first turn of a fork to the fork’s own track', async () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const first = readBack(daemon, chatId).find(
       (e) => e.type === 'chat.message' && e.role === 'user',
     ) as { seq: number };
@@ -212,7 +208,7 @@ describe('a turn on a Daemon', () => {
   it('puts what other modules record during a fork’s first turn on the fork’s track', async () => {
     const { daemon, folder } = setup({ turnDelayMs: 250 });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'l1' });
     const first = readBack(daemon, chatId).find(
       (e) => e.type === 'chat.message' && e.role === 'user',
     ) as { seq: number };
@@ -238,7 +234,7 @@ describe('a turn on a Daemon', () => {
   it('reports no tool in flight once the turn is over', async () => {
     const { daemon, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'work', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'work', localId: 'l1' });
     await daemon['runs'].get(chatId);
     const facts = daemon.hostFacts.snapshot().chats.find((c) => c.chatId === chatId);
     expect(facts?.toolSince ?? null).toBeNull();

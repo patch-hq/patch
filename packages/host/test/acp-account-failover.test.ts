@@ -16,18 +16,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import pino from 'pino';
 import type { HostAccountEvent, SharedAcpAccount, WireEvent } from '@patch/wire';
 import { AcpBackend, AcpLimitError, AcpSignedOutError } from '../src/acpBackend.js';
-import { createAccountState } from '../src/accounts/accountState.js';
-import { createAccountService } from '../src/accounts/accountService.js';
-import { recordRefusal } from '../src/accounts/refusal.js';
-import { AcpAccounts } from '../src/acpAccounts.js';
-import { ACP_REFUSAL_HOLD_MS, acpProvider } from '../src/acpProvider.js';
-import type { ProviderAdapters } from '../src/providerAdapters.js';
+import { AcpAccounts, type AcpRoute } from '../src/acpAccounts.js';
 import { AcpRegistry } from '../src/acpRegistry.js';
 import { Daemon } from '../src/chatRunner.js';
 import { type DurableTurnConfig } from '../src/durableTurn.js';
 import { createMetaStore } from '../src/meta.js';
 import { harnessTraitsForModel } from '../src/harnesses.js';
 import { fakeAgent } from './fixtures/acpFake.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
+import { testAvailability } from './helpers/availability.js';
 
 const SPENT = 'spent-key-0000000000000000';
 const GOOD = 'good-key-00000000000000000';
@@ -41,96 +38,101 @@ const account = (id: string, apiKey: string, agentId = 'fake'): SharedAcpAccount
 const here = dirname(fileURLToPath(import.meta.url));
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
-/** The accounts, ledger and chooser as the host wires them, with ACP registered. */
-function accountsOnHost(root = mkdtempSync(join(tmpdir(), 'acp-accounts-'))) {
-  const state = createAccountState({ patchHome: root, logger: pino({ level: 'silent' }) });
-  const changes: string[][] = [];
-  const accounts: AcpAccounts = new AcpAccounts(state.ledger, () => changes.push([]));
-  state.directory.register('acp', {
-    held: (scope) => accounts.held(scope),
-    strategy: () => 'priority',
-  });
-  return { accounts, state, changes };
-}
+const priority: AcpRoute = { strategy: 'priority' };
 
 describe('AcpAccounts', () => {
-  it('lists an agent’s accounts for the chooser, and an account with auto off only to a chat pinned to it', () => {
-    const { accounts, state } = accountsOnHost();
-    accounts.apply([
-      { ...account('a1', 'k1'), auto: false },
-      account('a2', 'k2'),
-      account('b1', 'k3', 'other'),
-    ]);
-    expect(accounts.held('acp:fake').map((a) => a.id)).toEqual(['a1', 'a2']);
-    const on = (pin?: string) => {
-      const choice = state.chooser.choose({ scope: 'acp:fake', pin });
-      return 'account' in choice ? choice.account.id : choice;
-    };
-    expect(on()).toBe('a2');
-    expect(on('a1')).toBe('a1');
-    expect(on('gone')).toBe('a2');
+  it('orders an agent’s accounts by the shared strategy and skips a refused one', () => {
+    const accounts = new AcpAccounts({ availability: testAvailability().availability });
+    accounts.apply([account('a1', 'k1'), account('a2', 'k2'), account('b1', 'k3', 'other')]);
+    expect(accounts.resolve('fake', priority)?.id).toBe('a1');
+    // Round-robin moves on only when a turn starts.
+    expect(accounts.resolve('fake', { strategy: 'round-robin' }, true)?.id).toBe('a1');
+    expect(accounts.resolve('fake', { strategy: 'round-robin' }, true)?.id).toBe('a2');
+    expect(accounts.resolve('fake', { strategy: 'round-robin' })?.id).toBe('a1');
+
+    expect(accounts.markLimited('a1', 'quota', priority)).toBe('a2');
+    expect(accounts.resolve('fake', priority)?.id).toBe('a2');
+    accounts.markSignedOut('a2', 'key refused');
+    // Nothing left: there is no account to hand out.
+    expect(accounts.markLimited('a1', 'quota', priority)).toBeUndefined();
+    expect(accounts.resolve('fake', priority)).toBeUndefined();
+    // Another agent's accounts are its own.
+    expect(accounts.resolve('other', priority)?.id).toBe('b1');
+    // A new key is a new chance.
+    accounts.apply([account('a1', 'k1'), account('a2', 'k2-new'), account('b1', 'k3', 'other')]);
+    expect(accounts.isSkipped('a2')).toBe(false);
+    expect(accounts.resolve('fake', priority)?.id).toBe('a2');
   });
 
-  it('never runs a turn on a refused account: a pinned chat waits, an Automatic one moves on, and a new key is a new chance', () => {
-    const { accounts, state } = accountsOnHost();
+  it('leaves an account out of the order unless a chat is locked to it', () => {
+    const accounts = new AcpAccounts({ availability: testAvailability().availability });
+    accounts.apply([{ ...account('a1', 'k1'), auto: false }, account('a2', 'k2')]);
+    expect(accounts.resolve('fake', priority)?.id).toBe('a2');
+    expect(accounts.resolve('fake', { ...priority, preferred: 'a1' })?.id).toBe('a1');
+  });
+
+  it('a locked chat runs only on its account, even while it is refused', () => {
+    const accounts = new AcpAccounts({ availability: testAvailability().availability });
     accounts.apply([account('a1', 'k1'), account('a2', 'k2')]);
-    recordRefusal(state.ledger, 'a1', 'quota', undefined, ACP_REFUSAL_HOLD_MS);
-    accounts.markSignedOut('a2', 'key refused');
-    expect(state.chooser.choose({ scope: 'acp:fake' })).toMatchObject({
-      waitingOn: { accountId: expect.any(String), pinned: false },
-    });
-    expect(state.chooser.choose({ scope: 'acp:fake', pin: 'a1' })).toMatchObject({
-      waitingOn: { accountId: 'a1', pinned: true },
-    });
-    accounts.apply([account('a1', 'k1'), account('a2', 'k2-new')]);
-    expect(state.ledger.get('a2')).toBeUndefined();
-    expect(state.chooser.choose({ scope: 'acp:fake' })).toMatchObject({ account: { id: 'a2' } });
+    expect(accounts.resolve('fake', { ...priority, preferred: 'a2' })?.id).toBe('a2');
+    // Refused, locked: nowhere else to go.
+    expect(accounts.markLimited('a2', 'quota', { ...priority, preferred: 'a2' })).toBeUndefined();
+    expect(accounts.resolve('fake', { ...priority, preferred: 'a2' })).toBeUndefined();
+    // A lock to an account the agent does not have is ignored.
+    expect(accounts.resolve('fake', { ...priority, preferred: 'gone' })?.id).toBe('a1');
   });
 
   it('reports what the agent said about each account as facts for the server', () => {
-    const { accounts, state } = accountsOnHost();
+    const { availability, clock } = testAvailability(1_000);
+    const accounts = new AcpAccounts({ availability, now: () => clock.now });
     accounts.apply([account('a1', 'k1'), account('a2', 'k2'), account('a3', 'k3')]);
-    recordRefusal(
-      state.ledger,
-      'a1',
-      'Fake ACP: 429 quota exceeded',
-      undefined,
-      ACP_REFUSAL_HOLD_MS,
-    );
+    accounts.markLimited('a1', 'Fake ACP: 429 quota exceeded', priority);
     accounts.markSignedOut('a2', 'Fake ACP refused its API key');
+    clock.now = 2_000;
     accounts.noteWorked('a3');
     const report = accounts.report('h1', 'acp');
     expect(report).toMatchObject({ type: 'host.account', hostId: 'h1', backendId: 'acp' });
-    expect(report.accounts?.[0]).toMatchObject({
-      id: 'a1',
-      refusal: {
-        kind: 'limit',
-        message: 'Fake ACP: 429 quota exceeded',
-        until: expect.any(Number),
+    expect(report.accounts).toEqual([
+      {
+        id: 'a1',
+        label: 'a1',
+        connected: true,
+        kind: 'apiKey',
+        refusal: { kind: 'limit', message: 'Fake ACP: 429 quota exceeded', at: 1_000 },
       },
-    });
-    expect(report.accounts?.[1]).toMatchObject({
-      needsSignIn: true,
-      error: 'Fake ACP refused its API key',
-    });
-    expect(report.accounts?.[2]).toMatchObject({ usage: { at: expect.any(Number) } });
+      {
+        id: 'a2',
+        label: 'a2',
+        connected: true,
+        kind: 'apiKey',
+        needsSignIn: true,
+        error: 'Fake ACP refused its API key',
+      },
+      { id: 'a3', label: 'a3', connected: true, kind: 'apiKey', usage: { at: 2_000 } },
+    ]);
     // A turn completed on a refused account: credit, reported as a reading taken then.
+    clock.now = 3_000;
     accounts.noteWorked('a1');
-    expect(accounts.report('h1', 'acp').accounts?.[0]).toMatchObject({
-      usage: { at: expect.any(Number) },
+    expect(accounts.report('h1', 'acp').accounts?.[0]).toEqual({
+      id: 'a1',
+      label: 'a1',
+      connected: true,
+      kind: 'apiKey',
+      usage: { at: 3_000 },
     });
-    expect(accounts.report('h1', 'acp').accounts?.[0]?.refusal).toBeUndefined();
+    expect(accounts.isSkipped('a1')).toBe(false);
   });
 
-  it('keeps its refusals across a restart, through the ledger file', () => {
-    const root = mkdtempSync(join(tmpdir(), 'acp-restart-'));
-    const first = accountsOnHost(root);
-    first.accounts.apply([account('a1', 'k1'), account('a2', 'k2')]);
-    first.accounts.markSignedOut('a1', 'key refused');
-    const second = accountsOnHost(root);
-    second.accounts.apply([account('a1', 'k1'), account('a2', 'k2')]);
-    expect(second.state.ledger.get('a1')).toMatchObject({ kind: 'out' });
+  it('keeps its refusals across a restart, as Claude’s are kept', () => {
+    const { availability, reopen } = testAvailability();
+    const first = new AcpAccounts({ availability });
+    first.apply([account('a1', 'k1'), account('a2', 'k2')]);
+    first.markLimited('a1', 'quota', priority);
+
+    const second = new AcpAccounts({ availability: reopen() });
+    second.apply([account('a1', 'k1'), account('a2', 'k2')]);
+    expect(second.isSkipped('a1')).toBe(true);
+    expect(second.resolve('fake', priority)?.id).toBe('a2');
   });
 
   it('a limit refused before any tool ran is safe to run again on another account', () => {
@@ -144,29 +146,30 @@ describe('AcpAccounts', () => {
 function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'acp-failover-'));
   const cwd = join(root, 'cwd');
-  const agentState = join(root, 'agent-state');
+  const state = join(root, 'agent-state');
   mkdirSync(cwd);
-  mkdirSync(agentState);
+  mkdirSync(state);
   const agentLog = join(root, 'agent.log');
   const reports: HostAccountEvent[] = [];
-  const state = createAccountState({
-    patchHome: join(root, 'patch-home'),
-    logger: pino({ level: 'silent' }),
-  });
-  const accounts: AcpAccounts = new AcpAccounts(state.ledger, () =>
-    reports.push(accounts.report('d1', 'acp')),
-  );
-  state.directory.register('acp', {
-    held: (scope) => accounts.held(scope),
-    strategy: () => 'priority',
+  const marks = testAvailability().availability;
+  const accounts: AcpAccounts = new AcpAccounts({
+    availability: marks,
+    onChange: () => reports.push(accounts.report('d1', 'acp')),
   });
   accounts.apply(accountList);
+  const route = (preferred?: string): AcpRoute => ({
+    strategy: 'priority',
+    ...(preferred !== undefined ? { preferred } : {}),
+  });
   const registry = new AcpRegistry({
     providerKey: () => undefined,
-    accountKey: (_agentId, accountId) => accounts.get(accountId ?? '')?.apiKey,
+    accountKey: (agentId, accountId) =>
+      accountId !== undefined
+        ? accounts.get(accountId)?.apiKey
+        : accounts.resolve(agentId, route())?.apiKey,
     baseEnv: () => ({
       ...process.env,
-      FAKE_ACP_STATE: agentState,
+      FAKE_ACP_STATE: state,
       FAKE_ACP_LOG: agentLog,
       FAKE_ACP_LIMIT_KEY: SPENT,
       FAKE_ACP_REJECT_KEY: BAD,
@@ -206,20 +209,23 @@ function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {
     },
     sessionProbe: { hasSession: (o: { sessionId: string }) => known.has(o.sessionId) },
     sessionStoreRoot: join(root, 'projects'),
-    accountService: createAccountService({
-      adapters: {
-        acp: acpProvider({
-          acpBackend: backend,
-          acpRegistry: registry,
-          acpAccounts: accounts,
-          state,
-        }),
-      } as unknown as ProviderAdapters,
-      state,
-      claude: { limitInfo: () => undefined } as never,
-      codex: { limitInfo: () => undefined },
-      logger: pino({ level: 'silent' }),
-    }),
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: async (_model, turn) => {
+          const a =
+            turn?.chosenAccountId !== undefined
+              ? accounts.get(turn.chosenAccountId)
+              : accounts.resolve('fake', route(turn?.preferredAccountId), turn !== undefined);
+          return { ok: true as const, accessToken: '', ...(a ? { accountId: a.id } : {}) };
+        },
+        label: (_model, id) => accounts.get(id)?.label,
+      }),
+      {
+        availability: marks,
+        now: () => 1_700_000_000_000,
+        plan: (req) => accounts.plan('fake', route(req.pinnedAccountId)),
+      },
+    ),
 
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
@@ -256,39 +262,26 @@ function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {
     daemon.shutdown();
     await daemon.sessionTurns.closeAll('shutdown');
   };
-  return {
-    daemon,
-    events,
-    accounts,
-    state,
-    reports,
-    ranOn,
-    spawn,
-    replies,
-    errors,
-    prompts,
-    settle,
-    end,
-  };
+  return { daemon, events, accounts, reports, ranOn, spawn, replies, errors, prompts, settle, end };
 }
 
 describe('a chat on an ACP agent with two accounts', () => {
   it('continues on the second account when the first hits a limit, and reports the limit', async () => {
     const t = setup([account('first', SPENT), account('second', GOOD)]);
     const chatId = await t.spawn();
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l1' });
     // The re-run is started by the failover, not awaited by the first send.
     await t.settle(() => t.replies(chatId).length > 0);
     expect(t.ranOn).toEqual(['first', 'second']);
     expect(t.replies(chatId)).toEqual(['heard:']);
     expect(t.prompts()).toBe(2);
-    expect(t.state.ledger.get('first') !== undefined).toBe(true);
+    expect(t.accounts.isSkipped('first')).toBe(true);
     // The server is told: the first refused with a limit, the second worked.
     const last = t.reports.at(-1)!;
     expect(last.accounts?.find((a) => a.id === 'first')?.refusal).toMatchObject({ kind: 'limit' });
     expect(last.accounts?.find((a) => a.id === 'second')?.usage?.at).toBeTypeOf('number');
     // The next turn starts straight on the second account.
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l2' });
     expect(t.ranOn.at(-1)).toBe('second');
     await t.end();
   }, 60_000);
@@ -298,7 +291,7 @@ describe('a chat on an ACP agent with two accounts', () => {
       preferred: 'second',
     });
     const chatId = await t.spawn();
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l1' });
     await t.settle(() => t.errors(chatId).length > 0);
     // Locked, and the user did not choose another account: no move to `first`.
     expect(t.ranOn).toEqual(['second']);
@@ -314,15 +307,15 @@ describe('a chat on an ACP agent with two accounts', () => {
   it('a key the provider rejects is signed out: skipped, and reported as needing a sign-in', async () => {
     const t = setup([account('bad', BAD), account('good', GOOD)]);
     const chatId = await t.spawn();
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l1' });
     await t.settle(() => t.reports.some((r) => r.accounts?.some((a) => a.needsSignIn)));
     expect(t.ranOn).toEqual(['bad']);
-    expect(t.state.ledger.get('bad') !== undefined).toBe(true);
+    expect(t.accounts.isSkipped('bad')).toBe(true);
     const bad = t.reports.at(-1)!.accounts?.find((a) => a.id === 'bad');
     expect(bad).toMatchObject({ needsSignIn: true });
     expect(bad?.error).toMatch(/refused its API key: API key not valid/);
     // The next turn skips it.
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l2' });
     await t.settle(() => t.replies(chatId).length > 0);
     expect(t.ranOn.at(-1)).toBe('good');
     expect(t.replies(chatId).at(-1)).toMatch(/^heard:/);

@@ -130,14 +130,12 @@ function observer(into: {
     settle: () => {
       into.settles++;
     },
-    cutOff: (es) => {
-      into.cutOff.push(es.map((e) => e.localId));
-    },
+    died: () => true,
     failed: (f) => {
       into.failed.push(f);
       return false;
     },
-    gaveUp: () => undefined,
+    failureSettled: () => undefined,
     requiresAction: () => undefined,
     startFailed: (_es, err) => {
       throw err;
@@ -153,6 +151,7 @@ function chat(
   const session = new ChatSession({
     chatId: 'chat1',
     ledger,
+    admit: () => Promise.resolve({ accountId: undefined }),
     start: async () => ({
       provider: await ClaudeSession.start(runOptions(attach)),
       spec,
@@ -220,6 +219,7 @@ describe('a chat session over a real runner', () => {
     const s2 = new ChatSession({
       chatId: 'chat1',
       ledger: new Ledger(join(root, 'session.json'), 'b0', () => Date.now()),
+      admit: () => Promise.resolve({ accountId: undefined }),
       start: async () => ({
         provider: await ClaudeSession.start(runOptions({ consumed })),
         spec,
@@ -274,7 +274,6 @@ describe('a chat session over a real runner', () => {
     await until(() => s2.state === 'closed', 'the protocol-2 process to exit');
     expect(second.texts).toEqual(['done alpha']);
     // The exit asks the owner to end an open turn; the ledger had begun nothing for it to cut.
-    expect(second.cutOff).toEqual([[]]);
     expect(ledger2.in('completed').map((e) => e.localId)).toEqual(['a']);
   }, 30000);
 
@@ -303,7 +302,6 @@ describe('a chat session over a real runner', () => {
     const s2 = chat(ledger2, second);
     await s2.resume(undefined);
     // The spec names no session, so the provider holds nothing of alpha: both go again, in order.
-    expect(second.cutOff).toEqual([]);
     await until(() => received().length === 2, 'both at the new claude');
     expect(received().map((m) => m.uuid)).toEqual([messageUuid('a'), messageUuid('b')]);
     expect(runnerPid()).not.toBe(info.claudePid);
