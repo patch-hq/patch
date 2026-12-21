@@ -44,10 +44,10 @@ describe('useDismissOnClickOff', () => {
   it('dismisses on Escape while open, and not once closed', () => {
     const onDismiss = vi.fn();
     const { rerender } = render(<Harness open onDismiss={onDismiss} />);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
     rerender(<Harness open={false} onDismiss={onDismiss} />);
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 

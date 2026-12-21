@@ -3,7 +3,8 @@
 // it closes on a choice, a click elsewhere, or Escape.
 
 import type { JSX, ReactNode } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 
 export interface MenuItem {
   label: string;
@@ -29,21 +30,7 @@ export function ActionMenu({
 }): JSX.Element {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent): void => {
-      if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', key);
-    };
-  }, [open]);
+  useDismissOnClickOff(open, [wrap], () => setOpen(false));
   return (
     <div className="set-acct-more" ref={wrap}>
       <button

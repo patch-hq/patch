@@ -8,9 +8,9 @@
 // an in-flow pop-up there is clipped (see ModelPicker for the same fix).
 
 import { summariseContext, usePresenceStore, usePreferencesStore } from '@patch/client';
+import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { OpenableLink } from './OpenableLink.js';
 import {
-  useEffect,
   useLayoutEffect,
   useRef,
   useState,
@@ -59,22 +59,7 @@ export function UsagePopover({
     };
   }, [anchorRef]);
 
-  useEffect(() => {
-    function onDown(e: PointerEvent): void {
-      const t = e.target as Node;
-      if (popRef.current?.contains(t) || anchorRef.current?.contains(t)) return;
-      onClose();
-    }
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') onClose();
-    }
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [anchorRef, onClose]);
+  useDismissOnClickOff(true, [popRef, anchorRef], onClose);
 
   if (rect === null) return null;
   const margin = 8;

@@ -4,7 +4,8 @@
 // phone call strip's output picker.
 
 import type { JSX } from 'react';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useDismissOnClickOff } from '../lib/dismissOnClickOff.js';
 import { Check, Headphones } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import {
@@ -58,21 +59,7 @@ export function CallDevicePicker(): JSX.Element | null {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent): void => {
-      if (root.current !== null && !root.current.contains(e.target as Node)) setOpen(false);
-    };
-    const esc = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', away);
-    document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('mousedown', away);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [open]);
+  useDismissOnClickOff(open, [root], () => setOpen(false));
 
   // Not offered before the browser has listed something to choose between.
   if (inputs.length === 0 && outputs.length === 0) return null;

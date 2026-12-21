@@ -109,9 +109,6 @@ export function PopupSelect({
                 bottom: window.innerHeight - rect.top + 4,
               }
         }
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') setOpen(false);
-        }}
       >
         {options
           .filter((o) => !o.hidden)
