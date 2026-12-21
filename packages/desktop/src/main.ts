@@ -118,7 +118,7 @@ import {
   type NotifyPriority,
   type ToastSoundName,
 } from './toastSound';
-import { RING_REPEAT_MS, TimerRinger, type RingingTimer } from './timer-ring';
+import { RING_REPEAT_MS, TimerRinger, TimerSounds, type RingingTimer } from './timer-ring';
 import {
   MeetingDetector,
   SystemAudio,
@@ -596,6 +596,11 @@ export function createMainWindow(): BrowserWindow {
 
   attachWindowLinkPolicy(win);
 
+  // A window on screen rings a timer from the page, so the shell's own timer
+  // sound stops the moment it comes forward: one ring is never heard twice.
+  win.on('show', silenceTimerSounds);
+  win.on('focus', silenceTimerSounds);
+
   // Register as THE singleton main window. Without this, getMainWindow()
   // stays null after a direct createMainWindow() call, and every guarded site
   // (`if (!mainWindow) mainWindow = createMainWindow()` — notification click,
@@ -749,6 +754,7 @@ function notificationsMaster(): NotificationsMaster {
       join(app.getPath('userData'), 'notifications.json'),
     );
     notificationsMasterInstance.onChange((off) => {
+      if (off) silenceTimerSounds();
       refreshTrayMenu();
       for (const w of BrowserWindow.getAllWindows()) {
         if (!w.isDestroyed()) w.webContents.send('patch:notifications-off:changed', off);
@@ -1438,11 +1444,11 @@ function showNativeNotification(opts: {
  * because it owns the credential to cancel the timer on the server.
  */
 const timerToasts = new Map<string, Notification>();
-const timerSounds = new Map<string, ChildProcess>();
-const silenceTimer = (id: string): void => {
-  timerSounds.get(id)?.kill();
-  timerSounds.delete(id);
-};
+const timerSounds = new TimerSounds();
+/** Stop every timer sound the shell is playing (window forward, notifications off, quitting). */
+function silenceTimerSounds(): void {
+  timerSounds.silenceAll();
+}
 const timerRinger = new TimerRinger({
   windowVisible: () =>
     mainWindow !== null &&
@@ -1450,9 +1456,9 @@ const timerRinger = new TimerRinger({
     mainWindow.isVisible() &&
     !mainWindow.isMinimized(),
   show: ({ id, title, body }) => {
+    timerSounds.silence(id);
     if (notificationsMaster().isOff()) return;
     timerToasts.get(id)?.close();
-    silenceTimer(id);
     const n = new Notification({
       title,
       body,
@@ -1473,11 +1479,10 @@ const timerRinger = new TimerRinger({
     });
     timerToasts.set(id, n);
     n.show();
-    const player = playToastSound('timer');
-    if (player) timerSounds.set(id, player);
+    timerSounds.play(id, () => playToastSound('timer'));
   },
   withdraw: (id) => {
-    silenceTimer(id);
+    timerSounds.silence(id);
     timerToasts.get(id)?.close();
     timerToasts.delete(id);
   },
@@ -2514,6 +2519,8 @@ export function bootstrap(): void {
 
   app.on('before-quit', () => {
     (app as unknown as { isQuitting: boolean }).isQuitting = true;
+    // A timer's sound is a separate process: it would ring on after Patch has gone.
+    silenceTimerSounds();
   });
 
   app.on('will-quit', (e) => {

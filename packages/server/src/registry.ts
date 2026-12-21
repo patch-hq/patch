@@ -121,6 +121,8 @@ const PushTokenRecord = z
     registeredAt: z.number().int(),
     /** The phone rings an agent's call natively from a data-only push (spec/09 § `patch_call`). */
     ringsNatively: z.boolean().optional(),
+    /** The phone rings a timer natively, until it is stopped, from a data-only push (spec/16 § Timers and alarms). */
+    ringsTimers: z.boolean().optional(),
   })
   .strict();
 export type PushTokenRecord = z.infer<typeof PushTokenRecord>;
@@ -711,6 +713,8 @@ export class Registry implements RevocationStoreInterface {
     fresh?: boolean;
     /** The phone rings an agent's call natively from a data-only push. */
     ringsNatively?: boolean;
+    /** The phone rings a timer natively from a data-only push. */
+    ringsTimers?: boolean;
   }): PushTokenRecord {
     const surfaceIdx = this.state.surfaces.findIndex((s) => s.surfaceId === input.surfaceId);
     const surface = this.state.surfaces[surfaceIdx];
@@ -729,6 +733,7 @@ export class Registry implements RevocationStoreInterface {
       token: input.token,
       registeredAt: input.registeredAt,
       ...(input.ringsNatively === true ? { ringsNatively: true } : {}),
+      ...(input.ringsTimers === true ? { ringsTimers: true } : {}),
     };
     if (existing >= 0) {
       tokens[existing] = record;
@@ -788,7 +793,7 @@ export class Registry implements RevocationStoreInterface {
   /** The same live tokens as `listPushTokens`, with the surface each belongs to. */
   listPushTokenRecords(
     accountId: string,
-  ): { surfaceId: string; token: string; ringsNatively?: boolean }[] {
+  ): { surfaceId: string; token: string; ringsNatively?: boolean; ringsTimers?: boolean }[] {
     const tokens = this.state.pushTokens ?? [];
     const revoked = new Set(this.state.surfaces.filter((s) => s.revoked).map((s) => s.surfaceId));
     return tokens
@@ -797,6 +802,7 @@ export class Registry implements RevocationStoreInterface {
         surfaceId: t.surfaceId,
         token: t.token,
         ...(t.ringsNatively === true ? { ringsNatively: true } : {}),
+        ...(t.ringsTimers === true ? { ringsTimers: true } : {}),
       }));
   }
 

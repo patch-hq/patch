@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 
 describe('initPush — happy path', () => {
-  it('the main app on Android says it rings an agent call natively; Patch Voice does not', async () => {
+  it('the main app on Android says it rings an agent call and a timer natively; Patch Voice does not', async () => {
     const rn = await import('react-native');
     rn.Platform.OS = 'android';
     try {
@@ -37,6 +37,7 @@ describe('initPush — happy path', () => {
         'ExponentPushToken[test-token]',
         false,
         true,
+        true,
       );
       vi.resetModules();
       vi.doMock('../src/lib/appVariant', () => ({ isVoiceApp: () => true }));
@@ -45,6 +46,7 @@ describe('initPush — happy path', () => {
       await initVoice();
       expect(voice.api.pushRegister).toHaveBeenLastCalledWith(
         'ExponentPushToken[test-token]',
+        false,
         false,
         false,
       );
@@ -86,7 +88,12 @@ describe('initPush — happy path', () => {
     for (const old of ['patch_urgent', 'patch_urgent_alert', 'patch_question', 'patch_messages']) {
       expect(Notifications.__getChannel(old)).toBeUndefined();
     }
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]', false, false);
+    expect(api.pushRegister).toHaveBeenCalledWith(
+      'ExponentPushToken[test-token]',
+      false,
+      false,
+      false,
+    );
     // Second call is a no-op (already registered).
     await initPush();
     expect(api.pushRegister).toHaveBeenCalledTimes(1);
@@ -378,7 +385,12 @@ describe('initPush — listeners', () => {
     Notifications.__emitPushToken({ data: 'native-rotated-token' });
     await Promise.resolve();
     await Promise.resolve();
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[rotated]', false, false);
+    expect(api.pushRegister).toHaveBeenCalledWith(
+      'ExponentPushToken[rotated]',
+      false,
+      false,
+      false,
+    );
   });
 
   it('a token-rotation event that re-derives an empty Expo token does nothing', async () => {

@@ -186,6 +186,7 @@ const CALL_KT = [
   'TransientFocus.kt',
   'IncomingRings.kt',
   'RingNotification.kt',
+  'TimerRingNotification.kt',
   'IncomingCallActivity.kt',
   'CallDeclineTaskService.kt',
   'PatchMessagingService.kt',
@@ -196,6 +197,7 @@ const CALL_TESTS_KT = [
   'CallFramesTest.kt',
   'CallNotificationTextTest.kt',
   'IncomingRingsTest.kt',
+  'TimerRingBookTest.kt',
   'PlaybackLeadInTest.kt',
 ].map((file) => [file, fs.readFileSync(path.join(__dirname, 'native-test', file), 'utf8')]);
 const VOICE_TTS_KT = fs.readFileSync(

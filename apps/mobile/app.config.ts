@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.19',
+  version: '0.3.20',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -255,7 +255,10 @@ const config: ExpoConfig = {
   // 0.3.18: expo-network, so the Connection page reads the OS's network state instead of asking a third party.
   // 0.3.19: new notification sounds (res/raw/patch_normal.wav, patch_timer.wav) on new
   // channels; the JS that creates them must not reach a 0.3.18 APK without the sounds.
-  runtimeVersion: '0.3.19',
+  //
+  // 0.3.20: a timer rings natively until it is stopped (TimerRingNotification.kt), and the app
+  // tells the server so when it registers; it must not reach a 0.3.19 APK.
+  runtimeVersion: '0.3.20',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
