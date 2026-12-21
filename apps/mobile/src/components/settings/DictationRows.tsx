@@ -19,7 +19,7 @@ import {
 import type { Open } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { Row } from '../ui/Row';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { SetupLine } from './SetupLine';
 import { Chips, Disclosure, WithSettings } from './ui';
 

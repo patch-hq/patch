@@ -17,7 +17,7 @@ import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
 import { agoLabel } from './hostSend';
 import { buildPairingPayload } from './devices/DevicesList';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { ErrorLine, Field, Muted, SettingsButton, WithSettings } from './ui';
 
 /** The server's own name for the APK of the latest Patch Voice, served without a version. */

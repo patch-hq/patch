@@ -7,7 +7,7 @@ import { Linking } from 'react-native';
 import { api } from '../../api/rest';
 import { agoLabel } from './hostSend';
 import { Row } from '../ui/Row';
-import { problemText } from './save';
+import { problemText } from '@patch/client';
 import { ErrorLine, RowValue, ToggleSwitch } from './ui';
 
 const SHOWN_ISSUES = 10;

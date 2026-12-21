@@ -8,7 +8,7 @@ import {
   type Unit,
 } from '@patch/wire/settings';
 import { Row } from '../../ui/Row';
-import { saveSettings } from '../save';
+import { saveSettings } from '@patch/client';
 import { ErrorLine, Field, Muted, ToggleSwitch } from '../ui';
 import { useDraftField, type RowProps } from './shared';
 

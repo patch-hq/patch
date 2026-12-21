@@ -9,7 +9,7 @@ import { Text, View } from 'react-native';
 import { runtimeTimeZone, timeZoneAction, timeZoneOfferText } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { readNotNow, writeNotNow } from '../lib/timezoneOffer';
-import { saveSettings } from './settings/save';
+import { saveSettings } from '@patch/client';
 import { SettingsButton } from './settings/ui';
 
 export function TimeZoneOffer(): React.ReactElement | null {

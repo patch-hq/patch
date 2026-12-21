@@ -39,7 +39,7 @@ import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { McpToken } from './McpToken';
-import { saveSettings, writeShared } from './save';
+import { saveSettings, writeShared } from '@patch/client';
 import { ButtonRow, ErrorLine, Field, FieldLabel, RowValue, SettingsButton } from './ui';
 import { McpSignIn } from './McpSignIn';
 import { Row } from '../ui/Row';

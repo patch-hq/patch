@@ -13,6 +13,7 @@
 // genuinely current: that build is INSTALLED in place, from here.
 
 import { usePresenceStore, type HostPresence, hostNameOf } from '@patch/client';
+import { DEV_CHANNEL_WARNING } from '@patch/wire/settings';
 import React from 'react';
 import { create } from 'zustand';
 import * as Application from 'expo-application';
@@ -347,9 +348,6 @@ export function PhoneRow(): React.ReactElement {
     />
   );
 }
-
-const DEV_CHANNEL_WARNING =
-  'Development builds are unstable and can break things. You get every build as soon as it is made, not just tagged releases.';
 
 const pad2 = (n: number): string => String(n).padStart(2, '0');
 

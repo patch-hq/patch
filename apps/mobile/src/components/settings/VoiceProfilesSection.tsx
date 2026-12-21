@@ -24,7 +24,7 @@ import { api } from '../../api/rest';
 import { space, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { SettingsPage } from './SettingsPage';
 import {
   ButtonRow,

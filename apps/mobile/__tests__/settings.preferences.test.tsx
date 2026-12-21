@@ -25,7 +25,7 @@ import {
 import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
-import { saveSettings } from '../src/components/settings/save';
+import { saveSettings } from '@patch/client';
 import { playCallSound } from '../src/lib/callSounds';
 import { useUiStore } from '../src/stores/uiStore';
 import { toastText } from './helpers/errorTitle';

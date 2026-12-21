@@ -41,7 +41,7 @@ import {
   type AccountPreferences,
   type LinkedDevice,
 } from '@patch/client';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { SoundSlider } from './rows/SoundSlider';
 import {
   Chips,

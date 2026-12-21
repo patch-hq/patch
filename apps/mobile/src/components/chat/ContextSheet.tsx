@@ -24,7 +24,7 @@ import { space, typography, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 import { BottomSheet } from '../BottomSheet';
 import { promptHref } from '../settings/rows/PromptRow';
-import { problemText } from '../settings/save';
+import { problemText } from '@patch/client';
 import { Chips, ErrorLine, GroupLabel, Muted, SettingsButton } from '../settings/ui';
 import { StateChip, type StateTone } from '../ui/StateChip';
 

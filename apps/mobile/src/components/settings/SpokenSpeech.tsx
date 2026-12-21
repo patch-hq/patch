@@ -9,7 +9,7 @@ import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId, type TtsVoiceList }
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import { OptionPicker } from '../OptionPicker';
 import { ElevenLabsModelRow } from './VoiceAgentSection';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { WithSettings } from './ui';
 import { Row } from '../ui/Row';
 

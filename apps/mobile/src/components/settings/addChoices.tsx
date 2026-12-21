@@ -10,7 +10,7 @@ import { space } from '../../lib/theme';
 import { ChatGPTSignInFlow, ClaudeSignInFlow } from './SignInFlows';
 import { TextEntry } from './accountRows';
 import { BedrockForm } from './bedrock';
-import { writeShared } from './save';
+import { writeShared } from '@patch/client';
 import { SettingsButton } from './ui';
 
 export interface AddChoice {

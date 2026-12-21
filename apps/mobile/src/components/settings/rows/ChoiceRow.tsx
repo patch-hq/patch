@@ -8,7 +8,7 @@ import {
 } from '@patch/wire/settings';
 import { OptionPicker } from '../../OptionPicker';
 import { Row } from '../../ui/Row';
-import { saveSettings } from '../save';
+import { saveSettings } from '@patch/client';
 import { Chips } from '../ui';
 import type { RowProps } from './shared';
 

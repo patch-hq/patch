@@ -8,7 +8,7 @@ import React from 'react';
 import { Linking, View } from 'react-native';
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
-import { problemText } from './save';
+import { problemText } from '@patch/client';
 import { ButtonRow, ErrorLine, Field, Muted, SettingsButton } from './ui';
 
 type Props = {

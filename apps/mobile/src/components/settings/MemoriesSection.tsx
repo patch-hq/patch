@@ -26,7 +26,7 @@ import { useMemoriesStore } from '../../stores/memoriesStore';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
 import { SettingsPage } from './SettingsPage';
-import { problemText } from './save';
+import { problemText } from '@patch/client';
 import { ButtonRow, Chips, ErrorLine, Field, GroupLabel, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 

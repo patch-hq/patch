@@ -10,7 +10,7 @@ import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { saveSettings, writeShared } from './save';
+import { saveSettings, writeShared } from '@patch/client';
 import { ButtonRow, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 

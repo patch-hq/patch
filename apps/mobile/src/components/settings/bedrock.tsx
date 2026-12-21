@@ -22,7 +22,7 @@ import {
   prefixLabel,
 } from '../../lib/bedrock';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
-import { writeShared } from './save';
+import { writeShared } from '@patch/client';
 import { ButtonRow, Chips, Field, FieldLabel, Muted, SettingsButton } from './ui';
 
 /** How a Bedrock account whose host says its profile is signed out reads (spec/10 § Settings). */

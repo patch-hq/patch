@@ -1,7 +1,7 @@
 import React from 'react';
 import { hintOf, readValue, writeValue, type ToggleEntry } from '@patch/wire/settings';
 import { Row } from '../../ui/Row';
-import { saveSettings } from '../save';
+import { saveSettings } from '@patch/client';
 import { ToggleSwitch } from '../ui';
 import type { RowProps } from './shared';
 

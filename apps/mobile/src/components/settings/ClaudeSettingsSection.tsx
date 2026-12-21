@@ -9,7 +9,7 @@ import { usePreferencesStore, usePreference } from '@patch/client';
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { radii, space, useTheme } from '../../lib/theme';
-import { problemText } from './save';
+import { problemText } from '@patch/client';
 import { SettingsPage } from './SettingsPage';
 import { ErrorLine, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';

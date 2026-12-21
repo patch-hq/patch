@@ -18,7 +18,7 @@ import {
 } from '@patch/wire';
 import { space } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { useDraftField } from './rows/shared';
 import { ErrorLine, Field, Muted, ToggleSwitch } from './ui';
 import { Row } from '../ui/Row';

@@ -27,7 +27,7 @@ import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
 import { NoticeRow } from './hostText';
-import { savePrompts } from './save';
+import { savePrompts } from '@patch/client';
 import { Chips, Field, SettingsButton, WithSettings } from './ui';
 
 type Filter = 'All' | 'Edited';

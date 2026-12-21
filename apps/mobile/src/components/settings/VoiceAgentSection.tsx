@@ -58,7 +58,7 @@ import { OptionPicker } from '../OptionPicker';
 import { ThinkingModelPicker } from './ThinkingModelPicker';
 import { SoundSlider } from './rows/SoundSlider';
 import { sendToHost } from './hostSend';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import {
   Chips,
   Disclosure,

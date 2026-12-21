@@ -6,7 +6,7 @@ import React from 'react';
 import { accountsForBackend, BACKGROUND_ACCOUNT_AUTO, parseSmallJobModels } from '@patch/wire';
 import { READ_RATES, useReadAloud } from '../../lib/readAloud';
 import { Row } from '../ui/Row';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { useDraftField } from './rows/shared';
 import { Chips, ErrorLine, Field, WithSettings } from './ui';
 

@@ -7,7 +7,7 @@ import { CALL_SOUND_VOLUME_SLIDER } from '@patch/wire';
 import { playCallSound } from '../../lib/callSounds';
 import { Row } from '../ui/Row';
 import { SoundSlider } from './rows/SoundSlider';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 
 export function CallSoundVolume(): React.ReactElement {
   const volume = usePreference((p) => p.callSoundVolume);

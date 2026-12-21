@@ -6,7 +6,7 @@ import React from 'react';
 import { Linking, View } from 'react-native';
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
-import { problemText, writeShared } from './save';
+import { problemText, writeShared } from '@patch/client';
 import { ErrorLine, Muted, SettingsButton } from './ui';
 
 const LOOK_EVERY_MS = 2000;

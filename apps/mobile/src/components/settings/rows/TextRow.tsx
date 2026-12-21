@@ -9,7 +9,7 @@ import {
   type TimeEntry,
 } from '@patch/wire/settings';
 import { Row } from '../../ui/Row';
-import { saveSettings } from '../save';
+import { saveSettings } from '@patch/client';
 import { ErrorLine, Field } from '../ui';
 import { useDraftField, type RowProps } from './shared';
 

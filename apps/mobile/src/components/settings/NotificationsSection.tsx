@@ -10,7 +10,7 @@ import * as Notifications from 'expo-notifications';
 import { errorCopy, type NotificationLevel } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore';
 import { Row } from '../ui/Row';
-import { saveSettings } from './save';
+import { saveSettings } from '@patch/client';
 import { Chips, SettingsButton, ToggleSwitch, WithSettings } from './ui';
 
 const LEVELS = ['all', 'urgent', 'off'] as const satisfies readonly NotificationLevel[];
