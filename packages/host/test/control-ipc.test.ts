@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { rootBranch, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
@@ -3399,7 +3399,16 @@ describe('POST /chats/:id/archive: rethrows a non-ChatNotFoundError from setArch
   it('500s', async () => {
     const chatState = new ChatStateMap();
     chatState.hydrate([
-      { chatId: 'x', folder: '/work', name: null, nextSeq: 0, createdAt: 0, updatedAt: 0 },
+      {
+        chatId: 'x',
+        activeBranchId: 'x-b0',
+        branches: [rootBranch('x', 0)],
+        folder: '/work',
+        name: null,
+        nextSeq: 0,
+        createdAt: 0,
+        updatedAt: 0,
+      },
     ]);
     const daemon = fakeHost({
       chatState,

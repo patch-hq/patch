@@ -100,7 +100,6 @@ describe('readTrack', () => {
     );
 
     const meta: ChatMeta = {
-      activeBranchId: rootBranchId(chatId),
       chatId,
       folder: '/x',
       name: null,
