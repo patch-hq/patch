@@ -20,7 +20,7 @@ export function FilterChips({
         <button
           key={c.key}
           type="button"
-          className="cq-chip"
+          className="tag tag-accent"
           data-testid={`cq-chip-${c.key}`}
           aria-label={`Remove ${c.label} filter`}
           onClick={() => onChange(withoutFilter(query, c.key))}

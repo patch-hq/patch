@@ -2,6 +2,7 @@
 
    .btn               the standard button: bordered, on the raised surface
    .btn-primary       the one commit action in its group (accent fill)
+   .btn[aria-pressed] a toggle: the accent fill marks it as on
    .btn-danger        a destructive confirm (danger fill)
    .btn-ghost         no border or fill, for secondary actions in a row
    .btn-ghost.btn-danger  a quiet destructive action (danger text)
@@ -54,12 +55,14 @@
 .card-actions.end {
   justify-content: flex-end;
 }
-.btn-primary {
+.btn-primary,
+.btn[aria-pressed='true'] {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
 }
-.btn-primary:hover {
+.btn-primary:hover,
+.btn[aria-pressed='true']:hover {
   background: var(--accent-strong);
 }
 .btn-danger {

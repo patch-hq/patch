@@ -38,7 +38,7 @@ export function ResourceCard({
       </div>
       <button
         type="button"
-        className="pads-open"
+        className="chip chip-lg"
         data-testid={`${testId}-open`}
         disabled={error !== null}
         onClick={onOpen}
