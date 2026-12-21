@@ -25,6 +25,7 @@ const { WebSocket, WebSocketServer } = createRequire(new URL('../packages/host/'
 const claims = { accountId: 'acct', surfaceId: 'surf' };
 const header = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url');
 const token = `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
+const cred = `${header}.${Buffer.from(JSON.stringify({ surface_id: 'surf' })).toString('base64url')}.sig`;
 
 test('the session start frame decodes as the host decodes it', () => {
   const frame = sessionStartFrame({ minted: { sessionId: 's1', token }, claims, chatId: 'c1' });
@@ -47,18 +48,21 @@ test('a call against a host that decodes strictly goes live, streams mic, and en
     if (req.url === '/ws') {
       ws.on('message', (d) => {
         const ev = JSON.parse(d.toString());
+        const record = (state) => ({
+          callId: 'call-1',
+          kind: 'app',
+          chatId: 'c1',
+          state,
+          surfaceId: 'surf',
+          surfaceKind: 'desktop',
+        });
         if (ev.type === 'hello') {
           seen.hello = ev;
           ws.send(JSON.stringify({ type: 'auth.ok' }));
-        } else if (ev.type === 'voice.end_call_request') {
+          ws.send(JSON.stringify({ type: 'call.set', records: [record('live')] }));
+        } else if (ev.type === 'call.command') {
           seen.ended = ev;
-          ws.send(
-            JSON.stringify({
-              type: 'voice.call_ended',
-              requestId: ev.requestId,
-              sessionId: ev.sessionId,
-            }),
-          );
+          ws.send(JSON.stringify({ type: 'call.record', record: record('ended') }));
         }
       });
       return;
@@ -86,7 +90,7 @@ test('a call against a host that decodes strictly goes live, streams mic, and en
   try {
     const call = await dialCall({
       chatId: 'c1',
-      cred: 'cred',
+      cred,
       WebSocket,
       wsUrl: (p) => `${base}${p}`,
       serverWsUrl: `${base}/ws`,
@@ -99,8 +103,8 @@ test('a call against a host that decodes strictly goes live, streams mic, and en
     await call.hangUp();
     assert.equal(seen.text[0], 'audio.session_start');
     assert.equal(seen.binary, 1);
-    assert.equal(seen.ended.sessionId, 's1');
-    assert.equal(seen.ended.chatId, 'c1');
+    assert.equal(seen.ended.op, 'end');
+    assert.equal(seen.ended.callId, 'call-1');
     assert.match(seen.hello.deviceId, /^[0-9a-f-]{36}$/);
     assert.equal(seen.hello.deviceName, 'Voice bench');
   } finally {
@@ -132,9 +136,8 @@ test('a server that closes the channel fails the end at once, not after the 20 s
       endCallViaServer({
         WebSocket,
         serverWsUrl: `ws://127.0.0.1:${http.address().port}/ws`,
-        cred: 'cred',
+        cred,
         chatId: 'c1',
-        sessionId: 's1',
       }),
       /server closed the channel \(4401 refused\)/,
     );

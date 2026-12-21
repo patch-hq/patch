@@ -153,10 +153,9 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
      * the bench waits until the server has recorded it.
      */
     hangUp: async () => {
-      const sessionId = line.sessionId;
       line.end();
       try {
-        await endCallViaServer({ WebSocket, serverWsUrl, cred, chatId, sessionId });
+        await endCallViaServer({ WebSocket, serverWsUrl, cred, chatId });
       } finally {
         ws.close();
       }
@@ -164,10 +163,18 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
   }));
 }
 
-/** Send `voice.end_call_request` on the server channel and wait for `voice.call_ended`. */
-export function endCallViaServer({ WebSocket, serverWsUrl, cred, chatId, sessionId }) {
+/**
+ * End the bench's call on `chatId` through the server channel: the server's call set
+ * (sent on connect) names it, a `call.command` ends it, and its record turning `ended`
+ * is the server having recorded the end.
+ */
+export function endCallViaServer({ WebSocket, serverWsUrl, cred, chatId }) {
+  const surfaceId = JSON.parse(
+    Buffer.from(cred.split('.')[1], 'base64url').toString('utf8'),
+  ).surface_id;
   return new Promise((resolve, reject) => {
     const sock = new WebSocket(serverWsUrl);
+    let callId;
     const t = setTimeout(
       () => done(reject, new Error('the server did not record the end of the call within 20s')),
       20_000,
@@ -198,16 +205,21 @@ export function endCallViaServer({ WebSocket, serverWsUrl, cred, chatId, session
     );
     sock.on('message', (data) => {
       const ev = JSON.parse(data.toString());
-      if (ev.type === 'auth.ok')
-        sock.send(
-          JSON.stringify({
-            type: 'voice.end_call_request',
-            chatId,
-            sessionId,
-            requestId: `end-${sessionId}`,
-          }),
+      if (ev.type === 'call.set' && callId === undefined) {
+        const live = ev.records.find(
+          (r) => r.chatId === chatId && r.surfaceId === surfaceId && r.state !== 'ended',
         );
-      else if (ev.type === 'voice.call_ended' && ev.sessionId === sessionId) done(resolve);
+        if (!live) return done(reject, new Error(`the server holds no open call on ${chatId}`));
+        callId = live.callId;
+        sock.send(
+          JSON.stringify({ type: 'call.command', requestId: `end-${callId}`, op: 'end', callId }),
+        );
+      } else if (
+        ev.type === 'call.record' &&
+        ev.record.callId === callId &&
+        ev.record.state === 'ended'
+      )
+        done(resolve);
       else if (ev.type === 'auth.revoked' || ev.type === 'auth.expired')
         done(reject, new Error(`server: ${ev.type}`));
     });

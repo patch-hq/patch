@@ -317,9 +317,8 @@ try {
     chatId = CHAT;
     console.log(`calling into ${chatId} "${CHAT_TITLE}"`);
   } else {
-    chatId = JSON.parse(
-      patch('chats', 'spawn', folder, '--hidden', '--name', 'voice-bench', '--json'),
-    ).chatId;
+    chatId = JSON.parse(patch('chats', 'spawn', folder, '--name', 'voice-bench', '--json')).chatId;
+    patch('chats', 'hide', chatId);
     console.log(`throwaway chat ${chatId} (hidden)`);
   }
   const clips = [];
