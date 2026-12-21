@@ -38,7 +38,6 @@ describe('WS hub — live voice calls', () => {
   let registry: Registry;
   const user = generateUserKeypair(() => new Uint8Array(32).fill(91));
   let n = 0;
-  let lastJwt = '';
 
   beforeEach(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-wshub-calls-'));
@@ -69,7 +68,6 @@ describe('WS hub — live voice calls', () => {
       surfaceKind: 'web',
       label: 'browser',
     });
-    lastJwt = jwt;
     const client = new WireTestClient({ url, auth: jwt });
     const greeting = client.waitFor('call.set');
     await client.connect();

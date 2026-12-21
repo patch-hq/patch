@@ -16,7 +16,7 @@ import type { AddressInfo } from 'node:net';
 import pino from 'pino';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { WireTestClient } from '@patch/wire/test-client';
-import { LogRecord, type WireEvent, WIRE_PROTOCOL_VERSION } from '@patch/wire';
+import { LogRecord, type WireEvent } from '@patch/wire';
 import { Daemon } from '../../host/src/chatRunner.js';
 import { createMetaStore } from '../../host/src/meta.js';
 import { createMockSdkBackend } from '../../host/src/providers/claude/mock.js';
