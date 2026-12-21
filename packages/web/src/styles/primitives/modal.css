@@ -58,7 +58,7 @@
   box-shadow: var(--shadow-lg);
 }
 .modal-title {
-  margin: 0 0 10px;
+  margin: 0 0 8px;
   font-size: var(--text-lg);
   color: var(--ink);
 }
@@ -150,53 +150,37 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 0 0 12px;
-}
-.move-chat-host {
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  cursor: pointer;
-}
-.move-chat-host.is-selected {
-  border-color: var(--accent);
-  background: transparent;
-}
-.move-chat-host:disabled {
-  cursor: default;
-  color: var(--ink-3);
+  margin: 0 0 20px;
 }
 .move-chat-error {
-  margin: 0 0 12px;
+  margin: 0 0 20px;
   color: var(--danger);
   font-size: var(--text-min);
 }
 
-.prompt-modal-input {
+.field {
+  display: block;
   width: 100%;
-  margin: 4px 0 12px;
+  margin: 0 0 20px;
   padding: 8px 10px;
   font: inherit;
-  color: var(--ink-2);
-  background: transparent;
+  font-size: var(--text-md);
+  color: var(--ink);
+  background: var(--bg-elevated);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
+}
+.field:focus {
+  outline: none;
+  border-color: var(--accent);
 }
 
 /* Choice modal (spec/14 § Choice modal): one list to pick from. */
 .choice-modal {
-  max-width: 400px;
-  padding: 20px 20px 16px;
   outline: none;
 }
-.choice-modal .modal-title {
-  margin-bottom: 2px;
-}
 .choice-sub {
-  margin: 0 0 12px;
+  margin: -4px 0 12px;
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -208,27 +192,21 @@
 .choice-search svg {
   position: absolute;
   left: 10px;
-  top: 14px;
+  top: 11px;
 }
-.choice-search .prompt-modal-input {
+.choice-search .field {
   padding-left: 32px;
   margin-bottom: 8px;
-}
-.choice-search .prompt-modal-input:focus {
-  border-color: var(--accent);
-  outline: none;
 }
 .choice-list {
   max-height: min(420px, 55vh);
   overflow: auto;
-  margin: 0 -8px;
+  margin: 0 -8px 20px;
 }
 .choice-sec {
-  padding: 10px 10px 4px;
+  padding: 8px 10px 4px;
   font-size: var(--text-min);
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ink-3);
 }
 .choice-opt {
@@ -261,13 +239,4 @@
 .choice-none {
   padding: 8px 10px;
   color: var(--ink-3);
-}
-.choice-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.choice-spacer {
-  flex: 1;
 }

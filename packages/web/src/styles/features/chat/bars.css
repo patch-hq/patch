@@ -159,51 +159,6 @@
   color: var(--ink-3);
 }
 
-.reminder-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  background: var(--bg-elevated);
-  color: var(--ink-2);
-  padding: 8px 16px;
-  font-size: var(--text-min);
-  border-bottom: 1px solid var(--line-soft);
-}
-.reminder-banner-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-.reminder-banner-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.reminder-banner-every {
-  flex: none;
-  margin-left: auto;
-  color: var(--ink-3);
-  white-space: nowrap;
-}
-.reminder-clear-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  border: none;
-  background: transparent;
-  color: var(--ink-3);
-  padding: 2px;
-  cursor: pointer;
-  border-radius: var(--radius-sm);
-}
-.reminder-clear-btn:hover {
-  color: var(--ink-2);
-  background: var(--bg-elevated);
-}
-
 .wake-bar {
   display: flex;
   align-items: center;
@@ -258,6 +213,9 @@
   margin-bottom: 12px;
   color: var(--ink-3);
   font-size: var(--text-min);
+}
+.wake-edit-field .field {
+  margin: 0;
 }
 .wake-edit-textarea {
   max-height: 40vh;

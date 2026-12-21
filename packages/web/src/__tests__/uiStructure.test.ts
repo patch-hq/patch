@@ -41,4 +41,19 @@ describe('ui structure', () => {
       ]),
     ).toEqual([]);
   });
+
+  it('strips are drawn by Banner, not by a class of their own', () => {
+    expect(
+      using(/className=["'][^"']*\b[a-z-]+-banner\b/, [
+        'components/Banner.tsx',
+        'components/Composer.tsx',
+      ]),
+    ).toEqual([]);
+  });
+
+  it('card buttons are btn, not a button style of the card', () => {
+    expect(
+      using(/className=["'][^"']*\b(?:limit-btn|si-btn|ask-human-done|vp-approve|vp-deny)\b/, []),
+    ).toEqual([]);
+  });
 });

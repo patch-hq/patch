@@ -116,7 +116,7 @@ export function WakeEditModal({
           <span>Every</span>
           <input
             data-testid="wake-edit-every"
-            className="prompt-modal-input"
+            className="field"
             type="text"
             value={every}
             placeholder="10m, 1h30m"
