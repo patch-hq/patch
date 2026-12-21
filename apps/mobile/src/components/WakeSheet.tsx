@@ -8,12 +8,12 @@ import React, { useState, type ReactElement } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { api } from '../api/rest';
 import { useUiStore } from '../stores/uiStore';
-import { parseCustomSnooze } from '../lib/snooze';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
 import { SheetActions, SheetButton } from './ui/SheetActions';
 import { SheetHeader } from './ui/SheetHeader';
 import { errorCopy } from '@patch/wire';
+import { parseCustomSnooze } from '@patch/client';
 
 export function WakeSheet({
   chatId,

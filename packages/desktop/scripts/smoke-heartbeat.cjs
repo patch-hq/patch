@@ -74,7 +74,8 @@ app.whenReady().then(async () => {
   `);
 
   const count = () => win.webContents.executeJavaScript(`window.__hb.length`);
-  const setVisible = (visible) => win.webContents.send('patch:menubar-visibility', { visible });
+  const setVisible = (visible) =>
+    win.webContents.send('patch:menubar-visibility', { visible });
 
   const steps = {};
 
@@ -100,9 +101,7 @@ app.whenReady().then(async () => {
   const errors = [];
   if (steps.phase1_open_count < 1) errors.push('no heartbeat while dropdown open');
   if (steps.phase2_closed.newWhileClosed !== 0)
-    errors.push(
-      `heartbeats fired while dropdown closed (${steps.phase2_closed.newWhileClosed}, want 0)`,
-    );
+    errors.push(`heartbeats fired while dropdown closed (${steps.phase2_closed.newWhileClosed}, want 0)`);
   if (steps.phase3_reopen.newAfterReopen < 1)
     errors.push('heartbeats did not resume after reopening dropdown');
 

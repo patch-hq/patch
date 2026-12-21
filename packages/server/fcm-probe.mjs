@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-const sa = JSON.parse(readFileSync('../../deploy/certs/fcm.json', 'utf8'));
+const sa = JSON.parse(readFileSync('../../deploy/certs/fcm.json','utf8'));
 const admin = await import('firebase-admin');
 const app = admin.default.initializeApp({ credential: admin.default.credential.cert(sa) }, 'probe');
 const messaging = app.messaging();
@@ -12,18 +12,7 @@ try {
     android: { priority: 'normal' },
   });
   console.log('successCount', res.successCount, 'failureCount', res.failureCount);
-  res.responses.forEach((r, i) =>
-    console.log(
-      'resp',
-      i,
-      'success',
-      r.success,
-      'errorCode',
-      r.error?.code,
-      'msg',
-      r.error?.message,
-    ),
-  );
+  res.responses.forEach((r,i)=>console.log('resp', i, 'success', r.success, 'errorCode', r.error?.code, 'msg', r.error?.message));
 } catch (e) {
   console.log('THROW', e.code, e.message);
 }

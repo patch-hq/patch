@@ -50,9 +50,7 @@ const args = [
 ];
 if (process.argv.includes('--dir')) args.push('--dir');
 
-console.log(
-  `[dist] packaging Patch ${version} for ${PLATFORM}${process.argv.includes('--dir') ? ' (--dir)' : ''}`,
-);
+console.log(`[dist] packaging Patch ${version} for ${PLATFORM}${process.argv.includes('--dir') ? ' (--dir)' : ''}`);
 // electron-builder downloads the Electron zip from github.com, which now and then
 // answers 502. That is the network, not the build, so retry the whole packaging a
 // few times; a genuine failure still fails on the last attempt.
@@ -67,9 +65,7 @@ for (let attempt = 1; ; attempt++) {
     break;
   } catch (err) {
     if (attempt >= MAX_ATTEMPTS) throw err;
-    console.error(
-      `[dist] electron-builder failed (attempt ${attempt}/${MAX_ATTEMPTS}); retrying in 20s`,
-    );
+    console.error(`[dist] electron-builder failed (attempt ${attempt}/${MAX_ATTEMPTS}); retrying in 20s`);
     spawnSync('sleep', ['20']);
   }
 }

@@ -9,10 +9,15 @@ import { Pressable, Text } from 'react-native';
 import { ChevronLeft, Settings } from 'lucide-react-native';
 import { useRouter, type Href } from 'expo-router';
 import { create } from 'zustand';
-import { count } from '@patch/wire';
-import { type ChatRow, useChatStore } from '@patch/client';
-import type { Project } from '../stores/rosterIndex';
-import { chatsInProject, snooze } from '../lib/snoozeApply';
+import {
+  SNOOZE_TITLES,
+  describeSnoozeTarget,
+  snoozeTargetRows,
+  useChatStore,
+  type SnoozeStep,
+  type SnoozeTarget,
+} from '@patch/client';
+import { snooze } from '../lib/snoozeApply';
 import { deriveChatTitle } from '../lib/labels';
 import { space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
@@ -21,11 +26,7 @@ import { SnoozeCustomStep } from './SnoozeCustomStep';
 import { SnoozeGoalStep } from './SnoozeGoalStep';
 import { SnoozeList } from './SnoozeList';
 
-type Step = 'list' | 'custom' | 'goal';
-
-type SnoozeSheetTarget =
-  | { kind: 'chat'; chatId: string; step?: Step }
-  | { kind: 'project'; project: Project; name: string };
+type SnoozeSheetTarget = SnoozeTarget & { step?: SnoozeStep };
 
 interface SheetState {
   target: SnoozeSheetTarget | null;
@@ -43,12 +44,6 @@ export function showSnoozeSheet(target: SnoozeSheetTarget): void {
   useSnoozeSheetStore.getState().open(target);
 }
 
-const TITLES: Record<Step, string> = {
-  list: 'Snooze',
-  custom: 'Pick a time',
-  goal: 'Set goal to snooze',
-};
-
 export function SnoozeSheet(): React.ReactElement | null {
   const target = useSnoozeSheetStore((s) => s.target);
   return target === null ? null : <SheetBody target={target} />;
@@ -58,24 +53,15 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
   const colors = useTheme();
   const router = useRouter();
   const close = useSnoozeSheetStore((s) => s.close);
-  const [step, setStep] = React.useState<Step>(
-    target.kind === 'chat' ? (target.step ?? 'list') : 'list',
-  );
+  const [step, setStep] = React.useState<SnoozeStep>(target.step ?? 'list');
   const toList = React.useCallback(() => setStep('list'), []);
 
-  const chats = useChatStore.getState().chats;
-  const isProject = target.kind === 'project';
-  const targets: ChatRow[] = isProject
-    ? chatsInProject(Object.values(chats), target.project)
-    : chats[target.chatId]
-      ? [chats[target.chatId]!]
-      : [];
-  const single = isProject ? null : (targets[0] ?? null);
-  const name = isProject ? target.name : single ? deriveChatTitle(single) : '';
+  const rows = snoozeTargetRows(useChatStore.getState().chats, target);
+  const { name, subtitle, scope, single } = describeSnoozeTarget(target, rows, deriveChatTitle);
 
   const apply = (until: number): void => {
     close();
-    snooze({ targets, until, name, scope: isProject ? 'set' : 'chat' });
+    snooze({ targets: rows, until, name, scope });
   };
 
   return (
@@ -93,7 +79,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
       )}
       <SheetHeader
         testID="snooze-sheet-title"
-        title={TITLES[step]}
+        title={SNOOZE_TITLES[step]}
         action={
           <Pressable
             testID="snooze-sheet-settings"
@@ -115,7 +101,7 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
         numberOfLines={1}
         style={{ ...typography.meta, color: colors.ink3 }}
       >
-        {isProject ? `${name} · ${count(targets.length, 'chat')}` : name}
+        {subtitle}
       </Text>
       {step === 'list' ? (
         <SnoozeList

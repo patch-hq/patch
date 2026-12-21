@@ -3,7 +3,6 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  chatsInProject,
   groupChats,
   nextChatAfterArchive,
   stepVisibleChat,
@@ -363,57 +362,6 @@ describe('groupChats — hosts', () => {
       ['d2', ['b']],
     ]);
     expect(new Set(folders.map((f) => f.key)).size).toBe(2);
-  });
-});
-
-// chatsInProject — the set behind "archive all in project" (spec/14 § Sidebar →
-// Folders). The point of it is that it is WIDER than grouped.folders[].rows.
-describe('chatsInProject', () => {
-  it('includes the pinned and snoozed chats that groupChats keeps out of the folder rows', () => {
-    const all = [
-      row({ chatId: 'plain', folder: '~/p', lastUpdated: 300 }),
-      row({ chatId: 'pin', folder: '~/p', pinned: true, pinnedAt: 5, lastUpdated: 200 }),
-      row({
-        chatId: 'snoozed',
-        folder: '~/p',
-        snoozedUntil: Date.now() + 60_000,
-        lastUpdated: 100,
-      }),
-    ];
-    // The drawn rows are only ever the plain one...
-    expect(groupChats(all).folders[0]?.rows.map((c) => c.chatId)).toEqual(['plain']);
-    // ...while archive-all reaches all three.
-    expect(chatsInProject(all, '~/p', 'd1').map((c) => c.chatId)).toEqual([
-      'plain',
-      'pin',
-      'snoozed',
-    ]);
-  });
-
-  it('leaves already-archived and soft-deleted chats alone', () => {
-    const all = [
-      row({ chatId: 'active', folder: '~/p', lastUpdated: 300 }),
-      row({ chatId: 'gone', folder: '~/p', status: 'archived', lastUpdated: 200 }),
-      row({ chatId: 'binned', folder: '~/p', status: 'deleted', lastUpdated: 100 }),
-    ];
-    expect(chatsInProject(all, '~/p', 'd1').map((c) => c.chatId)).toEqual(['active']);
-  });
-
-  it('never reaches into the same path on another host', () => {
-    const all = [
-      row({ chatId: 'here', folder: '~/p', hostId: 'd1', lastUpdated: 300 }),
-      row({ chatId: 'there', folder: '~/p', hostId: 'd2', lastUpdated: 200 }),
-    ];
-    expect(chatsInProject(all, '~/p', 'd1').map((c) => c.chatId)).toEqual(['here']);
-  });
-
-  it('never includes special threads, and never reaches into another folder', () => {
-    const all = [
-      row({ chatId: 'mine', folder: '~/p', lastUpdated: 300 }),
-      row({ chatId: 'thread_manager', folder: '~/p', lastUpdated: 200 }),
-      row({ chatId: 'elsewhere', folder: '~/other', lastUpdated: 100 }),
-    ];
-    expect(chatsInProject(all, '~/p', 'd1').map((c) => c.chatId)).toEqual(['mine']);
   });
 });
 

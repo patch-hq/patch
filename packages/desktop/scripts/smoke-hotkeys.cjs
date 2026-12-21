@@ -86,8 +86,7 @@ app.whenReady().then(async () => {
     mainWindow.webContents.send('patch:start-voice-call', { thread: 'manager' });
   });
   steps['voice-call-registered'] = callOk && globalShortcut.isRegistered(CALL_HOTKEY);
-  if (!steps['voice-call-registered'])
-    errors.push(`voice-call hotkey not registered (${CALL_HOTKEY})`);
+  if (!steps['voice-call-registered']) errors.push(`voice-call hotkey not registered (${CALL_HOTKEY})`);
 
   // Fire the GLOBAL callbacks while the main window is hidden/unfocused. This is
   // exactly what the OS does on a global keypress; that it works with the window

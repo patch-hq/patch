@@ -19,7 +19,7 @@ import {
 } from './testUtils/render';
 import { folderGroupKey, snoozeDividerText, type SnoozeRecord } from '@patch/wire';
 import type { SnoozeRow } from '@patch/wire/rows';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { api, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { SnoozeSheet, useSnoozeSheetStore, showSnoozeSheet } from '../src/components/SnoozeSheet';
 import { SnoozeDivider } from '../src/components/SnoozeDivider';
@@ -42,9 +42,7 @@ const { snoozeChatSpy, draftGoalSpy, setGoalSpy } = vi.hoisted(() => ({
 }));
 vi.mock('../src/api/rest', () => ({
   api: {
-    snoozeChat: snoozeChatSpy,
     draftGoal: draftGoalSpy,
-    setGoal: setGoalSpy,
     listChatFolders: vi.fn().mockResolvedValue({ folders: [] }),
   },
 }));
@@ -82,6 +80,8 @@ const rec = (over: Partial<SnoozeRecord> = {}): SnoozeRecord => ({
 });
 
 beforeEach(() => {
+  vi.spyOn(api, 'snoozeChat').mockImplementation(snoozeChatSpy as never);
+  vi.spyOn(api, 'setGoal').mockImplementation(setGoalSpy as never);
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   __clearAllMmkv();
@@ -285,7 +285,7 @@ describe('the Snooze sheet', () => {
 
   it('a project: subtitle names it and its chats; a row snoozes every chat as one set, Undo restores them', () => {
     seedThree();
-    const r = open({ kind: 'project', project: WORK, name: 'work' });
+    const r = open({ kind: 'project', folder: WORK.folder, hostId: WORK.hostId, name: 'work' });
     expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Snooze');
     expect(textOf(findHost(r.root, byTestId('snooze-sheet-subtitle')))).toBe('work · 3 chats');
     press(r, 'snooze-sheet-preset-tomorrow-morning');
@@ -304,7 +304,7 @@ describe('the Snooze sheet', () => {
 
   it('a project Until done goes busy chats first and waits for the whole set', async () => {
     seedThree();
-    const r = open({ kind: 'project', project: WORK, name: 'work' });
+    const r = open({ kind: 'project', folder: WORK.folder, hostId: WORK.hostId, name: 'work' });
     press(r, 'snooze-sheet-preset-until-done');
     await actAsync(flushMicrotasks);
     expect(snoozeChatSpy).toHaveBeenCalledTimes(3);
@@ -382,7 +382,8 @@ describe('the Chats tab', () => {
     press(r, `folder-snooze-${FOLDER}`);
     expect(useSnoozeSheetStore.getState().target).toEqual({
       kind: 'project',
-      project: WORK,
+      folder: WORK.folder,
+      hostId: WORK.hostId,
       name: 'work',
     });
   });

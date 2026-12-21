@@ -55,7 +55,14 @@ export function ProjectHeader({
           accessibilityRole="button"
           accessibilityLabel={`Snooze all in ${label}`}
           hitSlop={10}
-          onPress={() => showSnoozeSheet({ kind: 'project', project, name: label })}
+          onPress={() =>
+            showSnoozeSheet({
+              kind: 'project',
+              folder: project.folder,
+              hostId: project.hostId,
+              name: label,
+            })
+          }
           style={{ paddingLeft: space.sm }}
         >
           <AlarmClock size={16} color={colors.ink3} />
