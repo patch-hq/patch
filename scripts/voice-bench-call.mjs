@@ -17,6 +17,7 @@ import {
   heartbeatEcho,
 } from '../packages/wire/dist/audio.js';
 import { CallLine } from '../packages/wire/dist/call-line.js';
+import { WIRE_PROTOCOL_VERSION } from '../packages/wire/dist/index.js';
 
 /** Who the bench is on the server channel: stated on every connect (spec/10 § Surface linking). */
 const BENCH_DEVICE_ID = randomUUID();
@@ -77,7 +78,7 @@ export function dialCall({ mint, WebSocket, wsUrl, serverWsUrl, cred, chatId, on
       void (async () => {
         const minted = await mint();
         const claims = JSON.parse(
-          Buffer.from(minted.token.split('.')[0], 'base64url').toString('utf8'),
+          Buffer.from(minted.token.split('.')[1], 'base64url').toString('utf8'),
         );
         ws = new WebSocket(wsUrl(minted.audioUrl));
         ws.binaryType = 'arraybuffer';
@@ -178,6 +179,7 @@ export function endCallViaServer({ WebSocket, serverWsUrl, cred, chatId, session
           type: 'hello',
           clientType: 'surface-cli',
           clientVersion: 'voice-bench',
+          protocol: WIRE_PROTOCOL_VERSION,
           auth: cred,
           deviceId: BENCH_DEVICE_ID,
           deviceName: 'Voice bench',

@@ -97,6 +97,29 @@ describe('VoiceCall — what every engine gets', () => {
     expect(call.getState()).toBe('listening');
   });
 
+  test('a provider refusing setup before the engine awaits it ends the call, not the host', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const { call, adapter, onFatal } = setup();
+      let readChat!: () => void;
+      adapter.open.mockImplementation(async () => {
+        const configured = call.awaitSetup();
+        await new Promise<void>((r) => (readChat = r));
+        await configured;
+      });
+      call.onSessionStart();
+      call.setupFailed(new Error('no credits remaining'));
+      await new Promise((r) => setImmediate(r));
+      readChat();
+      await vi.waitFor(() => expect(onFatal).toHaveBeenCalled());
+      expect(onFatal.mock.calls[0]![0]).toContain('no credits remaining');
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   test('mic frames before the engine is ready are sent in order once it is, and counted', async () => {
     const { call, adapter } = setup();
     let ready!: () => void;
