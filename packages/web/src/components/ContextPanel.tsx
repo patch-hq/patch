@@ -19,7 +19,6 @@ import {
   groupContext,
   ownerLabel,
   sizeLabel,
-  type GradeChip,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
 import { focusedChatId } from '../model/select.js';
