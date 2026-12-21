@@ -234,12 +234,16 @@ export function ContextMenu({
 
   // Hand focus back to whatever opened the menu once it closes. Guarded on the
   // node still being in the document: an action that removes its own row (the
-  // archive, the delete) leaves a detached element behind.
+  // archive, the delete) leaves a detached element behind. Skipped when focus has
+  // already moved on: the action opened something (a dialog) that now owns it.
   useEffect(() => {
     if (anchor !== null) return;
     const back = returnFocusTo.current;
     returnFocusTo.current = null;
-    if (back !== null && document.contains(back)) back.focus({ preventScroll: true });
+    const focusLeftBehind =
+      document.activeElement === null || document.activeElement === document.body;
+    if (back !== null && focusLeftBehind && document.contains(back))
+      back.focus({ preventScroll: true });
   }, [anchor]);
 
   if (anchor === null) return null;
