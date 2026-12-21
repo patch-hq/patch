@@ -387,7 +387,6 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
             hostVersion: '1',
             updateAvailable: false,
             permissionModeDefault: 'default',
-            runsManager: opts.specialThreads === true && id === hostId,
             backends: [],
             components: [],
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },

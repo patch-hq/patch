@@ -201,4 +201,49 @@ describe('the host inbox: what a host has yet to apply of a person’s change', 
     inbox.forget('d1');
     expect(inbox.heldFields('d1', 'c1', undefined).size).toBe(0);
   });
+
+  describe('moving a chat’s owed entries', () => {
+    const forChat = (chatId: string, localId: string): WireEvent =>
+      ({ type: 'chat.input', chatId, message: localId, localId }) as WireEvent;
+    const moved = { type: 'chat.moved', chatId: 'c1', toHostId: 'd2', nextSeq: 5 } as WireEvent;
+
+    it('carries only that chat’s entries to the new host, in order, and leaves the rest', () => {
+      const inbox = open();
+      inbox.append('d1', 's', forChat('c1', 'L1'));
+      inbox.append('d1', 's', forChat('c2', 'L2'));
+      inbox.append('d1', 's', forChat('c1', 'L3'));
+      const carried = inbox.moveChat('d1', 'd2', 'c1', moved);
+      expect(carried.map((e) => [e.position, idOf(e.event)])).toEqual([
+        [0, 'L1'],
+        [1, 'L3'],
+      ]);
+      expect(inbox.pending('d2').map((e) => idOf(e.event))).toEqual(['L1', 'L3']);
+      expect(inbox.pending('d1').map((e) => e.event.type)).toEqual([
+        'chat.moved',
+        'chat.input',
+        'chat.moved',
+      ]);
+    });
+
+    it('keeps the old host’s numbering contiguous, and what it keeps survives a restart', () => {
+      const inbox = open();
+      inbox.append('d1', 's', forChat('c1', 'L1'));
+      inbox.append('d1', 's', forChat('c1', 'L2'));
+      inbox.moveChat('d1', 'd2', 'c1', moved);
+      const restarted = open();
+      expect(restarted.pending('d1').map((e) => [e.position, e.event.type])).toEqual([
+        [0, 'chat.moved'],
+        [1, 'chat.moved'],
+      ]);
+      expect(restarted.append('d1', 's', forChat('c2', 'L3')).position).toBe(2);
+      expect(restarted.pending('d2').map((e) => idOf(e.event))).toEqual(['L1', 'L2']);
+    });
+
+    it('never carries a chat.moved itself', () => {
+      const inbox = open();
+      inbox.append('d1', 's', moved);
+      expect(inbox.moveChat('d1', 'd2', 'c1', moved)).toEqual([]);
+      expect(inbox.pending('d2')).toEqual([]);
+    });
+  });
 });

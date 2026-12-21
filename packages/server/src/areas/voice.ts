@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { registerAudioRelayRoute } from '../audio-relay.js';
-import type { ManagerHome } from '../manager-home.js';
 import { registerTtsRoutes } from '../tts-routes.js';
 import { registerVoiceNoteRoute } from '../voice/note.js';
 import { registerVoiceTokenRoute } from '../voice/token.js';
@@ -19,10 +19,10 @@ export function buildVoiceArea(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  deps: { devices: DevicesArea; managerHome: ManagerHome },
+  deps: { devices: DevicesArea },
 ): VoiceArea {
   const { log, registry, now, mintVoice, idGenerator, hostLink } = core;
-  const { devices, managerHome } = deps;
+  const { devices } = deps;
 
   // Every session routes through the server, to whichever host the token mint
   // recorded it for: a host only dials out and is never the target of an inbound connection.
@@ -66,7 +66,7 @@ export function buildVoiceArea(
     registry,
     hostLink,
     idGenerator,
-    homeHostId: () => managerHome.current(),
+    homeHostId: async () => (await core.chatState.open(SPECIAL_THREAD_IDS.manager))?.hostId ?? null,
   });
   registerTtsRoutes(app, {
     logger: log.child({ component: 'tts-routes' }),

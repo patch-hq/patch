@@ -24,6 +24,7 @@ import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
 import {
   encode,
   isInboxEvent,
+  SPECIAL_THREAD_IDS,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
@@ -75,6 +76,11 @@ export interface HostLink {
    * because the host is not linked, and the caller says so to whoever asked.
    */
   sendTo(hostId: string, surfaceId: string, event: WireEvent, opts?: { direct?: boolean }): boolean;
+  /**
+   * `chatId`'s entries still owed to `from` go to `to` instead, in order (spec/01 § Host inbox); `placeholder`
+   * takes each one's place in `from`'s numbering.
+   */
+  moveOwed(from: string, to: string, chatId: string, placeholder: WireEvent): void;
   /**
    * Let the server's message queue take every message (`chat.input`, an edit's
    * fork, a side thread) before it is sent, whoever sends it. `direct` sends one
@@ -182,11 +188,8 @@ export interface InboundHostLinkOptions {
    * prevent. Absent before the registry is wired.
    */
   resolveChatHost?: (chatId: string) => string | null;
-  /**
-   * The host running the Manager (spec/06) — where a frame that names neither a
-   * host nor a chat belongs (special threads, job dispatch, locks).
-   */
-  managerHostId?: () => string | null;
+  /** A chat's display name, for words said about it. */
+  chatName?: (chatId: string) => string | undefined;
   /**
    * Every host this account has ever registered (`Registry.registeredHostIds`)
    * — NOT just the ones with a live link right now. Tells "the Manager host is
@@ -241,6 +244,9 @@ export class InboundHostLink implements HostLink {
 
   constructor(private readonly opts: InboundHostLinkOptions) {}
 
+  /** Host and chat pairs already told the chat lives elsewhere. */
+  private readonly strays = new Set<string>();
+
   private linkFor(hostId: string): HostLinkState {
     let link = this.hosts.get(hostId);
     if (!link) {
@@ -256,7 +262,7 @@ export class InboundHostLink implements HostLink {
    * any host we have ever seen. `null` when no host has ever attached.
    */
   hostId(): string | null {
-    const manager = this.opts.managerHostId?.() ?? null;
+    const manager = this.opts.resolveChatHost?.(SPECIAL_THREAD_IDS.manager) ?? null;
     if (manager !== null) return manager;
     if (this.lastAttachedHostId !== null) return this.lastAttachedHostId;
     return this.hosts.keys().next().value ?? null;
@@ -340,15 +346,23 @@ export class InboundHostLink implements HostLink {
     event: WireEvent,
     hostId: string,
   ): Promise<{ why: string | null; done: Promise<boolean> | null }> {
-    if (this.opts.ingest.isForeignSpecialThread(event, hostId)) {
-      // The Manager thread are the account's, and live on the host
-      // running the Manager (spec/06 § Where special threads run). A copy a
-      // different host still carries is not the account's thread: what it says
-      // about one is not recorded.
-      return { why: 'a thread this host does not run', done: null };
-    }
     const gated = this.eventGate ? await this.eventGate(event, hostId) : event;
     await this.opts.ingest.prepare(gated);
+    // A chat's entries are recorded only from the host its row names; no row yet means this host is first to announce it.
+    const chatId = (gated as { chatId?: unknown }).chatId;
+    const owner = typeof chatId === 'string' ? this.opts.resolveChatHost?.(chatId) : null;
+    if (typeof chatId === 'string' && owner && owner !== hostId) {
+      // Told once where the chat lives, so a host still holding a copy lets it go.
+      const told = `${hostId}\0${chatId}`;
+      if (!this.strays.has(told)) {
+        this.strays.add(told);
+        this.sendTo(hostId, '_server', { type: 'chat.moved', chatId, toHostId: owner, nextSeq: 0 });
+      }
+      return {
+        why: `it now lives on ${this.opts.hostName?.(owner) ?? owner}`,
+        done: null,
+      };
+    }
     const { refused, pending } = fanOut(this.eventHandlers, gated, hostId, (err) =>
       this.opts.logger.error(
         { err: err.message, hostId, type: gated.type },
@@ -407,7 +421,8 @@ export class InboundHostLink implements HostLink {
         return true;
       }
     }
-    const fallback = this.hostId();
+    const registered = this.opts.registeredHostIds?.() ?? [];
+    const fallback = this.hostId() ?? (registered.length === 1 ? registered[0]! : null);
     if (fallback === null) {
       this.opts.logger.error(
         { type: event.type, surfaceId },
@@ -489,6 +504,13 @@ export class InboundHostLink implements HostLink {
       'host-link: host not linked; frame not sent',
     );
     return false;
+  }
+
+  moveOwed(from: string, to: string, chatId: string, placeholder: WireEvent): void {
+    const link = this.linkFor(to);
+    for (const entry of this.opts.inbox.moveChat(from, to, chatId, placeholder)) {
+      this.transmit(to, link, entry);
+    }
   }
 
   onEvent(handler: HostEventHandler): () => void {

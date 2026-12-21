@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   backendIdForModel,
   backendUsable,
+  isReservedSpecialThread,
   pickAvailableModel,
   type ChatErrorCode,
   type ChatSpawnRequestEvent,
@@ -114,6 +115,16 @@ export function registerSpawnRoutes(
             continuedIn: old.continuedIn,
           });
         }
+      }
+      if (continuedFrom !== undefined && isReservedSpecialThread(continuedFrom)) {
+        // A chat with a fixed id keeps it: the draft's host and folder are where it lives from now on.
+        await deps.rehome({
+          chatId: continuedFrom,
+          toHostId: hostId,
+          folder,
+          ...(parsed.data.prompt ? { message: parsed.data.prompt } : {}),
+        });
+        return reply.code(202).send({ chatId: continuedFrom, folder, status: 'pending' });
       }
       // The host's own dedupe confirms nothing, so forwarding a repeat would only time out.
       const existing =

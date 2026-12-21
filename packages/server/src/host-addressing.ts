@@ -13,6 +13,8 @@
 // NO FALLBACK: never coerced to the only/attached host, never dropped
 // silently.
 
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import type { ChatState } from './chat-state.js';
 import type { Registry } from './registry.js';
 
 /** The body a refused host-addressed request gets back. */
@@ -44,3 +46,13 @@ export function checkRegisteredHost(
 
 /** HTTP status for an unregistered host — the named resource does not exist. */
 export const UNKNOWN_HOST_STATUS = 404;
+
+/** Why `hostId` cannot be removed: the Manager lives on it and other hosts remain. Null when it can go. */
+export async function removalRefusal(
+  deps: { registry: Registry; chatState: Pick<ChatState, 'open'> },
+  hostId: string,
+): Promise<string | null> {
+  const home = (await deps.chatState.open(SPECIAL_THREAD_IDS.manager))?.hostId;
+  if (home !== hostId || deps.registry.registeredHostIds().length <= 1) return null;
+  return `${deps.registry.hostLabel(hostId)} is where the Manager lives. Move the Manager to another host before removing it.`;
+}

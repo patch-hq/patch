@@ -25,7 +25,6 @@ import {
   type UserKeypair,
 } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
-import { ManagerHomeError } from './manager-home-error.js';
 
 const SurfaceRecord = z
   .object({
@@ -136,22 +135,6 @@ const ProjectFoldersRecord = z
   .strict();
 export type ProjectFoldersRecord = z.infer<typeof ProjectFoldersRecord>;
 
-/** One change of the Manager's home host (spec/06 § Changing home). */
-const ManagerHandoverRecord = z
-  .object({
-    hostId: z.string().min(1),
-    epoch: z.number().int().positive(),
-    /** The next seq of each special thread, by chat id. */
-    nextSeqs: z.record(z.string().min(1), z.number().int().nonnegative()),
-    fromHostName: z.string().min(1),
-    toHostName: z.string().min(1),
-    message: z.string(),
-    /** The Manager folder the move put back to the default; it was on the old home. */
-    folderReset: z.string().min(1).optional(),
-  })
-  .strict();
-export type ManagerHandoverRecord = z.infer<typeof ManagerHandoverRecord>;
-
 const RegistryFile = z
   .object({
     version: z.literal(1),
@@ -162,17 +145,6 @@ const RegistryFile = z
      * number of hosts"). One record per host, in registration order.
      */
     daemonKeys: z.array(DaemonKeyRecord),
-    /**
-     * The host running the Manager (spec/06 § Where special
-     * threads run). The user chooses it; `null` until chosen, in which case
-     * the first registered host holds it. It never moves by itself.
-     */
-    managerHostId: z.string().min(1).nullable(),
-    /**
-     * The last change of home, kept so a new home that was offline when it was
-     * made is told when it attaches. It acts on each `epoch` once.
-     */
-    managerHandover: ManagerHandoverRecord.optional(),
     /** Group 11: Expo push tokens per surface. */
     pushTokens: z.array(PushTokenRecord).optional(),
     /** Configurable project-launch folders per account (Settings → Project folders). */
@@ -205,7 +177,6 @@ const EMPTY: RegistryFile = {
   account: null,
   surfaces: [],
   daemonKeys: [],
-  managerHostId: null,
 };
 
 export class Registry implements RevocationStoreInterface {
@@ -229,7 +200,9 @@ export class Registry implements RevocationStoreInterface {
       return r;
     }
     const raw = readFileSync(path, 'utf8');
-    const parsed = RegistryFile.parse(JSON.parse(raw));
+    // The Manager's home used to be recorded here; it is the chat row's host now.
+    const { managerHostId: _home, managerHandover: _handover, ...kept } = JSON.parse(raw);
+    const parsed = RegistryFile.parse(kept);
     const registry = new Registry(path, dataDir, parsed);
     registry.mergeDuplicateSurfaces();
     return registry;
@@ -505,49 +478,6 @@ export class Registry implements RevocationStoreInterface {
   }
 
   /**
-   * The host running the Manager (spec/06). Defaults to the first registered
-   * host so exactly one host holds it as soon as one exists.
-   */
-  managerHostId(): string | null {
-    const explicit = this.state.managerHostId;
-    if (explicit !== null && this.isRegisteredHost(explicit)) return explicit;
-    return this.registeredHostIds()[0] ?? null;
-  }
-
-  /** Make one host the one running the Manager. Throws if unregistered. */
-  setManagerHostId(hostId: string): void {
-    if (!this.isRegisteredHost(hostId)) {
-      throw new Error(`Registry.setManagerHostId: no host registered as ${hostId}`);
-    }
-    this.state.managerHostId = hostId;
-    this.flush();
-  }
-
-  /** The last change of home, if there has been one. */
-  managerHandover(): ManagerHandoverRecord | null {
-    return this.state.managerHandover ?? null;
-  }
-
-  /**
-   * The user moves the Manager's home: record the host and the handover the new
-   * home is to act on, numbered after the previous change.
-   */
-  changeManagerHome(
-    hostId: string,
-    handover: Omit<ManagerHandoverRecord, 'hostId' | 'epoch'>,
-  ): ManagerHandoverRecord {
-    this.setManagerHostId(hostId);
-    const record: ManagerHandoverRecord = {
-      hostId,
-      epoch: (this.state.managerHandover?.epoch ?? 0) + 1,
-      ...handover,
-    };
-    this.state.managerHandover = record;
-    this.flush();
-    return record;
-  }
-
-  /**
    * Every host registered against this account, in registration order
    * (spec/03 § Host events — a host-addressed frame names one of these).
    */
@@ -596,7 +526,6 @@ export class Registry implements RevocationStoreInterface {
     for (const rec of expired) {
       const idx = this.state.daemonKeys.indexOf(rec);
       this.state.daemonKeys[idx] = { ...rec, revoked: true };
-      if (this.state.managerHostId === rec.hostId) this.state.managerHostId = null;
     }
     this.flush();
     return expired.map((d) => d.hostId);
@@ -626,35 +555,16 @@ export class Registry implements RevocationStoreInterface {
    * so out of every roster and the host-addressing gate) at once. Pairing the
    * host again replaces the tombstone (`setDaemonKey`).
    *
-   * The Manager never moves by itself (spec/06 § Changing home): the home host
-   * is refused while another host remains, so the user picks the new home and
-   * sees the handover first. The last host can go; the account then has no
-   * home until a host is paired again.
-   *
    * Throws naming the id when it is not a registered host.
    */
   removeHost(hostId: string): void {
     if (!this.isRegisteredHost(hostId)) {
       throw new Error(`Registry.removeHost: no host registered as ${hostId}`);
     }
-    this.refuseRemovingHome(hostId);
     const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
     const rec = this.state.daemonKeys[idx] as DaemonKeyRecord;
     this.state.daemonKeys[idx] = { ...rec, revoked: true };
-    if (this.state.managerHostId === hostId) this.state.managerHostId = null;
     this.flush();
-  }
-
-  /** Throws `ManagerHomeError('is_home')` when removing `hostId` would move the Manager. */
-  private refuseRemovingHome(hostId: string): void {
-    if (this.managerHostId() !== hostId) return;
-    if (this.registeredHostIds().length <= 1) return;
-    const name = this.hostLabel(hostId);
-    throw new ManagerHomeError(
-      'is_home',
-      `${name} is the Manager's home. Choose a new home in Settings → Manager ` +
-        `(or \`patch manager home --set <host>\`) before removing it.`,
-    );
   }
 
   // --- revocation (RevocationStoreInterface) ---
@@ -679,7 +589,6 @@ export class Registry implements RevocationStoreInterface {
     }
     const dIdx = this.state.daemonKeys.findIndex((d) => d.hostId === id);
     if (dIdx >= 0) {
-      if (this.isRegisteredHost(id)) this.refuseRemovingHome(id);
       const rec = this.state.daemonKeys[dIdx] as DaemonKeyRecord;
       this.state.daemonKeys[dIdx] = { ...rec, revoked: true };
       this.flush();

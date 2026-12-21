@@ -33,6 +33,7 @@ export interface HostSocketContext {
     inboxResendMs?: number;
     deadLetterRetryBaseMs?: number;
     hostName?: (hostId: string) => string | undefined;
+    chatName?: (chatId: string) => string | undefined;
     onRefused?: (refused: { hostId: string; chatId?: string; message: string }) => void;
   };
   link: { socket: WebSocket | null };
@@ -134,10 +135,10 @@ export function bindHostSocket(ctx: HostSocketContext, socket: WebSocket, hostId
   };
   /**
    * A frame the record would not take, set aside whole in the host's dead-letter
-   * file and said loudly, in the chat it was about. Only that frame is refused:
-   * its position is acknowledged so the host's outbox moves on, and nothing else
-   * on the link is touched. A link closed over one bad frame would be redialled
-   * and refused again, taking every other chat of the host down with it.
+   * file and said once per link on the bell. Only that frame is refused: its
+   * position is acknowledged so the host's outbox moves on, and nothing else on
+   * the link is touched. A link closed over one bad frame would be redialled and
+   * refused again, taking every other chat of the host down with it.
    */
   const setAside = (why: string, position: number, raw: unknown, event: WireEvent | null): void => {
     ctx.opts.logger.error(
@@ -145,7 +146,11 @@ export function bindHostSocket(ctx: HostSocketContext, socket: WebSocket, hostId
       'host frame refused: set aside in the dead-letter file and acknowledged, the host carries on',
     );
     const chatId = (event as { chatId?: unknown } | null)?.chatId;
-    const said = `The server would not record an entry from ${ctx.opts.hostName?.(hostId) ?? hostId} (${why}). It was set aside and the host carries on.`;
+    const host = ctx.opts.hostName?.(hostId) ?? hostId;
+    const said =
+      typeof chatId === 'string' && chatId.length > 0
+        ? `${host} sent updates for ${ctx.opts.chatName?.(chatId) ?? chatId}. They were set aside: ${why}.`
+        : `${host} sent an entry the server could not record. It was set aside: ${why}.`;
     try {
       ctx.opts.ingest.deadLetter(
         hostId,
@@ -174,23 +179,13 @@ export function bindHostSocket(ctx: HostSocketContext, socket: WebSocket, hostId
       return;
     }
     ctx.deadLetterFailures.delete(hostId);
-    // Seen by whoever looks later too: on the bell, and by a surface that opens the chat.
-    ctx.opts.onRefused?.({
-      hostId,
-      ...(typeof chatId === 'string' && chatId.length > 0 ? { chatId } : {}),
-      message: said,
-    });
-    if (typeof chatId === 'string' && chatId.length > 0) {
-      const notice: WireEvent = {
-        type: 'chat.error',
-        chatId,
-        error: {
-          code: 'record_refused',
-          message: said,
-        },
-      };
-      ctx.inject(notice, null);
-    }
+    reader.once(`set-aside:${typeof chatId === 'string' ? chatId : why}`, () =>
+      ctx.opts.onRefused?.({
+        hostId,
+        ...(typeof chatId === 'string' && chatId.length > 0 ? { chatId } : {}),
+        message: said,
+      }),
+    );
     noteRecorded(position);
   };
 
@@ -298,6 +293,9 @@ export function bindHostSocket(ctx: HostSocketContext, socket: WebSocket, hostId
         return;
       }
       const bare = await ctx.handleHostFrame(event, hostId);
+      if (bare.why !== null) {
+        ctx.opts.logger.warn({ hostId, type: event.type, why: bare.why }, 'host frame refused');
+      }
       settle(bare.done, null, () => undefined);
       return;
     }

@@ -14,14 +14,11 @@
 // between hosts and no provider session is carried.
 //
 // This file also answers a host's start-up inventory (`folders.list`) with
-// `host.reconciled`, after retiring any old copy a move before linked chats
-// left on that host while it was offline.
+// `host.reconciled`.
 
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
-import { isReservedSpecialThread, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import type { Roster } from './roster.js';
 import type { RecordStore } from './record-store.js';
 import type { HostLink } from './host-link.js';
@@ -40,13 +37,8 @@ export interface ChatContinueRoutesDeps {
   records: RecordStore;
   newChatDrafts: NewChatDraftStore;
   idGenerator: () => string;
-  /** Wait for a host's answer to an owed retire. Injectable for tests. */
-  stepTimeoutMs?: number;
-  /** The account's data folder, where owed retires are recorded (spec/01 § Data folder). */
-  accountDir: string;
 }
 
-const RETIRE_TIMEOUT_MS = 120_000;
 /** The draft quotes the last request and reply and what is still unanswered: the chat's tail says all of it. */
 const DRAFT_MESSAGES = 50;
 const SERVER_SURFACE = '_server';
@@ -67,16 +59,6 @@ export function registerChatContinueRoutes(
     const chat = await deps.roster.get(chatId);
     if (!chat) {
       return { status: 404, body: { error: 'chat_not_found', message: `no chat ${chatId}` } };
-    }
-    if (isReservedSpecialThread(chatId)) {
-      // The Manager change home and model in place (spec/06).
-      return {
-        status: 400,
-        body: {
-          error: 'special_thread',
-          message: 'The Manager continue in place; change their home or model in Settings',
-        },
-      };
     }
     if (chat.continuedIn !== undefined) {
       return {
@@ -177,93 +159,12 @@ export function registerChatContinueRoutes(
     ),
   );
 
-  // ---- start-up reconcile, and old copies owed a retire ----
-  //
-  // A move made before linked chats could take a chat over from the server's
-  // copy while its old host was offline; that host was owed a `retire` of its
-  // copy when it next connected. Nothing creates such a debt any more, but one
-  // already recorded is still paid, so the old copy does not come back.
-  const timeoutMs = deps.stepTimeoutMs ?? RETIRE_TIMEOUT_MS;
-  const retiresPath = join(deps.accountDir, 'pending-retires.json');
-  const pendingRetires = new Map<string, string>(loadPendingRetires());
-  const pending = new Map<string, { resolve: (ok: boolean) => void; timer: NodeJS.Timeout }>();
-
-  // Re-derivable bookkeeping: a corrupt file must not stop the server booting.
-  function loadPendingRetires(): [string, string][] {
-    if (!existsSync(retiresPath)) return [];
-    try {
-      return Object.entries(
-        JSON.parse(readFileSync(retiresPath, 'utf8')) as Record<string, string>,
-      );
-    } catch (err) {
-      deps.logger.error(
-        { err, path: retiresPath },
-        'pending-retires.json is unreadable; starting with no owed retires',
-      );
-      return [];
-    }
-  }
-  function savePendingRetires(): void {
-    const tmp = `${retiresPath}.tmp`;
-    writeFileSync(tmp, JSON.stringify(Object.fromEntries(pendingRetires)));
-    renameSync(tmp, retiresPath);
-  }
-  function retire(hostId: string, chatId: string): Promise<boolean> {
-    const requestId = deps.idGenerator();
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        pending.delete(requestId);
-        resolve(false);
-      }, timeoutMs);
-      pending.set(requestId, { resolve, timer });
-      deps.hostLink.sendTo(hostId, SERVER_SURFACE, {
-        type: 'patch.chat_move.request',
-        requestId,
-        hostId,
-        chatId,
-        op: 'retire',
-        force: true,
-      });
-    });
-  }
-  async function retirePending(hostId: string): Promise<void> {
-    for (const [chatId, holder] of [...pendingRetires]) {
-      if (holder !== hostId) continue;
-      if (await retire(hostId, chatId)) {
-        pendingRetires.delete(chatId);
-        savePendingRetires();
-        deps.logger.info({ chatId, hostId }, 'old copy of a moved chat retired');
-      } else {
-        deps.logger.error(
-          { chatId, hostId },
-          'the old host kept its copy of a moved chat; will retry when it next connects',
-        );
-      }
-    }
-  }
+  // The end of a host's start-up inventory. It holds its start-up work until it hears this.
   deps.hostLink.onEvent((event: WireEvent) => {
-    if (event.type === 'folders.list') {
-      // The end of the host's start-up inventory. It holds its start-up work
-      // until `host.reconciled` arrives, so that is sent even when a retire
-      // failed — the failure is logged and retried next connect.
-      void retirePending(event.hostId)
-        .catch((err: unknown) =>
-          deps.logger.error({ err, hostId: event.hostId }, 'retiring old copies failed'),
-        )
-        .then(() => {
-          deps.hostLink.sendTo(event.hostId, SERVER_SURFACE, {
-            type: 'host.reconciled',
-            hostId: event.hostId,
-          });
-        });
-      return;
-    }
-    if (event.type !== 'patch.chat_move.response') return;
-    const w = pending.get(event.requestId);
-    if (!w) return;
-    pending.delete(event.requestId);
-    clearTimeout(w.timer);
-    // A host that no longer has the chat has nothing to retire.
-    w.resolve(event.ok || event.error?.code === 'not_found');
+    if (event.type !== 'folders.list') return;
+    deps.hostLink.sendTo(event.hostId, SERVER_SURFACE, {
+      type: 'host.reconciled',
+      hostId: event.hostId,
+    });
   });
 }

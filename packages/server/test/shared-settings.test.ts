@@ -712,7 +712,6 @@ describe('SharedSettingsService', () => {
         updateAvailable: false,
         permissionModeDefault: 'default',
         defaultModel: 'claude-opus-5',
-        runsManager: false,
         backends: [],
         components: [],
       }) as WireEvent;
