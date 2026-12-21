@@ -5561,6 +5561,10 @@ export const ListView = z
   .strict();
 export type ListView = z.infer<typeof ListView>;
 
+/** A surface's own copy: the last view, and the changes the server has not yet answered with. */
+export const ListViewStored = z.object({ view: ListView, owed: ListView.partial() }).strict();
+export type ListViewStored = z.infer<typeof ListViewStored>;
+
 export const DEFAULT_LIST_VIEW: ListView = {
   filter: 'all',
   grouping: 'project',

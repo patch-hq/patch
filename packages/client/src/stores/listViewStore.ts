@@ -3,18 +3,12 @@
 // any change the server has not yet heard, so a cold start offline opens on the same view and the change is
 // sent once the link is back.
 
-import { DEFAULT_LIST_VIEW, ListView } from '@patch/wire';
+import { DEFAULT_LIST_VIEW, ListViewStored, type ListView } from '@patch/wire';
 import { create } from 'zustand';
 import { NOT_CONNECTED_MESSAGE } from '../connection/connection.js';
 import { deliveryPlatform, platform, whenConfigured } from '../platform.js';
 
 const STORAGE_KEY = 'patch.listView.v1';
-
-interface Stored {
-  view: ListView;
-  /** Changes made here the server has not yet answered with. */
-  owed: Partial<ListView>;
-}
 
 export interface ListViewState extends ListView {
   owed: Partial<ListView>;
@@ -30,15 +24,11 @@ function viewOf(s: ListView): ListView {
   return { filter: s.filter, grouping: s.grouping, chatSort: s.chatSort, groupSort: s.groupSort };
 }
 
-function readStored(): Stored | null {
+function readStored(): ListViewStored | null {
   const raw = platform().storage.getString(STORAGE_KEY);
   if (raw === undefined) return null;
   try {
-    const stored = JSON.parse(raw) as { view?: unknown; owed?: unknown };
-    return {
-      view: ListView.parse(stored.view),
-      owed: ListView.partial().parse(stored.owed ?? {}),
-    };
+    return ListViewStored.parse(JSON.parse(raw));
   } catch (e) {
     console.error('stored list view unreadable, dropped:', (e as Error).message);
     platform().storage.remove(STORAGE_KEY);
