@@ -60,7 +60,7 @@ export function groupByStatus(rows: readonly ChatRow[]): StatusGroup[] {
  * An idle chat whose only background work is commands — no sub-agent among
  * them. It has said its piece, so it is Ready to review; a chat with an agent
  * still going is not. Needs a POSITIVE `runningAgents === 0`: unknown
- * (`null`/absent, an older host) stays Working rather than guessing.
+ * (`null`/absent) stays Working rather than guessing.
  */
 function commandsOnlyBackground(row: ChatRow): boolean {
   return deriveBadge(row) === 'background' && row.runningAgents === 0;

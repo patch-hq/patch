@@ -52,7 +52,7 @@ export function Listening({ on }: { on: ListeningOn }): JSX.Element {
     via === 'group' && groupName(group) ? `Through ${groupName(group)}` : '';
 
   const jobRows: Row[] = (data?.jobs ?? []).flatMap((job) => {
-    // Older servers list a chat's subscription as a job too; it is read from its own list below.
+    // A subscription made by `patch watch webhook` is also listed as a job; it is read from its own list below.
     const via = job.subscription === true ? null : listensOn(job.trigger, on);
     if (via === null || job.archived === true) return [];
     const group = (job.trigger as { group?: string }).group;

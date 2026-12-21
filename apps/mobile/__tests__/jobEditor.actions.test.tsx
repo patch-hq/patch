@@ -315,16 +315,6 @@ describe('JobEditor — Skill Edit link', () => {
     );
   });
 
-  it('shows the reason instead of a link when the host reports no skill files (an older host)', async () => {
-    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.skills).mockResolvedValue({ skills: ['life-coach'] }); // no `paths`
-    const r = renderRN(<JobEditor />);
-    await flush();
-    pickOption(r, 'job-skill', 'life-coach');
-    expect(queryHost(r.root, byTestId('job-skill-edit'))).toBeNull();
-    expect(hasText(r.root, 'host does not report skill files')).toBe(true);
-  });
-
   it("for a message action, links through the RECIPIENT chat's host, not the spawn host", async () => {
     useChatStore.getState().hydrate([
       {
