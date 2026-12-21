@@ -31,6 +31,7 @@ import {
   type LoggedEvent,
   type NativeRef,
   isReservedSpecialThread,
+  rootBranchId,
 } from '@patch/wire';
 
 /**
@@ -302,7 +303,7 @@ export class ChatLog {
       inherited: new Set(),
       localIds: undefined,
       broken: undefined,
-      lastBranchId: `${chatId}-b0`,
+      lastBranchId: rootBranchId(chatId),
     };
   }
 

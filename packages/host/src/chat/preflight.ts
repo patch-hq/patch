@@ -261,9 +261,9 @@ export class Preflight {
     const { host } = this;
     const meta = host.metaStore.read(chatId);
     const activeBranch = meta?.activeBranchId;
-    const sessionOf = (id: string) => meta?.branches?.find((b) => b.branchId === id);
+    const sessionOf = (id: string) => meta?.branches.find((b) => b.branchId === id);
     // The track being resumed is the fork's parent: the fork has no session of its own yet.
-    const writingTo = meta?.branches?.find((b) => b.branchId === activeBranch)?.parentBranchId;
+    const writingTo = meta?.branches.find((b) => b.branchId === activeBranch)?.parentBranchId;
     if (
       activeBranch === undefined ||
       writingTo === undefined ||

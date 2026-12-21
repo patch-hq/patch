@@ -75,9 +75,7 @@ export class TurnPump {
   }
 
   private activeBranchOf(chatId: string): string {
-    return (
-      this.host.metaStore.read(chatId)?.activeBranchId ?? this.host.chatEvents.branchIdFor(chatId)
-    );
+    return this.host.chatEvents.branchIdFor(chatId);
   }
 
   async sendInput(req: SendInputOptions): Promise<void> {
@@ -166,9 +164,9 @@ export class TurnPump {
     // (or none) runs through the single pump below.
     if (req.branchId !== undefined) {
       const meta = this.host.metaStore.read(req.chatId);
-      const activeBranchId = meta?.activeBranchId ?? this.host.chatEvents.branchIdFor(req.chatId);
+      const activeBranchId = this.host.chatEvents.branchIdFor(req.chatId);
       if (req.branchId !== activeBranchId) {
-        if (!meta?.branches?.some((b) => b.branchId === req.branchId)) {
+        if (!meta?.branches.some((b) => b.branchId === req.branchId)) {
           throw new Error(`sendInput: chat ${req.chatId} has no branch ${req.branchId}`);
         }
         await this.host.sideTurns.send({
@@ -198,11 +196,7 @@ export class TurnPump {
           goalSet: this.host.chatState.require(chatId).goalSet,
         })),
       consumeSendBacks: (chatId) =>
-        this.host.branches.consumeSendBacks(
-          chatId,
-          this.host.metaStore.read(chatId)?.activeBranchId ??
-            this.host.chatEvents.branchIdFor(chatId),
-        ),
+        this.host.branches.consumeSendBacks(chatId, this.host.chatEvents.branchIdFor(chatId)),
       consumeVoice: (chatId) => this.host.voice.consume(chatId),
       consumeDocumentDiffs: (chatId) => this.host.docs.consumeDiffs(chatId),
       consumeDocumentComments: (chatId) => this.host.docs.consumeComments(chatId),

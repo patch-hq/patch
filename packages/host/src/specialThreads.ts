@@ -11,6 +11,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Logger } from 'pino';
+import { rootBranch, rootBranchId } from '@patch/wire';
 import type { ChatInputSource } from '@patch/wire';
 import { ChatStateMap } from './chatState.js';
 import type { SdkPermissionMode } from './chatState.js';
@@ -111,6 +112,8 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         archivedAt: null,
         permissionMode: permissionModeDefault,
         createdAt: ts,
+        activeBranchId: rootBranchId(id),
+        branches: [rootBranch(id, ts)],
         updatedAt: ts,
       };
       if (!existing) metaStore.write(meta);

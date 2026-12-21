@@ -591,8 +591,7 @@ export class Daemon implements ChatContext {
     const fromSeq = req.fromSeq ?? 0;
     const meta = this.opts.metaStore.read(req.chatId);
     if (!meta) throw new ChatNotFoundError(req.chatId);
-    const targetBranchId =
-      req.branchId ?? meta.activeBranchId ?? this.chatEvents.branchIdFor(req.chatId);
+    const targetBranchId = req.branchId ?? meta.activeBranchId;
     const all = readTrack(
       this.chatLog,
       req.chatId,

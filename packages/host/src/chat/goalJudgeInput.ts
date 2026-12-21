@@ -72,7 +72,7 @@ export class GoalJudgeInput {
     const meta = this.host.metaStore.read(chatId);
     if (!meta) return undefined;
     try {
-      const branchId = meta.activeBranchId ?? this.host.events.branchIdFor(chatId);
+      const branchId = meta.activeBranchId;
       const lines: string[] = [];
       for (const { event } of readTrack(this.host.chatLog, chatId, meta, branchId, -1)) {
         const e = event as unknown as Record<string, unknown>;

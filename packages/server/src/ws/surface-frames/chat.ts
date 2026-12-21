@@ -187,13 +187,10 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       const { forkPoint: _sent, ...request } = event;
       void _sent;
       const row = await deps.chatState.open(event.chatId);
-      const branchId =
-        event.type === 'chat.side_request'
-          ? (event.branchId ?? row?.activeBranchId ?? undefined)
-          : (row?.activeBranchId ?? undefined);
+      const branchId = event.type === 'chat.side_request' ? event.branchId : undefined;
       const point = await deps.records.forkPoint(
         event.chatId,
-        branchId !== undefined ? { branches: row?.branches ?? [], branchId } : undefined,
+        row ? { branches: row.branches, branchId: branchId ?? row.activeBranchId } : undefined,
         event.seq,
         event.type === 'chat.fork_request' ? 'edit' : 'side',
         row?.model,

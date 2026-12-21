@@ -3,6 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import { closeSync, openSync, readSync } from 'node:fs';
+import { rootBranchId } from '@patch/wire';
 import { toRow, type Row } from '../record-rows.js';
 
 /** The most of a file held in memory at once; a longer line grows its chunk to fit. */
@@ -72,7 +73,14 @@ export function rowsOf(text: string, chatId: string): { rows: Row[]; skipped: nu
     if (typeof said === 'string' && said !== chatId) {
       throw new Error(`a line in the file of chat ${chatId} belongs to chat ${said}`);
     }
-    const row = toRow(entry as Record<string, unknown>, chatId);
+    // The old store left a question's branch off when it was on the main one.
+    const fields = entry as Record<string, unknown>;
+    const row = toRow(
+      fields.question !== undefined && fields.branchId === undefined
+        ? { ...fields, branchId: rootBranchId(chatId) }
+        : fields,
+      chatId,
+    );
     if (row) rows.push(row);
   }
   return { rows, skipped };

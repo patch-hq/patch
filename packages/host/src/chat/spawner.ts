@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
+import { rootBranch, rootBranchId } from '@patch/wire';
 import { expandHome } from '../expandHome.js';
 import { chatStateFromMeta } from '../chatState.js';
 import type { ChatMeta } from '../meta.js';
@@ -170,6 +171,8 @@ export class ChatSpawner {
       ...(req.subagent ? { subagent: { ...req.subagent } } : {}),
       ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
       createdAt: now,
+      activeBranchId: rootBranchId(chatId),
+      branches: [rootBranch(chatId, now)],
       updatedAt: now,
       lastUserActivity: now,
     };
