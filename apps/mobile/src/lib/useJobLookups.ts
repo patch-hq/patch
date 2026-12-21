@@ -3,9 +3,9 @@
 // action runs on. A failed load says so; it never leaves a plausible-looking list.
 
 import React from 'react';
-import { Alert } from 'react-native';
 import type { Job, WebhookAddressView } from '@patch/wire/jobs';
 import { api } from '../api/rest';
+import { reportFailure } from './dialogs';
 
 /** Load once on mount, alert on failure. */
 function useLoaded<T>(load: () => Promise<T>, failed: string, empty: T): T {
@@ -14,7 +14,7 @@ function useLoaded<T>(load: () => Promise<T>, failed: string, empty: T): T {
     let live = true;
     load()
       .then((v) => live && setValue(v))
-      .catch((e: Error) => live && Alert.alert(failed, e.message));
+      .catch((e: Error) => live && reportFailure(failed, e));
     return () => {
       live = false;
     };

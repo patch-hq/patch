@@ -5,7 +5,7 @@
 
 import { usePresenceStore, usePreferencesStore, usePreference } from '@patch/client';
 import React from 'react';
-import { Alert, View } from 'react-native';
+import { View } from 'react-native';
 import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch/wire';
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
@@ -13,6 +13,7 @@ import { SettingsSection } from '../SettingsSection';
 import { saveSettings, writeShared } from '@patch/client';
 import { ButtonRow, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
+import { confirmDestructive } from '../../lib/dialogs';
 
 const ENDPOINT_API_LABEL: Record<ModelEndpointApi, string> = {
   openai: 'OpenAI-compatible · runs in Codex',
@@ -77,21 +78,16 @@ export function ModelEndpoints(): React.ReactElement {
                 variant="danger"
                 disabled={!reachable || busy}
                 onPress={() =>
-                  Alert.alert(
-                    `Remove ${e.label}?`,
-                    'Chats on its models stay readable but cannot continue until it is added again with the same name.',
-                    [
-                      { text: 'Cancel', style: 'cancel' },
-                      {
-                        text: 'Remove',
-                        style: 'destructive',
-                        onPress: () =>
-                          void saveSettings('Model endpoint', {
-                            modelEndpoints: endpoints.filter((x) => x.id !== e.id),
-                          }),
-                      },
-                    ],
-                  )
+                  confirmDestructive({
+                    title: `Remove ${e.label}?`,
+                    message:
+                      'Chats on its models stay readable but cannot continue until it is added again with the same name.',
+                    action: 'Remove',
+                    onConfirm: () =>
+                      void saveSettings('Model endpoint', {
+                        modelEndpoints: endpoints.filter((x) => x.id !== e.id),
+                      }),
+                  })
                 }
               />
             }

@@ -2,7 +2,7 @@
 
 import { usePreferencesStore } from '@patch/client';
 import React from 'react';
-import { Alert, Linking, View } from 'react-native';
+import { Linking, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../../../api/rest';
 import { getRoute } from '../../../config';
@@ -10,6 +10,7 @@ import { voiceDeviceState } from '@patch/wire/audio';
 import { ErrorLine, Field, SettingsButton, WithSettings } from '../ui';
 import { Row } from '../../ui/Row';
 import { StateChip } from '../../ui/StateChip';
+import { reportFailure } from '../../../lib/dialogs';
 
 /** Where the Voice PE firmware's web setup page lives. */
 const VOICE_PE_SETUP_URL = 'https://patch-hq.github.io/patch-voice-pe/';
@@ -154,7 +155,7 @@ export function VoiceDevicesRows(): React.ReactElement {
                           void api
                             .revoke(d.surfaceId)
                             .then(() => usePreferencesStore.getState().load())
-                            .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                            .catch((e: Error) => reportFailure('Revoke', e));
                         }}
                       />
                     </>

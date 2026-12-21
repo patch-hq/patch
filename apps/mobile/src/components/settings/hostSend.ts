@@ -8,13 +8,13 @@
 // silently dropped (NO FALLBACK).
 
 import { usePresenceStore, hostNameOf } from '@patch/client';
-import { Alert } from 'react-native';
 import type { HostSettingsEvent, WireEvent } from '@patch/wire';
 import { getWs } from '../../api/ws';
 // Moved to lib/agoLabel.ts (also used by the Jobs tab's last-fired column,
 // spec/15 § Jobs screen); re-exported here so this file's existing import
 // path keeps working.
 import { agoLabel } from '../../lib/agoLabel';
+import { reportFailure } from '../../lib/dialogs';
 
 export { agoLabel };
 
@@ -31,16 +31,16 @@ export function sendToHost(hostId: string, event: WireEvent, what: string): bool
   const { connection, hosts } = usePresenceStore.getState();
   const label = hostLabel(hostId);
   if (connection !== 'connected') {
-    Alert.alert(
-      `${what} failed`,
+    reportFailure(
+      what,
       `This phone has no link to the server (${connection}), so nothing was sent to ${label}.`,
     );
     return false;
   }
   const host = hosts[hostId];
   if (!host?.online) {
-    Alert.alert(
-      `${what} failed`,
+    reportFailure(
+      what,
       `${label} is offline (last seen ${agoLabel(host?.lastSeenAt ?? null)}), so nothing was sent.`,
     );
     return false;
@@ -49,7 +49,7 @@ export function sendToHost(hostId: string, event: WireEvent, what: string): bool
     getWs().send(event);
     return true;
   } catch (e) {
-    Alert.alert(`${what} failed`, (e as Error).message);
+    reportFailure(what, e);
     return false;
   }
 }

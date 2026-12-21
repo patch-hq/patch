@@ -10,7 +10,6 @@
 
 import React from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -33,6 +32,7 @@ import { QuickMessageBox } from '../../src/components/QuickMessageBox';
 import { padBadge, padLinkTarget } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
 import { errorCopy, type PadView } from '@patch/wire';
+import { confirmDestructive } from '../../src/lib/dialogs';
 
 export const PAD_POLL_MS = 5000;
 
@@ -81,20 +81,18 @@ export default function PadScreen(): React.ReactElement {
   };
 
   const remove = (): void => {
-    Alert.alert('Delete this Pad?', 'Its screens and any changes not yet sent are removed.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          api
-            .deletePad(padId)
-            .then(goBack, (e: Error) =>
-              useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e }),
-            );
-        },
+    confirmDestructive({
+      title: 'Delete this Pad?',
+      message: 'Its screens and any changes not yet sent are removed.',
+      action: 'Delete',
+      onConfirm: () => {
+        api
+          .deletePad(padId)
+          .then(goBack, (e: Error) =>
+            useUiStore.getState().pushError(errorCopy.failed('delete'), { detail: e }),
+          );
       },
-    ]);
+    });
   };
 
   if (error && pad === null) {

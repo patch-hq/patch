@@ -4,7 +4,7 @@
 import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
-import { Alert, Pressable, Text, View, useColorScheme } from 'react-native';
+import { Pressable, Text, View, useColorScheme } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { create as createQr } from 'qrcode';
 import { api } from '../../../api/rest';
@@ -17,6 +17,7 @@ import { agoLabel } from '../hostSend';
 import { NoticeRow } from '../hostText';
 import { Disclosure, Dot, ErrorLine, Muted, SettingsButton, WithSettings } from '../ui';
 import { Row } from '../../ui/Row';
+import { reportFailure } from '../../../lib/dialogs';
 
 /** The devices this page lists as linked: voice devices, screens and TVs have their own sections. */
 const OWN_SECTION_KINDS = new Set(['voice-device', 'voice-app', 'screen', 'tv']);
@@ -38,7 +39,7 @@ function DeviceRow({ d }: { d: LinkedDevice }): React.ReactElement {
               void api
                 .revoke(d.surfaceId)
                 .then(() => usePreferencesStore.getState().load())
-                .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                .catch((e: Error) => reportFailure('Revoke', e));
             }}
           />
         )
@@ -83,7 +84,7 @@ export function DevicesList(): React.ReactElement {
                         variant="quiet"
                         onPress={() => {
                           void Promise.all(unused.map((d) => api.revoke(d.surfaceId)))
-                            .catch((e: Error) => Alert.alert('Revoke failed', e.message))
+                            .catch((e: Error) => reportFailure('Revoke', e))
                             .finally(() => void usePreferencesStore.getState().load());
                         }}
                       />

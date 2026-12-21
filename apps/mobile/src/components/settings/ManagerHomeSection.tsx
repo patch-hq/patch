@@ -7,13 +7,13 @@
 
 import { usePresenceStore, usePreferencesStore } from '@patch/client';
 import React from 'react';
-import { Alert } from 'react-native';
 import { api } from '../../api/rest';
 import { OptionPicker } from '../OptionPicker';
 import { hostName, sortedHosts } from './hostText';
 import { ButtonRow, ErrorLine, Field, SettingsButton } from './ui';
 import { WithSettings } from './ui';
 import { Row } from '../ui/Row';
+import { reportFailure } from '../../lib/dialogs';
 
 interface Pending {
   hostId: string;
@@ -54,7 +54,7 @@ function ManagerHomeRows({ folder }: { folder: string }): React.ReactElement {
       const { message } = await api.managerHomeDraft(hostId);
       setPending({ hostId, message });
     } catch (e) {
-      Alert.alert('Couldn’t prepare the move', (e as Error).message);
+      reportFailure('Prepare the move', e);
     } finally {
       setBusy(false);
     }
@@ -68,7 +68,7 @@ function ManagerHomeRows({ folder }: { folder: string }): React.ReactElement {
       setCurrent(pending.hostId);
       setPending(null);
     } catch (e) {
-      Alert.alert('Move failed', (e as Error).message);
+      reportFailure('Move', e);
     } finally {
       setBusy(false);
     }

@@ -3,7 +3,6 @@
 // out (Deactivate).
 
 import React from 'react';
-import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api } from '../../api/rest';
 import { routeLabel } from '../../config';
@@ -14,6 +13,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { SettingsButton, ValueRow } from './ui';
 import { Row } from '../ui/Row';
 import { pushesToday, readLog, readTaskError } from '../../lib/handover';
+import { confirmDestructive, reportFailure } from '../../lib/dialogs';
 
 interface Me {
   account: { accountId: string; userPublicKey: string; createdAt: number };
@@ -120,7 +120,7 @@ export function AccountDevice(): React.ReactElement {
   const deactivate = async (): Promise<void> => {
     const failure = await deactivateThisDevice();
     router.replace('/pair');
-    if (failure !== null) Alert.alert('Revoke failed', failure);
+    if (failure !== null) reportFailure('Revoke', failure);
   };
 
   return (
@@ -132,14 +132,12 @@ export function AccountDevice(): React.ReactElement {
           label="Deactivate"
           variant="danger"
           onPress={() =>
-            Alert.alert(
-              'Sign this device out?',
-              'It is removed from your account and has to be paired again to be used.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                { text: 'Deactivate', style: 'destructive', onPress: () => void deactivate() },
-              ],
-            )
+            confirmDestructive({
+              title: 'Sign this device out?',
+              message: 'It is removed from your account and has to be paired again to be used.',
+              action: 'Deactivate',
+              onConfirm: () => void deactivate(),
+            })
           }
         />
       }

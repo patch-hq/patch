@@ -3,15 +3,7 @@
 // save, run, delete); the fields live in src/components/jobEditor.
 
 import React from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  BackHandler,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronLeft, Trash2 } from 'lucide-react-native';
 import { buildGroupOptions } from '@patch/client';
@@ -28,6 +20,7 @@ import { GateFields } from '../../src/components/jobEditor/GateFields';
 import { IdentityFields } from '../../src/components/jobEditor/IdentityFields';
 import { SectionTitle } from '../../src/components/jobEditor/fields';
 import { TriggerFields } from '../../src/components/jobEditor/TriggerFields';
+import { confirmDestructive, inform, reportFailure } from '../../src/lib/dialogs';
 
 function Button({
   label,
@@ -109,9 +102,9 @@ export default function JobEditor(): React.ReactElement {
     setRunning(true);
     try {
       const result = await api.runJob(draft.base?.id ?? '');
-      Alert.alert('Run now', `Status: ${result.status}`);
+      inform('Run now', `Status: ${result.status}`);
     } catch (e) {
-      Alert.alert('Run now failed', (e as Error).message);
+      reportFailure('Run now', e);
     } finally {
       setRunning(false);
     }
@@ -123,10 +116,13 @@ export default function JobEditor(): React.ReactElement {
       goBack();
       return true;
     }
-    Alert.alert('Discard changes?', 'Your edits to this job have not been saved.', [
-      { text: 'Keep editing', style: 'cancel' },
-      { text: 'Discard', style: 'destructive', onPress: goBack },
-    ]);
+    confirmDestructive({
+      title: 'Discard changes?',
+      message: 'Your edits to this job have not been saved.',
+      cancel: 'Keep editing',
+      action: 'Discard',
+      onConfirm: goBack,
+    });
     return true;
   }, [dirty, goBack]);
 
@@ -136,19 +132,17 @@ export default function JobEditor(): React.ReactElement {
   }, [leave]);
 
   const remove = (): void => {
-    Alert.alert('Delete this job?', 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: () => {
-          void api
-            .deleteJob(draft.base?.id ?? '')
-            .then(() => router.back())
-            .catch((e: Error) => Alert.alert('Delete failed', e.message));
-        },
+    confirmDestructive({
+      title: 'Delete this job?',
+      message: 'This cannot be undone.',
+      action: 'Delete',
+      onConfirm: () => {
+        void api
+          .deleteJob(draft.base?.id ?? '')
+          .then(() => router.back())
+          .catch((e: Error) => reportFailure('Delete', e));
       },
-    ]);
+    });
   };
 
   const flag = (text: string, color: string, testID: string): React.ReactElement => (

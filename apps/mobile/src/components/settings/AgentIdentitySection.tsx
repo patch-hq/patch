@@ -4,11 +4,12 @@
 import type { WebBotAuthStatus } from '@patch/client';
 import React from 'react';
 import { create } from 'zustand';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../../api/rest';
 import { Muted, RowValue, SettingsButton, WithSettings } from './ui';
 import { Row } from '../ui/Row';
+import { reportFailure } from '../../lib/dialogs';
 
 const CLOUDFLARE_BOTBASE = 'https://dash.cloudflare.com/?to=/:account/application-security/botbase';
 
@@ -16,7 +17,7 @@ async function copy(value: string): Promise<void> {
   try {
     await Clipboard.setStringAsync(value);
   } catch (error) {
-    Alert.alert('Copy failed', (error as Error).message);
+    reportFailure('Copy', error);
   }
 }
 

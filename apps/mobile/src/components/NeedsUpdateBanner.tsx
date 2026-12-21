@@ -4,11 +4,11 @@
 
 import { usePresenceStore, usePreference } from '@patch/client';
 import React, { useState } from 'react';
-import { Alert } from 'react-native';
 import { updateNotice } from '@patch/wire';
 import { api } from '../api/rest';
 import { sendToHost } from './settings/hostSend';
 import { Banner } from './ui/Banner';
+import { reportFailure } from '../lib/dialogs';
 
 export function NeedsUpdateBanner(): React.ReactElement | null {
   const hosts = usePresenceStore((s) => s.hosts);
@@ -27,7 +27,7 @@ export function NeedsUpdateBanner(): React.ReactElement | null {
       setBusy(true);
       api.updateAll().catch((e: Error) => {
         setBusy(false);
-        Alert.alert('Update failed', e.message);
+        reportFailure('Update', e);
       });
     }
   };

@@ -3,7 +3,6 @@
 // Last checked, This phone — and the server it uses, with Sign out.
 
 import React from 'react';
-import { Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { routeLabel } from '../config';
 import { deactivateThisDevice } from '../lib/signOut';
@@ -13,13 +12,14 @@ import { SettingsPage } from '../components/settings/SettingsPage';
 import { GroupLabel, SettingsButton } from '../components/settings/ui';
 import { Row } from '../components/ui/Row';
 import { unpairedRoute } from '../lib/appVariant';
+import { confirmDestructive, reportFailure } from '../lib/dialogs';
 
 export function VoiceSettings(): React.ReactElement {
   const router = useRouter();
   const signOut = async (): Promise<void> => {
     const failure = await deactivateThisDevice();
     router.replace(unpairedRoute());
-    if (failure !== null) Alert.alert('Revoke failed', failure);
+    if (failure !== null) reportFailure('Revoke', failure);
   };
   return (
     <SettingsPage title="Settings" testID="voice-settings">
@@ -36,14 +36,12 @@ export function VoiceSettings(): React.ReactElement {
               label="Sign out"
               variant="danger"
               onPress={() =>
-                Alert.alert(
-                  'Sign out of Patch Voice?',
-                  'It is removed from your account and has to be set up again to be used.',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
-                  ],
-                )
+                confirmDestructive({
+                  title: 'Sign out of Patch Voice?',
+                  message: 'It is removed from your account and has to be set up again to be used.',
+                  action: 'Sign out',
+                  onConfirm: () => void signOut(),
+                })
               }
             />
           }

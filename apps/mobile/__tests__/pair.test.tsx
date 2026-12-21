@@ -123,7 +123,7 @@ describe('Pair — welcome screen', () => {
     await actAsync(async () => {
       findHost(r.root, byTestId('pair-share')).props.onPress();
     });
-    expect(__getLastAlert()?.title).toBe('Could not share');
+    expect(__getLastAlert()?.title).toBe('Share failed');
     __resetShare();
   });
 });

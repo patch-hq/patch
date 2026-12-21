@@ -3,7 +3,6 @@
 // drops it.
 
 import React from 'react';
-import { Alert } from 'react-native';
 import { JobWithCounts } from '@patch/wire/jobs';
 import {
   blankDraft,
@@ -21,6 +20,7 @@ import { buildRecentFolders } from './folderPicker';
 import { useFolderStore } from '../stores/folderStore';
 import { useRosterRows } from '../stores/rosterIndex';
 import type { Job } from '@patch/wire/jobs';
+import { inform, reportFailure } from './dialogs';
 
 export interface JobEditor {
   draft: JobDraft;
@@ -72,7 +72,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
         setDraft(loaded);
         setFresh(loaded);
       })
-      .catch((e: Error) => Alert.alert('Failed to load job', e.message))
+      .catch((e: Error) => reportFailure('Load job', e))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
@@ -89,14 +89,14 @@ export function useJobEditor(id: string | undefined): JobEditor {
   const save = async (jobs: readonly Job[]): Promise<boolean> => {
     const first = Object.values(validateDraft(draft, jobs))[0];
     if (first) {
-      Alert.alert('Check the form', first);
+      inform('Check the form', first);
       return false;
     }
     try {
       await saveJob(api, draft);
       return true;
     } catch (e) {
-      Alert.alert(isNew ? 'Create failed' : 'Save failed', (e as Error).message);
+      reportFailure(isNew ? 'Create' : 'Save', e);
       return false;
     }
   };

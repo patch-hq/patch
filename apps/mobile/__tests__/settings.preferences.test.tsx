@@ -977,7 +977,7 @@ describe('Manager page', () => {
       findHost(r.root, byTestId('manager-clear')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toMatchObject({ title: 'Could not clear the session', message });
+    expect(__getLastAlert()).toMatchObject({ title: 'Clear the session failed', message });
   });
 
   it('address word saves a new word, and an emptied field returns to the saved one', async () => {

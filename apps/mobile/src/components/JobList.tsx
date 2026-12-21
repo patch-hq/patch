@@ -6,7 +6,7 @@
 // REST endpoints. Re-fetches on focus so returning from the editor is fresh.
 
 import React from 'react';
-import { Alert, Pressable, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Clock } from 'lucide-react-native';
 import { api } from '../api/rest';
@@ -15,6 +15,7 @@ import { EMPTY_STATES } from '../lib/emptyStates';
 import { triggerLabel } from '../lib/jobDescribe';
 import { loadCachedJobs, saveCachedJobs } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
+import { reportFailure } from '../lib/dialogs';
 
 interface JobShape {
   id: string;
@@ -65,7 +66,7 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
         saveCachedJobs(r.jobs);
         setJobs(normalise(r.jobs as Array<Record<string, unknown>>));
       })
-      .catch((e: Error) => Alert.alert('Failed to load jobs', e.message))
+      .catch((e: Error) => reportFailure('Load jobs', e))
       .finally(() => setLoading(false));
   }, []);
 
@@ -79,7 +80,7 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
     setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: on } : j)));
     const p = on ? api.enableJob(job.id) : api.disableJob(job.id);
     void p.catch((e: Error) => {
-      Alert.alert('Toggle failed', e.message);
+      reportFailure('Toggle', e);
       setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: !on } : j)));
     });
   };

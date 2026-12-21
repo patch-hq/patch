@@ -8,7 +8,7 @@
 import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import { encodePairingUri } from '@patch/wire';
 import { api } from '../../api/rest';
 import { apiUrl, getRoute } from '../../config';
@@ -19,6 +19,7 @@ import { agoLabel } from './hostSend';
 import { buildPairingPayload } from './devices/DevicesList';
 import { saveSettings } from '@patch/client';
 import { ErrorLine, Field, Muted, SettingsButton, WithSettings } from './ui';
+import { reportFailure } from '../../lib/dialogs';
 
 /** The server's own name for the APK of the latest Patch Voice, served without a version. */
 export const VOICE_APK_PATH = '/api/download/patch-voice.apk';
@@ -159,7 +160,7 @@ export function VoiceOnlyAppSection(): React.ReactElement {
                         void api
                           .revoke(d.surfaceId)
                           .then(() => usePreferencesStore.getState().load())
-                          .catch((e: Error) => Alert.alert('Revoke failed', e.message));
+                          .catch((e: Error) => reportFailure('Revoke', e));
                       }}
                     />
                   </>

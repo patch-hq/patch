@@ -17,7 +17,7 @@ import {
   usePreferencesStore,
 } from '@patch/client';
 import React from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { api } from '../../api/rest';
 import {
@@ -43,6 +43,7 @@ import { saveSettings, writeShared } from '@patch/client';
 import { ButtonRow, ErrorLine, Field, FieldLabel, RowValue, SettingsButton } from './ui';
 import { McpSignIn } from './McpSignIn';
 import { Row } from '../ui/Row';
+import { confirmDestructive } from '../../lib/dialogs';
 
 /** What the account's hosts read from each server, and the hosts that could not run one. */
 function useHostTools() {
@@ -337,19 +338,17 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
   };
 
   const remove = (): void =>
-    Alert.alert(`Remove ${name ?? ''}?`, 'Chats on every host stop getting its tools.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () => {
-          void saveSettings('MCP servers', {
-            harnessMcpServers: list.filter((s) => s.name !== name),
-          });
-          router.back();
-        },
+    confirmDestructive({
+      title: `Remove ${name ?? ''}?`,
+      message: 'Chats on every host stop getting its tools.',
+      action: 'Remove',
+      onConfirm: () => {
+        void saveSettings('MCP servers', {
+          harnessMcpServers: list.filter((s) => s.name !== name),
+        });
+        router.back();
       },
-    ]);
+    });
 
   return (
     <SettingsPage
