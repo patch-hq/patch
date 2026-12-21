@@ -21,7 +21,6 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { HostsSection } from '../src/components/settings/HostsSection';
 import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';

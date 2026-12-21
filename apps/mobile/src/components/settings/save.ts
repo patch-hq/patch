@@ -52,7 +52,7 @@ export async function writeShared(
   }
 }
 
-export type PromptSave =
+type PromptSave =
   | { ok: true }
   | {
       ok: false;

@@ -49,7 +49,7 @@ export interface SharedRow {
 }
 
 /** What an account can be changed to; the entry says how each reaches the server. */
-export interface AccountChange {
+interface AccountChange {
   label?: string;
   auto?: boolean;
   /** A new key, for a provider whose accounts take one. */

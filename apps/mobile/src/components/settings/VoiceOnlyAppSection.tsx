@@ -28,10 +28,7 @@ export const VOICE_APK_PATH = '/api/download/patch-voice.apk';
  * device should reach it (`10-auth.md` § Surface linking) — unless the account has
  * given Patch Voice an address of its own, which is the one it must use.
  */
-export function voiceAppPairingCode(
-  issued: { nonce: string; uri?: string },
-  address: string,
-): string {
+function voiceAppPairingCode(issued: { nonce: string; uri?: string }, address: string): string {
   return address.trim() === ''
     ? buildPairingPayload(issued)
     : encodePairingUri({ nonce: issued.nonce, server: address.trim() });

@@ -6,15 +6,7 @@ import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { VoicePersonEditor } from '../src/components/settings/VoiceProfilesSection';
-import {
-  renderRN,
-  findHost,
-  queryHost,
-  byTestId,
-  textOf,
-  actAsync,
-  flush,
-} from './testUtils/render';
+import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import {
@@ -46,8 +38,6 @@ function mount(el: React.ReactElement): R {
   return r;
 }
 const get = (r: R, id: string): ReturnType<typeof findHost> => findHost(r.root, byTestId(id));
-const queryTestId = (r: R, id: string): ReturnType<typeof queryHost> =>
-  queryHost(r.root, byTestId(id));
 
 beforeEach(() => {
   send.mockReset();
