@@ -6,13 +6,12 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatChips } from '../components/chips/ChatChips.js';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { api as clientApi, type ChatRow, useChatStore } from '@patch/client';
 
 vi.mock('../api/rest.js', () => ({
   api: {
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     chatJobTicks: vi.fn(async () => ({ jobs: [] })),
-    getDelegateHistory: vi.fn(async () => ({ events: [] })),
   },
 }));
 
@@ -58,7 +57,10 @@ function renderChips(items: Item[]): void {
 const chips = () => screen.queryAllByTestId('running-chip');
 
 describe('ChatChips running things', () => {
-  beforeEach(() => useChatStore.getState()._reset());
+  beforeEach(() => {
+    useChatStore.getState()._reset();
+    vi.spyOn(clientApi, 'getDelegateHistory').mockResolvedValue({ events: [] });
+  });
   afterEach(cleanup);
 
   it('draws no running chip for an idle chat', () => {

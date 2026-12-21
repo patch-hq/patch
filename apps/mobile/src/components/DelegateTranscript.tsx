@@ -6,56 +6,11 @@
 import React from 'react';
 import { View } from 'react-native';
 import { useAgent } from '../stores/running';
-import { api } from '../api/rest';
+import { useDelegateHistory } from '@patch/client';
 import { ChatMarkdown } from './ChatMarkdown';
 import { Text } from 'react-native';
 import { space, typography, useTheme } from '../lib/theme';
 import { Spinner } from './ui/Spinner';
-
-interface DelegateHistoryEvent {
-  seq: number;
-  role: 'user' | 'assistant' | 'system';
-  content: string;
-}
-
-function useDelegateHistory(
-  parentId: string,
-  delegateId: string,
-  version: string,
-): { events: DelegateHistoryEvent[]; failed: boolean } {
-  const [events, setEvents] = React.useState<DelegateHistoryEvent[]>([]);
-  const [failed, setFailed] = React.useState(false);
-  const held = React.useRef<DelegateHistoryEvent[]>([]);
-  const inFlight = React.useRef(false);
-  React.useEffect(() => {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    let cancelled = false;
-    const last = held.current.length ? held.current[held.current.length - 1]!.seq : undefined;
-    const req =
-      last === undefined
-        ? api.getDelegateHistory(parentId, delegateId)
-        : api.getDelegateHistory(parentId, delegateId, last + 1);
-    req
-      .then((r) => {
-        if (cancelled) return;
-        held.current = [...held.current, ...(r.events as unknown as DelegateHistoryEvent[])];
-        setEvents(held.current);
-        setFailed(false);
-      })
-      .catch((err: unknown) => {
-        console.error('delegate transcript load failed', { parentId, delegateId }, err);
-        if (!cancelled) setFailed(true);
-      })
-      .finally(() => {
-        inFlight.current = false;
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [parentId, delegateId, version]);
-  return { events, failed };
-}
 
 export function DelegateTranscript({
   chatId,

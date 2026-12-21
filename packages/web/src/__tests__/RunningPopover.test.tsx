@@ -7,14 +7,18 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RunningPopover, type RunningScope } from '../components/chips/RunningPopover.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
-import { useBrowserHandoffStore, useChatStore, usePreferencesStore } from '@patch/client';
+import {
+  api as clientApi,
+  useBrowserHandoffStore,
+  useChatStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
   api: {
-    getDelegateHistory: vi.fn(async () => ({ events: [{ seq: 0, role: 'user', content: 'hi' }] })),
     watchCheckIn: vi.fn(async () => ({ updated: true })),
   },
 }));
@@ -79,6 +83,9 @@ function renderList(scope: RunningScope = null): void {
 describe('RunningPopover', () => {
   const send = vi.fn();
   beforeEach(() => {
+    vi.spyOn(clientApi, 'getDelegateHistory').mockResolvedValue({
+      events: [{ seq: 0, role: 'user', content: 'hi' }],
+    });
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.setSystemTime(NOW);
     useChatStore.getState()._reset();
