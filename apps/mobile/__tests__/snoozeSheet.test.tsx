@@ -234,7 +234,7 @@ describe('the Snooze sheet', () => {
     expect(setGoalSpy).toHaveBeenCalledWith(
       'c',
       expect.objectContaining({
-        goals: [expect.objectContaining({ kind: 'prose', text: 'Ship it' })],
+        goals: [expect.objectContaining({ title: 'Ship it' })],
       }),
     );
     expect(setGoalSpy.mock.invocationCallOrder[0]!).toBeLessThan(

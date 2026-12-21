@@ -453,7 +453,7 @@ describe('Sidebar', () => {
     expect(text!.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('goal marker is working while a goal is active, met once it finishes, absent when impossible', () => {
+  it('goal marker is working while a goal is active, met once it finishes', () => {
     const base = {
       hostId: 'd1',
       permissionMode: 'bypassPermissions' as const,
@@ -467,19 +467,12 @@ describe('Sidebar', () => {
     };
     useChatStore.getState().hydrate([
       { ...base, chatId: 'c-work', name: 'a', goalSet: goalSetOf('Ship it') },
-      { ...base, chatId: 'c-met', name: 'b', goalSet: goalSetOf('Ship it', { phase: 'met' }) },
-      {
-        ...base,
-        chatId: 'c-imp',
-        name: 'c',
-        goalSet: goalSetOf('Ship it', { phase: 'impossible' }),
-      },
+      { ...base, chatId: 'c-met', name: 'b', goalSet: goalSetOf('Ship it', { phase: 'complete' }) },
     ]);
     renderInRouter();
     expect(screen.getByTestId('goal-marker-c-work')).toHaveAttribute('data-goal-state', 'working');
     expect(screen.getByTestId('goal-marker-c-met')).toHaveAttribute('data-goal-state', 'met');
     expect(screen.getByTestId('goal-marker-c-met')).toHaveClass('is-met');
-    expect(screen.queryByTestId('goal-marker-c-imp')).not.toBeInTheDocument();
   });
 
   // spec/14 § Manager — a voice note and a call as icon-only buttons with

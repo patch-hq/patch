@@ -25,7 +25,9 @@ import { registerDocs } from './docs.js';
 import { registerDecisions } from './decisions.js';
 import { installErrorHandlers } from './errors.js';
 import { installAccessLog } from '../accessLog.js';
+import { registerDelegates } from './delegates.js';
 import { registerGoals } from './goals.js';
+import { registerJudge } from './judge.js';
 import { registerHostSettings } from './hostSettings.js';
 import { registerJobs } from './jobs.js';
 import { registerWebhooks } from './webhooks.js';
@@ -93,6 +95,8 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerWebhooks(app, kit, deps);
   registerBackground(app, kit, deps);
   registerGoals(app, kit, deps);
+  registerDelegates(app, kit, deps);
+  registerJudge(app, kit, deps);
   registerBrowser(app, kit, deps);
   registerScreen(app, kit, deps);
   registerDocs(app, kit, deps);

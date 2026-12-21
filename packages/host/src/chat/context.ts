@@ -30,7 +30,7 @@ import type { EnvelopeHandler } from './envelopes.js';
 import type { ChatEvents, ChatEventsPort } from './events.js';
 import type { SessionProbe } from '../history.js';
 import type { FailureHandler } from './failure.js';
-import type { GoalJudgeInput } from './goalJudgeInput.js';
+import type { ChatSettings } from './settings.js';
 import type { GoalRunner } from './goalRunner.js';
 import type { HostFacts } from './hostFacts.js';
 import type { ChatLifecycle } from './lifecycle.js';
@@ -92,7 +92,6 @@ export interface ChatContext {
   readonly contextCapture: ContextCapture;
   readonly failures: FailureHandler;
   readonly files: ChatFiles;
-  readonly goalJudge: GoalJudgeInput;
   readonly goals: GoalRunner;
   readonly hostFacts: HostFacts;
   readonly lifecycle: ChatLifecycle;
@@ -106,6 +105,7 @@ export interface ChatContext {
   readonly permissionMode: ChatPermissionMode;
   readonly permissions: ChatPermissions;
   readonly refusals: TurnRefusals;
+  readonly settings: ChatSettings;
   readonly sideTurns: SideTurns;
   readonly snooze: ChatSnooze;
   readonly spawner: ChatSpawner;

@@ -860,17 +860,14 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     chatId: 'c1',
     goals: {
       goals: [
-        { id: 'g1', kind: 'prose', text: 'Ship it', items: [] },
+        { id: 'g1', title: 'Ship it', instructions: '', items: [] },
         {
           id: 'g2',
-          kind: 'checklist',
-          text: 'Write notes',
+          title: 'Write notes',
+          instructions: 'Check the outline',
           items: [{ id: 'i1', text: 'Outline' }],
         },
       ],
-      strictness: 'review',
-      checkInEvery: null,
-      remindEvery: { unit: 'turns', n: 3 },
     },
   },
   'chat.todos_request': {

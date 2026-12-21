@@ -193,15 +193,7 @@ export class StateEventBuilder {
     const { goalSet } = s;
     return {
       goalSet: goalSet
-        ? goalSetView(
-            goalSet,
-            goalPhase(goalSet, {
-              // A bare stop holds the goal; the turn control owns that fact, so it is read here, never copied.
-              paused: this.host.turnControl.holdsGoal(s.chatId),
-              declared: s.declaredStatus !== null || hasOpenDecisions(s),
-              awaiting: this.host.pending.awaitingOutside(s.chatId),
-            }),
-          )
+        ? goalSetView(goalSet, goalPhase(goalSet, this.host.pending.atRest(s.chatId)))
         : null,
       reminder: s.reminder,
       reminderEvery: s.reminderEvery,

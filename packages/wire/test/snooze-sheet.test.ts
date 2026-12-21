@@ -255,10 +255,7 @@ describe('runSnooze', () => {
 });
 
 const goals: GoalSetInput = {
-  goals: [{ id: 'g', kind: 'prose', text: 'finish it', items: [] }],
-  strictness: 'review',
-  checkInEvery: null,
-  remindEvery: null,
+  goals: [{ id: 'g', title: 'finish it', instructions: '', items: [] }],
 };
 
 describe('snoozeWithGoal', () => {

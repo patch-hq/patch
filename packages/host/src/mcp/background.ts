@@ -60,19 +60,13 @@ export function registerBackground(ctx: ToolCtx): void {
             'Default true: if this computer reboots while this runs, Patch starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe.',
           ),
         cwd: z.string().min(1).optional(),
-        belongsToGoal: z
-          .boolean()
-          .describe(
-            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
-          ),
       },
     },
-    async ({ belongsToGoal, checkInMinutes, ...rest }) =>
+    async ({ checkInMinutes, ...rest }) =>
       run(contract.watch, {
         body: definedOnly({
           chatId: caller.chatId,
           ...rest,
-          ownedByGoal: belongsToGoal,
           checkInSec: checkInMinutes === undefined ? undefined : checkInMinutes * 60,
         }),
       }),

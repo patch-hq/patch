@@ -121,7 +121,7 @@ export function ChatChips({
           aria-expanded={open?.kind === 'goal'}
           onClick={toggle('goal')}
         >
-          {word === 'Paused' || word === 'Needs you' ? (
+          {word === 'Check failed' ? (
             <Pause size={14} aria-hidden />
           ) : (
             <Target size={14} className="goal-icon-working" aria-hidden />

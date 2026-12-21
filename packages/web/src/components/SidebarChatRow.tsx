@@ -44,7 +44,6 @@ import {
   errorCopy,
   formatWakeAt,
   goalSetOpen,
-  goalTitle,
   rowBack,
   snoozeStateLine,
   deriveBadge,
@@ -131,7 +130,7 @@ export const ChatRowView = memo(function ChatRowView({
 }): JSX.Element {
   const badge = useSettledBadge(row);
   const goalSet = row.goalSet;
-  const goalMet = goalSet?.phase === 'met';
+  const goalMet = goalSet?.phase === 'complete';
   const hostLabel = useAmbiguousHostLabel(row);
   // The server's status in words (spec/05 § Chat status), shared with the phone and the CLI.
   const serverLabel = chatStatusLabel(row.chatStatus);
@@ -549,7 +548,7 @@ export const ChatRowView = memo(function ChatRowView({
               data-goal-state={goalMet ? 'met' : 'working'}
               title={
                 goalSet
-                  ? `Goal: ${goalTitle(goalSet.goals[Math.min(goalSet.current, goalSet.goals.length - 1)]!)}`
+                  ? `Goal: ${goalSet.goals[Math.min(goalSet.current, goalSet.goals.length - 1)]!.title}`
                   : undefined
               }
             >

@@ -6,69 +6,51 @@ import { type RowInput, useChatStore } from '@patch/client';
 
 const MINUTE = 60_000;
 
-function item(id: string, text: string, mark: GoalMark, source: 'user' | 'judge') {
-  return { id, text, source, mark, note: '' };
+function item(id: string, text: string, mark: GoalMark) {
+  return { id, text, mark, note: '' };
 }
 
-function goal(
-  id: string,
-  kind: GoalView['kind'],
-  text: string,
-  items: GoalView['items'],
-  outcome: GoalView['outcome'] = null,
-): GoalView {
-  return { id, kind, text, title: kind === 'prose' ? text : null, items, outcome };
+function goal(id: string, title: string, items: GoalView['items'], complete = false): GoalView {
+  return { id, title, instructions: '', items, judgeChatId: null, complete };
 }
 
 function set(overrides: Partial<GoalSetView> & Pick<GoalSetView, 'goals' | 'phase'>): GoalSetView {
-  return {
-    strictness: 'review',
-    checkInEvery: null,
-    remindEvery: null,
-    current: 0,
-    checks: 1,
-    startedAt: Date.now() - 4 * MINUTE,
-    ...overrides,
-  };
+  return { current: 0, lastCheck: null, startedAt: Date.now() - 4 * MINUTE, ...overrides };
 }
 
 /** One goal being worked on: the row the task-bar and status-list chats carry. */
-export const workingGoal = (text = 'Get the search index rebuilding nightly'): GoalSetView =>
+export const workingGoal = (title = 'Get the search index rebuilding nightly'): GoalSetView =>
   set({
     phase: 'working',
     goals: [
-      goal('g1', 'prose', text, [
-        item('i1', 'Nightly job scheduled', 'open', 'judge'),
-        item('i2', 'Test run passes', 'open', 'judge'),
+      goal('g1', title, [
+        item('i1', 'Nightly job scheduled', 'open'),
+        item('i2', 'Test run passes', 'open'),
       ]),
     ],
   });
 
 const sequence = (): GoalSetView =>
   set({
-    phase: 'needs_you',
+    phase: 'waiting',
     goals: [
-      goal('g1', 'checklist', 'Cadence in-chat calls designed, and I have approved the Pad', [
-        item('c1', 'Call screens published as a Pad', 'done', 'user'),
-        item('c2', 'My answers to the open questions', 'needs_you', 'user'),
-        item('c3', 'I approve the Pad', 'open', 'user'),
+      goal('g1', 'Cadence in-chat calls designed, and I have approved the Pad', [
+        item('c1', 'Call screens published as a Pad', 'done'),
+        item('c2', 'My answers to the open questions', 'open'),
+        item('c3', 'I approve the Pad', 'open'),
       ]),
-      goal('g2', 'prose', 'Cadence in-chat calls built and live on dev7', [
-        item('c4', 'PLTFND ticket created and In Progress', 'open', 'judge'),
-        item('c5', 'Deployed to dev7 and tested end to end', 'open', 'judge'),
+      goal('g2', 'Cadence in-chat calls built and live on dev7', [
+        item('c4', 'PLTFND ticket created and In Progress', 'open'),
+        item('c5', 'Deployed to dev7 and tested end to end', 'open'),
       ]),
     ],
   });
 
 const met = (): GoalSetView =>
   set({
-    phase: 'met',
+    phase: 'complete',
     endedAt: Date.now() - MINUTE,
-    current: 1,
-    checks: 3,
-    goals: [
-      goal('g1', 'prose', 'Release the APK', [item('i1', 'APK published', 'done', 'judge')], 'met'),
-    ],
+    goals: [goal('g1', 'Release the APK', [item('i1', 'APK published', 'done')], true)],
   });
 
 const long = (): GoalSetView =>
@@ -77,10 +59,9 @@ const long = (): GoalSetView =>
     goals: ['Spec written', 'Built and deployed', 'Verified end to end'].map((title, g) =>
       goal(
         `g${g}`,
-        'checklist',
         title,
         Array.from({ length: 4 }, (_, i) =>
-          item(`g${g}i${i}`, `${title}: step ${i + 1}`, g === 0 && i < 2 ? 'done' : 'open', 'user'),
+          item(`g${g}i${i}`, `${title}: step ${i + 1}`, g === 0 && i < 2 ? 'done' : 'open'),
         ),
       ),
     ),
@@ -188,7 +169,8 @@ export function seedGoalChats(): void {
       title: 'Cadence in-chat calls designed',
       done: 1,
       total: 3,
-      ask: { question: 'Did you review the Pad?', answer: 'Not yet, answering now.' },
+      verdict: 'not_complete',
+      message: 'The open questions are not answered yet.',
     },
   });
   applyEvent({

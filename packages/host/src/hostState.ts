@@ -101,14 +101,13 @@ const HostStateFile = z
     /** The last `managerFolder` the server sent (spec/06 § Manager prompt and folder). Absent until the first one. */
     managerFolder: z.string().optional(),
     /**
-     * The goal judge's settings (`shared` → `goalModel`, `goalStringency`,
+     * The goal judge's settings (`shared` → `goalModel`,
      * spec/04 § Goals), kept so a host that restarts before the server's first
      * push still judges goals the way Settings says. Absent means the built-in
      * defaults stand.
      */
     watchCheckInMinutes: z.number().int().positive().optional(),
     goalModel: z.string().min(1).optional(),
-    goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]).optional(),
     autoJobs: AutoJobSettings.optional(),
     /** The shared `limitBehaviour` as last applied (spec/10 § When an account hits a limit). */
     limitBehaviour: LimitBehaviour.optional(),

@@ -8,7 +8,7 @@ import type {
   PendingWake,
   RunningItem,
 } from './events.js';
-import { GOAL_PHASE_LABEL, goalPosition, goalTitle, type GoalSetView } from './goals.js';
+import { GOAL_PHASE_LABEL, goalPosition, type GoalSetView } from './goals.js';
 import { count } from './plural.js';
 import { creditPause } from './turn-states.js';
 import { formatWakeAt } from './snooze-format.js';
@@ -184,16 +184,13 @@ export interface ChatStatusInput {
   artifacts: readonly ArtifactRef[];
 }
 
-/** The word on the goal chip: the set's phase, except that an archived chat has put its goal on hold. */
+/** The word on the goal chip: the set's phase. */
 export function goalStateWord(
-  input: Pick<ChatStatusInput, 'status' | 'goalSet'>,
+  input: Pick<ChatStatusInput, 'goalSet'>,
 ): (typeof GOAL_PHASE_LABEL)[keyof typeof GOAL_PHASE_LABEL] {
   const set = input.goalSet;
   if (!set) throw new Error('goalStateWord: the chat has no goal');
-  const open = set.phase !== 'met' && set.phase !== 'impossible';
-  return input.status === 'archived' && open
-    ? GOAL_PHASE_LABEL.paused
-    : GOAL_PHASE_LABEL[set.phase];
+  return GOAL_PHASE_LABEL[set.phase];
 }
 
 type Fields = Pick<StatusEntry, 'text' | 'count' | 'warn'>;
@@ -222,9 +219,9 @@ const entriesOf: Record<ChatStatusKind, (i: ChatStatusInput, now: number) => Sta
     const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
     const position = goalPosition(set);
     return one('goal', {
-      text: goalTitle(shown),
+      text: shown.title,
       ...(position !== null ? { count: position } : {}),
-      warn: set.phase === 'paused' || set.phase === 'needs_you',
+      warn: set.phase === 'check_failed',
     });
   },
   tasks: (i) => {

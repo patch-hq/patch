@@ -4,7 +4,6 @@
 // off the chat's row, so it goes the moment the ask is resolved.
 
 import type { JSX } from 'react';
-import { goalSetOpen, goalTitle } from '@patch/wire';
 import { useChatStore, isAskOutstanding, pressAskDone, pressAskReject } from '@patch/client';
 import { ActionText } from './AskHumanCard.js';
 
@@ -12,8 +11,6 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
   const row = useChatStore((s) => s.chats[chatId]);
   if (!row || !isAskOutstanding(row) || !row.statusSummary) return null;
   const lines = row.statusItems?.length ? row.statusItems : [row.statusSummary];
-  const set = row.goalSet;
-  const asking = set && goalSetOpen(set) && set.phase === 'needs_you' ? set : null;
   return (
     <div className="needs-you-wrap">
       <div
@@ -24,11 +21,6 @@ export function NeedsYouBar({ chatId }: { chatId: string }): JSX.Element | null 
       >
         <div className="ny-head">
           <span>Needs you</span>
-          {asking && (
-            <span className="src">
-              Goal: {goalTitle(asking.goals[Math.min(asking.current, asking.goals.length - 1)]!)}
-            </span>
-          )}
         </div>
         <ul className="g-list" data-testid="needs-you-text">
           {lines.map((line, i) => (

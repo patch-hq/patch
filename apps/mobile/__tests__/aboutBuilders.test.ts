@@ -35,7 +35,7 @@ describe('about builders', () => {
     expect(goal?.id).toBe('goal');
     expect(goal?.summary).toBe('Ship it');
     expect(goal?.warn).toBe(false);
-    const s = ctx({ goalSet: goalSetFixture({ phase: 'needs_you' }) });
+    const s = ctx({ goalSet: goalSetFixture({ phase: 'check_failed' }) });
     const [stuck] = aboutItems(entries(s), s);
     expect(stuck?.warn).toBe(true);
   });

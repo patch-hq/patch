@@ -1,20 +1,16 @@
-import { usePreference } from '@patch/client';
 import React, { useReducer } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import {
   goalEditorFrom,
   goalEditorInput,
-  goalEditorIsAdvanced,
   goalEditorProblems,
   goalEditorReduce,
-  strictnessFromSetting,
   type GoalSetInput,
   type GoalSetView,
 } from '@patch/wire';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { GoalCard } from './GoalCard';
-import { GoalOptions } from './GoalOptions';
 import { SheetHeader } from '../ui/SheetHeader';
 
 interface FormProps {
@@ -27,38 +23,31 @@ interface FormProps {
 }
 
 /** The editor with its own state and a Cancel / confirm footer; the sheet and the snooze step both wrap it. */
-export function GoalEditorForm(props: FormProps): React.ReactElement {
-  const stringency = usePreference((p) => p.goalStringency);
-  return <LoadedForm {...props} strictness={strictnessFromSetting(stringency)} />;
-}
-
-function LoadedForm({
+export function GoalEditorForm({
   source,
   text,
   heading,
   confirmLabel,
   onConfirm,
   onCancel,
-  strictness,
-}: FormProps & { strictness: ReturnType<typeof strictnessFromSetting> }): React.ReactElement {
+}: FormProps): React.ReactElement {
   const colors = useTheme();
   const [state, dispatch] = useReducer(goalEditorReduce, undefined, () =>
     goalEditorFrom(source, {
       id: randomUUID(),
-      strictness,
-      ...(text !== undefined ? { text } : {}),
+      ...(text !== undefined ? { title: text } : {}),
     }),
   );
   const problems = goalEditorProblems(state);
-  const advanced = goalEditorIsAdvanced(state);
+  const several = state.goals.length > 1;
   return (
     <View style={{ gap: space.md }}>
-      {heading ? <SheetHeader title={advanced ? 'Goals' : 'Goal'} /> : null}
+      {heading ? <SheetHeader title={several ? 'Goals' : 'Goal'} /> : null}
       {state.goals.map((goal, i) => (
         <GoalCard
           key={goal.id}
           goal={goal}
-          number={advanced ? i + 1 : null}
+          number={several ? i + 1 : null}
           removable={state.goals.length > 1}
           dispatch={dispatch}
         />
@@ -72,7 +61,6 @@ function LoadedForm({
           + Add goal
         </Text>
       </Pressable>
-      <GoalOptions state={state} dispatch={dispatch} />
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.md }}>
         <Pressable testID="goal-cancel" accessibilityRole="button" onPress={onCancel}>
           <Text style={{ ...typography.label, color: colors.ink2, padding: space.md }}>Cancel</Text>

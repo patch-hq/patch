@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
-import { StoredGoalSet, migrateGoalMeta } from './chat/goalSet.js';
+import { StoredGoalSet, migrateGoalSet } from './chat/goalSet.js';
 import { StoredDecision } from './chat/decisions.js';
 import {
   ChatActivity,
@@ -489,6 +489,11 @@ export const ChatMeta = z
         callId: z.string().min(1).optional(),
         /** The user paused it: idle and alive, not settled, until a turn runs again. */
         userPaused: z.boolean().optional(),
+        /** Set when this is the judge chat of one of the parent's goals (spec/04 § Goals): it reports through its verdict, not to the parent as a turn. */
+        judge: z
+          .object({ goalId: z.string().min(1) })
+          .strict()
+          .optional(),
       })
       .strict()
       .optional(),
@@ -625,7 +630,7 @@ export function createMetaStore(patchHome: string): MetaStore {
       const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
       rest['pendingTurn'] = kept;
     }
-    return renameLegacyKeys(migrateGoalMeta(withRootBranch(rest as unknown as NewChatMeta)));
+    return renameLegacyKeys(migrateGoalSet(withRootBranch(rest as unknown as NewChatMeta)));
   }
 
   /**

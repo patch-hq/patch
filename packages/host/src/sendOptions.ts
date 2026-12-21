@@ -46,7 +46,13 @@ export interface SpawnChatOptions {
    * rather than an ordinary chat (spec/06 § Cross-chat tools —
    * patch_delegate). Stamped onto `meta.subagent` and never cleared.
    */
-  subagent?: { parentChatId: string; label: string; disallowedTools?: string[]; callId?: string };
+  subagent?: {
+    parentChatId: string;
+    label: string;
+    disallowedTools?: string[];
+    callId?: string;
+    judge?: { goalId: string };
+  };
   /**
    * The chat whose `patch_spawn` is creating this one. Stamped onto
    * `meta.spawnedByChatId` and announced as `parentChatId` on `chat.spawned`.

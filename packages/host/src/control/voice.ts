@@ -125,7 +125,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       daemon.wakes.schedule(callerChatId, {
         message: 'The time you were waiting for has passed. Carry on.',
         at: new Date(resumeAt).toISOString(),
-        ownedByGoal: true,
       });
     }
     emitWire({

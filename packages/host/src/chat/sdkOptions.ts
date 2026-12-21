@@ -26,6 +26,7 @@ export type SdkOptionsHost = ChatPart<
   | 'contextCapture'
   | 'chatEvents'
   | 'pump'
+  | 'goals'
 >;
 
 export interface TurnSdkInputs {
@@ -87,6 +88,7 @@ export async function buildSdkOptions(
     ...(state.model !== undefined ? { model: state.model } : {}),
     ...(state.effort !== undefined ? { effort: state.effort } : {}),
     permissionMode: i.permissionMode,
+    ...host.goals.judges.runOptions(chatId),
     // Talking to the user is the parent's job, so a subagent never gets the tools that do it.
     disabledTools: host.disabledTools(chatId, state.disabledTools),
     ...(subject.durableId !== undefined
@@ -110,7 +112,8 @@ export async function buildSdkOptions(
     ...(appended.length > 0 ? { toolsPrompt: joinAppended(appended) } : {}),
     ...(harness.skills !== undefined ? { skills: harness.skills } : {}),
     ...(harness.memoryEnabled !== undefined ? { memoryEnabled: harness.memoryEnabled } : {}),
-    extraMcpServers: await host.extraMcpServers(state.folder),
+    // A judge reads the record and nothing else: no tool of the user's own servers reaches it.
+    extraMcpServers: state.subagent?.judge ? [] : await host.extraMcpServers(state.folder),
     ...(harness.patchMcpEnabled === false ? { patchMcpOff: true } : {}),
   };
   // What the agent is about to be handed, recorded from the same pieces the string above is joined from.

@@ -149,6 +149,7 @@ export class ChatLifecycle {
     if (!this.moveTo(chatId, deleted ? 'deleted' : 'active', false)) return;
     if (deleted) {
       await this.stopAllWork(chatId);
+      await this.host.goals.retire(chatId);
       await this.host.sessionTurns.close(chatId, 'delete');
       this.host.browser.closeForChat(chatId);
     }
@@ -201,7 +202,6 @@ export class ChatLifecycle {
       if (rec.status === 'running') host.watch.stop(chatId, rec.taskId);
     }
     host.parks.clear(chatId);
-    host.goals.stop(chatId);
     host.recovery.unpark(chatId);
     host.pump.persistPendingTurn(chatId);
     await host.sideTurns.cancelAll(chatId);
@@ -214,7 +214,11 @@ export class ChatLifecycle {
     }
     if (this.host.wake.peek(chatId) !== null) lines.push('scheduled wake');
     for (const m of this.host.metaStore.list()) {
-      if (m.subagent?.parentChatId === chatId && m.subagent.outcome === undefined) {
+      if (
+        m.subagent?.parentChatId === chatId &&
+        m.subagent.outcome === undefined &&
+        m.subagent.judge === undefined
+      ) {
         lines.push(`subagent "${m.subagent.label}"`);
       }
     }

@@ -11,13 +11,12 @@ const idle = {
 };
 
 const goalSetWith = (phase: GoalPhase): GoalSetView => ({
-  goals: [{ id: 'g1', kind: 'prose', text: 'ship it', title: null, items: [], outcome: null }],
-  strictness: 'trust',
-  checkInEvery: null,
-  remindEvery: null,
+  goals: [
+    { id: 'g1', title: 'ship it', instructions: '', items: [], judgeChatId: null, complete: false },
+  ],
   current: 0,
   phase,
-  checks: 0,
+  lastCheck: null,
   startedAt: 1,
 });
 
@@ -46,7 +45,7 @@ describe('pendingWork', () => {
   });
 
   it('ignores a finished goal set', () => {
-    expect(pendingWork({ ...idle, goalSet: goalSetWith('met') }).goal).toBeNull();
+    expect(pendingWork({ ...idle, goalSet: goalSetWith('complete') }).goal).toBeNull();
   });
 
   it('reports a wake, a loop and a running turn as cancelled by archive', () => {

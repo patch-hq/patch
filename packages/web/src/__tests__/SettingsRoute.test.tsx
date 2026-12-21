@@ -418,16 +418,6 @@ describe('Settings → Goals (account-wide)', () => {
     expect(screen.queryByTestId('prompt-goal.judge.guidance-edit')).toBeNull();
   });
 
-  it('shows the stringency as 2 by default and writes the one picked', async () => {
-    const server = preferencesServer(() => ({ ...requirePreferences() }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    renderSettings('/settings/goals');
-    await screen.findByTestId('goal-stringency');
-    expect(screen.getByTestId('goal-stringency-2')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('goal-stringency-3'));
-    await waitFor(() => expect(server.writes).toEqual([{ goalStringency: 3 }]));
-  });
-
   it('shows Sonnet 5.5 as the judge model, kept as an option', async () => {
     const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));

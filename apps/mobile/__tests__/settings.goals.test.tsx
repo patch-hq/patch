@@ -80,16 +80,6 @@ describe('Settings → Goals', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ goalModel: 'claude-opus-5' });
   });
 
-  it('shows the default judge and writes the level tapped', async () => {
-    const r = mount(<SettingsPageView pageId="goals" />);
-    expect(get(r, 'goal-stringency-2').props.accessibilityState).toMatchObject({ selected: true });
-    await actAsync(async () => {
-      get(r, 'goal-stringency-3').props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ goalStringency: 3 });
-  });
-
   it('links the judge instructions and the extra guidance into Prompts', async () => {
     const r = mount(<SettingsPageView pageId="goals" />);
     expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('None');

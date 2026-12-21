@@ -6,7 +6,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, findHost, queryHost, byTestId, hasText } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { useChatStore } from '@patch/client';
-import { goalSetFixture } from './testUtils/goalSet';
 import { NeedsYouCard } from '../src/components/chat/NeedsYouCard';
 import { mockClientApi } from './testUtils/mockClientApi';
 
@@ -50,12 +49,6 @@ describe('NeedsYouCard', () => {
     seed({ statusItems: undefined });
     const r = renderRN(<NeedsYouCard chatId="c1" />);
     expect(hasText(findHost(r.root, byTestId('needs-you-text')), 'Six questions')).toBe(true);
-  });
-
-  it('names the goal when a goal item is what needs the user', () => {
-    seed({ goalSet: goalSetFixture({ phase: 'needs_you' }) });
-    const r = renderRN(<NeedsYouCard chatId="c1" />);
-    expect(hasText(findHost(r.root, byTestId('needs-you-card')), 'Goal: Ship it')).toBe(true);
   });
 
   it('is absent unless the agent declared a question', () => {

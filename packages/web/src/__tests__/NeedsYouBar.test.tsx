@@ -6,7 +6,6 @@ import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { useChatStore } from '@patch/client';
 import { api } from '@patch/client';
-import { goalSetOf } from '@patch/client/testing';
 import { mockClientApi } from './mockClientApi.js';
 
 mockClientApi({
@@ -41,7 +40,7 @@ describe('NeedsYouBar', () => {
     expect(api.askDone).toHaveBeenCalledWith('c1');
   });
 
-  it('lists each item on its own line, with the goal that needs you', () => {
+  it('lists each item on its own line, one per line', () => {
     seed('question', 'Two questions', true);
     useChatStore.setState((st) => ({
       chats: {
@@ -49,7 +48,6 @@ describe('NeedsYouBar', () => {
         c1: {
           ...st.chats['c1']!,
           statusItems: ['Video or audio?', 'Cloud or self-hosted?'],
-          goalSet: goalSetOf('Ship the calls', { phase: 'needs_you' }),
         } as never,
       },
     }));
@@ -59,7 +57,6 @@ describe('NeedsYouBar', () => {
       expect.stringContaining('Video or audio?'),
       expect.stringContaining('Cloud or self-hosted?'),
     ]);
-    expect(screen.getByTestId('needs-you-bar')).toHaveTextContent('Goal: Ship the calls');
   });
 
   it('shows the headline as the one line when the ask lists no items', () => {

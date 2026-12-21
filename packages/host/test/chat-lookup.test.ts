@@ -93,12 +93,7 @@ const peekChat = vi.fn(async (chatId: string, _caller: string) => ({
   hostId: chatId === 'c-remote' ? 'host-laptop' : 'host-here',
   statusSummary: 'Drafting the planting plan',
   goalSet: goalSetView(
-    applyGoalInput(
-      null,
-      goalSetOf([{ text: 'A plan for spring' }], { strictness: 'review' }),
-      NOW,
-      0,
-    ),
+    applyGoalInput(null, goalSetOf([{ text: 'A plan for spring' }]), NOW),
     'working',
   ),
   todos: [

@@ -18,24 +18,15 @@ PRECEDENCE when instructions pull against each other:
 Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpoints of the same kind.
 
 EXTRA GUIDANCE FROM THE USER (follows the rules above):
+
 Be sceptical about anything the agent says it will do later.
 
+Check the changelog file itself.
+
 GOALS, in order:
-1. Ship the release  <- the goal you are judging
+Ship the release  <- the goal you are judging
    - [done] Tests pass (id i1) — ran them
    - [open] Changelog written (id i2)
-2. Tidy the docs folder
-   Tidy the docs folder
-
-BACKGROUND TASKS (verified by the host, not the agent):
-Running or pending now:
-- RUNNING watch: build
-Recently ended:
-- ended watch: lint: completed (exit 0)
-If the agent says it is waiting on a monitor, background task, delegated agent or wake, that wait is only valid when one is listed above as running or pending. If none is, the wait is invalid: mark it open and tell the agent to check the finished task's output and carry on.
-
-THE AGENT'S LATEST MESSAGE (any blockers it states are given here):
-I have written the tests; the changelog is next.
 
 Judge the goal against the goals above. Work the user did not ask for is not unmet: if the agent reports a problem that lies outside the goals (for example a design bug a test turned up) and says it is leaving it, that does not make the goal open. If it names a blocker that stops the in-scope work and only the user can clear it, mark it needs_you with that blocker as the reason (impossible is only for a goal no one could ever meet), rather than open.
 

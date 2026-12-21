@@ -164,6 +164,11 @@ export class ChatDecisions {
   }
 
   /** Newest first, for `patch_decisions`. */
+  /** Whether the chat has a needs-you card open. */
+  hasOpenCard(chatId: string): boolean {
+    return hasOpenDecisions(this.host.chatState.require(chatId));
+  }
+
   list(chatId: string): StoredDecision[] {
     return [...this.host.chatState.require(chatId).decisions].reverse();
   }

@@ -80,7 +80,7 @@ import {
   VoiceProfile,
 } from './voice-profiles.js';
 import { DEFAULT_MEETING_MODEL } from './meeting-prompts.js';
-import { DEFAULT_GOAL_MODEL, DEFAULT_GOAL_STRINGENCY } from './goal-prompt.js';
+import { DEFAULT_GOAL_MODEL } from './goal-prompt.js';
 import {
   DEFAULT_MEETING_RESEARCH_SECONDS,
   DEFAULT_MEETING_SETTINGS,
@@ -1019,8 +1019,7 @@ export const ChatMessageEvent = z
     /**
      * Present ONLY on a user-role turn the host fired because the chat's
      * goal runner started itself (spec/04 § Goals): `started` when a goal
-     * begins, `continue` after a ruling that is not met, `question` when the
-     * judge asks the agent something. Absent on records written before the field. The turn's `content` IS `reason`,
+     * begins, `continue` after a check that finds it not complete. Absent on records written before the field. The turn's `content` IS `reason`,
      * verbatim.
      */
     goalTrigger: z
@@ -3066,8 +3065,6 @@ export const SharedSettings = z
     watchCheckInMinutes: z.number().int().positive(),
     /** The model that judges every chat's goal, whichever provider the chat runs on. */
     goalModel: z.string().min(1),
-    /** How far the judge looks: 1 starts from the last message, 2 from the recent chat, 3 checks every resource. It verifies before ruling at every level. */
-    goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
      * The account's IANA time zone (spec/01 § Settings): what every time an
      * agent or the voice is shown is told in, and what the rotation time and
@@ -3563,7 +3560,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   meetingResearchSeconds: DEFAULT_MEETING_RESEARCH_SECONDS,
   watchCheckInMinutes: DEFAULT_WATCH_CHECK_IN_MINUTES,
   goalModel: DEFAULT_GOAL_MODEL,
-  goalStringency: DEFAULT_GOAL_STRINGENCY,
   timezone: '',
   addressWord: 'patch',
   reach: 'notify',

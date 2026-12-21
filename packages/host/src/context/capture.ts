@@ -39,7 +39,7 @@ import {
   type McpServerListing,
   type ParsedInit,
 } from './manifest.js';
-import { ContextStore, sha256, type JudgeRulingRecord } from './store.js';
+import { ContextStore } from './store.js';
 
 export type ContextCaptureHost = ChatPart<'chatLog' | 'harnessConfig' | 'events' | 'metaStore'>;
 
@@ -50,14 +50,6 @@ export interface TurnCapture {
   pieces: readonly AppendedPiece[];
   /** The user's edits of the Patch tools' text, as validated for this turn. */
   toolEdits: Readonly<Record<string, string>>;
-}
-
-/** What the goal judge was asked, as the evaluator reports it just before it asks. */
-export interface JudgeAsked {
-  model: string;
-  strictness: string;
-  prompt: string;
-  tools: string[];
 }
 
 interface PerChat {
@@ -248,78 +240,9 @@ export class ContextCapture {
     return true;
   }
 
-  // ---------- the goal judge ----------
-
-  /** A callback for the judge's evaluator to report what it asks; bound to the chat it judges. */
-  judgeSink(chatId: string): (asked: JudgeAsked) => void {
-    return (asked) => {
-      this.judgeAsked(chatId, asked);
-    };
-  }
-
-  /**
-   * Record what the judge was asked. Returns the seq of the `chat.judge_ruling` entry it wrote,
-   * or null when none was written, so the goal runner can tell its own bookkeeping apart from
-   * the chat moving on.
-   */
-  judgeAsked(chatId: string, asked: JudgeAsked): number | null {
-    const at = this.host.now();
-    const throughSeq = this.host.chatLog.recordedHighWater(chatId);
-    const id = `${at}-${sha256(asked.prompt).slice(0, 8)}`;
-    const base = {
-      id,
-      at,
-      model: asked.model,
-      strictness: asked.strictness,
-      tools: asked.tools,
-      // The history file is not stored: it is rebuilt from the chat's record up to this point.
-      history: asked.tools.includes('Read') ? { chatId, throughSeq } : null,
-    };
-    try {
-      const { hash, bytes } = this.store.put(asked.prompt);
-      this.store.addJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
-      return this.announceJudge(chatId, { ...base, promptHash: hash, promptBytes: bytes });
-    } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      this.host.logger.error({ chatId, err: error }, 'judge capture failed');
-      try {
-        const failed = { ...base, promptHash: null, promptBytes: 0, error };
-        this.store.addJudge(chatId, failed);
-        return this.announceJudge(chatId, failed);
-      } catch (storeErr) {
-        this.host.logger.error(
-          { chatId, err: (storeErr as Error).message },
-          'judge capture failure could not be recorded either',
-        );
-        return null;
-      }
-    }
-  }
-
-  /** Tell the surfaces a ruling's received context exists, so a goal row can link to it. */
-  private announceJudge(chatId: string, ruling: JudgeRulingRecord): number {
-    const seq = this.host.events.nextSeq(chatId);
-    this.host.events.emit({
-      type: 'chat.judge_ruling',
-      chatId,
-      seq,
-      rulingId: ruling.id,
-      at: ruling.at,
-      model: ruling.model,
-      strictness: ruling.strictness,
-      ...(ruling.promptHash === null ? {} : { promptHash: ruling.promptHash }),
-      promptBytes: ruling.promptBytes,
-      tools: ruling.tools,
-      history: ruling.history,
-      ...(ruling.error === undefined ? {} : { error: ruling.error }),
-      createdAt: this.host.now(),
-    });
-    return seq;
-  }
-
   // ---------- serving ----------
 
-  /** The text behind a hash the chat's manifests (or judge rulings) name, or null when this host does not hold it for the chat. */
+  /** The text behind a hash the chat's manifests name, or null when this host does not hold it for the chat. */
   readText(chatId: string, hash: string): Buffer | null {
     return this.store.holds(chatId, hash) ? this.store.read(hash) : null;
   }

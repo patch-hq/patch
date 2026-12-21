@@ -23,7 +23,6 @@ const KEPT = {
   chatNameInterval: 'defaulted',
   autoJobs: 'defaulted',
   managerContextWindow: 'defaulted',
-  goalStringency: 'defaulted',
   goalModel: 'defaulted',
   watchCheckInMinutes: 'defaulted',
   limitBehaviour: 'defaulted',

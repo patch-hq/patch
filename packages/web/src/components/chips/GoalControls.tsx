@@ -1,13 +1,9 @@
 import type { JSX } from 'react';
 import {
-  GOAL_PAUSED_BY_STOP_TEXT,
-  GOAL_STRICTNESS_LABELS,
-  count,
   formatRunElapsed,
   goalPosition,
   goalSetOpen,
   goalStateWord,
-  goalTitle,
   type GoalMark,
   type GoalSetView,
   type GoalView,
@@ -15,16 +11,16 @@ import {
 import { type ChatRow, useNow } from '@patch/client';
 import { setGoal } from '../goal/setGoal.js';
 
-const MARK_GLYPH: Record<GoalMark, string> = { open: '○', done: '✓', needs_you: '○' };
+const MARK_GLYPH: Record<GoalMark, string> = { open: '○', done: '✓' };
 
 function Goals({ set }: { set: GoalSetView }): JSX.Element {
   return (
     <ul className="g-seq" data-testid="goal-list">
       {set.goals.map((goal: GoalView, i) => (
         <li key={goal.id} className={i === set.current ? 'cur' : ''} data-testid="goal-list-goal">
-          <span className="m">{goal.outcome === 'met' ? '✓' : '○'}</span>
+          <span className="m">{goal.complete ? '✓' : '○'}</span>
           <span>
-            {goalTitle(goal)}
+            {goal.title}
             {goal.items.length > 0 && (
               <ul className="sub">
                 {goal.items.map((item) => (
@@ -46,13 +42,6 @@ function Goals({ set }: { set: GoalSetView }): JSX.Element {
   );
 }
 
-function stateNote(row: ChatRow, word: ReturnType<typeof goalStateWord>): string | null {
-  if (word !== 'Paused') return null;
-  return row.status === 'archived'
-    ? 'This chat is archived. Unarchive it to resume.'
-    : GOAL_PAUSED_BY_STOP_TEXT;
-}
-
 /** The goals with their checklists and marks, and the set's own controls. */
 export function GoalControls({
   row,
@@ -65,7 +54,6 @@ export function GoalControls({
 }): JSX.Element {
   const now = useNow(true);
   const word = goalStateWord(row);
-  const note = stateNote(row, word);
   const position = goalPosition(set);
   return (
     <div className="goal-controls" data-testid="goal-controls">
@@ -86,14 +74,8 @@ export function GoalControls({
       <div className="goal-controls-goal">
         <Goals set={set} />
       </div>
-      {note ? <div data-testid="goal-banner-note">{note}</div> : null}
       <div className="muted" data-testid="goal-banner-meta">
-        {[
-          formatRunElapsed(set.startedAt, set.endedAt ?? now),
-          count(set.checks, 'check'),
-          GOAL_STRICTNESS_LABELS[set.strictness].label,
-          position,
-        ]
+        {[formatRunElapsed(set.startedAt, set.endedAt ?? now), word, position]
           .filter((m) => m !== null)
           .join(' · ')}
       </div>

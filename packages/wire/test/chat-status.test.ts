@@ -22,18 +22,15 @@ const goalSet = (
 ): GoalSetView => ({
   goals: titles.map((text, i) => ({
     id: `g${i}`,
-    kind: 'prose',
-    text,
-    title: null,
+    title: text,
+    instructions: '',
     items: [],
-    outcome: null,
+    judgeChatId: null,
+    complete: false,
   })),
-  strictness: 'review',
-  checkInEvery: null,
-  remindEvery: null,
   current: over.current ?? 0,
   phase: over.phase ?? 'working',
-  checks: 0,
+  lastCheck: null,
   startedAt: NOW,
 });
 
@@ -117,9 +114,8 @@ describe('describeChatStatus', () => {
     expect(e[0]!.warn).toBe(true);
   });
 
-  it('warns on a goal that is paused or needs the person', () => {
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'paused' }) })[0]!.warn).toBe(true);
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'needs_you' }) })[0]!.warn).toBe(true);
+  it('warns on a goal whose check failed', () => {
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'check_failed' }) })[0]!.warn).toBe(true);
     expect(describe_({ goalSet: goalSet(['g'], { phase: 'waiting' }) })[0]!.warn).toBe(false);
   });
 
@@ -262,25 +258,15 @@ describe('artifact entries', () => {
 });
 
 describe('goalStateWord', () => {
-  const word = (phase: GoalPhase, status: 'active' | 'archived' = 'active') =>
-    goalStateWord({ status, goalSet: goalSet(['g'], { phase }) });
+  const word = (phase: GoalPhase) => goalStateWord({ goalSet: goalSet(['g'], { phase }) });
 
   it('is the set phase', () => {
     expect(word('working')).toBe('Working');
-    expect(word('needs_you')).toBe('Needs you');
     expect(word('waiting')).toBe('Waiting');
-    expect(word('paused')).toBe('Paused');
-    expect(word('met')).toBe('Met');
-    expect(word('impossible')).toBe('Impossible');
-  });
-  it('is Paused when archived while the goal is open', () => {
-    expect(word('needs_you', 'archived')).toBe('Paused');
-    expect(word('waiting', 'archived')).toBe('Paused');
-  });
-  it('keeps a finished goal’s outcome when archived', () => {
-    expect(word('met', 'archived')).toBe('Met');
+    expect(word('check_failed')).toBe('Check failed');
+    expect(word('complete')).toBe('Complete');
   });
   it('refuses a chat with no goal', () => {
-    expect(() => goalStateWord({ status: 'active', goalSet: null })).toThrow();
+    expect(() => goalStateWord({ goalSet: null })).toThrow();
   });
 });

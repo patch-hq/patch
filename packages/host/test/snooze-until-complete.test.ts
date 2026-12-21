@@ -12,7 +12,7 @@ import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { goalSetOf } from '../src/chat/goalSet.js';
-import { item, ruling } from './support/goalHarness.js';
+import { goalHarness, verdict } from './support/goalHarness.js';
 import { withSessions } from './support/sessions.js';
 
 const T0 = 1_700_000_000_000;
@@ -109,31 +109,21 @@ describe('Snooze until complete', () => {
   });
 
   it('stays snoozed between goals of a set, wakes when the last one is cleared', async () => {
-    const { backend, release } = gated();
-    release();
-    const { daemon, folder } = setup(
-      backend,
-      undefined,
-      async (i: { goals: Array<{ items: Array<{ id: string }> }>; current: number }) =>
-        i.current === 2
-          ? ruling([item('open', 'Third')])
-          : ruling([item('done', `step ${i.current}`)]),
-    );
-    const id = await daemon.spawner.spawn({ folder });
-    await daemon.goals.set(
+    let n = 0;
+    const h = goalHarness(() => (++n < 3 ? verdict('complete') : verdict('waiting', 'Third')));
+    const id = await h.daemon.spawner.spawn({ folder: h.folder });
+    await h.daemon.goals.set(
       id,
-      goalSetOf([{ text: 'First' }, { text: 'Second' }, { text: 'Third' }], {
-        strictness: 'review',
-      }),
+      goalSetOf([{ text: 'First' }, { text: 'Second' }, { text: 'Third' }]),
     );
-    await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
-    await until(() => daemon.chatState.get(id)?.goalSet?.current === 2);
+    await h.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
+    await h.daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await until(() => h.daemon.chatState.get(id)?.goalSet?.current === 2);
     await sleep(100);
-    expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-    await daemon.goals.setProse(id, null);
-    await until(() => daemon.chatState.get(id)?.snoozedUntil === null);
-    daemon.shutdown();
+    expect(h.daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
+    await h.daemon.goals.setProse(id, null);
+    await until(() => h.daemon.chatState.get(id)?.snoozedUntil === null);
+    h.daemon.shutdown();
   });
 
   it('a question shows a snoozed goal chat without ending the snooze, and answering it drops the chat back', async () => {
@@ -186,7 +176,6 @@ describe('Snooze until complete', () => {
       command: 'sleep 30',
       description: 'w',
       timeoutSec: 60,
-      ownedByGoal: false,
     });
     await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
       /nothing to wait for/,
@@ -204,7 +193,6 @@ describe('Snooze until complete', () => {
       command: 'sleep 1',
       description: 'w',
       timeoutSec: 60,
-      ownedByGoal: false,
     });
     await sleep(6000);
     expect(daemon.chatState.get(id)?.hidden).toBe(true);
@@ -260,7 +248,7 @@ describe('Snooze until complete', () => {
     const { backend } = gated();
     const { daemon, folder } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });
-    daemon.wakes.schedule(id, { in: '1h', every: '1h', message: 'tick', ownedByGoal: false });
+    daemon.wakes.schedule(id, { in: '1h', every: '1h', message: 'tick' });
     await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
       /nothing to wait for/,
     );
@@ -475,7 +463,6 @@ describe('Snooze until complete', () => {
         command: 'sleep 30',
         description: 'w',
         timeoutSec: 60,
-        ownedByGoal: false,
       });
       await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
         /nothing to wait for/,
@@ -491,7 +478,7 @@ describe('Snooze until complete', () => {
       const id = await daemon.spawner.spawn({ folder });
       await daemon.goals.setProse(id, 'ship it');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      expect(daemon.chatState.get(id)?.goalSet?.goals[0]?.text).toBe('ship it');
+      expect(daemon.chatState.get(id)?.goalSet?.goals[0]?.title).toBe('ship it');
       daemon.shutdown();
     });
 
@@ -523,26 +510,6 @@ describe('Snooze until complete', () => {
       await sleep(100);
       daemon.emitState(id);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-      daemon.shutdown();
-    });
-
-    it('a goal the judge says needs the user, with nothing that will bring the chat back, asks the user and shows the chat while it stays snoozed', async () => {
-      const { backend, release } = gated();
-      release();
-      const { daemon, folder } = setup(backend, undefined, async () => ({
-        ...ruling([item('needs_you', 'Apple reply', 'for Apple to reply')]),
-        needsYou: ['Apple to reply'],
-      }));
-      const id = await daemon.spawner.spawn({ folder });
-      await daemon.goals.setProse(id, 'Get the quote');
-      await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
-      await sleep(150);
-      const st = daemon.chatState.get(id)!;
-      expect(st.declaredStatus?.kind).toBe('question');
-      expect(st.declaredStatus?.items).toEqual(['Apple to reply']);
-      expect(st.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
-      expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
       daemon.shutdown();
     });
   });

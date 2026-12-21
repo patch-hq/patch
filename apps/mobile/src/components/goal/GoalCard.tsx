@@ -1,17 +1,11 @@
 import React, { type Dispatch } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { X } from 'lucide-react-native';
-import type { GoalEditorAction, GoalInput, GoalKind } from '@patch/wire';
+import type { GoalEditorAction, GoalInput } from '@patch/wire';
 import { randomUUID } from 'expo-crypto';
 import { radii, space, textMin, typography, useTheme } from '../../lib/theme';
-import { Chip } from './Chip';
 
-const KINDS: { kind: GoalKind; label: string }[] = [
-  { kind: 'prose', label: 'Prose' },
-  { kind: 'checklist', label: 'Checklist' },
-];
-
-/** One goal: its number (when there are several), the Prose/Checklist toggle, the text, and a checklist's items. */
+/** One goal: its number (when there are several), the title, the judge's instructions, and the checklist. */
 export function GoalCard({
   goal,
   number,
@@ -25,7 +19,6 @@ export function GoalCard({
 }): React.ReactElement {
   const colors = useTheme();
   const goalId = goal.id;
-  const checklist = goal.kind === 'checklist';
   return (
     <View
       testID="goal-card"
@@ -42,15 +35,6 @@ export function GoalCard({
           <Text style={{ ...typography.label, color: colors.ink3 }}>{number}</Text>
         ) : null}
         <View style={{ flex: 1 }} />
-        {KINDS.map(({ kind, label }) => (
-          <Chip
-            key={kind}
-            testID={`goal-kind-${kind}`}
-            label={label}
-            selected={goal.kind === kind}
-            onPress={() => dispatch({ type: 'setKind', goalId, kind })}
-          />
-        ))}
         {removable ? (
           <Pressable
             testID="goal-remove"
@@ -65,51 +49,54 @@ export function GoalCard({
       </View>
       <TextInput
         testID="goal-text"
-        accessibilityLabel={checklist ? 'Goal title' : 'Goal'}
-        placeholder={checklist ? 'Goal' : 'What should this chat get done?'}
+        accessibilityLabel="Goal"
+        placeholder="What should this chat get done?"
         placeholderTextColor={colors.ink3}
-        value={goal.text}
-        onChangeText={(text) => dispatch({ type: 'setText', goalId, text })}
+        value={goal.title}
+        onChangeText={(title) => dispatch({ type: 'setTitle', goalId, title })}
         multiline
         style={{ ...typography.body, color: colors.ink, textAlignVertical: 'top' }}
       />
-      {checklist ? (
-        <View style={{ gap: space.xs }}>
-          {goal.items.map((item) => (
-            <View
-              key={item.id}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
+      <TextInput
+        testID="goal-instructions"
+        accessibilityLabel="Instructions for the judge"
+        placeholder="Instructions for the judge"
+        placeholderTextColor={colors.ink3}
+        value={goal.instructions}
+        onChangeText={(instructions) => dispatch({ type: 'setInstructions', goalId, instructions })}
+        multiline
+        style={{ ...typography.body, color: colors.ink, textAlignVertical: 'top' }}
+      />
+      <View style={{ gap: space.xs }}>
+        {goal.items.map((item) => (
+          <View key={item.id} style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+            <Text style={{ color: colors.ink3 }}>○</Text>
+            <TextInput
+              testID="goal-item"
+              accessibilityLabel="Item"
+              value={item.text}
+              autoFocus={item.text === ''}
+              onChangeText={(text) => dispatch({ type: 'setItem', goalId, itemId: item.id, text })}
+              style={{ ...typography.body, color: colors.ink, flex: 1 }}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Remove item"
+              hitSlop={8}
+              onPress={() => dispatch({ type: 'removeItem', goalId, itemId: item.id })}
             >
-              <Text style={{ color: colors.ink3 }}>○</Text>
-              <TextInput
-                testID="goal-item"
-                accessibilityLabel="Item"
-                value={item.text}
-                autoFocus={item.text === ''}
-                onChangeText={(text) =>
-                  dispatch({ type: 'setItem', goalId, itemId: item.id, text })
-                }
-                style={{ ...typography.body, color: colors.ink, flex: 1 }}
-              />
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Remove item"
-                hitSlop={8}
-                onPress={() => dispatch({ type: 'removeItem', goalId, itemId: item.id })}
-              >
-                <X size={14} color={colors.ink3} />
-              </Pressable>
-            </View>
-          ))}
-          <Pressable
-            testID="goal-add-item"
-            accessibilityRole="button"
-            onPress={() => dispatch({ type: 'addItem', goalId, id: randomUUID() })}
-          >
-            <Text style={{ color: colors.leaf, fontSize: textMin }}>Add item</Text>
-          </Pressable>
-        </View>
-      ) : null}
+              <X size={14} color={colors.ink3} />
+            </Pressable>
+          </View>
+        ))}
+        <Pressable
+          testID="goal-add-item"
+          accessibilityRole="button"
+          onPress={() => dispatch({ type: 'addItem', goalId, id: randomUUID() })}
+        >
+          <Text style={{ color: colors.leaf, fontSize: textMin }}>Add item</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }

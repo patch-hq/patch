@@ -20,21 +20,15 @@ export function registerTimers(ctx: ToolCtx): void {
         in: z.union([z.string(), z.number()]).optional(),
         at: z.string().optional(),
         notAfter: z.string().optional(),
-        belongsToGoal: z
-          .boolean()
-          .describe(
-            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
-          ),
       },
     },
-    async ({ message, in: inDelay, at, notAfter, belongsToGoal }) => {
+    async ({ message, in: inDelay, at, notAfter }) => {
       const body = definedOnly({
         chatId: caller.chatId,
         message,
         in: inDelay,
         at,
         notAfter,
-        ownedByGoal: belongsToGoal,
       });
       return run(contract.wake, { body });
     },
@@ -54,14 +48,9 @@ export function registerTimers(ctx: ToolCtx): void {
         startIn: z.union([z.string(), z.number()]).optional(),
         startAt: z.string().optional(),
         notAfter: z.string().optional(),
-        belongsToGoal: z
-          .boolean()
-          .describe(
-            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
-          ),
       },
     },
-    async ({ message, every, startIn, startAt, notAfter, belongsToGoal }) => {
+    async ({ message, every, startIn, startAt, notAfter }) => {
       const body = definedOnly({
         chatId: caller.chatId,
         message,
@@ -69,7 +58,6 @@ export function registerTimers(ctx: ToolCtx): void {
         in: startIn,
         at: startAt,
         notAfter,
-        ownedByGoal: belongsToGoal,
       });
       return run(contract.wake, { body });
     },

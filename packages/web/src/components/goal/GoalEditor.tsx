@@ -1,11 +1,8 @@
-// The goal editor's layout (spec/04 § Goals): numbered goal cards when there is
-// more than one goal or any checklist, a single card otherwise, then the options
-// of the whole set. Every rule lives in the wire's `goalEditorReduce`.
+// The goal editor's layout (spec/04 § Goals): one card per goal, numbered when there is more than one. Every rule lives in the wire's `goalEditorReduce`.
 
 import type { Dispatch, JSX } from 'react';
-import { goalEditorIsAdvanced, type GoalEditorAction, type GoalEditorState } from '@patch/wire';
+import type { GoalEditorAction, GoalEditorState } from '@patch/wire';
 import { GoalCard } from './GoalCard.js';
-import { GoalOptions } from './GoalOptions.js';
 import { newId } from './useGoalEditor.js';
 
 export function GoalEditor({
@@ -15,14 +12,14 @@ export function GoalEditor({
   state: GoalEditorState;
   dispatch: Dispatch<GoalEditorAction>;
 }): JSX.Element {
-  const advanced = goalEditorIsAdvanced(state);
+  const several = state.goals.length > 1;
   return (
-    <div className="ge" data-testid="goal-editor" data-layout={advanced ? 'advanced' : 'simple'}>
+    <div className="ge" data-testid="goal-editor">
       {state.goals.map((goal, i) => (
         <GoalCard
           key={goal.id}
           goal={goal}
-          number={advanced ? i + 1 : null}
+          number={several ? i + 1 : null}
           removable={state.goals.length > 1}
           dispatch={dispatch}
         />
@@ -35,7 +32,6 @@ export function GoalEditor({
       >
         + Add goal
       </button>
-      <GoalOptions state={state} dispatch={dispatch} />
     </div>
   );
 }

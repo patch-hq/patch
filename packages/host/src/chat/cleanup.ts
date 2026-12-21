@@ -10,7 +10,14 @@ import { chatDirOf } from '../meta.js';
 import type { ChatPart } from './context.js';
 
 export type ChatCleanupHost = ChatPart<
-  'chatLog' | 'contextCapture' | 'listAll' | 'pending' | 'sessionProbe' | 'startup' | 'turnControl'
+  | 'chatLog'
+  | 'contextCapture'
+  | 'delegates'
+  | 'listAll'
+  | 'pending'
+  | 'sessionProbe'
+  | 'startup'
+  | 'turnControl'
 >;
 
 /** Takes chats off the host: the ones Claude Code has lost, and the ones idle past the retention period. */
@@ -65,7 +72,9 @@ export class ChatCleanup {
     const { host } = this;
     const special = new Set<string>(Object.values(SPECIAL_THREAD_IDS));
     const inUse = (chatId: string): boolean =>
-      host.turnControl.isRunning(chatId) || host.pending.awaitingOutside(chatId);
+      host.turnControl.isRunning(chatId) ||
+      host.pending.hasScheduledWork(chatId) ||
+      host.delegates.running(chatId).length > 0;
     const all = host.listAll();
     const chats: string[] = [];
     for (const state of all) {

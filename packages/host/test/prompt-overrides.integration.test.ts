@@ -14,12 +14,11 @@ import { managerHostedInstruction } from '../src/audio/managerVoice.js';
 import { voiceAgentInstructions, voiceAgentTools } from '../src/audio/voiceAgent.js';
 import { withVoiceToolEdits } from '../src/audio/voiceToolEdits.js';
 import { Daemon } from '../src/chatRunner.js';
-import { makeGoalEvaluator } from '../src/goalEvaluator.js';
-import type { GoalEvalInput } from '../src/goalEvalTypes.js';
+import { judgeSystemPrompt } from '../src/goalPrompt.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMetaStore } from '../src/meta.js';
 import { PromptStore, prompts } from '../src/promptStore.js';
-import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
+import type { SdkBackend } from '../src/sdkBackend.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import { withSessions } from './support/sessions.js';
@@ -34,57 +33,25 @@ const storeWith = (edits: Record<string, string>): PromptStore =>
       ),
   });
 
-const judgeInput: GoalEvalInput = {
-  chatId: 'chat-1',
-  folder: '/tmp',
-  goals: [
-    {
-      id: 'g1',
-      kind: 'prose',
-      text: 'Ship the release',
-      title: null,
-      items: [],
-      outcome: null,
-    },
-  ],
-  current: 0,
-  background: 'No background tasks or monitors are running or have run.',
-  agentStatement: 'Done.',
-  mayAsk: false,
-  strictness: 'trust',
+const goal = {
+  id: 'g1',
+  title: 'Ship the release',
+  instructions: '',
+  items: [],
+  judgeChatId: null,
+  complete: false,
 };
 
-function judgeWith(store: PromptStore, seen: SdkRunOptions[]) {
-  const sdkBackend: SdkBackend = withSessions({
-    run: async function* (o) {
-      seen.push(o);
-      yield { type: 'result', sessionId: 's' };
-    },
-  });
-  return makeGoalEvaluator({
-    sdkBackend,
-    prompts: store,
-    resolveOAuth: () => ({ ok: true, accessToken: 'token' }),
-  });
-}
-
-describe('a goal judge ruling', () => {
-  it("is asked with the user's edit of the judge's text", async () => {
-    const seen: SdkRunOptions[] = [];
-    await judgeWith(
-      storeWith({ 'goal.judge.scope': 'Judge only what the goals say. (edited)' }),
-      seen,
-    )(judgeInput);
-    expect(seen[0]!.prompt).toContain('Judge only what the goals say. (edited)');
+describe('a goal judge’s prompt', () => {
+  it("carries the user's edit of the judge's text", () => {
+    const store = storeWith({ 'goal.judge.scope': 'Judge only what the goals say. (edited)' });
+    expect(judgeSystemPrompt(goal, store)).toContain('Judge only what the goals say. (edited)');
   });
 
-  it('stops with an error naming the prompt when the edit lost a slot it needs', async () => {
-    const seen: SdkRunOptions[] = [];
-    const evaluate = judgeWith(storeWith({ 'goal.judge.statement': 'No statement here.' }), seen);
-    const err = await evaluate(judgeInput).catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(PromptRenderError);
-    expect((err as Error).message).toMatch(/goal\.judge\.statement/);
-    expect(seen).toHaveLength(0);
+  it('stops with an error naming the prompt when the edit lost a slot it needs', () => {
+    const store = storeWith({ 'goal.judge.goals': 'No goals here.' });
+    expect(() => judgeSystemPrompt(goal, store)).toThrow(PromptRenderError);
+    expect(() => judgeSystemPrompt(goal, store)).toThrow(/goal\.judge\.goals/);
   });
 });
 

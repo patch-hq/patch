@@ -173,8 +173,8 @@ describe('Settings → Prompts', () => {
     expect(screen.getByTestId('prompt-note.goal-set')).toBeTruthy();
     expect(screen.queryByTestId('prompt-goal.judge.core')).toBeNull();
     fireEvent.click(screen.getByTestId('prompts-filter-All'));
-    fireEvent.change(screen.getByTestId('prompts-search'), { target: { value: 'appeal' } });
-    expect(screen.getByTestId('prompt-goal.judge.appeal')).toBeTruthy();
+    fireEvent.change(screen.getByTestId('prompts-search'), { target: { value: 'statement' } });
+    expect(screen.getByTestId('prompt-goal.judge.statement')).toBeTruthy();
     expect(screen.queryByTestId('prompt-goal.judge.core')).toBeNull();
     fireEvent.change(screen.getByTestId('prompts-search'), { target: { value: 'qqqqqqqq' } });
     expect(screen.getByTestId('prompts-none')).toBeTruthy();

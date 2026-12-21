@@ -5,7 +5,6 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { goalSetOpen, goalTitle } from '@patch/wire';
 import { useChatStore, isAskOutstanding, pressAskDone, pressAskReject } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ActionText } from './timeline/AskHumanCard';
@@ -15,8 +14,6 @@ export function NeedsYouCard({ chatId }: { chatId: string }): React.ReactElement
   const row = useChatStore((s) => s.chats[chatId]);
   if (!row || !isAskOutstanding(row) || !row.statusSummary) return null;
   const lines = row.statusItems?.length ? row.statusItems : [row.statusSummary];
-  const set = row.goalSet;
-  const asking = set && goalSetOpen(set) && set.phase === 'needs_you' ? set : null;
   return (
     <View
       testID="needs-you-card"
@@ -33,11 +30,6 @@ export function NeedsYouCard({ chatId }: { chatId: string }): React.ReactElement
     >
       <View style={{ flexDirection: 'row', gap: space.sm }}>
         <Text style={{ ...typography.label, color: colors.waiting }}>Needs you</Text>
-        {asking ? (
-          <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: textMin, flex: 1 }}>
-            {`Goal: ${goalTitle(asking.goals[Math.min(asking.current, asking.goals.length - 1)]!)}`}
-          </Text>
-        ) : null}
       </View>
       <View testID="needs-you-text" style={{ gap: space.xs }}>
         {lines.map((line, i) => (

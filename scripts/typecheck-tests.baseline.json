@@ -357,7 +357,6 @@
     "test/shared-settings.test.ts TS2353 Object literal may only specify known properties, and 'gcalSubscriptions' does not exist in type 'BuildOptions'.": 1,
     "test/shared-settings.test.ts TS2719 Type '_' is not assignable to type '_'. Two different types with this name exist, but they are unrelated.": 1,
     "test/silent-push.test.ts TS2345 Argument of type '_' is not assignable to parameter of type '_'.": 1,
-    "test/snooze-silent.test.ts TS2322 Type '_' is not assignable to type '_'.": 1,
     "test/snooze.test.ts TS2353 Object literal may only specify known properties, and 'activity' does not exist in type '_'.": 2,
     "test/support/turn-facts.ts TS2339 Property 'activity' does not exist on type '_'.": 2,
     "test/support/turn-facts.ts TS2339 Property 'lastError' does not exist on type '_'.": 1,

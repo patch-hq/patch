@@ -99,7 +99,7 @@ describe('Composer slash commands', () => {
     expect(api.setGoal).toHaveBeenCalledWith(
       'c1',
       expect.objectContaining({
-        goals: [expect.objectContaining({ kind: 'prose', text: 'tidy the notes' })],
+        goals: [expect.objectContaining({ title: 'tidy the notes' })],
       }),
     );
     expect(submitSpy).toHaveBeenCalledTimes(1);

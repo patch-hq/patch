@@ -1,0 +1,57 @@
+{
+  "server": "goaljudge",
+  "name": "give_verdict",
+  "description": "Give your ruling on the goal. Call this exactly once, after you have checked, and only then.",
+  "inputSchema": {
+    "properties": {
+      "outcome": {
+        "type": "string",
+        "enum": [
+          "complete",
+          "not_complete",
+          "waiting"
+        ],
+        "description": "complete: The goal is satisfied by what has actually happened, not by what the agent says it would do.\nnot_complete: Keep going. Give a short, actionable reason the agent should act on next. If it asked permission or offered options for work the goal already covers, say to go ahead and which way, without asking again.\nwaiting: Nothing for the agent to do now: the work is waiting on something set up outside this chat (a wake, a watch, an agent, a build). Say what it is waiting for."
+      },
+      "message": {
+        "type": "string",
+        "description": "What the agent still lacks (not_complete), or what the check waits for (waiting). Omit for complete."
+      },
+      "items": {
+        "type": "array",
+        "description": "The current goal's checklist. Name an item by its id; on a prose goal with no checklist yet, list its items by text.",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The item's id, as given."
+            },
+            "mark": {
+              "type": "string",
+              "enum": [
+                "open",
+                "done"
+              ],
+              "description": "\"done\": The goal is satisfied by what has actually happened, not by what the agent says it would do.\n\"needs_you\": \n\"open\": work remains that the agent can do."
+            },
+            "note": {
+              "type": "string",
+              "description": "One short sentence on why the item has this mark."
+            }
+          },
+          "required": [
+            "id",
+            "mark",
+            "note"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "outcome"
+    ],
+    "additionalProperties": false
+  }
+}

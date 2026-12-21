@@ -76,8 +76,6 @@ export interface ChatState {
   preview: string | null;
   /** The chat's goals (spec/04 § Goals): the ordered set, the judge's marks and where it has got to. Mirrored to meta.json. */
   goalSet: StoredGoalSet | null;
-  /** Agent turns since the goal was last restated (in-memory). */
-  goalReminderTurnsSince: number;
   /**
    * The chat's reminder (patch/todo.md — Reminders). A configurable reminder to
    * do / not do something, shown at the top of the chat as a banner. `null` when
@@ -348,6 +346,8 @@ export interface ChatSubagentInfo {
   callId?: string;
   /** The user paused it: idle and alive, not settled, until a turn runs again. */
   userPaused?: boolean;
+  /** This is the judge chat of the parent's goal `goalId`. */
+  judge?: { goalId: string };
 }
 
 /** The most recent assistant message in the chat's rolling window, if any. */
@@ -365,7 +365,6 @@ export function chatStateFromMeta(meta: NewChatMeta, now: number = Date.now()): 
     name: meta.name,
     preview: meta.preview ?? null,
     goalSet: meta.goalSet ?? null,
-    goalReminderTurnsSince: 0,
     reminder: meta.reminder ?? null,
     reminderEvery: meta.reminderEvery ?? null,
     reminderTurnsSince: 0,

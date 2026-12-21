@@ -227,7 +227,7 @@ describe('ChatBar — snooze', () => {
     expect(clientApi.setGoal).toHaveBeenCalledWith(
       'c1',
       expect.objectContaining({
-        goals: [expect.objectContaining({ kind: 'prose', text: 'Ship the billing migration' })],
+        goals: [expect.objectContaining({ title: 'Ship the billing migration' })],
       }),
     );
     expect(vi.mocked(clientApi.setGoal).mock.invocationCallOrder[0]!).toBeLessThan(

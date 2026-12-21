@@ -1,7 +1,6 @@
 import type { JSX } from 'react';
 import {
   goalEditorInput,
-  goalEditorIsAdvanced,
   goalEditorProblems,
   type GoalSetInput,
   type GoalSetView,
@@ -33,13 +32,15 @@ export function GoalEditorForm({
   const problems = goalEditorProblems(state);
   return (
     <div className="ge-form">
-      {heading && <h2 className="modal-title">{goalEditorIsAdvanced(state) ? 'Goals' : 'Goal'}</h2>}
+      {heading && <h2 className="modal-title">{state.goals.length > 1 ? 'Goals' : 'Goal'}</h2>}
       <GoalEditor state={state} dispatch={dispatch} />
       <div className="modal-actions">
         {draftChatId !== undefined && (
           <DraftFromChat
             chatId={draftChatId}
-            onDraft={(text) => dispatch({ type: 'setText', goalId: state.goals[0]!.id, text })}
+            onDraft={(text) =>
+              dispatch({ type: 'setTitle', goalId: state.goals[0]!.id, title: text })
+            }
           />
         )}
         <button type="button" className="btn btn-lg" data-testid="goal-cancel" onClick={onCancel}>

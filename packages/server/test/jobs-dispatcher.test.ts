@@ -19,10 +19,7 @@ import type { Job } from '../src/jobs/types.js';
 // dispatcher.ts (readFileSync/rmSync failures on the pending-buffer files)
 // without racy real-world filesystem tricks.
 const GOALS: GoalSetInput = {
-  goals: [{ id: 'g1', kind: 'prose', text: 'Ship the release by Friday', items: [] }],
-  strictness: 'review',
-  checkInEvery: null,
-  remindEvery: null,
+  goals: [{ id: 'g1', title: 'Ship the release by Friday', instructions: '', items: [] }],
 };
 const failReadFileFor = new Set<string>();
 const failRmFor = new Set<string>();

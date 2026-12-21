@@ -44,15 +44,15 @@ describe('deriveBadge', () => {
     expect(deriveBadge({ ...unread, chatStatus: status('paused') })).toBe('done');
   });
 
-  it('holds back done while an open goal is still being pursued, until it needs you', () => {
+  it('holds back done while a goal is open, until it is complete', () => {
     const idle = { ...unread, chatStatus: status('idle') };
-    for (const phase of ['working', 'waiting', 'paused'] as const) {
+    for (const phase of ['working', 'waiting', 'check_failed'] as const) {
       expect(deriveBadge({ ...idle, goalSet: { phase } })).not.toBe('done');
     }
     expect(deriveBadge({ ...idle, goalSet: { phase: 'working' }, pendingWake: {} })).toBe(
       'monitoring',
     );
-    for (const phase of ['needs_you', 'met', 'impossible'] as const) {
+    for (const phase of ['complete'] as const) {
       expect(deriveBadge({ ...idle, goalSet: { phase } })).toBe('done');
     }
     expect(deriveBadge({ ...idle, goalSet: null })).toBe('done');

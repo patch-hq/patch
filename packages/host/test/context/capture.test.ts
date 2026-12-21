@@ -257,65 +257,6 @@ describe('serving text', () => {
   });
 });
 
-describe('the goal judge', () => {
-  it('records what it was asked, by reference, and serves the render to its chat', () => {
-    const t = setup();
-    t.capture.judgeAsked('c1', {
-      model: 'claude-haiku-5-5',
-      strictness: 'review',
-      prompt: 'RULE ON THESE GOALS',
-      tools: ['Read', 'Grep', 'Glob', 'give_verdict'],
-    });
-    const [r] = t.store.judgeRulings('c1');
-    expect(r).toMatchObject({
-      model: 'claude-haiku-5-5',
-      tools: ['Read', 'Grep', 'Glob', 'give_verdict'],
-      history: { chatId: 'c1', throughSeq: 42 },
-    });
-    expect(t.capture.readText('c1', r!.promptHash!)!.toString('utf8')).toBe('RULE ON THESE GOALS');
-  });
-
-  it('announces the ruling so a goal row can link to it', () => {
-    const t = setup();
-    t.capture.judgeAsked('c1', { model: 'm', strictness: 'review', prompt: 'p', tools: ['Read'] });
-    const [r] = t.store.judgeRulings('c1');
-    expect(t.announced).toEqual([
-      expect.objectContaining({
-        type: 'chat.judge_ruling',
-        chatId: 'c1',
-        rulingId: r!.id,
-        promptHash: r!.promptHash,
-        tools: ['Read'],
-        history: { chatId: 'c1', throughSeq: 42 },
-      }),
-    ]);
-  });
-
-  it('at trust there is no history file to point at', () => {
-    const t = setup();
-    t.capture.judgeAsked('c1', {
-      model: 'm',
-      strictness: 'trust',
-      prompt: 'p',
-      tools: ['give_verdict'],
-    });
-    expect(t.store.judgeRulings('c1')[0]!.history).toBeNull();
-  });
-
-  it('keeps the last 20 per chat', () => {
-    const t = setup();
-    for (let i = 0; i < 25; i += 1) {
-      t.capture.judgeAsked('c1', {
-        model: 'm',
-        strictness: 'review',
-        prompt: `p${i}`,
-        tools: ['Read'],
-      });
-    }
-    expect(t.store.judgeRulings('c1')).toHaveLength(20);
-  });
-});
-
 describe('what a chat loses', () => {
   it('lists the Patch tools of a group switched off for agents on this host', () => {
     const t = setup();

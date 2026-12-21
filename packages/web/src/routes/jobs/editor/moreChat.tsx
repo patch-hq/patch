@@ -7,7 +7,6 @@ import {
   goalEditorProblems,
   goalEditorReduce,
   permissionModesFor,
-  strictnessFromSetting,
   type GoalEditorAction,
   type GoalSetInput,
 } from '@patch/wire';
@@ -33,10 +32,7 @@ function GoalsField({
   set: (fields: Record<string, unknown>) => void;
   error: string | undefined;
 }): JSX.Element {
-  const stringency = usePreference((p) => p.goalStringency);
-  const [state, setState] = useState(() =>
-    goalEditorFrom(goals ?? null, { id: uuidV4(), strictness: strictnessFromSetting(stringency) }),
-  );
+  const [state, setState] = useState(() => goalEditorFrom(goals ?? null, { id: uuidV4() }));
   const dispatch = (action: GoalEditorAction): void => {
     const next = goalEditorReduce(state, action);
     setState(next);

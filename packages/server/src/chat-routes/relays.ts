@@ -3,7 +3,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { GoalSetInput, parseDelayMs, ReminderEvery, TodoItem, type WireEvent } from '@patch/wire';
+import { GoalSetShape, parseDelayMs, ReminderEvery, TodoItem, type WireEvent } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 import { authed } from '../http/authed.js';
 import { knownChat } from './shared.js';
@@ -153,7 +153,7 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
   });
   relay(app, deps, {
     path: '/api/chats/:id/goal',
-    body: z.object({ goals: GoalSetInput.nullable() }).strict(),
+    body: z.object({ goals: GoalSetShape.nullable() }).strict(),
     frame: (chatId, b) => ({ type: 'chat.goal_request', chatId, goals: b.goals }),
   });
   // The whole task list: the host adopts it and tells the agent about the edit on its next turn.

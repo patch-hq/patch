@@ -9,14 +9,8 @@ import { goldenPrompt } from './golden/index.js';
 
 /** [entry id, slot values, golden key]. */
 const WHOLE: ReadonlyArray<readonly [string, Record<string, string>, string]> = [
-  ['goal.judge.appeal', {}, 'goal.judge.appeal'],
   ['goal.verdict.ack', {}, 'goal.judge.verdict-ack'],
   ['goal.judge.core', { tools: '' }, 'goal.judge.core.trust'],
-  [
-    'goal.judge.core',
-    { tools: PROMPT_CATALOGUE.get('goal.judge.core-tools').default },
-    'goal.judge.core.review',
-  ],
   [
     'goal.draft',
     { transcript: 'User: please get the supplier quote\nAgent: looking now' },

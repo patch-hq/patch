@@ -1,79 +1,54 @@
-// goalPrompt.ts, goalVerdictTool.ts and the goal notes: the prompt text states only what is true
-// of the judge it is sent to.
+// goalPrompt.ts: what a goal's judge chat is told, built from the goal as it stands.
 
 import { describe, expect, it } from 'vitest';
-import type { GoalEvalInput } from '../src/goalEvalTypes.js';
-import { appealPrompt, buildPrompt } from '../src/goalPrompt.js';
-import { verdictDefinitions } from '../src/goalVerdictTool.js';
+import type { GoalView } from '@patch/wire';
+import { judgeSystemPrompt } from '../src/goalPrompt.js';
+import { PromptStore } from '../src/promptStore.js';
 import { buildGoalNote } from '../src/todos.js';
 
-const TOOLS = 'You have read-only';
-const HISTORY_IN_CORE = "read the chat's history file";
+const goal = (over: Partial<GoalView> = {}): GoalView => ({
+  id: 'g1',
+  title: 'ship it',
+  instructions: '',
+  items: [{ id: 'i1', text: 'tests pass', mark: 'open', note: '' }],
+  judgeChatId: null,
+  complete: false,
+  ...over,
+});
 
-function input(strictness: GoalEvalInput['strictness'], historyFile?: string): GoalEvalInput {
-  return {
-    chatId: 'c1',
-    folder: '/tmp/f',
-    strictness,
-    goals: [{ id: 'g1', kind: 'prose', text: 'ship it', title: null, items: [], outcome: null }],
-    current: 0,
-    background: 'No background tasks or monitors are running or have run.',
-    agentStatement: 'done',
-    mayAsk: false,
-    ...(historyFile ? { historyFile } : {}),
-  };
-}
-
-describe('the judge prompt says only what the judge has', () => {
-  it('at trust: no tools sentence and no history file', () => {
-    const p = buildPrompt(input('trust'));
-    expect(p).not.toContain(TOOLS);
-    expect(p).not.toContain(HISTORY_IN_CORE);
-    expect(p).not.toContain('HISTORY FILE');
-    expect(p).toContain("Do not rule from the agent's own words alone.");
+describe('the judge prompt', () => {
+  it('names the goal and its items with their ids, and only that goal', () => {
+    const p = judgeSystemPrompt(goal());
+    expect(p).toContain('ship it');
+    expect(p).toContain('(id i1)');
   });
 
-  it.each(['review', 'full'] as const)('at %s: the tools and history sentence, verbatim', (s) => {
-    const p = buildPrompt(input(s, '/tmp/h.txt'));
-    expect(p).toContain(
-      "You have read-only\ntools (Read, Grep, Glob): read the chat's history file (it holds every message, tool call and tool\nresult, including any skill that was loaded) and the files in the working folder whenever what you\nare about to rule depends on them. Do not rule from the agent's own words alone.",
-    );
-    expect(p).toContain('HISTORY FILE: /tmp/h.txt');
+  it('adds the goal’s own instructions after the guidance header', () => {
+    expect(judgeSystemPrompt(goal())).not.toContain('Be strict');
+    expect(judgeSystemPrompt(goal({ instructions: 'Be strict' }))).toContain('Be strict');
   });
 
-  it('speaks of item marks, not the removed verdicts', () => {
-    const p = buildPrompt(input('full', '/tmp/h.txt'));
-    for (const gone of [
-      'not_met',
-      'judge blocked',
-      'judge waiting',
-      'scope above',
-      'tool activity',
-    ]) {
+  it('puts the user’s global guidance before the goal’s', () => {
+    const store = new PromptStore({
+      overrides: () => ({
+        'goal.judge.guidance': { text: 'Global rule', baseHash: 'x', editedAt: 0 },
+      }),
+    });
+    const p = judgeSystemPrompt(goal({ instructions: 'Goal rule' }), store);
+    expect(p.indexOf('Global rule')).toBeLessThan(p.indexOf('Goal rule'));
+  });
+
+  it('speaks of no removed concept', () => {
+    const p = judgeSystemPrompt(goal());
+    for (const gone of ['not_met', 'appeal', 'HISTORY FILE', 'stringency']) {
       expect(p).not.toContain(gone);
     }
-    expect(p).toContain('needs_you, not open');
-    expect(appealPrompt()).toContain('the right mark');
-    expect(appealPrompt()).not.toContain('verdict');
   });
 });
 
-describe('verdict definitions', () => {
-  it('has no refused or waiting verdict', () => {
-    expect(Object.keys(verdictDefinitions()).sort()).toEqual([
-      'blocked',
-      'impossible',
-      'met',
-      'not_met',
-    ]);
-  });
-});
-
-describe('the goal notes to the agent', () => {
-  it('say the goal is checked when the chat stops', () => {
-    const set = buildGoalNote('Ship it');
-    expect(set).toContain('When this chat stops, the host checks it');
-    expect(set).not.toContain('After each turn');
-    expect(buildGoalNote(null)).toContain('nothing is evaluating your work against one');
+describe('the goal note', () => {
+  it('tells the agent the goal, and that it was cleared', () => {
+    expect(buildGoalNote('ship it')).toContain('ship it');
+    expect(buildGoalNote(null)).toMatch(/clear|no longer/i);
   });
 });

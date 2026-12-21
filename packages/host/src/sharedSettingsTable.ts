@@ -158,8 +158,8 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['manager context window changed', 'managerContextWindow'],
     },
     {
-      take: ['goalModel', 'goalStringency'],
-      log: ['goal settings changed', 'goalModel', 'goalStringency'],
+      take: ['goalModel'],
+      log: ['goal settings changed', 'goalModel'],
     },
     {
       take: ['meetingResearchSeconds'],

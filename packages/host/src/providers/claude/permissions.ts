@@ -1,4 +1,5 @@
-import { isAbsolute, join } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { readSidecar, type DocMode } from '../../docSidecar.js';
 import { prompts, type PromptStore } from '../../promptStore.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
@@ -98,6 +99,54 @@ export function detachRefusalHooks(): HookCallbackMatcher[] {
                 },
               }
             : {},
+      ],
+    },
+  ];
+}
+
+const READ_TOOLS = /^(Read|Grep|Glob)$/;
+
+/** The path a Read, Grep or Glob call names, or null when it names none (the search then runs in the folder). */
+function readTarget(tool: unknown, input: Record<string, unknown>): string | null {
+  const given = input['file_path'] ?? input['path'];
+  if (typeof given === 'string') return given;
+  const pattern = input['pattern'];
+  if (typeof pattern !== 'string') return null;
+  return tool === 'Glob' || isAbsolute(pattern) ? pattern : null;
+}
+
+/** Whether a read of `target` stays inside `folder`: followed through symlinks where the path exists, as written where it does not. */
+export function readsInside(folder: string, target: string): boolean {
+  const root = realpathSync(folder);
+  const written = resolve(root, target);
+  const real = existsSync(written) ? realpathSync(written) : written;
+  return real === root || real.startsWith(root + sep);
+}
+
+/** Refuses a Read, Grep or Glob that names a path outside `folder`. A PreToolUse hook, so it holds under every permission mode. */
+export function confineReadsHooks(folder: string): HookCallbackMatcher[] {
+  return [
+    {
+      matcher: READ_TOOLS.source,
+      hooks: [
+        async (input) => {
+          const { tool_name: tool, tool_input: args } = input as {
+            tool_name?: unknown;
+            tool_input?: Record<string, unknown>;
+          };
+          const target = readTarget(tool, args ?? {});
+          const inside =
+            target === null || readsInside(folder, target.replace(/[*?[{].*$/, '') || '.');
+          return inside
+            ? {}
+            : {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'deny',
+                  permissionDecisionReason: `Reads are limited to ${folder}.`,
+                },
+              };
+        },
       ],
     },
   ];

@@ -4,24 +4,17 @@
 
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import {
-  GOAL_STRICTNESS_LABELS,
-  count,
-  goalTitle,
-  type GoalMark,
-  type GoalSetView,
-} from '@patch/wire';
+import { GOAL_PHASE_LABEL, type GoalMark, type GoalSetView } from '@patch/wire';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
 import { showGoalEditor } from './GoalEditorSheet';
 
-const GLYPH: Record<GoalMark, string> = { open: '○', done: '✓', needs_you: '○' };
+const GLYPH: Record<GoalMark, string> = { open: '○', done: '✓' };
 
 export function GoalRow({ chatId, set }: { chatId: string; set: GoalSetView }): React.ReactElement {
   const colors = useTheme();
   const markColor: Record<GoalMark, string> = {
     open: colors.ink2,
     done: colors.ink3,
-    needs_you: colors.waiting,
   };
   return (
     <View testID="goal-detail" style={{ gap: space.sm }}>
@@ -34,7 +27,7 @@ export function GoalRow({ chatId, set }: { chatId: string; set: GoalSetView }): 
               fontFamily: i === set.current ? fonts.bodyMedium : fonts.body,
             }}
           >
-            {`${goal.outcome === 'met' ? '✓' : '○'} ${goalTitle(goal)}`}
+            {`${goal.complete ? '✓' : '○'} ${goal.title}`}
           </Text>
           {goal.items.map((item) => (
             <Text
@@ -49,7 +42,7 @@ export function GoalRow({ chatId, set }: { chatId: string; set: GoalSetView }): 
       ))}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         <Text style={{ color: colors.ink3, fontSize: textMin, flex: 1 }}>
-          {`${count(set.checks, 'check')} · ${GOAL_STRICTNESS_LABELS[set.strictness].label}`}
+          {GOAL_PHASE_LABEL[set.phase]}
         </Text>
         <Pressable
           testID="goal-edit-link"

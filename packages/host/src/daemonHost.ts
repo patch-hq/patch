@@ -124,7 +124,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     // OAuth gate: a no-op under SDK_BACKEND=mock; routed through the account with credit.
     accountService,
     generateTitle: aiJobs.generateTitle,
-    evaluateGoal: aiJobs.evaluateGoal,
+    goalModel: () => settings.goalModel,
     draftGoal: aiJobs.draftGoal,
     summarizeToolRun: aiJobs.summarizeToolRun,
     summarizeBranchSendBack: aiJobs.summarizeBranchSendBack,

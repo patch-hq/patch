@@ -150,12 +150,11 @@ describe('Goal', () => {
           goalView({
             title: 'Get the bus tracker working',
             items: [
-              { id: 'i1', text: 'Map renders', source: 'judge', mark: 'done', note: '' },
-              { id: 'i2', text: 'Tests pass', source: 'judge', mark: 'open', note: '' },
+              { id: 'i1', text: 'Map renders', mark: 'done', note: '' },
+              { id: 'i2', text: 'Tests pass', mark: 'open', note: '' },
             ],
           }),
         ],
-        checks: 2,
       }),
     });
     const r = renderRN(<Harness />);
@@ -168,22 +167,21 @@ describe('Goal', () => {
     expect(hasText(row, 'Working')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('goal-item-done')), '✓ Map renders')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('goal-item-open')), '○ Tests pass')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('goal-detail')), '2 checks · Review')).toBe(true);
   });
 
-  it('a set of several goals says which one it is on, and a needs-you item is flagged', () => {
+  it('a set of several goals says which one it is on, and a failed check is flagged', () => {
     seed({
       goalSet: goalSetFixture({
-        goals: [goalView({ id: 'a', text: 'First' }), goalView({ id: 'b', text: 'Second' })],
+        goals: [goalView({ id: 'a', title: 'First' }), goalView({ id: 'b', title: 'Second' })],
         current: 1,
-        phase: 'needs_you',
+        phase: 'check_failed',
       }),
     });
     const r = renderRN(<Harness />);
     openSheet(r);
     const row = findHost(r.root, byTestId('status-goal-open'));
     expect(hasText(row, 'Second')).toBe(true);
-    expect(hasText(row, 'Needs you · 2 of 2')).toBe(true);
+    expect(hasText(row, 'Check failed · 2 of 2')).toBe(true);
   });
 
   it('Edit goal opens the editor on the chat’s goals', () => {

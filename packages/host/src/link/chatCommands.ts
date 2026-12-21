@@ -161,7 +161,6 @@ export const chatFrames = {
         ? null
         : {
             message: e.loop.message,
-            ownedByGoal: false,
             ...(e.loop.every !== undefined ? { every: e.loop.every } : {}),
             ...(e.loop.at !== undefined ? { at: e.loop.at } : {}),
             ...(e.loop.in !== undefined ? { in: e.loop.in } : {}),

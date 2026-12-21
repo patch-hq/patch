@@ -1,91 +1,67 @@
 import { describe, expect, it } from 'vitest';
 import {
-  goalSetOpen,
   GoalSetInput,
   GoalSetView,
+  WireEvent,
   decode,
   encode,
   goalCounts,
   goalPosition,
-  goalTitle,
-  strictnessFromSetting,
+  goalSetOpen,
   type GoalView,
-  WireEvent,
 } from '../src/index.js';
 
-const options = { strictness: 'review', checkInEvery: null, remindEvery: null } as const;
-const prose = (id: string) => ({ id, kind: 'prose', text: 'ship it', items: [] }) as const;
-const checklist = (id: string, ...items: string[]) =>
-  ({
-    id,
-    kind: 'checklist',
-    text: 'Release',
-    items: items.map((text, n) => ({ id: `${id}-${n}`, text })),
-  }) as const;
+const goal = (id: string, ...items: string[]) => ({
+  id,
+  title: 'ship it',
+  instructions: '',
+  items: items.map((text, n) => ({ id: `${id}-${n}`, text })),
+});
 
 describe('GoalSetInput', () => {
-  it('accepts a prose goal and a checklist', () => {
+  it('accepts goals with and without items', () => {
     expect(() =>
-      GoalSetInput.parse({ goals: [prose('a'), checklist('b', 'tag', 'publish')], ...options }),
+      GoalSetInput.parse({ goals: [goal('a'), goal('b', 'tag', 'publish')] }),
     ).not.toThrow();
   });
 
   it.each([
-    ['no goals', { goals: [], ...options }],
-    [
-      'a prose goal with items',
-      { goals: [{ ...prose('a'), items: [{ id: 'x', text: 'y' }] }], ...options },
-    ],
-    ['an empty checklist', { goals: [checklist('a')], ...options }],
-    ['a repeated goal id', { goals: [prose('a'), prose('a')], ...options }],
+    ['no goals', { goals: [] }],
+    ['a repeated goal id', { goals: [goal('a'), goal('a')] }],
     [
       'an item id that is a goal id',
-      {
-        goals: [prose('a'), checklist('b', 'x')].map((g, n) =>
-          n ? { ...g, items: [{ id: 'a', text: 'x' }] } : g,
-        ),
-        ...options,
-      },
+      { goals: [goal('a'), { ...goal('b'), items: [{ id: 'a', text: 'x' }] }] },
     ],
-    ['an unknown strictness', { goals: [prose('a')], ...options, strictness: 'lax' }],
+    ['an empty title', { goals: [{ ...goal('a'), title: '' }] }],
   ])('refuses %s', (_name, input) => {
     expect(GoalSetInput.safeParse(input).success).toBe(false);
+  });
+
+  it('reads a stored set from before goals were titles: text becomes the title, kind and the options go', () => {
+    const parsed = GoalSetInput.parse({
+      goals: [{ id: 'a', kind: 'prose', text: 'ship it', items: [] }],
+      strictness: 'review',
+    });
+    expect(parsed).toEqual({ goals: [{ id: 'a', title: 'ship it', instructions: '', items: [] }] });
   });
 });
 
 const view = (over: Partial<GoalView> = {}): GoalView => ({
   id: 'g',
-  kind: 'prose',
-  text: 'ship it',
-  title: null,
+  title: 'ship it',
+  instructions: '',
   items: [],
-  outcome: null,
+  judgeChatId: null,
+  complete: false,
   ...over,
 });
 
 describe('goal helpers', () => {
-  it('titles a checklist by its text and a prose goal by the judge title, else its text', () => {
-    expect(goalTitle(view({ kind: 'checklist', text: 'Release', title: 'ignored' }))).toBe(
-      'Release',
-    );
-    expect(goalTitle(view({ title: 'Ship the app' }))).toBe('Ship the app');
-    expect(goalTitle(view())).toBe('ship it');
-  });
-
   it('counts done items', () => {
-    const item = (id: string, mark: 'open' | 'done' | 'needs_you') => ({
-      id,
-      text: id,
-      source: 'user' as const,
-      mark,
-      note: '',
-    });
+    const item = (id: string, mark: 'open' | 'done') => ({ id, text: id, mark, note: '' });
     expect(
-      goalCounts({ items: [item('a', 'done'), item('b', 'needs_you'), item('c', 'done')] }),
-    ).toEqual({
-      done: 2,
-      total: 3,
-    });
+      goalCounts({ items: [item('a', 'done'), item('b', 'open'), item('c', 'done')] }),
+    ).toEqual({ done: 2, total: 3 });
   });
 
   it('shows a position only for more than one goal, and stops at the last when finished', () => {
@@ -93,28 +69,19 @@ describe('goal helpers', () => {
     expect(goalPosition({ goals: [view(), view({ id: 'h' })], current: 0 })).toBe('1 of 2');
     expect(goalPosition({ goals: [view(), view({ id: 'h' })], current: 2 })).toBe('2 of 2');
   });
-
-  it('maps the account setting to a strictness', () => {
-    expect([1, 2, 3].map((n) => strictnessFromSetting(n as 1 | 2 | 3))).toEqual([
-      'trust',
-      'review',
-      'full',
-    ]);
-  });
 });
 
 describe('goals on the wire', () => {
   const goalSet = GoalSetView.parse({
     goals: [
       view({
-        title: 'Ship the app',
-        items: [{ id: 'i', text: 'tag', source: 'judge', mark: 'done', note: 'ok' }],
+        items: [{ id: 'i', text: 'tag', mark: 'done', note: 'ok' }],
+        judgeChatId: 'judge-1',
       }),
     ],
-    ...options,
     current: 0,
-    phase: 'needs_you',
-    checks: 2,
+    phase: 'waiting',
+    lastCheck: { at: 5, result: 'waiting', message: 'the build' },
     startedAt: 1,
   });
 
@@ -163,12 +130,12 @@ describe('goals on the wire', () => {
 });
 
 describe('goalSetOpen', () => {
-  it('is open until met or impossible', () => {
+  it('is open until complete', () => {
     expect(goalSetOpen(null)).toBe(false);
     expect(goalSetOpen({ phase: 'working' })).toBe(true);
-    expect(goalSetOpen({ phase: 'needs_you' })).toBe(true);
-    expect(goalSetOpen({ phase: 'met' })).toBe(false);
-    expect(goalSetOpen({ phase: 'impossible' })).toBe(false);
+    expect(goalSetOpen({ phase: 'waiting' })).toBe(true);
+    expect(goalSetOpen({ phase: 'check_failed' })).toBe(true);
+    expect(goalSetOpen({ phase: 'complete' })).toBe(false);
   });
 });
 
@@ -182,7 +149,24 @@ describe('the goal line', () => {
     line,
   });
 
-  it('round-trips on a system message', () => {
+  it('round-trips a check on a system message', () => {
+    const line = {
+      type: 'goal',
+      kind: 'checked',
+      index: 0,
+      title: 'Ship it',
+      done: 1,
+      total: 2,
+      goals: 2,
+      verdict: 'not_complete',
+      message: 'The deploy is missing.',
+      judgeChatId: 'judge-1',
+    };
+    const decoded = WireEvent.parse(message(line));
+    expect(decoded.type === 'chat.message' && decoded.line).toEqual(line);
+  });
+
+  it('still reads a line written before the judge became a chat', () => {
     const line = {
       type: 'goal',
       kind: 'checked',
@@ -201,11 +185,5 @@ describe('the goal line', () => {
       message({ type: 'goal', kind: 'paused', index: 0, title: '', done: 0, total: 0 }),
     );
     expect(decoded.type === 'chat.message' && decoded.line).toBeUndefined();
-  });
-
-  it('carries the step of a goal turn on a trigger line', () => {
-    const line = { type: 'trigger', source: 'goal', step: 'question', body: 'Is it deployed?' };
-    const decoded = WireEvent.parse(message(line));
-    expect(decoded.type === 'chat.message' && decoded.line).toEqual(line);
   });
 });

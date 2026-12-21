@@ -6,7 +6,6 @@ import { describe, it, expect } from 'vitest';
 import { escapeNoteText, extractNotes, noteBlock, splitLeadingNotes } from '../src/notes.js';
 import {
   buildGoalNote,
-  buildGoalReminder,
   buildHiddenNote,
   buildPeriodicReminder,
   buildTodoEditNote,
@@ -60,7 +59,6 @@ describe('every note Patch sends the model is plain visible text, not a <system-
     ['Todo item fired', 'fire', buildTodoFireNote('a')],
     ['Goal set', 'goal', buildGoalNote('ship it')],
     ['Goal cleared', 'goal cleared', buildGoalNote(null)],
-    ['Reminder', 'goal reminder', buildGoalReminder('ship it')],
     ['Reminder', 'periodic reminder', buildPeriodicReminder('drink water')],
     ['Hidden', 'hidden', buildHiddenNote('hidden')],
     ['Hidden', 'shown', buildHiddenNote('shown')],

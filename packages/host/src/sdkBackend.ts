@@ -278,6 +278,12 @@ export interface SdkRunOptions {
    * goes in. Only meaningful alongside `mcpServer`.
    */
   patchMcpOff?: boolean | undefined;
+  /** The built-in tools the run may use; absent means all of them. */
+  tools?: string[] | undefined;
+  /** The most steps one turn may take; absent means the SDK's own limit. */
+  maxTurns?: number | undefined;
+  /** Read, Grep and Glob may not leave this folder. */
+  confineReadsTo?: string | undefined;
   /**
    * SDK `options.permissionMode` (spec/13). Defaults to `'auto'`
    * (spec/02-host.md) when unset.

@@ -48,12 +48,11 @@ export function registerBackground(
   const { limit } = kit;
 
   kit.route(app, wake, async ({ body }) => {
-    const { chatId, message, in: inDelay, at, every, notAfter, ownedByGoal } = body;
+    const { chatId, message, in: inDelay, at, every, notAfter } = body;
     limit(`wake:${chatId}`);
     const res = await viaChat(() =>
       daemon.wakes.schedule(chatId, {
         message,
-        ownedByGoal,
         ...(inDelay !== undefined ? { in: inDelay } : {}),
         ...(at !== undefined ? { at } : {}),
         ...(every !== undefined ? { every } : {}),

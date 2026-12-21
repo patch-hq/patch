@@ -122,7 +122,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(null);
       expect(metaStore.read(chatId)?.snoozedUntil).toBe(null);
-      expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text).toBe('Get the quote');
+      expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.title).toBe('Get the quote');
       daemon.shutdown();
     } finally {
       vi.useRealTimers();

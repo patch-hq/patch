@@ -39,7 +39,6 @@ import { ChatNotFoundError, FolderNotFoundError } from '../../../host/src/chat/e
 import { AttachmentChatNotFoundError } from '../../../host/src/chatAttachments.js';
 import { createMetaStore } from '../../../host/src/meta.js';
 import type { BrowserManager } from '../../../host/src/browser.js';
-import type { HostOptions } from '../../../host/src/hostOptions.js';
 import { chatInputToSendOptions } from '../../../host/src/sendOptions.js';
 import { chatFrames, createChatCommands } from '../../../host/src/link/chatCommands.js';
 import {
@@ -140,8 +139,6 @@ export interface HarnessOptions {
    * over the screen). Only for tests of what the host does around a hand-off.
    */
   browser?: BrowserManager;
-  /** The main host's goal judge, scripted in place of the real model call. */
-  evaluateGoal?: HostOptions['evaluateGoal'];
 }
 
 export interface E2EHarness {
@@ -328,7 +325,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       logger: silent,
       generateTitle: wrappedTitle,
       ...(opts.browser && id === hostId ? { browser: opts.browser } : {}),
-      ...(opts.evaluateGoal && id === hostId ? { evaluateGoal: opts.evaluateGoal } : {}),
+      goalModel: () => 'judge-model',
     });
     hostDaemon.startup.hydrate();
 

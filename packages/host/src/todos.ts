@@ -191,14 +191,6 @@ export function buildGoalNote(goal: string | null): string {
 }
 
 /**
- * The recurring note restating the chat's active goal on the
- * goal's own cadence (spec/04 § Goals — reminders).
- */
-export function buildGoalReminder(goal: string): string {
-  return noteFor('note.goal-reminder', { goal });
-}
-
-/**
  * The recurring note carrying the chat's own reminder text
  * (spec/04 § Reminders), re-injected on the chat's cadence.
  */

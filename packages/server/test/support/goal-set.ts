@@ -5,19 +5,16 @@ export function goalSet(phase: GoalPhase = 'working'): GoalSetView {
     goals: [
       {
         id: 'g1',
-        kind: 'prose',
-        text: 'Ship it',
-        title: null,
+        title: 'Ship it',
+        instructions: '',
         items: [],
-        outcome: phase === 'met' || phase === 'impossible' ? phase : null,
+        judgeChatId: null,
+        complete: phase === 'complete',
       },
     ],
-    strictness: 'review',
-    checkInEvery: null,
-    remindEvery: null,
     current: 0,
     phase,
-    checks: 0,
+    lastCheck: null,
     startedAt: 0,
   };
 }

@@ -55,9 +55,9 @@ export function isUnread(row: Pick<BadgeRow, 'lastMessageSeq' | 'readSeq'>): boo
   );
 }
 
-/** A finished turn is only something to read once the chat's goal is met, ruled impossible or needs the user. */
+/** A finished turn is only something to read once the chat's goal is complete. */
 function readyToRead(row: BadgeRow): boolean {
-  return isUnread(row) && (!goalSetOpen(row.goalSet) || row.goalSet!.phase === 'needs_you');
+  return isUnread(row) && !goalSetOpen(row.goalSet);
 }
 
 /**

@@ -54,10 +54,10 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
 
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
     expect(stateEv).toBeDefined();
-    expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet?.goals[0]?.text).toBe(
+    expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet?.goals[0]?.title).toBe(
       'Ship the release by Friday',
     );
-    expect(metaStore.read(chatId)?.goalSet?.goals[0]?.text).toBe('Ship the release by Friday');
+    expect(metaStore.read(chatId)?.goalSet?.goals[0]?.title).toBe('Ship the release by Friday');
   });
 
   it('sendInput takes a leading /goal for Patch and never forwards the command to the agent', async () => {
@@ -69,7 +69,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
     expect(metaStore.read(chatId)?.goalSet ?? null).toBe(null);
 
     await daemon.pump.sendInput({ chatId, message: '/goal wipe the device', localId: 'G1' });
-    expect(metaStore.read(chatId)?.goalSet?.goals[0]?.text).toBe('wipe the device');
+    expect(metaStore.read(chatId)?.goalSet?.goals[0]?.title).toBe('wipe the device');
     const sent = events
       .filter((e) => e.type === 'chat.message')
       .map((e) => (e as { content?: string }).content ?? '');
@@ -110,7 +110,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
     });
     await host2.resumeChat(chatId);
     const stateEv = asServerSees(events).find((e) => e.type === 'chat.state');
-    expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet?.goals[0]?.text).toBe(
+    expect(stateEv && 'goalSet' in stateEv && stateEv.goalSet?.goals[0]?.title).toBe(
       'persisted goal',
     );
   });

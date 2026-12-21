@@ -839,7 +839,9 @@ describe('ChatCompletionNotifier', () => {
       await feed(state('c1', { activity: 'idle', turnOrigin: 'machine', goalSet: goalSet() }));
       expect(routed).toEqual([]);
 
-      await feed(state('c1', { activity: 'idle', turnOrigin: 'machine', goalSet: goalSet('met') }));
+      await feed(
+        state('c1', { activity: 'idle', turnOrigin: 'machine', goalSet: goalSet('complete') }),
+      );
       expect(routed).toHaveLength(1);
     });
 

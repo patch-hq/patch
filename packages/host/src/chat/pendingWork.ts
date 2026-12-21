@@ -38,22 +38,12 @@ export class PendingWork {
     }
   }
 
-  /** A delegate, or a watch or wake the agent said belongs to the goal, is still out: the goal waits for it instead of being judged. */
-  awaitingOutside(chatId: string): boolean {
-    const { host } = this;
-    const wake = host.wake.peek(chatId);
-    return (
-      host.delegates.running(chatId).length > 0 ||
-      host.watch.countOwned(chatId) > 0 ||
-      (wake !== null && wake.ownedByGoal !== false)
-    );
-  }
-
   /**
    * The chat is at rest: no turn running, about to start or owed, no permission waiting, nothing the
-   * server's queue holds for it, and nothing the goal waits on. What the goal judge waits for.
+   * server's queue holds for it, and no agent of its own running. Watches and wakes do not count: a
+   * goal is checked while they wait. What a goal's check waits for.
    */
-  stopped(chatId: string): boolean {
+  atRest(chatId: string): boolean {
     const { host } = this;
     return !(
       host.stateEvent.aggregateActivity(chatId) === 'running' ||
@@ -62,7 +52,7 @@ export class PendingWork {
       host.sessionTurns.owes(chatId) ||
       host.permissions.hasPending(chatId) ||
       this.queueHeld.has(chatId) ||
-      this.awaitingOutside(chatId)
+      host.delegates.running(chatId).length > 0
     );
   }
 
@@ -73,7 +63,7 @@ export class PendingWork {
   holds(chatId: string): boolean {
     const wake = this.host.wake.peek(chatId);
     return (
-      !this.stopped(chatId) ||
+      !this.atRest(chatId) ||
       goalOpen(this.host.chatState.get(chatId)?.goalSet) ||
       (wake !== null && wake.every === undefined)
     );
