@@ -101,7 +101,7 @@ export function InboundRow({
         borderWidth: 1,
         borderColor: colors.lineSoft,
         backgroundColor: colors.bgSoft,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
       }}
     >
       <Pressable

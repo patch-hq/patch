@@ -47,7 +47,7 @@ function Button({
       style={{
         marginTop: primary ? space.md : space.sm,
         paddingVertical: space.md,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         backgroundColor: primary ? colors.leaf : undefined,
         borderWidth: primary ? 0 : 1,
         borderColor: colors.leaf,

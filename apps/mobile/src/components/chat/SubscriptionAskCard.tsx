@@ -36,7 +36,7 @@ function Ask({ sub, chatId }: { sub: ChatSubscription; chatId: string }): React.
       style={{
         paddingHorizontal: space.lg,
         paddingVertical: space.sm,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: primary ? 0 : 1,
         borderColor: colors.lineSoft,
         backgroundColor: primary ? colors.leaf : colors.bgSoft,

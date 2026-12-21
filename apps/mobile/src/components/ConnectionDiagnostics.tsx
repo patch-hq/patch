@@ -112,7 +112,7 @@ export function ConnectionDiagnostics({
       <View
         style={{
           backgroundColor: colors.paperRaised,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,
           padding: space.lg,

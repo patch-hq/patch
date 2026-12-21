@@ -105,7 +105,7 @@ export function MemoriesBrowser(): React.ReactElement {
           value={query}
           onChangeText={setQuery}
           placeholder="Search memories"
-          style={{ backgroundColor: colors.paperRaised, borderRadius: radii.md }}
+          style={{ backgroundColor: colors.paperRaised, borderRadius: radii.radius }}
         />
         <Chips
           options={MEMORY_TYPES}
@@ -285,7 +285,7 @@ export function MemoryDetail({ id }: { id: string }): React.ReactElement {
           textAlignVertical: 'top',
           backgroundColor: colors.paperRaised,
           borderColor: colors.lineSoft,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           padding: space.md,
         }}
       />

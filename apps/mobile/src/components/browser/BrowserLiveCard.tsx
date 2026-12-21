@@ -74,7 +74,7 @@ function LivePicture({ chatId }: { chatId: string }): ReactElement {
         style={{
           width: 96,
           height: 64,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           overflow: 'hidden',
           borderWidth: 1,
           borderColor: colors.lineSoft,
@@ -217,7 +217,7 @@ export function SignInCard({
             paddingHorizontal: space.md,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.paper,
             color: colors.ink,
             fontSize: 16,

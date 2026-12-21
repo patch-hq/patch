@@ -388,7 +388,7 @@ export function ChatMarkdown({
       backgroundColor: blockBg,
       borderWidth: 1,
       borderColor: colors.lineSoft,
-      borderRadius: radii.md,
+      borderRadius: radii.radius,
       padding: space.md,
     },
     // The library's default is a #F5F5F5 box: pale ink on near-white in dark.
@@ -419,7 +419,7 @@ export function ChatMarkdown({
       backgroundColor: blockBg,
       borderWidth: 1,
       borderColor: colors.lineSoft,
-      borderRadius: radii.md,
+      borderRadius: radii.radius,
       padding: space.md,
     },
   };

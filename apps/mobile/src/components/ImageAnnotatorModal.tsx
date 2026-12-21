@@ -141,7 +141,7 @@ export function ImageAnnotatorModal({
                 alignSelf: 'flex-start',
                 paddingHorizontal: space.md,
                 paddingVertical: space.xs,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 backgroundColor: colors.paperRaised,
               }}
             >

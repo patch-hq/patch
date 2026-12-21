@@ -66,7 +66,7 @@ export function Toolbar({
     height: ACTION_HEIGHT,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    borderRadius: radii.md,
+    borderRadius: radii.radius,
     backgroundColor: pressed ? colors.divider : 'transparent',
   });
   return (

@@ -181,7 +181,7 @@ export default function TriageScreen(): React.ReactElement {
                 maxHeight: 160,
                 borderWidth: 1,
                 borderColor: colors.divider,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 padding: space.sm,
                 color: colors.ink,
                 fontFamily: fonts.body,
@@ -198,7 +198,7 @@ export default function TriageScreen(): React.ReactElement {
               style={{
                 alignItems: 'center',
                 paddingVertical: space.sm,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 backgroundColor: colors.leaf,
                 opacity: draft.trim() === '' ? 0.4 : 1,
               }}

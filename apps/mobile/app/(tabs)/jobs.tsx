@@ -341,7 +341,7 @@ export default function Jobs(): React.ReactElement {
                   paddingVertical: space.xs,
                   paddingHorizontal: space.sm,
                   marginRight: space.sm,
-                  borderRadius: radii.md,
+                  borderRadius: radii.radius,
                   borderWidth: 1,
                   borderColor: colors.divider,
                 }}
@@ -361,7 +361,7 @@ export default function Jobs(): React.ReactElement {
                   paddingVertical: space.xs,
                   paddingHorizontal: space.sm,
                   marginRight: space.sm,
-                  borderRadius: radii.md,
+                  borderRadius: radii.radius,
                   borderWidth: 1,
                   borderColor: colors.divider,
                 }}
@@ -380,7 +380,7 @@ export default function Jobs(): React.ReactElement {
                 paddingVertical: space.xs,
                 paddingHorizontal: space.sm,
                 marginRight: space.sm,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 borderWidth: 1,
                 borderColor: colors.divider,
               }}
@@ -398,7 +398,7 @@ export default function Jobs(): React.ReactElement {
                 alignItems: 'center',
                 paddingVertical: space.xs,
                 paddingHorizontal: space.sm,
-                borderRadius: radii.md,
+                borderRadius: radii.radius,
                 backgroundColor: colors.leaf,
               }}
             >
@@ -445,7 +445,7 @@ export default function Jobs(): React.ReactElement {
                   backgroundColor: colors.paperRaised,
                   borderColor: colors.divider,
                   borderWidth: 1,
-                  borderRadius: radii.md,
+                  borderRadius: radii.radius,
                   paddingHorizontal: space.md,
                 }}
               >
@@ -696,7 +696,7 @@ function JobRow({ job: j, actions }: { job: Row; actions: RowActions }): React.R
         borderWidth: 1,
         borderColor: colors.lineSoft,
         padding: space.md,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         marginBottom: space.sm,
         opacity: dead ? 0.6 : 1,
       }}

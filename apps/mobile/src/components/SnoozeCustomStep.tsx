@@ -68,7 +68,7 @@ export function SnoozeCustomStep({
             gap: space.sm,
             paddingHorizontal: space.lg,
             paddingVertical: space.md,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.ink,
             opacity: value.trim() === '' ? 0.4 : 1,
           }}

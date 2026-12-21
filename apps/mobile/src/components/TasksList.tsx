@@ -558,7 +558,7 @@ export function NewAreaLine({
             style={{
               alignItems: 'center',
               paddingVertical: space.md,
-              borderRadius: radii.md,
+              borderRadius: radii.radius,
               borderWidth: 1,
               borderColor: colors.lineSoft,
             }}

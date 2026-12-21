@@ -27,7 +27,7 @@ export function Seg<T extends string>({
         padding: 3,
         borderWidth: 1,
         borderColor: colors.lineSoft,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         backgroundColor: colors.bgSoft,
       }}
     >

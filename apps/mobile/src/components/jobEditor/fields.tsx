@@ -37,7 +37,7 @@ export function Input(props: React.ComponentProps<typeof TextInput>): React.Reac
       style={[
         {
           backgroundColor: colors.paperRaised,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,
           paddingHorizontal: space.md,
@@ -177,7 +177,7 @@ export function Chip({
       style={{
         paddingHorizontal: space.md,
         paddingVertical: space.sm,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         borderColor: active ? colors.leaf : colors.divider,
         backgroundColor: active ? colors.accentTint : colors.paperRaised,

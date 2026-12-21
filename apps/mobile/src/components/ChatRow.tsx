@@ -183,7 +183,7 @@ const RowTrays = React.memo(function RowTrays({
     bottom: 0,
     width: TRAY_WIDTH,
     flexDirection: 'row',
-    borderRadius: radii.md,
+    borderRadius: radii.radius,
     overflow: 'hidden',
   } as const;
   return (

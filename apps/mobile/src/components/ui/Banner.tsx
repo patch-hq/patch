@@ -105,7 +105,7 @@ export function Banner({
     marginTop: space.sm,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
-    borderRadius: radii.md,
+    borderRadius: radii.radius,
     backgroundColor: palette.ground,
   } as const;
   if (onPress === undefined) {

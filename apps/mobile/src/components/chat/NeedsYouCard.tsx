@@ -25,7 +25,7 @@ export function NeedsYouCard({ chatId }: { chatId: string }): React.ReactElement
         marginBottom: space.sm,
         padding: space.md,
         gap: space.sm,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         borderColor: colors.waitingTint,
         backgroundColor: colors.paperRaised,

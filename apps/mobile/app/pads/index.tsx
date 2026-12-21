@@ -92,7 +92,7 @@ export default function PadsScreen(): React.ReactElement {
             marginBottom: space.sm,
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.md,
             paddingVertical: space.xs + 2,
             color: colors.ink,
@@ -143,7 +143,7 @@ export default function PadsScreen(): React.ReactElement {
                       gap: space.sm,
                       padding: space.md,
                       marginBottom: space.xs,
-                      borderRadius: radii.md,
+                      borderRadius: radii.radius,
                       backgroundColor: colors.paperRaised,
                     }}
                   >

@@ -86,7 +86,7 @@ function LoadedForm({
           style={{
             paddingHorizontal: space.lg,
             paddingVertical: space.md,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.ink,
             opacity: problems.length > 0 ? 0.4 : 1,
           }}

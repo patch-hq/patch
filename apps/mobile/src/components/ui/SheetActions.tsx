@@ -36,7 +36,7 @@ export function SheetButton({
       style={{
         minHeight: TAP_TARGET,
         paddingHorizontal: space.xl - space.xs,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',

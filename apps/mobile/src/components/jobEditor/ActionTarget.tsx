@@ -61,7 +61,7 @@ function FolderPicker({ draft, update }: SectionProps) {
           alignSelf: 'flex-start',
           paddingHorizontal: space.md,
           paddingVertical: space.sm,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           borderWidth: 1,
           borderColor: colors.divider,
           backgroundColor: pressed ? colors.accentTint : colors.paperRaised,

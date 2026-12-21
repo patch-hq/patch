@@ -148,7 +148,7 @@ function HostSection({
             padding: space.md,
             gap: space.xs,
             backgroundColor: colors.accentTint,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
           }}
         >
           <Text style={{ ...typography.label, color: colors.ink }}>

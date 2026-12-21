@@ -131,7 +131,7 @@ export function Transcript({
       return (
         <View
           testID="jump-highlight"
-          style={{ backgroundColor: colors.accentTint, borderRadius: radii.md }}
+          style={{ backgroundColor: colors.accentTint, borderRadius: radii.radius }}
         >
           {cell}
         </View>

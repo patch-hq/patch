@@ -135,7 +135,7 @@ export default function NewPadScreen(): React.ReactElement {
           style={{
             borderWidth: 1,
             borderColor: colors.divider,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             paddingHorizontal: space.md,
             paddingVertical: space.xs + 2,
             color: colors.ink,
@@ -185,7 +185,7 @@ export default function NewPadScreen(): React.ReactElement {
                     style={{
                       width: 104,
                       padding: space.xs,
-                      borderRadius: radii.md,
+                      borderRadius: radii.radius,
                       borderWidth: 2,
                       borderColor: on ? colors.leaf : colors.divider,
                       backgroundColor: colors.paperRaised,
@@ -270,7 +270,7 @@ export default function NewPadScreen(): React.ReactElement {
             marginTop: space.lg,
             alignItems: 'center',
             padding: space.md,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             backgroundColor: colors.leaf,
             opacity: create_ok ? 1 : 0.5,
           }}

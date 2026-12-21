@@ -181,7 +181,7 @@ function CameraPreview(): React.ReactElement | null {
             top,
             width: box.width,
             height: box.height,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
             overflow: 'hidden',
             backgroundColor: fixed.stripGround,
           }}

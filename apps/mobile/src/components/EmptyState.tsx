@@ -61,7 +61,7 @@ export function EmptyState({
             backgroundColor: colors.leaf,
             paddingHorizontal: space.lg,
             paddingVertical: space.sm,
-            borderRadius: radii.md,
+            borderRadius: radii.radius,
           }}
           accessibilityRole="button"
           accessibilityLabel={action.label}

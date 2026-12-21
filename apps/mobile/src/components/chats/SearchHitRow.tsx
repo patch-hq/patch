@@ -66,7 +66,7 @@ export const SearchHitRow = React.memo(function SearchHitRow({
         backgroundColor: colors.paperRaised,
         borderColor: colors.lineSoft,
         borderWidth: 1,
-        borderRadius: radii.md,
+        borderRadius: radii.radius,
       }}
     >
       <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: space.sm }}>

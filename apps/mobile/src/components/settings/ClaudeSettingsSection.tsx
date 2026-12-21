@@ -80,7 +80,7 @@ export function ClaudeSettingsEditor(): React.ReactElement {
           minHeight: 360,
           textAlignVertical: 'top',
           backgroundColor: colors.paperRaised,
-          borderRadius: radii.md,
+          borderRadius: radii.radius,
           padding: space.md,
         }}
       />
