@@ -29,7 +29,7 @@ export function RunsHeader({ job }: { job: JobListEntry }): JSX.Element {
       <h1>{job.name}</h1>
       <Toggle
         checked={job.enabled}
-        label="On"
+        label={job.enabled ? 'On' : 'Off'}
         testid="runs-enabled"
         disabled={toggle.isPending}
         onChange={(on) => toggle.mutate(on)}
