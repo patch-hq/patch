@@ -24,7 +24,6 @@ import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
 import {
   encode,
   isInboxEvent,
-  SPECIAL_THREAD_IDS,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
@@ -61,7 +60,7 @@ export interface HostLink {
    * attached, in which case there is nothing truthful to announce.
    *
    * With several hosts linked this is the ACCOUNT-DEFAULT host (the one
-   * running the Manager): the one an unaddressed, chat-less frame belongs to. Anything
+   * most recently attached): the one an unaddressed, chat-less frame belongs to. Anything
    * host-specific must use `sendTo` / `onlineHostIds` instead.
    */
   hostId(): string | null;
@@ -92,7 +91,7 @@ export interface HostLink {
   /**
    * Send an event from a surface up to the host that owns it: the host the
    * frame names, else the host the frame's chat lives on, else the host
-   * running the Manager.
+   * most recently attached.
    */
   send(surfaceId: string, event: WireEvent): boolean;
   /**
@@ -192,7 +191,7 @@ export interface InboundHostLinkOptions {
   chatName?: (chatId: string) => string | undefined;
   /**
    * Every host this account has ever registered (`Registry.registeredHostIds`)
-   * — NOT just the ones with a live link right now. Tells "the Manager host is
+   * — NOT just the ones with a live link right now. Tells "the default host is
    * this account's only possible answer" from "more than one host this chat
    * could live on, and guessing risks asking the wrong one."
    */
@@ -257,13 +256,10 @@ export class InboundHostLink implements HostLink {
   }
 
   /**
-   * The account-default host: the Manager host when the registry names one
-   * (and it is known here), else the host that most recently attached, else
-   * any host we have ever seen. `null` when no host has ever attached.
+   * The account-default host: the host that most recently attached, else any
+   * host we have ever seen. `null` when no host has ever attached.
    */
   hostId(): string | null {
-    const manager = this.opts.resolveChatHost?.(SPECIAL_THREAD_IDS.manager) ?? null;
-    if (manager !== null) return manager;
     if (this.lastAttachedHostId !== null) return this.lastAttachedHostId;
     return this.hosts.keys().next().value ?? null;
   }
@@ -410,7 +406,7 @@ export class InboundHostLink implements HostLink {
         return this.sendTo(host, surfaceId, event);
       }
       // The server does not know this chat's host. With ONE host ever registered
-      // the Manager-host answer below IS that chat's host. With more, a guess can
+      // the default host below IS that chat's host. With more, a guess can
       // be WRONG — a chat on a different host would be misrouted and come back a
       // false `chat_not_found` — so say so now instead of holding a message for a
       // host nobody can name.

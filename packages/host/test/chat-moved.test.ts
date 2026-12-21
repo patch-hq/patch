@@ -138,7 +138,7 @@ describe('a host the chat moved away from', () => {
   async function runningChat(s: Setup, restarts = 0) {
     const first = host(s, 'd1');
     await first.specialThreads.handleMoved(moved('d1', 0));
-    void first.daemon.pump.sendInput({ chatId: MANAGER, message: 'long job', fromUser: true });
+    void first.daemon.pump.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
     await until(() => inspectTurn(s.cfg, MANAGER)?.state === 'live', 'the turn to run');
     await until(() => agentPidFor(s.cfg, MANAGER) !== undefined, 'claude to start');
     const pid = agentPidFor(s.cfg, MANAGER)!;

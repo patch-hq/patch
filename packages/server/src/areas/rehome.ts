@@ -1,13 +1,11 @@
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import { rehomeChat, type ChatMove } from '../chat-rehome.js';
-import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 
-/** Moves a chat to another host; the Manager's folder setting follows the folder it is moved to. */
+/** Moves a chat to another host. */
 export function buildRehome(
   core: CoreArea,
-  deps: { hub: WsHub; settings: SharedSettingsService },
+  deps: { hub: WsHub },
 ): (move: ChatMove) => Promise<void> {
   return async (move) => {
     await rehomeChat(
@@ -21,8 +19,5 @@ export function buildRehome(
       },
       move,
     );
-    if (move.chatId === SPECIAL_THREAD_IDS.manager && move.folder !== undefined) {
-      deps.settings.update({ managerFolder: move.folder });
-    }
   };
 }

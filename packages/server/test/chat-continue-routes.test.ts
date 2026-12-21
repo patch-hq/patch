@@ -15,33 +15,12 @@ import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { draftLinkedMessage } from '../src/linked-chat.js';
 
-/** Hosts that confirm every spawn, and answer an owed retire as the test says. */
+/** Hosts that confirm every spawn. */
 class FakeHosts extends InProcessHostLink {
-  retireAnswer: 'ok' | 'not_found' | 'silent' = 'ok';
   constructor() {
     super();
     this.addOnlineHost('d1');
     this.addOnlineHost('d2');
-  }
-  override sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
-    super.sendTo(hostId, surfaceId, event);
-    if (event.type === 'patch.chat_move.request' && this.retireAnswer !== 'silent') {
-      const ok = this.retireAnswer === 'ok';
-      queueMicrotask(() =>
-        this.emit(
-          {
-            type: 'patch.chat_move.response',
-            requestId: event.requestId,
-            hostId,
-            chatId: event.chatId,
-            op: event.op,
-            ok,
-            ...(ok ? {} : { error: { code: 'not_found' as const, message: 'gone' } }),
-          },
-          hostId,
-        ),
-      );
-    }
   }
   override send(surfaceId: string, event: WireEvent): void {
     super.send(surfaceId, event);
@@ -139,8 +118,8 @@ describe('linked chats', () => {
         continuedFrom: 'c1',
       });
       expect(res.json().draft.text).toContain('on Mac in /Users/tom/Unite');
-      // Nothing is sent to either host: no export, no import, no session copy.
-      expect(link.sent.filter((s) => s.event.type === 'patch.chat_move.request')).toHaveLength(0);
+      // Nothing is sent to either host until the draft is sent.
+      expect(link.sent.filter((s) => s.event.type === 'chat.moved')).toHaveLength(0);
     } finally {
       await built.app.close();
     }

@@ -1,4 +1,3 @@
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 // Fastify app factory — exported separately from the listener so tests can
 // `await build()` and call `app.inject()` without binding a port.
 
@@ -6,7 +5,6 @@ import type { SurfaceConnections } from './areas/connections.js';
 import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildAccountsArea } from './areas/accounts.js';
-import { managerFolderProblem, type ManagerFolderCheck } from './manager-folder-check.js';
 import { buildActivityArea } from './areas/activity.js';
 import { buildArtifactsArea } from './areas/artifacts.js';
 import { buildAuthArea } from './areas/auth.js';
@@ -229,7 +227,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     web,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub });
-  const rehome = buildRehome(core, { hub, settings });
+  const rehome = buildRehome(core, { hub });
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
@@ -240,18 +238,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
   const voice = buildVoiceArea(app, opts, core, { devices });
   buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
-  const checkManagerFolder: ManagerFolderCheck = (path) =>
-    managerFolderProblem(
-      {
-        managerHostId: async () =>
-          (await core.chatState.open(SPECIAL_THREAD_IDS.manager))?.hostId ?? null,
-        hostName: (id) => core.registry.hostName(id),
-        isOnline: (id) => core.hostLink.isOnline(id),
-        hostFiles: hosts.hostFiles,
-      },
-      path,
-    );
-  buildAccountsArea(app, opts, core, { settings, checkManagerFolder });
+  buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
     hostFiles: hosts.hostFiles,
@@ -263,7 +250,6 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     devices,
     notifications,
     downloadsDir: downloads.dir,
-    checkManagerFolder,
     rehome,
   });
   const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications });

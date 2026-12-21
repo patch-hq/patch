@@ -85,8 +85,6 @@ const HostStateFile = z
      * the host's own generous built-in default stands.
      */
     managerContextWindow: z.number().int().positive().optional(),
-    /** The last `managerFolder` the server sent (spec/06 § Manager prompt and folder). Absent until the first one. */
-    managerFolder: z.string().optional(),
     /**
      * The goal judge's settings (`shared` → `goalModel`, `goalStringency`,
      * spec/04 § Goals), kept so a host that restarts before the server's first

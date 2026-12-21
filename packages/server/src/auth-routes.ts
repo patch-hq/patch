@@ -49,7 +49,6 @@ import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
-import { applySettingsPatch, type ManagerFolderCheck } from './manager-folder-check.js';
 import { authed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
@@ -365,7 +364,6 @@ export interface AuthRoutesDeps {
    * Whether a Manager folder is a folder on the Manager's home host; null
    * when it is (spec/06 § Manager prompt and folder).
    */
-  checkManagerFolder?: ManagerFolderCheck;
   /** A host has just been registered against the account. */
   hostRegistered?: (hostId: string) => Promise<void>;
   /** Why a host cannot be removed from the account, or null (spec/06). */
@@ -1228,11 +1226,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
       try {
-        const preferences = await applySettingsPatch(
-          deps.accountSettings,
-          deps.checkManagerFolder,
-          parsed.data,
-        );
+        const preferences = await deps.accountSettings.update(parsed.data);
         return reply.code(200).send({ preferences });
       } catch (e) {
         if (e instanceof SettingsError) {

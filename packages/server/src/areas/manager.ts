@@ -19,8 +19,6 @@ const THREAD_ROTATION_TICK_MS = 30_000;
 
 export interface ManagerArea {
   managerFinished: ManagerFinishedCollector;
-  /** The host the Manager's chat row names; null before a host has announced it. */
-  specialThreadHost(): string | null;
 }
 
 /** The Manager thread: its finished-chat digests and session rotation. */
@@ -31,26 +29,17 @@ export function buildManagerArea(
 ): ManagerArea {
   const { log, registry, accountDir, now, idGenerator, chatState, hostLink } = core;
   const { settings, notifications, hub } = deps;
-  const specialThreadHost = (): string | null =>
-    chatState.held(SPECIAL_THREAD_IDS.manager)?.hostId ?? null;
 
   const managerFinished = new ManagerFinishedCollector({
     chats: chatState,
     settings: () => settings.current(),
-    managerHostId: () => {
-      const id = specialThreadHost();
-      return id && hostLink.onlineHostIds().includes(id) ? id : undefined;
-    },
+    hostOnline: (id) => hostLink.onlineHostIds().includes(id),
     hostDescribed: (hostId) => hub.hostDescribed(hostId),
     hostName: (hostId) => registry.hostName(hostId),
-    deliver: (req) => {
-      const id = specialThreadHost();
-      if (!id) throw new Error('the Manager has no home host');
+    deliver: (id, req) => {
       hostLink.sendTo(id, 'manager-finished', { type: 'manager.finished_run', ...req });
     },
-    tellManager: ({ message, localId }) => {
-      const id = specialThreadHost();
-      if (!id) throw new Error('the Manager has no home host');
+    tellManager: (id, { message, localId }) => {
       hostLink.sendTo(id, 'manager-moved-on', {
         type: 'chat.input',
         chatId: SPECIAL_THREAD_IDS.manager,
@@ -104,5 +93,5 @@ export function buildManagerArea(
     clearInterval(rotationTick);
   });
 
-  return { managerFinished, specialThreadHost };
+  return { managerFinished };
 }

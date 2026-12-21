@@ -35,7 +35,6 @@ const KEPT = {
   patchMcpEnabled: 'defaulted',
   voiceToolGroupsOff: 'defaulted',
   agentToolGroupsOff: 'defaulted',
-  managerFolder: 'optional',
   defaultModel: 'optional',
   elevenLabsModel: 'optional',
   elevenLabsSpeechModel: 'optional',

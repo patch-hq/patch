@@ -2939,8 +2939,6 @@ export const SharedSettings = z
     managerWake: ManagerWake.default('off'),
     /** The batch interval for `managerWake: 'batched'`, in minutes. */
     managerWakeIntervalMinutes: z.number().int().positive().default(30),
-    /** The absolute folder on the home host the Manager works in; `''` is the default `~/.patch/threads/manager`. */
-    managerFolder: z.string().default(''),
     /** The address Patch Voice reaches this server at (spec/07 § Voice-only app): an https URL, or loopback http for a local stack. `''` is unset, and the pairing code's address is used. */
     voiceAppAddress: z
       .string()
@@ -3444,7 +3442,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
-  managerFolder: '',
   voiceAppAddress: '',
   managerContextWindow: 80,
   meetingAnalysisModel: DEFAULT_MEETING_MODEL,
