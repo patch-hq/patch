@@ -49,4 +49,17 @@ describe('handoffStateLabel', () => {
     );
     expect(handoffStateLabel(view({ state: 'failed' }), 0)).toBe('failed');
   });
+
+  it('uses the time the agent took the request, and counts hours', () => {
+    expect(handoffStateLabel(view({ state: 'working', startedAt: 5_000 }), 3_665_000)).toBe(
+      'working 1:01:00',
+    );
+    expect(handoffStateLabel(view({ state: 'answered', endedAt: 3_721_000 }), 0)).toBe(
+      'answered in 1h 02m',
+    );
+    expect(handoffStateLabel(view({ state: 'answered', endedAt: 39_000 }), 0)).toBe(
+      'answered in 38s',
+    );
+    expect(handoffStateLabel(view({ state: 'answered' }), 0)).toBe('answered in 0s');
+  });
 });
