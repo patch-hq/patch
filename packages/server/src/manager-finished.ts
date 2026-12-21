@@ -127,6 +127,8 @@ export class ManagerFinishedCollector {
   /** Chats that finished since the last delivery, in the order they finished. */
   private pending = new Set<string>();
   private readonly lastActivity = new Map<string, TurnPhase>();
+  /** Chats whose last status was waiting on the user (a question or a permission). */
+  private readonly waitingOnUser = new Set<string>();
   /** Whether each chat's goals were open as last seen, so one ending on an idle chat is noticed. */
   private readonly lastGoalOpen = new Map<string, boolean>();
   /** When the first chat joined an empty batch; the batched interval runs from here. */
@@ -273,10 +275,22 @@ export class ManagerFinishedCollector {
     const previous = this.lastActivity.get(chatId);
     const phase = turnPhase(event.chatStatus);
     if (phase !== undefined) this.lastActivity.set(chatId, phase);
+    const wasWaiting = this.waitingOnUser.has(chatId);
+    if (event.chatStatus !== undefined) {
+      if (event.chatStatus.state === 'waiting_for_user') this.waitingOnUser.add(chatId);
+      else this.waitingOnUser.delete(chatId);
+    }
     const wasGoalOpen = this.lastGoalOpen.get(chatId);
     if (event.goalSet !== undefined) this.lastGoalOpen.set(chatId, goalSetOpen(event.goalSet));
     if (SPECIAL_IDS.has(chatId)) return;
     this.noticeMovedOn(event);
+    // Started waiting on the user: the Manager fields it, goal or not.
+    if (!wasWaiting && this.waitingOnUser.has(chatId)) {
+      if (this.isOff() || !this.eligible(chatId)) return;
+      this.addPending(chatId);
+      if (this.deps.settings().managerWake === 'each') this.attempt();
+      return;
+    }
     // It started working again before the delivery went: it has not finished.
     if (phase === 'running') {
       this.removePending(chatId);
@@ -375,20 +389,22 @@ export class ManagerFinishedCollector {
   }
 
   /**
-   * Whether a chat is one the Manager is told about: active, idle, not
-   * snoozed, not hidden, no goal in progress, not a special thread. Checked
-   * when it finishes and again when the delivery goes.
+   * Whether a chat is one the Manager is told about: active, not snoozed, not
+   * hidden, not a special thread, and either waiting on the user or idle with
+   * no goal in progress. Checked when it finishes and again when the delivery goes.
    */
   private eligible(chatId: string): boolean {
     if (SPECIAL_IDS.has(chatId)) return false;
     const chat = this.deps.chats.held(chatId);
     if (!chat) return false;
     if (chat.status !== 'active') return false;
+    if (isSnoozedAt(chat, this.now())) return false;
+    if (chat.hidden) return false;
+    // Waiting on the user: the Manager fields it, whatever its turn or goal.
+    if (this.waitingOnUser.has(chatId)) return true;
     // As the host last said: the registry's own activity is the server's verdict.
     const activity = this.lastActivity.get(chatId);
     if (activity === 'running' || activity === 'permission') return false;
-    if (isSnoozedAt(chat, this.now())) return false;
-    if (chat.hidden) return false;
     // A goal keeps the chat working on its own; it is not finished yet.
     if (goalSetOpen(chat.goalSet)) return false;
     return true;

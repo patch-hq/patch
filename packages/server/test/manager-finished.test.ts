@@ -274,6 +274,36 @@ describe('ManagerFinishedCollector', () => {
     expect(collector.pendingChats()).toEqual([]);
   });
 
+  test('a chat waiting on the user joins the batch, goal or not', async () => {
+    await emit(spawned('asks'));
+    await emit(state('asks', { activity: 'running', goalSet: goalSet() }));
+    await emit(state('asks', { activity: 'awaiting-permission', goalSet: goalSet() }));
+    expect(collector.pendingChats()).toEqual(['asks']);
+    nowMs += 30 * 60_000;
+    expect(await collector.tick()).toBe(true);
+    expect(ids(0)).toEqual(['asks']);
+  });
+
+  test('a chat waiting on the user is dropped once it is answered and runs again', async () => {
+    await emit(spawned('asks'));
+    await emit(state('asks', { activity: 'running', goalSet: goalSet() }));
+    await emit(state('asks', { activity: 'awaiting-permission', goalSet: goalSet() }));
+    await emit(state('asks', { activity: 'running', goalSet: goalSet() }));
+    expect(collector.pendingChats()).toEqual([]);
+  });
+
+  test('a waiting chat that is snoozed or hidden is still left out', async () => {
+    for (const [id, over] of [
+      ['snoozed', { snoozedUntil: nowMs + 60_000 }],
+      ['hidden', { hidden: true }],
+    ] as const) {
+      await emit(spawned(id));
+      await emit(state(id, { activity: 'running', ...over }));
+      await emit(state(id, { activity: 'awaiting-permission', ...over }));
+    }
+    expect(collector.pendingChats()).toEqual([]);
+  });
+
   test('a chat that starts running again before the delivery is dropped', async () => {
     await finish('c1');
     await emit(state('c1', { activity: 'running' }));
