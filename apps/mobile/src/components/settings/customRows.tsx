@@ -55,6 +55,7 @@ import { VoiceDevicesRows } from './devices/VoiceDevices';
 import { VoiceOnlyAppSection } from './VoiceOnlyAppSection';
 import { SpeakersRows } from './VoiceProfilesSection';
 import { VoiceUsage } from './VoiceUsage';
+import { CallSoundVolume } from './CallSoundVolume';
 
 const Updates = (): React.ReactElement => <UpdatesStatus />;
 
@@ -93,6 +94,7 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'voice-profiles': SpeakersRows,
   'call-full-screen-ring': FullScreenRing,
   'voice-usage': VoiceUsage,
+  'call-sound-volume': CallSoundVolume,
   'voice-only-app': VoiceOnlyAppSection,
   'tts-voice': TtsVoice,
   'tts-elevenlabs-model': TtsElevenLabsModel,

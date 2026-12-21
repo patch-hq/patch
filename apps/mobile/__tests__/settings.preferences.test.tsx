@@ -26,6 +26,7 @@ import { api } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { saveSettings } from '../src/components/settings/save';
+import { playCallSound } from '../src/lib/callSounds';
 import { useUiStore } from '../src/stores/uiStore';
 import { toastText } from './helpers/errorTitle';
 import { handsFreeFollowUpSeconds } from '../src/lib/preferences';
@@ -647,7 +648,7 @@ describe('Voice calls: agents calling you and calls', () => {
     expect(api.setPreferences).toHaveBeenLastCalledWith({ pauseWhenQuietMinutes: 5 });
   });
 
-  it('Call sounds: 33% by default, and writes the volume', async () => {
+  it('Call sounds: 33% by default, writes the volume and plays a sample', async () => {
     seedSettings();
     const r = renderRN(<SettingsPageView pageId="voice" />);
     expect(textOf(findHost(r.root, byTestId('call-sound-volume-value')))).toBe('33%');
@@ -658,6 +659,7 @@ describe('Voice calls: agents calling you and calls', () => {
       await flush();
     });
     expect(api.setPreferences).toHaveBeenLastCalledWith({ callSoundVolume: 34 });
+    expect(playCallSound).toHaveBeenCalledWith('connected');
   });
 });
 
