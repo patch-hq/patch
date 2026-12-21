@@ -1,5 +1,5 @@
 // A lifecycle screen's query: the shared paging, refetched when the roster refreshes (`chats.moved`
-// and a reconnect both cause that). A failed page is told, not swallowed.
+// and a reconnect both cause that). A query that has never answered says why; one with rows on screen keeps them.
 import React from 'react';
 import { errorCopy, type ChatQuery } from '@patch/wire';
 import {
@@ -16,11 +16,12 @@ export function useChatQuery(query: ChatQuery): ChatQueryState {
     queryChats: (req, signal) => api.queryChats(req, signal),
     moved,
   });
-  const { error } = state;
+  const { error, total } = state;
+  const answered = total !== null;
   React.useEffect(() => {
-    if (error !== null) {
+    if (error !== null && !answered) {
       useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: error });
     }
-  }, [error]);
+  }, [error, answered]);
   return state;
 }

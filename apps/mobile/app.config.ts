@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.17',
+  version: '0.3.18',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -251,7 +251,9 @@ const config: ExpoConfig = {
   //
   // 0.3.17: the composer's input is the live-markdown input (native chip spans), which needs
   // react-native-worklets linked into the APK; the JS imports both, so it must not reach a 0.3.16 APK.
-  runtimeVersion: '0.3.17',
+  //
+  // 0.3.18: expo-network, so the Connection page reads the OS's network state instead of asking a third party.
+  runtimeVersion: '0.3.18',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

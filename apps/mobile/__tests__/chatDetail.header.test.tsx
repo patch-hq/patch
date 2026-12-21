@@ -33,6 +33,9 @@ import { openSheet } from './testUtils/status';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
 import { toastText } from './helpers/errorTitle';
 import { goalSetFixture } from './testUtils/goalSet';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import '../src/stores/pendingRows';
 
 const apiMocks = vi.hoisted(() => ({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
@@ -86,6 +89,13 @@ let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
   vi.clearAllMocks();
+  resetOutbox();
+  mockClientApi({
+    archiveChat: apiMocks.archiveChat,
+    snoozeChat: apiMocks.snoozeChat,
+    deleteChat: apiMocks.deleteChat,
+    pinChat: apiMocks.pinChat,
+  });
   (await import('./testUtils/settingsFixtures')).seedSettings();
   __resetRouterMock();
   useChatStore.getState()._reset();
@@ -730,8 +740,9 @@ describe('chat-detail — kebab menu', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byLabel('More')).props.onPress();
     tapItem(r.root, 'Archive');
-    await Promise.resolve();
-    expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', true);
+    await vi.waitFor(() =>
+      expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', true, expect.anything()),
+    );
     expect(routerMock.back).toHaveBeenCalled();
   });
 
@@ -802,8 +813,9 @@ describe('chat-detail — kebab menu', () => {
       'Next',
     ]);
     tapItem(r.root, 'Unarchive');
-    await Promise.resolve();
-    expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
+    await vi.waitFor(() =>
+      expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false, expect.anything()),
+    );
     expect(routerMock.back).not.toHaveBeenCalled();
   });
 
@@ -876,10 +888,11 @@ describe('chat-detail — kebab menu', () => {
       hasText(i, 'Delete'),
     )!;
     del.props.onPress();
-    await Promise.resolve();
-    expect(apiMocks.deleteChat).toHaveBeenCalledWith('c1');
+    await vi.waitFor(() =>
+      expect(apiMocks.deleteChat).toHaveBeenCalledWith('c1', expect.anything()),
+    );
     expect(routerMock.back).toHaveBeenCalled();
-    expect(useChatStore.getState().chats['c1']).toBeUndefined();
+    expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
   });
 
   it('dismisses without acting when the backdrop is tapped', () => {
@@ -927,8 +940,15 @@ describe('chat-detail — kebab menu', () => {
       (i) => hasText(i, 'Unsnooze'),
     )!;
     unsnooze.props.onPress();
-    await Promise.resolve();
-    expect(apiMocks.snoozeChat).toHaveBeenCalledWith('c1', null);
+    await vi.waitFor(() =>
+      expect(apiMocks.snoozeChat).toHaveBeenCalledWith(
+        'c1',
+        null,
+        undefined,
+        false,
+        expect.anything(),
+      ),
+    );
   });
 
   it('a snoozed chat names its wake time in a banner above the transcript', () => {

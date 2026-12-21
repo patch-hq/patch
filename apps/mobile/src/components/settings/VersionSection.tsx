@@ -12,7 +12,7 @@
 // the air. The published APK's runtime is what tells the last one apart from
 // genuinely current: that build is INSTALLED in place, from here.
 
-import { usePresenceStore, type HostPresence, hostNameOf } from '@patch/client';
+import { usePresenceStore, useLinkDown, type HostPresence, hostNameOf } from '@patch/client';
 import { DEV_CHANNEL_WARNING } from '@patch/wire/settings';
 import React from 'react';
 import { create } from 'zustand';
@@ -69,7 +69,8 @@ export function useUpdatesBehind(): boolean {
   return isUpdatePending || (apk?.needsInstall ?? false) || hostBehind;
 }
 
-function hostStatus(h: HostPresence): string {
+function hostStatus(h: HostPresence, linkDown: boolean): string {
+  if (linkDown) return 'Not checked while offline';
   if (!h.online) return 'Offline';
   const stuck = h.host ? describeStuckUpdate(h.host) : undefined;
   if (stuck) return stuck;
@@ -315,13 +316,14 @@ export function ReleaseChannel(): React.ReactElement | null {
 
 export function UpdatesHosts(): React.ReactElement {
   const hosts = usePresenceStore((s) => s.hosts);
+  const linkDown = useLinkDown();
   return (
     <>
       {sortedHosts(hosts).map((h) => (
         <Row
           key={h.hostId}
           title={hostNameOf(h, h.hostId)}
-          subtitle={hostStatus(h)}
+          subtitle={hostStatus(h, linkDown)}
           testID={`version-host-${h.hostId}`}
           right={h.host ? <RowValue>{h.host.hostVersion}</RowValue> : null}
         />

@@ -3,13 +3,12 @@
 // out (Deactivate).
 
 import React from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { api } from '../../api/rest';
 import { routeLabel } from '../../config';
 import { deactivateThisDevice } from '../../lib/signOut';
 import { decodeSurfaceClaims } from '../../lib/credential';
 import { friendlyDeviceName } from '../../lib/labels';
-import { useUiStore } from '../../stores/uiStore';
 import { SettingsButton, ValueRow } from './ui';
 import { Row } from '../ui/Row';
 import { pushesToday, readLog, readTaskError } from '../../lib/handover';
@@ -42,16 +41,17 @@ export function serverHost(url: string): string {
 }
 
 export function AccountConnection(): React.ReactElement {
+  const router = useRouter();
   return (
     <Row
-      title="Connection to the server"
-      subtitle="Check the link and reconnect"
+      title="Connection"
+      subtitle="This phone, the server and each host"
       right={
         <SettingsButton
           testID="account-connection"
-          label="Reconnect"
+          label="Check"
           variant="quiet"
-          onPress={() => useUiStore.getState().setDiagnosticsOpen(true)}
+          onPress={() => router.push('/settings/connection' as Href)}
         />
       }
     />

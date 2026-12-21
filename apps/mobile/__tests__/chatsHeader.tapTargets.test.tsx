@@ -35,7 +35,7 @@ describe('Chats header tap areas', () => {
     'searching=%s: every control is at least TAP_TARGET square, with no negative margin',
     (searching) => {
       const styles = controls(searching);
-      expect(styles.length).toBe(searching ? 1 : 4);
+      expect(styles.length).toBe(searching ? 1 : 3);
       for (const s of styles) {
         expect(s['width']).toBeGreaterThanOrEqual(TAP_TARGET);
         expect(s['height']).toBeGreaterThanOrEqual(TAP_TARGET);

@@ -35,19 +35,23 @@ import { putSettings } from './testUtils/settingsFixtures';
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
 
+import { clearDeviceCopies, outbox } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 vi.mock('../src/api/rest', () => ({
   api: {
-    getJob: vi.fn(),
-    createJob: vi.fn(),
-    patchJob: vi.fn(),
     deleteJob: vi.fn(),
     runJob: vi.fn(),
     skills: vi.fn(),
     models: vi.fn(),
-    listJobs: vi.fn(),
     listAddresses: vi.fn(),
   },
 }));
+
+const storedJob = vi.fn();
+const createJobSpy = vi.fn();
+const patchJobSpy = vi.fn();
+const listJobsSpy = vi.fn();
 
 /** A promise the test can resolve/reject on demand, to pin a loading state. */
 function deferred<T>(): {
@@ -82,15 +86,26 @@ const baseJob: Job = {
 };
 
 beforeEach(() => {
+  clearDeviceCopies();
+  resetOutbox();
+  storedJob.mockReset();
+  createJobSpy.mockReset().mockResolvedValue({});
+  patchJobSpy.mockReset().mockResolvedValue({});
+  mockClientApi({
+    createJob: createJobSpy,
+    patchJob: patchJobSpy,
+    listJobs: async () => {
+      const others = (await listJobsSpy()) as { jobs: unknown[] };
+      const stored = await storedJob();
+      return { jobs: [...(stored ? [stored] : []), ...others.jobs] };
+    },
+  });
   putSettings({ preferences: { timezone: 'Europe/London' } });
-  vi.mocked(api.getJob).mockReset();
-  vi.mocked(api.createJob).mockReset();
-  vi.mocked(api.patchJob).mockReset();
   vi.mocked(api.deleteJob).mockReset();
   vi.mocked(api.runJob).mockReset();
   vi.mocked(api.skills).mockReset().mockResolvedValue({ skills: [] });
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
-  vi.mocked(api.listJobs).mockReset().mockResolvedValue({ jobs: [] });
+  listJobsSpy.mockReset().mockResolvedValue({ jobs: [] });
   vi.mocked(api.listAddresses).mockReset().mockResolvedValue({ addresses: [] });
   __resetRouterMock();
   __clearLastAlert();
@@ -131,27 +146,27 @@ describe('JobEditor — create vs edit mode', () => {
     expect(hasText(r.root, 'New job')).toBe(true);
     expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
     expect(findAllHost(r.root, (i) => i.props['accessibilityLabel'] === 'Delete').length).toBe(0);
-    expect(api.getJob).not.toHaveBeenCalled();
+    expect(storedJob).not.toHaveBeenCalled();
   });
 
   it('id="new" is ALSO create mode (the isNew special-case)', async () => {
     __setLocalSearchParams({ id: 'new' });
     const r = renderRN(<JobEditor />);
     expect(hasText(r.root, 'New job')).toBe(true);
-    expect(api.getJob).not.toHaveBeenCalled();
+    expect(storedJob).not.toHaveBeenCalled();
   });
 
   it('with a real id, is in edit mode: shows a loading spinner, then loads the job', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     const d = deferred<unknown>();
-    vi.mocked(api.getJob).mockReturnValue(d.promise);
+    storedJob.mockReturnValue(d.promise);
     const r = renderRN(<JobEditor />);
-    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(1);
+    expect(hasText(r.root, 'Loading…')).toBe(true);
     await actAsync(async () => {
       d.resolve(baseJob);
       await flush();
     });
-    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
+    expect(hasText(r.root, 'Loading…')).toBe(false);
     expect(hasText(r.root, 'Edit job')).toBe(true);
     expect(findHost(r.root, byTestId('job-name')).props.value).toBe('Nightly digest');
     // Delete icon present only in edit mode.
@@ -165,7 +180,7 @@ describe('JobEditor — create vs edit mode', () => {
   // key(s) in object: 'inFlight', 'queued'".
   it('loads a job that carries the server-attached inFlight/queued counts', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue({ ...baseJob, inFlight: 2, queued: 5 });
+    storedJob.mockResolvedValue({ ...baseJob, inFlight: 2, queued: 5 });
     const r = renderRN(<JobEditor />);
     await flush();
     expect(__getLastAlert()).toBeNull();
@@ -176,22 +191,19 @@ describe('JobEditor — create vs edit mode', () => {
 
   it('prefills the natural-language schedule text via describeCron for a loaded cron job', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
     expect(findHost(r.root, byTestId('job-schedule-nl')).props.value).toBe('every day at 9pm');
   });
 
-  it('a failed job load surfaces an Alert and stops loading', async () => {
+  it('a refused job load says so in place, with no Alert', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockRejectedValue(new Error('not found'));
+    storedJob.mockRejectedValue(new Error('not found'));
     const r = renderRN(<JobEditor />);
     await flush();
-    expect(lastFailure()).toEqual({
-      title: 'Load failed',
-      message: 'not found',
-    });
-    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
+    expect(__getLastAlert()).toBeNull();
+    expect(hasText(r.root, 'not found')).toBe(true);
   });
 
   // The job's END CONDITION (spec/08 § One-off jobs) — before this, neither
@@ -200,7 +212,7 @@ describe('JobEditor — create vs edit mode', () => {
   // "patch cant see end condition in job ui").
   it('shows a ONE-OFF chip for a job that has not fired yet', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue({ ...baseJob, oneOff: true });
+    storedJob.mockResolvedValue({ ...baseJob, oneOff: true });
     const r = renderRN(<JobEditor />);
     await flush();
     expect(hasText(r.root, 'ONE-OFF')).toBe(true);
@@ -209,7 +221,7 @@ describe('JobEditor — create vs edit mode', () => {
 
   it('shows an EXPIRED chip for a one-off job that has already retired', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue({
+    storedJob.mockResolvedValue({
       ...baseJob,
       enabled: false,
       oneOff: true,
@@ -223,7 +235,7 @@ describe('JobEditor — create vs edit mode', () => {
 
   it('shows neither chip for an ordinary recurring job', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
     expect(hasText(r.root, 'ONE-OFF')).toBe(false);
@@ -233,7 +245,7 @@ describe('JobEditor — create vs edit mode', () => {
   it('unmounting before getJob resolves runs the cleanup so the stale .then() hits its `if (!live) return` guard', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     const d = deferred<unknown>();
-    vi.mocked(api.getJob).mockReturnValue(d.promise);
+    storedJob.mockReturnValue(d.promise);
     const r = renderRN(<JobEditor />);
     // Wrapped in act() so the effect's cleanup (`live = false`) actually
     // flushes synchronously before the promise below resolves — otherwise
@@ -360,12 +372,12 @@ describe('JobEditor — save', () => {
       await flush();
     });
     expect(__getLastAlert()?.title).toBe('Check the form');
-    expect(api.createJob).not.toHaveBeenCalled();
+    expect(createJobSpy).not.toHaveBeenCalled();
   });
 
   it('create mode: a valid form calls createJob and navigates back', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockResolvedValue({ id: 'new-job' });
+    createJobSpy.mockResolvedValue({ id: 'new-job' });
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
@@ -375,14 +387,14 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(api.createJob).toHaveBeenCalled();
+    expect(createJobSpy).toHaveBeenCalled();
     expect(routerMock.back).toHaveBeenCalled();
   });
 
   it('edit mode: a valid form calls patchJob with the job id and navigates back', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
-    vi.mocked(api.patchJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
+    patchJobSpy.mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
     findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
@@ -390,7 +402,7 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(api.patchJob).toHaveBeenCalledWith('job-1', { name: 'Renamed' });
+    expect(patchJobSpy).toHaveBeenCalledWith('job-1', { name: 'Renamed' }, expect.anything());
     expect(routerMock.back).toHaveBeenCalled();
   });
 
@@ -407,8 +419,8 @@ describe('JobEditor — save', () => {
         loop: { every: '5m', message: 'again' },
       },
     };
-    vi.mocked(api.getJob).mockResolvedValue(job);
-    vi.mocked(api.patchJob).mockResolvedValue(job);
+    storedJob.mockResolvedValue(job);
+    patchJobSpy.mockResolvedValue(job);
     const r = renderRN(<JobEditor />);
     await flush();
     findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
@@ -416,31 +428,12 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(api.patchJob).toHaveBeenCalledWith('job-1', { name: 'Renamed' });
+    expect(patchJobSpy).toHaveBeenCalledWith('job-1', { name: 'Renamed' }, expect.anything());
   });
 
-  it('shows "Saving…" and disables the button while the save is in flight', async () => {
+  it('a refused create leaves the screen and is kept in the outbox, with no Alert', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    const d = deferred<unknown>();
-    vi.mocked(api.createJob).mockReturnValue(d.promise);
-    __setLocalSearchParams({});
-    const r = renderRN(<JobEditor />);
-    await flush();
-    findHost(r.root, byTestId('job-name')).props.onChangeText('My job');
-    findHost(r.root, byTestId('job-prompt')).props.onChangeText('do the thing');
-    findHost(r.root, byTestId('job-save')).props.onPress();
-    await flush();
-    expect(hasText(r.root, 'Saving…')).toBe(true);
-    expect(findHost(r.root, byTestId('job-save')).props.disabled).toBe(true);
-    await actAsync(async () => {
-      d.resolve({ id: 'x' });
-      await flush();
-    });
-  });
-
-  it('a failed create shows "Create failed" with the error message and stays on the screen', async () => {
-    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.createJob).mockRejectedValue(new Error('server exploded'));
+    createJobSpy.mockRejectedValue(new Error('server exploded'));
     __setLocalSearchParams({});
     const r = renderRN(<JobEditor />);
     await flush();
@@ -450,34 +443,30 @@ describe('JobEditor — save', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(lastFailure()).toEqual({
-      title: 'Create failed',
-      message: 'server exploded',
-    });
-    expect(routerMock.back).not.toHaveBeenCalled();
+    expect(__getLastAlert()).toBeNull();
+    expect(routerMock.back).toHaveBeenCalled();
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('server exploded'));
   });
 
-  it('a failed patch (edit mode) shows "Save failed" with the error message', async () => {
+  it('a refused patch (edit mode) is kept in the outbox, with no Alert', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
-    vi.mocked(api.patchJob).mockRejectedValue(new Error('conflict'));
+    storedJob.mockResolvedValue(baseJob);
+    patchJobSpy.mockRejectedValue(new Error('conflict'));
     const r = renderRN(<JobEditor />);
     await flush();
     await actAsync(async () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(lastFailure()).toEqual({
-      title: 'Save failed',
-      message: 'conflict',
-    });
+    expect(__getLastAlert()).toBeNull();
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('conflict'));
   });
 });
 
 describe('JobEditor — delete', () => {
   it('the Delete icon asks for confirmation; confirming calls deleteJob and navigates back', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     vi.mocked(api.deleteJob).mockResolvedValue(undefined);
     const r = renderRN(<JobEditor />);
     await flush();
@@ -495,7 +484,7 @@ describe('JobEditor — delete', () => {
 
   it('a failed delete surfaces an Alert and does not navigate back', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     vi.mocked(api.deleteJob).mockRejectedValue(new Error('cannot delete'));
     const r = renderRN(<JobEditor />);
     await flush();
@@ -523,7 +512,7 @@ describe('JobEditor — run now (spec/08 ## Manual run, spec/15 § Jobs editor)'
 
   it('fires api.runJob with the job id and alerts the returned status', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     vi.mocked(api.runJob).mockResolvedValue({ status: 'sent', fireId: 'fire-1' });
     const r = renderRN(<JobEditor />);
     await flush();
@@ -541,7 +530,7 @@ describe('JobEditor — run now (spec/08 ## Manual run, spec/15 § Jobs editor)'
 
   it('shows "Running…" and disables the button while the run is in flight', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     const d = deferred<{ status: 'sent' | 'buffered' | 'queued'; fireId: string }>();
     vi.mocked(api.runJob).mockReturnValue(d.promise);
     const r = renderRN(<JobEditor />);
@@ -558,7 +547,7 @@ describe('JobEditor — run now (spec/08 ## Manual run, spec/15 § Jobs editor)'
 
   it('a failed run surfaces "Run now failed" with the error message', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     vi.mocked(api.runJob).mockRejectedValue(new Error('host offline'));
     const r = renderRN(<JobEditor />);
     await flush();
@@ -586,7 +575,7 @@ describe('JobEditor — header back', () => {
 describe('JobEditor — unsaved changes', () => {
   async function openEdited(): Promise<ReturnType<typeof renderRN>> {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
     return r;
@@ -652,7 +641,7 @@ describe('JobEditor — unsaved changes', () => {
 
   it('a successful save leaves without asking', async () => {
     const r = await openEdited();
-    vi.mocked(api.patchJob).mockResolvedValue(baseJob);
+    patchJobSpy.mockResolvedValue(baseJob);
     await actSync(() => findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed'));
     await actAsync(async () => {
       await findHost(r.root, byTestId('job-save')).props.onPress();
@@ -669,7 +658,7 @@ describe('JobEditor — unsaved changes', () => {
 describe('JobEditor — model round-trip', () => {
   it('keeps a saved model as a chip when the catalogue does not list it', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue({
+    storedJob.mockResolvedValue({
       ...baseJob,
       action: { ...baseJob.action, model: 'claude-retired-1' },
     } as Job);
@@ -687,8 +676,8 @@ describe('JobEditor — model round-trip', () => {
 
   it('saving a job left on Host default does not send its action', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
-    vi.mocked(api.patchJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
+    patchJobSpy.mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
     findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
@@ -696,13 +685,13 @@ describe('JobEditor — model round-trip', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(vi.mocked(api.patchJob).mock.calls[0]![1]).not.toHaveProperty('action');
+    expect(patchJobSpy.mock.calls[0]![1]).not.toHaveProperty('action');
   });
 
   it('picking a model then saving PATCHes it onto the action', async () => {
     __setLocalSearchParams({ id: 'job-1' });
-    vi.mocked(api.getJob).mockResolvedValue(baseJob);
-    vi.mocked(api.patchJob).mockResolvedValue(baseJob);
+    storedJob.mockResolvedValue(baseJob);
+    patchJobSpy.mockResolvedValue(baseJob);
     vi.mocked(api.models).mockResolvedValue({
       models: [{ id: 'claude-opus-5', label: 'Opus 5' }],
     });
@@ -713,7 +702,7 @@ describe('JobEditor — model round-trip', () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    const body = vi.mocked(api.patchJob).mock.calls[0]![1] as { action: { model: string } };
+    const body = patchJobSpy.mock.calls[0]![1] as { action: { model: string } };
     expect(body.action.model).toBe('claude-opus-5');
   });
 });

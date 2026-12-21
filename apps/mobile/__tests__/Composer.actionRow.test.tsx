@@ -657,7 +657,7 @@ describe('Composer — Stop replaces Send while a turn runs', () => {
     usePresenceStore.setState({ connection: 'offline' });
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
     const stop = findHost(r.root, byTestId('composer-stop'));
-    expect(stop.props['accessibilityLabel']).toMatch(/^Stop unavailable — /);
+    expect(stop.props['accessibilityLabel']).toBe('Stop needs a connection');
   });
 });
 

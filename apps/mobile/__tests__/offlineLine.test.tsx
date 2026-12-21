@@ -1,0 +1,82 @@
+// The one quiet line a phone shows while its link is down (spec/12 § Offline), and the words a
+// screen uses for something it has never loaded.
+
+import React from 'react';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { submitChange, usePresenceStore } from '@patch/client';
+import { OfflineLine } from '../src/components/OfflineLine';
+import { NotLoaded } from '../src/components/NotLoaded';
+import {
+  renderRN,
+  queryHost,
+  findHost,
+  byTestId,
+  hasText,
+  actAsync,
+  flush,
+} from './testUtils/render';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
+import { seedSettings } from './testUtils/settingsFixtures';
+
+beforeEach(() => {
+  seedSettings();
+  resetOutbox();
+  mockClientApi({ pinChat: () => new Promise(() => {}) });
+  usePresenceStore.setState({ connection: 'connected', restarting: null });
+});
+
+describe('OfflineLine', () => {
+  it('draws nothing while the link is up', () => {
+    const r = renderRN(<OfflineLine />);
+    expect(queryHost(r.root, byTestId('offline-line'))).toBeNull();
+  });
+
+  it('says Offline while the link is down, with nothing waiting to send', () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const r = renderRN(<OfflineLine />);
+    expect(hasText(findHost(r.root, byTestId('offline-line')), 'Offline')).toBe(true);
+    expect(queryHost(r.root, byTestId('offline-waiting'))).toBeNull();
+  });
+
+  it('counts what is held', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const r = renderRN(<OfflineLine />);
+    await actAsync(async () => {
+      await submitChange('chat.pin', { chatId: 'a', pinned: true });
+      await submitChange('chat.pin', { chatId: 'b', pinned: true });
+      await flush();
+    });
+    expect(hasText(findHost(r.root, byTestId('offline-waiting')), '2 waiting to send')).toBe(true);
+  });
+
+  it('reads a restart the server announced on the same line', () => {
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      restarting: { version: '1.4.2' } as never,
+    });
+    const r = renderRN(<OfflineLine />);
+    expect(hasText(findHost(r.root, byTestId('offline-line')), 'Restarting into 1.4.2')).toBe(true);
+  });
+});
+
+describe('NotLoaded', () => {
+  it('says it is loading while the link is up', () => {
+    const r = renderRN(<NotLoaded />);
+    expect(hasText(findHost(r.root, byTestId('not-loaded')), 'Loading…')).toBe(true);
+  });
+
+  it('says it opens when back online while the link is down', () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const r = renderRN(<NotLoaded />);
+    expect(hasText(findHost(r.root, byTestId('not-loaded')), "Opens when you're back online")).toBe(
+      true,
+    );
+  });
+
+  it("says the server's refusal in place of either", () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const r = renderRN(<NotLoaded error="forbidden" />);
+    expect(hasText(findHost(r.root, byTestId('not-loaded')), 'forbidden')).toBe(true);
+  });
+});

@@ -32,7 +32,6 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { lightColors } from '../src/lib/theme';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
@@ -98,28 +97,13 @@ describe('ChatsScreen — header', () => {
     expect(findHost(header, byLabel('Search chats'))).toBeDefined();
   });
 
-  it('colours the dot by the WS link: green connected, amber reconnecting, red offline', () => {
-    const expected = {
-      connected: lightColors.leaf,
-      reconnecting: lightColors.waiting,
-      offline: lightColors.red,
-    } as const;
-    for (const conn of ['connected', 'reconnecting', 'offline'] as const) {
+  it("draws no connection dot: the link is the Offline line's to show", () => {
+    for (const conn of ['connected', 'reconnecting', 'offline', 'connecting'] as const) {
       usePresenceStore.setState({ connection: conn });
       const r = renderRN(<ChatsScreen />);
-      const dot = findHost(r.root, byLabel('connection state'));
-      const fill = dot.findAll((n) => typeof n.type === 'string' && n.type === 'View')[0]!;
-      expect((fill.props.style as { backgroundColor: string }).backgroundColor).toBe(
-        expected[conn],
-      );
+      expect(hasText(r.root, 'patch')).toBe(true);
+      expect(queryHost(r.root, byLabel('connection state'))).toBeNull();
     }
-  });
-
-  it('draws no dot at all while the first connect is in flight', () => {
-    usePresenceStore.setState({ connection: 'connecting' });
-    const r = renderRN(<ChatsScreen />);
-    expect(hasText(r.root, 'patch')).toBe(true);
-    expect(queryHost(r.root, byLabel('connection state'))).toBeNull();
   });
 
   it('the search button swaps the wordmark for a search field; closing restores it', () => {

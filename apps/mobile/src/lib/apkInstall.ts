@@ -96,6 +96,11 @@ export async function installApk(url: string, version: string): Promise<void> {
   } catch (err) {
     noteInstallAborted();
     const message = (err as Error).message;
+    if (err instanceof DownloadInterrupted) {
+      console.warn(`[apk] download interrupted, will retry: ${message}`);
+      set({ phase: 'idle' });
+      return;
+    }
     set({ phase: 'error', version, message });
     useUiStore.getState().pushError(errorCopy.failed('install'), { detail: message });
   }
