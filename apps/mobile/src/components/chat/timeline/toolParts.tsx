@@ -4,8 +4,8 @@ import { Linking, Pressable, Text, View } from 'react-native';
 import { formatStopwatch } from '@patch/wire';
 import { getWs } from '../../../api/ws';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
-import { useNow } from '../../../lib/useNow';
 import { StateChip } from '../../ui/StateChip';
+import { useNow } from '@patch/client';
 
 /** Calls the user asked to cancel; the chip shows only once the call comes back as an error. */
 export const cancelRequested = new Set<string>();

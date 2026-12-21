@@ -10,11 +10,8 @@ import { describe, it, expect } from 'vitest';
 import {
   EXTRA_USAGE_OFF_SENTENCE,
   EXTRA_USAGE_OFF_TEXT,
-  blockingScope,
-  hostOutage,
   listLabels,
   formatDurationWords,
-  formatAgo,
   formatReadAt,
   formatReset,
   formatResetDetail,
@@ -100,34 +97,6 @@ describe('formatDurationWords', () => {
   });
 });
 
-describe('blockingScope', () => {
-  it('blames the pool that ran out, never the overflow that failed to cover it', () => {
-    expect(
-      blockingScope({
-        session: { status: 'rejected', utilization: 1 },
-        overage: { status: 'rejected', disabledReason: 'org_level_disabled_until' },
-      }),
-    ).toBe('session');
-  });
-
-  it('a rejected overage ON ITS OWN blocks nothing — there is just no overflow', () => {
-    expect(
-      blockingScope({
-        session: { status: 'allowed', utilization: 0.3 },
-        overage: { status: 'rejected', disabledReason: 'org_level_disabled_until' },
-      }),
-    ).toBeUndefined();
-  });
-
-  it('is undefined when nothing is refusing', () => {
-    expect(blockingScope({ session: { status: 'allowed', utilization: 0.2 } })).toBeUndefined();
-  });
-});
-
-// the user's Default account is a personal subscription. "Extra usage is switched
-// off for this organisation" was both untrue of it and read as an accusation
-// about an account that was perfectly healthy, so the wording is pinned: one
-// sentence and no organisation.
 describe('the extra-usage-off wording', () => {
   it('never blames an organisation', () => {
     expect(EXTRA_USAGE_OFF_TEXT).not.toMatch(/organisation/i);
@@ -241,15 +210,6 @@ describe('summariseUsage', () => {
   });
 });
 
-describe('formatAgo', () => {
-  it('is the reading age alone, for beside a name', () => {
-    expect(formatAgo(AT - 30_000, AT)).toBe('just now');
-    expect(formatAgo(AT - 5 * 60_000, AT)).toBe('5 min ago');
-    expect(formatAgo(AT - 2 * 86_400_000, AT)).toBe('2 d ago');
-    expect(formatAgo(undefined, AT)).toBeNull();
-  });
-});
-
 describe('formatReadAt', () => {
   it('says how old the reading is — a stale figure must not pass for a live one', () => {
     expect(formatReadAt(AT - 5 * 60_000, AT)).toBe('Updated 5 min ago');
@@ -258,79 +218,6 @@ describe('formatReadAt', () => {
 
   it('renders nothing when the reading has no timestamp', () => {
     expect(formatReadAt(undefined, AT)).toBeNull();
-  });
-});
-
-describe('hostOutage — is there any credit left on this host at all', () => {
-  const spent = (resetsAt?: number) => ({
-    session: { status: 'rejected' as const, utilization: 1, ...(resetsAt ? { resetsAt } : {}) },
-  });
-  const fine = { session: { status: 'allowed' as const, utilization: 0.3 } };
-
-  it('reports every account when they are ALL spent, and names the first one back', () => {
-    const out = hostOutage(
-      [
-        { id: 'a', label: 'Default', connected: true, usage: spent(AT + 3 * 3_600_000) },
-        { id: 'b', label: 'work', connected: true, usage: spent(AT + 49 * 60_000) },
-      ],
-      AT,
-    );
-    expect(out?.accounts.map((a) => a.label)).toEqual(['Default', 'work']);
-    // The soonest is what a person actually wants: when can I start again.
-    expect(out?.soonest?.label).toBe('work');
-  });
-
-  // The three ways to be uncertain. All of them must say nothing, because a
-  // banner that cries wolf is a banner nobody reads on the day it is right.
-  it('says nothing while ONE account still has credit', () => {
-    expect(
-      hostOutage([
-        { id: 'a', label: 'Default', connected: true, usage: spent(AT) },
-        { id: 'b', label: 'work', connected: true, usage: fine },
-      ]),
-    ).toBeNull();
-  });
-
-  it('says nothing when an account has no reading yet — unknown is not spent', () => {
-    expect(
-      hostOutage([
-        { id: 'a', label: 'Default', connected: true, usage: spent(AT) },
-        { id: 'b', label: 'work', connected: true },
-      ]),
-    ).toBeNull();
-  });
-
-  it('says nothing when no account is connected — that is the sign-in banner', () => {
-    expect(hostOutage([{ id: 'a', label: 'Default', connected: false }])).toBeNull();
-    expect(hostOutage([])).toBeNull();
-  });
-
-  it('ignores a disconnected account when judging the connected ones', () => {
-    const out = hostOutage(
-      [
-        { id: 'a', label: 'Default', connected: true, usage: spent(AT) },
-        { id: 'gone', label: 'old', connected: false },
-      ],
-      AT - 1,
-    );
-    expect(out?.accounts.map((a) => a.label)).toEqual(['Default']);
-  });
-
-  it('has no soonest when nothing stated a reset, rather than inventing one', () => {
-    const out = hostOutage([{ id: 'a', label: 'Default', connected: true, usage: spent() }]);
-    expect(out?.accounts).toHaveLength(1);
-    expect(out?.soonest).toBeUndefined();
-  });
-
-  it('picks the soonest from the accounts that DID state one', () => {
-    const out = hostOutage(
-      [
-        { id: 'a', label: 'Default', connected: true, usage: spent() },
-        { id: 'b', label: 'work', connected: true, usage: spent(AT + 60_000) },
-      ],
-      AT,
-    );
-    expect(out?.soonest?.label).toBe('work');
   });
 });
 

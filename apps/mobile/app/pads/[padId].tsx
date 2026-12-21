@@ -1,4 +1,4 @@
-// One Pad (spec/14 § Pads, mirrored on the phone). The editor — View/Edit,
+// One Pad (spec/14 § Pads). The editor — View/Edit,
 // Select/Note/Draw, the screen list, the numbered changes and Send — is the
 // Pad's own page, served by the server from a signed URL and shown in a
 // WebView. The header around it is Patch's: the Pad's name (tap to rename), the

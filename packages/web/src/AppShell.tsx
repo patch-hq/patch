@@ -91,6 +91,7 @@ import {
   useChatStore,
   useBatchView,
   requirePreferences,
+  useBatchWatcher,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
@@ -123,7 +124,6 @@ import {
 } from './lib/voiceController.js';
 import { getDesktopBridge } from './lib/desktopBridge.js';
 import { initNotificationActionBridge } from './lib/notificationActionBridge.js';
-import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';

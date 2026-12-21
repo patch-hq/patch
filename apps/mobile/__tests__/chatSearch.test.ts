@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { ChatSearchHit } from '@patch/wire';
-import { hitMetaLine, searchHitRoute, searchableQuery } from '../src/lib/chatSearch';
+import { hitMetaLine, searchHitRoute } from '../src/lib/chatSearch';
 
 function hit(overrides: Partial<ChatSearchHit> = {}): ChatSearchHit {
   return {
@@ -25,14 +25,6 @@ function hit(overrides: Partial<ChatSearchHit> = {}): ChatSearchHit {
     ...overrides,
   };
 }
-
-describe('searchableQuery', () => {
-  it('trims, and refuses anything under the minimum length', () => {
-    expect(searchableQuery('  ab  ')).toBe('ab');
-    expect(searchableQuery(' a ')).toBeNull();
-    expect(searchableQuery('')).toBeNull();
-  });
-});
 
 describe('hitMetaLine', () => {
   it('names the folder, the section when not active, and the match count when more than one', () => {

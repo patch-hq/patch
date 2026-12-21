@@ -1,34 +1,20 @@
-// spec/04 ## Message queueing — what a surface can do to a still-pending queued
-// message: remove it, run it next (interrupting the running turn), or replace
-// its text.
+// What a surface can do to a still-pending queued message (spec/04 ## Message queueing): remove it, run
+// it next (interrupting the running turn), or replace its text.
 
-import { type ChatEventEntry } from '@patch/client';
-import { useUiStore } from '../stores/uiStore';
-import { getWs } from '../api/ws';
-import { type FailedVerb, errorCopy } from '@patch/wire';
-
-function send(what: FailedVerb, event: Parameters<ReturnType<typeof getWs>['send']>[0]): void {
-  try {
-    getWs().send(event);
-  } catch (err) {
-    useUiStore.getState().pushError(errorCopy.failed(what), { detail: err as Error });
-  }
-}
+import type { ChatEventEntry } from '../chat/types.js';
+import { sendAction } from './sendAction.js';
 
 /**
  * Cancel a queued turn. Nothing is removed here: the message leaves the list when the server's
  * `chat.dequeued` says it has, or stays with an error if it refuses (`chat.queue_refused`).
  */
 export function unqueueMessage(chatId: string, localId: string): void {
-  send('unqueue', { type: 'chat.unqueue_request', chatId, localId });
+  sendAction('unqueue', { type: 'chat.unqueue_request', chatId, localId });
 }
 
-/**
- * Interrupt the running turn so the queue starts draining now. Never reorders
- * the queue (spec/04 § Promote).
- */
+/** Interrupt the running turn so the queue starts draining now. Never reorders the queue (spec/04 § Promote). */
 export function promoteMessage(chatId: string, localId: string): void {
-  send('promote', { type: 'chat.promote_request', chatId, localId });
+  sendAction('promote', { type: 'chat.promote_request', chatId, localId });
 }
 
 // The text of each edit sent and not yet confirmed, so a refusal can hand it back to the composer.
@@ -49,10 +35,5 @@ export function editQueuedMessage(chatId: string, entry: ChatEventEntry, text: s
     return;
   }
   sentEdits.set(localId, text);
-  send('edit', {
-    type: 'chat.edit_queued_request',
-    chatId,
-    localId,
-    message: text,
-  });
+  sendAction('edit', { type: 'chat.edit_queued_request', chatId, localId, message: text });
 }

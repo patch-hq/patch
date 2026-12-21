@@ -18,9 +18,9 @@ import { startDictationMode } from '../lib/dictationMode.js';
 import { startDictationPreview } from '../lib/dictationPreview.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 import { shortcutTitle } from '../lib/shortcuts.js';
-import { hostOutage } from '../lib/usage.js';
 import type { VoiceRecording, VoiceRecorderDeps } from '../lib/voiceRecorder.js';
 import {
+  hostOutage,
   useChatStore,
   usePresenceStore,
   providerConnectedForModel,

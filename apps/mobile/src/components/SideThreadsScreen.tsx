@@ -19,17 +19,13 @@ import {
   DRAFT_TAB_ID,
   type PendingPermission,
   type SideThreadDraft,
-} from '@patch/client';
-import { useSideThreadsStore } from '../stores/sideThreadsStore';
-import {
-  startSideThread,
   sendToBranch,
   stopBranch,
   sendBackToChat,
-  openSideThreadDraft,
-  offQuoteLabel,
   ownThreadEvents,
-} from '../lib/sideThreadActions';
+} from '@patch/client';
+import { useSideThreadsStore } from '../stores/sideThreadsStore';
+import { startSideThread, openSideThreadDraft, offQuoteLabel } from '../lib/sideThreadActions';
 import { api } from '../api/rest';
 import { useGoBack } from '../lib/goBack';
 import { ChatMarkdown } from './ChatMarkdown';

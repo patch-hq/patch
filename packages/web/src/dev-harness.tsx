@@ -44,7 +44,6 @@ import { useFeatureSetupStore } from './stores/featureSetupStore.js';
 import { startComponentTaskSync } from './lib/componentTasks.js';
 import { startBackendTaskSync } from './lib/backendTasks.js';
 import { TooltipHost } from './components/TooltipHost.js';
-import { useBatchWatcher } from './lib/batchNotifier.js';
 import { useDesktopNavigation } from './lib/desktopNavigation.js';
 import { VoiceBar } from './components/VoiceBar.js';
 import { DictationPopup } from './components/DictationPopup.js';
@@ -74,6 +73,7 @@ import {
   usePreferencesStore,
   setModelCatalog,
   requirePreferences,
+  useBatchWatcher,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';

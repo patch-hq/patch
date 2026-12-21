@@ -1,7 +1,7 @@
 // Side threads page — a chat's side threads as a pushed full screen (spec/15
 // § Side threads screen), reached from the long-press "Open side thread"
-// action on a message, or from a message's own side-thread marker. Mirrors
-// `tools.tsx`'s thin-route-delegates-to-component shape.
+// action on a message, or from a message's own side-thread marker. A thin route that
+// delegates to its component, like `tools.tsx`.
 
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';

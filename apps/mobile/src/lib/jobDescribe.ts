@@ -7,13 +7,9 @@
 // server or an older/newer host sends, and these renderers are called on
 // exactly that loosely-parsed data.
 //
-// One thing NOT ported from web's jobDescribe.ts: the date-range annotation
-// on a trigger label (`describeDateRange`, spec/08 § Filter's `now` bounds).
-// That reads the filter with `react-querybuilder`'s JSONata parser, a
-// web-only dependency — pulling it into the mobile bundle for one label
-// suffix isn't worth the weight. A job with a date-bounded filter still shows
-// its ordinary trigger label here; the range itself is only visible from the
-// web Jobs page.
+// The date-range annotation on a trigger label (`describeDateRange`, spec/08
+// § Filter's `now` bounds) is shown on the web Jobs page only: a job with a
+// date-bounded filter shows its ordinary trigger label here.
 
 import { ensureChatId } from '@patch/wire/jobs';
 import { describeTrigger } from '@patch/wire';

@@ -39,7 +39,7 @@ import { errorCopy } from '@patch/wire';
 import { useVoiceStore } from '../stores/voiceStore';
 import type { MenuAnchor } from './AnchoredMenu';
 import { CallOutputMenu, OUTPUT_ICON, outputLabel, useCurrentCallOutput } from './CallOutputMenu';
-import { useChatStore, useExperimental } from '@patch/client';
+import { useChatStore, useExperimental, useNow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import {
   endVoiceCall,
@@ -54,7 +54,7 @@ import { callChatHref, onCallScreen } from '../lib/appVariant';
 import { callChatName, formatElapsed } from '../lib/callStatus';
 import { useCurrentRoute } from '../lib/currentRoute';
 import { fonts, radii, useTheme, type ThemeColors } from '../lib/theme';
-import { StatusIcon, useNow } from './CallParts';
+import { StatusIcon } from './CallParts';
 
 const BUTTON = 32;
 

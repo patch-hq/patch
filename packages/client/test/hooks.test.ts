@@ -2,11 +2,11 @@ import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { linkWait } from '@patch/wire';
-import { useLinkWait, usePendingConfirm } from '../src/index.js';
+import { useBrowserWatch, useLinkWait, useNow, usePendingConfirm } from '../src/index.js';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-function mount<T>(hook: () => T): { current: () => T; unmount: () => void } {
+function mount<T>(hook: () => T): { current: () => T; unmount: () => void; rerender: () => void } {
   let value!: T;
   const Probe = (): null => {
     value = hook();
@@ -16,7 +16,11 @@ function mount<T>(hook: () => T): { current: () => T; unmount: () => void } {
   act(() => {
     root = create(createElement(Probe));
   });
-  return { current: () => value, unmount: () => act(() => root.unmount()) };
+  return {
+    current: () => value,
+    unmount: () => act(() => root.unmount()),
+    rerender: () => act(() => root.update(createElement(Probe))),
+  };
 }
 
 describe('useLinkWait', () => {
@@ -83,5 +87,54 @@ describe('usePendingConfirm', () => {
     act(() => void vi.advanceTimersByTime(1000));
     expect(view.current().pending).toBe(false);
     view.unmount();
+  });
+});
+
+describe('useNow', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('ticks while active and stops when it is not, or when unmounted', () => {
+    let active = true;
+    const view = mount(() => useNow(active, 500));
+    expect(view.current()).toBe(1_000_000);
+    act(() => vi.advanceTimersByTime(1500));
+    expect(view.current()).toBe(1_001_500);
+    active = false;
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    const idle = mount(() => useNow(false));
+    expect(vi.getTimerCount()).toBe(0);
+    idle.unmount();
+  });
+});
+
+describe('useBrowserWatch', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('keeps a view open, renews it, re-tells a new size at once, and closes it', () => {
+    const sent: Array<{ watch: boolean; viewport?: unknown; tabId?: string }> = [];
+    const connection = { safeSend: (e: (typeof sent)[number]) => void sent.push(e) };
+    let viewport: { width: number; height: number; scale: number } | null = null;
+    let tabId: string | undefined;
+    const view = mount(() =>
+      useBrowserWatch(() => connection as never, 'c1', true, tabId, viewport),
+    );
+    expect(sent.map((e) => e.watch)).toEqual([true]);
+    act(() => vi.advanceTimersByTime(5000));
+    expect(sent).toHaveLength(2);
+    viewport = { width: 390, height: 800, scale: 2 };
+    tabId = 't1';
+    view.rerender();
+    expect(sent.at(-1)).toMatchObject({ watch: true, tabId: 't1', viewport });
+    view.unmount();
+    expect(sent.at(-1)).toMatchObject({ watch: false });
+    expect(sent.at(-1)).not.toHaveProperty('viewport');
+    const off = mount(() => useBrowserWatch(() => null, 'c1', false, undefined, null));
+    off.unmount();
   });
 });

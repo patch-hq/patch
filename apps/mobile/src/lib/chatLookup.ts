@@ -7,8 +7,7 @@
 
 import React from 'react';
 import { api, ApiError } from '../api/rest';
-import { useChatStore } from '@patch/client';
-import { toChatListRow } from './chatListRow';
+import { rowFromServer, useChatStore } from '@patch/client';
 
 export type ChatLookup =
   | { phase: 'found' }
@@ -30,7 +29,7 @@ export function useChatLookup(chatId: string): ChatLookup {
       .getChat(chatId)
       .then((c) => {
         if (cancelled) return;
-        useChatStore.getState().mergeChats([toChatListRow(c)]);
+        useChatStore.getState().mergeChats([rowFromServer(c)]);
       })
       .catch((e: unknown) => {
         if (cancelled) return;

@@ -14,7 +14,7 @@ import {
 import { BulkBar } from '../components/chat-query/BulkBar.js';
 import { QueryList } from '../components/chat-query/QueryList.js';
 import { QueryToolbar } from '../components/chat-query/QueryToolbar.js';
-import { NO_SELECTION, toggle, type Selection } from '../lib/chatQuerySelection.js';
+import { NO_SELECTION, toggle, type Selection } from '@patch/client';
 import { isNearScrollBottom } from '../lib/scrollPaging.js';
 import { useChatQuery } from '../lib/useChatQuery.js';
 

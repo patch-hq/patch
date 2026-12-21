@@ -10,7 +10,7 @@ import { OpenableLink } from '../../components/OpenableLink.js';
 import { Toggle } from '../../components/Toggle.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { problemText } from './sharedWrite.js';
-import { formatAgo } from '../../lib/usage.js';
+import { formatAgo } from '@patch/client';
 import { Disclosure, Group, Note, Row, SettingsPage } from './ui.js';
 import { errorCopy } from '@patch/wire';
 

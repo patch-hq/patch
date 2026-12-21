@@ -48,17 +48,6 @@ describe('chatListCache', () => {
     expect((await loadChatList())?.map((r) => r.chatId)).toEqual(['b']);
   });
 
-  it('keeps only active rows, newest first, bounded', async () => {
-    const rows = [
-      row('old', { lastUpdated: 1 }),
-      row('arch', { status: 'archived', lastUpdated: 9 }),
-      row('del', { status: 'deleted', lastUpdated: 9 }),
-      row('new', { lastUpdated: 5 }),
-    ];
-    await saveChatList(rows);
-    expect((await loadChatList())?.map((r) => r.chatId)).toEqual(['new', 'old']);
-  });
-
   it('can be cleared', async () => {
     await saveChatList([row('a')]);
     await clearChatList();

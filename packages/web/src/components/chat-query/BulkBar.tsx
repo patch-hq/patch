@@ -12,7 +12,7 @@ import {
   targetOf,
   withTotal,
   type Selection,
-} from '../../lib/chatQuerySelection.js';
+} from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 
 export function BulkBar({

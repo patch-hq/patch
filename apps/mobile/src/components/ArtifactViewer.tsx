@@ -6,7 +6,7 @@
 //
 // Wiring: call `openArtifactViewer(url, title)` from the transcript card or
 // the artifact bar's chip, and mount `<ArtifactViewerHost />` once on the
-// chat-detail screen (mirrors MessageActions.tsx's store + Host split, so
+// chat-detail screen (the same store + Host split as MessageActions.tsx, so
 // both triggers share one modal instance).
 
 import React from 'react';

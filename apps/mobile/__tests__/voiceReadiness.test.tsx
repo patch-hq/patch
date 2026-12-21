@@ -14,7 +14,8 @@ vi.mock('expo-router', async (orig) => ({
   router: { push },
 }));
 
-import { voiceGap, ensureVoiceReady, ensureDictationReady } from '../src/lib/voiceReadiness';
+import { voiceGap } from '@patch/client';
+import { ensureVoiceReady, ensureDictationReady } from '../src/lib/voiceReadiness';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 
 function seed(voiceConfig: VoiceConfig): void {

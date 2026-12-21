@@ -1,8 +1,8 @@
 import { memo, type JSX } from 'react';
 import { highlightSegments, type ChatSearchHit, type ChatSearchRange } from '@patch/wire';
 import { hrefOf } from '../../layout/url.js';
-import { hitMeta, searchHitSeq, shortAge } from '../../lib/chatSearch.js';
 import { useOpenable } from '../../lib/useOpenable.js';
+import { hitMeta, searchHitSeq, shortAge } from '@patch/client';
 
 function Marked({
   text,

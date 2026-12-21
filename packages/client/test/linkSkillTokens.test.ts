@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { linkSkillTokens } from '../lib/skillToken.js';
+import { linkSkillTokens } from '../src/lib/skillToken.js';
 
 const known = new Set(['plant', 'deploy']);
 

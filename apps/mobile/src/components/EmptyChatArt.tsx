@@ -1,7 +1,6 @@
 // On-brand empty-chat graphic (spec/15 § Empty states — empty chat). A friendly
 // illustration instead of a bare lucide icon: the patch chat-bubble mark (three
-// activity dots) with a small leaf sprout, in the leaf-green accent. Mirrors the
-// web EmptyChat art. Rendered with react-native-svg (already a dep).
+// activity dots) with a small leaf sprout, in the leaf-green accent. Rendered with react-native-svg (already a dep).
 
 import React from 'react';
 import Svg, { Circle, Path } from 'react-native-svg';

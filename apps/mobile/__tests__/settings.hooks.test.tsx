@@ -24,7 +24,6 @@ import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
-import { blankDraft, canSave, draftFromHook, draftToBody, toggleIn } from '../src/lib/hooksEditor';
 import { toastText } from './helpers/errorTitle';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
@@ -264,24 +263,5 @@ describe('Settings → Hooks page', () => {
     const r = await mount();
     await press(r, 'hook-add');
     expect(textOf(get(r, 'hook-editor-folders-error'))).toContain('no folders');
-  });
-});
-
-describe('hooksEditor', () => {
-  it('round-trips a hook through a draft', () => {
-    const body = draftToBody(draftFromHook(promptHook));
-    expect(body).toMatchObject({
-      kind: 'prompt',
-      prompt: { instructions: 'be nice', model: 'm1' },
-    });
-    expect(draftFromHook(scriptHook).hosts).toEqual(['home']);
-  });
-  it('blank drafts cannot be saved; a blank timeout is omitted', () => {
-    expect(canSave(blankDraft())).toBe(false);
-    expect('timeoutMs' in draftToBody({ ...blankDraft(), name: 'x', command: 'c' })).toBe(false);
-  });
-  it('toggleIn adds and removes', () => {
-    expect(toggleIn(['a'], 'b')).toEqual(['a', 'b']);
-    expect(toggleIn(['a', 'b'], 'a')).toEqual(['b']);
   });
 });

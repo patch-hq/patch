@@ -1,17 +1,11 @@
 // batchNotifier — spec/14 § Batch mode.
 //
 // The server decides when to check in and sends the one notification
-// (spec/09 § Batch check-in); this file is just the client's live mirror —
-// poll `GET /api/batch` so the sidebar count and the batch view stay current
-// — plus `showBatch()`, the "take me there" both the sidebar's `Batch` option
+// (spec/09 § Batch check-in); this file is `showBatch()`, the "take me there" both the sidebar's `Batch` option
 // and a clicked notification use.
 
 import { useBatchStore } from '@patch/client';
-import { useEffect } from 'react';
 import { useUiStore } from '../stores/uiStore.js';
-
-/** How often (ms) the watcher polls the server for the live batch state. */
-export const BATCH_POLL_MS = 10_000;
 
 /**
  * Put the batch in front of the user. Two moves, because the batch view is
@@ -26,23 +20,4 @@ export const BATCH_POLL_MS = 10_000;
 export function showBatch(): void {
   useUiStore.getState().setSidebarCollapsed(false);
   useBatchStore.getState().setMode('batch');
-}
-
-/** A poll failure is transient (a network blip, a cold-start race) and the
- *  next tick retries it — not worth an error toast on every tab. */
-function refreshQuietly(): void {
-  void useBatchStore
-    .getState()
-    .refresh()
-    .catch(() => undefined);
-}
-
-/** Mount the batch watcher: fetch on mount, then poll on a steady interval so
- *  the sidebar count and the batch view stay live without a page reload. */
-export function useBatchWatcher(): void {
-  useEffect(() => {
-    refreshQuietly();
-    const id = setInterval(refreshQuietly, BATCH_POLL_MS);
-    return () => clearInterval(id);
-  }, []);
 }

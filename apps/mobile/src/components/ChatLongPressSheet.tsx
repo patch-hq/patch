@@ -6,9 +6,8 @@
 //   - Archive / Unarchive
 //   - Send voice note
 //   - Delete chat (last, away from the everyday three)
-// Pin/Snooze/Archive are the swipe tray's three, in the same order, mirroring
-// the web sidebar row's own tools order (`14-design-web.md` § Row tools —
-// archive · pin · mic). Batch membership is automatic (spec/15 § Batch view)
+// Pin/Snooze/Archive are the swipe tray's three, in the same order as
+// the web sidebar row's tools (`14-design-web.md` § Row tools — archive · pin · mic). Batch membership is automatic (spec/15 § Batch view)
 // — no per-row toggle here.
 //
 // Opened from the row's ⋯ (kebab) affordance and from long-press. The raw wire

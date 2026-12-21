@@ -59,7 +59,6 @@ function looping(name: string): boolean {
 vi.mock('../src/lib/preferences', () => ({
   voiceAgentOrNull: () => null,
   voiceConfigOrNull: () => null,
-  callModeOrNull: () => null,
   pauseWhenQuietMinutes: () => prefs.pauseWhenQuietMinutes,
   handsFreeFollowUpSeconds: () => 0,
   handsFreeSpeech: () => ({}),

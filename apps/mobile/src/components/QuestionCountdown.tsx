@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { count } from '@patch/wire';
 import { useTheme } from '../lib/theme';
-import { useNow } from '../lib/useNow';
+import { useNow } from '@patch/client';
 
 /** The ring's geometry, in the SVG's own user units. */
 const RING_RADIUS = 9;

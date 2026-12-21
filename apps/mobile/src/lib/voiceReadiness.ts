@@ -7,38 +7,13 @@
 import { router, type Href } from 'expo-router';
 import {
   dictationEngineFor,
-  firstGap,
   type DictationEngine,
   type VoiceFeature,
   type VoiceGap,
 } from '@patch/wire/audio';
-import {
-  useChatStore,
-  usePresenceStore,
-  usePreferencesStore,
-  accountKeys,
-  requirePreferences,
-} from '@patch/client';
+import { requirePreferences, useChatStore, usePreferencesStore, voiceGap } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
-import { callModeOrNull, voiceAgentOrNull, voiceConfigOrNull } from './preferences';
-
-/**
- * What stops `feature` running now. `hostId` names the host it would run on (a
- * call is on its chat's host); without one, every online host that has reported
- * is asked, since an alert can come from any of them. Null: ready or unknown.
- */
-export function voiceGap(feature: VoiceFeature, hostId?: string): VoiceGap | null {
-  const config = voiceConfigOrNull();
-  const agent = voiceAgentOrNull();
-  const callMode = callModeOrNull();
-  if (config === null || agent === null || callMode === null) return null;
-  // Null until the account's settings have loaded: no key is a gap yet, the host decides.
-  const voiceKeys = accountKeys();
-  const hosts = Object.values(usePresenceStore.getState().hosts)
-    .filter((h) => (hostId === undefined ? h.online : h.hostId === hostId))
-    .flatMap((h) => (h.host ? [h.host] : []));
-  return firstGap(feature, { config, agent, callMode, voiceKeys }, hosts);
-}
+import { voiceConfigOrNull } from './preferences';
 
 /** The invitation: what is missing, and a button that opens the fix. */
 function inviteSetup(gap: VoiceGap): void {

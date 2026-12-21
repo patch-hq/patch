@@ -1,7 +1,5 @@
 // Settings → Hooks editor state (spec/20-hooks.md, spec/14 § Hooks): the draft a
-// hook is edited as, and its conversion to and from the wire shapes. Mirrors
-// packages/web/src/routes/settings/HooksPage.tsx so both surfaces write the
-// same body.
+// hook is edited as, and its conversion to and from the wire shapes.
 
 import type { Hook, HookCreateBody, HookKind } from '@patch/wire/hooks';
 
@@ -21,7 +19,7 @@ export interface HookDraft {
   enabled: boolean;
 }
 
-export function blankDraft(): HookDraft {
+export function blankHookDraft(): HookDraft {
   return {
     id: null,
     name: '',

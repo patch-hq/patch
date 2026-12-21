@@ -4,8 +4,7 @@
 // agent's answer, which is drawn here and nowhere else in the transcript.
 
 import type { JSX } from 'react';
-import { type VoiceHandoffView } from '@patch/client';
-import { useNow } from '../lib/browserView.js';
+import { type VoiceHandoffView, useNow } from '@patch/client';
 import { Markdown } from './Markdown.js';
 import { ToolDisclosure, boxTime, type ToolBoxState } from './ToolDisclosure.js';
 

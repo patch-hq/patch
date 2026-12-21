@@ -19,7 +19,7 @@ import { formatElapsed } from '../lib/callStatus';
 import { fonts, useTheme } from '../lib/theme';
 import { useVoiceStore } from '../stores/voiceStore';
 import { placeCall } from './placeCall';
-import { Waveform, useNow } from '../components/CallParts';
+import { Waveform } from '../components/CallParts';
 import type { MenuAnchor } from '../components/AnchoredMenu';
 import {
   CallOutputMenu,
@@ -27,6 +27,7 @@ import {
   outputLabel,
   useCurrentCallOutput,
 } from '../components/CallOutputMenu';
+import { useNow } from '@patch/client';
 
 function Seg({
   testID,

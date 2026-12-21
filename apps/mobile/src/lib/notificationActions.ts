@@ -24,14 +24,9 @@
 // rather than merely backgrounded), that one notification shows with no
 // action buttons — tapping it still opens the chat, same as today.
 
-/** Mirrors the wire's `NotifyActions` (packages/wire/src/events.ts). */
-export interface NotifyActionsPayload {
-  kind: 'message' | 'permission' | 'question';
-  requestId?: string;
-  questionText?: string;
-  options?: string[];
-  quickReplies?: string[];
-}
+import type { NotifyActions } from '@patch/wire';
+
+export type NotifyActionsPayload = NotifyActions;
 
 const REPLY_ACTION = 'reply';
 const APPROVE_ACTION = 'approve';

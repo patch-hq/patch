@@ -11,7 +11,7 @@
 
 import { usePreferencesStore, type AccountPreferences, requirePreferences } from '@patch/client';
 import { handsFreeSpeechSettings } from '@patch/wire/smart-turn';
-import type { CallMode, VoiceAgentSetting, VoiceConfig } from '@patch/wire/audio';
+import type { VoiceAgentSetting, VoiceConfig } from '@patch/wire/audio';
 
 /** Load the account's preferences into the store; a failure is thrown for the caller to say. */
 export async function loadPreferences(): Promise<AccountPreferences> {
@@ -58,11 +58,6 @@ export function pauseWhenQuietMinutes(): number {
 /** The account's voice config, or null until the preferences have loaded. */
 export function voiceConfigOrNull(): VoiceConfig | null {
   return loadedPreferences()?.voiceConfig ?? null;
-}
-
-/** How calls are answered, or null until the preferences have loaded. */
-export function callModeOrNull(): CallMode | null {
-  return loadedPreferences()?.callMode ?? null;
 }
 
 /** The account's voice agent setup, or null until the preferences have loaded. */

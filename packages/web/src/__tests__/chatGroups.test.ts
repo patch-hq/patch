@@ -10,7 +10,6 @@ import {
   sortAttentionQueue,
   captureOrder,
   applyFrozenOrder,
-  needsAttention,
 } from '../lib/chatGroups.js';
 import { type ChatRow, groupByStatus } from '@patch/client';
 
@@ -699,17 +698,5 @@ describe('linked chats are one thread in the list (spec/04 § Provider switches)
       ),
     ).toEqual(['old']);
     expect(ids(groupChats([row({ chatId: 'old', continuedIn: 'gone' })]))).toEqual(['old']);
-  });
-});
-
-describe('needsAttention keeps failed chats in the queue', () => {
-  it('a failed chat needs attention', () => {
-    // Adding the errored badge took these OUT of `done`; without the errored
-    // arm they would have silently dropped out of the queue entirely.
-    expect(needsAttention(row({ chatStatus: { state: 'failed', since: 0 } }))).toBe(true);
-  });
-
-  it('a read, finished chat still does not', () => {
-    expect(needsAttention(row())).toBe(false);
   });
 });

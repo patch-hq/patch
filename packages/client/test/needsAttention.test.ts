@@ -1,9 +1,8 @@
-// Needs-attention filter (spec/15 § Needs attention; mirrors
-// packages/web/src/lib/chatGroups.ts's `needsAttention` test coverage).
+// Needs-attention filter (spec/04 § Current status; spec/14 § Needs attention).
 
 import { describe, it, expect } from 'vitest';
-import { needsAttention } from '../src/lib/attentionQueue';
-import { type ChatRow } from '@patch/client';
+import { needsAttention } from '../src/lib/needsAttention.js';
+import type { ChatRow } from '../src/chat/row.js';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {
@@ -52,13 +51,16 @@ describe('needsAttention', () => {
     ).toBe(true);
   });
 
-  it('is true for an errored chat', () => {
+  it('is true for an errored chat, so a failed chat stays in the queue', () => {
     expect(needsAttention(row({ chatId: 'a', chatStatus: { state: 'failed', since: 0 } }))).toBe(
       true,
     );
-    expect(needsAttention(row({ chatId: 'a', chatStatus: { state: 'failed', since: 0 } }))).toBe(
-      true,
-    );
+  });
+
+  it('is true for a chat waiting for sign-in', () => {
+    expect(
+      needsAttention(row({ chatId: 'a', chatStatus: { state: 'waiting_for_sign_in', since: 0 } })),
+    ).toBe(true);
   });
 
   it('is true for a declared question, even once read', () => {

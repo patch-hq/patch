@@ -17,7 +17,6 @@ vi.mock('../src/lib/preferences', () => ({
   addressWordOrNull: () => 'patch',
   voiceAgentOrNull: () => null,
   voiceConfigOrNull: () => null,
-  callModeOrNull: () => null,
   pauseWhenQuietMinutes: () => prefs.quiet,
   handsFreeFollowUpSeconds: () => 0,
   handsFreeSpeech: () => ({}),

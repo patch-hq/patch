@@ -7,14 +7,16 @@ import {
   removeBangToken,
 } from '@patch/wire';
 import { api } from '../../api/rest';
-import { getLastUsedSkill, orderSkillsByLastUsed, setLastUsedSkill } from '@patch/client';
 import {
   activeSlashToken,
   chipEndingAt,
-  filterSkills,
   findChipTokens,
+  getLastUsedSkill,
+  orderSkillsByLastUsed,
+  rankByQuery,
+  setLastUsedSkill,
   spliceCompletion,
-} from '../../lib/skillAutocomplete';
+} from '@patch/client';
 import { SLASH_COMMANDS } from '../../lib/slashCommands';
 import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
@@ -121,12 +123,13 @@ export function useSlashMenu({
     slashQuery !== null
       ? [
           ...orderSkillsByLastUsed(
-            filterSkills(skills, slashQuery),
+            rankByQuery(skills, slashQuery, (n) => n),
             getLastUsedSkill(trimmedFolder),
           ),
-          ...filterSkills(
+          ...rankByQuery(
             BUILTIN_COMMAND_NAMES.filter((n) => !skills.includes(n)),
             slashQuery,
+            (n) => n,
           ),
         ]
       : [];

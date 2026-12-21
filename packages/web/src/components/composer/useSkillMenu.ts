@@ -10,9 +10,15 @@ import {
 } from '@patch/client';
 import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
 import { JOB_COMMAND_DESCRIPTION, JOB_COMMAND_NAME } from '../../lib/jobCommand.js';
-import { getLastUsedSkill, orderSkillsByLastUsed, setLastUsedSkill } from '@patch/client';
-import { rankByQuery } from '../../lib/skillMatch.js';
-import { activeSlashToken, findChipTokens, spliceCompletion } from '../../lib/skillToken.js';
+import {
+  activeSlashToken,
+  findChipTokens,
+  getLastUsedSkill,
+  orderSkillsByLastUsed,
+  rankByQuery,
+  setLastUsedSkill,
+  spliceCompletion,
+} from '@patch/client';
 
 export const BUILTIN_COMMANDS: { name: string; description: string }[] = [
   { name: CLEAR_COMMAND_NAME, description: CLEAR_COMMAND_DESCRIPTION },

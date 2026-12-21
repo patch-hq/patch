@@ -2,7 +2,7 @@
 // just its start (the user, Patch Updates).
 
 import { describe, it, expect } from 'vitest';
-import { matchTier, rankByQuery } from '../lib/skillMatch.js';
+import { matchTier, rankByQuery } from '../src/lib/skillMatch.js';
 
 describe('matchTier', () => {
   it('ranks a prefix above a mid-name hit above a loose one', () => {

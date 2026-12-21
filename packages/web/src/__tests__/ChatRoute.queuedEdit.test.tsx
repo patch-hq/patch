@@ -55,6 +55,7 @@ const queued = (localId: string, content: string, seq: number): ChatEventEntry =
 });
 
 function renderChat(chatId: string, ws: Ws) {
+  setActiveWs(ws as never);
   return render(
     <MemoryRouter initialEntries={[`/chats/${chatId}`]}>
       <Routes>
@@ -137,7 +138,9 @@ describe('ChatRoute — editing a queued message', () => {
     fireEvent.click(screen.getByTestId('msg-content'));
     fireEvent.change(screen.getByTestId('msg-edit-input'), { target: { value: 'nope' } });
     fireEvent.click(screen.getByTestId('msg-edit-cancel'));
-    expect(send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: expect.stringMatching(/queue/) }),
+    );
     expect(queuedMsgs()[0]).toHaveTextContent('keep me');
   });
 

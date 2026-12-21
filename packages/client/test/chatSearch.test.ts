@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hitMeta, searchHitSeq, searchableQuery, shortAge } from '../lib/chatSearch';
+import { hitMeta, searchHitSeq, searchableQuery, shortAge } from '../src/lib/chatSearch.js';
 
 describe('searchableQuery', () => {
   it('trims and refuses anything shorter than the minimum', () => {
@@ -47,6 +47,7 @@ describe('hitMeta', () => {
       matches: '12 matches',
     });
     expect(hitMeta({ ...base, section: 'snoozed' }).group).toBe('Snoozed');
+    expect(hitMeta({ ...base, folder: '' }).folder).toBe('');
     expect(hitMeta({ ...base, section: 'hidden' }).group).toBe('Hidden');
   });
 });

@@ -83,20 +83,10 @@ import {
   usePresenceStore,
   type AccountPreferences,
   usePreference,
+  useNow,
 } from '@patch/client';
 
 const DECISION = /^Decision:\s*/;
-
-function useNow(running: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!running) return;
-    setNow(Date.now());
-    const h = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(h);
-  }, [running]);
-  return now;
-}
 
 /** The named speed matching what the host is running, else the saved choice. */
 function speedOf(meeting: MeetingState): string {
