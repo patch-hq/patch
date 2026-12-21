@@ -32,6 +32,8 @@ import {
   type WireEvent,
   type ChatSummaryRow,
   DEFAULT_SHARED_SETTINGS,
+  rootBranch,
+  rootBranchId,
 } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -5101,8 +5103,8 @@ describe('ChatRoute regression', () => {
         model: null,
         effort: null,
         context: null,
-        branches: [],
-        activeBranchId: null,
+        branches: [rootBranch(chatId, 0)],
+        activeBranchId: rootBranchId(chatId),
         backgroundTasks: null,
         runningAgents: null,
         statusSummary: null,
