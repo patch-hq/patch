@@ -9,6 +9,7 @@ import {
   registerTaskEvents,
   registerReportEvents,
   registerViewPositionEvents,
+  registerListViewEvents,
 } from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
 import { registerAccountEvents } from './accountEvents.js';
@@ -33,6 +34,7 @@ export function createWebConnection(): Connection {
   registerTaskEvents(conn);
   registerReportEvents(conn);
   registerViewPositionEvents(conn);
+  registerListViewEvents(conn);
   registerBrowserEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);

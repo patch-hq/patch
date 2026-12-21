@@ -10,7 +10,13 @@ import {
   needsAttention,
   statusOf,
 } from '@patch/client';
-import { inSnoozedSection, folderGroupKey } from '@patch/wire';
+import {
+  DEFAULT_LIST_VIEW,
+  folderGroupKey,
+  inSnoozedSection,
+  type ListChatSort,
+  type ListGroupSort,
+} from '@patch/wire';
 
 /**
  * One project in the sidebar. Paths are scoped to their host (spec/04 § Spawn:
@@ -70,10 +76,10 @@ export function isSpecialThread(chatId: string): boolean {
  * was made, newest first, and never changes. `name` is case-insensitive A-Z and
  * never changes either.
  */
-export type ChatSort = 'recent' | 'created' | 'name' | 'manual';
+export type ChatSort = ListChatSort;
 
 /** Projects normally follow the chat sort; choosing a concrete value decouples them. */
-export type GroupSort = ChatSort | 'same-as-chats';
+export type GroupSort = ListGroupSort;
 
 export const CHAT_SORTS: ReadonlyArray<{ value: ChatSort; label: string }> = [
   { value: 'recent', label: 'Recent' },
@@ -81,8 +87,6 @@ export const CHAT_SORTS: ReadonlyArray<{ value: ChatSort; label: string }> = [
   { value: 'name', label: 'Name' },
   { value: 'manual', label: 'Manual' },
 ];
-
-export const DEFAULT_CHAT_SORT: ChatSort = 'recent';
 
 /** Independent choices: how chats order within a project, and how projects order. */
 export interface ChatOrdering {
@@ -95,8 +99,8 @@ export interface ChatOrdering {
 }
 
 export const DEFAULT_CHAT_ORDERING: ChatOrdering = {
-  chatSort: DEFAULT_CHAT_SORT,
-  groupSort: 'same-as-chats',
+  chatSort: DEFAULT_LIST_VIEW.chatSort,
+  groupSort: DEFAULT_LIST_VIEW.groupSort,
 };
 
 function chatLabel(c: ChatRow): string {

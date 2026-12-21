@@ -9,6 +9,7 @@ import {
   registerTaskEvents,
   registerReportEvents,
   registerViewPositionEvents,
+  registerListViewEvents,
 } from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
 import { isVoiceApp } from '../lib/appVariant';
@@ -39,6 +40,7 @@ export function createMobileConnection(): Connection {
   registerTaskEvents(conn);
   registerReportEvents(conn);
   registerViewPositionEvents(conn);
+  registerListViewEvents(conn);
   registerBrowserEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);

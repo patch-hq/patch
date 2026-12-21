@@ -2,10 +2,11 @@
 // chips that scroll under a right-edge fade, and a layers icon at the row's end
 // opening the grouping menu (Project · Status · Tasks).
 
+import { useListViewStore } from '@patch/client';
 import { useBatchStore } from '@patch/client';
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,
   update,
@@ -18,10 +19,13 @@ import {
 } from './testUtils/render';
 import { SidebarViewRow } from '../src/components/ViewRow';
 import { lightColors as colors, radii, space } from '../src/lib/theme';
-import { useUiStore } from '../src/stores/uiStore';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { __clearAllMmkv } from './stubs/mmkv';
+import '../src/lib/outbox';
+
+const wsSend = vi.fn();
+vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend }) }));
 
 const flat = (n: { props: Record<string, unknown> }): Record<string, unknown> => {
   const s = n.props['style'];
@@ -38,7 +42,7 @@ function withSwitches(on: Record<string, boolean>): void {
 beforeEach(() => {
   __clearAllMmkv();
   useBatchStore.getState()._reset();
-  useUiStore.setState({ attentionOnly: false, stateFilter: 'all', grouping: 'project' });
+  useListViewStore.setState({ filter: 'all', grouping: 'project', owed: {} });
 });
 
 describe('status chips', () => {
@@ -116,18 +120,17 @@ describe('status chips', () => {
         (i.props['accessibilityState'] as { selected?: boolean }).selected === true,
     );
     expect(selected.map((c) => c.props['testID'])).toEqual(['chats-view-chip-failed']);
-    expect(useUiStore.getState().stateFilter).toBe('failed');
+    expect(useListViewStore.getState().filter).toBe('failed');
   });
 
-  it('Ready, Unread and All set the same pieces of state they always did', () => {
+  it('Ready, Unread and All set the list filter', () => {
     const r = renderRN(<SidebarViewRow />);
     findHost(r.root, byTestId('chats-view-chip-ready')).props['onPress']();
-    expect(useUiStore.getState().stateFilter).toBe('done');
+    expect(useListViewStore.getState().filter).toBe('ready');
     findHost(r.root, byTestId('chats-view-chip-unread')).props['onPress']();
-    expect(useUiStore.getState().attentionOnly).toBe(true);
-    expect(useUiStore.getState().stateFilter).toBe('all');
+    expect(useListViewStore.getState().filter).toBe('unread');
     findHost(r.root, byTestId('chats-view-chip-all')).props['onPress']();
-    expect(useUiStore.getState().attentionOnly).toBe(false);
+    expect(useListViewStore.getState().filter).toBe('all');
   });
 
   it('Batch sets batch mode', () => {
@@ -176,7 +179,7 @@ describe('grouping icon and menu', () => {
   });
 
   it('ticks the current grouping', () => {
-    useUiStore.setState({ grouping: 'status' });
+    useListViewStore.setState({ grouping: 'status' });
     const r = renderRN(<SidebarViewRow />);
     findHost(r.root, byTestId('chats-grouping-button')).props['onPress']();
     const ticked = (id: string): boolean =>
@@ -187,15 +190,14 @@ describe('grouping icon and menu', () => {
     expect(ticked('chats-grouping-project')).toBe(false);
   });
 
-  it('picking one sets and persists it, and closes the menu', async () => {
+  it('picking one sets it for the account, and closes the menu', () => {
     withSwitches({ experimentalTasks: true });
     const r = renderRN(<SidebarViewRow />);
     findHost(r.root, byTestId('chats-grouping-button')).props['onPress']();
     findHost(r.root, byTestId('chats-grouping-tasks')).props['onPress']();
-    expect(useUiStore.getState().grouping).toBe('tasks');
+    expect(useListViewStore.getState().grouping).toBe('tasks');
     expect(queryHost(r.root, byTestId('chats-grouping-menu'))).toBeNull();
-    const { store } = await import('../src/lib/credential');
-    expect(store().getString('patch.sidebar.grouping')).toBe('tasks');
+    expect(wsSend).toHaveBeenCalledWith({ type: 'list_view.set', grouping: 'tasks' });
   });
 
   it('tapping outside closes it without changing anything', () => {
@@ -205,11 +207,11 @@ describe('grouping icon and menu', () => {
       'onPress'
     ]();
     expect(queryHost(r.root, byTestId('chats-grouping-menu'))).toBeNull();
-    expect(useUiStore.getState().grouping).toBe('project');
+    expect(useListViewStore.getState().grouping).toBe('project');
   });
 
   it('a stored Tasks choice reads as Project while the Tasks switch is off', () => {
-    useUiStore.setState({ grouping: 'tasks' });
+    useListViewStore.setState({ grouping: 'tasks' });
     const r = renderRN(<SidebarViewRow />);
     findHost(r.root, byTestId('chats-grouping-button')).props['onPress']();
     const ticked = findAllHost(

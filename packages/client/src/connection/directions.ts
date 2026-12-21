@@ -27,6 +27,7 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'new_chat_draft.set': 'sent by surfaces',
   'new_chat_draft.remove': 'sent by surfaces',
   'view_position.set': 'sent by surfaces',
+  'list_view.set': 'sent by surfaces',
   'tasks.op': 'sent by surfaces',
   'tasks.place': 'sent by surfaces',
   'file.write': 'sent by surfaces to a host',

@@ -2,6 +2,7 @@
 // top band, debounced server search, only the latest query's answer renders,
 // filter chips with counts, and nothing in the sidebar but field, chips and results.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -124,7 +125,7 @@ describe('sidebar chat search', () => {
       searchQuery: '',
       searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE,
     });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     search = vi.spyOn(api, 'searchChats');
   });
 

@@ -1,10 +1,9 @@
-import { useExperimental } from '@patch/client';
+import { useExperimental, useListViewStore } from '@patch/client';
 import type { JSX } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import { MenuButton } from '../MenuButton.js';
 import { CHAT_SORTS, effectiveGrouping } from '../../lib/chatGroups.js';
 import { SIDEBAR_GROUPINGS } from '@patch/client';
-import { useUiStore } from '../../stores/uiStore.js';
 
 function Group<T extends string>({
   title,
@@ -46,12 +45,11 @@ function Group<T extends string>({
 export function ListOptionsMenu(): JSX.Element {
   const tasksOn = useExperimental('experimentalTasks');
   const grouping = effectiveGrouping(
-    useUiStore((s) => s.grouping),
+    useListViewStore((s) => s.grouping),
     tasksOn,
   );
-  const chatSort = useUiStore((s) => s.chatSort);
-  const setGrouping = useUiStore((s) => s.setGrouping);
-  const setChatSort = useUiStore((s) => s.setChatSort);
+  const chatSort = useListViewStore((s) => s.chatSort);
+  const setList = useListViewStore((s) => s.set);
   const groupings = SIDEBAR_GROUPINGS.filter((o) => o.value !== 'tasks' || tasksOn);
   const label = (list: ReadonlyArray<{ value: string; label: string }>, v: string): string =>
     list.find((o) => o.value === v)?.label ?? v;
@@ -79,7 +77,7 @@ export function ListOptionsMenu(): JSX.Element {
             options={groupings}
             value={grouping}
             onPick={(v) => {
-              setGrouping(v);
+              setList({ grouping: v });
               close();
             }}
             testid="sidebar-grouping"
@@ -90,7 +88,7 @@ export function ListOptionsMenu(): JSX.Element {
             options={CHAT_SORTS}
             value={chatSort}
             onPick={(v) => {
-              setChatSort(v);
+              setList({ chatSort: v });
               close();
             }}
             testid="sidebar-chat-sort"

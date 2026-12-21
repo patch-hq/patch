@@ -39,6 +39,7 @@ import type { ServerQueue } from './server-queue.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
+import type { ListViewStore } from './list-view.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
 import type { ReportStore } from './reports.js';
@@ -118,6 +119,7 @@ export interface BuildOptions {
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
   composerDrafts?: ComposerDraftStore;
   viewPosition?: ViewPositionStore;
+  listView?: ListViewStore;
   /** Inject a new-chat-draft store (tests); otherwise constructed from dataDir. */
   newChatDrafts?: NewChatDraftStore;
   tasks?: TaskStore;
@@ -162,6 +164,7 @@ export interface BuiltApp {
   serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
+  listView: ListViewStore;
   newChatDrafts: NewChatDraftStore;
   tasks: TaskStore;
   composerAttachments: DraftAttachmentStore;
@@ -275,6 +278,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     serverQueue,
     composerDrafts: drafts.composerDrafts,
     viewPosition: drafts.viewPosition,
+    listView: drafts.listView,
     newChatDrafts: drafts.newChatDrafts,
     tasks: drafts.tasks,
     composerAttachments: drafts.composerAttachments,
