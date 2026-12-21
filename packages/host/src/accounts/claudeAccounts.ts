@@ -23,7 +23,6 @@ import {
   claudeAccountsIdentity,
   readAwsProfiles,
 } from '../bedrockAccounts.js';
-import type { Daemon } from '../chatRunner.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
 import type { HostSettings } from '../hostSettings.js';
 import type { Outbox } from '../outbox.js';

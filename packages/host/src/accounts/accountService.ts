@@ -3,13 +3,11 @@ import {
   adapterForModel,
   type AccountRouting,
   type AccountService,
-  type ChatAccountAsk,
   type ProviderAdapters,
 } from '../providerAdapters.js';
 import type { CodexAccounts } from '../codexAccounts.js';
 import type { AccountState } from './accountState.js';
 import type { ClaudeAccounts } from './claudeAccounts.js';
-import { recordRefusal } from './refusal.js';
 
 export function createAccountService(o: {
   adapters: ProviderAdapters;
@@ -18,15 +16,8 @@ export function createAccountService(o: {
   codex: Pick<CodexAccounts, 'limitInfo'>;
   logger: Logger;
 }): AccountService {
-  const { directory, ledger, chooser } = o.state;
+  const { directory, ledger } = o.state;
   const adapter = (model: string | undefined) => adapterForModel(o.adapters, model);
-  const choose = (chat: ChatAccountAsk, starting = false) =>
-    chooser.choose({
-      scope: adapter(chat.model).accountScope(chat.model),
-      pin: chat.preferredAccountId,
-      sessionAccount: chat.sessionAccountId,
-      starting,
-    });
   return {
     heldAccounts: (model) =>
       directory.held(adapter(model).accountScope(model)).map((a) => ({ id: a.id, label: a.label })),
