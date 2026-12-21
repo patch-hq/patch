@@ -21,9 +21,8 @@ const answer = {
 describe('SettingsGate', () => {
   it('holds the app back until the first answer, and says why when there is none', async () => {
     read.mockRejectedValueOnce(new Error('offline'));
-    await usePreferencesStore.getState().load();
     render(<SettingsGate>app</SettingsGate>);
-    expect(screen.getByTestId('settings-error')).toHaveTextContent('offline');
+    await waitFor(() => expect(screen.getByTestId('settings-error')).toHaveTextContent('offline'));
     expect(screen.queryByText('app')).toBeNull();
 
     read.mockResolvedValueOnce(answer);
