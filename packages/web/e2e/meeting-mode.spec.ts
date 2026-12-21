@@ -405,12 +405,12 @@ test.describe('meeting mode — live', () => {
     await expect(s.getByTestId('meeting-analyse-seconds')).toBeVisible();
     await expect(s.getByTestId('meeting-speed')).toBeVisible();
     await expect(page.getByTestId('meeting-points')).toHaveCount(0);
-    for (const id of ['meeting.now', 'meeting.notes', 'meeting.actions']) {
-      await expect(s.getByTestId(`prompt-${id}`)).toBeVisible();
-    }
     await expect(
       s.getByTestId('meeting-prompts').locator('.mm-prompt-h > span:first-child'),
     ).toHaveText([
+      'Now',
+      'Notes',
+      'Actions',
       'Notes pass (around the three above)',
       'Transcript clean-up',
       'Research',

@@ -76,7 +76,7 @@ test.describe('release channel setting', () => {
   test('hidden when the operator has turned updates off', async ({ page }) => {
     channel = 'off';
     await page.goto(SETTINGS);
-    await expect(page.getByTestId('version-layers')).toBeVisible();
+    await expect(page.getByTestId('version-last-updated')).toBeVisible();
     await expect(page.getByTestId('release-channel')).toHaveCount(0);
   });
 });
