@@ -166,12 +166,11 @@ describe('the Snooze sheet', () => {
     }
   });
 
-  it('choosing a row snoozes at once: absolute time, flipped row, closed sheet, toast with Undo', () => {
+  it('choosing a row snoozes at once: absolute time, closed sheet, toast with Undo', () => {
     seedThree();
     const r = open({ kind: 'chat', chatId: 'c' });
     press(r, 'snooze-sheet-preset-30-minutes');
     expect(snoozeChatSpy).toHaveBeenCalledWith('c', NOW + 30 * 60_000, expect.any(String), false);
-    expect(useChatStore.getState().chats['c']?.snoozedUntil).toBe(NOW + 30 * 60_000);
     expect(useSnoozeSheetStore.getState().target).toBeNull();
     const toast = useUiStore.getState().errors.find((e) => e.action?.label === 'Undo');
     expect(toast?.message).toBe('Timesheet snoozed until 16:35');
@@ -293,18 +292,13 @@ describe('the Snooze sheet', () => {
     const until = new Date(2026, 9, 16, 9, 0).getTime();
     expect(snoozeChatSpy).toHaveBeenCalledTimes(3);
     expect(new Set(snoozeChatSpy.mock.calls.map((c) => c[2])).size).toBe(1);
-    for (const id of ['a', 'b', 'c']) {
-      expect(useChatStore.getState().chats[id]?.snoozedUntil).toBe(until);
-    }
+    expect(snoozeChatSpy.mock.calls.every((c) => c[1] === until)).toBe(true);
     expect(useUiStore.getState().errors.find((e) => e.action?.label === 'Undo')?.message).toBe(
       'work snoozed until Fri 09:00',
     );
     const t = renderRN(<ErrorToasts />);
     snoozeChatSpy.mockClear();
     press(t, 'toast-action');
-    for (const id of ['a', 'b', 'c']) {
-      expect(useChatStore.getState().chats[id]?.snoozedUntil).toBeNull();
-    }
     expect(snoozeChatSpy).toHaveBeenCalledWith('a', null, undefined, undefined);
   });
 
@@ -318,7 +312,7 @@ describe('the Snooze sheet', () => {
     expect(snoozeChatSpy.mock.calls.every((c) => c[3] === true)).toBe(true);
   });
 
-  it('a failed snooze reverts and says so', async () => {
+  it('a failed snooze leaves the row alone and says so', async () => {
     snoozeChatSpy.mockRejectedValueOnce(new Error('offline'));
     seedThree();
     const r = open({ kind: 'chat', chatId: 'c' });

@@ -732,7 +732,6 @@ describe('chat-detail — kebab menu', () => {
     tapItem(r.root, 'Archive');
     await Promise.resolve();
     expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', true);
-    expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
     expect(routerMock.back).toHaveBeenCalled();
   });
 
@@ -930,7 +929,6 @@ describe('chat-detail — kebab menu', () => {
     unsnooze.props.onPress();
     await Promise.resolve();
     expect(apiMocks.snoozeChat).toHaveBeenCalledWith('c1', null);
-    expect(useChatStore.getState().chats['c1']!.snoozedUntil).toBeNull();
   });
 
   it('a snoozed chat names its wake time in a banner above the transcript', () => {
