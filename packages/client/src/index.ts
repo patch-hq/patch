@@ -87,3 +87,4 @@ export * from './lib/browserWatch.js';
 export * from './lib/voiceReadiness.js';
 export * from './changes/index.js';
 export * from './copy/index.js';
+export * from './lib/reachability.js';
