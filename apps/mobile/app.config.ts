@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.18',
+  version: '0.3.19',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
