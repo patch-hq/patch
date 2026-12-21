@@ -730,6 +730,12 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'chat.tool_cancel_request': { type: 'chat.tool_cancel_request', chatId: 'c1', callId: 'call1' },
   'chat.resume_request': { type: 'chat.resume_request', chatId: 'c1' },
   'chat.focus_change': { type: 'chat.focus_change', chatId: 'c1' },
+  'chat.report_seen_request': { type: 'chat.report_seen_request', chatId: 'c1' },
+  'reports.state': {
+    type: 'reports.state',
+    open: [{ id: 'r1', chatId: 'c1', title: 'Morning email', body: '- Ruth', createdAt: 1 }],
+    loadError: 'Could not read 1 report',
+  },
   'chat.pin_request': { type: 'chat.pin_request', chatId: 'c1', pinned: true },
   'meeting.control_request': { type: 'meeting.control_request', chatId: 'c1', action: 'start' },
   'meeting.get_request': { type: 'meeting.get_request', chatId: 'c1' },

@@ -74,6 +74,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps): React.React
 /** Every in-app destination this layout can be asked to open. */
 type NavTarget =
   | `/chats/${string}`
+  | `/reports/${string}`
   | `/settings/hosts?hostId=${string}`
   | '/new-chat'
   | '/share'
@@ -252,6 +253,8 @@ function RootLayout(): React.ReactElement | null {
       // download starts at once when the push named the file.
       navigateWhenReady('/settings/updates');
       if (action.url) void installApk(action.url, action.version ?? 'update');
+    } else if (action.type === 'report') {
+      navigateWhenReady(`/reports/${encodeURIComponent(action.reportId)}`);
     } else if (action.type === 'host') {
       navigateWhenReady(`/settings/hosts?hostId=${encodeURIComponent(action.hostId)}`);
     } else if (action.type === 'settings') {

@@ -1,6 +1,7 @@
-// Triage (spec/14 § Triage, experimental): one waiting chat at a time. The
-// agent's last message in full, a box to answer it, Send. Sending marks the chat
-// read and moves on to the next; one that finishes meanwhile joins the end.
+// Triage (spec/15 § Inbox, Reports and Triage, experimental): one waiting chat at
+// a time. Its open report, or else the agent's last message, in full; a box to
+// answer it, Send. Sending marks the chat read and its reports done and moves on
+// to the next; one that finishes meanwhile joins the end.
 
 import React from 'react';
 import {
@@ -12,8 +13,16 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ArrowLeft } from 'lucide-react-native';
-import { lastAssistantMessage, triageQueue, useChatStore } from '@patch/client';
+import { useRouter } from 'expo-router';
+import { ArrowLeft, ArrowRight } from 'lucide-react-native';
+import {
+  lastAssistantMessage,
+  openReportFor,
+  triageQueue,
+  useChatStore,
+  useReportsStore,
+} from '@patch/client';
+import { api } from '../src/api/rest';
 import { sendMessage } from '../src/lib/outbox';
 import { useRosterRows } from '../src/stores/rosterIndex';
 import { getWs } from '../src/api/ws';
@@ -25,6 +34,7 @@ import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/t
 
 export default function TriageScreen(): React.ReactElement {
   const colors = useTheme();
+  const router = useRouter();
   const goBack = useGoBack('/(tabs)/jobs');
   const chats = useRosterRows();
   const timelines = useChatStore((s) => s.timelines);
@@ -43,12 +53,24 @@ export default function TriageScreen(): React.ReactElement {
   }, [currentId]);
 
   const message = currentId ? lastAssistantMessage(timelines[currentId]) : null;
+  const report = useReportsStore((st) => (currentId ? openReportFor(st, currentId) : null));
+  const [failed, setFailed] = React.useState<string | null>(null);
 
   const send = (): void => {
     const text = draft.trim();
     if (!current || text === '') return;
     void sendMessage(current.chatId, text, []);
     markChatRead(current.chatId);
+    if (report !== null) {
+      // The card moves on at once, so a failure names the chat it was for.
+      const name = deriveChatTitle(current);
+      setFailed(null);
+      api
+        .markChatReportsDone(current.chatId)
+        .catch((e: unknown) =>
+          setFailed(`Mark done failed for ${name}: ${e instanceof Error ? e.message : String(e)}`),
+        );
+    }
     const seq = useChatStore.getState().chats[current.chatId]?.lastSeq ?? current.lastSeq;
     setAnswered((prev) => ({ ...prev, [current.chatId]: seq }));
   };
@@ -79,9 +101,21 @@ export default function TriageScreen(): React.ReactElement {
           <ArrowLeft size={22} color={colors.ink} />
         </Pressable>
         <Text style={{ ...typography.title, color: colors.ink, flex: 1 }}>Triage</Text>
-        <Text testID="triage-count" style={{ color: colors.ink3, fontSize: textMin }}>
-          {queue.length} waiting
-        </Text>
+        {current ? (
+          <Pressable
+            testID="triage-open-chat"
+            accessibilityRole="button"
+            accessibilityLabel="Open chat"
+            onPress={() => router.push(`/chats/${current.chatId}`)}
+            hitSlop={8}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44 }}
+          >
+            <Text style={{ color: colors.leaf, fontFamily: fonts.bodyBold, fontSize: 15 }}>
+              Open chat
+            </Text>
+            <ArrowRight size={16} color={colors.leaf} />
+          </Pressable>
+        ) : null}
       </View>
       {current ? (
         <>
@@ -95,7 +129,27 @@ export default function TriageScreen(): React.ReactElement {
             >
               {deriveChatTitle(current)}
             </Text>
-            {message === null ? (
+            {failed !== null ? (
+              <Text testID="triage-error" style={{ color: colors.red, fontSize: textMin }}>
+                {failed}
+              </Text>
+            ) : null}
+            {report !== null ? (
+              <View testID="triage-report">
+                <Text
+                  testID="triage-report-title"
+                  style={{
+                    color: colors.ink,
+                    fontFamily: fonts.bodyBold,
+                    fontSize: 17,
+                    lineHeight: 23,
+                  }}
+                >
+                  {report.title}
+                </Text>
+                <ChatMarkdown content={report.body} color={colors.ink} />
+              </View>
+            ) : message === null ? (
               <Text testID="triage-loading" style={{ color: colors.ink3 }}>
                 Loading…
               </Text>
