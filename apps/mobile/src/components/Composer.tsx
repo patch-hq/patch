@@ -34,7 +34,7 @@ import { space, useTheme } from '../lib/theme';
 import {
   isRunning,
   useChatStore,
-  useLinkWait,
+  useLinkDown,
   isAskOutstanding,
   useExperimental,
 } from '@patch/client';
@@ -146,7 +146,7 @@ export function Composer({
   submitRef.current = send.sendDraft;
 
   const { micState, dictModeOn } = dictation;
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   return (
     <View
       ref={dictation.rootRef}

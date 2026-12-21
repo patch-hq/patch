@@ -5,7 +5,7 @@ import { chordGlyphs } from '../../lib/dictateChord.js';
 import { isSubmitChord } from '../../lib/submitChord.js';
 import { shortcutTitle } from '../../lib/shortcuts.js';
 import { cancelVoiceNote, sendVoiceNote } from '../../lib/voiceController.js';
-import { chipEndingAt, useLinkWait, usePresenceStore } from '@patch/client';
+import { chipEndingAt, useLinkDown, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
 import { CloseIcon } from '../icons.js';
 import { ChipMirror } from './ChipMirror.js';
@@ -39,7 +39,7 @@ export function ComposerInput({
   onEscape,
   addButton,
 }: Props): JSX.Element {
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   const {
     inputRef,
     draftText,

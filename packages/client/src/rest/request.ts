@@ -1,7 +1,8 @@
 // The one REST request layer. A non-2xx answer is thrown as an ApiError; nothing is swallowed.
-// A call whose credential ran out renews it once and asks again. A request that got no answer at all is
-// the caller's to wait for (`whenReached`).
+// A call whose credential ran out renews it once and asks again. A request that got no answer at all holds
+// until the link returns and goes again (`holdUntilReached`), so no caller sees a network failure.
 
+import { holdUntilReached } from './hold.js';
 import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
@@ -49,7 +50,7 @@ export interface RequestOptions {
   body?: unknown;
   /** Sent as multipart/form-data. */
   form?: { fields?: Record<string, string>; parts: UploadPart[] };
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /** The answer is read as it arrives. */
   stream?: boolean;
 }
@@ -85,7 +86,11 @@ async function readBody(res: Response): Promise<unknown> {
   }
 }
 
-async function attempt(path: string, init: RequestOptions): Promise<Response> {
+function attempt(path: string, init: RequestOptions): Promise<Response> {
+  return holdUntilReached(() => attemptOnce(path, init), init.signal);
+}
+
+async function attemptOnce(path: string, init: RequestOptions): Promise<Response> {
   const headers = new Headers();
   const credential = credentialPlatform().load();
   if (credential) headers.set('authorization', `Bearer ${credential}`);

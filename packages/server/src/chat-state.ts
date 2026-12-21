@@ -48,6 +48,12 @@ export interface ChatState {
   changeByPerson(chatId: string, event: WireEvent): Promise<ChatStateEvent | null>;
   setMessageCount(chatId: string, count: number): Promise<void>;
   linkContinuation(newChatId: string, oldChatId: string): Promise<ChatStateEvent[]>;
+  holdSpawn(spawn: {
+    chatId: string;
+    hostId: string;
+    folder: string;
+    localId: string | undefined;
+  }): Promise<ChatStateEvent>;
   recordSpawnLocalId(chatId: string, localId: string): Promise<void>;
   markHeldExpired(chatId: string, message: string): Promise<ChatStateEvent | null>;
 

@@ -41,7 +41,7 @@ beforeEach(() => {
   memory.clear();
   permissionResponses.reset();
   callCommands.reset();
-  for (const e of outbox.list()) outbox.discard(e.chatId, e.localId);
+  for (const e of outbox.turns()) outbox.discard(e.chatId, e.localId);
 });
 afterEach(() => {
   permissionResponses.reset();
@@ -323,7 +323,7 @@ describe('the outbox', () => {
     outbox.block('c1', localId, 'no');
     expect(cancel).toHaveBeenCalledWith('c1', 4);
     expect(toasts.errors.at(-1)!.title).toEqual(errorCopy.failed('send'));
-    echo(outbox.get('c1', localId)!);
+    echo(outbox.turn('c1', localId)!);
   });
 
   it('sends an interrupting turn with its promote request, and takes a refusal for the turn in flight', async () => {

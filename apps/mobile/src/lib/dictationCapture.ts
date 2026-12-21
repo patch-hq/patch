@@ -28,7 +28,7 @@ export const MIN_UTTERANCE_MS = 300;
 /**
  * A native mic that never confirms its stop would leave the composer stuck;
  * this bounds that local step only. The upload has no clock: it waits for the
- * link (untilAnswered).
+ * link (the request layer holds it).
  */
 export const STOP_MIC_TIMEOUT_MS = 5_000;
 

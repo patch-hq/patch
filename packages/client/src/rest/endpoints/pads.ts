@@ -66,11 +66,20 @@ export const padsApi = {
   getView: (id: string) => request<ViewJson>(`/api/views/${encodeURIComponent(id)}`),
   pollView: (id: string, since: number) =>
     request<ViewJson | ViewUnchanged>(`/api/views/${encodeURIComponent(id)}?since=${since}`),
-  markView: (id: string, body: { itemId: string; verdict?: 'yes' | 'no' | null; note?: string }) =>
-    request<ViewJson>(`/api/views/${encodeURIComponent(id)}/marks`, { method: 'POST', body }),
-  sendView: (id: string) =>
+  markView: (
+    id: string,
+    body: { itemId: string; verdict?: 'yes' | 'no' | null; note?: string },
+    signal?: AbortSignal,
+  ) =>
+    request<ViewJson>(`/api/views/${encodeURIComponent(id)}/marks`, {
+      method: 'POST',
+      body,
+      signal,
+    }),
+  sendView: (id: string, signal?: AbortSignal) =>
     request<{ sent: number; view: ViewJson }>(`/api/views/${encodeURIComponent(id)}/send`, {
       method: 'POST',
+      signal,
     }),
   deleteView: (id: string) =>
     request<{ ok: true }>(`/api/views/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -89,7 +98,8 @@ export const padsApi = {
       share?: 'private' | 'link' | 'public';
       rotate?: boolean;
     },
-  ) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+    signal?: AbortSignal,
+  ) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal }),
   deletePad: (id: string) =>
     request<null>(`/api/pads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

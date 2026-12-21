@@ -7,7 +7,6 @@ import {
   request,
   requestResponse,
   requestUnrenewed,
-  retryOnNetworkFailure,
   uploadAttachmentTo,
   type CredentialPlatform,
   type RenewOutcome,
@@ -201,32 +200,6 @@ describe('an expired credential', () => {
     fetchMock.mockResolvedValueOnce(json({ error: 'surface revoked' }, 401));
     await expect(request('/api/x')).rejects.toMatchObject({ status: 401 });
     expect(credential.renew).not.toHaveBeenCalled();
-  });
-});
-
-describe('retryOnNetworkFailure', () => {
-  beforeEach(() => vi.useFakeTimers());
-
-  it('asks again after a transport failure, twice at most', async () => {
-    const run = vi
-      .fn<() => Promise<string>>()
-      .mockRejectedValueOnce(new TypeError('network'))
-      .mockRejectedValueOnce(new TypeError('network'))
-      .mockResolvedValueOnce('ok');
-    const done = retryOnNetworkFailure(run);
-    await vi.advanceTimersByTimeAsync(400 + 1_200);
-    expect(await done).toBe('ok');
-    const down = vi.fn(async () => Promise.reject(new TypeError('down')));
-    const failed = retryOnNetworkFailure(down).catch((e: unknown) => e);
-    await vi.advanceTimersByTimeAsync(400 + 1_200);
-    expect(await failed).toBeInstanceOf(TypeError);
-    expect(down).toHaveBeenCalledTimes(3);
-  });
-
-  it('hands back any answer from the server as it is', async () => {
-    const answered = vi.fn(async () => Promise.reject(new ApiError(500, 'x', null)));
-    await expect(retryOnNetworkFailure(answered)).rejects.toBeInstanceOf(ApiError);
-    expect(answered).toHaveBeenCalledOnce();
   });
 });
 

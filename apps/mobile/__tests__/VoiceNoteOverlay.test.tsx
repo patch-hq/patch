@@ -18,6 +18,7 @@ import {
   update,
   actSync,
 } from './testUtils/render';
+import { usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../src/stores/voiceStore';
 
 const { endVoiceNoteSpy } = vi.hoisted(() => ({
@@ -26,7 +27,6 @@ const { endVoiceNoteSpy } = vi.hoisted(() => ({
 vi.mock('../src/lib/voiceNote', () => ({ endVoiceNote: endVoiceNoteSpy }));
 
 import { VoiceNoteOverlay, noteReadingMs } from '../src/components/VoiceNoteOverlay';
-import { linkWait } from '@patch/wire';
 
 // Every overlay mounted in a test is unmounted after it: a still-mounted one
 // stays subscribed to the store and would arm its own auto-close timer when
@@ -136,11 +136,11 @@ describe('VoiceNoteOverlay — transcribing', () => {
 describe('VoiceNoteOverlay — waiting for the connection', () => {
   it('reads "Waiting for connection" while the upload waits for the link', () => {
     recording({ voiceNoteState: 'sending' });
-    linkWait.set(true);
+    usePresenceStore.getState().setConnection('reconnecting');
     const r = renderRN(<VoiceNoteOverlay />);
     expect(hasText(r.root, 'Waiting for connection')).toBe(true);
     expect(hasText(r.root, 'Transcribing…')).toBe(false);
-    linkWait.set(false);
+    usePresenceStore.getState().setConnection('connected');
   });
 });
 

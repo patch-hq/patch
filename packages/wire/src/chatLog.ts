@@ -261,6 +261,7 @@ export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
  */
 export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.input',
+  'chat.spawn_request',
   'chat.permission_response',
   'chat.fork_request',
   'chat.side_request',

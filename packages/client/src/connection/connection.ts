@@ -5,7 +5,6 @@ import {
   encode,
   isDurable,
   restartingVersion,
-  signalLinkBack,
   type WireEvent,
 } from '@patch/wire';
 import { connectionPlatform, credentialPlatform } from '../platform.js';
@@ -340,7 +339,6 @@ export class Connection {
       // A socket already replaced can still deliver a frame it had in flight; answering on the successor may still be CONNECTING.
       if (this.ws !== ws || this.serverTooOld) return;
       this.liveness.inbound();
-      signalLinkBack();
       const data = typeof msg.data === 'string' ? msg.data : '';
       const older = olderServerProtocol(data);
       if (older !== null) {
@@ -428,7 +426,6 @@ export class Connection {
     platform.report.endCondition(SERVER_TOO_OLD);
     this.serverVersion = ok.serverVersion;
     this.redial.greeted();
-    signalLinkBack();
     credentialPlatform()
       .ensureDeviceKey()
       .catch((error: unknown) =>

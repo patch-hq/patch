@@ -260,6 +260,10 @@ export class LiveChatState implements ChatState {
     return this.edits.linkContinuation(newChatId, oldChatId);
   }
 
+  holdSpawn(spawn: Parameters<ChatState['holdSpawn']>[0]): Promise<ChatStateEvent> {
+    return this.edits.holdSpawn(spawn);
+  }
+
   recordSpawnLocalId(chatId: string, localId: string): Promise<void> {
     return this.edits.recordSpawnLocalId(chatId, localId);
   }

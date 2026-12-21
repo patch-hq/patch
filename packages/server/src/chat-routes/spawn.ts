@@ -26,6 +26,8 @@ const SpawnBody = z
     prompt: z.string().optional(),
     name: z.string().optional(),
     parentChatId: z.string().min(1).optional(),
+    /** The id the device chose for the chat; a spawn that omits it gets one from the server. */
+    chatId: z.string().min(1).optional(),
     /** Idempotency: a repeat of a spawn that named this id is answered with the chat the first one made. */
     localId: z.string().min(1).optional(),
     model: z.string().min(1).optional(),
@@ -98,15 +100,6 @@ export function registerSpawnRoutes(
         deps.logger.warn({ hostId, folder }, 'POST /api/chats rejected: unregistered hostId');
         return reply.code(UNKNOWN_HOST_STATUS).send(unknownHost);
       }
-      // Forwarded to an offline host the request would sit in the link's buffer, and every retry would buffer
-      // another that the host starts on its return.
-      if (!deps.hostLink.isOnline(hostId)) {
-        deps.logger.warn({ hostId, folder }, 'POST /api/chats rejected: host offline');
-        const gone = deps.chatState.hostGonePhrase(hostId, deps.registry.hostLabel(hostId));
-        return reply
-          .code(503)
-          .send({ error: 'host_offline', message: `${gone}, so the chat was not started`, hostId });
-      }
       if (continuedFrom !== undefined) {
         const old = await deps.roster.get(continuedFrom);
         if (!old) {
@@ -132,7 +125,7 @@ export function registerSpawnRoutes(
       }
 
       const model = parsed.data.model ?? (await availableDefault(auth.surfaceId, hostId));
-      const chatId = deps.idGenerator();
+      const chatId = parsed.data.chatId ?? deps.idGenerator();
       const frame: ChatSpawnRequestEvent = {
         type: 'chat.spawn_request',
         hostId,
@@ -152,6 +145,16 @@ export function registerSpawnRoutes(
           ? { preferredAccountId: parsed.data.preferredAccountId }
           : {}),
       };
+
+      if (!deps.hostLink.isOnline(hostId)) {
+        // The inbox holds the spawn on disk for the host; the chat exists meanwhile, as a row only the host's return fills in.
+        deps.hostLink.send(auth.surfaceId, frame);
+        deps.broadcastChatState?.(
+          await deps.chatState.holdSpawn({ chatId, hostId, folder, localId }),
+        );
+        deps.logger.info({ chatId, hostId, folder }, 'spawn held for an offline host');
+        return reply.code(202).send({ chatId, folder, status: 'pending' });
+      }
 
       // The waiter is registered before the frame goes out so a fast reply is never missed.
       const outcome = new Promise<SpawnFailure | 'spawned' | 'timeout'>((resolve) => {

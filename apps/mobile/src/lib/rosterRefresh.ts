@@ -3,16 +3,16 @@
 // stretch in the background) has missed every chat.state / chat.spawned /
 // delete fanned out meanwhile, and the feed only covers chats it holds a
 // transcript for. NO FALLBACK: a failed refresh is shown, not swallowed. A refresh the
-// network never carried waits for the link and runs again (whenReached).
+// network never carried holds in the request layer and goes again when the link is back.
 
 import { api } from '../api/rest';
 import { rowFromServer, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
-import { errorCopy, whenReached } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 
 export async function refreshRoster(): Promise<void> {
   try {
-    const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
+    const list = await api.listChats({ snoozed: 'include' });
     useChatStore.getState().hydrate(list.chats.map(rowFromServer));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });

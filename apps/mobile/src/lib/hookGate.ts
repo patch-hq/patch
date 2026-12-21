@@ -14,7 +14,7 @@ export async function checkHeld(
   localId: string,
   onBlocked: (results: HookRunResult[]) => void,
 ): Promise<void> {
-  const entry = outbox.get(chatId, localId);
+  const entry = outbox.turn(chatId, localId);
   if (!entry) return;
   const res = await checkHooks(
     chatId,
@@ -40,7 +40,7 @@ export async function checkHeld(
  */
 export async function resumeOutbox(): Promise<void> {
   await outbox.resume();
-  for (const entry of outbox.list().filter((e) => e.held && !e.failure)) {
+  for (const entry of outbox.turns().filter((e) => e.held && !e.failure)) {
     void checkHeld(entry.chatId, entry.localId, (results) => {
       const analysis = results.find((r) => r.decision === 'block')?.analysis ?? 'A hook blocked it';
       outbox.block(entry.chatId, entry.localId, analysis);

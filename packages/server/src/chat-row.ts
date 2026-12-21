@@ -12,7 +12,11 @@ import type {
 type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
 
 /** The row of a chat only `chat.spawned` has reported: nothing but where it lives. */
-export function spawnedRow(event: Spawned, jobId: string | null, now: number): ChatSummary {
+export function spawnedRow(
+  event: Pick<Spawned, 'chatId' | 'hostId' | 'folder'> & { model?: string },
+  jobId: string | null,
+  now: number,
+): ChatSummary {
   return {
     chatId: event.chatId,
     name: null,

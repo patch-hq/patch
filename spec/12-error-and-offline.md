@@ -1,22 +1,18 @@
 # Error and Offline Behaviour
 
-Patch has several parties holding connections: surfaces ↔ server ↔ hosts. Any of them can disappear. This doc defines what happens.
+Patch has several parties holding connections: surfaces ↔ server ↔ hosts. Any of them can disappear, and being offline is a normal state, not an error (§ Offline). This doc defines what happens.
 
 ## Principles
 
 - Disconnects don't lose anything. The chat's record is on the server and the provider's session stays on its host; neither depends on a connection, and a dropped connection is never a chat outcome.
 - No fallbacks. When something breaks, it's visible, not silently absorbed (`principles.md`).
-- One surface per failure. A failure is reported once, in one place. A surface never repeats the same message in a second element beside the first — two copies of one message read as two separate faults, and the spare copy is the one that ends up unstyled. On web that one place is the error toast; a failure that needs to persist past the toast belongs in the affected control's own state, saying something the toast doesn't. A new chat that failed to start is such a case: it stays as a failed draft with its message, the reason and a Resend (`04-chats-and-folders.md` § Spawn).
+- One surface per failure. A failure is reported once, in one place. A surface never repeats the same message in a second element beside the first — two copies of one message read as two separate faults, and the spare copy is the one that ends up unstyled. On web that one place is the error toast; a failure that needs to persist past the toast belongs in the affected control's own state, saying something the toast doesn't. A change that is not sent is such a case: it stays in its own row with the reason and Send again (§ Offline).
 - Said in plain English, code kept. What the user reads is one sentence saying what to do next. The machine-readable code, and any wording a host wrote for whoever wrote the host, are never the message and are never appended to it — an unrecognised code least of all, which takes a generic sentence rather than being interpolated into one. Neither is discarded: both are kept verbatim in a Details disclosure under the sentence, collapsed by default, and a toast holding one does not auto-dismiss while that disclosure is open.
 - Full-page failures use one page. A path no pane claims, and a crash while rendering a pane, each take the panel with a title, one sentence, the path or stack under Details, and the way out (Back to Manager / Reload). A render crash never leaves a blank window, and navigating away clears it. A failed action's toast is `<Action> failed. Try again.` with the thrown message under Details.
 - Not set up is not an error. A feature that needs something the person has not set up (a speech model, a voice, a key, the voice component) opens its first-use setup window (`07-voice-app.md` § First use). A code such as `voice_component_missing`, or an instruction for a developer (start a sidecar, set an environment variable), never reaches the person; a real failure of something that is set up is still reported as one.
 - Positions. A surface holds a position in each chat and asks the server for what is newer, or for older pages before its earliest entry. Only the server answers, and opening a chat never waits on its host (`03-wire-protocol.md` § Chat history, `05-surfaces.md` § Loading).
 - Catch-up arrives as a burst, and is applied as one commit. A surface gathers inbound entries for up to one frame and applies the run to its store as a single commit, in arrival order — the result is identical to applying them one by one. Applying them one at a time costs a render of the whole transcript per message: the chat visibly fills in from its oldest message down while the scroll chases the growing content, and the work is quadratic in the transcript's length. Anything that reads or writes chat state outside that fold — working out the position to ask from, or resolving a question card — commits the gathered entries first, so it never acts on a transcript missing entries that have already arrived.
 - Questions survive any reconnect. A history answer carries every question still unresolved on the chat, whatever range was asked, and the record holds each answer, so a surface catching up never draws a settled question open or an open one without its controls. Surfaces identify a question by its request id and ignore one they already hold (`14-design-web.md` § Main chat panel, `15-design-mobile.md` ## Chat detail). Questions past their deadline come back expired.
-
-### Offline reading
-
-Chats in the device copy (`05-surfaces.md` § Loading) open from what the device holds while it has no connection, marked as not current. A chat the device does not hold says it needs a connection to load; it is never shown empty.
 
 ### No polling
 
@@ -168,11 +164,11 @@ for the fire itself.
 
 ### Surface → server disconnect
 
-- Surface notices WS close and its link state becomes `reconnecting` at once. The "reconnecting..." banner waits for the disconnect grace (see Surface connection state model).
-- Surface tries to reconnect with exponential backoff (1s → 2s → 5s → 10s, max 30s).
-- On reconnect the surface sends `hello`, then `feed.resume` with its feed position and the position of every chat it follows (`03-wire-protocol.md` § Account feed). The server sends what changed while it was away and each followed chat's entries after its position. Nothing restarts from the beginning and nothing waits on a host.
-- A feed position the server no longer keeps is answered with `feed.reset`, and the surface reloads the chat index. A failed reload is shown as an error, not swallowed.
-- Inbound from user while disconnected: surface queues in-memory. Emits on reconnect. If the surface is killed before reconnect, queued messages are lost — users get a "not sent" indicator.
+- The link state becomes `reconnecting` at once and the surface redials with exponential backoff (1s → 2s → 5s → 10s, max 30s). The OS reporting a network may only make it dial now.
+- On reconnect the surface sends `hello`, then `feed.resume` with its feed position and the position of every chat it follows (`03-wire-protocol.md` § Account feed). The server sends what changed while it was away. Nothing restarts from the beginning and nothing waits on a host.
+- A feed position the server no longer keeps is answered with `feed.reset`, and the surface reloads the chat index; the copy on screen stays until the new one arrives.
+- A request that got no answer holds and goes again when the link is back (§ Offline). While the socket still reads connected, it makes the link prove itself at once, so a half-open socket drops and redials rather than holding for a transition that never comes.
+- What the user did meanwhile is in the outbox (§ Offline), not in memory.
 
 ### Host → server disconnect
 
@@ -185,24 +181,22 @@ A host dials out to the server, so this fires whenever that link breaks: the hos
 - On reconnect the host resends everything after the server's last acknowledged outbox position, in order, then carries on live. Messages the server held for it are delivered (§ Guaranteed input delivery), and each chat's status follows the facts that arrive.
 - The server announces `host.online` to surfaces.
 
-### Surface connection state model
+### Offline
 
-A surface tracks two independent things and shows them as two indicators: the WS link to the server, and host presence. The server can be reachable while a host is down.
+Having no network, or a poor one, is a normal state, not an error. The work of an AI chat happens on another machine, so a person keeps working and the AI gets it later.
 
-- The WS link has four states: `connecting` · `connected` · `reconnecting` · `offline`.
-- Host presence is tracked per `hostId`: `unknown` · `online` · `offline` (`unknown` until that host's first `host.online` / `host.offline` greeting arrives on connect). A chat's indicator reflects the presence of its own host.
-- No offline flash on load. On first launch a surface is `connecting` with `unknown` host presence, and shows a neutral, quiet indicator until a connection has been established. The offline/reconnecting treatments are for `reconnecting` (was connected, dropped) and `offline` (a connect attempt has failed) only. The banner shows once any attempt has failed and the link is not up, including before the first connection.
-- Disconnect grace: idle is not a disconnect. The link state is always reported truthfully and immediately (diagnostics, composer, connection dot), but the reconnecting/offline banner only appears once the app has been in the foreground with the link down for 3s. Mobile OSes drop a backgrounded app's socket, so a close while backgrounded arms nothing, and on returning to the foreground a surface with no live socket dials at once (skipping any pending backoff step) and starts the 3s grace from there — a resume reconnect that lands within it never shows the banner. Backgrounding hides a banner already up; if the link is still down on return, it reappears after a fresh grace. A successful reconnect clears it.
-- The host should dial the server as early as startup allows, and its first reconnect backoff step is short (≤1s) so a transient miss recovers within about a second.
+- One quiet Offline line, shown while the link is down. No grace-period banners, no escalation for how long the server has been gone, no takeover, no toast caused by having no network. A slow or intermittent link shows nothing: requests simply hold.
+- Requests hold. A request that got no HTTP answer waits for the link and goes again, in the one request layer. A real answer (4xx, 5xx) is an error, reported as everywhere else. A server that answers is never "offline".
+- The phone owns what the user did. Every change (a message, a new chat, rename, pin, snooze, mark read, archive, delete, a job or Pad edit) is stored in the outbox on the device before anything else happens to it, shown at once as if it had landed, kept across the app being killed, and sent in order per chat (job, view) when the link allows. The pending count and each item's state are read from the outbox alone; no store keeps its own copy.
+- Changes are safe to send twice. A payload is an absolute value (set pinned, set name, read, snooze until T) or carries an id the device chose (a new chat's `chatId` and `localId`, a turn's `localId`, a job's `id`), so a repeat after a reset mid-request does no harm and the server keeps no idempotency store.
+- One hour. A change the phone still owns that has not reached the server within an hour is not sent. It is shown as not sent, with a reason ("not sent within an hour", or the server's refusal) and Send again or Discard, never dropped silently. Whether an hour has passed is read when it is about to be sent and when it is drawn; the outbox exposes the earliest expiry so a screen re-reads once at that moment. Once the server holds a change (a message for an offline host), it is the server's (§ Guaranteed input delivery).
+- New chats are never refused for being offline. A new chat appears in the list at once ("Starts when you're back online") under an id the device chose. For an offline host the server holds the spawn in the host's inbox and the chat exists meanwhile.
+- Device copies are never replaced by an error. Chats, transcripts, projects, folders, jobs, hosts and Pads (their screens and files) are served from the device first. A refresh replaces a copy only with a newer good answer; one that cannot be answered or is refused leaves the copy as it was. A chat the device does not hold says it needs a connection; it is never shown empty.
+- Diagnosis needs a network. With no internet on the phone there is no diagnosis: the Offline line is the whole story and nothing is probed.
 
-### Server lost
+### Connection page
 
-A surface already shows its own dropped link (the banner, after the 3s grace). What it cannot show is that the server has been gone for a while, so two things escalate at one minute:
-
-- The host reports how long its link has been down (`offlineSince` in `/internal/diag/link`: since the loss, or since start if it never connected; `null` while online).
-- The desktop app, on a Mac that runs a host, reads that from the host's control socket every 15s from its main process. Past one minute it sets the tray tooltip to "server unreachable" and raises one native notification, and clears both when the link returns. A host it cannot read is logged, never treated as healthy.
-- When the server is shutting down to restart (a deploy or self-update, on SIGTERM) it closes every host and surface socket with code 4503 (`CLOSE_SERVER_RESTARTING`), the reason being `server restarting into <version>` when the release it will run next is known (the release `current` points at) and `server restarting` when it is not. Unlike 4401 this is retryable, and it means _come back now_: the client redials immediately instead of entering its backoff, then retries at a flat 250 ms until the server answers, for at most 90 seconds. The state is shown live, with no grace period: the banner reads "Restarting into <version>" ("Restarting" without a version) instead of "Reconnecting…", and clears the moment the connection returns. If the server is still down after 90 seconds, or the drop was unplanned (no notice, including a server killed without a clean shutdown), the surface is in the ordinary reconnecting/offline state with normal backoff.
-- The phone's banner, after a minute of foreground outage, changes from "Reconnecting…" to "Server unreachable. Retrying", and reverts on reconnect.
+Reachability is a chain: this phone → the Patch server → each host. Each node reads reachable, not answering (with the reason it gave) or can't check from here, because a link before it is broken, with when it was last seen. The server is probed once; hosts are read from what the server reports. The page is opened from Settings, never taken over the app and never offered from the Offline line. Retry dials at once and probes again; Report copies the chain and the surface's build.
 
 ### Hosts fail independently
 
@@ -222,79 +216,27 @@ Offline is per host:
 
 ### Host-offline UX
 
-A host being unreachable is a first-class, explained UI state. When a surface knows a host is offline:
+An offline host is an explained state, not a failure.
 
-- The banner appears immediately the moment the surface learns the host is offline — both on a live `host.offline` transition AND on (re)connect, because the server sends the current host status as an `auth.ok` greeting so a surface that connects after the host dropped shows it as offline. There is no window where the UI says "connected" while the agent is actually unreachable.
-- A persistent banner states that the host is unreachable and that messages will be held and sent when it reconnects, with a tap-through to Settings → Hosts. It is scoped to that host's chats, and becomes app-level when every host is offline.
-- Navigation stays fully available — the user can read history and browse chats/settings everywhere.
-- The composer stays usable and its messages are held. A message into an existing chat, or an editor save, sent while its host is offline is ACCEPTED, held by the server, rendered in a distinct "Host offline — will send when it reconnects" state (never worded as merely "Queued", which reads as the agent being busy; a message already queued behind a turn has its chip read "Host offline" while the host is down), and delivered automatically on reconnect (see Guaranteed input delivery below). It is always accepted and always delivered. Spawning a new chat on an offline host is refused up front instead, because the folder cannot be validated (`04-chats-and-folders.md` § Spawn). Only real-time-only controls that genuinely cannot be held — a voice note/call, where audio is ephemeral — render visibly disabled with a host-offline reason.
-- Only chat messages and document saves are held. A document save from a surface into an offline host is accepted and sent without the read-back or conflict check (they need the host), and says it will save when the host reconnects. Host settings do not queue: a host's name, Update and Sign in are disabled while it is offline, with no error raised.
-- File browsing, file open and document history on an offline host show a calm "Host offline" in place of the content. A `host_offline` answer is a state, never an error toast or red error line.
-- This state is distinct from WS-`reconnecting` and is shown as such.
-
-### Connection diagnostics screen
-
-"Can't reach the agent" is the single most common way Patch looks broken, and a bare `Reconnecting…` banner tells the user nothing they can act on or report. Every surface therefore has a connection diagnostics screen: a real error screen that says what it tried, what happened, and hands over a copyable report.
-
-When it takes over the app (blocking). Only when the surface has yet to establish a WS link in this session AND at least two connect attempts have failed. That is the case where there is nothing else to show — no roster, no transcripts — so a banner over an empty shell is a worse lie than an error screen. It respects No offline flash on load: the first `connecting` attempt shows the quiet neutral indicator; the banner appears after the first failed attempt, and stays after the takeover is closed.
-
-Closing it is always available. The blocking takeover carries the same Close as the on-demand overlay — leading with the error screen is not the same as trapping the user behind it, and a surface with nothing to show is still a surface the user is allowed to look at. A closed screen stays closed for the rest of the session: attempts keep failing in the background, and re-taking the window on each one would be an overlay that cannot be left. The banners' Diagnose action is how it comes back.
-
-When it is opened on demand (non-blocking). In every other disrupted state — a failed connect attempt (before or after a good connection) that has not triggered the takeover, or WS connected with the host `offline` — the existing banners stay exactly as spec'd (navigation available, composer queues) and each carries a Diagnose action that opens the same screen as a dismissible overlay. A surface with a host offline stays navigable behind it (see Host-offline UX).
-
-What it runs. The screen runs the diagnostics itself, on open and on every Retry — it re-runs rather than restating cached state:
-
-| Check      | How                                                                                                                                                                        | Distinguishes                                                                                               |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Credential | stored surface credential present + well-formed JWT                                                                                                                        | "not paired" from "paired but rejected"                                                                     |
-| Server     | `GET /api/healthz` (public)                                                                                                                                                | server unreachable (DNS/TLS/offline host) from server up; reports `version`+`gitSha`                        |
-| Host links | `GET /api/daemon/healthz` (authed) — one line per registered host, 401 on a bad credential                                                                                 | a host being down from the server being down from a rejected credential — the whole point                   |
-| WebSocket  | live surface state, after any dial in flight has settled: URL, connection state, failed-attempt count, last close code/reason                                              | a socket that failed to open from one that opened and dropped                                               |
-| Protocol   | what forward compatibility absorbed this session (`03-wire-protocol.md` § Forward compatibility): fields ignored, event types dropped, unknown list values, frames refused | a surface that is merely a little behind its agent from one that is missing behaviour the agent already has |
-
-The Protocol check is the one place a surface admits it is older than its agent,
-and it grades the two cases differently. Ignored FIELDS pass: the agent sent
-something this build has no use for, which is drift worth seeing and nothing
-worth acting on. Dropped event TYPES fail, naming the types and saying
-"update this surface": the agent is emitting behaviour this build does not
-implement at all. Unknown list values fail the same way (a setting or engine chosen on a
-newer build), and so do refused frames, which mean a real mismatch. It is listed last so an upstream failure — no credential, no
-server, no host — still supplies the screen's headline; being behind is never
-the story when the link is down.
-
-Each check renders pass/fail with its actual detail text (HTTP status, thrown network error message, version strings) — a check that could not run says so, and renders as its own state rather than a pass. Every failing check also carries one sentence saying what the user can do about it (pair again, wake the agent's host, check the network, update the app), shown under its detail and included in the copied report; a passing check has none.
-
-Opening is as fresh as Retry. A surface that is not connected dials immediately when the screen opens, and the WebSocket check waits (up to 5s) for a dial already in flight to connect or fail before it reports, so the first look describes the attempt happening now and never the outcome of one made before Diagnose was pressed.
-
-On mobile, Settings → Account → Reconnect to server opens diagnostics even while offline. Diagnostics includes Pair again, available while checks are running, which closes the overlay and opens the pairing scanner. A saved credential without a server route is incomplete pairing: startup opens pairing instead of the tabs and does not start network services. Completing pairing starts the connection and app services immediately, without restarting the app.
-
-A window is never blank. The web page ships its own boot markup in `#root` and the desktop window paints the theme colour before the page does. The desktop shell, which cannot rely on the SPA to report its own failure to load, shows the same kind of page for every failure to put the app on screen (document load failure, an HTTP error status on the document, an app that never mounts, a dead renderer): one plain-language line, "Trying again in Ns", a Try now button, and a collapsed Details section (what failed, address, shell version, attempt, time). It retries on a ladder that ends in a steady 30 s and never gives up. The SPA's diagnostics screen shows the same countdown to the next scheduled dial.
-
-A host the server refuses as too old (close 4426) asks for its update at once and redials no faster than every 5 s while it waits, rather than waiting for the next scheduled check. The server logs the refusal at info and shows the host's last reported version as a needs-update banner (`03-wire-protocol.md` § Version verdict).
-
-Retry cancels the reconnect backoff and dials immediately (backoff resets to its first step), then re-runs the checks.
-
-Report copies a plain-text diagnostic report — timestamp, origin, WS URL, surface build version/sha, connection state, and every check line — to the clipboard, so a broken surface can be reported from the surface itself.
+- A host's chats show that host as offline or updating (§ Chat status), scoped to that host. Navigation and reading stay available.
+- A message or document save into an offline host is accepted and held by the server, drawn as "Host offline — will send when it reconnects" (a clock while the host is online, cloud-off while away), and delivered on reconnect. Host settings do not queue: they are disabled while it is offline.
+- File browsing, file open and document history on an offline host show a calm "Host offline". A `host_offline` answer is a state, never an error toast.
+- A new chat for an offline host is accepted too (§ Offline).
 
 ### Guaranteed input delivery (surface → host)
 
-A user's `chat.input` is either delivered or reported as failed. There are two hops (surface↔server, server↔host) and each can flap mid-send: a message handed to a socket that dies an instant later is gone with no error. Delivery is made resilient by tracking every input to completion:
+A user's `chat.input` is either delivered or shown as not sent. Every input carries a `localId`; the host dedups on `(chatId, localId)`, and so does the server for what it holds, so re-delivery is a safe no-op.
 
-- Idempotency key. Every `chat.input` / spawn carries a `localId`; the host dedups on `(chatId, localId)`, and so does the server for what it holds, so re-delivering the same input is a safe no-op. This is what makes blind retry correct.
-- Survives a restart (mobile). A turn is kept on the phone from Send until the host acknowledges it, including one still uploading an attachment and any text sent behind it. When the app starts again it puts what is left back through the same queue, in send order; the `localId` makes a turn the host did already get a no-op.
-- Pending until observed. The sending surface marks the message pending the instant it is submitted and keeps it pending until it OBSERVES a receipt or the turn take effect: `chat.input_ack` (below), the chat going Running for that turn, a `chat.queued {localId}`, the assistant `chat.message`, or a `chat.error`. A held message is drawn as held for the offline host (§ Host-offline UX) until its host acks it. Pending messages render in the distinct "sending…/queued" style — the style says whether the turn actually started. The pending line leads with an icon: a clock while the host is online ("Sending…"), a cloud-off while it is away.
-- Ack. The host emits `chat.input_ack {chatId, localId}` the moment it accepts an input for processing (before the first token); the server relays it. This is the positive receipt that retires the pending state even before output streams — and distinguishes "delivered, working" from "lost".
-- Timeout → idempotent redelivery → loud failure. If a pending input is neither acked nor observed-running within a bounded window (~8s), the surface re-delivers it (same `localId`; the host dedups if it did arrive). After a few failed attempts it stops and shows a persistent "not delivered — tap to retry" affordance on that message. A turn NEVER sits as a silent spinner forever — it resolves to running, to an error, or to a retry affordance.
-- A connected host is not proof that a running worker is healthy. Once a turn has started, ten minutes with no provider event or tool progress ends it with a visible, retryable "agent stopped responding" error. This covers a worker or tool child being killed while the host control socket itself stays online; the UI must not mislabel that state as the whole host being offline, and must not leave the turn `running` forever.
-- Tapping retry is chat-wide, not message-wide. Consecutive sends can each fall into the same flap and pile up as several "not delivered" messages in one chat; tapping retry on any one of them re-sends it AND every other still-pending input in that chat submitted before it (idempotent — same `localId`s, the host dedups), so one tap un-sticks the whole backlog instead of making the user hunt down and tap each earlier message individually. Inputs submitted after the tapped one are untouched — they are still on their own timeout/retry schedule.
-- Held across an offline host. Every input to a chat goes through the server's queue and then the host's inbox on the server's disk (`01-server.md` § Host inbox) whether the host is online or not; a message for an away host waits in the queue, is sent with a position until the host acknowledges it, and is applied by the host once, so a half-open socket or a server restart in the middle loses nothing and runs nothing twice; inputs held for an away host are delivered in arrival order when it returns; when the server is also unreachable, the surface keeps them and sends them on reconnect. Ack and observe proceed as above.
-- Expires after seven days, never silently. A held message the host has not taken within seven days is not delivered. At that moment the chat it was sent to shows an error entry naming the host and quoting the message (`held_message_expired`), and its status becomes Failed with that reason. The queue drops the message and sends the host a small notice (`chat.held_input_expired`), so when the host returns it records the same error in the chat's own record. A message that expired while the server was down is reported when the server starts, and to any surface that opens the chat after.
-- Survives a server restart. The inbox is on the server's disk, so a restart keeps what was held, and the surface still holds each input it has no receipt for and redelivers it once its own connection is back. The surface is the source of truth until it sees a receipt.
-- A turn that was delivered, started, and then failed for an unclassified reason (as opposed to a specific, recoverable case that gets its own error message, like an offline host or an invalid session) is reported on the message that failed, the same "tap to retry" treatment as an undelivered input, rather than as a separate line in the transcript — every "this didn't get a reply" case looks and behaves the same regardless of which hop broke. Retrying resends the message's text as a brand new turn: the original is already recorded as run, so resending its exact input would be deduped into a no-op rather than actually retrying it.
+- The outbox keeps a turn from Send until the host acknowledges it, including one still uploading an attachment and any text behind it. After a restart the rest goes through the same queue in order.
+- Pending until observed: `chat.input_ack` (the host accepted it), `chat.queued`, the chat Running for it, a reply, or `chat.error` retires the pending state. Pending messages draw as sending, not as running.
+- Every input goes through the server's queue and then the host's inbox on the server's disk (`01-server.md` § Host inbox), whether the host is online or not. It is sent with a position until the host acknowledges, and applied once, so a half-open socket or a server restart loses nothing and runs nothing twice. Held inputs for an away host are delivered in arrival order when it returns.
+- A message the host has not taken within seven days is not delivered: the chat shows an error entry naming the host and quoting the message (`held_message_expired`) and its status becomes Failed with that reason. The queue sends the host `chat.held_input_expired` so its own record says the same.
+- A connected host is not proof that a worker is healthy. Ten minutes with no provider event or tool progress ends a started turn with a visible, retryable "agent stopped responding" error.
+- A turn that was delivered, started and failed for an unclassified reason is reported on the message, with Retry, as a brand new turn (the original is recorded as run; resending its exact input would be deduped to nothing).
 
 ### Server restarts
 
-- All connections drop; surfaces show the server restarting or unreachable (§ Server lost).
+- All connections drop; surfaces show the server restarting or unreachable (§ Server restarts).
 - The stop is bounded: every connection gets the going-away notice, open requests are cut rather than waited on, a socket still open 2 seconds after its notice is closed, and a stop that has not finished in 15 seconds ends the process and is logged as a fault.
 - Nothing is marked failed and no chat changes status because the server went. Turns keep running on their hosts, whose outboxes hold what they produce.
 - The server starts from its record, chat index and held messages on disk (`01-server.md`), so every chat and its history is available to surfaces as soon as it is up, before any host has reconnected.

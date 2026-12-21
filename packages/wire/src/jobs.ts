@@ -1017,6 +1017,8 @@ export type JobListEntry = z.infer<typeof JobListEntry>;
 
 export const JobCreateBody = z
   .object({
+    /** The id the device chose; a repeat of a create that named it is answered with the job the first one made. */
+    id: z.string().min(1).optional(),
     name: z.string().min(1),
     enabled: z.boolean().optional(),
     trigger: JobTriggerInput,

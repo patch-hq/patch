@@ -216,8 +216,6 @@ export interface VersionReport {
 export * from './agent-return.js';
 export * from './chat-send.js';
 export * from './delay.js';
-export * from './not-reached.js';
-export * from './until-answered.js';
 export * from './events.js';
 export * from './call-sound-volume.js';
 export * from './decisions.js';

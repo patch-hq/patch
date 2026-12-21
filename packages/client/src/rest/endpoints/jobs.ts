@@ -10,9 +10,10 @@ export const jobsApi = {
     request<{ jobs: import('@patch/wire/jobs').ChatJobTick[] }>(
       `/api/chats/${encodeURIComponent(chatId)}/jobs`,
     ),
-  createJob: (body: unknown) => request<unknown>('/api/jobs', { method: 'POST', body }),
-  patchJob: (id: string, body: unknown) =>
-    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  createJob: (body: unknown, signal?: AbortSignal) =>
+    request<unknown>('/api/jobs', { method: 'POST', body, signal }),
+  patchJob: (id: string, body: unknown, signal?: AbortSignal) =>
+    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal }),
   /** The addresses webhook jobs listen on, each with how many jobs use it. */
   listAddresses: () =>
     request<{ addresses: import('@patch/wire/jobs').WebhookAddressView[] }>('/api/addresses'),

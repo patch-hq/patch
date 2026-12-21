@@ -51,7 +51,7 @@ describe('resumeOutbox', () => {
     });
     const localId = await outbox.enqueue(held());
     await resumeOutbox();
-    await vi.waitFor(() => expect(phaseOf(outbox.get('c1', localId)!)).toBe('failed'));
+    await vi.waitFor(() => expect(phaseOf(outbox.get('c1', localId)!)).toBe('notSent'));
     const entry = outbox.get('c1', localId)!;
     expect(entry.failure).toEqual({ stage: 'blocked', message: 'no' });
     expect(entry.files.map((f) => f.name)).toEqual(['a.png']);

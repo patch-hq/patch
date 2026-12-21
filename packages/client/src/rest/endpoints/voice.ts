@@ -1,9 +1,8 @@
-import { type RecentVoice, untilAnswered } from '@patch/wire';
+import { type RecentVoice } from '@patch/wire';
 import type { AudioSessionRole } from '@patch/wire/audio';
 import { engineErrorOf, ndjsonLines } from '@patch/wire/direct-call-runtime';
 import { restPlatform, type UploadFile } from '../../platform.js';
 import { ApiError, request, requestResponse } from '../request.js';
-import { retryOnNetworkFailure } from '../retry.js';
 
 export const voiceApi = {
   /** spec/16 § Who is speaking — a recorded sample's voiceprint, from the Manager's home host. */
@@ -33,29 +32,25 @@ export const voiceApi = {
     audio: UploadFile,
     prefix = '',
   ): Promise<{ ok: true; transcript: string; text: string }> =>
-    untilAnswered(() =>
-      request('/api/voice/note', {
-        method: 'POST',
-        form: {
-          fields: { chatId, surfaceKind: restPlatform().surfaceKind, prefix },
-          parts: [{ field: 'audio', ...audio }],
-        },
-      }),
-    ),
+    request('/api/voice/note', {
+      method: 'POST',
+      form: {
+        fields: { chatId, surfaceKind: restPlatform().surfaceKind, prefix },
+        parts: [{ field: 'audio', ...audio }],
+      },
+    }),
   /** Transcribe a clip without sending it as a turn: the text lands in the composer for the user to edit. Waits for the link. */
   voiceTranscribe: (
     audio: UploadFile,
     opts: { engine?: 'whisper' } = {},
   ): Promise<{ ok: true; transcript: string }> =>
-    untilAnswered(() =>
-      request('/api/voice/transcribe', {
-        method: 'POST',
-        form: {
-          fields: { surfaceKind: restPlatform().surfaceKind, ...opts },
-          parts: [{ field: 'audio', ...audio }],
-        },
-      }),
-    ),
+    request('/api/voice/transcribe', {
+      method: 'POST',
+      form: {
+        fields: { surfaceKind: restPlatform().surfaceKind, ...opts },
+        parts: [{ field: 'audio', ...audio }],
+      },
+    }),
   /** Dictation mode asks whether the speaker has finished (spec/07 § Dictation mode). */
   voiceTurnCheck: (audio: UploadFile): Promise<{ ok: true; probability: number }> =>
     request('/api/voice/turn-check', {
@@ -82,12 +77,10 @@ export const voiceApi = {
   },
   /** A call command with no socket open (spec/15 § Incoming call): a decline sent from the background. */
   callCommand: (req: { requestId: string; op: 'end'; callId: string }) =>
-    retryOnNetworkFailure(() =>
-      request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
-        method: 'POST',
-        body: req,
-      }),
-    ),
+    request<{ type: 'call.ack'; requestId: string }>('/api/calls/command', {
+      method: 'POST',
+      body: req,
+    }),
   /** Read aloud: the chat's host speaks `text` and the WAV clip comes back. */
   ttsClip: async (chatId: string, text: string): Promise<ArrayBuffer> =>
     (

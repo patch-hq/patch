@@ -13,7 +13,7 @@ import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { useLinkWait } from '@patch/client';
+import { useLinkDown } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget.js';
 
 const STORAGE_KEY = 'patch.dictationPopup.position';
@@ -59,7 +59,7 @@ function pxFor(anchor: Anchor | null, vw: number, vh: number): { x: number; y: n
 
 export function DictationPopup(): JSX.Element | null {
   const session = useDictationSessionStore((s) => s.session);
-  const waiting = useLinkWait();
+  const waiting = useLinkDown();
   const [anchor, setAnchor] = useState<Anchor | null>(() => loadAnchor());
   const [size, setSize] = useState({ w: window.innerWidth, h: window.innerHeight });
   const textRef = useRef<HTMLDivElement>(null);

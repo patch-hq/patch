@@ -1,6 +1,7 @@
 // What the server itself changes about a chat, apart from what a host reports.
 
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import { spawnedRow } from './chat-row.js';
 import { applyPersonChange } from './person-changes.js';
 import type { ChatSummary } from '@patch/wire';
 
@@ -44,6 +45,19 @@ export class ServerEdits {
       this.t.put({ ...old, continuedIn: newChatId }),
     ]);
     return stored.map((row) => this.t.eventOf(row));
+  }
+
+  /** The row of a chat whose spawn waits in the inbox of an offline host; the host's `chat.spawned` finds it there and leaves it. */
+  async holdSpawn(spawn: {
+    chatId: string;
+    hostId: string;
+    folder: string;
+    localId: string | undefined;
+  }): Promise<ChatStateEvent> {
+    const row = spawnedRow(spawn, null, this.t.now());
+    return this.t.eventOf(
+      await this.t.put(spawn.localId === undefined ? row : { ...row, spawnLocalId: spawn.localId }),
+    );
   }
 
   async recordSpawnLocalId(chatId: string, localId: string): Promise<void> {
