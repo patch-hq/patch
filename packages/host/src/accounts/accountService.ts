@@ -38,22 +38,6 @@ export function createAccountService(o: {
         ...(entry?.until !== undefined ? { until: entry.until } : {}),
       };
     },
-    nextAfterExhausted: (chat, spentAccountId, message, limit) => {
-      const provider = adapter(chat.model);
-      if (
-        spentAccountId !== undefined &&
-        recordRefusal(ledger, spentAccountId, message, limit, provider.unstatedResetHoldMs)
-      ) {
-        provider.refused?.(spentAccountId);
-      }
-      const choice = choose(chat);
-      if ('account' in choice) return choice.account.id;
-      o.logger.warn(
-        { chatId: chat.chatId, failed: spentAccountId ?? null, choice },
-        'account failover: no account to move to',
-      );
-      return undefined;
-    },
     routing: (model): AccountRouting | undefined => {
       const scope = adapter(model).accountScope(model);
       const held = directory.held(scope);
@@ -75,7 +59,6 @@ export function createAccountService(o: {
       };
     },
     resolveCredential: (model, turn) => adapter(model).resolveCredential(model, turn),
-    hostOutOfCredit: (chat) => 'waitingOn' in choose(chat),
     // Codex's own reading first; otherwise the Claude probe.
     limitInfo: (accountId) =>
       accountId === undefined

@@ -346,10 +346,8 @@ export class ChatPermissions {
       ...(answers !== undefined ? { answers: answers as Record<string, string> } : {}),
       ...(ans.by === 'expiry' ? { by: 'expiry' as const } : {}),
     });
-    this.host.chatState.setActivity(
-      chatId,
-      this.host.turnControl.isRunning(chatId) ? 'running' : 'idle',
-    );
+    // Running is read off the live session, never stored.
+    this.host.chatState.setActivity(chatId, 'idle');
     this.host.emitState(chatId);
   }
 

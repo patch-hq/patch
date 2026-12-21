@@ -20,10 +20,7 @@ export type LifecycleHost = ChatPart<
   | 'watch'
   | 'wake'
   | 'browser'
-  | 'parks'
   | 'goals'
-  | 'recovery'
-  | 'sideTurns'
   | 'stopChat'
   | 'delegates'
   | 'sessionTurns'
@@ -33,7 +30,7 @@ export type LifecycleHost = ChatPart<
   | 'startup'
   | 'admission'
   | 'turnControl'
-  | 'pump'
+  | 'intake'
 >;
 
 export class ChatLifecycle {
@@ -200,11 +197,8 @@ export class ChatLifecycle {
     for (const rec of host.watch.list(chatId)) {
       if (rec.status === 'running') host.watch.stop(chatId, rec.taskId);
     }
-    host.parks.clear(chatId);
     host.goals.stop(chatId);
-    host.recovery.unpark(chatId);
-    host.pump.persistPendingTurn(chatId);
-    await host.sideTurns.cancelAll(chatId);
+    await host.sessionTurns.stopOthers(chatId, 'other');
   }
 
   private workToStop(chatId: string): string[] {
@@ -268,7 +262,7 @@ export class ChatLifecycle {
     this.clearDeclared(chatId, state, true);
     this.host.emitState(chatId);
     if (by === 'user') {
-      await this.host.pump.sendInput({
+      await this.host.intake.sendInput({
         chatId,
         message: rejected
           ? `Rejected: ${task}`
@@ -356,7 +350,6 @@ export class ChatLifecycle {
     this.host.contextCapture.forget(chatId);
     this.host.branches.forget(chatId);
     this.host.startup.hydratedFromDisk.delete(chatId);
-    this.host.admission.forget(chatId);
     this.movingOut.delete(chatId);
     this.host.logger.info({ chatId, keptAt }, 'chat moved to another host; left here');
   }

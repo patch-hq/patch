@@ -41,6 +41,7 @@ import { Outbox } from './outbox.js';
 import { InboxCursor } from './inboxCursor.js';
 import { FolderRegistry } from './folders.js';
 import { assembleAccounts } from './assemble/accounts.js';
+import { assembleAvailability } from './assemble/availability.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
@@ -415,7 +416,7 @@ async function startHost(
       selfUpdate.serverRunning(greeting_.serverVersion);
       selfUpdate.checkNow();
       // The network is back for the server, so likely for the providers too.
-      daemon.parks.lookForConnection();
+      availability.reachability.noteLinkUp();
     },
     onFrame: router.route,
     onPersonChangeApplied: (event) => {
@@ -489,7 +490,18 @@ async function startHost(
   });
   // spec/04 § Message queueing — the server-run queue's tool-boundary pull.
   const darkWake = createDarkWake({ logger });
+  // Q1 for the turn runner: whether a model can run now, from accounts, provider reachability and host state.
+  const availability = assembleAvailability({
+    state: accountState,
+    accountService,
+    adapters: providerAdapters,
+    darkWake,
+    isLinkOnline: port.isLinkOnline,
+    realProviders: config.sdkBackend === 'real',
+  });
+  lifecycle.own('provider reachability', 'work', () => availability.reachability.close());
   const daemon = createDaemon({
+    availability,
     hostId: selfHostId,
     config,
     logger,
@@ -518,13 +530,11 @@ async function startHost(
   });
   claudeAccounts.attach({
     hostId: selfHostId,
-    daemon,
     outbox: hostOutbox,
     settings,
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
-  accountState.ledger.onLift(() => daemon.parks.creditSeen());
   voiceWiring.attach(daemon);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,
@@ -645,7 +655,7 @@ async function startHost(
       logger.warn({ chatId }, 'calls: the calling chat is gone; not told how its ring ended');
       return;
     }
-    daemon.pump
+    daemon.intake
       .sendInput({ chatId, message, localId: randomUUID(), origin: 'machine' })
       .catch((err: Error) =>
         logger.error(

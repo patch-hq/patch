@@ -25,7 +25,7 @@ export type SdkOptionsHost = ChatPart<
   | 'appendedPromptFor'
   | 'contextCapture'
   | 'chatEvents'
-  | 'pump'
+  | 'intake'
 >;
 
 export interface TurnSdkInputs {

@@ -8,7 +8,7 @@ import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
 
 export type ChatSpawnerHost = ChatPart<
-  'chatEvents' | 'goals' | 'permissionMode' | 'pump',
+  'chatEvents' | 'goals' | 'permissionMode' | 'intake',
   'defaultModel' | 'generateChatId' | 'hostId' | 'folderAccount'
 >;
 
@@ -47,7 +47,7 @@ export class ChatSpawner {
       const localId = randomUUID();
       // Run in the background; failures surface as chat.error rather than rejecting the spawn (the chat exists either way).
       // Sent through the pump like any message, so the chat's notes ride with it and input arriving DURING it joins the turn (spec/04).
-      void this.host.pump
+      void this.host.intake
         .sendInput(
           req.source === undefined
             ? { chatId, message: req.prompt, localId }

@@ -39,7 +39,6 @@ export interface SharedSettingsDeps {
     | 'specialThread'
     | 'goals'
     | 'watches'
-    | 'parks'
     | 'permissions'
     | 'setAutoJobs'
   >;

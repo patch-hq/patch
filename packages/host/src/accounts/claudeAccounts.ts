@@ -53,7 +53,6 @@ export interface ClaudeAccountsOptions {
 /** The services built after the boot, handed over once by `attach`. */
 export interface ClaudeAccountsLate {
   hostId: string;
-  daemon: Pick<Daemon, 'parks'>;
   outbox: Pick<Outbox, 'pending'>;
   settings: Pick<HostSettings, 'accountStrategy'>;
   /** To every surface. */
@@ -294,7 +293,6 @@ export class ClaudeAccounts {
   /** Probe every account: a person asked, so believe the readings, and tell the chats stopped for credit. */
   async refreshAndOfferContinue(): Promise<void> {
     await this.usage.refreshAll(true);
-    this.#attached().daemon.parks.creditSeen();
   }
 
   // ---- Bedrock caps (spec/10 § Spending caps)
@@ -325,7 +323,6 @@ export class ClaudeAccounts {
       void this.#signIn.checkAll();
       this.ledger.clearAll();
       void this.usage.refreshAll(true);
-      this.#attached().daemon.parks.creditSeen();
       void this.refreshCredentialState();
     }
     this.syncCaps();

@@ -102,7 +102,7 @@ export function finishedLine(
 type RecordedMessage = { seq: number; role: 'user' | 'assistant'; content: string };
 
 export type SpecialThreadHost = ChatPart<
-  'chatLog' | 'voice' | 'pump' | 'startup',
+  'chatLog' | 'voice' | 'intake' | 'startup',
   'hostId' | 'hostName'
 >;
 
@@ -241,7 +241,7 @@ export class SpecialThread {
       this.window ?? DEFAULT_CONTEXT_WINDOW,
     );
     // Patch started the fresh session, not a person.
-    await this.host.pump.sendInput({
+    await this.host.intake.sendInput({
       chatId,
       message: `${handoff.note}Picking up after a scheduled session rotation.`,
       localId: `rotation-${chatId}-${this.host.now()}`,
@@ -303,7 +303,7 @@ export class SpecialThread {
       }),
     );
     try {
-      await host.pump.sendInput({
+      await host.intake.sendInput({
         chatId: manager,
         message: notes.join('') + finishedLine(req.chats, req.windowMinutes),
         localId: `finished-${req.runId}`,

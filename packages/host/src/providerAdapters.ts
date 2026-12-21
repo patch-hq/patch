@@ -107,18 +107,9 @@ export interface AccountService {
   label(accountId: string): string | undefined;
   /** Is the account in the ledger, and until when. */
   spent(accountId: string): { spent: boolean; until?: number };
-  /** Record that the account ran out and name the one to retry on, if any. */
-  nextAfterExhausted(
-    chat: ChatAccountAsk & { chatId: string },
-    spentAccountId: string | undefined,
-    message: string,
-    limit?: { resetsAt?: number; kind?: string },
-  ): string | undefined;
   routing(model: string | undefined): AccountRouting | undefined;
   /** The credential a turn on `model` runs under, or why there is none. */
   resolveCredential(model: string | undefined, turn?: TurnAccountHint): Promise<CredentialResult>;
-  /** Is the chat waiting for credit: nothing it may use has any? */
-  hostOutOfCredit(chat: ChatAccountAsk): boolean;
   /** What is true of the account a blocked turn ran on; undefined for no account. */
   limitInfo(accountId: string | undefined): AccountLimitInfo | undefined;
 }
