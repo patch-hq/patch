@@ -80,22 +80,22 @@ describe('pad editor offline', () => {
     await page.frameLocator('#frame').locator('#t').waitFor();
     await expect
       .poll(() =>
-        page.evaluate(async () => {
+        page.evaluate(`(async () => {
           const names = (await caches.keys()).filter((k) => k.startsWith('pad:'));
           const keys = await Promise.all(
             names.map(async (k) => (await (await caches.open(k)).keys()).map((r) => r.url)),
           );
           const urls = keys.flat();
           return ['f/other.html', 'f/look.css', 'api', 'editor.js'].every((p) =>
-            urls.some((u) => u.endsWith(`/${p}`)),
+            urls.some((u) => u.endsWith('/' + p)),
           );
-        }),
+        })()`),
       )
       .toBe(true);
     // The page is controlled once the worker has claimed it; reloads then go through it.
     await page.reload();
     await page.frameLocator('#frame').locator('#t').waitFor();
-    expect(await page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+    expect(await page.evaluate('!!navigator.serviceWorker.controller')).toBe(true);
   };
 
   it('reloads and edits offline, and the edit lands once when back online', async () => {
@@ -125,7 +125,7 @@ describe('pad editor offline', () => {
     await expect.poll(async () => (await changes(frameUrl)).map((c) => c.kind)).toEqual(['delete']);
     await expect
       .poll(() =>
-        page.evaluate(() => localStorage.getItem(`pad.queue.${location.pathname.split('/')[3]}`)),
+        page.evaluate("localStorage.getItem('pad.queue.' + location.pathname.split('/')[3])"),
       )
       .toBe('[]');
     await page.waitForTimeout(3500);
