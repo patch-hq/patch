@@ -6,7 +6,7 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Hook, HookCreateBody, HookKind } from '@patch/wire/hooks';
+import type { Hook, HookKind } from '@patch/wire/hooks';
 import { isJunkFolder, isReservedSpecialThread, errorCopy } from '@patch/wire';
 import { api, ApiError } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -18,6 +18,10 @@ import {
   usePresenceStore,
   loadModels,
   useModelCatalog,
+  blankHookDraft,
+  draftFromHook,
+  draftToBody,
+  type HookDraft,
 } from '@patch/client';
 import { Group, Note, Row } from './ui.js';
 
@@ -29,93 +33,16 @@ function problemText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Editor draft — gate list fields are edited as comma-separated text. */
-interface Draft {
-  id: string | null;
-  name: string;
-  kind: HookKind;
-  command: string;
-  instructions: string;
-  model: string;
-  hosts: string[];
-  folders: string[];
-  chatIds: string[];
-  specialThreads: boolean;
-  filter: string;
-  timeoutMs: string;
-  enabled: boolean;
-}
-
-function blankDraft(): Draft {
-  return {
-    id: null,
-    name: '',
-    kind: 'script',
-    command: '',
-    instructions: '',
-    model: '',
-    hosts: [],
-    folders: [],
-    chatIds: [],
-    specialThreads: false,
-    filter: '',
-    timeoutMs: '',
-    enabled: true,
-  };
-}
-
-function draftFromHook(h: Hook): Draft {
-  return {
-    id: h.id,
-    name: h.name,
-    kind: h.kind,
-    command: h.script?.command ?? '',
-    instructions: h.prompt?.instructions ?? '',
-    model: h.prompt?.model ?? '',
-    hosts: h.gate.hosts ?? [],
-    folders: h.gate.folders ?? [],
-    chatIds: h.gate.chatIds ?? [],
-    specialThreads: h.gate.specialThreads === true,
-    filter: h.gate.filter ?? '',
-    timeoutMs: String(h.timeoutMs),
-    enabled: h.enabled,
-  };
-}
-
-function listOrNull(items: string[]): string[] | null {
-  return items.length > 0 ? items : null;
-}
-
-function draftToBody(d: Draft): HookCreateBody {
-  const timeoutMs = d.timeoutMs.trim() === '' ? undefined : Number(d.timeoutMs);
-  return {
-    name: d.name.trim(),
-    when: 'user_message',
-    kind: d.kind,
-    ...(d.kind === 'script' ? { script: { command: d.command } } : {}),
-    ...(d.kind === 'prompt' ? { prompt: { instructions: d.instructions, model: d.model } } : {}),
-    gate: {
-      hosts: listOrNull(d.hosts),
-      folders: listOrNull(d.folders),
-      chatIds: listOrNull(d.chatIds),
-      specialThreads: d.specialThreads,
-      filter: d.filter.trim() === '' ? null : d.filter.trim(),
-    },
-    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-    enabled: d.enabled,
-  };
-}
-
 export function HooksGroups(): JSX.Element {
   const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
   const { data, error } = useQuery({ queryKey: ['hooks'], queryFn: () => api.listHooks() });
-  const [editing, setEditing] = useState<Draft | null>(null);
+  const [editing, setEditing] = useState<HookDraft | null>(null);
 
   const invalidate = (): Promise<void> => qc.invalidateQueries({ queryKey: ['hooks'] });
 
   const saveMut = useMutation({
-    mutationFn: (d: Draft) =>
+    mutationFn: (d: HookDraft) =>
       d.id ? api.patchHook(d.id, draftToBody(d)) : api.createHook(draftToBody(d)),
     onSuccess: () => {
       setEditing(null);
@@ -160,7 +87,7 @@ export function HooksGroups(): JSX.Element {
                 type="button"
                 className="btn"
                 data-testid="hook-add"
-                onClick={() => setEditing(blankDraft())}
+                onClick={() => setEditing(blankHookDraft())}
               >
                 Add hook
               </button>
@@ -239,9 +166,9 @@ function HookEditor({
   onCancel,
   onSave,
 }: {
-  draft: Draft;
+  draft: HookDraft;
   busy: boolean;
-  onChange(d: Draft): void;
+  onChange(d: HookDraft): void;
   onCancel(): void;
   onSave(): void;
 }): JSX.Element {

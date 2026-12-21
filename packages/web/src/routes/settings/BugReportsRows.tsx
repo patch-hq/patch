@@ -1,4 +1,4 @@
-import { problemText } from '@patch/client';
+import { formatAgo, problemText } from '@patch/client';
 // Settings → Bug reports: the switch for automatic GitHub issues (off unless
 // turned on) and the issues filed. Automatic reports carry only an error's
 // message and stack, never a prompt or chat content. A person reporting a
@@ -10,7 +10,6 @@ import { api } from '../../api/rest.js';
 import { OpenableLink } from '../../components/OpenableLink.js';
 import { Toggle } from '../../components/Toggle.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { formatAgo } from '../../lib/usage.js';
 import { Disclosure, Group, Note, Row } from './ui.js';
 import { errorCopy } from '@patch/wire';
 
