@@ -188,9 +188,8 @@ that has the fire recorded as unanswered first; the result it reports when it
 returns, interrupted included, is then recorded against the same fire and shown in
 place of the unanswered row (`08-triggers-and-jobs.md` § Logs).
 
-A host owes a chat at most one parked turn, kept in its meta (`pendingTurn`): the turn a credit or connection park holds. Everything
-else the chat owes the agent is in the branch ledger (§ Chat sessions), which names
-each message by its id; the runner's `turn.json` names the process, and a restart
+Everything a chat owes the agent, a turn that waits for credit or a connection included, is in the branch ledger
+(§ Chat sessions), which names each message by its id; the runner's `turn.json` names the process, and a restart
 reattaches by the ledger, never by matching ids across the two. The host's duplicate
 guard reads the ids in the chat's log and the ledger, so any repeat of an id it holds,
 however it arrives (a surface's retry, the server's re-send after a restart), is
