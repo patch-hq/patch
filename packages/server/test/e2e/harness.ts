@@ -652,6 +652,9 @@ async function handleServerEvent(
       case 'chat.archive_request':
         await daemon.lifecycle.setArchived(event.chatId, event.archived);
         return;
+      case 'chat.delete_request':
+        await daemon.lifecycle.setDeleted(event.chatId, event.deleted);
+        return;
       case 'chat.rename_request':
         await daemon.lifecycle.setName(event.chatId, event.name);
         return;

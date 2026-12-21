@@ -248,10 +248,6 @@ export class LiveChatState implements ChatState {
     return this.edits.rehome(chatId, hostId, folder);
   }
 
-  setDeleted(chatId: string, deleted: boolean): Promise<void> {
-    return this.edits.setDeleted(chatId, deleted);
-  }
-
   changeByPerson(chatId: string, event: WireEvent): Promise<ChatStateEvent | null> {
     return this.edits.changeByPerson(chatId, event);
   }

@@ -30,6 +30,7 @@ async function makeApp(opts: {
     spawnErrorWaitMs: opts.spawnErrorWaitMs ?? 50,
     ...(opts.idGenerator ? { idGenerator: opts.idGenerator } : {}),
   });
+  opts.hostLink.keepInInbox(built.hostInbox);
   if (opts.synced !== false) {
     await opts.hostLink.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] });
   }

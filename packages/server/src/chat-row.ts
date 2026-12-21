@@ -88,6 +88,24 @@ export function lifecycleStamps(
 
 type State = Extract<WireEvent, { type: 'chat.state' }>;
 
+/** What a surface is shown of the fields only a person changes: the server's row's word, never the host's raw frame. */
+export function personFieldsOf(
+  row: ChatSummary,
+): Pick<
+  State,
+  'status' | 'archivedAt' | 'deletedAt' | 'pinned' | 'pinnedAt' | 'snoozedUntil' | 'hidden'
+> {
+  return {
+    status: row.status,
+    ...(row.archivedAt !== undefined ? { archivedAt: row.archivedAt } : {}),
+    ...(row.deletedAt !== undefined ? { deletedAt: row.deletedAt } : {}),
+    pinned: row.pinned,
+    pinnedAt: row.pinnedAt,
+    snoozedUntil: row.snoozedUntil,
+    hidden: row.hidden,
+  };
+}
+
 /**
  * The row a host's `chat.state` makes of the one before. A field the frame leaves out is unchanged; one it
  * carries as `null` is cleared. Server-owned fields (links, job, feed position) are never the host's. The `held`
