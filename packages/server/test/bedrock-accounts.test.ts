@@ -45,7 +45,6 @@ const hostInfo = (hostId: string, awsProfiles?: AwsProfileInfo[]): WireEvent =>
     updateAvailable: false,
     permissionModeDefault: 'default',
     defaultModel: 'claude-opus-5',
-    runsManager: false,
     backends: [],
     components: [],
     ...(awsProfiles ? { awsProfiles } : {}),

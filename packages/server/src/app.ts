@@ -1,3 +1,4 @@
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 // Fastify app factory — exported separately from the listener so tests can
 // `await build()` and call `app.inject()` without binding a port.
 
@@ -20,6 +21,7 @@ import { buildHubArea } from './areas/hub.js';
 import { buildJobsArea, openJobStore } from './areas/jobs.js';
 import { buildManagerArea } from './areas/manager.js';
 import { buildMoveArea } from './areas/move.js';
+import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
@@ -227,6 +229,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     web,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub });
+  const rehome = buildRehome(core, { hub, settings });
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
@@ -235,12 +238,13 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
-  const voice = buildVoiceArea(app, opts, core, { devices, managerHome: manager.managerHome });
-  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts });
+  const voice = buildVoiceArea(app, opts, core, { devices });
+  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
   const checkManagerFolder: ManagerFolderCheck = (path) =>
     managerFolderProblem(
       {
-        managerHostId: manager.specialThreadHost,
+        managerHostId: async () =>
+          (await core.chatState.open(SPECIAL_THREAD_IDS.manager))?.hostId ?? null,
         hostName: (id) => core.registry.hostName(id),
         isOnline: (id) => core.hostLink.isOnline(id),
         hostFiles: hosts.hostFiles,
@@ -260,6 +264,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     notifications,
     downloadsDir: downloads.dir,
     checkManagerFolder,
+    rehome,
   });
   const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications });
 

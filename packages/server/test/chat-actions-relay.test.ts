@@ -21,7 +21,6 @@ function harness(
     chats?: Record<string, { hostId: string; status?: string }>;
     online?: string[];
     removed?: string[];
-    managerHost?: string;
     agentsControlChats?: boolean;
   } = {},
 ) {
@@ -48,7 +47,6 @@ function harness(
   const registry = {
     isRegisteredHost: (id: string) => !(opts.removed ?? []).includes(id),
     hostLabel: (id: string) => (id === 'host-b' ? 'Studio Mac' : id),
-    managerHostId: () => opts.managerHost ?? 'host-b',
   } as unknown as Registry;
   const dispose = registerChatActionRelay({
     logger: pino({ level: 'silent' }),
@@ -161,8 +159,8 @@ describe('patch.send_to', () => {
     h.dispose();
   });
 
-  it('routes the Manager thread to the host that runs the Manager', async () => {
-    const h = harness({ chats: {}, managerHost: 'host-b' });
+  it('routes the Manager thread to the host its row names', async () => {
+    const h = harness({ chats: { [SPECIAL_THREAD_IDS.manager]: { hostId: 'host-b' } } });
     await h.feed(sendFrame({ targetChatId: SPECIAL_THREAD_IDS.manager }));
     expect(h.sent[0]).toMatchObject({ hostId: 'host-b', event: { type: 'patch.send_to' } });
     h.dispose();

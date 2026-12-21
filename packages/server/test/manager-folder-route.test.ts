@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
+import { chatRow } from './helpers/roster-rows.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -53,6 +54,7 @@ describe('PATCH /api/settings → managerFolder', () => {
     });
     const link = new FolderHost();
     const built = await buildAll({ logger: false, registry, hostLink: link, dataDir: dir });
+    await built.store.roster.upsert(chatRow('thread_manager', { hostId: 'd1', folder: '/m' }));
     const patchAt = (url: string) => (managerFolder: string) =>
       built.app.inject({
         method: 'PATCH',

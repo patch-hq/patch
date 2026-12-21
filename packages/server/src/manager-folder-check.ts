@@ -11,7 +11,7 @@ import {
 } from './shared-settings/index.js';
 
 export interface ManagerFolderCheckDeps {
-  managerHostId: () => string | null;
+  managerHostId: () => string | null | Promise<string | null>;
   hostName: (hostId: string) => string | undefined;
   isOnline: (hostId: string) => boolean;
   hostFiles: HostFilesClient;
@@ -49,7 +49,7 @@ export async function managerFolderProblem(
   deps: ManagerFolderCheckDeps,
   path: string,
 ): Promise<ManagerFolderProblem | null> {
-  const hostId = deps.managerHostId();
+  const hostId = await deps.managerHostId();
   if (hostId === null) return { status: 409, message: 'The Manager has no home host yet' };
   const name = deps.hostName(hostId) ?? hostId;
   if (!deps.isOnline(hostId)) {

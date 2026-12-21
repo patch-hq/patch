@@ -5,7 +5,7 @@
 // ways, on every chat.state the server sends.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
@@ -228,21 +228,10 @@ describe('linked chats', () => {
     }
   });
 
-  it('a host finishing its start-up inventory is reconciled, after any owed retire of an old moved copy', async () => {
-    writeFileSync(join(dir, 'pending-retires.json'), JSON.stringify({ old1: 'd1' }));
+  it('a host finishing its start-up inventory is told it is reconciled', async () => {
     const link = new FakeHosts();
     const { built } = await boot(link);
     try {
-      await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] }, 'd1');
-      await new Promise((r) => setTimeout(r, 20));
-      const sent = link.sent.filter((s) => s.hostId === 'd1').map((s) => s.event.type);
-      expect(sent).toContain('patch.chat_move.request');
-      expect(sent.indexOf('patch.chat_move.request')).toBeLessThan(sent.indexOf('host.reconciled'));
-      // Paid once: the next connect owes nothing.
-      await link.emit({ type: 'folders.list', hostId: 'd1', roots: [], recent: [] }, 'd1');
-      await new Promise((r) => setTimeout(r, 20));
-      expect(link.sent.filter((s) => s.event.type === 'patch.chat_move.request')).toHaveLength(1);
-      // A host with nothing owed is reconciled straight away.
       await link.emit({ type: 'folders.list', hostId: 'd2', roots: [], recent: [] }, 'd2');
       await new Promise((r) => setTimeout(r, 5));
       expect(link.sent.some((s) => s.hostId === 'd2' && s.event.type === 'host.reconciled')).toBe(

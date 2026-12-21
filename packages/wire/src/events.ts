@@ -9710,116 +9710,6 @@ export const PatchHostSearchDoneEvent = z
 export type PatchHostSearchDoneEvent = z.infer<typeof PatchHostSearchDoneEvent>;
 
 // ---------------------------------------------------------------------------
-// Moving a chat between hosts (spec/04 § Moving a chat to another host)
-//
-// A chat lives on one host, but it is not welded to it. The SERVER drives a
-// move as three round trips, each one `patch.chat_move.request` to one host:
-//
-//   1. `export` on the chat's current host: everything the chat IS on disk —
-//      its `~/.patch/chats/<id>/` directory (history log, meta, native session
-//      mirror), the blobs its log references, the attachments its turns
-//      carried, and the Claude transcript when the mirror has not got it.
-//   2. `import` on the target host, with that bundle and the folder the chat
-//      will run in there. The target writes it, loads the chat, and announces
-//      it (`chat.spawned` + `chat.state`) like any other chat of its own.
-//   3. `retire` on the old host: the chat leaves its memory, and its directory
-//      is kept aside under `~/.patch/moved/` rather than deleted.
-//
-// From `export` until `retire` the old host refuses new turns for the chat, so
-// nothing can land in a copy that is about to stop existing. A move that fails
-// after `export` sends `release`, which lifts that refusal and leaves the chat
-// exactly where it was.
-//
-// NO FALLBACK: any step that fails stops the move where it is, and the chat
-// stays on whichever host still owns it — never two live copies, never none.
-
-/** One file in a move bundle. `path` is namespaced: `chat/<rel>`, `blob/<sha256>`, `attachment/<name>`. */
-export const ChatMoveFile = z
-  .object({
-    path: z.string().min(1),
-    /** The file's bytes, base64. */
-    data: z.string(),
-  })
-  .strict();
-export type ChatMoveFile = z.infer<typeof ChatMoveFile>;
-
-export const ChatMoveBundle = z
-  .object({
-    chatId: z.string().min(1),
-    /** The folder the chat ran in on the host it is leaving. */
-    sourceFolder: z.string().min(1),
-    files: z.array(ChatMoveFile),
-    /** The chat's own entries from its folder's attachment manifest, keyed by id. */
-    attachments: z.record(z.string(), z.unknown()),
-    /** Canonical transcript included by a server-copy takeover. */
-    events: z.array(z.object({ type: z.string().min(1) }).passthrough()).optional(),
-  })
-  .strict();
-export type ChatMoveBundle = z.infer<typeof ChatMoveBundle>;
-
-export const ChatMoveOp = z.enum(['export', 'import', 'retire', 'release', 'refolder']);
-export type ChatMoveOp = z.infer<typeof ChatMoveOp>;
-
-export const PatchChatMoveRequestEvent = z
-  .object({
-    type: z.literal('patch.chat_move.request'),
-    requestId: z.string().min(1),
-    /** The host this step runs on. */
-    ...hostIdField,
-    chatId: z.string().min(1),
-    op: ChatMoveOp,
-    /**
-     * `import` and `refolder`: the absolute folder the chat will run in on this
-     * host. `refolder` is a move within one host: the host does export, retire
-     * and import itself, so the chat keeps its id and its session.
-     */
-    folder: z.string().min(1).optional(),
-    /** `import` only: what `export` produced, or what the server built from its own copy. */
-    bundle: ChatMoveBundle.optional(),
-    /**
-     * `retire` only: this host was never asked to export the chat — another host
-     * took it over from the server's copy. Whatever is running for it here is
-     * stopped, then its directory is set aside.
-     */
-    force: z.boolean().optional(),
-  })
-  .strict();
-export type PatchChatMoveRequestEvent = z.infer<typeof PatchChatMoveRequestEvent>;
-
-export const ChatMoveErrorCode = z.enum([
-  /** The chat is not on this host. */
-  'not_found',
-  /** It is mid-turn, waiting on a permission, or has a wake or watch armed. */
-  'busy',
-  /** A special thread, or a chat whose session is on a harness a move cannot carry. */
-  'unsupported',
-  /** `import`: the target folder is not a directory on this host. */
-  'folder_not_found',
-  /** `import`: this host already has a chat with that id. */
-  'already_exists',
-  /** `export`: the bundle would be too big to send in one frame. */
-  'too_large',
-  'internal',
-]);
-export type ChatMoveErrorCode = z.infer<typeof ChatMoveErrorCode>;
-
-export const PatchChatMoveResponseEvent = z
-  .object({
-    type: z.literal('patch.chat_move.response'),
-    requestId: z.string().min(1),
-    /** Echoes the host that answered. */
-    ...hostIdField,
-    chatId: z.string().min(1),
-    op: ChatMoveOp,
-    ok: z.boolean(),
-    /** `export`: the chat, ready to import. */
-    bundle: ChatMoveBundle.optional(),
-    error: z.object({ code: ChatMoveErrorCode, message: z.string() }).strict().optional(),
-  })
-  .strict();
-export type PatchChatMoveResponseEvent = z.infer<typeof PatchChatMoveResponseEvent>;
-
-// ---------------------------------------------------------------------------
 // Claude on Amazon Bedrock (spec/10 § Backend credentials, § Spending caps)
 //
 // Before storing or re-pointing a Bedrock account the server asks its host to
@@ -11927,8 +11817,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBlobResponseEvent,
   PatchTtsRequestEvent,
   PatchTtsResponseEvent,
-  PatchChatMoveRequestEvent,
-  PatchChatMoveResponseEvent,
   PatchAwsProfileCheckRequestEvent,
   PatchAwsProfileCheckResponseEvent,
   HostAccountSpendEvent,
@@ -12294,8 +12182,6 @@ export const EVENT_SCHEMAS = {
   'patch.blob.response': PatchBlobResponseEvent,
   'patch.tts.request': PatchTtsRequestEvent,
   'patch.tts.response': PatchTtsResponseEvent,
-  'patch.chat_move.request': PatchChatMoveRequestEvent,
-  'patch.chat_move.response': PatchChatMoveResponseEvent,
   'patch.aws_profile_check.request': PatchAwsProfileCheckRequestEvent,
   'patch.aws_profile_check.response': PatchAwsProfileCheckResponseEvent,
   'host.account_spend': HostAccountSpendEvent,

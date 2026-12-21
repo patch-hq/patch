@@ -89,7 +89,6 @@ describe('host control routes', () => {
           hostVersion: '0.0.0',
           updateAvailable: false,
           permissionModeDefault: 'auto',
-          runsManager: false,
           backends: [],
           components: [{ id: 'whisper', label: 'Whisper', bytes: 1, state: 'not-installed' }],
         } as never,

@@ -31,7 +31,7 @@ export function memoryIngest(over: Partial<HostIngestOptions> = {}): HostIngest 
 }
 
 export function newLink(extra: Partial<InboundHostLinkOptions> = {}): InboundHostLink {
-  const ingest = memoryIngest(extra.managerHostId ? { managerHostId: extra.managerHostId } : {});
+  const ingest = memoryIngest();
   return new InboundHostLink({
     logger: silentLogger,
     inbox: new HostInbox({ logger: silentLogger }),
