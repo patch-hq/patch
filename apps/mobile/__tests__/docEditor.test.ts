@@ -5,7 +5,6 @@ import { describe, it, expect } from 'vitest';
 import type { DocView } from '@patch/wire';
 import {
   baseName,
-  detectSaveConflict,
   docRoute,
   docsRoute,
   documentEntries,
@@ -131,17 +130,5 @@ describe('documentEntries', () => {
       { name: 'notes.txt', type: 'file' },
     ]);
     expect(out.map((e) => e.name)).toEqual(['a', 'b', 'a.docx', 'z.md']);
-  });
-});
-
-describe('detectSaveConflict', () => {
-  it('is not a conflict when the disk is where the draft started', () => {
-    expect(detectSaveConflict({ baseline: 'a', onDisk: 'a', draft: 'b' })).toBe(false);
-  });
-  it('is not a conflict when the disk already holds the draft', () => {
-    expect(detectSaveConflict({ baseline: 'a', onDisk: 'b', draft: 'b' })).toBe(false);
-  });
-  it('is a conflict when someone else moved the disk elsewhere', () => {
-    expect(detectSaveConflict({ baseline: 'a', onDisk: 'c', draft: 'b' })).toBe(true);
   });
 });

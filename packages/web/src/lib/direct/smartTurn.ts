@@ -9,13 +9,9 @@ import type { DirectTurnDetector } from '@patch/wire/direct-call-runtime';
 import { SMART_TURN_MODEL } from '@patch/wire/smart-turn';
 import wasmMjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
 import wasmBin from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
+import { sha256Hex } from './sha256Hex.js';
 
 export const SMART_TURN_LABEL = 'Smart Turn';
-
-async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
 
 /** The model's bytes, checked. */
 export async function fetchSmartTurnModel(fetchImpl: typeof fetch = fetch): Promise<ArrayBuffer> {

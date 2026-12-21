@@ -13,6 +13,7 @@ import { SettingsSection } from '../SettingsSection';
 import { Chips, ErrorLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
+import { reachLine, platformLabel } from '@patch/client';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -24,19 +25,8 @@ const MODE_LABEL: Record<ScreenMode, string> = {
   ask: 'Always ask',
   disabled: 'Disabled',
 };
-const PLATFORM_LABEL: Record<string, string> = { darwin: 'macOS', linux: 'Linux' };
-
 function windows(n: number): string {
   return n === 1 ? '1 browser window' : `${n} browser windows`;
-}
-
-/** Only what limits the host is said. */
-function reachLine(screen: ScreenUseStatus): string | undefined {
-  if (screen.reach === 'none') return 'No screen available';
-  if (screen.reach === 'controls' && screen.blocked?.permission !== 'screen-recording') {
-    return 'App controls only. Screenshots need a display.';
-  }
-  return undefined;
 }
 
 export function ComputerUseList(): React.ReactElement {
@@ -124,7 +114,7 @@ function HostSection({
   const colors = useTheme();
   const name = host.name ?? host.hostId;
   const screen = host.screen;
-  const title = screen ? `${name} · ${PLATFORM_LABEL[screen.platform] ?? screen.platform}` : name;
+  const title = screen ? `${name} · ${platformLabel(screen.platform)}` : name;
   const tabs = host.tabs ?? 0;
   if (host.error !== undefined && host.tabs === undefined) {
     return (

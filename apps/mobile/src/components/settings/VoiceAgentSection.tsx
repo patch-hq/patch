@@ -10,6 +10,7 @@ import {
   accountKeys,
   useAccountKeys,
   usePreferencesStore,
+  useVoiceCatalog,
 } from '@patch/client';
 import React from 'react';
 import { SetupLine } from './SetupLine';
@@ -70,21 +71,6 @@ import {
 } from './ui';
 import { Row } from '../ui/Row';
 import { plural } from '@patch/wire';
-
-/** The lists Settings shows for a provider, from whichever host read them. */
-export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
-  const hosts = usePresenceStore((s) => s.hosts);
-  const keys = useAccountKeys() ?? {};
-  return voiceCatalogView(
-    provider,
-    Object.values(hosts).flatMap((h) =>
-      h.host
-        ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
-        : [],
-    ),
-    keys,
-  );
-}
 
 /** Ask every online host to read the provider's lists again, with the account's key. */
 export function refreshVoiceCatalog(provider: CatalogProvider): void {

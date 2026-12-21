@@ -24,7 +24,7 @@ import {
   actAsync,
   touchRows,
 } from './testUtils/render';
-import { ChatRowItem, useSettledPreview } from '../src/components/ChatRow';
+import { ChatRowItem } from '../src/components/ChatRow';
 import { type ChatRow as ChatRowT, useChatStore } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -213,52 +213,6 @@ describe('ChatRowItem — badge-derived title colour', () => {
     const r = renderRN(show(doneRow));
     const title = findHost(r.root, byTitle);
     expect(title.props.style.color).toBe(lightColors.ink);
-  });
-});
-
-describe('useSettledPreview — settles instead of flickering through history', () => {
-  it('holds the previous preview for PREVIEW_SETTLE_MS, then adopts the new one', async () => {
-    vi.useFakeTimers();
-    try {
-      function Probe({ row }: { row: ChatRowT }): React.ReactElement {
-        const shown = useSettledPreview(row);
-        return React.createElement('Text', null, shown);
-      }
-      const r = renderRN(<Probe row={makeRow({ lastReply: 'first' })} />);
-      expect((r.toJSON() as { children: string[] }).children[0]).toBe('first');
-
-      update(r, <Probe row={makeRow({ lastReply: 'second' })} />);
-      // Immediately after the update the OLD value must still show.
-      expect((r.toJSON() as { children: string[] }).children[0]).toBe('first');
-
-      await actAsync(async () => {
-        vi.advanceTimersByTime(250);
-      });
-      expect((r.toJSON() as { children: string[] }).children[0]).toBe('second');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('cancels the pending settle timer when the target changes again before it fires', async () => {
-    vi.useFakeTimers();
-    try {
-      function Probe({ row }: { row: ChatRowT }): React.ReactElement {
-        const shown = useSettledPreview(row);
-        return React.createElement('Text', null, shown);
-      }
-      const r = renderRN(<Probe row={makeRow({ lastReply: 'a' })} />);
-      update(r, <Probe row={makeRow({ lastReply: 'b' })} />);
-      vi.advanceTimersByTime(100); // not yet settled
-      update(r, <Probe row={makeRow({ lastReply: 'c' })} />); // re-targets + cancels 'b's timer
-      await actAsync(async () => {
-        vi.advanceTimersByTime(250);
-      });
-      // Lands on the LATEST target, never on the superseded 'b'.
-      expect((r.toJSON() as { children: string[] }).children[0]).toBe('c');
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 

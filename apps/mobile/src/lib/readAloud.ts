@@ -19,6 +19,7 @@ import { api } from '../api/rest';
 import { store } from './credential';
 import { useUiStore } from '../stores/uiStore';
 import { errorCopy } from '@patch/wire';
+import { plainSpeech } from '@patch/client';
 
 const READ_ALL_KEY = 'patch.readAll';
 const RATE_KEY = 'patch.readRate';
@@ -29,14 +30,6 @@ export const READ_RATES = [1, 1.25, 1.5, 2] as const;
 function loadRate(): number {
   const saved = store().getNumber(RATE_KEY);
   return saved !== undefined && (READ_RATES as readonly number[]).includes(saved) ? saved : 1;
-}
-
-/** Markdown source to what is read aloud: the voice skip list dropped (spec/07 § What a call skips). Each line ends as a sentence. */
-export function plainSpeech(markdown: string): string {
-  return speakableText(markdown)
-    .replace(/([^.!?:;,])\n/g, '$1.\n')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 /** A message key is `<chatId>:<seq>`; the chat is what the host is asked through. */

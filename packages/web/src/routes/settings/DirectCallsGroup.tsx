@@ -29,14 +29,14 @@ import {
 import { CALL_ROW, CHATS_OWN_AGENT, type CatalogProvider } from '@patch/wire/audio';
 import { compactModelLabel } from '@patch/wire';
 import { useDevices } from './DevicesRows.js';
-import { saveSettings, useChatStore, usePreference } from '@patch/client';
+import { saveSettings, useChatStore, usePreference, useVoiceCatalog } from '@patch/client';
 import { Disclosure, Note, Pills, Row } from './ui.js';
 import { Toggle } from '../../components/Toggle.js';
 import {} from '@patch/wire';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { LOCAL_TTS_TASK, downloadLocalTtsModel } from '../../lib/localTtsModel.js';
 import { useAppTasksStore } from '../../stores/appTasksStore.js';
-import { CatalogLine, SoundControls, useVoiceCatalog } from './VoiceAgentGroup.js';
+import { CatalogLine, SoundControls } from './VoiceAgentGroup.js';
 
 /** A choice from a provider's list. A stored one the list no longer has stays shown. */
 function ListSelect({

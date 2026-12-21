@@ -1,15 +1,11 @@
 import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { useRouter } from 'expo-router';
-import { withAction, withChatMode } from '@patch/client';
+import { withAction, withChatMode, permissionModeLabel } from '@patch/client';
 import { resolvePermissionModeForModel, type PermissionMode } from '@patch/wire';
 import { editRoute } from '../../lib/hostFiles';
 import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
-import {
-  PERMISSION_MODE_ORDER,
-  offeredPermissionModes,
-  permissionModeLabel,
-} from '../../lib/permissionModes';
+import { PERMISSION_MODE_ORDER, offeredPermissionModes } from '../../lib/permissionModes';
 import { fonts, space, textMin, useTheme } from '../../lib/theme';
 import { OptionPicker } from '../OptionPicker';
 import {

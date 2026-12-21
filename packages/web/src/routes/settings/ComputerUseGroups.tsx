@@ -8,9 +8,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { platformLabel } from './hostLabels.js';
 import { Group, Note, Row } from './ui.js';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
+import { reachLine, platformLabel } from '@patch/client';
 
 /** Fast while something is moving, so the banner and Stop are never stale. */
 const POLL_MS = 2_000;
@@ -24,15 +24,6 @@ export const SCREEN_MODE_LABEL: Record<ScreenMode, string> = {
 
 function windows(n: number): string {
   return n === 1 ? '1 browser window' : `${n} browser windows`;
-}
-
-/** Only what limits the host is said; a host with full reach has no sub-line. */
-function reachLine(screen: ScreenUseStatus): string | undefined {
-  if (screen.reach === 'none') return 'No screen available';
-  if (screen.reach === 'controls' && screen.blocked?.permission !== 'screen-recording') {
-    return 'App controls only. Screenshots need a display.';
-  }
-  return undefined;
 }
 
 function HostCard({

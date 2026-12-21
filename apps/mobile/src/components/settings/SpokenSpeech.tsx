@@ -3,7 +3,7 @@
 // session open), which is also what a voice device answers with when calls are
 // with the chat's agent.
 
-import { usePresenceStore, type AccountPreferences } from '@patch/client';
+import { usePresenceStore, type AccountPreferences, useTtsVoices } from '@patch/client';
 import React from 'react';
 import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId, type TtsVoiceList } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
@@ -12,14 +12,6 @@ import { ElevenLabsModelRow } from './VoiceAgentSection';
 import { saveSettings } from '@patch/client';
 import { WithSettings } from './ui';
 import { Row } from '../ui/Row';
-
-/** The voices an engine offers, as the first online host that read them reports (`host.host.ttsVoices`). */
-function useTtsVoices(engine: TtsBackendId): TtsVoiceList | undefined {
-  const hosts = usePresenceStore((s) => s.hosts);
-  return Object.values(hosts)
-    .map((h) => h.host?.ttsVoices?.[engine])
-    .find((list) => list !== undefined);
-}
 
 /** The voice for the chosen engine, from that engine's own list. */
 function TtsVoiceRow({

@@ -8,7 +8,7 @@
 // hear it.
 
 import { lastFailure } from './helpers/errorTitle';
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import { usePresenceStore, type HostPresence, sinceLabel, platformLabel } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -22,7 +22,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
+import { hostSubtitle } from '../src/lib/hostLabels';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, putSettings, currentSettings } from './testUtils/settingsFixtures';

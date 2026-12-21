@@ -7,8 +7,8 @@ import { deriveBadge, type DisplayBadge } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { startCall, startVoiceCall } from '../../lib/voiceCall';
 import { releaseVoiceNoteIfHeld, startVoiceNote } from '../../lib/voiceNote';
-import { type ChatRow, useChatRow } from '@patch/client';
-import { useSettledPreview } from '../ChatRow';
+import { type ChatRow, useChatRow, useSettled, ROW_SETTLE_MS } from '@patch/client';
+import { previewLine } from '../../lib/badge';
 
 // Manager card — the fixed slot at the top of the list, drawn as its own card
 // rather than a chat row (spec/15 ## Chats tab §1): an avatar, the name, the
@@ -39,7 +39,7 @@ export function ManagerRow({ chatId }: { chatId: string }): React.ReactElement |
 function ManagerCard({ row }: { row: ChatRow }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const preview = useSettledPreview(row);
+  const preview = useSettled(previewLine(row), ROW_SETTLE_MS);
   const badge = deriveBadge(row);
   const statusColor = badgeColor(badge, colors);
   const actionButton = {

@@ -2,7 +2,7 @@
 // belong to no one provider (the table lives in @patch/wire).
 
 import { describe, it, expect } from 'vitest';
-import { permissionModeLabel } from '../lib/permissionModeLabel.js';
+import { permissionModeLabel } from '../src/index.js';
 
 describe('permissionModeLabel', () => {
   it('names each mode by what it does', () => {

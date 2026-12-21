@@ -62,6 +62,9 @@ import {
   usePresenceStore,
   accountKeys,
   requirePreferences,
+  directLineOf,
+  announceDirectCall,
+  reportDirectReading,
 } from '@patch/client';
 import { switchedSpeech } from '@patch/wire/call-bar';
 import { callChatName } from './callStatus';
@@ -560,7 +563,7 @@ async function openLine(spec: Spec, holdAudio: HoldAudio): Promise<void> {
         onTiming: (t) => recordTiming(chatId, spec.callId, t),
         onWorkingSound: (on) => syncCallSoundLoop('agent-working', on),
         ...(spec.readFrom !== undefined ? { readFrom: spec.readFrom } : {}),
-        onReading: (at) => reportReading(spec, at),
+        onReading: (at) => reportDirectReading(deps.post ?? api.voiceDirect, spec, at),
         onProblem: sayProblem(mod, resolved),
         ...speechSettings(prefs),
       },
@@ -639,8 +642,7 @@ function failLine(title: Parameters<typeof errorCopy.title>[0], detail: string):
 
 /** The call this phone's line is for, and the chat it is on. */
 export function directLine(): { callId: string; chatId?: string } | null {
-  if (line === null) return null;
-  return call?.callId === line.callId ? { callId: line.callId, chatId: call.chatId } : line;
+  return directLineOf(line, call);
 }
 
 /**
@@ -693,32 +695,14 @@ export async function dialDirect(record: CallRecord, holdAudio: HoldAudio): Prom
   const engines = directCallEngines(spec.resolved);
   devLog('call', 'dial', { engines });
   emitAppEvent({ type: 'call.started', engines: [engines.hearing, engines.voice] });
-  await announce(spec);
+  await announceDirectCall(deps.post ?? api.voiceDirect, spec);
   // Hung up while the host was being told.
   if (line?.callId === record.callId) await openLine(spec, holdAudio);
 }
 
-/** Tell the call's host where reading would carry on, so a move to another device picks up there. */
-function reportReading(spec: Spec, at: ReadingAt): void {
-  spec.readFrom = at;
-  const post = deps.post ?? api.voiceDirect;
-  post('/api/voice/direct/reading', { chatId: spec.chatId, callId: spec.callId, ...at }).catch(
-    (e: Error) => console.error('call reading:', e.message),
-  );
-}
-
-/** Tell the call's host this phone is running its line, so the call is live there. */
-function announce(spec: Spec): Promise<void> {
-  return reportDirectCallStart({
-    post: deps.post ?? api.voiceDirect,
-    chatId: spec.chatId,
-    callId: spec.callId,
-  }).catch((e: Error) => console.error('call record:', e.message));
-}
-
 /** The server link is back: the host may have marked the line lost while this phone kept it. */
 export function reannounceDirect(): void {
-  if (active !== null && call !== null) void announce(call);
+  if (active !== null && call !== null) void announceDirectCall(deps.post ?? api.voiceDirect, call);
 }
 
 /**

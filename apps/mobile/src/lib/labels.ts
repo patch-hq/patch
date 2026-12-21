@@ -87,14 +87,3 @@ export function friendlyDeviceName(surfaceKind: string, label?: string): string 
   }
   return kindName;
 }
-
-/**
- * How a permission mode is written on screen (spec/02 § Permission mode): the
- * provider-neutral name from @patch/wire, shared with web.
- */
-export function permissionModeLabel(mode: string): string {
-  const known = (PERMISSION_MODE_COPY as Record<string, { label: string } | undefined>)[mode];
-  if (known !== undefined) return known.label;
-  const spaced = mode.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
-}

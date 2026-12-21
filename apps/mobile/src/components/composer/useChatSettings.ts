@@ -12,11 +12,7 @@ import {
 } from '@patch/wire';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import { getWs } from '../../api/ws';
-import {
-  offeredPermissionModes,
-  PERMISSION_MODE_ORDER,
-  permissionModeLabel,
-} from '../../lib/permissionModes';
+import { offeredPermissionModes, PERMISSION_MODE_ORDER } from '../../lib/permissionModes';
 import {
   type ChatRow,
   useChatStore,
@@ -24,6 +20,7 @@ import {
   usePendingConfirm,
   draftLinkedChat,
   linkedChatError,
+  permissionModeLabel,
 } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore';
 

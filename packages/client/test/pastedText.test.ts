@@ -2,7 +2,7 @@
 // fit, and the cut must never split a character in two.
 
 import { describe, it, expect } from 'vitest';
-import { pastedTextName } from '../lib/pastedText.js';
+import { pastedTextName } from '../src/index.js';
 
 describe('pastedTextName', () => {
   it('names the paste from its first words', () => {

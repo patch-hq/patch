@@ -10,11 +10,7 @@ import type { DirectVad } from '@patch/wire/direct-call-runtime';
 import { SILERO_VAD_LABEL, SILERO_VAD_MODEL } from '@patch/wire/silero-vad';
 import wasmMjs from 'onnxruntime-web/ort-wasm-simd-threaded.mjs?url';
 import wasmBin from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
-
-async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
-  const d = await crypto.subtle.digest('SHA-256', bytes);
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
+import { sha256Hex } from './sha256Hex.js';
 
 /** The model's bytes, checked. */
 export async function fetchSileroModel(fetchImpl: typeof fetch = fetch): Promise<ArrayBuffer> {

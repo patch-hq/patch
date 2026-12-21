@@ -16,19 +16,9 @@ import { Mic, Send, X, type LucideIcon } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFollowEnd } from '../lib/followEnd';
 import { dictationSession, useDictationSessionStore } from '../lib/dictationSession';
-import { useLinkDown } from '@patch/client';
+import { useLinkDown, splitLiveWords } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget';
 import { fixed, fonts, radii, space, textMin } from '../lib/theme';
-
-/** How many of the newest words are shown dimmer: they may still change. */
-const DIM_WORDS = 3;
-
-/** Split a transcript into the settled words and the newest (dimmer) ones. */
-export function splitLiveWords(text: string): { settled: string; fresh: string } {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  const cut = Math.max(0, words.length - DIM_WORDS);
-  return { settled: words.slice(0, cut).join(' '), fresh: words.slice(cut).join(' ') };
-}
 
 export function DictationPill(): React.ReactElement | null {
   const session = useDictationSessionStore((s) => s.session);

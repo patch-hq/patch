@@ -7,16 +7,9 @@
 
 import { create } from 'zustand';
 import { speakableText } from '@patch/wire/speakable';
+import { plainSpeech } from '@patch/client';
 
 const READ_ALL_KEY = 'patch.readAll';
-
-/** Markdown source to what is read aloud: the voice skip list dropped (spec/07 § What a call skips). Each line ends as a sentence. */
-export function plainSpeech(markdown: string): string {
-  return speakableText(markdown)
-    .replace(/([^.!?:;,])\n/g, '$1.\n')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 
 function synth(): SpeechSynthesis {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {

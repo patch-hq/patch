@@ -11,6 +11,8 @@ import {
   pressAskDone,
   pressAskReject,
   relativeTime,
+  useSettled,
+  ROW_SETTLE_MS,
 } from '@patch/client';
 import { confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
@@ -69,28 +71,6 @@ import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 
-// How long a row's badge must be QUIET before we show its new value.
-const BADGE_SETTLE_MS = 250;
-
-// Settle the derived badge. On reconnect (WS replay + the `['chats']` React
-// Query refetch racing each other) a row's `activity` can flip through a
-// stale/transient value before landing on its real one — the badge would
-// otherwise visibly flick, e.g. through `working`, on every reconnect even
-// though nothing the user cares about changed. Hold the displayed badge
-// steady until it has been quiet for BADGE_SETTLE_MS, same approach as
-// mobile's `useSettledPreview` (apps/mobile/src/components/ChatRow.tsx) for
-// the analogous reconnect-replay flicker on message previews.
-function useSettledBadge(row: ChatRow): DisplayBadge {
-  const target = deriveBadge(row);
-  const [shown, setShown] = useState(target);
-  useEffect(() => {
-    if (target === shown) return;
-    const t = setTimeout(() => setShown(target), BADGE_SETTLE_MS);
-    return () => clearTimeout(t);
-  }, [target, shown]);
-  return shown;
-}
-
 export const ChatRowView = memo(function ChatRowView({
   row,
   pinned,
@@ -129,7 +109,7 @@ export const ChatRowView = memo(function ChatRowView({
    */
   automations?: boolean;
 }): JSX.Element {
-  const badge = useSettledBadge(row);
+  const badge = useSettled(deriveBadge(row), ROW_SETTLE_MS);
   const goalSet = row.goalSet;
   const goalMet = goalSet?.phase === 'met';
   const hostLabel = useAmbiguousHostLabel(row);

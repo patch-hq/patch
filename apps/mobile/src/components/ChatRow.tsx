@@ -19,7 +19,14 @@ import { useActiveChatStore } from '../stores/activeChatStore';
 import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AlarmClock, AlarmClockOff, Archive, Check, Eye, PackageOpen } from 'lucide-react-native';
-import { type ChatRow as ChatRowT, isHidden, isSnoozed, useChatRow } from '@patch/client';
+import {
+  type ChatRow as ChatRowT,
+  isHidden,
+  isSnoozed,
+  useChatRow,
+  useSettled,
+  ROW_SETTLE_MS,
+} from '@patch/client';
 import { useChangeNote } from '../stores/pendingRows';
 import { RowChangeNote } from './chats/RowChangeNote';
 import { StatusBadge } from './StatusBadge';
@@ -48,27 +55,6 @@ interface Props {
   selection?: { checked: boolean; onToggle: () => void };
   /** What a long press does instead of opening the row's sheet. */
   onLongPress?: () => void;
-}
-
-// How long a row's preview must be QUIET before we show its new value.
-const PREVIEW_SETTLE_MS = 250;
-
-// Settle the row preview. On load / reconnect the server sends a burst of
-// entries per chat (history, the account feed), and every chat.message rewrites the row
-// preview — so a row would otherwise "flick" through every intermediate
-// message as it catches up. We hold the displayed preview steady until updates
-// for this row have been quiet for PREVIEW_SETTLE_MS, so the row lands on its
-// SETTLED latest preview instead of animating through history. A single live
-// message just costs one settle delay, which is imperceptible.
-export function useSettledPreview(row: ChatRowT): string {
-  const target = previewLine(row);
-  const [shown, setShown] = React.useState(target);
-  React.useEffect(() => {
-    if (target === shown) return;
-    const t = setTimeout(() => setShown(target), PREVIEW_SETTLE_MS);
-    return () => clearTimeout(t);
-  }, [target, shown]);
-  return shown;
 }
 
 // Width of ONE tray button. Three buttons (Pin, Snooze, Archive) means a full
@@ -259,7 +245,7 @@ function ChatRowView({
   const isActive = activeId === row.chatId;
 
   const note = useChangeNote(row.chatId);
-  const preview = useSettledPreview(row);
+  const preview = useSettled(previewLine(row), ROW_SETTLE_MS);
   const hostLabel = useAmbiguousHostLabel(row);
   const detail = project === undefined ? preview : preview ? `${project} · ${preview}` : project;
   // The server's status in words (spec/05 § Chat status), shared with the web and the CLI.

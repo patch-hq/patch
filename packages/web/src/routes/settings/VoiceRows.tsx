@@ -1,9 +1,15 @@
 // The Voice rows no generic row can draw: the voice of the chosen speech engine
 // and what voice has used.
 
-import { usePresenceStore, usePreference, saveSettings } from '@patch/client';
+import {
+  usePresenceStore,
+  usePreference,
+  saveSettings,
+  sliderText,
+  useTtsVoices,
+} from '@patch/client';
 import { playCallSound } from '../../lib/callSound.js';
-import { SoundSlider, sliderText } from './VoiceAgentGroup.js';
+import { SoundSlider } from './VoiceAgentGroup.js';
 import type { JSX } from 'react';
 import {
   TTS_BACKEND_LABEL,
@@ -18,14 +24,6 @@ import { Row } from './ui.js';
 
 const fmtInt = (n: number): string => Math.round(n).toLocaleString('en-GB');
 const calls = (n: number): string => `${count(n, 'call')}`;
-
-/** The voices an engine offers, as the first online host that read them reports (`host.host.ttsVoices`). */
-function useTtsVoices(engine: TtsBackendId): TtsVoiceList | undefined {
-  const hosts = usePresenceStore((s) => s.hosts);
-  return Object.values(hosts)
-    .map((h) => h.host?.ttsVoices?.[engine])
-    .find((list) => list !== undefined);
-}
 
 /** The voice for the chosen speech engine, from that engine's own list. */
 function TtsVoiceRowFor({ engine }: { engine: TtsBackendId }): JSX.Element {

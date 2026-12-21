@@ -11,13 +11,13 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import type { PermissionMode } from '@patch/wire';
-import { permissionModeLabel } from '../../lib/permissionModes';
 import { radii, useTheme } from '../../lib/theme';
 import { AccountMenu } from '../AccountMenu';
 import { AnchoredMenu } from '../AnchoredMenu';
 import { ModelPicker } from '../ModelPicker';
 import { ACTION_HEIGHT, ACTION_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
 import { EFFORT_LABELS, type ChatSettings, type NewChatSetup } from './useChatSettings';
+import { permissionModeLabel } from '@patch/client';
 
 /** The glyph for each mode, as on desktop: what the next turn is allowed to do. */
 function permissionModeIcon(mode: PermissionMode | string): LucideIcon {

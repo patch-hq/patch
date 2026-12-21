@@ -31,16 +31,6 @@ export function permissionModeShortLabel(mode: string): string {
 }
 
 /**
- * The on-screen name for a mode. A mode this build has never heard of (a newer
- * SDK's) reads as its own id rather than being dressed up as a known one.
- */
-export function permissionModeLabel(mode: string): string {
-  return (
-    (PERMISSION_MODE_COPY as Record<string, { label: string } | undefined>)[mode]?.label ?? mode
-  );
-}
-
-/**
  * Which modes the chat's model can run — the same rule web's composer uses
  * (`permissionModesFor`): `auto` needs a model that supports it, and Claude
  * Code silently substitutes `default` where it does not. An unknown model

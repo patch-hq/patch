@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, Linking } from 'react-native';
-import { LinkFileView, ViewFileView, formatBytes } from './helpers';
+import { LinkFileView, ViewFileView } from './helpers';
+import { formatBytes } from '@patch/wire';
 import { apiUrl } from '../../../config';
 import { openArtifactViewer } from '../../ArtifactViewer';
 import { radii, space } from '../../../lib/theme';

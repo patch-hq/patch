@@ -22,7 +22,6 @@ import {
   SaveConflictModal,
   BrowseSkeleton,
   useSaveHotkey,
-  detectSaveConflict,
   agentBaselineForFile,
   agentDiffPlan,
   headDiffPlan,
@@ -34,7 +33,7 @@ import {
 } from './EditorRail.js';
 import { isNoHeadBaseline, relativeToChatFolder } from '../lib/openDiff.js';
 import { isHostAway, errorCopy } from '@patch/wire';
-import { type Connection, useChatStore } from '@patch/client';
+import { type Connection, useChatStore, detectSaveConflict } from '@patch/client';
 import { DocumentEditor } from './DocumentEditor.js';
 import { DocModeSelect, SuggestionsPanel, CommentsPanel, HistoryPanel } from './DocToolsPanel.js';
 import { useDocView } from '../lib/docEditor.js';
