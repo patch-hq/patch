@@ -513,7 +513,7 @@ Mobile equivalent of the desktop overlay (`14-design-web.md` § Incoming call), 
 Android 14 and later let an app show a full-screen intent only with the user's leave (`USE_FULL_SCREEN_INTENT`, Settings → Apps → Special app access → Full screen notifications). Agent calls need it, so on the phone it is part of turning calls on:
 
 - Turning Agents can call you on from the phone, or accepting an agent's offer to turn calls on (`09-notifications.md` § Offering a feature that is off), first asks for it when it is missing: a dialog, `Turn on agent calls` / `Android needs to let Patch ring full screen, like a phone call.`, with Not now and Continue. Continue opens Android's page for it; back in Patch, the switch turns on only if Android granted it. Not now leaves calls off.
-- When calls are on (switched on from another device, say) and this phone lacks the leave, it asks with the same dialog when the app is next opened, and the Agents can call you row reads `Can't ring this phone full screen` with an Allow button that opens Android's page. The switch is not shown as plainly on while this phone cannot ring properly.
+- When calls are on (switched on from another device, say) and this phone lacks the leave, nothing is asked when the app opens: the Agents can call you row reads `Can't ring this phone full screen` with an Allow button that opens Android's page. The switch is not shown as plainly on while this phone cannot ring properly.
 - Below Android 14 the permission is granted at install and none of this shows.
 
 ## Notifications drawer
