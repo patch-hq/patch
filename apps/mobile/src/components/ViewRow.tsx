@@ -157,6 +157,7 @@ export function SidebarViewRow(): React.ReactElement {
         >
           {groupings.map((o) => (
             <PressableRow
+              popover
               key={o.value}
               testID={`chats-grouping-${o.value}`}
               label={o.label}

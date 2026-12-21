@@ -347,9 +347,8 @@ export function MessageActionsHost(): React.ReactElement {
           <>
             {queued.promote !== undefined ? (
               <PressableRow
-                bleed
                 testID="message-action-promote"
-                icon={<ArrowUp size={18} color={colors.ink2} />}
+                icon={ArrowUp}
                 label={QUEUE_PROMOTE_LABEL}
                 onPress={() => {
                   const run = queued.promote;
@@ -360,9 +359,8 @@ export function MessageActionsHost(): React.ReactElement {
             ) : null}
             {queued.edit !== undefined ? (
               <PressableRow
-                bleed
                 testID="message-action-queued-edit"
-                icon={<Pencil size={18} color={colors.ink2} />}
+                icon={Pencil}
                 label={QUEUE_EDIT_LABEL}
                 onPress={() => {
                   const run = queued.edit;
@@ -372,9 +370,8 @@ export function MessageActionsHost(): React.ReactElement {
               />
             ) : null}
             <PressableRow
-              bleed
               testID="message-action-remove"
-              icon={<X size={18} color={colors.ink2} />}
+              icon={X}
               label={QUEUE_REMOVE_LABEL}
               onPress={() => {
                 const run = queued.remove;
@@ -392,9 +389,8 @@ export function MessageActionsHost(): React.ReactElement {
           </>
         ) : null}
         <PressableRow
-          bleed
           testID="message-action-copy"
-          icon={<Copy size={18} color={colors.ink2} />}
+          icon={Copy}
           label="Copy text"
           onPress={() => {
             const t = text;
@@ -403,23 +399,15 @@ export function MessageActionsHost(): React.ReactElement {
           }}
         />
         <PressableRow
-          bleed
           testID="message-action-select"
-          icon={<TextSelect size={18} color={colors.ink2} />}
+          icon={TextSelect}
           label="Select text"
           onPress={() => useMessageActionStore.getState().select()}
         />
         {readKey !== undefined ? (
           <PressableRow
-            bleed
             testID="message-action-read"
-            icon={
-              reading ? (
-                <Square size={18} color={colors.ink2} />
-              ) : (
-                <Volume2 size={18} color={colors.ink2} />
-              )
-            }
+            icon={reading ? Square : Volume2}
             label={reading ? 'Stop reading' : 'Read aloud'}
             onPress={() => {
               const t = text;
@@ -431,9 +419,8 @@ export function MessageActionsHost(): React.ReactElement {
         ) : null}
         {edit !== undefined ? (
           <PressableRow
-            bleed
             testID="message-action-edit"
-            icon={<Pencil size={18} color={colors.ink2} />}
+            icon={Pencil}
             label="Edit"
             onPress={() => {
               setDraft(text ?? '');
@@ -443,9 +430,8 @@ export function MessageActionsHost(): React.ReactElement {
         ) : null}
         {retry !== undefined ? (
           <PressableRow
-            bleed
             testID="message-action-retry"
-            icon={<RotateCcw size={18} color={colors.ink2} />}
+            icon={RotateCcw}
             label="Retry"
             onPress={() => {
               const run = retry;
@@ -456,9 +442,8 @@ export function MessageActionsHost(): React.ReactElement {
         ) : null}
         {sideThread !== undefined ? (
           <PressableRow
-            bleed
             testID="message-action-side-thread"
-            icon={<GitFork size={18} color={colors.ink2} />}
+            icon={GitFork}
             label="Open side thread"
             onPress={() => {
               const t = text;

@@ -9,6 +9,7 @@ export function AwareLine({ item }: { item: StatusItem }): ReactElement {
     <Banner
       testID={item.testID ?? `status-aware-${item.id}`}
       tone={item.tone === 'broken' ? 'danger' : 'info'}
+      icon={item.icon}
       lines={[item.summary]}
       {...(item.onPress === undefined ? {} : { onPress: item.onPress })}
       actions={

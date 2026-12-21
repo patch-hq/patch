@@ -16,7 +16,13 @@
 import React from 'react';
 import { FlatList, Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ChevronLeft, FileText, MessageCirclePlus, Search } from 'lucide-react-native';
+import {
+  ChevronLeft,
+  FileText,
+  MessageCirclePlus,
+  Search,
+  MessageSquare,
+} from 'lucide-react-native';
 import { useRosterRows } from '../src/stores/rosterIndex';
 import { useShareStore } from '../src/stores/shareStore';
 import {
@@ -28,6 +34,7 @@ import { filterChats } from '../src/lib/chatFilter';
 import { deriveChatTitle } from '../src/lib/labels';
 import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/theme';
 import { type ChatRow, useNewChatDraftStore } from '@patch/client';
+import { EmptyState } from '../src/components/EmptyState';
 
 export default function Share(): React.ReactElement | null {
   const router = useRouter();
@@ -192,12 +199,11 @@ export default function Share(): React.ReactElement | null {
       </View>
 
       {destinations.length === 0 ? (
-        <Text
+        <EmptyState
           testID="share-no-chats"
-          style={{ color: colors.ink3, paddingHorizontal: space.lg, fontSize: textMin }}
-        >
-          {query.trim() === '' ? 'No chats yet.' : 'No chats match.'}
-        </Text>
+          icon={MessageSquare}
+          title={query.trim() === '' ? 'No chats yet.' : 'No chats match.'}
+        />
       ) : (
         <FlatList
           data={destinations}

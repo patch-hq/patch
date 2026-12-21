@@ -10,15 +10,22 @@ import { fonts, radii, space, useTheme } from '../lib/theme';
 interface Props {
   icon: React.ComponentType<{ size?: number; color?: string }>;
   title: string;
-  body: string;
+  body?: string;
+  testID?: string;
   action?: { label: string; onPress: () => void };
 }
 
-export function EmptyState({ icon: Icon, title, body, action }: Props): React.ReactElement {
+export function EmptyState({
+  icon: Icon,
+  title,
+  body,
+  action,
+  testID = 'empty-state',
+}: Props): React.ReactElement {
   const colors = useTheme();
   return (
     <View
-      testID="empty-state"
+      testID={testID}
       style={{ alignItems: 'center', paddingHorizontal: space.xl, paddingVertical: space.xxl }}
     >
       <Icon size={32} color={colors.ink3} />
@@ -33,17 +40,19 @@ export function EmptyState({ icon: Icon, title, body, action }: Props): React.Re
       >
         {title}
       </Text>
-      <Text
-        style={{
-          fontFamily: fonts.body,
-          fontSize: 14,
-          color: colors.ink3,
-          marginTop: space.xs,
-          textAlign: 'center',
-        }}
-      >
-        {body}
-      </Text>
+      {body === undefined ? null : (
+        <Text
+          style={{
+            fontFamily: fonts.body,
+            fontSize: 14,
+            color: colors.ink3,
+            marginTop: space.xs,
+            textAlign: 'center',
+          }}
+        >
+          {body}
+        </Text>
+      )}
       {action ? (
         <Pressable
           onPress={action.onPress}

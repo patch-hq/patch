@@ -6,6 +6,7 @@
 
 import { useNotificationsStore } from '@patch/client';
 import React from 'react';
+import { Bell } from 'lucide-react-native';
 import { Pressable, ScrollView, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { create } from 'zustand';
@@ -14,6 +15,7 @@ import { deriveChatTitle } from '../lib/labels';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
 import { SheetHeader } from './ui/SheetHeader';
+import { EmptyState } from './EmptyState';
 
 interface DrawerState {
   open: boolean;
@@ -76,9 +78,7 @@ function DrawerBody(): React.ReactElement {
           {error}
         </Text>
       ) : items.length === 0 ? (
-        <Text testID="notifications-empty" style={{ ...typography.secondary, color: colors.ink3 }}>
-          Nothing yet.
-        </Text>
+        <EmptyState testID="notifications-empty" icon={Bell} title="Nothing yet." />
       ) : (
         <ScrollView contentContainerStyle={{ gap: space.sm }}>
           {items.map((n) => {
