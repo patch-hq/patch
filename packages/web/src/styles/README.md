@@ -26,6 +26,11 @@ specificity.
 - Floating lists: `menu` on the surface and `menu-item` on each row,
   `menu-sep` between groups.
 
+- Dialogs: `<Modal>` (components/Modal.tsx) owns the scrim, `role="dialog"`,
+  Escape, Enter, the focus trap and focus restore; callers pass only the card's
+  content. Pop-ups hanging off a button: `<MenuButton>`, or `useDismissOnClickOff`
+  for ones with their own shape.
+
 A feature class sits beside the primitive (`class="btn btn-primary pads-new"`)
 and only places it or adds what is genuinely its own. If a feature needs a
 button that looks different, the difference belongs in the primitive as a
