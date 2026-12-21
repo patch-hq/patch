@@ -3,35 +3,15 @@
 import { describe, it, expect } from 'vitest';
 import { needsAttention } from '../src/lib/needsAttention.js';
 import type { ChatRow } from '../src/chat/row.js';
+import { emptyRow } from '../src/chat/rows.js';
 
 function row(overrides: Partial<ChatRow> & { chatId: string }): ChatRow {
   return {
-    name: null,
-    hostId: 'd1',
-    folder: '~/proj',
+    ...emptyRow(overrides.chatId, '~/proj'),
     chatStatus: { state: 'idle', since: 0 },
-    permissionMode: 'bypassPermissions',
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    lastUpdated: 0,
     readSeq: 5,
-    preview: null,
-    pendingPermissions: [],
     lastSeq: 5,
     lastMessageSeq: 5,
-    pendingWake: null,
-    snoozedUntil: null,
-    backgroundTasks: null,
-    model: null,
-    jobId: null,
-    statusSummary: null,
-    statusKind: null,
-    statusDeclared: null,
-    goalSet: null,
-    reminder: null,
-    todos: [],
-    disabled: false,
     ...overrides,
   };
 }
