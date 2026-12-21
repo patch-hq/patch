@@ -63,8 +63,8 @@ function readyToRead(row: BadgeRow): boolean {
 /**
  * The badge for a row. What the chat is doing is the server's status alone; the
  * row adds the account's read mark, the quiet work the server reports and the
- * goal still being pursued. A state the user must act on or wait out outranks
- * an unread mark.
+ * goal still being pursued. A state the user must act on or wait out, or running
+ * sub-agents, outrank an unread mark.
  */
 export function deriveBadge(row: BadgeRow): DisplayBadge {
   switch (row.chatStatus?.state) {
@@ -78,10 +78,11 @@ export function deriveBadge(row: BadgeRow): DisplayBadge {
       return 'working';
   }
   if (isHostAway(row.chatStatus)) return 'away';
+  // Only a positive count is work in flight; null is "nobody measured". A chat
+  // whose sub-agents are still going has not finished, so it is not unread yet.
+  if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
   if (readyToRead(row)) return 'done';
   if (row.chatStatus?.state === 'paused') return 'paused';
-  // Only a positive count is background work; null is "nobody measured".
-  if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
   if (typeof row.backgroundTasks === 'number' && row.backgroundTasks > 0) return 'background';
   if (row.pendingWake) return 'monitoring';
   return 'read';
