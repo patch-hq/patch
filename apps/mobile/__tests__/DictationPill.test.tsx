@@ -42,7 +42,7 @@ function begin(key: string, label: string, draft = false): void {
 }
 
 beforeEach(() => {
-  st()._reset();
+  useDictationSessionStore.setState(useDictationSessionStore.getInitialState(), true);
   __resetRouterMock();
 });
 

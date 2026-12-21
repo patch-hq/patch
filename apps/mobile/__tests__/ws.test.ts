@@ -33,6 +33,7 @@ import { remoteCallsOf, useVoiceStore } from '../src/stores/voiceStore';
 import { callRecord, clearCalls } from './testUtils/calls';
 import { callSurface } from '../src/lib/callSurface';
 import { useTerminalStore } from '../src/stores/terminalStore';
+import '../src/lib/outbox';
 import { useUiStore } from '../src/stores/uiStore';
 import { useOutageStore } from '../src/stores/outageStore';
 import { installFakeWebSocket, restoreWebSocket, FakeWebSocket } from './testUtils/fakeWebSocket';

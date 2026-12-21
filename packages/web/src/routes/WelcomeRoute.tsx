@@ -757,7 +757,6 @@ function QrCode({
 function Option({
   id,
   checked,
-  disabled,
   title,
   hint,
   warn = false,
@@ -765,7 +764,6 @@ function Option({
 }: {
   id: string;
   checked: boolean;
-  disabled?: boolean;
   title: string;
   hint?: string | undefined;
   /** Draw the hint as a warning. */
@@ -777,7 +775,6 @@ function Option({
       <input
         type="radio"
         checked={checked}
-        disabled={disabled}
         onChange={() => {
           if (!checked) onPick();
         }}

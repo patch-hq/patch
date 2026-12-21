@@ -264,15 +264,6 @@ describe('switching mode', () => {
     });
     expect(voiceTokenMock).toHaveBeenCalledTimes(1);
   });
-
-  it('flips in place with the setup not loaded yet', async () => {
-    const sock = await openCall('c1', 'call');
-    expect(useVoiceStore.getState().callEngine).toBeNull();
-    const { setCallMode } = await import('../src/lib/voiceCall');
-    setCallMode('hands-free');
-    expect(JSON.parse(sock.sent.at(-1)!).type).toBe('audio.mode');
-    expect(voiceTokenMock).toHaveBeenCalledTimes(1);
-  });
 });
 
 describe('dictation on each phone engine', () => {

@@ -191,7 +191,6 @@ function setCleanupDays(raw: string, current: number): void {
 function HourSelect(props: {
   label: string;
   value: number;
-  disabled?: boolean;
   testid: string;
   onChange: (hour: number) => void;
 }): JSX.Element {
@@ -199,7 +198,6 @@ function HourSelect(props: {
     <select
       aria-label={props.label}
       value={props.value}
-      disabled={props.disabled}
       data-testid={props.testid}
       onChange={(e) => props.onChange(Number(e.target.value))}
     >

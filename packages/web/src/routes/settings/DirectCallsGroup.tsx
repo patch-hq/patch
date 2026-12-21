@@ -295,7 +295,6 @@ function Steps({ report }: { report: SpeechEngineReport }): JSX.Element {
             stored={steps.sound}
             voice={steps.voice.value as string}
             catalog={undefined}
-            disabled={false}
             testid={id}
             onChange={(sound) => change({ step: 'sound', sound })}
           />
@@ -324,7 +323,6 @@ export function DirectCallRows(): JSX.Element {
 
 function ThresholdSlider({
   value,
-  disabled,
   min,
   max,
   step,
@@ -333,7 +331,6 @@ function ThresholdSlider({
   onCommit,
 }: {
   value: number;
-  disabled?: boolean;
   min: number;
   max: number;
   step: number;
@@ -356,7 +353,6 @@ function ThresholdSlider({
         max={max}
         step={step}
         value={shown}
-        disabled={disabled}
         aria-label={label}
         data-testid={testid}
         onChange={(e) => setDraft(Number(e.target.value))}

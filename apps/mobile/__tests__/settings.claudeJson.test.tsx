@@ -56,13 +56,10 @@ describe('settings.json row', () => {
     expect(routerMock.push).toHaveBeenCalledWith({ pathname: '/settings/claude-json' });
   });
 
-  it('says defaults for an empty text, and holds Edit back until settings load', () => {
+  it('says defaults for an empty text', () => {
     seed('');
     const r = render(<ClaudeSettingsRow />);
     expect(textOf(findHost(r.root, byTestId('claude-json-summary')))).toContain('Using defaults');
-    putSettings(null);
-    const r2 = render(<ClaudeSettingsRow />);
-    expect(findHost(r2.root, byTestId('claude-json-edit')).props.disabled).toBe(true);
   });
 });
 

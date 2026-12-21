@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { errorCopy } from '@patch/wire';
 
 const STORAGE_KEY = 'patch.tools.disabledByChat.v1';

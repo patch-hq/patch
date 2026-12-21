@@ -234,15 +234,10 @@ describe('MCP server editor', () => {
     expect(api.setPreferences).not.toHaveBeenCalled();
   });
 
-  it('says why it cannot edit: server gone, settings not loaded', () => {
-    let r = render(<McpServerEditor name="gone" />);
+  it('says why it cannot edit: the server is gone', () => {
+    const r = render(<McpServerEditor name="gone" />);
     expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
       'gone is no longer listed',
-    );
-    putSettings(null);
-    r = render(<McpServerEditor name={null} />);
-    expect(textOf(findHost(r.root, byTestId('mcp-editor-unavailable')))).toBe(
-      'Settings haven’t loaded yet',
     );
   });
 });

@@ -211,7 +211,6 @@ export function SoundSlider({
   low,
   high,
   format,
-  disabled,
   testid,
   onCommit,
 }: {
@@ -223,7 +222,6 @@ export function SoundSlider({
   low?: string;
   high?: string;
   format: (n: number) => string;
-  disabled?: boolean;
   testid: string;
   onCommit: (n: number) => void;
 }): JSX.Element {
@@ -245,7 +243,6 @@ export function SoundSlider({
         max={max}
         step={step}
         value={shown}
-        disabled={disabled}
         aria-label={label}
         aria-valuetext={format(shown)}
         data-testid={testid}
@@ -319,7 +316,6 @@ export function SoundControls({
   stored,
   voice,
   catalog,
-  disabled,
   testid,
   onChange,
 }: {
@@ -327,7 +323,6 @@ export function SoundControls({
   stored: SoundValues;
   voice: string;
   catalog: VoiceCatalogEntry | undefined;
-  disabled?: boolean;
   testid: string;
   onChange: (next: SoundValues) => void;
 }): JSX.Element {
@@ -345,7 +340,6 @@ export function SoundControls({
             <Row key={c.key} title={c.label} testid={`${id}-row`}>
               <Toggle
                 checked={values[c.key] === true}
-                disabled={disabled}
                 testid={id}
                 onChange={(on) => set(c.key, on)}
               />
@@ -364,7 +358,6 @@ export function SoundControls({
                 {...(c.low !== undefined ? { low: c.low } : {})}
                 {...(c.high !== undefined ? { high: c.high } : {})}
                 format={(n) => sliderText(c, n)}
-                disabled={disabled}
                 testid={id}
                 onCommit={(n) => set(c.key, n)}
               />
@@ -379,7 +372,6 @@ export function SoundControls({
                 options={c.options.map((o) => o.id)}
                 labels={Object.fromEntries(c.options.map((o) => [o.id, o.label]))}
                 value={values[c.key] as string}
-                disabled={disabled}
                 testid={id}
                 onChange={(next) => set(c.key, next)}
               />
@@ -393,7 +385,7 @@ export function SoundControls({
               items={catalog?.[c.list]}
               value={values[c.key] as string | undefined}
               placeholder={c.placeholder}
-              disabled={disabled || catalog === undefined}
+              disabled={catalog === undefined}
               testid={id}
               onChange={(next) => set(c.key, next)}
             />

@@ -16,7 +16,7 @@ import {
   actSync,
   actAsync,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { useOutageStore } from '../src/stores/outageStore';
 import { routerMock } from './stubs/expo-router';

@@ -16,6 +16,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
+import '../src/lib/outbox';
 import { api } from '../src/api/rest';
 import { mockClientApi } from './testUtils/mockClientApi';
 
