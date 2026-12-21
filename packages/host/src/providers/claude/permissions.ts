@@ -3,7 +3,7 @@ import { readSidecar, type DocMode } from '../../docSidecar.js';
 import { prompts, type PromptStore } from '../../promptStore.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
-import type { CanUseTool, Query } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseTool, HookCallbackMatcher, Query } from '@anthropic-ai/claude-agent-sdk';
 
 import { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
 
@@ -32,8 +32,8 @@ import { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
  * `Monitor` and `TaskStop` are the same trap by a different route: `Monitor`
  * starts a background script inside the turn's own process, so a host
  * restart kills the watcher silently — and even while it's alive, the host
- * has no pid for it (only an inherited output file, like the `Bash`
- * `run_in_background` case below), so `TaskStop` can't reliably end it either.
+ * has no pid for it (only an inherited output file), so `TaskStop` can't
+ * reliably end it either.
  * `patch_watch`/`patch_watch_stop` are the durable equivalent: the host
  * spawns the command directly, holds a real pid, and re-attaches across a
  * restart.
@@ -43,9 +43,8 @@ import { SdkEnvelope, SdkRunOptions } from '../../sdkBackend.js';
  * equivalent that reaches him.
  *
  * `disallowedTools` removes them from context entirely (SDK option semantics).
- * Note `Bash`'s `run_in_background` flag is handled separately, in
- * `buildCanUseTool` below — Bash stays allowed for everything else it does, so
- * a blanket disallow here would be wrong; only the one flag is dead.
+ * `Bash`'s own `run_in_background` flag is switched off in env.ts, and a command
+ * that detaches is refused by `detachRefusalHooks` below.
  */
 export const DISALLOWED_NATIVE_TOOLS = [
   'Agent',
@@ -63,25 +62,15 @@ export const DISALLOWED_NATIVE_TOOLS = [
 ] as const;
 
 /**
- * Native tools whose OWN backgrounding flag (`run_in_background: true`) is
- * disabled, per `buildCanUseTool` below. Keyed here rather than inline so the
- * deny check and its rationale live in one place. Native Agent/Task are
- * removed wholesale above; Patch's own patch_agent handles subagents.
- */
-const RUN_IN_BACKGROUND_TOOLS = new Set(['Bash']);
-
-/**
- * A Bash command that signals intent to outlive the agent turn: `nohup`,
- * `setsid` or `disown`. The per-turn claude process runs under
- * `systemd-run --scope` in the work slice (workSlice.ts), and that scope is torn
- * down when the TURN ends — a cgroup kill, so detaching from the process group
- * does not help. Background processes survive across tool calls inside one turn
- * (so a plain `&` is left alone) but die at turn end, and `pgrep -f` can match
- * the agent's own command line, making a dead process look alive.
+ * A Bash command that starts something meant to outlive it: `nohup`, `setsid` or
+ * `disown` where a command begins, or a backgrounded subshell `( … &)`. Nothing
+ * reports such a process back to the chat, so the agent would wait on a result
+ * that never comes; `patch_watch` is the host-owned way. A plain `&` that lives
+ * only as long as the command is left alone.
  */
 export function detachesFromBashCall(command: unknown): boolean {
   if (typeof command !== 'string') return false;
-  return /(^|[\s;&|(])(nohup|setsid|disown)(\s|$)/.test(command);
+  return /(^|[;&|(\n]|\$\()\s*(nohup|setsid|disown)\b|&\s*\)/m.test(command);
 }
 
 export function detachDenyMessage(store: PromptStore = prompts): string {
@@ -89,14 +78,29 @@ export function detachDenyMessage(store: PromptStore = prompts): string {
 }
 
 /**
- * The message shown to the AGENT (not the user) when it reaches for native
- * backgrounding. Doubles as the "point the agent at patch_watch" guidance this
- * codebase would otherwise need more system prompt for (patch appends only the
- * tools guidance, see the comment on `SHARED_OPTS`) — delivered
- * exactly when it's relevant instead of prepended to every turn.
+ * Refuses a detaching Bash command. A PreToolUse hook, not `canUseTool`, because the SDK skips
+ * `canUseTool` for ordinary calls under `bypassPermissions`, which is how most chats run.
  */
-export function backgroundToolDenyMessage(toolName: string, store: PromptStore = prompts): string {
-  return store.render('denial.background-tool', { tool: toolName });
+export function detachRefusalHooks(): HookCallbackMatcher[] {
+  return [
+    {
+      matcher: '^Bash$',
+      hooks: [
+        async (input) =>
+          detachesFromBashCall(
+            (input as { tool_input?: { command?: unknown } }).tool_input?.command,
+          )
+            ? {
+                hookSpecificOutput: {
+                  hookEventName: 'PreToolUse',
+                  permissionDecision: 'deny',
+                  permissionDecisionReason: detachDenyMessage(),
+                },
+              }
+            : {},
+      ],
+    },
+  ];
 }
 
 /**
@@ -113,10 +117,7 @@ export function disallowedToolsFor(opts: SdkRunOptions): string[] {
  * spec/14 § Document editor — Propose/Comment mode: `Edit`/`Write` on a `.md`
  * file whose sidecar mode is `propose` or `comment` is refused, naming the
  * mode, rather than landing a direct change the mode exists to prevent. A
- * fixed policy check, same reasoning (and same BEFORE-`onPermissionRequest`
- * placement) as the `run_in_background` one below — it must hold under
- * `bypassPermissions` too, not just whichever mode would otherwise escalate to
- * the user. `null` means this call is none of its business (not Edit/Write,
+ * fixed policy check, asked before `onPermissionRequest`. `null` means this call is none of its business (not Edit/Write,
  * not a `.md` path, or the mode is `change`) and falls through to the normal
  * gate. Reads the sidecar synchronously off disk — same process, same cost as
  * any other `fs` call on the chat's own folder.
@@ -162,16 +163,6 @@ export function docModeDenyMessage(
  * re-asking and the agent acting on a decision nobody made. Otherwise the
  * message is fixed unless the user typed a reason, which arrives as `denyMessage`
  * (spec/03 `chat.permission_response` `reason`).
- *
- * Also where `Bash`'s native `run_in_background` is refused outright,
- * BEFORE `onPermissionRequest` is even asked — this is a fixed host policy
- * (backgroundTaskStats.ts's "we can never get a pid for this" limitation), not
- * a per-mode approval decision, so it must not depend on whether the SDK would
- * have escalated an ordinary call to the user under this turn's permission
- * mode. `canUseTool` is the same choke point the SDK already escalates its own
- * rare safety-check calls through even under `auto`/`bypassPermissions` (see
- * the sensitive-file case in sdkBackend's mock), so a fixed policy check here
- * runs on the same terms.
  */
 export function buildCanUseTool(
   onPermissionRequest: NonNullable<SdkRunOptions['onPermissionRequest']>,
@@ -179,12 +170,6 @@ export function buildCanUseTool(
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
 ): CanUseTool {
   return async (toolName, input, sdkCtx) => {
-    if (RUN_IN_BACKGROUND_TOOLS.has(toolName) && input['run_in_background'] === true) {
-      return { behavior: 'deny', message: backgroundToolDenyMessage(toolName) };
-    }
-    if (toolName === 'Bash' && detachesFromBashCall(input['command'])) {
-      return { behavior: 'deny', message: detachDenyMessage() };
-    }
     const docDenial = denyForDocMode(toolName, input, cwd);
     if (docDenial !== null) return docDenial;
     const result = await onPermissionRequest({

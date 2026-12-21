@@ -20,7 +20,12 @@ import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
 
 import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
-import { buildCanUseTool, disallowedToolsFor, type LiveRun } from './permissions.js';
+import {
+  buildCanUseTool,
+  detachRefusalHooks,
+  disallowedToolsFor,
+  type LiveRun,
+} from './permissions.js';
 
 // Patch's only system-prompt content is the tools guidance it appends (`toolsPrompt.ts`,
 // visible and editable in Settings: principles.md § No hidden prompt content).
@@ -188,12 +193,18 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
   };
 }
 
-/** The SDK `hooks` option that runs `reload` at each tool boundary: a skill changed mid-turn is seen by the next step. */
-export function boundaryHooks(reload: () => Promise<void>): {
-  hooks: { PostToolBatch: HookCallbackMatcher[] };
-} {
+/**
+ * The SDK `hooks` option for an agent process: `reload` at each tool boundary, so a skill changed
+ * mid-turn is seen by the next step; the detach refusal; and the MCP supervisor's when there is one.
+ */
+export function agentHooks(
+  reload: () => Promise<void>,
+  sup: McpSupervisor | undefined,
+): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
+  const supervised = sup === undefined ? undefined : supervisorHooks(sup);
   return {
     hooks: {
+      PreToolUse: [...detachRefusalHooks(), ...(supervised?.PreToolUse ?? [])],
       PostToolBatch: [
         {
           hooks: [
@@ -203,22 +214,8 @@ export function boundaryHooks(reload: () => Promise<void>): {
             },
           ],
         },
+        ...(supervised?.PostToolBatch ?? []),
       ],
-    },
-  };
-}
-
-/** Merge supervisor hooks into a run's hook config, keeping boundary hooks. */
-export function withMcpSupervisor(
-  base: ReturnType<typeof boundaryHooks>,
-  sup: McpSupervisor | undefined,
-): ReturnType<typeof boundaryHooks> | { hooks: Record<string, HookCallbackMatcher[]> } {
-  if (sup === undefined) return base;
-  const h = supervisorHooks(sup);
-  return {
-    hooks: {
-      ...h,
-      PostToolBatch: [...base.hooks.PostToolBatch, ...h.PostToolBatch],
     },
   };
 }
@@ -359,7 +356,7 @@ export async function claudeQueryOptions(
       : {}),
     ...SHARED_OPTS,
     ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),
-    ...withMcpSupervisor(boundaryHooks(ctx.reloadSkills), ctx.sup),
+    ...agentHooks(ctx.reloadSkills, ctx.sup),
     disallowedTools: disallowedToolsFor(opts),
     env,
     mcpServers,

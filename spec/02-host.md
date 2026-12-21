@@ -1433,6 +1433,8 @@ Permissions follow the parent, not a separate mode: a subagent is stamped with t
 
 Work that genuinely outlives a turn belongs to the host. `patch_watch` starts a command the host owns: it runs in its own process group, its output is retained, and it survives the turn that started it and the chat going idle. `patch_watch_list` reports what is in flight, `patch_watch_output` reads what a run has produced so far, and `patch_watch_stop` ends one and everything it started. When a run finishes the host delivers the outcome into its chat as a turn, the same way a self-wake is delivered.
 
+It is the only way. The agent's own background running is switched off, and a Bash command that detaches something from itself (`nohup`, `setsid` or `disown` where a command begins, or a backgrounded subshell `( … &)`) is refused before it runs, in every permission mode, with a message pointing at `patch_watch`. Nothing reports a detached process back to the chat, so an agent that started one would wait on a result that never comes. A plain `&` that lives only as long as its command is allowed.
+
 A run is persisted per chat, so a host restart re-adopts it; one whose process did not survive the restart is reported as failed rather than left pending for ever. One that finished while no host was attached is delivered by the next host with its real exit code and output, exactly as if the host had been there, and a `wakeOnMatch` line printed meanwhile is delivered once, from the persisted scan offset. Runs ride on chat state, so a surface shows what a chat has in flight without asking the agent.
 
 ## Background task completions
@@ -1461,7 +1463,7 @@ One request stops any item, `chat.running_stop {chatId, itemId}`, and the host r
 
 ## Stray processes
 
-A chat can start work that no tracked tool knows about: `nohup long-thing &` inside a plain Bash call is neither a `patch_watch` task nor a refused background request. The shell exits, the process is adopted by init and keeps running. The host finds these so the user can see that something is running and stop it; they are items in the chat's running list (§ Running work).
+A chat can still start work that no tracked tool knows about: a script that detaches something itself is not refused (§ Background work). The shell exits, the process is adopted by init and keeps running. The host finds these so the user can see that something is running and stop it; they are items in the chat's running list (§ Running work).
 
 A chat's shell commands carry `PATCH_CHAT_ID` in their environment. An environment survives reparenting and `setsid`, where a process group or session does not, so it is the handle. A stray is a process carrying the chat's id whose parent is no longer one of the chat's own processes AND which has been adopted by init or a subreaper. The second condition is what keeps the agent process itself (parent: the host or the durable runner), its MCP servers and any command still running inside the tree out of the list.
 
