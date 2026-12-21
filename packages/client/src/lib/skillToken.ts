@@ -127,3 +127,14 @@ export function linkSkillTokens(text: string, knownNames: ReadonlySet<string>): 
     )
     .join('');
 }
+
+/**
+ * A skill's name as a sent message shows it (spec/14 § Skill chips in sent
+ * messages): `process-bits` → `Process bits`. Hyphens and underscores become
+ * spaces and the first letter is capitalised; nothing else changes, so a name
+ * with capitals of its own keeps them.
+ */
+export function skillLabel(name: string): string {
+  const spaced = name.replace(/[-_]+/g, ' ').trim();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}

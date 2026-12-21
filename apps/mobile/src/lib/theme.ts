@@ -156,6 +156,30 @@ export const radii = {
   pill: 999,
 } as const;
 
+/**
+ * A `/skill` chip's colours (spec/15 § Skill chips). One source for the composer's
+ * literal pill and the sent message's named pill, so both follow the palette together.
+ * `fill` is the composer's tinted pill; a sent message's pill sits on the message's own
+ * tint, so it takes `raised` with an `border` edge instead.
+ */
+export function skillChipColors(c: ThemeColors): {
+  fill: string;
+  raised: string;
+  border: string;
+  text: string;
+  providerText: string;
+  radius: number;
+} {
+  return {
+    fill: c.accentSoft,
+    raised: c.paperRaised,
+    border: c.accentSoft,
+    text: c.leaf,
+    providerText: c.amber,
+    radius: radii.pill,
+  };
+}
+
 /** The lift of a floating card (menu, picker) over the screen. */
 export const shadows = {
   popover: {
