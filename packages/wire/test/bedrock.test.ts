@@ -74,7 +74,6 @@ describe('Claude on Amazon Bedrock accounts (spec/10 § Backend credentials)', (
       updateAvailable: false,
       permissionModeDefault: 'default',
       defaultModel: 'claude-opus-5',
-      runsManager: false,
       backends: [],
       components: [],
       voiceLocal: { whisper: false, parakeet: false, kokoro: false },
