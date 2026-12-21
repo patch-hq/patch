@@ -4,6 +4,7 @@
 
 import { isHostAway } from './chat-status-label.js';
 import type { ChatStatusInfo } from './events.js';
+import { goalSetOpen, type GoalSetView } from './goals.js';
 
 export type DisplayBadge =
   | 'working'
@@ -42,6 +43,7 @@ export interface BadgeRow {
   runningAgents?: number | null;
   backgroundTasks?: number | null;
   pendingWake?: unknown;
+  goalSet?: Pick<GoalSetView, 'phase'> | null;
 }
 
 /** An agent message the account has not read. A row with no message or no mark is not unread. */
@@ -53,10 +55,16 @@ export function isUnread(row: Pick<BadgeRow, 'lastMessageSeq' | 'readSeq'>): boo
   );
 }
 
+/** A finished turn is only something to read once the chat's goal is met, ruled impossible or needs the user. */
+function readyToRead(row: BadgeRow): boolean {
+  return isUnread(row) && (!goalSetOpen(row.goalSet) || row.goalSet!.phase === 'needs_you');
+}
+
 /**
  * The badge for a row. What the chat is doing is the server's status alone; the
- * row adds the account's read mark and the quiet work the server reports. A
- * state the user must act on or wait out outranks an unread mark.
+ * row adds the account's read mark, the quiet work the server reports and the
+ * goal still being pursued. A state the user must act on or wait out outranks
+ * an unread mark.
  */
 export function deriveBadge(row: BadgeRow): DisplayBadge {
   switch (row.chatStatus?.state) {
@@ -70,7 +78,7 @@ export function deriveBadge(row: BadgeRow): DisplayBadge {
       return 'working';
   }
   if (isHostAway(row.chatStatus)) return 'away';
-  if (isUnread(row)) return 'done';
+  if (readyToRead(row)) return 'done';
   if (row.chatStatus?.state === 'paused') return 'paused';
   // Only a positive count is background work; null is "nobody measured".
   if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
