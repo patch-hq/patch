@@ -259,98 +259,6 @@
   transition: height 80ms linear;
   will-change: transform;
 }
-/* Continuous per-bar oscillation. The swing is small when quiet (idle breathing)
-   and opens up with the mic level, so the waveform reacts to the voice while
-   never sitting frozen. Each bar's negative animation-delay (set inline) offsets
-   its phase, making the pulse travel across the row. */
-@keyframes wave-osc {
-  0%,
-  100% {
-    transform: scaleY(calc(0.28 + var(--wave-level, 0) * 0.12));
-  }
-  50% {
-    transform: scaleY(calc(0.85 + var(--wave-level, 0) * 0.6));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .wave-bar {
-    animation: none;
-    transform: scaleY(calc(0.5 + var(--wave-level, 0) * 0.5));
-  }
-}
-
-.voice-permission {
-  position: fixed;
-  left: 50%;
-  bottom: 92px;
-  transform: translateX(-50%);
-  z-index: calc(var(--z-popover) + 1);
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  background: var(--bg-elevated);
-  border: 2px solid var(--accent);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  padding: var(--space-md) 18px;
-  max-width: 640px;
-}
-.vp-summary {
-  font-size: var(--text-min);
-  flex: 1 1 auto;
-}
-.vp-voicehint {
-  font-size: var(--text-min);
-  color: var(--ink-3);
-  white-space: nowrap;
-}
-.incoming-call-avatar {
-  position: relative;
-  width: 72px;
-  height: 72px;
-  margin: var(--space-lg) auto var(--space-xs);
-  border-radius: 50%;
-  background: var(--bg-elevated);
-  border: 2px solid var(--accent);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.incoming-call-avatar .ica-ring {
-  position: absolute;
-  inset: -7px;
-  border-radius: 50%;
-  border: 2px solid var(--accent);
-  opacity: 0.5;
-  animation: ripple 1.8s ease-out infinite;
-}
-.incoming-call-avatar .ica-initial {
-  font-family: var(--font-display);
-  font-style: italic;
-  font-size: 26px;
-  color: var(--accent-strong);
-}
-.incoming-call-name {
-  text-align: center;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  padding: 0 var(--space-lg);
-}
-
-/* chat-header voice-call button */
-.voice-call-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border: 1px solid var(--line);
-  background: var(--bg-elevated);
-  color: var(--ink-2);
-  border-radius: var(--radius);
-  padding: 5px 10px;
-  cursor: pointer;
-  font-size: var(--text-min);
-}
 /* ---------- Call bar (spec/07 § Session modes) ---------------------------- */
 /* A full-width strip in flow at the top of the shell for as long as a call or
    hands-free session runs, built of fixed slots (design/voice-bar-fullwidth):
@@ -698,11 +606,8 @@ button.cb-chat:focus-visible {
   position: absolute;
   top: 6px;
   left: 6px;
-  padding: 1px var(--space-sm);
-  border-radius: var(--radius-pill);
   background: var(--voice);
   color: var(--on-accent);
-  font-size: var(--text-min);
 }
 .meeting-btn.mm-live {
   background: var(--voice);

@@ -15,6 +15,7 @@ import {
   stagesDone,
   useJoin,
 } from '../../components/AddMachine.js';
+import { Tag } from '../../components/Tag.js';
 
 type View = 'list' | 'add';
 
@@ -74,9 +75,9 @@ export function MachinesStep({
             <br />
             <span className="machine-meta">This device</span>
           </span>
-          <span className="machine-chip">
+          <Tag tone="accent">
             <Check size={13} strokeWidth={2.5} /> Always
-          </span>
+          </Tag>
         </div>
         {added.map((h) => (
           <div className="machine-row" key={h.hostId} data-testid="machine-added">
@@ -88,9 +89,9 @@ export function MachinesStep({
               <br />
               <span className="machine-meta">{PLATFORM[h.host?.platform ?? ''] ?? 'Added'}</span>
             </span>
-            <span className="machine-chip">
+            <Tag tone="accent">
               <Check size={13} strokeWidth={2.5} /> {h.online ? 'Connected' : 'Added'}
-            </span>
+            </Tag>
           </div>
         ))}
         {failed ? (

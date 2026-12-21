@@ -90,11 +90,6 @@
   gap: 6px;
   margin: 0 0 14px;
 }
-.wh-chips .chip.selected {
-  background: var(--accent-tint);
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
 .wh-chip-new {
   border-style: dashed;
 }
@@ -168,18 +163,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-.wh-gchip,
-.wh-by {
-  padding: 1px 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-min);
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-.wh-by-bad {
-  color: var(--danger);
 }
 .wh-preset {
   color: var(--ink-3);
@@ -477,13 +460,6 @@
 }
 .wh-w-name {
   font-weight: 500;
-}
-.wh-kind {
-  padding: 1px 9px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  font-size: var(--text-min);
-  color: var(--ink-2);
 }
 .wh-w-d {
   margin: var(--space-xs) 0 0;

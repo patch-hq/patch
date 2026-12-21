@@ -6,6 +6,7 @@ import type { JSX } from 'react';
 import { ArrowUpRight, Check } from 'lucide-react';
 import { relativeTime } from '@patch/client';
 import { Markdown } from './Markdown.js';
+import { Tag } from './Tag.js';
 
 export interface ReportCardProps {
   title: string;
@@ -38,7 +39,7 @@ export function ReportCard({
       <header className="report-card-head">
         {inTranscript ? (
           <>
-            <span className="report-chip">Report</span>
+            <Tag tone="accent">Report</Tag>
             <span className="report-from" />
           </>
         ) : (

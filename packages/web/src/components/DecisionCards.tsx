@@ -200,7 +200,7 @@ function RefChip({
 }): JSX.Element {
   if (r.url !== undefined && !isWebLink(r.url)) {
     return (
-      <span className="dc-ref" data-testid="decision-ref">
+      <span className="chip dc-ref" data-testid="decision-ref">
         <Link2 size={14} aria-hidden />
         {r.label}
       </span>
@@ -209,7 +209,7 @@ function RefChip({
   if (r.url !== undefined) {
     return (
       <a
-        className="dc-ref"
+        className="chip dc-ref"
         data-testid="decision-ref"
         href={r.url}
         target="_blank"
@@ -223,7 +223,7 @@ function RefChip({
   if (r.pad !== undefined) {
     return (
       <OpenableLink
-        className="dc-ref"
+        className="chip dc-ref"
         data-testid="decision-ref"
         opens={{ kind: 'pad', padId: r.pad }}
         intent="add"
@@ -235,7 +235,7 @@ function RefChip({
   }
   return (
     <OpenableLink
-      className="dc-ref"
+      className="chip dc-ref"
       data-testid="decision-ref"
       opens={{ kind: 'file', chatId, path: r.path ?? '' }}
       intent="add"
@@ -253,7 +253,7 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
     // The Pad could not be read (deleted, or another chat's): the chip still opens it and says why.
     return (
       <OpenableLink
-        className="dc-ref failed"
+        className="chip dc-ref"
         data-testid="decision-ref"
         title={pad.error instanceof Error ? pad.error.message : String(pad.error)}
         opens={{ kind: 'pad', padId }}
@@ -270,7 +270,7 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
   const thumb = pad.data?.thumbUrl ?? null;
   return (
     <OpenableLink
-      className={thumb ? 'dc-pad' : 'dc-ref'}
+      className={thumb ? 'dc-pad' : 'chip dc-ref'}
       data-testid={thumb ? 'decision-pad' : 'decision-ref'}
       opens={{ kind: 'pad', padId }}
       intent="add"

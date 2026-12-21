@@ -25,6 +25,7 @@ import {
   stopCallVideo,
 } from '../lib/callVideo.js';
 import { errorCopy } from '@patch/wire';
+import { Tag } from './Tag.js';
 
 /** Whether this browser or app can share a screen. */
 function canShareScreen(): boolean {
@@ -181,9 +182,9 @@ export function CallVideoPreview(): JSX.Element | null {
         muted
         playsInline
       />
-      <span className="vb-video-chip" data-testid="voice-bar-video-chip">
+      <Tag className="vb-video-chip" data-testid="voice-bar-video-chip">
         {label}
-      </span>
+      </Tag>
       {video.source === 'camera' ? (
         <button
           type="button"

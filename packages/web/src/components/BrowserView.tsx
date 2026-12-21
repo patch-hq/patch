@@ -60,6 +60,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
 import { errorCopy } from '@patch/wire';
+import { Tag, type TagTone } from './Tag.js';
 
 /** A press that travels further than this on a touch screen scrolls instead of clicking. */
 const TOUCH_SLOP_PX = 8;
@@ -91,15 +92,21 @@ export const CHIP_LABEL: Record<DriveState, string> = {
   needs: 'Needs you',
 };
 
+const DRIVE_TONE: Record<DriveState, TagTone> = {
+  agent: 'accent',
+  user: 'permission',
+  needs: 'waiting',
+};
+
 export function DriveChip({ state, short }: { state: DriveState; short?: boolean }): JSX.Element {
   const label = short
     ? { agent: 'Agent', user: 'You', needs: 'Needs you' }[state]
     : CHIP_LABEL[state];
   return (
-    <span className={`bv-chip is-${state}`} data-testid="browser-drive-chip">
+    <Tag tone={DRIVE_TONE[state]} className="bv-chip" data-testid="browser-drive-chip">
       <i aria-hidden />
       {label}
-    </span>
+    </Tag>
   );
 }
 
@@ -124,7 +131,7 @@ export function DriveAction({
     return (
       <button
         type="button"
-        className="bv-pill is-dark"
+        className="chip selected"
         data-testid="browser-handoff-done"
         onClick={() =>
           sendBrowser({ type: 'patch.browser_handoff.control', chatId, handoffId, action: 'done' })
@@ -139,7 +146,7 @@ export function DriveAction({
     return (
       <button
         type="button"
-        className="bv-pill is-dark"
+        className="chip selected"
         data-testid="browser-hand-back"
         onClick={() => sendDrive(chatId, tabId, 'agent')}
       >
@@ -150,7 +157,7 @@ export function DriveAction({
   return (
     <button
       type="button"
-      className="bv-pill"
+      className="chip"
       data-testid="browser-take-over"
       onClick={() => {
         sendDrive(chatId, tabId, 'user');

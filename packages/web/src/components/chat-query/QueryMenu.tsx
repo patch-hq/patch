@@ -19,7 +19,7 @@ export function QueryMenu({
   return (
     <MenuButton
       className="cq-menu"
-      triggerClassName={`cq-trigger${active ? ' active' : ''}`}
+      triggerClassName={`chip${active ? ' selected' : ''}`}
       triggerTestId={`${testId}-trigger`}
       popup="dialog"
       popupClassName="cq-popup"

@@ -238,23 +238,6 @@ export function Disclosure({
   );
 }
 
-/** A state in a word: Online, Offline, Waiting for device. */
-export function Chip({
-  state,
-  children,
-  testid,
-}: {
-  state?: 'on' | 'wait';
-  children: ReactNode;
-  testid?: string;
-}): JSX.Element {
-  return (
-    <span className={`vs-chip${state ? ` ${state}` : ''}`} data-testid={testid}>
-      {children}
-    </span>
-  );
-}
-
 /** A one-line statement inside a card: "Mac hasn't reported yet". */
 export function Note({ children, testid }: { children: ReactNode; testid?: string }): JSX.Element {
   return (
