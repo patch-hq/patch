@@ -15,8 +15,7 @@ import { FluxEagerRow, DirectCallRows } from './DirectCallsGroup.js';
 import { HooksGroups } from './HooksGroups.js';
 import { HostAddRow, HostsListRows } from './HostsRows.js';
 import { IdentityCloudflareGroup, IdentityStatusRow } from './IdentityRows.js';
-import { ManagerHomeRows } from './ManagerHomeGroup.js';
-import { ManagerFinishedStatusRow, ManagerSessionRow } from './ManagerRows.js';
+import { ManagerFinishedStatusRow, ManagerHomeRow, ManagerSessionRow } from './ManagerRows.js';
 import { McpBuiltinGroup, McpServersGroup } from './McpGroups.js';
 import { MemoryBrowser } from './MemoriesRows.js';
 import { MeetingEngineKeysRow, MeetingNamesRow } from './MeetingsRows.js';
@@ -84,7 +83,7 @@ export const CUSTOM_ROWS = {
   'memories-browser': { group: MemoryBrowser },
   'prompts-editor': { group: PromptsEditor },
 
-  'manager-home': ManagerHomeRows,
+  'manager-home': ManagerHomeRow,
   'manager-finished-status': ManagerFinishedStatusRow,
   'manager-session': ManagerSessionRow,
 

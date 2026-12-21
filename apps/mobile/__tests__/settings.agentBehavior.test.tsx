@@ -98,7 +98,6 @@ beforeEach(() => {
   resetHosts();
   reportHost('d1', {
     hostName: 'laptop',
-    runsManager: true,
     harnessToolsPromptDefault: 'Use patch tools.',
     harnessSystemPrompt: '',
     questionExpiry: true,

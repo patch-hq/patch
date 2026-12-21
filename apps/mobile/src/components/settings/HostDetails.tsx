@@ -2,10 +2,16 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version,
 // the optional components, Files and Terminal when enabled, and removing it.
 
-import { usePresenceStore, type HostPresence, useExperimental, archLabel } from '@patch/client';
+import {
+  usePresenceStore,
+  useChatStore,
+  type HostPresence,
+  useExperimental,
+  archLabel,
+} from '@patch/client';
 import React from 'react';
 import { useRouter } from 'expo-router';
-import { hostIssues, type HostIssue } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, hostIssues, type HostIssue } from '@patch/wire';
 import { api, ApiError } from '../../api/rest';
 import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { useTheme } from '../../lib/theme';
@@ -227,8 +233,7 @@ function HostTools({ host }: { host: HostPresence }): React.ReactElement | null 
 /**
  * Remove this host from the account (`DELETE /api/hosts/:hostId`). Its
  * credential is revoked, so it cannot reconnect without being paired again —
- * asked first. The Manager never moves by itself (spec/06 § Changing home): its
- * home is removed only after the user has chosen another one.
+ * asked first. The Manager's host is removed only after the Manager has moved.
  */
 function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
   const router = useRouter();
@@ -252,26 +257,20 @@ function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
     const others = Object.keys(usePresenceStore.getState().hosts).filter(
       (id) => id !== host.hostId,
     );
-    if (others.length > 0) {
-      let home: string | null;
-      try {
-        home = (await api.managerHome()).hostId;
-      } catch (e) {
-        reportFailure('remove', e);
-        return;
+    if (
+      others.length > 0 &&
+      useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.hostId === host.hostId
+    ) {
+      if (
+        await confirm(
+          `${name} is the Manager's home`,
+          'Choose new home',
+          `Choose a new home for the Manager before removing ${name}.`,
+        )
+      ) {
+        router.push({ pathname: '/settings/[page]', params: { page: 'manager' } });
       }
-      if (home === host.hostId) {
-        if (
-          await confirm(
-            `${name} is the Manager's home`,
-            'Choose new home',
-            `Choose a new home for the Manager before removing ${name}.`,
-          )
-        ) {
-          router.push({ pathname: '/settings/[page]', params: { page: 'manager' } });
-        }
-        return;
-      }
+      return;
     }
     confirmDestructive({
       title: `Remove ${name}?`,

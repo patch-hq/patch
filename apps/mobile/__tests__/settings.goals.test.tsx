@@ -46,7 +46,7 @@ beforeEach(() => {
     }));
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: CATALOGUE });
   resetHosts();
-  reportHost('home', { hostName: 'laptop', runsManager: true });
+  reportHost('home', { hostName: 'laptop' });
   seedSettings();
 });
 

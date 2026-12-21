@@ -3959,7 +3959,6 @@ usePresenceStore.getState().setHosts([
       permissionModeDefault: 'auto',
       toolPromptDefaults: { patch_peek: 'Built-in peek description.' },
       defaultModel: 'claude-opus-5',
-      runsManager: true,
       backends: [],
       components: [],
       questionExpiry: true,
@@ -4023,7 +4022,7 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
       hostId: 'd2',
       online: true,
       lastSeenAt: Date.now(),
-      host: home?.host ? { ...home.host, hostId: 'd2', hostName: 'mac', runsManager: false } : null,
+      host: home?.host ? { ...home.host, hostId: 'd2', hostName: 'mac' } : null,
       accounts: [
         {
           hostId: 'd2',

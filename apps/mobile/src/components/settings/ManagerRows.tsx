@@ -1,11 +1,37 @@
-// The Manager's own rows on Settings → Manager (spec/06 § Finished chats, § Bounded context).
+// The Manager's own rows on Settings → Manager: its home, finished chats and session
+// (spec/06 § Finished chats, § Bounded context).
 
 import React from 'react';
+import { useRouter } from 'expo-router';
+import { hostNameOf, useChatRow, usePresenceStore } from '@patch/client';
 import { SPECIAL_THREAD_IDS, count, finishedStatusLine } from '@patch/wire';
 import { api } from '../../api/rest';
 import { Row } from '../ui/Row';
 import { SettingsButton } from './ui';
 import { reportFailure } from '../../lib/dialogs';
+
+/** Home → the host and folder the Manager chat lives in; Move is the ordinary chat move. */
+export function ManagerHome(): React.ReactElement {
+  const router = useRouter();
+  const row = useChatRow(SPECIAL_THREAD_IDS.manager);
+  const host = usePresenceStore((s) => (row ? s.hosts[row.hostId] : undefined));
+  const sub = row ? `${host ? hostNameOf(host, row.hostId) : row.hostId} · ${row.folder}` : '';
+  return (
+    <Row
+      testID="manager-home"
+      title="Home host"
+      subtitle={sub}
+      right={
+        <SettingsButton
+          label="Move…"
+          testID="manager-home-move"
+          disabled={!row}
+          onPress={() => router.push(`/chats/${SPECIAL_THREAD_IDS.manager}/move`)}
+        />
+      }
+    />
+  );
+}
 
 /** What is waiting for the Manager and when the last delivery went (spec/06 § Finished chats). */
 function useFinishedStatusLine(): string {
