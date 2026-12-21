@@ -30,6 +30,7 @@ import { filterRows, type FolderRecent } from '../lib/folderPicker';
 import { radii, space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
 import { Spinner } from './ui/Spinner';
+import { EmptyState } from './EmptyState';
 
 interface PickerHost {
   hostId: string;
@@ -183,7 +184,6 @@ export function FolderPickerSheet({
   const name = { ...typography.rowTitle, color: colors.ink };
   const sub = { ...typography.meta, color: colors.ink3 };
   const action = { ...typography.rowTitle, color: colors.leaf };
-  const note = { ...typography.secondary, color: colors.ink3, padding: space.lg };
   const errorText = { ...typography.secondary, color: colors.red, padding: space.lg };
 
   const iconButton = {
@@ -385,9 +385,10 @@ export function FolderPickerSheet({
             {error}
           </Text>
         ) : entries.length === 0 ? (
-          <Text style={note}>
-            {browsedDir ? 'No subfolders here.' : 'Nothing to browse. Type a path instead.'}
-          </Text>
+          <EmptyState
+            icon={Folder}
+            title={browsedDir ? 'No subfolders here.' : 'Nothing to browse. Type a path instead.'}
+          />
         ) : (
           entries.map((e) => (
             <Pressable
@@ -457,9 +458,11 @@ export function FolderPickerSheet({
     body = (
       <>
         {rows.length === 0 ? (
-          <Text testID="folder-sheet-empty" style={note}>
-            {query.trim() ? 'No matching projects' : 'No recent projects'}
-          </Text>
+          <EmptyState
+            testID="folder-sheet-empty"
+            icon={Folder}
+            title={query.trim() ? 'No matching projects' : 'No recent projects'}
+          />
         ) : (
           rows.map((r) => {
             const on = selected?.hostId === r.hostId && selected.folder === r.folder;

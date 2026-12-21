@@ -2,6 +2,7 @@
 // Tapping anywhere on it is `onPress`; each `actions` entry is its own 32dp button.
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
+import type { LucideIcon } from 'lucide-react-native';
 import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 
 export type BannerTone = 'info' | 'warn' | 'danger' | 'muted';
@@ -18,6 +19,7 @@ export function Banner({
   tone,
   lines,
   dot = false,
+  icon: Icon,
   onPress,
   disabled = false,
   actions = [],
@@ -27,6 +29,8 @@ export function Banner({
   lines: readonly string[];
   /** A status dot before the text: the strip reports a live condition. */
   dot?: boolean;
+  /** A glyph before the text, in place of the dot. */
+  icon?: LucideIcon;
   onPress?: () => void;
   disabled?: boolean;
   actions?: readonly BannerAction[];
@@ -40,6 +44,7 @@ export function Banner({
   }[tone];
   const body = (
     <>
+      {Icon ? <Icon size={18} color={palette.ink} /> : null}
       {dot ? (
         <View
           testID={`${testID}-dot`}

@@ -249,6 +249,7 @@ export function ModelPicker({
           <ScrollView>
             {catalog.models.map((m) => (
               <PressableRow
+                popover
                 key={m.id}
                 testID={`new-chat-model-option-${m.id}`}
                 label={m.label}

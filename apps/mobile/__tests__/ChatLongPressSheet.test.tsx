@@ -54,12 +54,10 @@ vi.mock('../src/lib/voiceNote', () => ({ startVoiceNote: startVoiceNoteSpy }));
 
 import {
   ChatLongPressSheet,
-  deleteChatRow,
   showChatLongPressSheet,
   showChatSnoozeSheet,
-  toggleArchive,
-  togglePin,
 } from '../src/components/ChatLongPressSheet';
+import { deleteChatRow, toggleArchive, togglePin } from '../src/lib/chatRowActions';
 import { toastText } from './helpers/errorTitle';
 
 function row(overrides: Partial<ChatRow> = {}): ChatRow {

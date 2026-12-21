@@ -113,7 +113,7 @@ function NameField({
         returnKeyType="done"
         style={{ ...typography.body, color: colors.ink, paddingVertical: space.sm }}
       />
-      <PressableRow bleed testID={`${testID}-save`} label={saveLabel} onPress={commit} />
+      <PressableRow testID={`${testID}-save`} label={saveLabel} onPress={commit} />
     </View>
   );
 }
@@ -158,7 +158,6 @@ export function TaskSheets(): React.ReactElement | null {
         <>
           {areas.map((a) => (
             <PressableRow
-              bleed
               key={a.id}
               testID={`task-area-${a.id}`}
               label={a.name}
@@ -177,23 +176,20 @@ export function TaskSheets(): React.ReactElement | null {
       body = (
         <>
           <PressableRow
-            bleed
             testID="task-sheet-rename"
-            icon={<Pencil size={18} color={colors.ink2} />}
+            icon={Pencil}
             label="Rename"
             onPress={() => setPage('rename')}
           />
           <PressableRow
-            bleed
             testID="task-sheet-move"
-            icon={<FolderInput size={18} color={colors.ink2} />}
+            icon={FolderInput}
             label="Move to area"
             onPress={() => setPage('pick-area')}
           />
           <PressableRow
-            bleed
             testID="task-sheet-delete"
-            icon={<Trash2 size={18} color={colors.red} />}
+            icon={Trash2}
             label="Delete task"
             destructive
             onPress={() => {
@@ -225,16 +221,14 @@ export function TaskSheets(): React.ReactElement | null {
       body = (
         <>
           <PressableRow
-            bleed
             testID="area-sheet-rename"
-            icon={<Pencil size={18} color={colors.ink2} />}
+            icon={Pencil}
             label="Rename"
             onPress={() => setPage('rename')}
           />
           <PressableRow
-            bleed
             testID="area-sheet-delete"
-            icon={<Trash2 size={18} color={colors.red} />}
+            icon={Trash2}
             label="Delete area"
             destructive
             onPress={() => {
@@ -273,7 +267,6 @@ export function TaskSheets(): React.ReactElement | null {
               <SectionLabel text={a.name} />
               {inArea.map((t) => (
                 <PressableRow
-                  bleed
                   key={t.id}
                   testID={`move-task-${t.id}`}
                   label={t.name}
@@ -297,15 +290,13 @@ export function TaskSheets(): React.ReactElement | null {
           }}
         />
         <PressableRow
-          bleed
           testID="move-task-new"
-          icon={<Plus size={18} color={colors.ink2} />}
+          icon={Plus}
           label="New task…"
           onPress={() => setPage('new-task')}
         />
         {currentTask !== null ? (
           <PressableRow
-            bleed
             testID="move-task-out"
             label="Take out of task"
             onPress={() => {
@@ -356,7 +347,6 @@ function NewTaskPage({
       {areas.map((a) => (
         <View key={a.id} style={{ opacity: name === '' ? 0.4 : 1 }}>
           <PressableRow
-            bleed
             testID={`move-task-new-in-${a.id}`}
             label={a.name}
             onPress={() => {

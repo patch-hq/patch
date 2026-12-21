@@ -31,14 +31,8 @@ import { CardRule, cardGap, cardSlice } from './chats/Card';
 import { chatStatusLabel, deriveBadge, rowBack, snoozeStateLine } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { confirmArchive } from '../lib/confirmArchive';
-import {
-  unsnoozeChat,
-  showChatLongPressSheet,
-  showChatSnoozeSheet,
-  showHiddenChat,
-  toggleArchive,
-  togglePin,
-} from './ChatLongPressSheet';
+import { setChatHidden, toggleArchive, togglePin, unsnoozeChat } from '../lib/chatRowActions';
+import { showChatLongPressSheet, showChatSnoozeSheet } from './ChatLongPressSheet';
 
 interface Props {
   row: ChatRowT;
@@ -139,7 +133,7 @@ const RowTrays = React.memo(function RowTrays({
           label="Show chat"
           onPress={() => {
             closeTray();
-            showHiddenChat(getRow().chatId);
+            setChatHidden(getRow().chatId, false);
           }}
         />
       ) : (

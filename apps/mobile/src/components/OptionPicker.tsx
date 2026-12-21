@@ -167,6 +167,7 @@ export function OptionPicker({
                       </Text>
                     ) : null}
                     <PressableRow
+                      popover
                       testID={`${testID}-option-${o.id === '' ? 'default' : o.id}`}
                       label={o.label}
                       current={active}

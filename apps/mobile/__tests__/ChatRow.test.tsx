@@ -28,13 +28,8 @@ import { ChatRowItem, useSettledPreview } from '../src/components/ChatRow';
 import { type ChatRow as ChatRowT, useChatStore } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import {
-  unsnoozeChat,
-  showChatLongPressSheet,
-  showChatSnoozeSheet,
-  toggleArchive,
-  togglePin,
-} from '../src/components/ChatLongPressSheet';
+import { showChatLongPressSheet, showChatSnoozeSheet } from '../src/components/ChatLongPressSheet';
+import { unsnoozeChat, toggleArchive, togglePin } from '../src/lib/chatRowActions';
 import { fonts, lightColors, radii, typography } from '../src/lib/theme';
 import { compactTime } from '../src/lib/compactTime';
 
@@ -56,6 +51,9 @@ const byPreview = (i: { props: { style?: { marginTop?: number } } }): boolean =>
 vi.mock('../src/components/ChatLongPressSheet', () => ({
   showChatLongPressSheet: vi.fn(),
   showChatSnoozeSheet: vi.fn(),
+}));
+vi.mock('../src/lib/chatRowActions', () => ({
+  setChatHidden: vi.fn(),
   toggleArchive: vi.fn(),
   togglePin: vi.fn(),
   unsnoozeChat: vi.fn(),

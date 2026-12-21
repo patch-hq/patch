@@ -34,7 +34,7 @@ import {
 } from '@patch/wire';
 import { type ChatRow, type ProviderContextEntry, formatWakeCountdown } from '@patch/client';
 import { cancelWake, writeGoal, writeReminder } from '../../../lib/chatMeta';
-import { showHiddenChat, toggleArchive, unsnoozeChat } from '../../ChatLongPressSheet';
+import { setChatHidden, toggleArchive, unsnoozeChat } from '../../../lib/chatRowActions';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { GoalRow } from '../../goal/GoalRow';
 import { TasksDetail } from './details/TasksDetail';
@@ -222,7 +222,7 @@ const DRESS: Record<string, (ctx: AboutContext) => Dress> = {
     }),
   hidden: ({ row }) =>
     dress(EyeOff, 'status-hidden', {
-      actions: [{ id: 'show', label: 'Show', onPress: () => showHiddenChat(row.chatId) }],
+      actions: [{ id: 'show', label: 'Show', onPress: () => setChatHidden(row.chatId, false) }],
     }),
   snoozed: ({ row }) =>
     dress(Clock, 'status-snoozed', {

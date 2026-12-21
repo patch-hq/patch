@@ -11,7 +11,7 @@
 
 import React from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { ChevronLeft } from 'lucide-react-native';
+import { ChevronLeft, GitFork } from 'lucide-react-native';
 import { modelHasCapability, type ChatBranch } from '@patch/wire';
 import {
   permissionResponses,
@@ -31,6 +31,7 @@ import { useGoBack } from '../lib/goBack';
 import { ChatMarkdown } from './ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 import { Spinner } from './ui/Spinner';
+import { EmptyState } from './EmptyState';
 
 interface BranchHistoryEvent {
   seq: number;
@@ -174,9 +175,7 @@ export function SideThreadsScreen({ chatId }: { chatId: string }): React.ReactEl
       ) : activeBranch ? (
         <ThreadPane chatId={chatId} branch={activeBranch} />
       ) : (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.ink3 }}>No side threads yet</Text>
-        </View>
+        <EmptyState icon={GitFork} title="No side threads yet" />
       )}
     </View>
   );
