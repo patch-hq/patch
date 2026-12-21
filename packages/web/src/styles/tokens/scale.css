@@ -25,14 +25,6 @@
      may sit at --text-min; the thing you have to hit may not. */
   --tap-min: 44px;
 
-  /* Corners. */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius: 10px;
-  --radius-lg: 16px;
-  --radius-pill: 999px;
-
   /* Layers. A z-index of 10 or less orders things inside one component; anything
      that has to sit above other components takes one of these, plus a small
      offset where two things in the same layer must stack. */

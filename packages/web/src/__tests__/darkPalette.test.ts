@@ -22,18 +22,7 @@
 //     both.
 
 import { describe, it, expect } from 'vitest';
-import { readAppCss } from '../styles/readAppCss.js';
-
-const css = readAppCss();
-
-/** The body of a top-level palette block, by its selector. */
-function paletteBlock(selector: string): string {
-  const at = css.indexOf(selector);
-  expect(at, `${selector} not found`).toBeGreaterThan(-1);
-  const open = css.indexOf('{', at);
-  const close = css.indexOf('}', open);
-  return css.slice(open + 1, close);
-}
+import { paletteBlock } from '../styles/readAppCss.js';
 
 /** Every `--token: value;` declaration in a block body, comments stripped. */
 function tokensOf(block: string): Map<string, string> {
@@ -45,21 +34,10 @@ function tokensOf(block: string): Map<string, string> {
   return out;
 }
 
-const LIGHT = tokensOf(paletteBlock(':root {'));
-const DARK_EXPLICIT = tokensOf(paletteBlock(":root[data-theme='dark'] {"));
-const DARK_MEDIA = tokensOf(paletteBlock(':root:not([data-theme]) {'));
+const LIGHT = tokensOf(paletteBlock('light'));
+const DARK = tokensOf(paletteBlock('dark'));
 
-describe('the two dark palette blocks are one palette', () => {
-  it('declares exactly the same set of tokens in both', () => {
-    expect([...DARK_MEDIA.keys()].sort()).toEqual([...DARK_EXPLICIT.keys()].sort());
-  });
-
-  it('gives every token the same value in both', () => {
-    for (const [token, value] of DARK_EXPLICIT) {
-      expect(DARK_MEDIA.get(token), `${token} drifted between the two dark blocks`).toBe(value);
-    }
-  });
-
+describe('the dark palette is complete', () => {
   // A COLOUR that exists in light but not dark falls through to the light value
   // — a bright surface or a black-on-black label for everyone on dark only. The
   // scheme-independent scalars in `:root` (radii, --text-min, --tap-min,
@@ -67,7 +45,7 @@ describe('the two dark palette blocks are one palette', () => {
   it('gives every light colour a dark value', () => {
     for (const [token, value] of LIGHT) {
       if (!/^(#|rgba?\(|var\()/.test(value)) continue;
-      expect(DARK_EXPLICIT.has(token), `${token} has no dark value`).toBe(true);
+      expect(DARK.has(token), `${token} has no dark value`).toBe(true);
     }
   });
 });
@@ -107,7 +85,7 @@ function contrast(fg: string, bg: string): number {
 }
 
 function dark(token: string): string {
-  const v = DARK_EXPLICIT.get(token);
+  const v = DARK.get(token);
   expect(v, `${token} missing from the dark palette`).toBeDefined();
   return v as string;
 }

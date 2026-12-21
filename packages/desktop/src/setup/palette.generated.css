@@ -1,0 +1,32 @@
+/* Generated from packages/web/src/styles/tokens/tokens.json by scripts/gen-tokens.mjs. Do not edit. */
+:root {
+  color-scheme: light dark;
+  --bg-app: #f2f0ea;
+  --bg-elevated: #ffffff;
+  --bg-soft: #f4f2eb;
+  --ink: #1b1813;
+  --ink-3: #645c50;
+  --line: #ddd6c6;
+  --accent: #46802f;
+  --accent-strong: #356026;
+  --accent-tint: #e7f0dd;
+  --on-accent: #ffffff;
+  --danger: #b4462f;
+  --danger-tint: rgba(180, 70, 47, 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-app: #191817;
+    --bg-elevated: #2d2b28;
+    --bg-soft: #262421;
+    --ink: #efede9;
+    --ink-3: #928d84;
+    --line: #4a463f;
+    --accent: #77a966;
+    --accent-strong: #95c186;
+    --accent-tint: #252e1f;
+    --on-accent: #0f1a08;
+    --danger: #cd7e70;
+    --danger-tint: rgba(205, 126, 112, 0.14);
+  }
+}

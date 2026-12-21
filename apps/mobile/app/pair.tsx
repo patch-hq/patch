@@ -92,7 +92,7 @@ export default function Pair(): React.ReactElement {
   const signedOut = why ? (
     <Text
       testID="pair-signed-out"
-      style={{ color: colors.amber, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
+      style={{ color: colors.waiting, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
     >
       Signed out. {why} Scan a new code to link it again.
     </Text>
@@ -136,7 +136,7 @@ export default function Pair(): React.ReactElement {
       testID="pair-problem"
       accessibilityRole="alert"
       style={{
-        color: colors.amber,
+        color: colors.waiting,
         fontFamily: fonts.bodyMedium,
         fontSize: 15,
         marginTop: space.sm,

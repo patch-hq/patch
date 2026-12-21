@@ -29,37 +29,7 @@
         font-weight: 300 900;
         src: url(./figtree.woff2) format('woff2-variations');
       }
-      :root {
-        color-scheme: light dark;
-        --bg: #f2f0ea;
-        --card: #ffffff;
-        --ink: #1b1813;
-        --ink-3: #645c50;
-        --line: #ddd6c6;
-        --bg-soft: #ebe7dc;
-        --danger-tint: #f6e3dd;
-        --accent: #46802f;
-        --accent-strong: #356026;
-        --accent-tint: #e7f0dd;
-        --on-accent: #ffffff;
-        --danger: #b4462f;
-      }
-      @media (prefers-color-scheme: dark) {
-        :root {
-          --bg: #191817;
-          --card: #2d2b28;
-          --ink: #efede9;
-          --ink-3: #928d84;
-          --line: #4a463f;
-          --bg-soft: #34312d;
-          --danger-tint: #3b2620;
-          --accent: #77a966;
-          --accent-strong: #8fbf7d;
-          --accent-tint: #2b3726;
-          --on-accent: #10140e;
-          --danger: #e07a62;
-        }
-      }
+      /* @palette */
       * {
         box-sizing: border-box;
       }
@@ -72,7 +42,7 @@
         display: grid;
         place-items: center;
         padding: 48px 24px;
-        background: var(--bg);
+        background: var(--bg-app);
         color: var(--ink);
         font:
           16px/1.45 'Figtree Variable',
@@ -96,7 +66,7 @@
         padding: 32px 36px 24px;
         border: 1px solid var(--line);
         border-radius: 18px;
-        background: var(--card);
+        background: var(--bg-elevated);
         box-shadow: 0 1px 2px rgba(27, 24, 19, 0.06);
         -webkit-app-region: no-drag;
       }
@@ -133,7 +103,7 @@
         padding: 14px 16px;
         border: 1px solid var(--line);
         border-radius: 12px;
-        background: var(--card);
+        background: var(--bg-elevated);
         cursor: pointer;
       }
       .choice:hover {
@@ -169,7 +139,7 @@
         padding: 10px 12px;
         border: 1px solid var(--line);
         border-radius: 10px;
-        background: var(--card);
+        background: var(--bg-elevated);
         font-size: 15px;
       }
       textarea {
@@ -248,7 +218,7 @@
           monospace;
         border: 1px solid var(--line);
         border-radius: 10px;
-        background: var(--card);
+        background: var(--bg-elevated);
         text-transform: uppercase;
       }
       .code input:not(:placeholder-shown) {
@@ -289,7 +259,7 @@
         font-weight: 500;
         border: 1px solid var(--line);
         border-radius: 8px;
-        background: var(--card);
+        background: var(--bg-elevated);
         cursor: pointer;
       }
       .cmd button.copied {
@@ -337,7 +307,7 @@
       }
       .secondary {
         border-color: var(--line);
-        background: var(--card);
+        background: var(--bg-elevated);
         color: var(--ink);
         font-weight: 500;
       }

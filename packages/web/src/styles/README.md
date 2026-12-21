@@ -9,13 +9,13 @@ cascade order. Nothing else goes in it.
 Imported in this order, so a later layer overrides an earlier one at the same
 specificity.
 
-| Folder        | Holds                                                                                                                                                                                    |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tokens/`     | `color.css` (light, dark and fixed palettes, shadows) and `scale.css` (type, fonts, corners, layers, layout sizes)                                                                       |
-| `base/`       | the reset, scrollbars, body text, `.display` and `.mono`                                                                                                                                 |
-| `primitives/` | reusable pieces with no feature in their name: buttons, chips, menus, modals, tooltips, toasts, banners, status badges, page heads, setting rows, toggles, the date-time field, markdown |
-| `shell/`      | the frame every route sits in: window chrome, panes and tabs, the sidebar, the menu bar                                                                                                  |
-| `features/`   | one folder or file per feature, named after it                                                                                                                                           |
+| Folder        | Holds                                                                                                                                                                                                                                                                                                     |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tokens/`     | `tokens.json` (the source of the themed colours, shadows, corners and spacing, for web, the phone and the desktop's first-run page), `tokens.generated.css` (its web output; `node scripts/gen-tokens.mjs` rewrites it), `color.css` (fixed palettes) and `scale.css` (type, fonts, layers, layout sizes) |
+| `base/`       | the reset, scrollbars, body text, `.display` and `.mono`                                                                                                                                                                                                                                                  |
+| `primitives/` | reusable pieces with no feature in their name: buttons, chips, menus, modals, tooltips, toasts, banners, status badges, page heads, setting rows, toggles, the date-time field, markdown                                                                                                                  |
+| `shell/`      | the frame every route sits in: window chrome, panes and tabs, the sidebar, the menu bar                                                                                                                                                                                                                   |
+| `features/`   | one folder or file per feature, named after it                                                                                                                                                                                                                                                            |
 
 ## Using the primitives
 
@@ -42,7 +42,7 @@ modifier, not in a one-off.
 
 - Every file is imported exactly once, in layer order.
 - No file over 1200 lines; split a big one by component.
-- Colours come from `tokens/color.css`. A shade of a token is
+- Colours come from `tokens/tokens.json` (themed) or `tokens/color.css` (fixed). A shade of a token is
   `color-mix(in srgb, var(--token) N%, transparent)`.
 - UI text sizes come from the type scale (`--text-min` to `--text-lg`); only
   display headings above 18px set their own size.

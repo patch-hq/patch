@@ -297,7 +297,7 @@ describe('mobile Settings → Providers — the shared accounts', () => {
           i.props.style?.width !== undefined,
       );
     expect(fill('account-claude-code-a-usage-session').props.style.backgroundColor).toBe(
-      lightColors.amber,
+      lightColors.waiting,
     );
     act(() => r.unmount());
     report({

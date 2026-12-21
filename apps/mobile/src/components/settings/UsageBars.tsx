@@ -20,7 +20,7 @@ export function UsageBars({
   testID: string;
 }): React.ReactElement {
   const colors = useTheme();
-  const fill = { ok: colors.leaf, warn: colors.amber, blocked: colors.red };
+  const fill = { ok: colors.leaf, warn: colors.waiting, blocked: colors.red };
   if (usage === undefined) {
     return (
       <View testID={testID} style={{ marginTop: space.xs }}>

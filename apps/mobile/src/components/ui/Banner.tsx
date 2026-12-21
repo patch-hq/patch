@@ -38,7 +38,7 @@ export function Banner({
   const colors = useTheme();
   const palette = {
     info: { ground: colors.accentTint, ink: colors.leafSoft, button: colors.paperRaised },
-    warn: { ground: colors.amberTint, ink: colors.amber, button: colors.paperRaised },
+    warn: { ground: colors.amberTint, ink: colors.waiting, button: colors.paperRaised },
     danger: { ground: colors.dangerTint, ink: colors.red, button: colors.paperRaised },
     muted: { ground: colors.paperRaised, ink: colors.ink3, button: colors.paper },
   }[tone];

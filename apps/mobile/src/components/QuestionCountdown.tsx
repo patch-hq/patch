@@ -50,7 +50,7 @@ export function QuestionCountdown({ expiry }: { expiry: QuestionExpiry }): React
           cy={12}
           r={RING_RADIUS}
           fill="none"
-          stroke={expired ? colors.divider : colors.amber}
+          stroke={expired ? colors.divider : colors.waiting}
           strokeWidth={3}
           strokeLinecap="round"
           strokeDasharray={RING_CIRCUMFERENCE}

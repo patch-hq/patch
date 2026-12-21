@@ -173,7 +173,7 @@ export default function JobEditor(): React.ReactElement {
           {isNew ? 'New job' : 'Edit job'}
         </Text>
         {/* The job's end condition (spec/08 § One-off jobs), read-only. */}
-        {draft.base?.oneOff ? flag('ONE-OFF', colors.amber, 'job-editor-oneoff') : null}
+        {draft.base?.oneOff ? flag('ONE-OFF', colors.waiting, 'job-editor-oneoff') : null}
         {draft.base?.expiredAt !== undefined
           ? flag('EXPIRED', colors.red, 'job-editor-expired')
           : null}

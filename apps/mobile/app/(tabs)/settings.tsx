@@ -127,7 +127,7 @@ export default function SettingsScreen(): React.ReactElement {
                           width: 7,
                           height: 7,
                           borderRadius: 4,
-                          backgroundColor: colors.amber,
+                          backgroundColor: colors.waiting,
                         }}
                       />
                     ) : null}

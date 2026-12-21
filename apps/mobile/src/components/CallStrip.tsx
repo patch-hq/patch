@@ -246,7 +246,7 @@ export function CallStrip(): React.ReactElement | null {
             style={{
               fontFamily: fonts.body,
               fontSize: 14,
-              color: view.tint === 'lost' ? colors.red : colors.amber,
+              color: view.tint === 'lost' ? colors.red : colors.waiting,
             }}
           >
             {view.word}
@@ -364,7 +364,7 @@ export function CallStrip(): React.ReactElement | null {
           style={{
             fontFamily: fonts.body,
             fontSize: 14,
-            color: colors.amber,
+            color: colors.waiting,
             paddingHorizontal: 14,
             paddingBottom: 8,
           }}

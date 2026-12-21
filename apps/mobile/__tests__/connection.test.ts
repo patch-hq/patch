@@ -33,7 +33,7 @@ describe('connectionDotColor — WS link only', () => {
     expect(connectionDotColor('connected', colors)).toBe(colors.leaf);
   });
   it('amber while reconnecting after a drop', () => {
-    expect(connectionDotColor('reconnecting', colors)).toBe(colors.amber);
+    expect(connectionDotColor('reconnecting', colors)).toBe(colors.waiting);
   });
   it('red once a connect attempt has failed, or the credential was refused', () => {
     expect(connectionDotColor('offline', colors)).toBe(colors.red);
@@ -50,7 +50,7 @@ describe('connectionDotColor — a known host offline', () => {
     accounts: {},
   });
   it('amber when connected and a host is down', () => {
-    expect(connectionDotColor('connected', colors, true)).toBe(colors.amber);
+    expect(connectionDotColor('connected', colors, true)).toBe(colors.waiting);
     expect(connectionDotColor('connected', colors, false)).toBe(colors.leaf);
   });
   it('does not count a never-connected host as down', () => {
