@@ -103,9 +103,9 @@ function useHeldGroups(): {
 /**
  * What the list shows: the state filter first (it works with or without
  * needs-attention mode), then needs-attention mode, which keeps `done` and
- * `permission` chats in the queue's own stable order. The chat in view is kept
- * even once reading it drops it from the queue, until a reply hands it back to
- * the agent, so the row never vanishes under the pointer.
+ * `permission` chats in the queue's own stable order. So the row never vanishes
+ * under the pointer, a state filter keeps the chat in view for as long as it is
+ * in view, and the queue keeps it until a reply hands it back to the agent.
  */
 function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: boolean } {
   const attentionOnly = useUiStore((s) => s.attentionOnly);
@@ -116,17 +116,16 @@ function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: bool
   );
   const heldChatId = activeIsWorking ? null : activeChatId;
   const view = useMemo(() => {
+    const inState = (c: ChatRow): boolean =>
+      matchesStateFilter(c, stateFilter) || c.chatId === activeChatId;
     const stateFiltered =
       stateFilter === 'all'
         ? grouped
         : {
             ...grouped,
-            pinned: grouped.pinned.filter((c) => matchesStateFilter(c, stateFilter)),
+            pinned: grouped.pinned.filter(inState),
             folders: grouped.folders
-              .map((g) => ({
-                ...g,
-                rows: g.rows.filter((c) => matchesStateFilter(c, stateFilter)),
-              }))
+              .map((g) => ({ ...g, rows: g.rows.filter(inState) }))
               .filter((f) => f.rows.length > 0),
           };
     if (!attentionOnly) return stateFiltered;
@@ -138,7 +137,7 @@ function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: bool
         .map((g) => ({ ...g, rows: sortAttentionQueue(g.rows.filter(matches)) }))
         .filter((f) => f.rows.length > 0),
     };
-  }, [grouped, attentionOnly, heldChatId, stateFilter]);
+  }, [grouped, attentionOnly, activeChatId, heldChatId, stateFilter]);
   return { view, attentionOnly };
 }
 

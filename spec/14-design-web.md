@@ -150,9 +150,11 @@ The sidebar is the only multi-session navigator. Top to bottom:
 
 - `All` — nothing is filtered.
 - `Unread` — the needs-attention queue (see § Chat lifecycle → Unread below): Pinned + Folders only, filtered to rows that need you and re-ordered FIFO, holding the chat you're looking at until you move on.
-- `Ready` — every chat that has responded and is ready to read, whether or not it has been read yet (`done` or `read` badge), plus every chat that is waiting on the user (a permission or declared question), so a chat shown under `Waiting on you` also appears here. Unlike `Unread` it keeps read rows and holds nothing. Same narrowing as the three below.
+- `Ready` — every chat that has responded and is ready to read, whether or not it has been read yet (`done` or `read` badge), plus every chat that is waiting on the user (a permission or declared question), so a chat shown under `Waiting on you` also appears here. Unlike `Unread` it keeps read rows. Same narrowing as the three below.
 - `Working` / `Waiting on you` / `Failed` — narrows Pinned + Folders to rows in that one state (§ Status badges), leaving Channels, Archived and Deleted showing — these ask "what's in this state", not "what needs me", so the rest of the list stays reachable. Driven off the same badge the row's own icon draws (§ Status badges: the Working, Waiting on you and Failed groups), so what you filter for and what you see on the row can never disagree.
 - `Batch` — with no batch running, opens the start picker (see § Batch mode). While a batch runs the dropdown is not drawn at all: the batch view owns the sidebar.
+
+`Ready`, `Working`, `Waiting on you` and `Failed` keep the chat you are looking at in the list while it stays in view, whatever state it moves to (a reply that sets it working, a turn that finishes or fails), so its row never vanishes under the pointer. The next chat you open, or closing it, lets it go.
 
 The trigger reads `All chats` at rest and the chosen option's own label otherwise (`Unread`, `Batch`, …), and carries the same active/accent treatment as any other engaged filter chip. The choice persists per-user across reloads, the same as every other standing sidebar preference (column widths, collapsed folders). No new keyboard shortcut selects it; there was none to carry over.
 
