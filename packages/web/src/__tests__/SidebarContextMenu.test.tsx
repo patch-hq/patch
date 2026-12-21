@@ -174,6 +174,7 @@ describe('sidebar row context menu', () => {
       name: 'a chat (copy)',
       model: 'm1',
     });
+    expect(create.mock.calls[0]![0]).not.toHaveProperty('preferredAccountId');
   });
 
   it('Edit goal opens the goal editor on the chat', () => {
