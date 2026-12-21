@@ -73,13 +73,21 @@ export async function renameChat(chatId: string): Promise<void> {
   }
 }
 
-/** Pin or unpin: the row flips at once, then the host is told (`chat.pin_request`); a refusal reverts it. */
+/** Pin or unpin: the server shows it at once and tells the host; a refusal is toasted. */
 export function pinChat(chatId: string, pinned: boolean): void {
-  useChatStore.getState().setPinned(chatId, pinned);
-  void api.pinChat(chatId, pinned).catch((err: unknown) => {
-    useChatStore.getState().setPinned(chatId, !pinned);
-    fail('pin', err);
-  });
+  void api.pinChat(chatId, pinned).catch((err: unknown) => fail('pin', err));
+}
+
+/** A request the server shows at once; a refusal is toasted. */
+async function ask(
+  verb: Parameters<typeof errorCopy.failed>[0],
+  call: () => Promise<unknown>,
+): Promise<void> {
+  try {
+    await call();
+  } catch (err) {
+    fail(verb, err);
+  }
 }
 
 /** Optimistic change to the row, reverted with a toast if the server refuses. */
@@ -164,13 +172,7 @@ export function useChatMenu(row: ChatRow): {
       icon: <Clock size={ICON} aria-hidden />,
       run: snoozed
         ? () => {
-            void change(
-              row,
-              'unsnooze',
-              { snoozedUntil: null },
-              { snoozedUntil: row.snoozedUntil },
-              () => api.snoozeChat(chatId, null),
-            );
+            void ask('unsnooze', () => api.snoozeChat(chatId, null));
           }
         : () => ui.openSnoozeSheet({ kind: 'chat', chatId }),
     },
@@ -182,9 +184,7 @@ export function useChatMenu(row: ChatRow): {
       icon: <EyeOff size={ICON} aria-hidden />,
       run: () => {
         leaveChats([chatId]);
-        void change(row, 'hide', { hidden: true }, { hidden: false }, () =>
-          api.hideChat(chatId, true),
-        );
+        void ask('hide', () => api.hideChat(chatId, true));
       },
     },
     move: { icon: <ArrowRightLeft size={ICON} aria-hidden />, run: () => setDialog('move') },
@@ -235,15 +235,9 @@ export async function toggleArchive(row: ChatRow): Promise<void> {
   const archive = row.status !== 'archived';
   if (archive && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
   if (archive) leaveChats([row.chatId]);
-  await change(
-    row,
-    archive ? 'archive' : 'unarchive',
-    { status: archive ? 'archived' : 'active' },
-    { status: archive ? 'active' : 'archived' },
-    async () => {
-      const res = await api.archiveChat(row.chatId, archive);
-      const note = archive ? archiveCancelledNote(res.cancelled) : null;
-      if (note) useUiStore.getState().pushOk('Archived', note);
-    },
-  );
+  await ask(archive ? 'archive' : 'unarchive', async () => {
+    const res = await api.archiveChat(row.chatId, archive);
+    const note = archive ? archiveCancelledNote(res.cancelled) : null;
+    if (note) useUiStore.getState().pushOk('Archived', note);
+  });
 }

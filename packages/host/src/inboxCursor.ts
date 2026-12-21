@@ -37,6 +37,13 @@ export class InboxCursor {
     return this.saved.through;
   }
 
+  /** What a frame made now says of the inbox: absent before any inbox has been seen. */
+  stamp(): { epoch: string; through: number } | undefined {
+    return this.saved.epoch === ''
+      ? undefined
+      : { epoch: this.saved.epoch, through: this.saved.through };
+  }
+
   /** This position has been applied. Durable when it returns. */
   applied(position: number): void {
     if (position <= this.saved.through) return;

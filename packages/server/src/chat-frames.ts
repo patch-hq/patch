@@ -111,7 +111,8 @@ export class ChatFrames {
       );
       return;
     }
-    const row = rowOnState(was, event, this.t.now());
+    const held = this.t.look().unapplied(was.hostId, event.chatId, event.inboxApplied);
+    const row = rowOnState(was, event, this.t.now(), held);
     const next = withStatus(row, this.t.factsOf(event.chatId), this.t.look(), this.t.now(), {
       own: false,
       logger: this.t.logger,

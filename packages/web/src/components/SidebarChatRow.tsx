@@ -199,7 +199,6 @@ export const ChatRowView = memo(function ChatRowView({
     const next = !archived; // archived rows un-archive; active rows archive.
     if (next && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
     if (next) leaveChats([row.chatId]);
-    useChatStore.getState().patchRow(row.chatId, { status: next ? 'archived' : 'active' });
     void api
       .archiveChat(row.chatId, next)
       .then((res) => {
@@ -209,12 +208,11 @@ export const ChatRowView = memo(function ChatRowView({
       .catch((err) => {
         // A 404 means the server holds no such chat: the row is a ghost drawn
         // from a stray event (e.g. a chat.error for an id that never existed).
-        // Reverting would leave it stuck in the sidebar forever; drop it.
+        // It would stay in the sidebar forever; drop it.
         if (err instanceof ApiError && err.status === 404) {
           useChatStore.getState().retractChat(row.chatId);
           return;
         }
-        useChatStore.getState().patchRow(row.chatId, { status: next ? 'active' : 'archived' });
         useUiStore.getState().pushError(errorCopy.failed('archive'), { detail: err as Error });
       });
   }
@@ -273,12 +271,9 @@ export const ChatRowView = memo(function ChatRowView({
     applyShow();
   }
 
-  // Hide from the menu: optimistic set + POST, reverting on failure (NO
-  // FALLBACK) — the mirror of applyShow.
+  // Hide from the menu: a refusal is toasted (NO FALLBACK) — the mirror of applyShow.
   function applyHide(): void {
-    useChatStore.getState().patchRow(row.chatId, { hidden: true });
     void api.hideChat(row.chatId, true).catch((err) => {
-      useChatStore.getState().patchRow(row.chatId, { hidden: false });
       useUiStore.getState().pushError(errorCopy.failed('hide'), { detail: err as Error });
     });
   }

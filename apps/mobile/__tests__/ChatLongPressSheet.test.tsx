@@ -241,7 +241,6 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
 
     menuItem(r.root, 'Archive chat').props['onPress']();
 
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
     expect(archiveChatSpy).toHaveBeenCalledWith('c1', true);
     // Pressing an item closes the sheet (row goes back to null).
     update(r, <ChatLongPressSheet />);
@@ -260,7 +259,6 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     ).not.toThrow();
 
     menuItem(r.root, 'Unarchive chat').props['onPress']();
-    expect(useChatStore.getState().chats['c2']?.status).toBe('active');
     expect(archiveChatSpy).toHaveBeenCalledWith('c2', false);
   });
 
@@ -279,7 +277,6 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     showChatLongPressSheet(row({ chatId: 'c1', pinned: false }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Pin chat').props['onPress']();
-    expect(useChatStore.getState().chats['c1']?.pinned).toBe(true);
     expect(pinChatSpy).toHaveBeenCalledWith('c1', true);
   });
 
@@ -288,7 +285,6 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     showChatLongPressSheet(row({ chatId: 'c2', pinned: true }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Unpin chat').props['onPress']();
-    expect(useChatStore.getState().chats['c2']?.pinned).toBe(false);
     expect(pinChatSpy).toHaveBeenCalledWith('c2', false);
   });
 
@@ -333,7 +329,6 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
 
     menuItem(r.root, 'Hide chat').props['onPress']();
 
-    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
     expect(hideChatSpy).toHaveBeenCalledWith('c1', true);
     update(r, <ChatLongPressSheet />);
     expect(r.toJSON()).toBeNull();
@@ -352,15 +347,16 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     }
   });
 
-  it('a failed hide REVERTS the optimistic flip and surfaces the error', async () => {
+  it('a failed hide surfaces the error', async () => {
     hideChatSpy.mockRejectedValueOnce(new Error('nope'));
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1' }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Hide chat').props['onPress']();
-    await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.hidden).toBeFalsy());
-    expect(useUiStore.getState().errors.some((e) => /hide failed: nope/i.test(toastText(e)))).toBe(
-      true,
+    await vi.waitFor(() =>
+      expect(
+        useUiStore.getState().errors.some((e) => /hide failed: nope/i.test(toastText(e))),
+      ).toBe(true),
     );
   });
 
@@ -452,31 +448,20 @@ describe('pin / archive / delete — refused by the server', () => {
     useUiStore.setState({ errors: [] });
   });
 
-  it('a refused pin puts the chat back to unpinned and says so', async () => {
+  it('a refused pin says so and leaves the chat as the server has it', async () => {
     pinChatSpy.mockRejectedValueOnce(new Error('nope'));
-    const before = useChatStore.getState().chats['c1']!;
-    togglePin(before);
-    expect(useChatStore.getState().chats['c1']?.pinned).toBe(true);
-    await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.pinned).toBe(false));
+    togglePin(useChatStore.getState().chats['c1']!);
+    await vi.waitFor(() => expect(failures().length).toBeGreaterThan(0));
+    expect(useChatStore.getState().chats['c1']?.pinned).toBe(false);
     expect(failures().some((m) => /pin failed: nope/i.test(m))).toBe(true);
   });
 
-  it('a refused archive brings the chat back to active and says so', async () => {
+  it('a refused archive says so and leaves the chat active', async () => {
     archiveChatSpy.mockRejectedValueOnce(new Error('nope'));
     toggleArchive(useChatStore.getState().chats['c1']!);
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
-    await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.status).toBe('active'));
+    await vi.waitFor(() => expect(failures().length).toBeGreaterThan(0));
+    expect(useChatStore.getState().chats['c1']?.status).toBe('active');
     expect(failures().some((m) => /archive failed: nope/i.test(m))).toBe(true);
-  });
-
-  it('a refused unpin puts the pin back at its ORIGINAL time, not a fresh one', async () => {
-    pinChatSpy.mockRejectedValueOnce(new Error('nope'));
-    useChatStore.getState().setPinned('c1', true, 100);
-    const pinned = useChatStore.getState().chats['c1']!;
-    togglePin(pinned);
-    expect(useChatStore.getState().chats['c1']?.pinned).toBe(false);
-    await vi.waitFor(() => expect(useChatStore.getState().chats['c1']?.pinned).toBe(true));
-    expect(useChatStore.getState().chats['c1']?.pinnedAt).toBe(100);
   });
 
   it('a refused delete restores the chat with its transcript, branches and read mark, and says so', async () => {

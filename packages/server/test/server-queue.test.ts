@@ -233,6 +233,30 @@ describe('ServerQueue', () => {
       expect(frames()).toEqual([[{ chatId: 'c1', held: true }], [{ chatId: 'c1', held: false }]]);
     });
 
+    test('drops what it holds for a chat when asked, telling surfaces and the host', async () => {
+      const q = make();
+      await hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      q.enqueue('srf-1', input('L2'));
+      injected.length = 0;
+      q.clear('c1');
+      expect(injected.map((e) => [e.type, (e as { localId: string }).localId])).toEqual([
+        ['chat.dequeued', 'L1'],
+        ['chat.dequeued', 'L2'],
+      ]);
+      expect(q.owes('c1')).toBe(false);
+      expect(frames().at(-1)).toEqual([{ chatId: 'c1', held: false }]);
+    });
+
+    test('keeps what it holds when the host reports an archive the person has since undone', async () => {
+      const q = make();
+      await hostFrame(q, state('running'));
+      q.enqueue('srf-1', input('L1'));
+      chats.connect({ unapplied: () => new Set(['status'] as const) });
+      await hostFrame(q, state('running', { status: 'archived' }));
+      expect(q.owes('c1')).toBe(true);
+    });
+
     test('answers every message the host sent back, even when it changes nothing', async () => {
       const q = make();
       await hostFrame(q, state('running'));

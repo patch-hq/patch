@@ -1,7 +1,8 @@
 // What the server itself changes about a chat, apart from what a host reports.
 
-import type { ChatStateEvent } from '@patch/wire';
+import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import { lifecycleStamps } from './chat-row.js';
+import { applyPersonChange } from './person-changes.js';
 import type { ChatSummary } from '@patch/wire';
 
 export interface EditTarget {
@@ -30,6 +31,14 @@ export class ServerEdits {
     void _a;
     void _d;
     await this.t.put({ ...rest, status, ...lifecycleStamps(row, status, this.t.now()) });
+  }
+
+  /** A person's archive, pin, snooze or hide, which the host has yet to apply: the chat's `chat.state` to send, or null if nothing moved. */
+  async changeByPerson(chatId: string, event: WireEvent): Promise<ChatStateEvent | null> {
+    const row = await this.t.open(chatId);
+    if (!row) return null;
+    const next = applyPersonChange(row, event, this.t.now());
+    return next === row ? null : this.t.eventOf(await this.t.put(next));
   }
 
   async setMessageCount(chatId: string, count: number): Promise<void> {

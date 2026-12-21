@@ -6,28 +6,24 @@
 // keep talking to it while it stays archived (archive is sticky; sending does
 // NOT un-archive — spec/04 § Lifecycle). This banner makes the otherwise-
 // invisible archived state visible and offers the ONLY un-archive path: a
-// direct Unarchive control. Optimistic flip, reverting + surfacing a toast on
-// failure (NO FALLBACK) — mirrors the sidebar's per-row archive.
+// direct Unarchive control. A refusal is toasted (NO FALLBACK).
 
 import type { JSX } from 'react';
 import { Archive, PackageOpen } from 'lucide-react';
-import { type ChatRow, useChatStore } from '@patch/client';
+import type { ChatRow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { errorCopy } from '@patch/wire';
 
 export function ArchivedBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
 
   if (row.status !== 'archived') return null;
 
   async function unarchive(): Promise<void> {
-    patchRow(row.chatId, { status: 'active' });
     try {
       await api.archiveChat(row.chatId, false);
     } catch (err) {
-      patchRow(row.chatId, { status: 'archived' });
       pushError(errorCopy.failed('unarchive'), { detail: err as Error });
     }
   }

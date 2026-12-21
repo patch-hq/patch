@@ -3,14 +3,13 @@
 
 import { runSnooze, type SnoozeGoalDeps, type SnoozeRequest, stripMarkdown } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { type ChatRow, useChatStore } from '@patch/client';
+import type { ChatRow } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { leaveChats } from './leaveChats.js';
 import { deriveChatTitle } from './chatTitle.js';
 
 export function snoozeDeps(): SnoozeGoalDeps {
   return {
-    setLocal: (chatId, until) => useChatStore.getState().patchRow(chatId, { snoozedUntil: until }),
     request: (chatId, until, setId, waitForSet) => api.snoozeChat(chatId, until, setId, waitForSet),
     toast: (title, undo) => useUiStore.getState().pushNotice(title, { label: 'Undo', run: undo }),
     error: (title, detail) => useUiStore.getState().pushError(title, { detail }),

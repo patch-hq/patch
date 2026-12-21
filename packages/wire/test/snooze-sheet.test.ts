@@ -144,13 +144,11 @@ describe('snoozed display', () => {
 });
 
 function harness(over: Partial<SnoozeGoalDeps> = {}) {
-  const local: Record<string, number | null> = {};
   const calls: Array<[string, number | null, string | undefined, boolean | undefined]> = [];
   const toasts: Array<{ title: string; undo: () => void }> = [];
   const errors: string[] = [];
   const left: string[][] = [];
   const deps: SnoozeGoalDeps = {
-    setLocal: (id, until) => void (local[id] = until),
     request: (id, until, setId, waitForSet) => {
       calls.push([id, until, setId, waitForSet]);
       return Promise.resolve();
@@ -161,12 +159,12 @@ function harness(over: Partial<SnoozeGoalDeps> = {}) {
     setGoal: () => Promise.resolve(),
     ...over,
   };
-  return { deps: deps as SnoozeDeps & SnoozeGoalDeps, local, calls, toasts, errors, left };
+  return { deps: deps as SnoozeDeps & SnoozeGoalDeps, calls, toasts, errors, left };
 }
 
 describe('runSnooze', () => {
   const T = Date.now() + 3_600_000;
-  it('leaves, flips every chat, asks for each under one set id, and toasts', async () => {
+  it('leaves, asks for each chat under one set id, and toasts', async () => {
     const h = harness();
     await runSnooze(h.deps, {
       targets: [row({ chatId: 'a' }), row({ chatId: 'b' })],
@@ -175,7 +173,6 @@ describe('runSnooze', () => {
       scope: 'set',
     });
     expect(h.left).toEqual([['a', 'b']]);
-    expect(h.local).toEqual({ a: T, b: T });
     expect(new Set(h.calls.map((c) => c[2])).size).toBe(1);
     expect(h.calls.every((c) => c[3] === false)).toBe(true);
     expect(h.toasts[0]!.title).toMatch(/^work snoozed until /);
@@ -213,7 +210,7 @@ describe('runSnooze', () => {
     expect(h.calls[0]![3]).toBe(false);
   });
 
-  it('puts back only the chat the host refused, and says why', async () => {
+  it('says why the host refused a chat, and still asks for the rest', async () => {
     const h = harness({
       request: (id) =>
         id === 'b' ? Promise.reject(new Error('nothing to wait for')) : Promise.resolve(),
@@ -224,7 +221,6 @@ describe('runSnooze', () => {
       name: 'x',
       scope: 'set',
     });
-    expect(h.local).toEqual({ a: T, b: 5 });
     expect(h.errors).toEqual(['nothing to wait for']);
   });
 
@@ -243,7 +239,6 @@ describe('runSnooze', () => {
     });
     h.calls.length = 0;
     h.toasts[0]!.undo();
-    expect(h.local).toEqual({ a: future, b: null, c: null });
     expect(h.calls.map((c) => [c[0], c[1]])).toEqual([
       ['a', future],
       ['b', null],
@@ -251,12 +246,11 @@ describe('runSnooze', () => {
     ]);
   });
 
-  it('puts the snooze back if Undo is refused', async () => {
+  it('says so if Undo is refused', async () => {
     const h2 = harness({ request: () => Promise.reject(new Error('down')) });
     await runSnooze(h2.deps, { targets: [row()], until: T, name: 'x', scope: 'chat' });
     h2.toasts[0]!.undo();
     await vi.waitFor(() => expect(h2.errors).toContain('down'));
-    expect(h2.local['a']).toBe(T);
   });
 });
 
@@ -283,7 +277,6 @@ describe('snoozeWithGoal', () => {
     const h = harness({ setGoal: () => Promise.reject(new Error('no')) });
     await snoozeWithGoal(h.deps, row(), goals, 'chat');
     expect(h.calls).toEqual([]);
-    expect(h.local).toEqual({});
     expect(h.errors).toEqual(['no']);
   });
 });
@@ -302,6 +295,6 @@ describe('snoozeUntilDone', () => {
     const askGoal = vi.fn();
     snoozeUntilDone(h.deps, row({ goalSet: {} }), 'chat', askGoal);
     expect(askGoal).not.toHaveBeenCalled();
-    expect(h.local).toEqual({ a: SNOOZE_UNTIL_COMPLETE });
+    expect(h.calls.map((c) => [c[0], c[1]])).toEqual([['a', SNOOZE_UNTIL_COMPLETE]]);
   });
 });

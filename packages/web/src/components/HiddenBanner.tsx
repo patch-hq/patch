@@ -4,28 +4,24 @@
 // Hiding only changes where a chat is listed: it still opens, still runs and
 // still notifies. So the panel names the state and carries the same Unhide
 // the Hidden section offers, which moves the chat into the active list
-// without sending anything. Optimistic flip, reverting + toasting on failure
-// (NO FALLBACK).
+// without sending anything. A refusal is toasted (NO FALLBACK).
 
 import type { JSX } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { type ChatRow, isHidden, useChatStore } from '@patch/client';
+import { type ChatRow, isHidden } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
 import { errorCopy } from '@patch/wire';
 
 export function HiddenBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const patchRow = useChatStore((s) => s.patchRow);
   const pushError = useUiStore((s) => s.pushError);
 
   if (!isHidden(row)) return null;
 
   async function show(): Promise<void> {
-    patchRow(row.chatId, { hidden: false });
     try {
       await api.hideChat(row.chatId, false);
     } catch (err) {
-      patchRow(row.chatId, { hidden: true });
       pushError(errorCopy.failed('show'), { detail: err as Error });
     }
   }
