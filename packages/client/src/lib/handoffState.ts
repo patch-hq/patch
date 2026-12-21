@@ -1,7 +1,4 @@
-// spec/15 § Chat detail — hand-off rows: what a row says of where its hand-off
-// stands, worded as on web (spec/14 § Main chat panel — Hand-off rows).
-
-import { type VoiceHandoffView } from '@patch/client';
+import type { VoiceHandoffView } from '@patch/wire/rows';
 
 /** "0:24" while working; "1:02:33" past an hour. */
 function clock(ms: number): string {
