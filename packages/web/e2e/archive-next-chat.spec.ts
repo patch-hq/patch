@@ -1,17 +1,16 @@
 import { test, expect } from '@playwright/test';
+import { serverAppliesPersonChanges } from './support/personChanges.js';
 
 // spec/04 § Lifecycle — archiving the chat you are reading takes it off the
 // active list AND moves you on to the next row. Real browser, real Sidebar +
 // ChatRoute (dev harness, no backend), so this proves the list the user sees is
 // the list the navigation walks. The archive POST is stubbed at the network
-// edge; without a 200 the optimistic flip would revert and the row return.
+// edge, and the row change the server would broadcast is applied to the harness store.
 const HARNESS = '/app/dev-harness.html';
 
 test.describe('archiving the open chat', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/chats/*/archive', (route) =>
-      route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
-    );
+    await serverAppliesPersonChanges(page);
   });
 
   test('drops the row and opens the next chat in the list', async ({ page }) => {

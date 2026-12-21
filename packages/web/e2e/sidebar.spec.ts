@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { serverAppliesPersonChanges } from './support/personChanges.js';
 
 // Real-browser e2e for the sidebar changes, driven against the dev harness
 // (real Sidebar + real CSS, no backend). Covers: folder basename header,
@@ -109,8 +110,8 @@ test.describe('sidebar', () => {
   test('archive-a-whole-project confirms via the CUSTOM modal (not native) and drops the folder', async ({
     page,
   }) => {
-    // Make the per-chat archive REST call succeed so the optimistic archive sticks.
     await page.route('**/api/chats/**', (r) => r.fulfill({ status: 200, body: '{"ok":true}' }));
+    await serverAppliesPersonChanges(page);
     // If a NATIVE dialog ever fires, fail loudly — the whole point of this todo
     // is that confirmations are the app's own modal, never the OS one.
     let nativeDialogFired = false;
