@@ -50,7 +50,6 @@ const RETIRED = [
   'quietHoursEnd',
   'harnessClaudeMdEnabled',
   'harnessBrowserToolsEnabled',
-  'limitBehaviour',
   ...LEGACY_PROMPT_FIELDS,
 ];
 
