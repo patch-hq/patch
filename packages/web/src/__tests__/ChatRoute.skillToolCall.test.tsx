@@ -146,7 +146,7 @@ describe('ChatRoute — Skill tool call', () => {
     expect(screen.queryByTestId('tool-call-skill-link')).toBeNull();
   });
 
-  it('links a /skill in a sent user message to its SKILL.md, and leaves unknown /words as text', async () => {
+  it('draws a /skill in a sent user message as a named chip that opens its SKILL.md, and leaves unknown /words as text', async () => {
     skillsMock.mockResolvedValue({
       skills: ['plant'],
       paths: { plant: '/home/tom/projects/bus/.claude/skills/plant/SKILL.md' },
@@ -163,7 +163,9 @@ describe('ChatRoute — Skill tool call', () => {
     renderChat();
 
     const link = await screen.findByTestId('msg-skill-link');
-    expect(link.textContent).toBe('/plant');
+    expect(link.textContent).toBe('Plant');
+    expect(link.className).toContain('msg-skill-chip');
+    expect(screen.getByText(/and \/nothere/)).toBeDefined();
     expect(link.getAttribute('title')).toBe('Sow what is in season.');
     expect(screen.getAllByTestId('msg-skill-link')).toHaveLength(1);
 
@@ -178,5 +180,27 @@ describe('ChatRoute — Skill tool call', () => {
         }),
       ).toBeDefined();
     });
+  });
+
+  it('draws a skill it cannot open as an inert chip whose tooltip says why', async () => {
+    skillsMock.mockResolvedValue({
+      skills: ['process-bits'],
+      paths: { 'process-bits': '/home/tom/.claude/skills/process-bits/SKILL.md' },
+      descriptions: {},
+    });
+    seed();
+    useChatStore.getState().applyEvent({
+      type: 'chat.message',
+      chatId: 'c1',
+      seq: 1,
+      role: 'user',
+      content: 'then run /process-bits',
+    } as never);
+    renderChat();
+
+    const chip = await screen.findByTestId('msg-skill-chip-inert');
+    expect(chip.textContent).toBe('Process bits');
+    expect(chip.getAttribute('title')).toContain('outside this folder');
+    expect(screen.queryByTestId('msg-skill-link')).toBeNull();
   });
 });

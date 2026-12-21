@@ -23,6 +23,7 @@ import { fenceBoxDrawing } from '../lib/boxDrawing';
 import { useRouter } from 'expo-router';
 import { chatLinkRoute } from '../lib/deepLink';
 import { copyMessageText } from './MessageActions';
+import { SKILL_HREF_PREFIX, SkillChip } from './SkillChip';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
 // A link to another chat opens it inside the app (spec/14 § Message links).
@@ -135,6 +136,9 @@ function leafRules(selectable: boolean): RenderRules {
     // after it (spec/14 § Message links).
     link: (node: ASTNode, children, _parent, styles) => {
       const href = String(node.attributes['href']);
+      // A skill named in a sent message (spec/15 § Skill chips in sent messages).
+      if (href.startsWith(SKILL_HREF_PREFIX))
+        return <SkillChip key={node.key} name={href.slice(SKILL_HREF_PREFIX.length)} />;
       const chatRoute = chatLinkRoute(href);
       if (chatRoute) {
         return (

@@ -158,6 +158,7 @@ const TITLES = {
   loadListFailed: 'Couldn’t load list',
   loadFilesFailed: 'Couldn’t load files',
   loadSkillsFailed: 'Couldn’t load skills',
+  openSkillFailed: 'Couldn’t open skill',
   loadJobsFailed: 'Couldn’t load jobs',
   // Saving.
   settingsNotSaved: 'Couldn’t save settings',
