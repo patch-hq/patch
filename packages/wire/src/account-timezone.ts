@@ -3,6 +3,7 @@
 // surface offers to change when its own device is somewhere else.
 
 import { assertValidTimeZone } from './cron-tz.js';
+import { TIME_ZONES } from './time-zones.js';
 
 /** What a surface does about its device zone against the account's setting. */
 export type TimeZoneAction =
@@ -52,8 +53,9 @@ export function wallClockIn(at: number, tz: string): { day: string; time: string
   };
 }
 
-/** The zones a picker offers: every one this runtime knows, plus `current` when it is not among them. */
+/** The zones a picker offers: the fixed list, plus `current` when it is not among them. */
 export function timeZoneChoices(current: string): string[] {
-  const all = Intl.supportedValuesOf('timeZone');
-  return current === '' || all.includes(current) ? all : [...all, current].sort();
+  return current === '' || TIME_ZONES.includes(current)
+    ? [...TIME_ZONES]
+    : [...TIME_ZONES, current].sort();
 }
