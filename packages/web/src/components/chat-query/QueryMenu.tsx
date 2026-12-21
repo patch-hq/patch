@@ -1,8 +1,8 @@
 // A toolbar button with a pop-up under it, dismissed by a click off it or Esc
 // (spec/14 § Dismissing pop-ups). The one owner of that for the view's menus.
-import { useRef, useState, type JSX, type ReactNode } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { useDismissOnClickOff } from '../../lib/dismissOnClickOff.js';
+import { MenuButton } from '../MenuButton.js';
 
 export function QueryMenu({
   label,
@@ -16,29 +16,22 @@ export function QueryMenu({
   active?: boolean;
   children: (close: () => void) => ReactNode;
 }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
-  const popupRef = useRef<HTMLDivElement | null>(null);
-  useDismissOnClickOff(open, [popupRef, triggerRef], () => setOpen(false));
   return (
-    <div className="cq-menu">
-      <button
-        type="button"
-        ref={triggerRef}
-        className={`cq-trigger${active ? ' active' : ''}`}
-        data-testid={`${testId}-trigger`}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {label}
-        <ChevronDown size={14} aria-hidden />
-      </button>
-      {open ? (
-        <div className="cq-popup" data-testid={`${testId}-popup`} ref={popupRef}>
-          {children(() => setOpen(false))}
-        </div>
-      ) : null}
-    </div>
+    <MenuButton
+      className="cq-menu"
+      triggerClassName={`cq-trigger${active ? ' active' : ''}`}
+      triggerTestId={`${testId}-trigger`}
+      popup="dialog"
+      popupClassName="cq-popup"
+      popupTestId={`${testId}-popup`}
+      trigger={
+        <>
+          {label}
+          <ChevronDown size={14} aria-hidden />
+        </>
+      }
+    >
+      {children}
+    </MenuButton>
   );
 }
