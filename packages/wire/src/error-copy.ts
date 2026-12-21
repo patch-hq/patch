@@ -46,6 +46,7 @@ const FAILED_VERBS = [
   'revoke',
   'remove',
   'save',
+  'search',
   'send',
   'share',
   'copy',

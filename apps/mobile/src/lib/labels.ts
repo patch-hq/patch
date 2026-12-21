@@ -10,10 +10,6 @@ export const CHATS_SEARCH_PLACEHOLDER = 'Search chats…';
 // every chat's name and transcript. Web draws the same words.
 export const CHATS_SEARCHING = 'Searching…';
 export const CHATS_SEARCH_INDEXING = 'Still indexing: some messages not searched yet';
-/** The row a failed search draws in place of its results. */
-export function chatSearchFailed(message: string): string {
-  return `Search failed: ${message}`;
-}
 
 // spec/15 § Jobs screen: the jobs list carries the same instant local search
 // as the Chats tab, labelled simply "Search jobs".

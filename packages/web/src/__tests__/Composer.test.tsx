@@ -326,7 +326,7 @@ describe('Composer', () => {
     usePresenceStore.getState().setConnection('reconnecting');
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).placeholder).toBe(
-      'Reconnecting…',
+      'Can’t reach Patch',
     );
   });
 

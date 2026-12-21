@@ -5,8 +5,9 @@
 import React from 'react';
 import { FlatList, Text, View } from 'react-native';
 import { MessageCircle } from 'lucide-react-native';
+import { searchNote, useLinkDown } from '@patch/client';
 import type { ChatSearchFilter, ChatSearchHit } from '@patch/wire';
-import { CHATS_SEARCHING, CHATS_SEARCH_INDEXING, chatSearchFailed } from '../../lib/labels';
+import { CHATS_SEARCHING, CHATS_SEARCH_INDEXING } from '../../lib/labels';
 import { EMPTY_STATES } from '../../lib/emptyStates';
 import { listBottomInset, space, typography, useTheme } from '../../lib/theme';
 import { useChatSearch } from '../../lib/useChatSearch';
@@ -30,6 +31,7 @@ export function SearchResults({
 }): React.ReactElement {
   const colors = useTheme();
   const { response, pending, error } = useChatSearch(query, exclude);
+  const held = searchNote(error, useLinkDown(), pending);
   const note = { ...typography.meta, paddingHorizontal: space.lg, paddingVertical: space.sm };
   return (
     <View style={{ flex: 1 }}>
@@ -41,9 +43,12 @@ export function SearchResults({
           {CHATS_SEARCH_INDEXING}
         </Text>
       ) : null}
-      {error !== null ? (
-        <Text testID="chat-search-error" style={{ ...note, color: colors.red }}>
-          {chatSearchFailed(error)}
+      {held !== null && (held.failed || response === null) ? (
+        <Text
+          testID={held.failed ? 'chat-search-error' : 'chat-search-waiting'}
+          style={{ ...note, color: held.failed ? colors.red : colors.ink3 }}
+        >
+          {held.text}
         </Text>
       ) : response === null ? (
         <Text testID="chat-search-searching" style={{ ...note, color: colors.ink3 }}>

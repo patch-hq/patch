@@ -8,6 +8,7 @@ import {
   usePresenceStore,
   providerConnectedForModel,
   usePreferencesStore,
+  useOfflineLabel,
 } from '@patch/client';
 import { ComposerInput, DictationStatus } from './ComposerInput.js';
 import { JobMenu } from './JobMenu.js';
@@ -34,6 +35,7 @@ export function MessageEditor({
   allowEmpty = false,
 }: Props): JSX.Element {
   const offline = usePresenceStore((s) => s.connection) !== 'connected';
+  const offlineLabel = useOfflineLabel();
   const hostOnline = usePresenceStore((s) => s.hostOnline);
   const model = useChatStore((s) => s.chats[chatId]?.model);
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId ?? null);
@@ -105,7 +107,7 @@ export function MessageEditor({
         <ComposerInput
           input={input}
           inputTestId="msg-edit-input"
-          placeholder={offline ? 'Reconnecting…' : 'Type a message'}
+          placeholder={offlineLabel ?? 'Type a message'}
           disabled={signedOut}
           requireChord
           onSubmit={() => (dictation.micState !== 'idle' ? dictation.requestSend() : save(value))}

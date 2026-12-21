@@ -23,7 +23,7 @@ beforeEach(() => {
   seedSettings();
   resetOutbox();
   mockClientApi({ pinChat: () => new Promise(() => {}) });
-  usePresenceStore.setState({ connection: 'connected', restarting: null });
+  usePresenceStore.setState({ connection: 'connected', restarting: null, hasInternet: true });
 });
 
 describe('OfflineLine', () => {
@@ -32,11 +32,17 @@ describe('OfflineLine', () => {
     expect(queryHost(r.root, byTestId('offline-line'))).toBeNull();
   });
 
-  it('says Offline while the link is down, with nothing waiting to send', () => {
-    usePresenceStore.setState({ connection: 'offline' });
+  it('says Offline while the link is down and the phone has no internet, with nothing waiting to send', () => {
+    usePresenceStore.setState({ connection: 'offline', hasInternet: false });
     const r = renderRN(<OfflineLine />);
     expect(hasText(findHost(r.root, byTestId('offline-line')), 'Offline')).toBe(true);
     expect(queryHost(r.root, byTestId('offline-waiting'))).toBeNull();
+  });
+
+  it('says it cannot reach Patch when the phone has internet but the link is down', () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const r = renderRN(<OfflineLine />);
+    expect(hasText(findHost(r.root, byTestId('offline-line')), 'Can’t reach Patch')).toBe(true);
   });
 
   it('counts what is held', async () => {
