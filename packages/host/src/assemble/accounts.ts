@@ -2,7 +2,8 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { createAccountService } from '../accounts/accountService.js';
 import { claudeProvider } from '../accounts/claudeProvider.js';
-import { createClaudeOneShots } from '../accounts/claudeOneShots.js';
+import type { AccountState } from '../accounts/accountState.js';
+import { createOneShots } from '../accounts/oneShots.js';
 import { createAcpHost } from '../acpHost.js';
 import { acpProvider } from '../acpProvider.js';
 import { CodexAccounts } from '../codexAccounts.js';
@@ -24,6 +25,7 @@ export interface AccountsDeps {
   settings: HostSettings;
   providerKeys: ProviderKeyStore;
   claudeAccounts: ClaudeAccounts;
+  state: AccountState;
   sdkBackend: SdkBackend;
   claudeHome: string;
   send: Port['send'];
@@ -46,6 +48,7 @@ export function assembleAccounts(d: AccountsDeps) {
     root: join(patchHome, 'openai'),
     hostId,
     logger,
+    ledger: d.state.ledger,
     onChange: () => {
       d.send(codexAccounts.report());
       d.publishHost();
@@ -58,7 +61,17 @@ export function assembleAccounts(d: AccountsDeps) {
   d.lifecycle.own('codex accounts', 'edges', () => codexAccounts.close());
   const codexSessions = new CodexSessions(join(patchHome, 'openai-history'));
   const codexBackend = new CodexBackend(codexAccounts, codexSessions, modelEndpoints);
+  d.state.directory.register('claude', {
+    held: () => d.claudeAccounts.held(),
+    strategy: () => settings.accountStrategy.claude,
+    elsewhere: (id) => d.claudeAccounts.elsewhere(id),
+  });
+  d.state.directory.register('codex', {
+    held: (scope) => codexAccounts.held(scope),
+    strategy: () => settings.accountStrategy.codex,
+  });
   const acp = createAcpHost({
+    state: d.state,
     hostId,
     patchHome,
     logger,
@@ -70,6 +83,7 @@ export function assembleAccounts(d: AccountsDeps) {
   const providerAdapters: ProviderAdapters = {
     claude: claudeProvider({
       claude: d.claudeAccounts,
+      state: d.state,
       sdkBackend: d.sdkBackend,
       modelEndpoints,
       claudeHome: d.claudeHome,
@@ -77,16 +91,21 @@ export function assembleAccounts(d: AccountsDeps) {
     codex: codexProvider({
       codexAccounts,
       codexBackend,
-      strategy: () => settings.accountStrategy.codex,
+      state: d.state,
     }),
     acp: acpProvider({
       acpBackend: acp.backend,
       acpRegistry: acp.registry,
       acpAccounts: acp.accounts,
-      route: acp.route,
+      state: d.state,
     }),
   };
-  const oneShots = createClaudeOneShots(d.claudeAccounts, () => settings.backgroundAccount, logger);
+  const oneShots = createOneShots({
+    claude: d.claudeAccounts,
+    state: d.state,
+    backgroundAccount: () => settings.backgroundAccount,
+    logger,
+  });
   return {
     codexAccounts,
     codexSessions,
@@ -100,8 +119,10 @@ export function assembleAccounts(d: AccountsDeps) {
     } satisfies SdkBackend,
     accountService: createAccountService({
       adapters: providerAdapters,
+      state: d.state,
       claude: d.claudeAccounts,
       codex: codexAccounts,
+      logger,
     }),
     ...oneShots,
     modelCatalog: new ModelCatalog({

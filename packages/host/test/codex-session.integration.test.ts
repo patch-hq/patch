@@ -105,7 +105,7 @@ const received = (): Array<{ method: string; params: Record<string, any> }> =>
 const methods = (): string[] => received().map((r) => r.method);
 
 const accounts: any = {
-  resolveChosen: async () => ({ accountId: 'a' }),
+  clientFor: async (id: string) => ({ accountId: id }),
   processClient: async (_id: string, runner?: CodexRunner) => {
     const client = new CodexClient({
       home,
@@ -118,7 +118,7 @@ const accounts: any = {
     return client;
   },
   releaseClient: async (c: CodexClient) => c.close(),
-  markExhausted: (id: string) => exhausted.push(id),
+  refused: (id: string) => exhausted.push(id),
   refresh: async () => undefined,
 };
 const backend = new CodexBackend(
@@ -137,6 +137,7 @@ function runOptions(attach?: {
     permissionMode: 'default',
     abortController: new AbortController(),
     oauthAccessToken: '',
+    accountId: 'a',
     durableTurn: {
       config,
       chatId: 'chat1',

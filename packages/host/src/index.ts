@@ -156,7 +156,7 @@ async function startHost(
     hostId: selfHostId,
     emit,
   });
-  const { oauth, rawSdkBackend, claudeAccounts } = booted;
+  const { oauth, rawSdkBackend, claudeAccounts, accountState } = booted;
   const sdkBackend = withMemorySync(booted.sdkBackend, memories, logger);
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
@@ -173,6 +173,7 @@ async function startHost(
     settings,
     providerKeys,
     claudeAccounts,
+    state: accountState,
     sdkBackend,
     claudeHome,
     send: port.send,
@@ -520,10 +521,10 @@ async function startHost(
     daemon,
     outbox: hostOutbox,
     settings,
-    metaStore,
     ...port,
     onCredentialState: () => emit(describeHost()),
   });
+  accountState.ledger.onLift(() => daemon.parks.creditSeen());
   voiceWiring.attach(daemon);
   const recordImports = createRecordImports({
     patchHome: config.patchHome,

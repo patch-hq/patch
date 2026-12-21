@@ -15,7 +15,7 @@ const facts = (over: Partial<FailureFacts> = {}): FailureFacts => ({
   now: 0,
   hostOutOfCredit: false,
   accountOutOfCredit: false,
-  failover: { failed: undefined, tried: new Set(), next: () => undefined },
+  failover: { failed: undefined, next: () => undefined },
   knownResets: [],
   credentialRejected: false,
   canWait: true,
@@ -30,7 +30,7 @@ const rejected = { kind: 'rate_limit', status: 'rejected' };
 const reset = { ...rejected, resetsAt: 5000 };
 const noCredit = {
   accountOutOfCredit: true,
-  failover: { failed: 'a', tried: new Set<string>(), next: () => 'b' },
+  failover: { failed: 'a', next: () => 'b' },
 };
 const codexKind = (codexErrorInfo: unknown) =>
   new CodexTurnError('x', true, undefined, codexPassing({ codexErrorInfo }));

@@ -1,3 +1,5 @@
+import type { AccountLedger } from './ledger.js';
+
 /** The provider's own structured limit fields, as every backend maps them. */
 export interface LimitSignal {
   kind?: string;
@@ -26,4 +28,35 @@ export function isAccountExhausted(
     }
   }
   return extra.probeBlocked === true;
+}
+
+/** What a provider refused an account with, as its backend maps it. */
+export interface RefusalFacts extends LimitSignal {
+  resetsAt?: number;
+}
+
+/**
+ * Record in the ledger that a turn or call was refused on this account. A
+ * refusal that states no reset is held for `holdMs` where the provider has no
+ * usage readings to lift it. Returns false when the ledger already knew.
+ */
+export function recordRefusal(
+  ledger: AccountLedger,
+  accountId: string,
+  message: string,
+  limit: RefusalFacts | undefined,
+  holdMs?: number,
+): boolean {
+  const known = ledger.get(accountId);
+  if (known !== undefined && (limit?.resetsAt === undefined || limit.resetsAt === known.until)) {
+    return false;
+  }
+  const until = limit?.resetsAt ?? (holdMs !== undefined ? Date.now() + holdMs : undefined);
+  ledger.mark(accountId, {
+    kind: limit?.kind === 'billing_error' ? 'out' : 'limit',
+    source: 'refusal',
+    reason: message.slice(0, 200),
+    ...(until !== undefined ? { until } : {}),
+  });
+  return true;
 }
