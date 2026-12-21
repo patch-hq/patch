@@ -107,7 +107,7 @@ export function MoveChatModal({
             type="button"
             role="radio"
             aria-checked={hostId === h.hostId}
-            className={`move-chat-host${hostId === h.hostId ? ' is-selected' : ''}`}
+            className={`chip${hostId === h.hostId ? ' selected' : ''}`}
             data-testid={`move-chat-host-${h.hostId}`}
             disabled={!h.online || moving}
             onClick={() => setHostId(h.hostId)}
@@ -126,7 +126,7 @@ export function MoveChatModal({
         </p>
       ) : null}
       <input
-        className="prompt-modal-input"
+        className="field"
         data-testid="move-chat-folder"
         type="text"
         list="move-chat-folders"

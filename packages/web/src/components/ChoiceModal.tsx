@@ -105,7 +105,7 @@ export function ChoiceModal(): JSX.Element | null {
           <Search size={15} aria-hidden />
           <input
             ref={inputRef}
-            className="prompt-modal-input"
+            className="field"
             data-testid="choice-search"
             type="text"
             value={query}
@@ -152,7 +152,15 @@ export function ChoiceModal(): JSX.Element | null {
         })}
         {rows.length === 0 ? <div className="choice-none">No matches</div> : null}
       </div>
-      <div className="modal-actions choice-actions">
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="choice-cancel"
+          onClick={() => resolve(null)}
+        >
+          Cancel
+        </button>
         {(dialog.actions ?? []).map((a) => (
           <button
             key={a.id}
@@ -164,15 +172,6 @@ export function ChoiceModal(): JSX.Element | null {
             {a.label}
           </button>
         ))}
-        <span className="choice-spacer" />
-        <button
-          type="button"
-          className="btn btn-lg"
-          data-testid="choice-cancel"
-          onClick={() => resolve(null)}
-        >
-          Cancel
-        </button>
       </div>
     </Modal>
   );

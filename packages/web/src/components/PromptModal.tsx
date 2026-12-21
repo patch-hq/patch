@@ -40,7 +40,7 @@ export function PromptModal(): JSX.Element | null {
       {dialog.message !== '' && <p className="modal-message">{dialog.message}</p>}
       <input
         ref={inputRef}
-        className="prompt-modal-input"
+        className="field"
         data-testid="prompt-input"
         type="text"
         value={value}
