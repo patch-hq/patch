@@ -1,11 +1,9 @@
 import { webhookPreset } from '@patch/wire/jobs';
 import type { JSX } from 'react';
-import { useChatList, useChatStore } from '@patch/client';
-import { ScriptCommandEditor } from './ScriptCommandEditor.js';
 import {
   type ChatMode,
   chatModeOf,
-  useChatRows,
+  useChatList,
   useChatStore,
   withAction,
   withActionKind,
