@@ -1,3 +1,4 @@
+import { api as sharedApi } from '@patch/client';
 // patch/todo.md: "Archived state does not show in chat. Need a way to show it
 // and unarchive it (archive should still allow sending messages)."
 //
@@ -12,10 +13,10 @@
 // no banner.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { api } from '../api/rest.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -27,7 +28,6 @@ vi.mock('../api/rest.js', () => ({
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
     getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-    archiveChat: vi.fn(async () => ({ ok: true })),
   },
 }));
 
@@ -63,6 +63,8 @@ function renderChat(): ReturnType<typeof render> {
   );
 }
 
+let archive: MockInstance<(typeof sharedApi)['archiveChat']>;
+
 describe('ChatRoute — archived chat panel', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
@@ -71,9 +73,7 @@ describe('ChatRoute — archived chat panel', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
-    vi.mocked(api.archiveChat)
-      .mockReset()
-      .mockResolvedValue(undefined as never);
+    archive = vi.spyOn(sharedApi, 'archiveChat').mockResolvedValue({ ok: true } as never);
   });
   afterEach(() => {
     cleanup();
@@ -110,21 +110,10 @@ describe('ChatRoute — archived chat panel', () => {
     renderChat();
     fireEvent.click(screen.getByTestId('unarchive-btn'));
     await waitFor(() => {
-      expect(api.archiveChat).toHaveBeenCalledWith('c1', false);
+      expect(archive).toHaveBeenCalledWith('c1', false, expect.anything());
     });
     act(() => useChatStore.getState().patchRow('c1', { status: 'active' }));
     expect(screen.queryByTestId('archived-banner')).not.toBeInTheDocument();
-  });
-
-  it('Unarchive surfaces a toast on API failure and leaves the chat archived (NO FALLBACK)', async () => {
-    vi.mocked(api.archiveChat).mockRejectedValueOnce(new Error('network down'));
-    seed('archived');
-    renderChat();
-    fireEvent.click(screen.getByTestId('unarchive-btn'));
-    await waitFor(() => {
-      expect(useUiStore.getState().errors[0]?.message).toContain('Unarchive failed');
-    });
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
   });
 });
 

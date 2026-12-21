@@ -259,7 +259,7 @@ const BANNERS: {
 }[] = [
   {
     name: 'reconnecting',
-    testId: 'offline-banner',
+    testId: 'offline-line',
     show: (page) =>
       page.evaluate(() => {
         const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
@@ -274,7 +274,7 @@ const BANNERS: {
   },
   {
     name: 'server restarting',
-    testId: 'offline-banner',
+    testId: 'offline-line',
     show: (page) =>
       page.evaluate(() => {
         const store = (window as unknown as { __presenceStore: { setState: (s: unknown) => void } })
@@ -286,16 +286,6 @@ const BANNERS: {
           restarting: { version: null, at: Date.now() },
           lastClose: { code: 4503, reason: 'server restarting', at: Date.now() },
         });
-      }),
-  },
-  {
-    name: 'agent offline',
-    testId: 'daemon-offline-banner',
-    show: (page) =>
-      page.evaluate(() => {
-        const store = (window as unknown as { __presenceStore: { setState: (s: unknown) => void } })
-          .__presenceStore;
-        store.setState({ connection: 'connected', hostsSeeded: true, hostOnline: false });
       }),
   },
   { name: 'staged update', testId: 'update-banner', show: async () => {} },
@@ -365,7 +355,7 @@ test('the top row does not move when a banner appears or goes', async ({ page })
       window as unknown as { __outageStore: { setState: (s: unknown) => void } }
     ).__outageStore.setState({ outageVisible: true });
   });
-  await expect(page.getByTestId('offline-banner')).toBeVisible();
+  await expect(page.getByTestId('offline-line')).toBeVisible();
   const during = (await page.getByTestId('sidebar-collapse').boundingBox())!;
   expect(during.y).toBe(before.y);
   expect(during.x).toBe(before.x);
@@ -374,7 +364,7 @@ test('the top row does not move when a banner appears or goes', async ({ page })
       .getState()
       .setConnection('connected');
   });
-  await expect(page.getByTestId('offline-banner')).toBeHidden();
+  await expect(page.getByTestId('offline-line')).toBeHidden();
   const after = (await page.getByTestId('sidebar-collapse').boundingBox())!;
   expect(after.y).toBe(before.y);
 });

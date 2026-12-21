@@ -1,7 +1,6 @@
 import type { JSX } from 'react';
 import {
   parseDecisionTurn,
-  WAITING_BUBBLE_TEXT,
   type TrackNav,
   QUEUE_EDIT_LABEL,
   QUEUE_PROMOTE_LABEL,
@@ -41,7 +40,6 @@ import {
   Mic,
   Pencil,
   ArrowUp,
-  Clock,
 } from 'lucide-react';
 import { CloseIcon } from '../../components/icons.js';
 import { MessageAttachments } from './MessageAttachments.js';
@@ -58,6 +56,7 @@ import {
   retriedLabel,
 } from './messageParts.js';
 import { openPath } from '../../lib/open.js';
+import { NotSentLine, PendingLine } from './DeliveryStatus.js';
 
 /** One message turn. */
 export function MessageEntry({
@@ -72,7 +71,6 @@ export function MessageEntry({
   queuedDraft,
   onQueuedDraft,
   onEditQueued,
-  onRetryDelivery,
   onRetryTurn,
   onEditTurn,
   branchPoint,
@@ -97,7 +95,6 @@ export function MessageEntry({
   onQueuedDraft?(localId: string, text: string | null): void;
   /** Save a queued message's edit (`chat.edit_queued_request`). */
   onEditQueued?(entry: ChatEventEntry, text: string): void;
-  onRetryDelivery?(localId: string): void;
   onRetryTurn?(entry: ChatEventEntry): void;
   /** Nudge a `turnStopped` chat onward with a fresh turn. */
   /** Set only on the newest failed turn of an idle chat: the failure then offers Continue and Retry. */
@@ -482,35 +479,9 @@ export function MessageEntry({
           </div>
         )
       ) : entry.deliveryFailed ? (
-        <div className="delivery-status failed" data-testid="delivery-failed">
-          <span>Not delivered.</span>
-          {entry.localId && onRetryDelivery ? (
-            <button
-              type="button"
-              className="delivery-retry"
-              data-testid="delivery-retry"
-              onClick={() => onRetryDelivery(entry.localId!)}
-            >
-              Retry
-            </button>
-          ) : null}
-        </div>
+        <NotSentLine chatId={chatId} localId={entry.localId} />
       ) : entry.deliveryPending && !entry.queued ? (
-        <div
-          className="delivery-status pending"
-          data-testid="delivery-pending"
-          data-waiting={hostOnline ? undefined : 'true'}
-          aria-live="polite"
-        >
-          <span
-            className="delivery-pending-icon"
-            data-testid="delivery-pending-icon"
-            data-icon="clock"
-          >
-            <Clock size={12} strokeWidth={2.5} aria-hidden />
-          </span>
-          {hostOnline ? 'Sending…' : WAITING_BUBBLE_TEXT}
-        </div>
+        <PendingLine hostOnline={hostOnline === true} />
       ) : null}
       {/* The per-message meta strip: facts ABOUT the turn rather than of it. */}
       {canSideThread ||

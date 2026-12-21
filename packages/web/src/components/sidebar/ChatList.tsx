@@ -1,6 +1,6 @@
 import { useMemo, type JSX } from 'react';
 import { MessageSquare } from 'lucide-react';
-import { useChatStore } from '@patch/client';
+import { useChatStore, useLinkDown } from '@patch/client';
 import { useHostNames } from '@patch/client';
 import { useProjectLabel } from '../../lib/useProjectLabel.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -29,6 +29,7 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
   const { view, grouping, statusGroups, tasksView, pinnedShown, collapsed, attentionOnly } = model;
   const hydrated = useChatStore((s) => s.hydrated);
   const hasChats = useHasChats();
+  const linkDown = useLinkDown();
   const loading = useChatStore((s) => !s.hydrated && Object.keys(s.chats).length === 0);
   const projectsManual = useUiStore(
     (s) => (s.groupSort === 'same-as-chats' ? s.chatSort : s.groupSort) === 'manual',
@@ -63,7 +64,12 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
       {attentionOnly ? null : (
         <DraftsSection {...(drawnTaskIds === null ? {} : { drawnTaskIds })} />
       )}
-      {loading ? <Skeleton /> : null}
+      {loading && !linkDown ? <Skeleton /> : null}
+      {loading && linkDown ? (
+        <p className="sb-empty" data-testid="sidebar-opens-online">
+          Opens when you're back online
+        </p>
+      ) : null}
       {!loading && hydrated && !hasChats && !attentionOnly ? (
         <div className="sb-empty" data-testid="sidebar-empty">
           <MessageSquare size={36} strokeWidth={1.5} aria-hidden />

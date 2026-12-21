@@ -1049,33 +1049,6 @@ describe('Sidebar', () => {
     expect(nav.querySelector('a[href="/app/settings"]')).toBeTruthy();
   });
 
-  it('archive button archives an active chat and toasts on API failure', async () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'arch1', folder: '~/proj' })]);
-    vi.spyOn(api, 'archiveChat').mockRejectedValueOnce(new Error('offline'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archive-btn-arch1'));
-    await waitFor(() => {
-      expect(api.archiveChat).toHaveBeenCalled();
-    });
-    await waitFor(() => {
-      expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
-    });
-    expect(useChatStore.getState().chats['arch1']?.status).toBe('active');
-  });
-
-  it('archive of a ghost row the server does not know (404) drops the row instead of reverting', async () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'ghost1', folder: '~/proj' })]);
-    vi.spyOn(api, 'archiveChat').mockRejectedValueOnce(
-      new ApiError(404, 'chat not found: ghost1', { error: 'chat not found: ghost1' }),
-    );
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archive-btn-ghost1'));
-    await waitFor(() => {
-      expect(useChatStore.getState().chats['ghost1']).toBeUndefined();
-    });
-    expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-
   it('archive-project archives every chat in the folder (after confirming the custom modal)', async () => {
     useChatStore
       .getState()
@@ -1083,7 +1056,7 @@ describe('Sidebar', () => {
         rowFixture({ chatId: 'p1', folder: '/home/tom/projects/portfolio', lastUpdated: 2 }),
         rowFixture({ chatId: 'p2', folder: '/home/tom/projects/portfolio', lastUpdated: 1 }),
       ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     const confirmSpy = vi.spyOn(window, 'confirm');
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/portfolio'));
@@ -1092,32 +1065,10 @@ describe('Sidebar', () => {
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     // Each chat fires the REST archive; the server shows the result.
     await vi.waitFor(() => {
-      expect(archiveSpy).toHaveBeenCalledWith('p1', true);
+      expect(archiveSpy).toHaveBeenCalledWith('p1', true, expect.anything());
     });
-    expect(archiveSpy).toHaveBeenCalledWith('p2', true);
+    expect(archiveSpy).toHaveBeenCalledWith('p2', true, expect.anything());
     confirmSpy.mockRestore();
-  });
-
-  it('archiving a project says what it cancelled, not that it failed', async () => {
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'w1', folder: '/home/tom/projects/portfolio' })]);
-    vi.spyOn(api, 'archiveChat').mockResolvedValue({
-      ok: true,
-      cancelled: { turn: false, wake: null, goal: null, watches: 1, agents: 0 },
-    });
-    useUiStore.setState({ errors: [] });
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/portfolio'));
-    fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await vi.waitFor(() => {
-      expect(useUiStore.getState().errors).toHaveLength(1);
-    });
-    expect(useUiStore.getState().errors[0]).toMatchObject({
-      level: 'ok',
-      message: 'Archived',
-      detail: 'Cancelled 1 running watch.',
-    });
   });
 
   it('a folder header + button starts a new chat preselected to that folder', () => {
@@ -1140,7 +1091,7 @@ describe('Sidebar', () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'q1', folder: '/home/tom/projects/keep' })]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/keep'));
     fireEvent.click(await screen.findByTestId('confirm-cancel'));
@@ -1224,15 +1175,15 @@ describe('Sidebar', () => {
         lastActivityAt: 1,
       }),
     ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/narrow'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await vi.waitFor(() => {
-      expect(archiveSpy).toHaveBeenCalledWith('b1', true);
+      expect(archiveSpy).toHaveBeenCalledWith('b1', true, expect.anything());
     });
-    expect(archiveSpy).not.toHaveBeenCalledWith('b2', true);
-    expect(archiveSpy).not.toHaveBeenCalledWith('b3', true);
+    expect(archiveSpy).not.toHaveBeenCalledWith('b2', true, expect.anything());
+    expect(archiveSpy).not.toHaveBeenCalledWith('b3', true, expect.anything());
   });
 
   it('archive-all-in-project asks again with the new count when the project changed', async () => {
@@ -1333,13 +1284,17 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/snz'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-30-minutes'));
     const expected = Date.now() + 30 * 60_000;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(snoozeSpy).toHaveBeenCalledTimes(3);
     // One set id for the whole project, so its Back state clears together.
     const setIds = snoozeSpy.mock.calls.map((c) => c[2]);
     expect(setIds[0]).toEqual(expect.any(String));
     expect(new Set(setIds).size).toBe(1);
-    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0], false);
-    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0], false);
-    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0], false);
+    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0], false, expect.anything());
+    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0], false, expect.anything());
+    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0], false, expect.anything());
     expect(snoozeSpy.mock.calls.map((c) => c[0])).not.toContain(SPECIAL_THREAD_IDS.manager);
     vi.useRealTimers();
   });
@@ -1362,27 +1317,6 @@ describe('Sidebar', () => {
     await waitFor(() => expect(snoozeSpy).toHaveBeenCalledTimes(2));
     expect(snoozeSpy.mock.calls.map((c) => c[0])).toEqual(['u2', 'u1']);
     expect(snoozeSpy.mock.calls.every((c) => c[3] === true)).toBe(true);
-  });
-
-  it('whole-project snooze toasts the chat that failed', async () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 't1', folder: '/home/tom/projects/fail-snz', lastUpdated: 2 }),
-        rowFixture({ chatId: 't2', folder: '/home/tom/projects/fail-snz', lastUpdated: 1 }),
-      ]);
-    vi.spyOn(clientApi, 'snoozeChat').mockImplementation((chatId: string) =>
-      chatId === 't2' ? Promise.reject(new Error('offline')) : Promise.resolve(undefined as never),
-    );
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/fail-snz'));
-    fireEvent.click(await screen.findByTestId('snooze-sheet-preset-1-hour'));
-    await vi.waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => e.level === 'error')).toBe(true);
-    });
-    expect(useUiStore.getState().errors.find((e) => e.level === 'error')?.message).toContain(
-      'Snooze failed',
-    );
   });
 
   it('has no whole-project snooze control on the nameless-folder header', () => {
@@ -1485,12 +1419,12 @@ describe('Sidebar', () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'topin', folder: '~/proj', pinned: false })]);
-    const spy = vi.spyOn(api, 'pinChat').mockResolvedValue(undefined as never);
+    const spy = vi.spyOn(clientApi, 'pinChat').mockResolvedValue(undefined as never);
     renderInRouter();
     // Not pinned yet → no Pinned section.
     expect(screen.queryByTestId('pinned-section')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('pin-btn-topin'));
-    expect(spy).toHaveBeenCalledWith('topin', true);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith('topin', true, expect.anything()));
     act(() => useChatStore.getState().patchRow('topin', { pinned: true, pinnedAt: 1 }));
     // The now-pinned row shows in the Pinned section.
     await waitFor(() => {
@@ -1498,17 +1432,6 @@ describe('Sidebar', () => {
     });
     expect(screen.getByTestId('pin-btn-topin').className).toContain('is-pinned');
     spy.mockRestore();
-  });
-
-  it('sidebar pin toasts when the REST call fails', async () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'pinfail', folder: '~/proj' })]);
-    vi.spyOn(api, 'pinChat').mockRejectedValueOnce(new Error('offline'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('pin-btn-pinfail'));
-    await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => e.message.includes('Pin failed'))).toBe(true);
-    });
-    expect(useChatStore.getState().chats['pinfail']?.pinned).toBe(false);
   });
 
   it('the pin control does not appear on the special Manager row', () => {

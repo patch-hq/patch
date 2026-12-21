@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { startRealStack, type RealStack } from './support/realStack.js';
 
 // spec/12 § Surface connection state model: opening the app while its server is
-// down says so with the ordinary connection banner, against a real server.
+// down says so with the quiet Offline line, against a real server.
 
 let stack: RealStack;
 
@@ -15,7 +15,7 @@ test.afterAll(async () => {
   await stack?.close();
 });
 
-test('opening the app with the server down shows the banner', async ({ browser }) => {
+test('opening the app with the server down shows the Offline line', async ({ browser }) => {
   const jwt = await stack.credential('cold-start-down');
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await ctx.addInitScript((token) => {
@@ -24,13 +24,16 @@ test('opening the app with the server down shows the banner', async ({ browser }
   const page = await ctx.newPage();
 
   await page.goto(`${stack.appUrl}/app/`);
-  await expect(page.getByTestId('offline-banner')).toHaveCount(0);
+  await expect(page.getByTestId('offline-line')).toHaveCount(0);
 
   await stack.harness.close();
+  await page.route(
+    (url) => url.pathname.startsWith('/api/'),
+    (route) => route.abort('connectionrefused'),
+  );
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByTestId('offline-banner')).toContainText('Reconnecting…', {
-    timeout: 15_000,
-  });
-  await expect(page.getByTestId('offline-diagnose')).toBeVisible();
+  await expect(page.getByTestId('offline-line')).toContainText('Offline');
+  await expect(page.getByRole('button', { name: /diagnose/i })).toHaveCount(0);
+  await expect(page.getByTestId('toast')).toHaveCount(0);
   await ctx.close();
 });

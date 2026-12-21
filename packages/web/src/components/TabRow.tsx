@@ -6,7 +6,7 @@ import type { Group, Tab, Workspace } from '../model/types.js';
 import { groupsOf } from '../model/tree.js';
 import { topRightGroup } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { usePadsStore } from '../stores/padsStore.js';
+import { refreshPads } from '../lib/pads.js';
 import { ContextMenu, useContextMenu } from './ContextMenu.js';
 import { TabButton } from './TabButton.js';
 import { tabMenuItems, useNewTabItems } from './tabMenus.js';
@@ -67,7 +67,7 @@ export function TabRow({
         data-testid={`tab-new-${group.id}`}
         onClick={(e) => {
           useLayoutStore.getState().focusGroup(group.id);
-          void usePadsStore.getState().refresh();
+          void refreshPads();
           plusMenu.openAt(e);
         }}
       >

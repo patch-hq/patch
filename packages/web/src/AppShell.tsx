@@ -32,16 +32,15 @@ import { ToolsPanel } from './components/ToolsPanel.js';
 import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { ColumnDivider } from './components/ColumnDivider.js';
-import { OfflineBanner } from './components/OfflineBanner.js';
+import { OfflineLine } from './components/OfflineLine.js';
+import { UpdateNeededBanner } from './components/UpdateNeededBanner.js';
 import { TimersBar } from './components/TimersBar.js';
 import { CardsBar } from './components/CardsBar.js';
 import { initDesktopTimers } from './lib/desktopTimers.js';
-import { HostOfflineBanner } from './components/HostOfflineBanner.js';
 import { HostNotRespondingBanner } from './components/HostNotRespondingBanner.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
 import { MeetingDetectionBanner } from './components/MeetingDetectionBanner.js';
-import { ConnectionDiagnosticsGate } from './components/ConnectionDiagnostics.js';
 import { IncomingCallBanner } from './components/IncomingCallBanner.js';
 import { callSurface } from './lib/callSurface.js';
 import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
@@ -91,6 +90,10 @@ import {
   useBatchView,
   requirePreferences,
   useBatchWatcher,
+  chatFoldersCopy,
+  hostsCopy,
+  useLink,
+  usePresenceStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
@@ -108,7 +111,6 @@ function experimentalOn(key: ExperimentalFeatureKey): boolean {
 import { useVoiceStore } from './stores/voiceStore.js';
 import { activePadMic } from './lib/padMic.js';
 import { composerHotkeyDown, composerHotkeyUp } from './lib/composerMic.js';
-import { api } from './api/rest.js';
 import { useDiscardUnsentNewChats } from './lib/unsentNewChat.js';
 import { setActiveWs } from './api/ws.js';
 import { CHAT_INDEX_STALE_EVENT } from './connection/chatEvents.js';
@@ -171,7 +173,6 @@ export function AppShell(): JSX.Element {
   // (spec/14 § New chat drafts).
   useDiscardUnsentNewChats();
   const focusedChat = useLayoutStore((s) => focusedChatId(s));
-  const newChatFocused = useLayoutStore((s) => focusedRef(s)?.kind === 'newChat');
   useStatusIndicators();
   useLeaveWhenArchivedElsewhere();
   const pushError = useUiStore((s) => s.pushError);
@@ -186,14 +187,14 @@ export function AppShell(): JSX.Element {
   }, [queryClient]);
 
   // Cold-start: GET /api/chats → hydrate sidebar BEFORE the WS arrives.
-  const { error: chatsError, isSuccess: chatsLoaded } = useQuery({
+  const { isSuccess: chatsLoaded } = useQuery({
     queryKey: ['chats'],
     queryFn: loadChatIndex,
   });
 
   // The snapshot above leaves snoozed chats out; the sidebar folds them into
   // their project, so they follow it in (after it, because hydrate replaces).
-  const { error: snoozedError } = useQuery({
+  useQuery({
     queryKey: ['chats-snoozed'],
     queryFn: async () => {
       await loadSnoozedChats();
@@ -201,46 +202,19 @@ export function AppShell(): JSX.Element {
     },
     enabled: chatsLoaded,
   });
-  useEffect(() => {
-    if (snoozedError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: snoozedError as Error });
-    }
-  }, [snoozedError, pushError]);
 
+  // The folder roster (spec/04 § Folders → Folder roster), read from the device copy and refreshed
+  // when the link is up. Separate from the chats above because that query excludes archived chats,
+  // so it cannot see a folder whose chats are ALL archived — which is exactly the folder the new-chat picker has to keep offering.
+  const folderRoster = chatFoldersCopy();
+  const folders = folderRoster.use((c) => c.value?.folders);
+  const link = useLink();
   useEffect(() => {
-    if (chatsError) {
-      pushError(errorCopy.title('loadChatsFailed'), { detail: chatsError as Error });
-    }
-  }, [chatsError, pushError]);
-
-  // Cold-start: GET /api/chats/folders → the folder roster (spec/04 § Folders →
-  // Folder roster). Separate from the chats query above because that one
-  // excludes archived chats, so it cannot see a folder whose chats are ALL
-  // archived — which is exactly the folder the new-chat picker has to keep offering. One row per folder, so it stays cheap.
-  const { error: folderRosterError } = useQuery({
-    queryKey: ['chat-folders'],
-    queryFn: async () => {
-      const r = await api.listChatFolders();
-      // NO FALLBACK: a response without a `folders` array is a broken server,
-      // not an empty roster. Throwing routes it to the toast below; coercing it
-      // to `[]` would silently render the very bug this roster exists to fix.
-      if (!Array.isArray(r.folders)) {
-        throw new Error(`malformed folder roster: ${JSON.stringify(r)}`);
-      }
-      useSidebarStore.getState().setFolderRoster(r.folders);
-      return r;
-    },
-  });
-
+    if (link === 'up') void folderRoster.refresh();
+  }, [link, folderRoster]);
   useEffect(() => {
-    // NO FALLBACK — a roster that failed to load is a visibly short Recent
-    // projects list, so say so rather than quietly rendering the stale one.
-    if (folderRosterError) {
-      pushError(errorCopy.title('loadProjectsFailed'), {
-        detail: folderRosterError as Error,
-      });
-    }
-  }, [folderRosterError, pushError]);
+    if (folders) useSidebarStore.getState().setFolderRoster(folders);
+  }, [folders]);
 
   // Cold-start + live refresh of the sidebar's section counts (spec/04
   // § Section counts). Shared with the dev harness so the e2e suite drives the
@@ -265,6 +239,12 @@ export function AppShell(): JSX.Element {
 
   // Follow a call to the chat it moves to (spec/07 § Switching a call's chat).
   useEffect(() => startCallSwitchFollow(), []);
+
+  // Hosts read as last known until the server greets this device.
+  useEffect(() => {
+    const known = hostsCopy().use.getState().value;
+    if (known) usePresenceStore.getState().setHosts(known);
+  }, []);
 
   // Open the WS once.
   useEffect(() => {
@@ -635,19 +615,12 @@ export function AppShell(): JSX.Element {
 
   return (
     <div className={`app-shell${zen ? ' zen' : ''}`} data-testid="app-shell">
-      <OfflineBanner />
+      <OfflineLine />
+      <UpdateNeededBanner />
       <TimersBar />
       <CardsBar />
       <ViewPositionSync ws={wsRef.current} />
-      {/* App-level, not per-chat: the WS can be connected while every daemon
-          is offline, and that is just as true on Jobs/Settings/New chat as it
-          is inside an open chat (Patch Updates: "a bar when something not
-          connected on main screen"). Rendering it once here, instead of inside
-          ChatRoute, means it is never missing on the screens that aren't a
-          chat, and never doubled on the ones that are. */}
       <HostNotRespondingBanner />
-      {/* A chat on an away host says so in its own banner; this one speaks only where none does. */}
-      {focusedChat === null ? <HostOfflineBanner newChat={newChatFocused} /> : null}
       {/* The one update prompt: a newer shell build or page is ready and
           waiting to be asked. Renders nothing until one is. */}
       <UpdateBanner />
@@ -728,7 +701,6 @@ export function AppShell(): JSX.Element {
         }}
       />
       <ShortcutCheatSheet />
-      <ConnectionDiagnosticsGate />
       <ErrorToasts />
       <SnoozeSheet />
       <GoalEditorHost />

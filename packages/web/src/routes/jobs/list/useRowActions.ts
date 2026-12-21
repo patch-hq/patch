@@ -14,6 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
+import { submitChange } from '@patch/client';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../../../api/rest.js';
 import type { ContextMenuItem } from '../../../components/ContextMenu.js';
@@ -127,7 +128,7 @@ export function useRowActions(): RowActions {
           label: archived ? 'Unarchive' : 'Archive',
           icon: icon(archived ? ArchiveRestore : Archive),
           run: () => {
-            void api.patchJob(job.id, { archived: !archived }).then(refresh).catch(fail('archive'));
+            void submitChange('job.patch', { id: job.id, body: { archived: !archived } });
           },
         },
         {

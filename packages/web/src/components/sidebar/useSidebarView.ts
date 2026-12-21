@@ -1,4 +1,5 @@
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { useChatList } from '../../lib/chatRows.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyFrozenOrder,
@@ -20,7 +21,6 @@ import {
 import {
   isRunning,
   needsAttention,
-  useChatList,
   useChatStore,
   useTasksStore,
   type ChatRow,

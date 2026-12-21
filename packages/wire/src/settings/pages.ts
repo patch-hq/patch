@@ -31,7 +31,10 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     title: 'Server',
     group: 'Setup',
     intro: 'Where your chats are kept.',
-    sections: [{ entries: ['server-info', 'server-backups', 'server-move'] }],
+    sections: [
+      { entries: ['server-info', 'server-backups', 'server-move'] },
+      { title: 'Connection', entries: ['server-connection'] },
+    ],
   },
   {
     id: 'hosts',

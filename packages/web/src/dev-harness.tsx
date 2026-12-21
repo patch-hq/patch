@@ -52,8 +52,7 @@ import { startVoiceNote, cancelVoiceNote } from './lib/voiceController.js';
 import { warmCallSounds } from './lib/callSound.js';
 import { UpdateBanner } from './components/UpdateBanner.js';
 import { NeedsUpdateBanner } from './components/NeedsUpdateBanner.js';
-import { OfflineBanner } from './components/OfflineBanner.js';
-import { HostOfflineBanner } from './components/HostOfflineBanner.js';
+import { OfflineLine } from './components/OfflineLine.js';
 import {
   callCommands,
   chatPlatform,
@@ -5337,8 +5336,7 @@ function Harness(): JSX.Element {
   // the DOM is byte-for-byte what it was, and no column measurement moves.
   const withChrome = (
     <>
-      <OfflineBanner />
-      <HostOfflineBanner />
+      <OfflineLine />
       <UpdateBanner />
       {columns}
       <VoiceNoteOverlay />

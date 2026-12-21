@@ -14,6 +14,7 @@
 // tray window hides when the dropdown closes → visibilitychange → backgrounded
 // → heartbeat stops. So the menu-bar heartbeats only while open (spec/05).
 
+import { useChatList } from '../lib/chatRows.js';
 import type { JSX } from 'react';
 import { useState, useMemo, useEffect } from 'react';
 import { Phone, Mic, Send } from 'lucide-react';

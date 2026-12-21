@@ -6,46 +6,25 @@
 
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { MessageSquare, Trash2 } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { useChatStore, type ViewJson, type ViewMark } from '@patch/client';
+import { submitChange, useChatStore, useLinkDown, type ViewMark } from '@patch/client';
+import { useView } from '../lib/views.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 import { openRef } from '../lib/open.js';
 
-const POLL_MS = 2000;
-
 export function ViewPane({ viewId }: { viewId: string }): JSX.Element {
-  const qc = useQueryClient();
   const pushError = useUiStore((s) => s.pushError);
-  const { data: view, error } = useQuery<ViewJson>({
-    queryKey: ['view', viewId],
-    // Ask only for what changed since the copy held; an unchanged answer keeps it.
-    queryFn: async () => {
-      const held = qc.getQueryData<ViewJson>(['view', viewId]);
-      if (!held) return api.getView(viewId);
-      const next = await api.pollView(viewId, held.rev);
-      if ('unchanged' in next) return { ...held, unsent: next.unsent };
-      return next;
-    },
-    refetchInterval: POLL_MS,
-  });
+  const linkDown = useLinkDown();
+  const { view, error, waiting } = useView(viewId);
   const chatName = useChatStore((s) => (view ? s.chats[view.chatId]?.name : undefined));
 
-  const put = (next: ViewJson): void => void qc.setQueryData(['view', viewId], next);
-  const mark = useMutation({
-    mutationFn: (b: { itemId: string; verdict?: 'yes' | 'no' | null; note?: string }) =>
-      api.markView(viewId, b),
-    onSuccess: (v) => put(v),
-    onError: (e) => pushError(errorCopy.failed('save'), { detail: e as Error }),
-  });
-  const send = useMutation({
-    mutationFn: () => api.sendView(viewId),
-    onSuccess: (r) => put(r.view),
-    onError: (e) => pushError(errorCopy.failed('send'), { detail: e as Error }),
-  });
+  const mark = (b: { itemId: string; verdict?: 'yes' | 'no' | null; note?: string }): void =>
+    void submitChange('view.mark', { id: viewId, ...b });
+  const send = (): void => void submitChange('view.send', { id: viewId });
   const del = useMutation({
     mutationFn: () => api.deleteView(viewId),
     onSuccess: () =>
@@ -53,16 +32,25 @@ export function ViewPane({ viewId }: { viewId: string }): JSX.Element {
     onError: (e) => pushError(errorCopy.failed('delete'), { detail: e as Error }),
   });
 
-  if (error) {
+  if (!view && linkDown) {
+    return (
+      <div className="view-pane" data-testid="view-pane">
+        <p className="view-error">Opens when you're back online</p>
+      </div>
+    );
+  }
+  if (!view && error !== null) {
     return (
       <div className="view-pane" data-testid="view-pane">
         <p className="view-error" data-testid="view-error">
-          View unavailable: {(error as Error).message}
+          View unavailable: {error}
         </p>
       </div>
     );
   }
   if (!view) return <div className="view-pane" data-testid="view-pane" />;
+
+  const unsent = view.unsent + waiting.marks;
 
   return (
     <div className="view-pane" data-testid="view-pane">
@@ -86,10 +74,14 @@ export function ViewPane({ viewId }: { viewId: string }): JSX.Element {
             type="button"
             className="view-send"
             data-testid="view-send"
-            disabled={view.unsent === 0 || send.isPending}
-            onClick={() => send.mutate()}
+            disabled={unsent === 0 || waiting.send}
+            onClick={send}
           >
-            {view.unsent === 0 ? 'Nothing to send' : `Send ${view.unsent} to agent`}
+            {waiting.send
+              ? "Sends when you're back online"
+              : unsent === 0
+                ? 'Nothing to send'
+                : `Send ${unsent} to agent`}
           </button>
           <button
             type="button"
@@ -111,8 +103,8 @@ export function ViewPane({ viewId }: { viewId: string }): JSX.Element {
             key={item.id}
             item={item}
             mark={view.marks[item.id]}
-            onVerdict={(verdict) => mark.mutate({ itemId: item.id, verdict })}
-            onNote={(note) => mark.mutate({ itemId: item.id, note })}
+            onVerdict={(verdict) => mark({ itemId: item.id, verdict })}
+            onNote={(note) => mark({ itemId: item.id, note })}
           />
         ))}
       </ul>

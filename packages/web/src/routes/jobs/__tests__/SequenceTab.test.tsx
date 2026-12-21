@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { api as sharedApi } from '@patch/client';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { api } from '../../../api/rest.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { SequenceTab } from '../sequence/SequenceTab.js';
@@ -15,7 +15,7 @@ const jobs = () => [
 ];
 
 function open(list = jobs()) {
-  vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs: list });
+  vi.spyOn(sharedApi, 'listJobs').mockResolvedValue({ jobs: list });
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
@@ -54,7 +54,7 @@ describe('SequenceTab', () => {
   });
 
   it('a condition change writes just that job', async () => {
-    const patch = vi.spyOn(api, 'patchJob').mockResolvedValue({});
+    const patch = vi.spyOn(sharedApi, 'patchJob').mockResolvedValue({});
     open();
     fireEvent.change(await screen.findByTestId('step-cond-b'), { target: { value: 'any' } });
     fireEvent.click(screen.getByTestId('sequence-save'));
@@ -65,7 +65,7 @@ describe('SequenceTab', () => {
   });
 
   it('a reorder re-points each step, head outwards', async () => {
-    const patch = vi.spyOn(api, 'patchJob').mockResolvedValue({});
+    const patch = vi.spyOn(sharedApi, 'patchJob').mockResolvedValue({});
     open();
     fireEvent.click(await screen.findByTestId('step-down-a'));
     fireEvent.click(screen.getByTestId('sequence-save'));
@@ -74,8 +74,8 @@ describe('SequenceTab', () => {
   });
 
   it('removing a step deletes its job after naming it, and re-points the next', async () => {
-    const patch = vi.spyOn(api, 'patchJob').mockResolvedValue({});
-    const del = vi.spyOn(api, 'deleteJob').mockResolvedValue({});
+    const patch = vi.spyOn(sharedApi, 'patchJob').mockResolvedValue({});
+    const del = vi.spyOn(sharedApi, 'deleteJob').mockResolvedValue({});
     open();
     fireEvent.click(await screen.findByTestId('step-remove-a'));
     fireEvent.click(screen.getByTestId('sequence-save'));
@@ -89,7 +89,7 @@ describe('SequenceTab', () => {
 
   it('stops at the first failure, reports it and reloads from the server', async () => {
     const patch = vi
-      .spyOn(api, 'patchJob')
+      .spyOn(sharedApi, 'patchJob')
       .mockResolvedValueOnce({})
       .mockRejectedValueOnce(new Error('refused'));
     const push = vi.spyOn(useUiStore.getState(), 'pushError');
@@ -98,7 +98,7 @@ describe('SequenceTab', () => {
     fireEvent.click(screen.getByTestId('sequence-save'));
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(patch).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(api.listJobs).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sharedApi.listJobs).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByTestId('sequence-save')).toBeDisabled());
   });
 });

@@ -326,3 +326,20 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
+
+.reach-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink-faint);
+}
+.reach-dot[data-state='reachable'] {
+  background: var(--leaf);
+}
+.reach-dot[data-state='notAnswering'] {
+  background: var(--danger);
+}
+.reach-dot[data-state='cantCheck'] {
+  background: transparent;
+  border: 2px dashed var(--ink-faint);
+}

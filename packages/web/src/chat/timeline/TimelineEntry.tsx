@@ -43,7 +43,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   queuedDraft,
   onQueuedDraft,
   onEditQueued,
-  onRetryDelivery,
   onRetryTurn,
   onContinueTurn,
   onEditTurn,
@@ -88,7 +87,6 @@ export const TimelineEntry = memo(function TimelineEntry({
   onQueuedDraft?(localId: string, text: string | null): void;
   /** Save a queued message's edit (`chat.edit_queued_request`). */
   onEditQueued?(entry: ChatEventEntry, text: string): void;
-  onRetryDelivery?(localId: string): void;
   /** Retry a failed message (a brand new turn, not a re-send). */
   onRetryTurn?(entry: ChatEventEntry): void;
   /** Nudge a `turnStopped` chat onward with a fresh turn. */
@@ -142,7 +140,6 @@ export const TimelineEntry = memo(function TimelineEntry({
         {...(queuedDraft !== undefined ? { queuedDraft } : {})}
         {...(onQueuedDraft ? { onQueuedDraft } : {})}
         {...(onEditQueued ? { onEditQueued } : {})}
-        {...(onRetryDelivery ? { onRetryDelivery } : {})}
         {...(onRetryTurn ? { onRetryTurn } : {})}
         {...(onEditTurn ? { onEditTurn } : {})}
         {...(branchPoint ? { branchPoint } : {})}

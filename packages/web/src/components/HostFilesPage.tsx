@@ -489,10 +489,6 @@ function HostBrowsePanel({
     enabled: visible && hostId !== null,
     placeholderData: keepPreviousData,
   });
-  useEffect(() => {
-    if (listQuery.error && !isHostOffline(listQuery.error))
-      onError((listQuery.error as Error).message);
-  }, [listQuery.error, onError]);
 
   const resolvedPath = listQuery.data?.path ?? path ?? homeQuery.data?.path ?? null;
 
@@ -511,10 +507,6 @@ function HostBrowsePanel({
     queryFn: async () => api.hostFileRead(hostId as string, hostBrowse.openFile!.path),
     enabled: visible && hostId !== null && hostBrowse.openFile !== null,
   });
-  useEffect(() => {
-    if (contentQuery.error && !isHostOffline(contentQuery.error))
-      onError((contentQuery.error as Error).message);
-  }, [contentQuery.error, onError]);
   useEffect(() => {
     if (!contentQuery.data || !hostBrowse.openFile || hostBrowse.version !== null) return;
     setHostBrowse({ version: contentQuery.data.version });

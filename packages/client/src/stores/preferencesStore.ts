@@ -10,7 +10,6 @@
 
 import {
   ACCOUNT_PROVIDERS,
-  errorCopy,
   modelAccountConnected,
   withDisplayLabels,
   type ExperimentalFeatureKey,
@@ -130,12 +129,7 @@ export const usePreferencesStore = create<PreferencesState>((set, get) => ({
           ...(stale ? {} : { preferences, ...(shared ? { shared: showAgreedNames(shared) } : {}) }),
         });
       } catch (e) {
-        const error = (e as Error).message;
-        set({ error });
-        platform().toast.error(errorCopy.title('loadSettingsFailed'), {
-          detail: error,
-          retry: () => void get().load(),
-        });
+        set({ error: (e as Error).message });
       }
     })().finally(() => (reading = null));
     return reading;

@@ -3,19 +3,17 @@
 // so a partly written sequence is never presented as saved.
 
 import { useCallback, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { errorCopy } from '@patch/wire';
 import { api } from '../../../api/rest.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import type { SavePlan } from './edit.js';
-import { draftFromJob, toBody } from '@patch/client';
+import { draftFromJob, jobsCopy, toBody } from '@patch/client';
 
 export function useSequenceSave(onDone: () => void): {
   saving: boolean;
   save(plan: SavePlan): Promise<void>;
 } {
-  const qc = useQueryClient();
   const [saving, setSaving] = useState(false);
 
   const save = useCallback(
@@ -50,12 +48,12 @@ export function useSequenceSave(onDone: () => void): {
       } catch (e) {
         ui.pushError(errorCopy.failed('save'), { detail: e as Error });
       } finally {
-        await qc.invalidateQueries({ queryKey: ['jobs'] });
+        await jobsCopy().refresh();
         setSaving(false);
         onDone();
       }
     },
-    [qc, onDone],
+    [onDone],
   );
 
   return { saving, save };
