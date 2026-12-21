@@ -3,8 +3,9 @@
 import { useJobs } from '../lib/jobs.js';
 import { useChatRow } from '../lib/chatRows.js';
 import { usePad } from '../lib/pads.js';
-import { memo, useLayoutEffect, useRef, type JSX, type MouseEvent } from 'react';
+import { memo, useLayoutEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { LucideIcon } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { chatIdOf } from '../model/select.js';
@@ -167,7 +168,7 @@ export const TabButton = memo(function TabButton({
       {ref.kind === 'chat' ? (
         <ChatBadge chatId={ref.chatId} />
       ) : tab.page?.favicon ? (
-        <img className="pane-tab-favicon" src={tab.page.favicon} width={16} height={16} alt="" />
+        <Favicon src={tab.page.favicon} Icon={Icon} />
       ) : (
         <Icon size={16} aria-hidden />
       )}
@@ -196,3 +197,19 @@ export const TabButton = memo(function TabButton({
     </div>
   );
 });
+
+/** A page names its icon before anyone knows it loads; one that does not is the kind's icon. */
+function Favicon({ src, Icon }: { src: string; Icon: LucideIcon }): JSX.Element {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed === src) return <Icon size={16} aria-hidden />;
+  return (
+    <img
+      className="pane-tab-favicon"
+      src={src}
+      width={16}
+      height={16}
+      alt=""
+      onError={() => setFailed(src)}
+    />
+  );
+}
