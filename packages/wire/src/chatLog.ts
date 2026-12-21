@@ -277,6 +277,7 @@ export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.branch_switch_request',
   'chat.branch_rename_request',
   'chat.held_input_expired',
+  'chat.moved',
 ]);
 
 /**

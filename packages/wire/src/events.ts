@@ -4255,8 +4255,6 @@ export const HostInfoEvent = z
      * model on a host with none is an error saying so, never a guess.
      */
     defaultModel: z.string().min(1).optional(),
-    /** Whether the server has this host running the special threads (spec/06). */
-    runsManager: z.boolean(),
     /**
      * A salted hash of the OS's id for the machine this host runs on, so the server
      * can tell which host shares its machine. Absent from a machine whose id cannot
@@ -6732,19 +6730,6 @@ export const HostRenameEvent = z
 export type HostRenameEvent = z.infer<typeof HostRenameEvent>;
 
 /**
- * Server → host: this host does (or does not) run the Manager.
- * The server decides, sent as each host attaches and when the Manager moves
- * (spec/06); no surface can send it.
- */
-export const HostSetManagerEvent = z
-  .object({
-    type: z.literal('host.set_manager'),
-    ...hostIdField,
-  })
-  .strict();
-export type HostSetManagerEvent = z.infer<typeof HostSetManagerEvent>;
-
-/**
  * Server → surfaces: this host was removed from the account
  * (`DELETE /api/hosts/:hostId`). Its credential is revoked, so it cannot
  * reconnect without being paired again; a surface drops it from its host list
@@ -8575,31 +8560,24 @@ export const HostInboxAckEvent = z
 export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
 
 /**
- * Server -> host: the user made this host the Manager's home (spec/06 § Changing
- * home). The host continues each special thread's record from the server's
- * high-water mark under the same chat id: `nextSeqs` names the next seq of every
- * special thread. The host marks the handover in the
- * Manager's transcript naming both hosts, and sends `message` (the summary the
- * user approved; empty when they cleared it) as an ordinary message. `epoch`
- * counts changes, so a host told the same one twice acts on it once.
+ * Server -> host, through the host inbox: where a chat that keeps its id lives now (the Manager,
+ * spec/04 § Moving to another host). Sent to the host it left and to the host it went to. `toHostId`
+ * equal to the receiver's own id means the chat is now its own: it creates the chat, numbers
+ * its entries from `nextSeq` (the server's high-water mark + 1, the one thing the server says
+ * about numbering) and announces it. Any other receiver stops everything running for the chat,
+ * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
+ * host's default.
  */
-export const HostManagerHandoverEvent = z
+export const ChatMovedEvent = z
   .object({
-    type: z.literal('host.manager_handover'),
-    hostId: z.string().min(1),
-    epoch: z.number().int().positive(),
-    nextSeqs: z.record(z.string().min(1), z.number().int().nonnegative()),
-    fromHostName: z.string().min(1),
-    toHostName: z.string().min(1),
-    message: z.string(),
-    /**
-     * The Manager folder the move put back to the default, a path on the old
-     * home; the new home says so in the thread. Absent when it was the default.
-     */
-    folderReset: z.string().min(1).optional(),
+    type: z.literal('chat.moved'),
+    chatId: z.string().min(1),
+    toHostId: HostId,
+    nextSeq: z.number().int().nonnegative(),
+    folder: z.string().min(1).optional(),
   })
   .strict();
-export type HostManagerHandoverEvent = z.infer<typeof HostManagerHandoverEvent>;
+export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;
 
 /**
  * Server → host: whether the server's queue holds work for the chats named (a
@@ -11740,7 +11718,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   TasksPlaceEvent,
   // Host controls (spec/03 § Host events)
   HostRenameEvent,
-  HostSetManagerEvent,
   HostRemovedEvent,
   SigninRequestedEvent,
   SigninResolvedEvent,
@@ -11924,7 +11901,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   FeedFollowEvent,
   FeedResetEvent,
   HostReconciledEvent,
-  HostManagerHandoverEvent,
+  ChatMovedEvent,
   ChatQueueHeldEvent,
   PatchSkillsRequestEvent,
   PatchSkillsResponseEvent,
@@ -12110,7 +12087,6 @@ export const EVENT_SCHEMAS = {
   'tasks.op': TasksOpEvent,
   'tasks.place': TasksPlaceEvent,
   'host.rename': HostRenameEvent,
-  'host.set_manager': HostSetManagerEvent,
   'host.removed': HostRemovedEvent,
   'signin.requested': SigninRequestedEvent,
   'signin.resolved': SigninResolvedEvent,
@@ -12292,7 +12268,7 @@ export const EVENT_SCHEMAS = {
   'feed.follow': FeedFollowEvent,
   'feed.reset': FeedResetEvent,
   'host.reconciled': HostReconciledEvent,
-  'host.manager_handover': HostManagerHandoverEvent,
+  'chat.moved': ChatMovedEvent,
   'chat.queue_held': ChatQueueHeldEvent,
   'patch.skills.request': PatchSkillsRequestEvent,
   'patch.skills.response': PatchSkillsResponseEvent,
