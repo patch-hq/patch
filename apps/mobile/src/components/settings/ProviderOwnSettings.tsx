@@ -6,7 +6,7 @@
 // Saving writes the choice to the server; hosts write it into the provider's
 // own configuration.
 
-import { usePresenceStore, usePreference } from '@patch/client';
+import { usePresenceStore, usePreference, numberAt } from '@patch/client';
 import React from 'react';
 import { View } from 'react-native';
 import {
@@ -45,16 +45,6 @@ export function ProviderOwnSettings(): React.ReactElement {
       ))}
     </>
   );
-}
-
-/** A dotted path's number in a JSON document, or undefined. */
-function numberAt(doc: unknown, key: string): number | undefined {
-  let at = doc;
-  for (const part of key.split('.')) {
-    if (at === null || typeof at !== 'object') return undefined;
-    at = (at as Record<string, unknown>)[part];
-  }
-  return typeof at === 'number' ? at : undefined;
 }
 
 function ProviderSettingRow({

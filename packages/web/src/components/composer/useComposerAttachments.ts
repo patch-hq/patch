@@ -4,7 +4,7 @@ import { errorCopy } from '@patch/wire';
 import { dragHasFiles, filesFromDataTransfer } from '../../lib/dropFiles.js';
 import { attachmentScope, useAttachBlocked } from '../../lib/attachmentScope.js';
 import { releaseSent } from '../../lib/outgoingAttachments.js';
-import { LONG_PASTE_CHARS, pastedTextName } from '../../lib/pastedText.js';
+import { LONG_PASTE_CHARS } from '../../lib/pastedText.js';
 import {
   landedKey,
   NO_ATTACHMENTS,
@@ -13,6 +13,7 @@ import {
 } from '../../stores/composerAttachmentStore.js';
 import { useAttachmentSending } from '../../stores/attachmentSending.js';
 import { useUiStore } from '../../stores/uiStore.js';
+import { pastedTextName } from '@patch/client';
 
 interface Options {
   chatId: string;

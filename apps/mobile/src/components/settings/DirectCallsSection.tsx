@@ -40,6 +40,7 @@ import {
   usePreference,
   type AccountPreferences,
   type LinkedDevice,
+  useVoiceCatalog,
 } from '@patch/client';
 import { saveSettings } from '@patch/client';
 import { SoundSlider } from './rows/SoundSlider';
@@ -53,12 +54,7 @@ import {
   WithSettings,
 } from './ui';
 import { Row } from '../ui/Row';
-import {
-  catalogText,
-  refreshVoiceCatalog,
-  SoundControls,
-  useVoiceCatalog,
-} from './VoiceAgentSection';
+import { catalogText, refreshVoiceCatalog, SoundControls } from './VoiceAgentSection';
 
 /** A choice from a provider's list. A stored one the list no longer has stays shown. */
 function ListPicker({

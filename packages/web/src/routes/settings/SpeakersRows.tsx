@@ -7,7 +7,15 @@
 // be is three levels, with the exact cut-off under Advanced; recent voices show
 // each one's score and who it matched.
 
-import { problemText, relativeTime, saveSettings, usePreference } from '@patch/client';
+import {
+  problemText,
+  relativeTime,
+  saveSettings,
+  usePreference,
+  matchLevelOf,
+  MatchLevel,
+  MATCH_LEVELS,
+} from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import {
@@ -42,8 +50,6 @@ const ACCESS_TITLES: Record<VoiceProfileAccess, string> = {
   guest: 'General chat only',
 };
 
-type MatchLevel = keyof typeof VOICE_MATCH_LEVELS;
-const MATCH_LEVELS = Object.keys(VOICE_MATCH_LEVELS) as MatchLevel[];
 const MATCH_LABELS: Record<MatchLevel, string> = {
   relaxed: 'Relaxed',
   normal: 'Normal',
@@ -54,15 +60,6 @@ const MATCH_TITLES: Record<MatchLevel, string> = {
   normal: 'The default',
   strict: 'Mistakes one voice for another least; may not recognise someone in a noisy room',
 };
-
-/** The level a stored threshold reads as: the nearest of the three. */
-function levelOf(threshold: number): MatchLevel {
-  return MATCH_LEVELS.reduce((best, l) =>
-    Math.abs(VOICE_MATCH_LEVELS[l] - threshold) < Math.abs(VOICE_MATCH_LEVELS[best] - threshold)
-      ? l
-      : best,
-  );
-}
 
 function saveProfiles(next: VoiceProfile[]): Promise<boolean> {
   return saveSettings('voice profiles', { voiceProfiles: next });
@@ -150,7 +147,7 @@ export function SpeakersRows(): JSX.Element {
               options={MATCH_LEVELS}
               labels={MATCH_LABELS}
               titles={MATCH_TITLES}
-              value={levelOf(prefs.voiceMatchThreshold)}
+              value={matchLevelOf(prefs.voiceMatchThreshold)}
               testid="voice-match-level"
               onChange={(l) =>
                 void saveSettings('voice recognition', {

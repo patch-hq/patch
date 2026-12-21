@@ -23,6 +23,7 @@ import { api } from '../../api/rest.js';
 import { Modal } from '../../components/Modal.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { Group, Note, Pills, Row } from './ui.js';
+import { formatBytes } from '@patch/wire';
 
 type Hours = `${(typeof REPORT_WINDOW_HOURS)[number]}`;
 const HOUR_OPTIONS = REPORT_WINDOW_HOURS.map((h) => `${h}` as Hours);
@@ -50,12 +51,6 @@ function browserOs(): string | null {
   if (/Windows/.test(ua)) return 'Windows';
   if (/Linux/.test(ua)) return 'Linux';
   return null;
-}
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function lineCount(n: number): string {

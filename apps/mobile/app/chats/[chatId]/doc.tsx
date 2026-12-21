@@ -35,7 +35,6 @@ import { confirmWritten, writeChatFile } from '../../../src/lib/chatFileWrite';
 import {
   EXPORT_FORMATS,
   baseName,
-  detectSaveConflict,
   docsRoute,
   isDocxPath,
   isOpenableDoc,
@@ -50,7 +49,13 @@ import {
 import { saveExport } from '../../../src/lib/docExport';
 import { useGoBack } from '../../../src/lib/goBack';
 import { isHostOffline } from '../../../src/lib/hostFiles';
-import { useChatStore, usePresenceStore, getComposerDraft, setComposerDraft } from '@patch/client';
+import {
+  detectSaveConflict,
+  useChatStore,
+  usePresenceStore,
+  getComposerDraft,
+  setComposerDraft,
+} from '@patch/client';
 import { fonts, radii, space, textMin, useTheme } from '../../../src/lib/theme';
 import { confirmDestructive, inform, reportFailure } from '../../../src/lib/dialogs';
 import { Spinner } from '../../../src/components/ui/Spinner';

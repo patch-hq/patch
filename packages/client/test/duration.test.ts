@@ -9,6 +9,12 @@ describe('formatDuration', () => {
     expect(formatDuration(-1, 'clock')).toBe('0:00');
   });
 
+  it('elapsed: counts up, rounding down, hours only when present', () => {
+    expect(formatDuration(24_900, 'elapsed')).toBe('0:24');
+    expect(formatDuration(3_753_000, 'elapsed')).toBe('1:02:33');
+    expect(formatDuration(-5, 'elapsed')).toBe('0:00');
+  });
+
   it('words: a sentence, never a zero', () => {
     expect(formatDuration(0, 'words')).toBe('any moment now');
     expect(formatDuration(30_000, 'words')).toBe('less than a minute');

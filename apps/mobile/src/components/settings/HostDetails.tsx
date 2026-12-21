@@ -2,12 +2,11 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version,
 // the optional components, Files and Terminal when enabled, and removing it.
 
-import { usePresenceStore, type HostPresence, useExperimental } from '@patch/client';
+import { usePresenceStore, type HostPresence, useExperimental, archLabel } from '@patch/client';
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { hostIssues, type HostIssue } from '@patch/wire';
 import { api, ApiError } from '../../api/rest';
-import { archLabel } from '../../lib/hostLabels';
 import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
 import { useTheme } from '../../lib/theme';
 import { hostName } from './hostText';

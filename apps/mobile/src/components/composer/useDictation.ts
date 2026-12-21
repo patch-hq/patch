@@ -3,7 +3,6 @@ import { Dimensions, Keyboard, type TextInputInstance, type ViewInstance } from 
 import { useFocusEffect } from 'expo-router';
 import { errorCopy } from '@patch/wire';
 import { dictationEngineFor } from '../../lib/dictationEngine';
-import { insertDictation } from '../../lib/dictationInsert';
 import { appendWords, registerReveal, registerWordSink } from '../../lib/dictationWords';
 import { dictationSession, useDictationSessionStore } from '../../lib/dictationSession';
 import { startDictation, warmDictation } from '../../lib/dictation';
@@ -14,6 +13,7 @@ import { useUiStore } from '../../stores/uiStore';
 import type { ComposerDraft } from './useComposerDraft';
 import type { SendFlags } from './useSendPipeline';
 import { useDictationMode, withSettings } from './useDictationMode';
+import { insertDictation } from '@patch/client';
 
 export type MicState = 'idle' | 'recording' | 'transcribing';
 

@@ -8,13 +8,7 @@ import { act } from 'react-test-renderer';
 import { renderRN, queryHost, byTestId, textOf } from './testUtils/render';
 import { useChatStore, useBrowserHandoffStore } from '@patch/client';
 import { useBrowserViewStore } from '../src/stores/browserViewStore';
-import {
-  browsingSummary,
-  driveState,
-  formatElapsed,
-  siteOf,
-  toViewport,
-} from '../src/lib/browserHandoff';
+import { browsingSummary, driveState, siteOf, toViewport } from '../src/lib/browserHandoff';
 import { KEYS_SENTINEL, keysEvents } from '../src/lib/browserKeys';
 import type { WireEvent } from '@patch/wire';
 
@@ -260,7 +254,6 @@ describe('browser helpers (mobile)', () => {
 
   it('names sites, times, who has the tab and what it is for', () => {
     expect(siteOf('https://www.bbc.co.uk/x')).toBe('bbc.co.uk');
-    expect(formatElapsed(725_000)).toBe('12:05');
     expect(driveState({ tabId: 't1' }, undefined, 't1')).toBe('needs');
     expect(driveState(undefined, { tabs: [{ tabId: 't1', driver: 'user' }] }, 't1')).toBe('user');
     expect(

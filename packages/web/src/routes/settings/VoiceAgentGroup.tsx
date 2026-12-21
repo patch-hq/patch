@@ -11,6 +11,8 @@ import {
   usePreference,
   usePreferencesStore,
   usePresenceStore,
+  sliderText,
+  useVoiceCatalog,
 } from '@patch/client';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { SetupLine } from '../../components/SetupLine.js';
@@ -20,7 +22,6 @@ import {
   VOICE_AGENT_PROVIDER_LABEL,
   VoiceAgentProvider,
   soundValues,
-  voiceCatalogView,
   elevenLabsModelChoices,
   backendSetupLine,
   toneFor,
@@ -39,7 +40,6 @@ import {
   type LocalSetup,
   voiceToneKey,
   type CatalogProvider,
-  type SliderControl,
   type SoundValue,
   type SoundValues,
   type VoiceCatalogEntry,
@@ -62,21 +62,6 @@ const PROVIDERS = [
   'openai',
   'elevenlabs',
 ] as const satisfies readonly VoiceAgentProvider[];
-
-/** The lists Settings shows for a provider, from whichever host read them. */
-export function useVoiceCatalog(provider: CatalogProvider): VoiceCatalogView {
-  const hosts = usePresenceStore((s) => s.hosts);
-  const keys = useAccountKeys() ?? {};
-  return voiceCatalogView(
-    provider,
-    Object.values(hosts).flatMap((h) =>
-      h.host
-        ? [{ hostName: h.host.hostName, online: h.online, voiceCatalog: h.host.voiceCatalog }]
-        : [],
-    ),
-    keys,
-  );
-}
 
 /** Ask every online host to read the provider's lists again, with the account's key. */
 export function refreshVoiceCatalog(provider: CatalogProvider): void {
@@ -262,12 +247,6 @@ export function SoundSlider({
       </span>
     </span>
   );
-}
-
-/** A slider's value as Settings shows it: `0.7`, `0.95×`. */
-export function sliderText(c: SliderControl, n: number): string {
-  if (n === c.min && c.minLabel !== undefined) return c.minLabel;
-  return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
 }
 
 /** Tone: raw text kept per voice. Saved when the box loses focus. */

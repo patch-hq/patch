@@ -3,12 +3,12 @@ import { type ChatEventEntry, request } from '@patch/client';
 import { Pressable, Text, View } from 'react-native';
 import { ToolBox } from '../../ToolBox';
 import { ToolCodeText } from './toolParts';
-import { asBlobRef, formatBytes } from './helpers';
+import { asBlobRef } from './helpers';
 import { copyableText } from '../../../lib/messageText';
 import { showMessageActions } from '../../MessageActions';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { toolCallSummary } from '@patch/wire/rows';
-import { toolSource } from '@patch/wire';
+import { toolSource, formatBytes } from '@patch/wire';
 
 /**
  * A tool result's body. Replay sends a reference for bulky output (spec/04 § History — blobs); it

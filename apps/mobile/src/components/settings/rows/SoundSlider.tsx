@@ -6,12 +6,7 @@ import { PanResponder, Text, View, type LayoutChangeEvent } from 'react-native';
 import type { SliderControl } from '@patch/wire/audio';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { Muted } from '../ui';
-
-/** A slider's value as Settings shows it: `0.7`, `0.95×`. */
-function sliderText(c: SliderControl, n: number): string {
-  if (n === c.min && c.minLabel !== undefined) return c.minLabel;
-  return `${Math.round(n * 100) / 100}${c.suffix ?? ''}`;
-}
+import { sliderText } from '@patch/client';
 
 /** Snap a raw value onto the control's steps and bounds. */
 export function snap(c: SliderControl, raw: number): number {
