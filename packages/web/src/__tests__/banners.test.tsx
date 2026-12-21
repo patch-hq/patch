@@ -1,8 +1,9 @@
 // Tests for OfflineLine and ColumnDivider.
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { render, cleanup, screen } from '@testing-library/react';
+import { render, cleanup, screen, fireEvent } from '@testing-library/react';
 import { act } from 'react';
+import { openPath } from '../lib/open.js';
 import { OfflineLine } from '../components/OfflineLine.js';
 import { ColumnDivider } from '../components/ColumnDivider.js';
 
@@ -20,6 +21,8 @@ afterEach(() => {
     hasInternet: true,
   });
 });
+
+vi.mock('../lib/open.js', () => ({ openPath: vi.fn() }));
 
 describe('OfflineLine', () => {
   it('shows nothing while connected', () => {
@@ -43,6 +46,22 @@ describe('OfflineLine', () => {
     render(<OfflineLine />);
     expect(screen.getByTestId('offline-line').textContent).toBe('Offline');
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('opens the connection page from Can’t reach Patch, and from nothing else', () => {
+    usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
+    const { rerender } = render(<OfflineLine />);
+    fireEvent.click(screen.getByTestId('offline-diagnose'));
+    expect(openPath).toHaveBeenCalledWith('/settings/server');
+
+    usePresenceStore.setState({ hasInternet: false });
+    rerender(<OfflineLine />);
+    expect(screen.queryByTestId('offline-diagnose')).toBeNull();
+
+    usePresenceStore.setState({ hasInternet: true, restarting: { version: null, at: 1 } });
+    rerender(<OfflineLine />);
+    expect(screen.queryByTestId('offline-diagnose')).toBeNull();
+    expect(screen.getByTestId('offline-line').textContent).toBe('Restarting');
   });
 
   it('says it cannot reach Patch when the device is online but the link is down', () => {

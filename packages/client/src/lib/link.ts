@@ -14,6 +14,9 @@ export const useLink = (): Link => usePresenceStore((s) => linkOf(s.connection))
 /** True while the link is down: the one fact the Offline indicator shows. */
 export const useLinkDown = (): boolean => useLink() === 'down';
 
+/** The line's words when the device is online and the server does not answer: the one state worth diagnosing. */
+export const CANT_REACH_LABEL = 'Can’t reach Patch';
+
 /** What the quiet line says, from facts the surface holds; null while the link is up or still starting. */
 export function offlineLabel(
   linkDown: boolean,
@@ -24,7 +27,7 @@ export function offlineLabel(
   if (!hasInternet) return 'Offline';
   if (restarting)
     return restarting.version ? `Restarting into ${restarting.version}` : 'Restarting';
-  return 'Can’t reach Patch';
+  return CANT_REACH_LABEL;
 }
 
 export function useOfflineLabel(): string | null {

@@ -3,9 +3,12 @@
 import { useCallback, useEffect, useState, type JSX } from 'react';
 import {
   diagnoseReachability,
+  probeErrorFailure,
+  probeStatusFailure,
   type NodeState,
   type ReachNode,
   type Reachability,
+  type ServerProbe,
   useLinkDown,
 } from '@patch/client';
 import { getActiveWs } from '../../api/ws.js';
@@ -15,12 +18,12 @@ import { serverUrl } from '../../lib/serverOrigin.js';
 import { useRestartLocalHost } from '../../lib/useRestartLocalHost.js';
 import { Group, Row } from './ui.js';
 
-async function probeServer(): Promise<{ ok: true } | { ok: false; reason: string }> {
+async function probeServer(): Promise<ServerProbe> {
   try {
     const res = await fetch(serverUrl('/api/healthz'));
-    return res.ok ? { ok: true } : { ok: false, reason: `answered HTTP ${res.status}` };
+    return res.ok ? { ok: true } : probeStatusFailure(res.status);
   } catch (e) {
-    return { ok: false, reason: (e as Error).message };
+    return probeErrorFailure(e);
   }
 }
 
@@ -61,16 +64,13 @@ export function ConnectionRows(): JSX.Element {
     });
   }, []);
   const linkDown = useLinkDown();
-  useEffect(() => {
-    if (!linkDown) check();
-  }, [check, linkDown]);
+  useEffect(check, [check, linkDown]);
 
   const again = (): void => {
     getActiveWs()?.reconnectNow();
     check();
   };
 
-  if (linkDown) return <Row title="Offline" testid="reach-offline" />;
   if (reach === null) return <Row title="Checking…" testid="reach-checking" />;
   if (reach.kind === 'offline') return <Row title="Offline" testid="reach-offline" />;
   return (
