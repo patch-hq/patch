@@ -3,7 +3,7 @@
 //
 // Targets:
 //   - the plain-forward switch-case group (pin/archive/stop/unqueue/resume/
-//     permission_response/file.write/chat.settings/patch.peek.request/
+//     permission_response/chat.settings/patch.peek.request/
 //     patch.send_to/patch.spawn/ack)
 //   - duplicate hello after auth + unknown/disallowed frame type (both close
 //     4400)
@@ -137,7 +137,6 @@ describe('WS hub — plain-forward event types (pin/archive/stop/etc.)', () => {
         },
         { type: 'chat.resume_request', chatId: 'chat-res' },
         { type: 'chat.permission_response', requestId: 'req-1', approve: true },
-        { type: 'file.write', chatId: 'chat-fw', path: '/tmp/x.txt', content: 'hi' },
         { type: 'chat.settings', chatId: 'chat-perm', permissionMode: 'plan' },
         // spec/04 § Model — a mid-chat model switch is relayed to the chat's
         // host untouched; the server holds no model of its own to keep in step.

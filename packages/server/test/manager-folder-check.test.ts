@@ -46,7 +46,7 @@ describe('managerFolderProblem', () => {
   it('a folder on the home host passes, asked of that host', async () => {
     const d = deps(ok);
     expect(await managerFolderProblem(d, '/srv/work')).toBeNull();
-    expect(d.asked).toEqual([{ hostId: 'h1', op: 'list', path: '/srv/work', maxEntries: 1 }]);
+    expect(d.asked).toEqual([{ hostId: 'h1', op: 'list', path: '/srv/work' }]);
   });
 
   it('a path that is not a folder there is refused, naming the host', async () => {

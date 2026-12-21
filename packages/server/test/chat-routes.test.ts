@@ -2556,264 +2556,6 @@ describe('chat REST routes', () => {
     }
   });
 
-  // Group 19 — file browser route bridges to host via patch.files.{request,response}.
-  it('GET /api/chats/:id/files round-trips via host-link', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    let nextId = 0;
-    const built = await makeApp({
-      registry,
-      hostLink,
-      idGenerator: () => `01HFILES${String(++nextId).padStart(18, '0')}`,
-    });
-    try {
-      // Seed a chat in the registry.
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-files',
-        folder: '/work/x',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-files',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/x',
-      });
-
-      // Stand in for the host: when we see a patch.files.request, emit a response.
-      hostLink.onEvent(() => undefined);
-      const originalSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        originalSend(surfaceId, event);
-        if (event.type === 'patch.files.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: true,
-              path: event.path,
-              entries: [
-                { name: 'README.md', type: 'file', size: 42 },
-                { name: 'src', type: 'dir' },
-              ],
-            });
-          });
-        }
-      };
-
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-files/files?path=',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as {
-        path: string;
-        entries: Array<{ name: string; type: string; size?: number }>;
-      };
-      expect(body.entries).toHaveLength(2);
-      expect(body.entries[0]?.name).toBe('README.md');
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/:id/files returns 400 on path_escape', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({
-      registry,
-      hostLink,
-      idGenerator: () => `01HFILES${String(Date.now()).padStart(20, '0')}`,
-    });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-esc',
-        folder: '/work/y',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-esc',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/y',
-      });
-      const originalSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        originalSend(surfaceId, event);
-        if (event.type === 'patch.files.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: false,
-              error: { code: 'path_escape', message: 'escapes' },
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-esc/files?path=../etc',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(400);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  // G3: typed host error codes map to precise HTTP statuses (no 502 for
-  // client-side problems) and the maxEntries param is validated at the boundary.
-  async function bootFilesApp(
-    chatId: string,
-    folder: string,
-    respond: (req: { type: 'patch.files.request'; requestId: string; path: string }) => {
-      ok: boolean;
-      error?: { code: string; message: string };
-      path?: string;
-      content?: string;
-      size?: number;
-      entries?: unknown[];
-    } | null,
-  ): Promise<{ app: import('fastify').FastifyInstance; jwt: string }> {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    let nextId = 0;
-    const built = await makeApp({
-      registry,
-      hostLink,
-      idGenerator: () => `01HFILES${String(++nextId).padStart(18, '0')}`,
-    });
-    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder });
-    await hostLink.emit({
-      type: 'chat.state',
-      permissionMode: 'bypassPermissions',
-      chatId,
-      lastUpdated: 1,
-      status: 'active',
-      pinned: false,
-      folder,
-    });
-    const originalSend = hostLink.send.bind(hostLink);
-    hostLink.send = (surfaceId, event) => {
-      originalSend(surfaceId, event);
-      if (event.type === 'patch.files.request') {
-        const r = respond(event);
-        if (r === null) return; // simulate host never responding (timeout)
-        setImmediate(async () => {
-          await hostLink.emit({
-            type: 'patch.files.response',
-            requestId: event.requestId,
-            ...r,
-          } as Parameters<typeof hostLink.emit>[0]);
-        });
-      }
-    };
-    return { app: built.app, jwt };
-  }
-
-  it('G3-d1: ref=head on a non-git folder maps no_head_baseline to 409', async () => {
-    const { app, jwt } = await bootFilesApp('c-nohead', '/work/nogit', () => ({
-      ok: false,
-      error: {
-        code: 'no_head_baseline',
-        message: 'chat folder is not a git work-tree with a HEAD commit',
-      },
-    }));
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/chats/c-nohead/files?path=note.txt&content=1&ref=head',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(409);
-      expect(res.json()).toMatchObject({ error: 'no_head_baseline' });
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('G3-d2: missing file maps not_found to 404 with a sanitized message', async () => {
-    const { app, jwt } = await bootFilesApp('c-miss', '/work/real', () => ({
-      ok: false,
-      error: { code: 'not_found', message: 'no such file: does-not-exist.txt' },
-    }));
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/chats/c-miss/files?path=does-not-exist.txt&content=1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
-      const body = res.json() as { error: string; message: string };
-      expect(body.error).toBe('not_found');
-      // No absolute host path leaked.
-      expect(body.message).not.toMatch(/^\/|\/private\//);
-      expect(body.message).not.toContain('/work/real');
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('G3-d3: content of a directory maps not_a_file to 400', async () => {
-    const { app, jwt } = await bootFilesApp('c-dir', '/work/real', () => ({
-      ok: false,
-      error: { code: 'not_a_file', message: 'path is a directory, not a file' },
-    }));
-    try {
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/chats/c-dir/files?path=subdir&content=1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: 'not_a_file' });
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('G3-d4: malformed maxEntries is rejected fast with a 400 (no host round-trip)', async () => {
-    let hostHit = false;
-    const { app, jwt } = await bootFilesApp('c-max', '/work/real', () => {
-      hostHit = true;
-      return null; // would hang -> 504 if the request ever reached here
-    });
-    try {
-      const start = Date.now();
-      const res = await app.inject({
-        method: 'GET',
-        url: '/api/chats/c-max/files?path=&maxEntries=abc',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      const elapsed = Date.now() - start;
-      expect(res.statusCode).toBe(400);
-      expect(res.json()).toMatchObject({ error: 'maxEntries_invalid' });
-      expect(hostHit).toBe(false);
-      expect(elapsed).toBeLessThan(1000);
-
-      const neg = await app.inject({
-        method: 'GET',
-        url: '/api/chats/c-max/files?path=&recursive=1&maxEntries=-5',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(neg.statusCode).toBe(400);
-      expect(neg.json()).toMatchObject({ error: 'maxEntries_invalid' });
-      expect(hostHit).toBe(false);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('POST /api/threads/:thread/send-to rejects unknown thread name', async () => {
     const { registry, jwt } = await bootstrap();
     const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
@@ -3061,7 +2803,6 @@ describe('chat REST routes', () => {
         { method: 'GET', url: '/api/chats/whatever' },
         { method: 'GET', url: '/api/chats/whatever/history' },
         { method: 'POST', url: '/api/chats/whatever/send-to' },
-        { method: 'GET', url: '/api/chats/whatever/files' },
         { method: 'GET', url: '/api/chats/whatever/background-task-stats?taskIds=b1' },
         { method: 'GET', url: '/api/skills?folder=/x' },
         { method: 'GET', url: '/api/models?hostId=d1' },
@@ -3392,248 +3133,6 @@ describe('chat REST routes', () => {
       await built.app.close();
     }
   });
-
-  it('GET /api/chats/:id/files rejects an unknown chat with 404', async () => {
-    const { registry, jwt } = await bootstrap();
-    const built = await makeApp({ registry, hostLink: new InProcessHostLink() });
-    try {
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/nope/files',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(404);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/:id/files rejects a path escaping with .. or a leading / at the boundary (400, no host round-trip)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-esc2',
-        folder: '/work/z',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-esc2',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/z',
-      });
-      let hostHit = false;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.files.request') hostHit = true;
-      };
-      const dotdot = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-esc2/files?path=..%2Fetc%2Fpasswd',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(dotdot.statusCode).toBe(400);
-      expect((dotdot.json() as { error: string }).error).toBe('path_invalid');
-
-      const leadingSlash = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-esc2/files?path=%2Fetc%2Fpasswd',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(leadingSlash.statusCode).toBe(400);
-      expect(hostHit).toBe(false);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('file-op and doc POST routes answer a non-string path or target with 400, not 500', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-bad',
-        folder: '/work/z',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-bad',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/z',
-      });
-      const post = async (url: string, payload: unknown): Promise<number> =>
-        (
-          await built.app.inject({
-            method: 'POST',
-            url,
-            headers: { authorization: `Bearer ${jwt}` },
-            payload: payload as Record<string, unknown>,
-          })
-        ).statusCode;
-      expect(await post('/api/chats/c-bad/files', { op: 'create', path: 5 })).toBe(400);
-      expect(await post('/api/chats/c-bad/files', { op: 'create', path: ['a'] })).toBe(400);
-      expect(await post('/api/chats/c-bad/files', { op: 'rename', path: 'a', to: 7 })).toBe(400);
-      expect(await post('/api/chats/c-bad/doc/action', { path: 5, action: { op: 'x' } })).toBe(400);
-      expect(await post('/api/chats/c-bad/doc/export', { path: 5, format: 'md' })).toBe(400);
-      expect(await post('/api/chats/c-bad/doc/convert', { path: 5 })).toBe(400);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/:id/files?content=1 returns file content, and recursive listing round-trips', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-content',
-        folder: '/work/c',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-content',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/c',
-      });
-      let seenRecursive = false;
-      let seenMaxEntries: number | undefined;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.files.request') {
-          seenRecursive = event.recursive === true;
-          seenMaxEntries = event.maxEntries;
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: true,
-              path: event.path,
-              content: 'hello world',
-              size: 11,
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-content/files?path=README.md&content=true&recursive=1&maxEntries=50',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as { path: string; content: string; size: number };
-      expect(body.content).toBe('hello world');
-      expect(body.size).toBe(11);
-      expect(seenRecursive).toBe(true);
-      expect(seenMaxEntries).toBe(50);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/:id/files maps chat_not_found and internal host errors to 404/502', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-codes',
-        folder: '/work/codes',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-codes',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/codes',
-      });
-      let code: 'chat_not_found' | 'internal' = 'chat_not_found';
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.files.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: false,
-              error: { code, message: 'x' },
-            });
-          });
-        }
-      };
-      const first = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-codes/files?path=',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(first.statusCode).toBe(404);
-
-      code = 'internal';
-      const second = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-codes/files?path=',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(second.statusCode).toBe(502);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/:id/files returns 504 when the host never replies', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-fto',
-        folder: '/work/fto',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-fto',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/fto',
-      });
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-fto/files?path=',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(504);
-    } finally {
-      await built.app.close();
-    }
-  }, 8_000);
 
   // ---- GET /api/chats/:id/background-task-stats ----
   // The background task bar's readout (spec/14 § Main chat panel — Background
@@ -4618,7 +4117,7 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('history/files/skills responses default missing optional fields ([] / "")', async () => {
+  it('history/skills responses default missing optional fields ([] / "")', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
@@ -4650,15 +4149,6 @@ describe('chat REST routes', () => {
               // `events` omitted entirely.
             });
           });
-        } else if (event.type === 'patch.files.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: true,
-              // `path`/`entries` omitted entirely (non-content request).
-            });
-          });
         } else if (event.type === 'patch.skills.request') {
           setImmediate(async () => {
             await hostLink.emit({
@@ -4687,18 +4177,6 @@ describe('chat REST routes', () => {
       expect(hist.statusCode).toBe(200);
       expect((hist.json() as { events: unknown[] }).events).toEqual([]);
 
-      // Files: omit the `path` query param entirely too (covers the
-      // `req.query?.path ?? ''` default).
-      const files = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-defaults/files',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(files.statusCode).toBe(200);
-      const filesBody = files.json() as { path: string; entries: unknown[] };
-      expect(filesBody.path).toBe('');
-      expect(filesBody.entries).toEqual([]);
-
       const skills = await built.app.inject({
         method: 'GET',
         url: '/api/skills?folder=%2Fwork%2Fd&hostId=d1',
@@ -4711,103 +4189,7 @@ describe('chat REST routes', () => {
     }
   });
 
-  it('GET /api/chats/:id/files defaults path/content/size when the host omits them from a content response', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-nocontent',
-        folder: '/work/nc',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-nocontent',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/nc',
-      });
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.files.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: true,
-              // `path`/`content`/`size` all omitted despite content:true.
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-nocontent/files?path=x.txt&content=1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      const body = res.json() as { path: string; content: string; size: number };
-      expect(body.path).toBe('');
-      expect(body.content).toBe('');
-      expect(body.size).toBe(0);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('GET /api/chats/:id/files maps an unrecognized host error code to 502 (statusByCode default)', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      await hostLink.emit({
-        type: 'chat.spawned',
-        hostId: 'd1',
-        chatId: 'c-weird',
-        folder: '/work/w',
-      });
-      await hostLink.emit({
-        type: 'chat.state',
-        permissionMode: 'bypassPermissions',
-        chatId: 'c-weird',
-        lastUpdated: 1,
-        status: 'active',
-        pinned: false,
-        folder: '/work/w',
-      });
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.files.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: false,
-              // Cast: simulate a host on a newer wire version emitting a
-              // code this server build doesn't recognize.
-              error: { code: 'some_future_code' as 'internal', message: 'huh' },
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-weird/files?path=x',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(502);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('files/skills host failures default code/message when `error` itself is omitted', async () => {
+  it('skills host failures default code/message when `error` itself is omitted', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
@@ -4830,16 +4212,7 @@ describe('chat REST routes', () => {
       const origSend = hostLink.send.bind(hostLink);
       const origSendTo = hostLink.sendTo.bind(hostLink);
       const intercept = (event: WireEvent): void => {
-        if (event.type === 'patch.files.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.files.response',
-              requestId: event.requestId,
-              ok: false,
-              // `error` omitted entirely.
-            });
-          });
-        } else if (event.type === 'patch.skills.request') {
+        if (event.type === 'patch.skills.request') {
           setImmediate(async () => {
             await hostLink.emit({
               type: 'patch.skills.response',
@@ -4859,14 +4232,6 @@ describe('chat REST routes', () => {
         intercept(event);
       };
 
-      const files = await built.app.inject({
-        method: 'GET',
-        url: '/api/chats/c-noerr/files?path=x',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(files.statusCode).toBe(502);
-      expect((files.json() as { error: string; message: string }).message).toBe('files error');
-
       const skills = await built.app.inject({
         method: 'GET',
         url: '/api/skills?folder=%2Fwork%2Fne&hostId=d1',
@@ -4878,6 +4243,7 @@ describe('chat REST routes', () => {
       await built.app.close();
     }
   });
+
   // ---- GET /api/chats/folders (spec/04 § Folders → Folder roster) ----
   // The sidebar's "Recent projects" list must survive archiving the LAST chat
   // in a folder. It cannot be derived from the default `GET /api/chats` roster,

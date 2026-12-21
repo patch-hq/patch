@@ -17,8 +17,6 @@ import { hostCalls } from './host-call.js';
 import { registerSpawnRoutes } from './spawn.js';
 import { registerDetailRoutes } from './detail.js';
 import { registerArtifactRoutes } from './artifacts.js';
-import { registerFileRoutes } from './files.js';
-import { registerDocRoutes } from './docs.js';
 import { registerRunningRoutes } from './running.js';
 import { registerCatalogRoutes } from './catalog.js';
 import { registerRelayRoutes } from './relays.js';
@@ -56,8 +54,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: ChatRoutesDeps): 
   registerSpawnRoutes(app, deps, calls);
   registerDetailRoutes(app, deps);
   registerArtifactRoutes(app, deps);
-  registerFileRoutes(app, deps, calls);
-  registerDocRoutes(app, deps, calls);
   registerRunningRoutes(app, deps, calls);
   registerCatalogRoutes(app, deps, calls);
   registerRelayRoutes(app, deps);

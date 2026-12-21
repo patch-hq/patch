@@ -9501,6 +9501,7 @@ export type PatchHostSearchCancelEvent = z.infer<typeof PatchHostSearchCancelEve
 export const PatchHostSearchCloseEvent = z
   .object({
     type: z.literal('patch.host_search.close'),
+    ...hostIdField,
     indexId: z.string().min(1),
     forSurfaceId: z.string().min(1).optional(),
   })
@@ -11481,6 +11482,7 @@ export const HOST_ADDRESSED_SURFACE_EVENTS = [
   'patch.host_files.request',
   'patch.mcp_app.request',
   'patch.host_search.request',
+  'patch.host_search.close',
   'patch.voiceprint.request',
 ] as const satisfies readonly WireEventType[];
 

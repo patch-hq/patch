@@ -1,15 +1,14 @@
-// Host files REST (spec/03 § Host files, spec/15 § Host files and terminal).
+// Host files REST (spec/03 § Files): the one file service, on a named HOST, by
+// absolute path, with no chat in between.
 //
-// The phone's Files screen: list a directory, open a text file, save it back —
-// on a named HOST, by absolute path, with no chat in between. The chat-scoped
-// routes (`/api/chats/:id/files`) resolve every path through a chat's pinned
-// folder, which left anything outside a chat (a skill in `~/.claude/skills`, a
-// dotfile, a host with no chat on it) out of reach.
-//
-//   GET /api/hosts/:hostId/files?path=<abs>          list (no path = home)
-//   GET /api/hosts/:hostId/files/content?path=<abs>  read
-//   PUT /api/hosts/:hostId/files/content             write {path, content, baseVersion}
-//   GET /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
+//   GET  /api/hosts/:hostId/files?path=<abs>          list (no path = home)
+//   GET  /api/hosts/:hostId/files/content?path=<abs>  read
+//   PUT  /api/hosts/:hostId/files/content             write {path, content, baseVersion}
+//   POST /api/hosts/:hostId/files/create|mkdir|delete {path}
+//   POST /api/hosts/:hostId/files/rename              {path, to}
+//   GET  /api/hosts/:hostId/files/head|status?path=<abs>
+//   GET  /api/hosts/:hostId/files/places|recent
+//   GET  /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
 //
 // Auth is exactly the folder browser's: a live surface credential, and a
 // hostId that names a host this account registered. Each call round-trips
@@ -37,8 +36,8 @@ export interface HostFilesRoutesDeps {
 /** Long enough for a megabyte each way over a slow link; still bounded. */
 export const HOST_FILES_TIMEOUT_MS = 10_000;
 
-/** A save's request body: up to 1 MiB of content, which JSON escaping can grow. */
-export const HOST_FILES_BODY_LIMIT = 8 * 1024 * 1024;
+/** A save's request body: up to 8 MiB of content, which JSON escaping can grow. */
+export const HOST_FILES_BODY_LIMIT = 16 * 1024 * 1024;
 
 type Response = Extract<WireEvent, { type: 'patch.host_files.response' }>;
 type RequestBody = Omit<
@@ -55,6 +54,8 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   too_large: 413,
   binary: 415,
   conflict: 409,
+  exists: 409,
+  not_empty: 409,
   permission_denied: 403,
   internal: 502,
 };
@@ -157,49 +158,73 @@ export function registerHostFilesRoutes(
     return result;
   }
 
-  app.get(
-    '/api/hosts/:hostId/files',
+  type Query = { Params: { hostId: string }; Querystring: { path?: string } };
+  type Post = { Params: { hostId: string }; Body: { path?: unknown; to?: unknown } };
+
+  /** The host's answer without its envelope: what a route sends back. */
+  const payload = ({ type: _t, requestId: _r, hostId: _h, ok: _o, ...rest }: Response) => rest;
+
+  function pathRoute(op: 'list' | 'read' | 'head' | 'status', url: string, optional = false): void {
+    app.get(
+      url,
+      authed<Query>(deps.registry, async (req, reply, auth) => {
+        const path = (req.query?.path ?? '').toString();
+        const res = await roundTrip(req, reply, auth, () =>
+          path || optional ? { op, ...(path ? { path } : {}) } : 'path is required',
+        );
+        return res ? reply.code(200).send(payload(res)) : reply;
+      }),
+    );
+  }
+  pathRoute('list', '/api/hosts/:hostId/files', true);
+  pathRoute('read', '/api/hosts/:hostId/files/content');
+  pathRoute('head', '/api/hosts/:hostId/files/head');
+  pathRoute('status', '/api/hosts/:hostId/files/status');
+
+  for (const op of ['places', 'recent'] as const) {
+    app.get(
+      `/api/hosts/:hostId/files/${op}`,
+      authed<{ Params: { hostId: string } }>(deps.registry, async (req, reply, auth) => {
+        const res = await roundTrip(req, reply, auth, () => ({ op }));
+        return res ? reply.code(200).send(payload(res)) : reply;
+      }),
+    );
+  }
+
+  for (const op of ['create', 'mkdir', 'delete', 'rename'] as const) {
+    app.post(
+      `/api/hosts/:hostId/files/${op}`,
+      authed<Post>(deps.registry, async (req, reply, auth) => {
+        const { path, to } = req.body ?? {};
+        const res = await roundTrip(req, reply, auth, () => {
+          if (typeof path !== 'string' || path === '') return 'path is required';
+          if (op !== 'rename') return { op, path };
+          return typeof to === 'string' && to !== '' ? { op, path, to } : 'to is required';
+        });
+        return res ? reply.code(200).send(payload(res)) : reply;
+      }),
+    );
+  }
+
+  app.put(
+    '/api/hosts/:hostId/files/content',
+    { bodyLimit: HOST_FILES_BODY_LIMIT },
     authed<{
       Params: { hostId: string };
-      Querystring: { path?: string; recursive?: string; maxEntries?: string };
+      Body: { path?: unknown; content?: unknown; baseVersion?: unknown };
     }>(deps.registry, async (req, reply, auth) => {
-      const path = (req.query?.path ?? '').toString();
-      const recursive = req.query?.recursive === '1' || req.query?.recursive === 'true';
-      const maxEntries = req.query?.maxEntries ? Number(req.query.maxEntries) : undefined;
-      const res = await roundTrip(req, reply, auth, () => ({
-        op: 'list',
-        ...(path ? { path } : {}),
-        ...(recursive ? { recursive: true } : {}),
-        ...(maxEntries !== undefined && Number.isFinite(maxEntries) ? { maxEntries } : {}),
-      }));
-      if (!res) return reply;
-      return reply
-        .code(200)
-        .send({ path: res.path, parent: res.parent ?? null, entries: res.entries ?? [] });
+      const body = req.body ?? {};
+      const res = await roundTrip(req, reply, auth, () =>
+        typeof body.path === 'string' &&
+        body.path !== '' &&
+        typeof body.content === 'string' &&
+        typeof body.baseVersion === 'string' &&
+        body.baseVersion !== ''
+          ? { op: 'write', path: body.path, content: body.content, baseVersion: body.baseVersion }
+          : 'body must carry path, content and baseVersion',
+      );
+      return res ? reply.code(200).send(payload(res)) : reply;
     }),
-  );
-
-  app.get(
-    '/api/hosts/:hostId/files/content',
-    authed<{ Params: { hostId: string }; Querystring: { path?: string; tailBytes?: string } }>(
-      deps.registry,
-      async (req, reply, auth) => {
-        const path = (req.query?.path ?? '').toString();
-        const tailRaw = req.query?.tailBytes;
-        const tailBytes = tailRaw ? Number(tailRaw) : undefined;
-        const res = await roundTrip(req, reply, auth, () => {
-          if (!path) return 'path is required';
-          if (tailBytes !== undefined && !(Number.isInteger(tailBytes) && tailBytes > 0)) {
-            return 'tailBytes must be a positive integer';
-          }
-          return { op: 'read', path, ...(tailBytes !== undefined ? { tailBytes } : {}) };
-        });
-        if (!res) return reply;
-        return reply
-          .code(200)
-          .send({ path: res.path, content: res.content, size: res.size, version: res.version });
-      },
-    ),
   );
 
   app.get(
@@ -230,30 +255,6 @@ export function registerHostFilesRoutes(
         return reply.code(status).send({ error: out.error.code, message: out.error.message });
       },
     ),
-  );
-
-  app.put(
-    '/api/hosts/:hostId/files/content',
-    // The editor's cap is 1 MiB of content; JSON escaping can grow that, and
-    // the server-wide default body limit is exactly 1 MiB.
-    { bodyLimit: HOST_FILES_BODY_LIMIT },
-    authed<{
-      Params: { hostId: string };
-      Body: { path?: unknown; content?: unknown; baseVersion?: unknown };
-    }>(deps.registry, async (req, reply, auth) => {
-      const body = req.body ?? {};
-      const res = await roundTrip(req, reply, auth, () =>
-        typeof body.path === 'string' &&
-        body.path !== '' &&
-        typeof body.content === 'string' &&
-        typeof body.baseVersion === 'string' &&
-        body.baseVersion !== ''
-          ? { op: 'write', path: body.path, content: body.content, baseVersion: body.baseVersion }
-          : 'body must carry path, content and baseVersion',
-      );
-      if (!res) return reply;
-      return reply.code(200).send({ path: res.path, size: res.size, version: res.version });
-    }),
   );
 
   return { request };

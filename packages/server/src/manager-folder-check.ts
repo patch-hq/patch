@@ -58,7 +58,6 @@ export async function managerFolderProblem(
   const res = await deps.hostFiles.request(hostId, 'manager-folder', {
     op: 'list',
     path,
-    maxEntries: 1,
   });
   if (res === 'timeout') {
     return { status: 504, message: `Cannot check the folder: ${name} did not answer` };

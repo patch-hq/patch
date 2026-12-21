@@ -58,14 +58,7 @@ import { handleGoalDraftRequest } from '../../../host/src/link/surfaceRequests.j
 // J1: the REAL host files handler (server↔host file-content round-trip was
 // previously untested end-to-end — see files.e2e.test.ts). `handleFileOpRequest`
 // is its destructive sibling (create / rename / delete — file-ops.e2e.test.ts).
-import {
-  handleFilesRequest,
-  handleFileOpRequest,
-  handleDocRequest,
-  handleDocActionRequest,
-  handleDocConvertRequest,
-  handleDocExportRequest,
-} from '../../../host/src/link/files.js';
+import { handleHostFilesRequest } from '../../../host/src/hostFiles/handler.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
 import { fakeAccountService } from '../../../host/src/testingAccountService.js';
@@ -555,41 +548,17 @@ function routeInboundFrame(
     case 'patch.voice_note.transcribe_request':
       void handleVoiceNote(event, transcribe, send);
       return;
-    case 'patch.files.request':
-      // J1: exercise the REAL host handler (reads the chat folder off disk),
-      // not a mirror — this is the path the file browser uses for content.
-      void handleFilesRequest(event, daemon, send, silent);
-      return;
-    case 'patch.file_op.request':
-      // The file browser's create / rename / delete. Same rule as its listing
-      // sibling above: the REAL host handler, mutating a real temp folder, so
-      // the refusals (occupied destination, non-empty directory, escaping path)
-      // are proved on the actual filesystem. A frame type the host handles
-      // but this router does not reaches no handler at all, so the server's
-      // pending request expires and the route answers 504 `daemon_timeout` —
-      // which reads as a broken round-trip rather than the missing case it is.
-      handleFileOpRequest(event, daemon, send);
+    case 'patch.host_files.request':
+      void handleHostFilesRequest(event, send, silent, event.hostId, {
+        projectRoots: () => [],
+        recentChanges: () => daemon.agentChanges.list(),
+        changed: () => {},
+        saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),
+      });
       return;
     case 'patch.goal_draft.request':
       // The goal "Snooze until complete" offers: the REAL host handler.
       void handleGoalDraftRequest(event, daemon, send, silent);
-      return;
-    case 'patch.doc.request':
-      // spec/14 § Document editor, step 2 of 3 — same reasoning as the file
-      // RPCs above: the REAL host handler, reading the real sidecar.
-      handleDocRequest(event, daemon, send);
-      return;
-    case 'patch.doc_action.request':
-      handleDocActionRequest(event, daemon, send);
-      return;
-    case 'patch.doc_convert.request':
-      // spec/14 § Document editor, step 3 of 3 — same reasoning as the doc
-      // RPCs above: the REAL host handler, really running mammoth against
-      // a real .docx on disk.
-      void handleDocConvertRequest(event, daemon, send);
-      return;
-    case 'patch.doc_export.request':
-      void handleDocExportRequest(event, daemon, send);
       return;
     case 'chat.queue_held':
       daemon.pending.setQueueHeld(event.chats, event.complete === true);
@@ -673,9 +642,6 @@ async function handleServerEvent(
             ? { editedNewString: event.editedNewString }
             : {}),
         });
-        return;
-      case 'file.write':
-        daemon.files.write(event.chatId, event.path, event.content);
         return;
       case 'manager.finished_run':
         send(await daemon.specialThread.deliverFinished(event, unwiredPeek));
