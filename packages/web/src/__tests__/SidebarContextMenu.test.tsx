@@ -14,7 +14,13 @@ import { Sidebar } from '../components/Sidebar.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { PromptModal } from '../components/PromptModal.js';
-import { type ChatRow, useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
+import {
+  api as clientApi,
+  type ChatRow,
+  useChatStore,
+  usePresenceStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -511,7 +517,7 @@ describe('sidebar row context menu over a multi-selection', () => {
   it('Snooze over a selection opens the sheet for every selected chat, then clears the selection', async () => {
     selectTwo();
     const [a, b] = useSelectionStore.getState().selected as [string, string];
-    const snooze = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    const snooze = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
     rightClick(screen.getByTestId(`chat-row-${a}`));
     await act(async () => {
       fireEvent.click(screen.getByTestId(`chat-context-menu-${a}-snooze`));
