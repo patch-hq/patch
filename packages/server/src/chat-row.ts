@@ -70,17 +70,10 @@ export function lifecycleStamps(
 
 type State = Extract<WireEvent, { type: 'chat.state' }>;
 
-const FIELD_KEYS: Record<PersonField, readonly (keyof ChatSummary)[]> = {
-  status: ['status', 'archivedAt', 'deletedAt'],
-  pinned: ['pinned', 'pinnedAt'],
-  snoozedUntil: ['snoozedUntil'],
-  hidden: ['hidden'],
-};
-
 /**
  * The row a host's `chat.state` makes of the one before. A field the frame leaves out is unchanged; one it
  * carries as `null` is cleared. Server-owned fields (links, job, feed position) are never the host's. The `held`
- * fields are a person's change the host had not applied when it made the frame: they keep the row's value.
+ * fields are a person's change the host had not applied when it made the frame.
  */
 export function rowOnState(
   was: ChatSummary,
@@ -88,14 +81,17 @@ export function rowOnState(
   now: number,
   held: ReadonlySet<PersonField>,
 ): ChatSummary {
-  const status = e.status ?? was.status;
+  // A held field keeps the row's value: the host made this frame before it applied a person's change to it.
+  const fromHost = <T>(field: PersonField, reported: T, kept: T): T =>
+    held.has(field) ? kept : reported;
+  const status = fromHost('status', e.status ?? was.status, was.status);
   const lastMessageSeq = Math.max(was.lastMessageSeq ?? -1, e.lastMessageSeq ?? -1);
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
   const { archivedAt: _archived, deletedAt: _deleted, ...kept } = was;
   void _archived;
   void _deleted;
-  const next: ChatSummary = {
+  return {
     ...kept,
     name: e.name ?? was.name,
     preview: e.preview ?? was.preview,
@@ -118,14 +114,22 @@ export function rowOnState(
     folder: e.folder ?? was.folder,
     status,
     ...lifecycleStamps(was, status, now),
-    pinned: e.pinned ?? was.pinned,
-    pinnedAt: e.pinnedAt !== undefined ? e.pinnedAt : was.pinnedAt,
+    pinned: fromHost('pinned', e.pinned ?? was.pinned, was.pinned),
+    pinnedAt: fromHost(
+      'pinned',
+      e.pinnedAt !== undefined ? e.pinnedAt : was.pinnedAt,
+      was.pinnedAt,
+    ),
     disabled: e.disabled ?? was.disabled,
-    snoozedUntil: e.snoozedUntil !== undefined ? e.snoozedUntil : was.snoozedUntil,
+    snoozedUntil: fromHost(
+      'snoozedUntil',
+      e.snoozedUntil !== undefined ? e.snoozedUntil : was.snoozedUntil,
+      was.snoozedUntil,
+    ),
     snoozeRecords: e.snoozeRecords ?? was.snoozeRecords,
     snoozeShown: e.snoozeShown ?? was.snoozeShown ?? false,
     runningSince: e.runningSince !== undefined ? e.runningSince : was.runningSince,
-    hidden: e.hidden ?? was.hidden,
+    hidden: fromHost('hidden', e.hidden ?? was.hidden, was.hidden),
     lastUpdated: e.lastUpdated,
     ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
     // The spawned row seeds this at 0, which is never a real time: `||` lets the first real frame replace it.
@@ -139,14 +143,6 @@ export function rowOnState(
     context: e.context !== undefined ? e.context : was.context,
     ...(e.session !== undefined ? { session: e.session } : {}),
   };
-  const out: Record<string, unknown> = { ...next };
-  for (const field of held) {
-    for (const key of FIELD_KEYS[field]) {
-      if (was[key] === undefined) delete out[key];
-      else out[key] = was[key];
-    }
-  }
-  return out as unknown as ChatSummary;
 }
 
 /** The `chat.state` a surface needs to draw this row as the server holds it. */

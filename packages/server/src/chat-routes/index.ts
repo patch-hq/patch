@@ -37,6 +37,8 @@ export interface ChatRoutesDeps {
   composerDrafts: ComposerDraftStore;
   composerAttachments: DraftAttachmentStore;
   attachmentsDir: string;
+  /** Drop the messages and requests the server holds for a chat that was deleted. */
+  dropHeld: (chatId: string) => void;
   /** Where artifacts (and their archived-state) live. */
   artifactsDir: string;
   idGenerator: () => string;

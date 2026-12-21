@@ -240,7 +240,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
   const voice = buildVoiceArea(app, opts, core, { hub, devices, managerHome: manager.managerHome });
-  buildChatsArea(app, opts, core, { hub, settings, drafts, artifacts });
+  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts });
   const checkManagerFolder: ManagerFolderCheck = (path) =>
     managerFolderProblem(
       {

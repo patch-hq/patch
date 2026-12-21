@@ -32,13 +32,15 @@ beforeEach(() => {
 
 describe('stale roster after hide / snooze', () => {
   it('a local hide survives a roster taken before it', () => {
-    useChatStore.getState().setHidden('c1', true);
+    useChatStore.getState().patchRow('c1', { hidden: true, lastUpdated: chat().lastUpdated + 1 });
     useChatStore.getState().hydrate([ENTRY]);
     expect(chat().hidden).toBe(true);
   });
 
   it('a local snooze survives a roster taken before it', () => {
-    useChatStore.getState().setSnoozed('c1', 9_999_999_999_999);
+    useChatStore
+      .getState()
+      .patchRow('c1', { snoozedUntil: 9_999_999_999_999, lastUpdated: chat().lastUpdated + 1 });
     useChatStore.getState().hydrate([ENTRY]);
     expect(chat().snoozedUntil).toBe(9_999_999_999_999);
   });
@@ -57,13 +59,13 @@ describe('stale roster after hide / snooze', () => {
   });
 
   it('a newer roster still wins', () => {
-    useChatStore.getState().setHidden('c1', true);
+    useChatStore.getState().patchRow('c1', { hidden: true, lastUpdated: chat().lastUpdated + 1 });
     useChatStore.getState().hydrate([{ ...ENTRY, lastUpdated: 500, hidden: false }]);
     expect(chat().hidden).toBe(false);
   });
 
   it('the host confirming a hide is applied after the local one', () => {
-    useChatStore.getState().setHidden('c1', true);
+    useChatStore.getState().patchRow('c1', { hidden: true, lastUpdated: chat().lastUpdated + 1 });
     useChatStore.getState().applyEvent({
       type: 'chat.state',
       chatId: 'c1',

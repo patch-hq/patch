@@ -21,7 +21,7 @@ export interface StatusLookups {
   accountState: AccountStateLookup;
   awayOf: (hostId: string) => AwayHost | null;
   /** The fields of a chat a person's change to which the host, stamped `applied`, had not yet applied. */
-  unapplied: (
+  heldFields: (
     hostId: string,
     chatId: string,
     applied: { epoch: string; through: number } | undefined,
@@ -32,7 +32,7 @@ export const NO_LOOKUPS: StatusLookups = {
   owed: () => false,
   accountState: () => undefined,
   awayOf: () => null,
-  unapplied: () => new Set(),
+  heldFields: () => new Set(),
 };
 
 const AT_REST_HOST = JSON.stringify(AT_REST);

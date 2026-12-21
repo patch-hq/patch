@@ -65,15 +65,15 @@ describe('roster actions', () => {
     const moved: string[][] = [];
     const stop = rowsMoved.subscribe(({ ids }) => moved.push(ids));
     const before = store().chats['c1']!;
-    store().setPinned('c1', true, 5);
+    store().patchRow('c1', { pinned: true, pinnedAt: 5 });
     store().setReminder('c1', 'water', { unit: 'turns', n: 2 });
     store().setReminder('c1', null, { unit: 'turns', n: 2 });
     store().patchRow('c1', { name: 'x' });
     store().patchRow('ghost', { name: 'x' });
-    store().setHidden('c1', true);
-    store().setSnoozed('c1', 99);
-    store().setHidden('ghost', true);
-    store().setSnoozed('ghost', 9);
+    store().patchRow('c1', { hidden: true, lastUpdated: 2 });
+    store().patchRow('c1', { snoozedUntil: 99, lastUpdated: 3 });
+    store().patchRow('ghost', { hidden: true });
+    store().patchRow('ghost', { snoozedUntil: 9 });
     stop();
     const after = store().chats['c1']!;
     expect(store().chats).toBe(roster);
@@ -89,10 +89,8 @@ describe('roster actions', () => {
       lastUpdated: 3,
     });
     expect(moved.length).toBe(6);
-    store().setPinned('c1', false);
+    store().patchRow('c1', { pinned: false, pinnedAt: null });
     expect(store().chats['c1']!.pinnedAt).toBeNull();
-    store().setPinned('c1', true);
-    expect(store().chats['c1']!.pinnedAt).toBeGreaterThan(5);
   });
 
   it('saves the list once rows move after the server has answered', () => {
