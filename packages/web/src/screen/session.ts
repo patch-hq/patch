@@ -4,7 +4,6 @@
 // dictation through the voice controller. This module wires that layer to the
 // screen's token and starts it; the display page draws from the stores.
 
-import { usePreferencesStore } from '@patch/client';
 import { resumeOutbox } from '../lib/outbox.js';
 import '../clientPlatform.js';
 import { setActiveWs } from '../api/ws.js';
@@ -29,5 +28,4 @@ export function startSession(tokenKey: string): void {
   // Render the call sounds now, so the first call button has one ready to start (as the app does).
   warmCallSounds().catch((e: Error) => console.error('call sounds warm-up:', e.message));
   void loadChatIndex().catch(report(errorCopy.title('loadChatsFailed')));
-  void usePreferencesStore.getState().load();
 }

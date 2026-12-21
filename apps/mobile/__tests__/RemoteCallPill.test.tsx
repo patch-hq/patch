@@ -15,18 +15,14 @@ import {
 } from './testUtils/render';
 import { SELF, signInAsSelf, callRecord, clearCalls, seedCall } from './testUtils/calls';
 import { useVoiceStore } from '../src/stores/voiceStore';
-import { useChatStore } from '@patch/client';
+import { api, useChatStore } from '@patch/client';
 
 const { switchSpy, endSpy } = vi.hoisted(() => ({ switchSpy: vi.fn(), endSpy: vi.fn() }));
-const { getChat } = vi.hoisted(() => ({ getChat: vi.fn() }));
-vi.mock('../src/api/rest', async (orig) => ({
-  ...(await orig<typeof import('../src/api/rest')>()),
-  api: { getChat },
-}));
 vi.mock('../src/lib/voiceCall', () => ({ switchCallHere: switchSpy, endRemoteCall: endSpy }));
 
 import { RemoteCallPill } from '../src/components/RemoteCallPill';
 
+const getChat = vi.spyOn(api, 'getChat');
 const remote = callRecord('c1', { callId: 'call-1', surfaceId: 'web-1', surfaceKind: 'web' });
 const hold = (r = remote): void => useVoiceStore.getState().applyCallRecord(r, SELF);
 const mounted: ReturnType<typeof renderRNRaw>[] = [];

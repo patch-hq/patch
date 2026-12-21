@@ -115,6 +115,7 @@ describe('account events', () => {
     const handlers = new Map<string, (event: never) => void>();
     registerAccountStateEvents({
       own: (type: string, h: never) => handlers.set(type, h),
+      onLink: () => undefined,
     } as never as Connection);
     expect([...handlers.keys()].sort()).toEqual([
       'cards.changed',
@@ -334,5 +335,25 @@ describe('scheduled job ticks', () => {
       expect(states[1]?.error).toMatch(/no jobs list/);
       view.unmount();
     });
+  });
+});
+
+describe('settings load', () => {
+  it('starts on every greeting, and overlapping reads share one request', async () => {
+    let greeted!: () => void;
+    registerAccountStateEvents({
+      own: () => undefined,
+      onLink: (hooks: { authenticated: () => void }) => (greeted = hooks.authenticated),
+    } as never as Connection);
+    const read = vi
+      .spyOn(api, 'settings')
+      .mockResolvedValue({ preferences: { addressWord: 'w' } } as never);
+    greeted();
+    greeted();
+    await usePreferencesStore.getState().load();
+    expect(read).toHaveBeenCalledTimes(1);
+    greeted();
+    await usePreferencesStore.getState().load();
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

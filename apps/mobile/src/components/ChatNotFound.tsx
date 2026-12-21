@@ -7,7 +7,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { goHome } from '../lib/goBack';
 import { fonts, space, textMin, useTheme } from '../lib/theme';
-import type { ChatLookup } from '../lib/chatLookup';
+import type { ChatLookup } from '@patch/client';
 
 export function ChatNotFound({
   chatId,
