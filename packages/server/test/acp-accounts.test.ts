@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
-import { SharedSettingsService } from '../src/shared-settings.js';
+import { SharedSettingsService } from '../src/shared-settings/index.js';
 import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';

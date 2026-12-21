@@ -13,7 +13,7 @@ import type { SurfaceConnections } from './areas/connections.js';
 import { authed } from './http/authed.js';
 import type { PresenceTracker } from './presence.js';
 import type { Registry } from './registry.js';
-import type { SharedSettingsService } from './shared-settings.js';
+import type { SharedSettingsService } from './shared-settings/index.js';
 
 /** A surface's own cap on what it uploads; the body limit leaves room for JSON escaping. */
 export const DEVICE_LOG_MAX_BYTES = 24 * 1024 * 1024;

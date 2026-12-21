@@ -53,14 +53,19 @@ describe('PATCH /api/settings → managerFolder', () => {
     });
     const link = new FolderHost();
     const built = await buildAll({ logger: false, registry, hostLink: link, dataDir: dir });
-    const patch = (managerFolder: string) =>
+    const patchAt = (url: string) => (managerFolder: string) =>
       built.app.inject({
         method: 'PATCH',
-        url: '/api/settings',
+        url,
         headers: { authorization: `Bearer ${jwt}` },
         payload: { managerFolder },
       });
-    return { built, link, patch };
+    return {
+      built,
+      link,
+      patch: patchAt('/api/settings'),
+      patchShared: patchAt('/api/settings/shared'),
+    };
   }
 
   it('saves a folder on the home host, refuses anything else naming the host, and leaves the default unchecked', async () => {
@@ -82,6 +87,18 @@ describe('PATCH /api/settings → managerFolder', () => {
       const reset = await patch('');
       expect(reset.statusCode).toBe(200);
       expect(link.asked).toHaveLength(2);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('checks the folder on /api/settings/shared too', async () => {
+    const { built, patchShared } = await boot();
+    try {
+      const refused = await patchShared('/srv/nope');
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().error).toBe('manager_folder');
+      expect((await patchShared('/srv/work')).statusCode).toBe(200);
     } finally {
       await built.app.close();
     }

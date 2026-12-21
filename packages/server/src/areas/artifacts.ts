@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { registerArtifactRoutes } from '../artifacts.js';
 import { CaptureStore, registerCaptureRoutes } from '../captures.js';
 import { registerPadRoutes } from '../pads/routes.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { registerViewRoutes } from '../views/routes.js';
 import { configuredPublicUrl } from '../public-url.js';
 import type { CoreArea } from './core.js';

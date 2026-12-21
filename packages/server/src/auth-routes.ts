@@ -48,7 +48,8 @@ import {
 import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
-import { isManagerFolder, SettingsError, type SharedSettingsService } from './shared-settings.js';
+import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
+import { applySettingsPatch, type ManagerFolderCheck } from './manager-folder-check.js';
 import { ManagerHomeError } from './manager-home-error.js';
 import { authed } from './http/authed.js';
 
@@ -373,7 +374,7 @@ export interface AuthRoutesDeps {
    * Whether a Manager folder is a folder on the Manager's home host; null
    * when it is (spec/06 § Manager prompt and folder).
    */
-  checkManagerFolder?: (path: string) => Promise<{ status: number; message: string } | null>;
+  checkManagerFolder?: ManagerFolderCheck;
   registry: Registry;
   presence: PresenceTracker;
   /** Each device's last speech-engine report, shown in Settings (spec/05 § Speech engines). */
@@ -1234,28 +1235,13 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid_input', message: parsed.error.message });
       }
-      const folder = parsed.data.managerFolder;
-      if (
-        folder !== undefined &&
-        folder !== '' &&
-        isManagerFolder(folder) &&
-        folder !== deps.accountSettings.current().managerFolder
-      ) {
-        if (!deps.checkManagerFolder) {
-          return reply
-            .code(503)
-            .send({ error: 'manager_folder', message: 'Cannot check the folder' });
-        }
-        const problem = await deps.checkManagerFolder(folder);
-        if (problem) {
-          return reply
-            .code(problem.status)
-            .send({ error: 'manager_folder', message: problem.message });
-        }
-      }
       // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
       try {
-        const preferences = deps.accountSettings.update(parsed.data);
+        const preferences = await applySettingsPatch(
+          deps.accountSettings,
+          deps.checkManagerFolder,
+          parsed.data,
+        );
         return reply.code(200).send({ preferences });
       } catch (e) {
         if (e instanceof SettingsError) {

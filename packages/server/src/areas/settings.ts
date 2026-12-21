@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { attachAccountsRpcBridge } from '../accounts-rpc-bridge.js';
 import { defaultKeysDir, platformKeyStore } from '../secrets-key/index.js';
-import { SharedSettingsService } from '../shared-settings.js';
+import { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 
 /** The surface id settings frames to hosts are sent under. */

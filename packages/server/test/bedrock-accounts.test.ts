@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { AwsProfileInfo, WireEvent } from '@patch/wire';
-import { SharedSettingsService, type BedrockAccountInput } from '../src/shared-settings.js';
+import { SharedSettingsService, type BedrockAccountInput } from '../src/shared-settings/index.js';
 import { memoryKeyStore } from './helpers/key-store.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';

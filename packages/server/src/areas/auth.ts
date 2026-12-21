@@ -7,15 +7,14 @@ import { registerAuthRoutes } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
 import { InboundHostLink } from '../host-link.js';
 import { ensureLocalAdminToken } from '../local-admin.js';
-import { managerFolderProblem } from '../manager-folder-check.js';
+import type { ManagerFolderCheck } from '../manager-folder-check.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
-import type { HostsArea } from './hosts.js';
 import type { NotificationsArea } from './notifications.js';
 
 /** Who may connect: pairing and sign-in, the surfaces and presence the account has, and what the relay says about remote access. */
@@ -27,14 +26,13 @@ export function buildAuthArea(
     hub: WsHub;
     settings: SharedSettingsService;
     devices: DevicesArea;
-    hosts: HostsArea;
     notifications: NotificationsArea;
     downloadsDir: string;
-    specialThreadHost: () => string | null;
+    checkManagerFolder: ManagerFolderCheck;
   },
 ): void {
   const { log, registry, serverDir, now, presence, connections, networks, hostLink } = core;
-  const { hub, settings, devices, hosts, notifications, downloadsDir } = deps;
+  const { hub, settings, devices, notifications, downloadsDir } = deps;
   const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
 
   registerAuthRoutes(app, {
@@ -43,16 +41,7 @@ export function buildAuthArea(
     registry,
     isDeviceOnline: online,
     deviceFirmware: (id) => devices.control.list().find((d) => d.deviceId === id)?.fwVersion,
-    checkManagerFolder: (path) =>
-      managerFolderProblem(
-        {
-          managerHostId: deps.specialThreadHost,
-          hostName: (id) => registry.hostName(id),
-          isOnline: (id) => hostLink.isOnline(id),
-          hostFiles: hosts.hostFiles,
-        },
-        path,
-      ),
+    checkManagerFolder: deps.checkManagerFolder,
     ...(opts.dataDir ? { localAdminToken: ensureLocalAdminToken(serverDir) } : {}),
     presence,
     speechEngines: devices.speechEngines,

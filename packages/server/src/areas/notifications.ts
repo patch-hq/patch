@@ -13,7 +13,7 @@ import { NotificationRouter } from '../notifications/router.js';
 import { registerDeviceLogRoutes, type DeviceLogPuller } from '../device-log-routes.js';
 import { registerNotificationRoutes } from '../notifications/routes.js';
 import { deliverVoiceResult } from '../notifications/voice-result.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 

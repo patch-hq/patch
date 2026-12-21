@@ -7,7 +7,7 @@ import { registerCardRoutes } from '../card-routes.js';
 import { type DeviceControlHandle, registerDeviceControlRoute } from '../device-control.js';
 import { ScreenService } from '../screens.js';
 import { accountZone } from '../settings.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import { SpeechEngineStore } from '../speech-engines.js';
 import { registerTimerRoutes } from '../timer-routes.js';
 import { TimerService } from '../timers.js';

@@ -10,7 +10,7 @@ import { sendExpoData } from '../notifications/expo.js';
 import { startReadMarkPush } from '../read-marks-push.js';
 import { registerReadMarkRoutes } from '../read-marks-routes.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
-import type { SharedSettingsService } from '../shared-settings.js';
+import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
 import type { ArtifactsArea } from './artifacts.js';
 import type { CoreArea } from './core.js';
