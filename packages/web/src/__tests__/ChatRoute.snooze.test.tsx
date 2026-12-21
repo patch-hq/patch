@@ -85,10 +85,9 @@ describe('ChatRoute — snoozed chat panel', () => {
     renderChat();
     fireEvent.click(screen.getByTestId('unsnooze-banner-btn'));
     await waitFor(() => expect(api.snoozeChat).toHaveBeenCalledWith('c1', null));
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(null);
   });
 
-  it('a failed unsnooze reverts and toasts', async () => {
+  it('a failed unsnooze toasts', async () => {
     vi.mocked(api.snoozeChat).mockRejectedValue(new Error('nope') as never);
     seed(NOW + 3_600_000);
     renderChat();

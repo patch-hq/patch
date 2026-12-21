@@ -379,7 +379,7 @@ describe('Archived', () => {
     actSync(() => findHost(r.root, byTestId('status-archived-unarchive')).props.onPress());
     await flush();
     expect(apiMocks.archiveChat).toHaveBeenCalledWith('c1', false);
-    expect(queryHost(r.root, byTestId('status-chip-archived'))).toBeNull();
+    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
   });
 });
 
@@ -392,11 +392,10 @@ describe('Hidden', () => {
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await flush();
     expect(apiMocks.hideChat).toHaveBeenCalledWith('c1', false);
-    expect(useChatStore.getState().chats['c1']?.hidden).toBe(false);
-    expect(queryHost(r.root, byTestId('status-chip-hidden'))).toBeNull();
+    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
   });
 
-  it('a refused Show puts the chat back in Hidden and says so', async () => {
+  it('a refused Show leaves the chat Hidden and says so', async () => {
     apiMocks.hideChat.mockRejectedValueOnce(new Error('host offline'));
     seed({ hidden: true });
     const r = renderRN(<Harness />);

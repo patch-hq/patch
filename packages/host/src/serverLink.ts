@@ -52,6 +52,7 @@ import {
   decodeCompat,
   encode,
   isOutboxEvent,
+  personFieldOf,
   restartingVersion,
   type AuthOkEvent,
   type HostInboxEvent,
@@ -109,6 +110,8 @@ export interface ServerLinkOptions {
   logger: Logger;
   /** Called for every authenticated inbound wire frame from the server. */
   onFrame?: (event: WireEvent, send: (e: WireEvent) => void) => void | Promise<void>;
+  /** An inbox request that changes one of a chat's person-owned fields has been applied or refused. */
+  onPersonChangeApplied?: (event: WireEvent) => void;
   /**
    * Called once the server has accepted us (after `auth.ok`). The greeting
    * carries the account's host roster with presence, which this host
@@ -323,6 +326,12 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
     return schedule[idx] ?? schedule[schedule.length - 1] ?? 30_000;
   }
 
+  /** A `chat.state` says how much of the server's inbox the host had applied when it made it. */
+  function stamped(event: WireEvent): WireEvent {
+    const inboxApplied = event.type === 'chat.state' ? opts.inbox.stamp() : undefined;
+    return inboxApplied ? ({ ...event, inboxApplied } as WireEvent) : event;
+  }
+
   function rawSend(event: WireEvent): void {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(encode(event));
   }
@@ -341,6 +350,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
    * outbox, so nothing handed to the link's callbacks can bypass it.
    */
   function sendNow(event: WireEvent): void {
+    event = stamped(event);
     if (isOutboxEvent(event)) {
       sendOutboxEntry(opts.outbox.append(event), event);
       return;
@@ -406,6 +416,8 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
         );
       }
       opts.inbox.applied(frame.position);
+      // The state the change made, said again now that the position counts as applied (or refused).
+      if (personFieldOf(inner)) opts.onPersonChangeApplied?.(inner);
     }
     rawSend({ type: 'host.inbox_ack', epoch: frame.epoch, through: opts.inbox.through() });
   }
@@ -658,6 +670,7 @@ export function createServerLink(opts: ServerLinkOptions): ServerLink {
       connect();
     },
     send(event: WireEvent): void {
+      event = stamped(event);
       const open = online && ws !== undefined && ws.readyState === WebSocket.OPEN;
       if (isOutboxEvent(event)) {
         // Throws if it cannot be written: not logged is not sent.

@@ -33,12 +33,12 @@ export class CallFailure {
     return this.dead;
   }
 
-  /** Say something went wrong; the call carries on. */
-  report(message: string): void {
+  /** Say something went wrong; whether the call carries on is the code's. */
+  report(message: string, code: AudioErrorEvent['code'] = this.o.code): void {
     this.o.log('error', { message }, 'error');
     this.o.sendAudio({
       type: 'audio.error',
-      code: this.o.code,
+      code,
       message,
       sessionId: this.o.sessionId,
     });

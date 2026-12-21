@@ -105,7 +105,8 @@ describe('archiving from the Chats tab', () => {
     await actAsync(async () => {});
 
     expect(archiveChatSpy).toHaveBeenCalledWith('c1', true);
-    expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
+    // The server's `chat.state` moves the chat out of the list.
+    actSync(() => useChatStore.getState().patchRow('c1', { status: 'archived' }));
     expect(hasText(r.root, 'Plan the trip')).toBe(false);
   });
 
@@ -124,7 +125,6 @@ describe('archiving from the Chats tab', () => {
     expect(toasts).toHaveLength(1);
     expect(toasts[0]).toMatchObject({ level: 'ok', message: 'Archived' });
     expect(toasts[0]!.detail).toBe('Cancelled 2 running watches.');
-    expect(useChatStore.getState().chats['c1']!.status).toBe('archived');
   });
 
   it('archiving one chat leaves its neighbours in the list', async () => {
@@ -139,12 +139,13 @@ describe('archiving from the Chats tab', () => {
     touchRows(r.root);
     actSync(() => trayButton(r, 'Put me away', 'Archive chat').props.onPress());
     await actAsync(async () => {});
+    actSync(() => useChatStore.getState().patchRow('c2', { status: 'archived' }));
     expect(hasText(r.root, 'Keep me')).toBe(true);
     expect(hasText(r.root, 'Put me away')).toBe(false);
     expect(useChatStore.getState().chats['c1']!.status).toBe('active');
   });
 
-  it('a refused archive puts the chat back in the list and raises an error', async () => {
+  it('a refused archive leaves the chat in the list and raises an error', async () => {
     archiveChatSpy.mockRejectedValue(new Error('host offline'));
     useChatStore.getState().hydrate([row({ chatId: 'c1', name: 'Plan the trip' })]);
     const r = renderRN(<ChatsScreen />);

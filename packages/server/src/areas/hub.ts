@@ -149,7 +149,10 @@ export function buildHubArea(
   hostLink.onHostStatus((hostId, status) => {
     if (status === 'online') serverQueue.hostAttached(hostId);
   });
-  chatState.connect({ owed: (chatId) => serverQueue.owes(chatId) });
+  chatState.connect({
+    owed: (chatId) => serverQueue.owes(chatId),
+    heldFields: (hostId, chatId, applied) => core.hostInbox.heldFields(hostId, chatId, applied),
+  });
   chatState.onHostFacts((chatId, hostId) => serverQueue.hostSnapshot(chatId, hostId));
   // The server alone decides a chat's status: the registry applies each host
   // frame's facts before anything else sees it, so every reader downstream gets
@@ -226,6 +229,18 @@ export function buildHubArea(
     { connections, networks },
   );
   hub.register(app);
+  // A person's archive, pin, snooze or hide is the server's to show at once; the host's report of it waits for
+  // the host to have applied it. Archiving drops what the server holds for the chat.
+  core.hostInbox.onPersonChange((_hostId, event) => {
+    const { chatId } = event as { chatId: string };
+    if (event.type === 'chat.archive_request' && event.archived) serverQueue.clear(chatId);
+    chatState
+      .changeByPerson(chatId, event)
+      .then((state) => state && hub.broadcastChatState(state))
+      .catch((err: unknown) =>
+        log.error({ err, chatId, type: event.type }, 'person change not applied'),
+      );
+  });
   // spec/15 § Incoming call: a phone declines a ring from a background task, with no socket
   // open, so a call command can also come over REST. The surface is the caller's credential.
   app.post(

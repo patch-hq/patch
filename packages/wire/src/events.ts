@@ -2289,6 +2289,15 @@ export const ChatStateEvent = z
      */
     snoozeShown: z.boolean().optional(),
     /**
+     * How far this host had applied the server's inbox (spec/01 § Host inbox) when it made this frame: the
+     * inbox's epoch and the highest position applied. The server applies this frame's archive, pin, snooze and
+     * hide only once that position covers the person's change it holds for the chat. ABSENT ⇒ nothing applied.
+     */
+    inboxApplied: z
+      .object({ epoch: z.string().min(1), through: z.number().int() })
+      .strict()
+      .optional(),
+    /**
      * ms epoch the chat's current run began, or `null` when it is not running.
      * Shown as the elapsed time in the snooze sheet. ABSENT ⇒ unchanged.
      */

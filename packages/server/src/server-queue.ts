@@ -289,12 +289,6 @@ export class ServerQueue {
         event.chatId,
         event.type === 'chat.error' ? event.rejectedLocalId! : event.localId,
       );
-    } else if (
-      event.type === 'chat.state' &&
-      event.status !== undefined &&
-      event.status !== 'active'
-    ) {
-      this.clear(event.chatId);
     }
     return event;
   }
@@ -738,7 +732,8 @@ export class ServerQueue {
     return true;
   }
 
-  private clear(chatId: string): void {
+  /** The chat's held messages and requests are dropped, and surfaces told. */
+  clear(chatId: string): void {
     this.requests.delete(chatId);
     const items = this.queues.get(chatId);
     if (!items) return;

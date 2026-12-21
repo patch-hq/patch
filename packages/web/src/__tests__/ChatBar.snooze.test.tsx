@@ -143,7 +143,7 @@ describe('ChatBar — snooze', () => {
     }
   });
 
-  it('choosing "1 hour" posts an absolute now+1h, stamps the row, closes and toasts with Undo', async () => {
+  it('choosing "1 hour" posts an absolute now+1h, closes and toasts with Undo', async () => {
     seed(row());
     render(<ChatBar row={row()} />);
     open();
@@ -151,7 +151,6 @@ describe('ChatBar — snooze', () => {
     await waitFor(() =>
       expect(api.snoozeChat).toHaveBeenCalledWith('c1', NOW + 3_600_000, expect.any(String), false),
     );
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(NOW + 3_600_000);
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
     const toast = useUiStore.getState().errors[0]!;
     expect(toast.message).toMatch(/^fix layout snoozed until /);
@@ -338,10 +337,9 @@ describe('ChatBar — snooze', () => {
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
     await waitFor(() => expect(api.snoozeChat).toHaveBeenCalledWith('c1', null));
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(null);
   });
 
-  it('a failed snooze reverts the row and toasts', async () => {
+  it('a failed snooze toasts', async () => {
     vi.mocked(api.snoozeChat).mockRejectedValue(new Error('boom') as never);
     seed(row());
     render(<ChatBar row={row()} />);
@@ -350,7 +348,6 @@ describe('ChatBar — snooze', () => {
     await waitFor(() =>
       expect(useUiStore.getState().errors.filter((e) => e.level === 'error').length).toBe(1),
     );
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(null);
   });
 
   it('Esc and the scrim close the sheet without snoozing', () => {

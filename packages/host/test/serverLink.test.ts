@@ -60,6 +60,8 @@ interface FakeServer {
   nextHello(): Promise<Record<string, unknown>>;
   /** Drop the currently-connected client socket. */
   dropClient(): void;
+  /** Send one frame to the connected client. */
+  sendFrame(frame: object): void;
   /** Every decoded JSON frame received from clients (post-hello). */
   received: Record<string, unknown>[];
   close(): Promise<void>;
@@ -116,6 +118,7 @@ function startFakeServer(protocol = MIN_SERVER_PROTOCOL): Promise<FakeServer> {
             else helloWaiters.push(res);
           }),
         dropClient: () => current?.close(),
+        sendFrame: (frame) => current?.send(JSON.stringify(frame)),
         close: () =>
           new Promise<void>((res) => {
             wss.close(() => res());
@@ -491,6 +494,45 @@ describe('serverLink', () => {
     link.send(stateEvent('online-chat'));
     await waitFor(() => server.received.some((e) => e['chatId'] === 'online-chat'));
     expect(link.diagnostics().bufferSize).toBe(0);
+  });
+
+  it('stamps a chat.state with how much of the inbox it had applied, and says the state again once a person’s change is applied', async () => {
+    const server = await startFakeServer();
+    servers.push(server);
+    const applied: string[] = [];
+    const link = track(
+      createServerLink({
+        outbox: memoryOutbox(),
+        inbox: memoryInbox(),
+        url: server.url,
+        daemonKey: 'jwt',
+        clientVersion: '1.0.0',
+        logger: silent,
+        onFrame: (event) => {
+          applied.push(event.type);
+        },
+        onPersonChangeApplied: () => link.send(stateEvent('c1')),
+      }),
+    );
+    link.start();
+    await server.nextHello();
+    await waitFor(() => link.isOnline());
+    link.send(stateEvent('c1'));
+    await waitFor(() => server.received.some((e) => e['chatId'] === 'c1'));
+    expect(server.received.at(-1)?.['inboxApplied']).toBeUndefined();
+
+    server.sendFrame({
+      type: 'host.inbox',
+      epoch: 'e1',
+      position: 0,
+      event: { type: 'chat.pin_request', chatId: 'c1', pinned: true },
+    });
+    await waitFor(() => server.received.some((e) => e['inboxApplied'] !== undefined));
+    expect(applied).toContain('chat.pin_request');
+    expect(server.received.find((e) => e['inboxApplied'])?.['inboxApplied']).toEqual({
+      epoch: 'e1',
+      through: 0,
+    });
   });
 
   it('diagnostics() reports bufferMaxPerChat default when unset, and the override when set', async () => {

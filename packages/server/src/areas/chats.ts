@@ -10,6 +10,7 @@ import { sendExpoData } from '../notifications/expo.js';
 import { startReadMarkPush } from '../read-marks-push.js';
 import { registerReadMarkRoutes } from '../read-marks-routes.js';
 import { DEFAULT_SETTINGS } from '../settings.js';
+import type { ServerQueue } from '../server-queue.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { WsHub } from '../ws-hub.js';
 import type { ArtifactsArea } from './artifacts.js';
@@ -23,13 +24,15 @@ export function buildChatsArea(
   core: CoreArea,
   deps: {
     hub: WsHub;
+    serverQueue: ServerQueue;
     settings: SharedSettingsService;
     drafts: DraftsArea;
     artifacts: ArtifactsArea;
   },
 ): void {
   const { log, registry, accountDir, idGenerator, chatState, hostLink } = core;
-  const { hub, settings, drafts, artifacts } = deps;
+  const { hub, serverQueue, settings, drafts, artifacts } = deps;
+  const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
   registerChatRoutes(app, {
     artifactsDir: artifacts.artifactsDir,
     continueChat: (chatId, surfaceId) => hub.forwardContinue(chatId, surfaceId),
@@ -42,6 +45,7 @@ export function buildChatsArea(
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
+    dropHeld,
     idGenerator,
     accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
     hostTakesClear: (hostId) => hub.hostManagerClear(hostId),
@@ -59,6 +63,7 @@ export function buildChatsArea(
     composerDrafts: drafts.composerDrafts,
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
+    dropHeld,
   });
   chatState.onSectionsMoved(
     (moved) => void hub.sendToAll({ type: 'chats.moved', count: moved.length }),

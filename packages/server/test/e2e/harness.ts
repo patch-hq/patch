@@ -412,6 +412,11 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
         if (event.type === 'chat.call_request') return calls.ring(event);
         routeInboundFrame(event, hostDaemon, transcribe, send);
       },
+      // Mirror index.ts: the state a person's change made, said once the position counts as applied.
+      onPersonChangeApplied: (event) => {
+        const { chatId } = event as { chatId: string };
+        if (hostDaemon.chatState.get(chatId)) hostDaemon.emitState(chatId);
+      },
       onDisconnected: () => {
         /* nothing — the server resolves in-flight chats on its own onStatus */
       },

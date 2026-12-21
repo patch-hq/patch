@@ -414,6 +414,22 @@ describe('OpenAIRealtimeSession', () => {
     expect(onFatal).not.toHaveBeenCalled();
   });
 
+  test('a reply still playing after a later response with no audio is cut in OpenAI', async () => {
+    const { deps, last } = makeDeps();
+    const session = openOpenAIRealtime(makeInit(), deps);
+    const ws = await open(session, last);
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({ type: 'response.output_audio_transcript.delta', delta: 'Let me check.' });
+    ws.serverSend({ ...audioDelta(48_000), item_id: 'a1' });
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    ws.serverSend({ type: 'response.created' });
+    ws.serverSend({ type: 'response.done', response: { status: 'completed' } });
+    await new Promise((r) => setTimeout(r, 300));
+    ws.serverSend({ type: 'input_audio_buffer.speech_started' });
+    expect(ws.ofType('conversation.item.truncate')[0]).toMatchObject({ item_id: 'a1' });
+    await session.close('test');
+  });
+
   test('barge-in cuts the reply in OpenAI and in the chat to what had played', async () => {
     const { deps, last, timeline } = makeDeps();
     const session = openOpenAIRealtime(makeInit(), deps);

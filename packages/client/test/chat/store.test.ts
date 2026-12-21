@@ -1787,24 +1787,6 @@ describe('chatStore reducer', () => {
     expect(useChatStore.getState().chats['c1']?.jobId).toBe('j1');
   });
 
-  it('setPinned pins and unpins a chat, stamping/clearing pinnedAt', () => {
-    const s = useChatStore.getState();
-    s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
-    s.setPinned('c1', true);
-    let row = useChatStore.getState().chats['c1']!;
-    expect(row.pinned).toBe(true);
-    expect(row.pinnedAt).toBeGreaterThan(0);
-    s.setPinned('c1', false);
-    row = useChatStore.getState().chats['c1']!;
-    expect(row.pinned).toBe(false);
-    expect(row.pinnedAt).toBeNull();
-  });
-
-  it('setPinned is a no-op when the chat row does not exist', () => {
-    expect(() => useChatStore.getState().setPinned('never-seen', true)).not.toThrow();
-    expect(useChatStore.getState().chats['never-seen']).toBeUndefined();
-  });
-
   it('setArchived is a no-op when the chat row does not exist', () => {
     expect(() =>
       useChatStore.getState().patchRow('never-seen', { status: 'archived' }),

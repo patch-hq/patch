@@ -7,7 +7,7 @@ import {
   type SnoozeGoalDeps,
   type SnoozeRequest,
 } from '@patch/wire';
-import { type ChatRow, useChatStore } from '@patch/client';
+import type { ChatRow } from '@patch/client';
 import type { Project } from '../stores/rosterIndex';
 import { useUiStore } from '../stores/uiStore';
 import { api } from '../api/rest';
@@ -15,7 +15,6 @@ import { navigateAfterSnooze } from './snoozeNav';
 
 export function snoozeDeps(): SnoozeGoalDeps {
   return {
-    setLocal: (chatId, until) => useChatStore.getState().setSnoozed(chatId, until),
     request: (chatId, until, setId, waitForSet) => api.snoozeChat(chatId, until, setId, waitForSet),
     toast: (title, undo) => useUiStore.getState().pushSnoozeToast(title, undo),
     error: (title, detail) => useUiStore.getState().pushError(title, { detail }),

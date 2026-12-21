@@ -185,17 +185,17 @@ describe('snoozed', () => {
     expect(queryHost(past.root, byTestId('status-chip-snoozed'))).toBeNull();
   });
 
-  it('names the wake time; Unsnooze clears it locally and on the server', () => {
+  it('names the wake time; Unsnooze asks the server', () => {
     seed({ snoozedUntil: Date.now() + 60 * 60_000 });
     const r = renderRN(<Harness />);
     openSheet(r);
     expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-snoozed-unsnooze')).props.onPress());
     expect(apiMocks.snoozeChat).toHaveBeenCalledWith('c1', null);
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBeNull();
+    expect(useChatStore.getState().chats['c1']?.snoozedUntil).not.toBeNull();
   });
 
-  it('a failed unsnooze restores the wake time and surfaces the error', async () => {
+  it('a failed unsnooze keeps the wake time and surfaces the error', async () => {
     apiMocks.snoozeChat.mockRejectedValueOnce(new Error('boom'));
     const wake = Date.now() + 60_000;
     seed({ snoozedUntil: wake });

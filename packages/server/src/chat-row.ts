@@ -1,6 +1,6 @@
 // How a host's frames change a chat's row. Pure: the row before, the frame and the time in; the row after out.
 
-import type { ChatStateEvent, WireEvent } from '@patch/wire';
+import type { ChatStateEvent, PersonField, WireEvent } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 
 type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
@@ -72,10 +72,19 @@ type State = Extract<WireEvent, { type: 'chat.state' }>;
 
 /**
  * The row a host's `chat.state` makes of the one before. A field the frame leaves out is unchanged; one it
- * carries as `null` is cleared. Server-owned fields (links, job, status, feed position) are never the host's.
+ * carries as `null` is cleared. Server-owned fields (links, job, feed position) are never the host's. The `held`
+ * fields are a person's change the host had not applied when it made the frame.
  */
-export function rowOnState(was: ChatSummary, e: State, now: number): ChatSummary {
-  const status = e.status ?? was.status;
+export function rowOnState(
+  was: ChatSummary,
+  e: State,
+  now: number,
+  held: ReadonlySet<PersonField>,
+): ChatSummary {
+  // A held field keeps the row's value: the host made this frame before it applied a person's change to it.
+  const fromHost = <T>(field: PersonField, reported: T, kept: T): T =>
+    held.has(field) ? kept : reported;
+  const status = fromHost('status', e.status ?? was.status, was.status);
   const lastMessageSeq = Math.max(was.lastMessageSeq ?? -1, e.lastMessageSeq ?? -1);
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
@@ -105,14 +114,22 @@ export function rowOnState(was: ChatSummary, e: State, now: number): ChatSummary
     folder: e.folder ?? was.folder,
     status,
     ...lifecycleStamps(was, status, now),
-    pinned: e.pinned ?? was.pinned,
-    pinnedAt: e.pinnedAt !== undefined ? e.pinnedAt : was.pinnedAt,
+    pinned: fromHost('pinned', e.pinned ?? was.pinned, was.pinned),
+    pinnedAt: fromHost(
+      'pinned',
+      e.pinnedAt !== undefined ? e.pinnedAt : was.pinnedAt,
+      was.pinnedAt,
+    ),
     disabled: e.disabled ?? was.disabled,
-    snoozedUntil: e.snoozedUntil !== undefined ? e.snoozedUntil : was.snoozedUntil,
+    snoozedUntil: fromHost(
+      'snoozedUntil',
+      e.snoozedUntil !== undefined ? e.snoozedUntil : was.snoozedUntil,
+      was.snoozedUntil,
+    ),
     snoozeRecords: e.snoozeRecords ?? was.snoozeRecords,
     snoozeShown: e.snoozeShown ?? was.snoozeShown ?? false,
     runningSince: e.runningSince !== undefined ? e.runningSince : was.runningSince,
-    hidden: e.hidden ?? was.hidden,
+    hidden: fromHost('hidden', e.hidden ?? was.hidden, was.hidden),
     lastUpdated: e.lastUpdated,
     ...(lastActivityAt !== undefined ? { lastActivityAt } : {}),
     // The spawned row seeds this at 0, which is never a real time: `||` lets the first real frame replace it.

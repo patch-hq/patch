@@ -17,7 +17,7 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { isInboxEvent, type WireEvent } from '@patch/wire';
+import { isInboxEvent, personFieldOf, type PersonField, type WireEvent } from '@patch/wire';
 import { NumberedLog } from '@patch/wire/numbered-log';
 
 export interface InboxEntry {
@@ -38,10 +38,15 @@ export interface HostInboxOptions {
 
 export const INBOX_COMPACT_AFTER = 2_000;
 
+const NONE: ReadonlySet<PersonField> = new Set();
+
 export class HostInbox {
   private readonly dir: string | null;
   private readonly now: () => number;
   private readonly hosts = new Map<string, NumberedLog<InboxEntry>>();
+  /** Per host and chat, the position of the latest person's change to each field the host has not been seen to apply. */
+  private readonly changes = new Map<string, Map<string, Map<PersonField, number>>>();
+  private readonly personChangeListeners = new Set<(hostId: string, event: WireEvent) => void>();
 
   constructor(private readonly opts: HostInboxOptions) {
     this.now = opts.now ?? (() => Date.now());
@@ -68,12 +73,42 @@ export class HostInbox {
     if (!isInboxEvent(event)) {
       throw new Error(`host inbox: ${event.type} is not an inbox event`);
     }
-    return this.log(hostId).append((position) => ({
+    const entry = this.log(hostId).append((position) => ({
       position,
       surfaceId,
       event,
       at: this.now(),
     }));
+    this.noteChange(hostId, entry);
+    if (personFieldOf(event)) this.personChangeListeners.forEach((l) => l(hostId, event));
+    return entry;
+  }
+
+  /** Hear each person's change to a chat's archive, pin, snooze or hide once it is kept for its host. */
+  onPersonChange(listener: (hostId: string, event: WireEvent) => void): void {
+    this.personChangeListeners.add(listener);
+  }
+
+  /**
+   * The fields of `chatId` still held back from a host frame stamped `applied` (its inbox epoch and highest
+   * applied position): a person's change to them sits at a later position. Fields the stamp covers are
+   * released, so what is kept follows the changes still outstanding, not the chats there are.
+   */
+  heldFields(
+    hostId: string,
+    chatId: string,
+    applied: { epoch: string; through: number } | undefined,
+  ): ReadonlySet<PersonField> {
+    const fields = this.changes.get(hostId)?.get(chatId);
+    if (!fields) return NONE;
+    const through = applied?.epoch === this.log(hostId).epoch() ? applied.through : -1;
+    const held = new Set<PersonField>();
+    for (const [field, position] of fields) {
+      if (position > through) held.add(field);
+      else fields.delete(field);
+    }
+    if (fields.size === 0) this.changes.get(hostId)!.delete(chatId);
+    return held;
   }
 
   /** Everything the host has not acknowledged, oldest first. */
@@ -99,6 +134,7 @@ export class HostInbox {
 
   /** A host was removed from the account: its inbox can never be delivered. */
   forget(hostId: string): void {
+    this.changes.delete(hostId);
     if (!this.hosts.delete(hostId)) return;
     if (this.dir !== null) rmSync(this.pathOf(hostId), { force: true });
   }
@@ -122,8 +158,20 @@ export class HostInbox {
             : null,
       });
       this.hosts.set(hostId, log);
+      for (const entry of log.pending()) this.noteChange(hostId, entry);
     }
     return log;
+  }
+
+  private noteChange(hostId: string, { position, event }: InboxEntry): void {
+    const field = personFieldOf(event);
+    const chatId = (event as { chatId?: string }).chatId;
+    if (!field || chatId === undefined) return;
+    const chats = this.changes.get(hostId) ?? new Map<string, Map<PersonField, number>>();
+    const fields = chats.get(chatId) ?? new Map<PersonField, number>();
+    fields.set(field, position);
+    chats.set(chatId, fields);
+    this.changes.set(hostId, chats);
   }
 
   private pathOf(hostId: string): string {

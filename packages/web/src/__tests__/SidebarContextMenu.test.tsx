@@ -190,7 +190,6 @@ describe('sidebar row context menu', () => {
       fireEvent.click(screen.getByTestId(`${MENU}-archive`));
     });
 
-    expect(useChatStore.getState().chats['c1']?.status).toBe('archived');
     expect(archive).toHaveBeenCalledWith('c1', true);
     expect(screen.queryByTestId(MENU)).toBeNull();
   });
@@ -253,11 +252,10 @@ describe('sidebar row context menu', () => {
       fireEvent.click(screen.getByTestId(`${MENU}-pin`));
     });
 
-    expect(useChatStore.getState().chats['c1']?.pinned).toBe(true);
     expect(pin).toHaveBeenCalledWith('c1', true);
   });
 
-  it('Hide hides the chat through the row’s hide API, and reverts on failure', async () => {
+  it('Hide hides the chat through the row’s hide API', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     const hide = vi.spyOn(api, 'hideChat').mockResolvedValue(undefined as never);
     renderSidebar();
@@ -266,11 +264,10 @@ describe('sidebar row context menu', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId(`${MENU}-hide`));
     });
-    expect(useChatStore.getState().chats['c1']?.hidden).toBe(true);
     expect(hide).toHaveBeenCalledWith('c1', true);
   });
 
-  it('Hide reverts when the request fails', async () => {
+  it('Hide toasts when the request fails', async () => {
     useChatStore.getState().hydrate([rowFixture()]);
     vi.spyOn(api, 'hideChat').mockRejectedValue(new Error('boom'));
     renderSidebar();
@@ -279,7 +276,7 @@ describe('sidebar row context menu', () => {
     await act(async () => {
       fireEvent.click(screen.getByTestId(`${MENU}-hide`));
     });
-    await waitFor(() => expect(useChatStore.getState().chats['c1']?.hidden).toBe(false));
+    await waitFor(() => expect(useUiStore.getState().errors.length).toBeGreaterThan(0));
   });
 
   it('"Open in new group" shows the chat in a group of its own (spec/14 § Panes and tabs)', async () => {

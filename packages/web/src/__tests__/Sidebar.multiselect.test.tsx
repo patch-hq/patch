@@ -207,11 +207,9 @@ describe('Sidebar — shift-click multi-select', () => {
     fireEvent.click(screen.getByTestId('selection-archive'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await waitFor(() => {
-      expect(useChatStore.getState().chats['r2']?.status).toBe('archived');
+      expect(archiveSpy).toHaveBeenCalledWith('r2', true);
     });
-    expect(useChatStore.getState().chats['r3']?.status).toBe('archived');
-    expect(useChatStore.getState().chats['r1']?.status).toBe('active');
-    expect(archiveSpy).toHaveBeenCalledWith('r2', true);
+    expect(archiveSpy).not.toHaveBeenCalledWith('r1', true);
     expect(archiveSpy).toHaveBeenCalledWith('r3', true);
     expect(useSelectionStore.getState().selected).toEqual([]);
   });
