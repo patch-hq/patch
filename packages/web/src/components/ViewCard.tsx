@@ -6,6 +6,7 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ListChecks } from 'lucide-react';
 import { api } from '../api/rest.js';
+import { ResourceCard } from './ResourceCard.js';
 import { openRef } from '../lib/open.js';
 
 export function ViewCard({
@@ -23,32 +24,20 @@ export function ViewCard({
     refetchInterval: 10_000,
   });
   return (
-    <div className="pads-card" data-testid="view-card">
-      <div className="pads-card-body">
-        <div className="pads-card-title">
-          <ListChecks size={14} aria-hidden />
-          <span>{view?.title ?? title}</span>
-        </div>
-        <div className="pads-card-meta">
-          {error ? (
-            <span data-testid="view-card-error">View unavailable: {(error as Error).message}</span>
-          ) : view ? (
-            <>
-              {view.data.items.length} {view.data.items.length === 1 ? 'item' : 'items'}
-              {view.unsent > 0 ? ` · ${view.unsent} to send` : ''}
-            </>
-          ) : null}
-        </div>
-      </div>
-      <button
-        type="button"
-        className="pads-open"
-        data-testid="view-card-open"
-        disabled={Boolean(error)}
-        onClick={() => openRef({ kind: 'view', chatId, viewId }, 'add')}
-      >
-        Open
-      </button>
-    </div>
+    <ResourceCard
+      testId="view-card"
+      icon={<ListChecks size={14} aria-hidden />}
+      title={view?.title ?? title}
+      error={error ? `View unavailable: ${(error as Error).message}` : null}
+      meta={
+        view ? (
+          <>
+            {view.data.items.length} {view.data.items.length === 1 ? 'item' : 'items'}
+            {view.unsent > 0 ? ` · ${view.unsent} to send` : ''}
+          </>
+        ) : null
+      }
+      onOpen={() => openRef({ kind: 'view', chatId, viewId }, 'add')}
+    />
   );
 }
