@@ -139,6 +139,22 @@ export function validateTime(entry: TimeEntry, text: string): Validation<string>
   return { ok: true, value };
 }
 
+const ON_OFF: Record<string, boolean> = {
+  true: true,
+  on: true,
+  yes: true,
+  1: true,
+  false: false,
+  off: false,
+  no: false,
+  0: false,
+};
+
+/** The words a person types for a switch: true/false, on/off, yes/no, 1/0, any case. Undefined for anything else. */
+export function parseOnOff(text: string): boolean | undefined {
+  return ON_OFF[text.trim().toLowerCase()];
+}
+
 export function isGeneric(entry: SettingEntry): entry is GenericEntry {
   return entry.kind !== 'prompt' && entry.kind !== 'custom' && entry.kind !== 'local';
 }

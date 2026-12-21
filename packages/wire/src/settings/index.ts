@@ -1,4 +1,5 @@
 export { SETTINGS } from './entries/index.js';
+export { choice, model, number, text, time, toggle } from './define.js';
 export { SETTINGS_GROUPS, SETTINGS_PAGES, SETTINGS_PAGE_ALIASES } from './pages.js';
 export type { CustomIdsFor, SettingId } from './ids.js';
 export {
@@ -17,6 +18,7 @@ export {
   isDisabled,
   isGeneric,
   isVisible,
+  parseOnOff,
   settingsPage,
   settingsPagesFor,
   validateNumber,
