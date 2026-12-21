@@ -127,8 +127,7 @@ export class Startup {
   private resendLogTails(metas: ChatMeta[]): void {
     if (!this.host.opts.recordOnly) return;
     for (const m of metas) {
-      if (!this.host.chatState.loaded(m.chatId) || this.host.chatState.get(m.chatId)?.subagent)
-        continue;
+      if (!this.host.chatState.loaded(m.chatId)) continue;
       const tail = this.host.chatLog.readTail(m.chatId, LOG_TAIL_RESENT);
       const entries = recordEntries(m.chatId, tail, {
         rehydrate: (result) => this.host.chatLog.rehydrate(result),

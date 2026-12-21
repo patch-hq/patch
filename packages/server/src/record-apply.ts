@@ -10,7 +10,6 @@
 //   qpos     seq:requestId            where the question sits in the record
 //   openq    requestId                a question with no answer yet
 //   reach    ''                       how far the host's log reaches with events kept nowhere here
-//   parent   ''                       the chat this one is a subagent of
 
 import {
   closeSync,
@@ -210,13 +209,6 @@ function applyReach(tx: Tx, chatId: string, seq: number): Outcome {
   return 'new';
 }
 
-function applyParent(tx: Tx, chatId: string, parent: string): Outcome {
-  const held = sideGet<string>(tx, chatId, 'parent', '');
-  if (held === parent) return 'duplicate';
-  sidePut(tx, chatId, 'parent', '', parent);
-  return held === undefined ? 'new' : 'updated';
-}
-
 function apply(tx: Tx, row: Row, blobDir: string): Outcome {
   switch (row.kind) {
     case 'event':
@@ -229,8 +221,6 @@ function apply(tx: Tx, row: Row, blobDir: string): Outcome {
       return applyAnswer(tx, row);
     case 'reach':
       return applyReach(tx, row.chatId, row.seq);
-    case 'parent':
-      return applyParent(tx, row.chatId, row.parent);
   }
 }
 

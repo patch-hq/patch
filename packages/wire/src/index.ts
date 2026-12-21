@@ -15,12 +15,13 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * The protocol hosts, the server and surfaces speak. A host takes a message straight into
  * the agent it is running and reports what it holds waiting; the server renews surface
  * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
- * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`. A peer below
+ * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
+ * ordinary chat that names its parent (`subagentOf`). A peer below
  * the minimum is told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 17;
-export const MIN_HOST_PROTOCOL = 17;
-export const MIN_SERVER_PROTOCOL = 17;
+export const WIRE_PROTOCOL_VERSION = 18;
+export const MIN_HOST_PROTOCOL = 18;
+export const MIN_SERVER_PROTOCOL = 18;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
@@ -28,7 +29,7 @@ export const MIN_SERVER_PROTOCOL = 17;
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 17;
+export const MIN_SURFACE_PROTOCOL = 18;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types

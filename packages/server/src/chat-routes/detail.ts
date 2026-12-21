@@ -1,13 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { voiceAppChatRow, type WireEvent } from '@patch/wire';
 import { authed } from '../http/authed.js';
-import { knownChat, sendUnknownChat } from './shared.js';
+import { knownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 const HISTORY_PAGE_MAX = 200;
-const DELEGATE_PAGE = 50;
-/** Events read to find a page of a delegate's messages: its tool calls sit between them. */
-const DELEGATE_SCAN = 4 * HISTORY_PAGE_MAX;
 
 const wholeNumber = (
   raw: string | undefined,
@@ -78,46 +75,5 @@ export function registerDetailRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
       if (!page.more) return reply.code(200).send({ events: page.entries });
       return reply.code(200).send({ events: page.entries, nextFromSeq: lastSeq(page.entries) + 1 });
     }),
-  );
-
-  // The parent tool row's read-only transcript of a delegated agent: its messages only, oldest first. A subagent
-  // has no row of its own (spec/02), so this gates on the parent being a known chat and on the record naming it.
-  app.get(
-    '/api/chats/:parentId/delegates/:id/history',
-    authed<{ Params: { parentId: string; id: string }; Querystring: { since?: string } }>(
-      deps.registry,
-      async (req, reply) => {
-        if (!(await deps.roster.get(req.params.parentId))) {
-          return sendUnknownChat(reply, req.params.parentId);
-        }
-        const since = wholeNumber(req.query?.since, 0);
-        if (since === 'bad') {
-          return reply
-            .code(400)
-            .send({ error: 'since must be a non-negative integer', got: req.query.since });
-        }
-        const { parent } = await deps.records.facts(req.params.id);
-        if (parent !== req.params.parentId) {
-          return reply.code(404).send({
-            error: 'not_a_delegate',
-            message: `${req.params.id} is not a delegate of ${req.params.parentId}`,
-          });
-        }
-        const page = await deps.records.since(req.params.id, (since ?? 0) - 1, DELEGATE_SCAN);
-        const messages = page.entries.filter(
-          (e): e is Extract<WireEvent, { type: 'chat.message' }> => e.type === 'chat.message',
-        );
-        const events = messages.slice(0, DELEGATE_PAGE);
-        const resumeAfter =
-          messages.length > DELEGATE_PAGE
-            ? events[DELEGATE_PAGE - 1]!.seq
-            : page.more
-              ? lastSeq(page.entries)
-              : null;
-        return reply
-          .code(200)
-          .send({ events, ...(resumeAfter === null ? {} : { nextFromSeq: resumeAfter + 1 }) });
-      },
-    ),
   );
 }

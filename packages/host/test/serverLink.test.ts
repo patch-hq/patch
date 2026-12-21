@@ -858,7 +858,7 @@ describe('serverLink', () => {
     it('a frame from a NEWER server, carrying an unknown field, still reaches onFrame', () => {
       const socket = new FakeSocket();
       const frames: WireEvent[] = [];
-      const link = linked(socket, { onFrame: (event) => frames.push(event) });
+      const link = linked(socket, { onFrame: (event) => void frames.push(event) });
       link.start();
       socket.emit('open');
       socket.emit(
@@ -936,7 +936,7 @@ describe('serverLink', () => {
     it('an event type this host has never heard of is dropped, not thrown', () => {
       const socket = new FakeSocket();
       const frames: WireEvent[] = [];
-      const link = linked(socket, { onFrame: (event) => frames.push(event) });
+      const link = linked(socket, { onFrame: (event) => void frames.push(event) });
       link.start();
       socket.emit('open');
       expect(() =>
@@ -949,7 +949,7 @@ describe('serverLink', () => {
     it('a frame that is genuinely wrong — not merely newer — is still refused', () => {
       const socket = new FakeSocket();
       const frames: WireEvent[] = [];
-      const link = linked(socket, { onFrame: (event) => frames.push(event) });
+      const link = linked(socket, { onFrame: (event) => void frames.push(event) });
       link.start();
       socket.emit('open');
       socket.emit(
@@ -976,7 +976,7 @@ describe('serverLink', () => {
     it('calls onFrame for post-auth frames, and NOT for the auth.ok frame itself', () => {
       const socket = new FakeSocket();
       const frames: WireEvent[] = [];
-      const link = linked(socket, { onFrame: (event) => frames.push(event) });
+      const link = linked(socket, { onFrame: (event) => void frames.push(event) });
       link.start();
       socket.emit('open');
       socket.emit(
@@ -1002,7 +1002,7 @@ describe('serverLink', () => {
       const frames: WireEvent[] = [];
       let authedCount = 0;
       const link = linked(socket, {
-        onFrame: (event) => frames.push(event),
+        onFrame: (event) => void frames.push(event),
         onAuthed: () => {
           authedCount += 1;
         },

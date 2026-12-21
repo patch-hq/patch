@@ -144,6 +144,7 @@ export class StateEventBuilder {
       preferredAccountId: s.preferredAccountId ?? null,
       // How far this host's own log reaches; the server compares it with what it has committed.
       ...(lastSeq >= 0 ? { lastSeq } : {}),
+      ...(s.subagent !== undefined ? { subagentOf: s.subagent.parentChatId } : {}),
       // What was said last (`preview` is the first prompt), so an unsubscribed surface can show it and mark it unread.
       lastMessagePreview: lastMessage === null ? null : makePreviewSnippet(lastMessage),
       // The unread dot counts agent messages only, not every record the log gains.

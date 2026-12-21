@@ -46,7 +46,6 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'host.memory_*': 'between a host and the server',
   'host.queue_input': 'server to host only',
   'host.record_import*': 'between a host and the server',
-  'host.delegate_entry': 'host to server only',
   'host.outbox*': 'between a host and the server',
   'host.inbox*': 'between a host and the server',
   'host.reconciled': 'host to server only',

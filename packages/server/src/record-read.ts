@@ -219,7 +219,6 @@ export const RECORD_READ = defineOps('record.read', {
 
   facts: (tx, p: { chatId: string }) => ({
     highWater: highWater(tx, p.chatId),
-    parent: sideGet<string>(tx, p.chatId, 'parent', '') ?? null,
     turnCount: sideGet<number>(tx, p.chatId, 'turns', '') ?? 0,
     openTurn: (() => {
       const last = tx.get(S.sideLast, { chatId: p.chatId, kind: 'open' });

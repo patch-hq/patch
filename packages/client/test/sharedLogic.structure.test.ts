@@ -21,7 +21,6 @@ const OWNED: Record<string, string> = {
   TOAST_TTL_MS: 'lib/toastClock',
   TOAST_STACK_MAX: 'lib/toastClock',
   timerRowView: 'lib/timerView',
-  useDelegateHistory: 'lib/useDelegateHistory',
   groupModelsByProvider: 'lib/modelGroups',
   useQuestionCountdown: 'lib/questionCountdown',
   samePosition: 'lib/viewPosition',

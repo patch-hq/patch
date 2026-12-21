@@ -466,9 +466,6 @@ async function startHost(
   function forward(event: import('@patch/wire').WireEvent): void {
     // spec/14 § Artifacts — editing a published page's source republishes it.
     linked?.artifactAutoRepublisher.observe(event);
-    // A `patch_delegate` subagent is never on the wire: gate every chat-addressed frame.
-    const addressed = (event as { chatId?: unknown }).chatId;
-    if (typeof addressed === 'string' && daemon.delegates.isDelegate(addressed)) return;
     voiceReplies.observe(event);
     chatVoice.observe(event);
     link.send(event);
@@ -540,6 +537,7 @@ async function startHost(
     patchHome: config.patchHome,
     logger,
     daemon,
+    announce: (state) => specialThreads.announceChat(state),
     send: port.send,
     lifecycle,
   });

@@ -10,6 +10,7 @@ import type { CallRelay } from '../call-relay.js';
 import type { TerminalRoutes } from '../terminal-routes.js';
 import { fanOut, type FanOutDeps } from './fan-out.js';
 import { NEVER_RELAYED } from './never-relayed.js';
+import { aboutSubagent } from '../../subagent-frames.js';
 
 type FrameType = WireEvent['type'];
 
@@ -182,6 +183,10 @@ export class HostFrames {
     const surfaceEvent = forSurfaces(active === undefined ? event : onSurfaceTrack(event, active));
     if (NEVER_RELAYED.has(surfaceEvent.type)) return;
     const shape = this.shape[surfaceEvent.type] as ((e: WireEvent) => WireEvent) | undefined;
-    fanOut(this.deps, shape ? shape(surfaceEvent) : surfaceEvent);
+    fanOut(
+      this.deps,
+      shape ? shape(surfaceEvent) : surfaceEvent,
+      aboutSubagent(this.deps.chatState, surfaceEvent),
+    );
   }
 }

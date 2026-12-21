@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { GoalPhase, GoalSetView } from '../src/goals.js';
 import {
-  ARTIFACT_CHIP_LIMIT,
-  STATUS_ORDER,
   describeChatStatus,
   goalStateWord,
-  overflowCount,
   type ArtifactRef,
   liveItemOf,
   liveKindCount,
@@ -51,17 +48,25 @@ const base: ChatStatusInput = {
 
 const describe_ = (over: Partial<ChatStatusInput> = {}) =>
   describeChatStatus({ ...base, ...over }, NOW);
-const kinds = (over: Partial<ChatStatusInput>) => describe_(over).map((e) => e.kind);
+const about = (over: Partial<ChatStatusInput>) => describe_(over).about;
+const kinds = (over: Partial<ChatStatusInput>) => about(over).map((e) => e.kind);
 
-const live = (kind: LiveKind, id: string, startedAt = 1, endedAt?: number): LiveItem => ({
+const live = (
+  kind: LiveKind,
+  id: string,
+  startedAt = 1,
+  endedAt?: number,
+  status?: LiveItem['status'],
+): LiveItem => ({
   id,
   kind,
   label: `${kind} ${id}`,
   startedAt,
   ...(endedAt === undefined ? {} : { endedAt }),
+  ...(status === undefined ? {} : { status }),
 });
-const agent = (id: string, startedAt?: number, endedAt?: number): LiveItem =>
-  live('agent', id, startedAt, endedAt);
+const agent = (id: string, startedAt?: number, endedAt?: number, status?: LiveItem['status']) =>
+  live('agent', id, startedAt, endedAt, status);
 const watch = (id: string, startedAt?: number): LiveItem => live('watch', id, startedAt);
 const artifacts = (n: number): ArtifactRef[] =>
   Array.from({ length: n }, (_, i) => ({
@@ -75,42 +80,44 @@ const artifacts = (n: number): ArtifactRef[] =>
 
 describe('describeChatStatus', () => {
   it('says nothing about a chat with nothing to say', () => {
-    expect(describe_()).toEqual([]);
+    expect(describe_()).toEqual({ goal: null, background: [], items: [], agents: [], about: [] });
   });
 
   it('describes each fact on its own', () => {
-    expect(describe_({ goalSet: goalSet(['Ship it', 'Then this', 'And this']) })).toEqual([
-      { id: 'goal', kind: 'goal', text: 'Ship it', count: '1 of 3', warn: false, chip: true },
-    ]);
+    expect(describe_({ goalSet: goalSet(['Ship it', 'Then this', 'And this']) }).goal).toEqual({
+      text: 'Ship it',
+      count: '1 of 3',
+      warn: false,
+    });
     expect(
-      describe_({
+      about({
         todos: [
           { text: 'one', status: 'completed' },
           { text: 'two', status: 'pending' },
           { text: 'three', status: 'in_progress' },
         ],
       }),
-    ).toEqual([{ id: 'tasks', kind: 'tasks', text: 'three', count: '1/3', chip: true }]);
-    expect(describe_({ todos: [{ text: 'one', status: 'completed' }] })[0]!.text).toBe(
+    ).toEqual([{ kind: 'tasks', text: 'three', count: '1/3' }]);
+    expect(about({ todos: [{ text: 'one', status: 'completed' }] })[0]!.text).toBe(
       'All tasks done',
     );
-    expect(describe_({ reminder: 'Drink water' })[0]).toMatchObject({ text: 'Drink water' });
-    expect(describe_({ reminder: '  ' })).toEqual([]);
-    expect(describe_({ pendingWake: { message: 'Check CI' } })[0]).toMatchObject({
+    expect(about({ reminder: 'Drink water' })[0]).toMatchObject({ text: 'Drink water' });
+    expect(about({ reminder: '  ' })).toEqual([]);
+    expect(about({ pendingWake: { message: 'Check CI' } })[0]).toMatchObject({
       kind: 'wake',
       text: 'Check CI',
       warn: false,
     });
-    expect(describe_({ parentChatId: 'p', parentName: 'Planner' })[0]!.text).toBe(
+    expect(about({ parentChatId: 'p', parentName: 'Planner' })[0]!.text).toBe(
       'Started by "Planner" chat',
     );
-    expect(describe_({ parentChatId: 'p' })[0]!.text).toBe('Started by another chat');
-    expect(describe_({ jobId: 'j', jobName: 'Nightly' })[0]!.text).toBe('Run by "Nightly" job');
-    expect(describe_({ jobId: 'j' })[0]!.text).toBe('Run by a job');
+    expect(about({ parentChatId: 'p' })[0]!.text).toBe('Started by another chat');
+    expect(about({ jobId: 'j', jobName: 'Nightly' })[0]!.text).toBe('Run by "Nightly" job');
+    expect(about({ jobId: 'j' })[0]!.text).toBe('Run by a job');
   });
 
   it('warns on a wake held by a usage limit', () => {
-    const e = describe_({
+    const e = about({
       pendingWake: { message: 'Check CI' },
       chatStatus: { state: 'paused', since: NOW, reason: 'session', resetsAt: NOW + 1000 },
     });
@@ -118,9 +125,9 @@ describe('describeChatStatus', () => {
   });
 
   it('warns on a goal that is paused or needs the person', () => {
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'paused' }) })[0]!.warn).toBe(true);
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'needs_you' }) })[0]!.warn).toBe(true);
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'waiting' }) })[0]!.warn).toBe(false);
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'paused' }) }).goal!.warn).toBe(true);
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'needs_you' }) }).goal!.warn).toBe(true);
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'waiting' }) }).goal!.warn).toBe(false);
   });
 
   it('shows archived, hidden and snoozed states, hidden only while active', () => {
@@ -128,81 +135,103 @@ describe('describeChatStatus', () => {
     expect(kinds({ status: 'archived', hidden: true })).toEqual(['archived']);
     expect(kinds({ hidden: true })).toEqual(['hidden']);
     expect(kinds({ snoozedUntil: NOW + 60_000 })).toEqual(['snoozed']);
-    expect(describe_({ snoozedUntil: NOW + 60_000 })[0]!.text).toMatch(/^Snoozed until /);
+    expect(about({ snoozedUntil: NOW + 60_000 })[0]!.text).toMatch(/^Snoozed until /);
     expect(kinds({ snoozedUntil: NOW - 1 })).toEqual([]);
   });
 
-  it('lists everything in STATUS_ORDER whatever the input order', () => {
-    const all = describe_({
-      status: 'archived',
-      hidden: true,
-      snoozedUntil: NOW + 1,
-      goalSet: goalSet(['g']),
-      todos: [{ text: 't', status: 'pending' }],
-      reminder: 'r',
-      pendingWake: { message: 'w' },
-      parentChatId: 'p',
-      jobId: 'j',
-      running: [agent('x')],
-      artifacts: artifacts(2),
-    });
-    expect(all.map((e) => e.kind)).toEqual([
-      'agent',
-      'goal',
-      'tasks',
-      'artifact',
-      'artifact',
-      'reminder',
-      'wake',
-      'parent',
-      'job',
-      'archived',
-      'snoozed',
-    ]);
-    expect(new Set(all.map((e) => e.id)).size).toBe(all.length);
-    expect(STATUS_ORDER.indexOf('agent')).toBeLessThan(STATUS_ORDER.indexOf('goal'));
+  it('lists what the chat is about in a fixed order whatever the input order', () => {
+    expect(
+      kinds({
+        status: 'archived',
+        hidden: true,
+        snoozedUntil: NOW + 1,
+        todos: [{ text: 't', status: 'pending' }],
+        reminder: 'r',
+        pendingWake: { message: 'w' },
+        parentChatId: 'p',
+        jobId: 'j',
+      }),
+    ).toEqual(['tasks', 'reminder', 'wake', 'parent', 'job', 'archived', 'snoozed']);
   });
 });
 
-describe('live entries', () => {
-  it('is one entry per live item, named by its own label', () => {
-    expect(describe_({ running: [agent('a'), watch('w')] })).toEqual([
-      { id: 'agent:a', kind: 'agent', itemId: 'a', text: 'agent a', chip: true },
-      { id: 'watch:w', kind: 'watch', itemId: 'w', text: 'watch w', chip: true },
-    ]);
-  });
-
-  it('never merges kinds: agents, watches, processes, browser, ticks, in that order', () => {
+describe('background', () => {
+  it('lists watches, processes, browser, screens and ticks by kind, newest first within a kind', () => {
     const running = [
       live('tick', 't'),
       live('browser', 'b'),
       live('process', 'p'),
-      watch('w'),
-      agent('a'),
+      watch('old', 1),
+      watch('new', 9),
     ];
-    expect(kinds({ running })).toEqual(['agent', 'watch', 'process', 'browser', 'tick']);
+    expect(describe_({ running }).background.map((i) => i.id)).toEqual([
+      'new',
+      'old',
+      'p',
+      'b',
+      't',
+    ]);
   });
 
-  it('puts the newest first within a kind', () => {
-    const running = [agent('old', 1), watch('w', 5), agent('new', 9), agent('mid', 4)];
-    expect(describe_({ running }).map((e) => e.itemId)).toEqual(['new', 'mid', 'old', 'w']);
+  it('leaves out agents and ended items', () => {
+    const running = [agent('a'), watch('w'), live('watch', 'done', 1, 3)];
+    expect(describe_({ running }).background.map((i) => i.id)).toEqual(['w']);
   });
 
-  it('leaves out ended items, and has no entry when nothing is live', () => {
-    expect(describe_({ running: [agent('a'), agent('b', 1, 3)] }).map((e) => e.itemId)).toEqual([
+  it('handles 1000 watches', () => {
+    const running = Array.from({ length: 1000 }, (_, i) => watch(`w${i}`, i));
+    expect(describe_({ running }).background).toHaveLength(1000);
+  });
+});
+
+describe('agents', () => {
+  it('names each agent by its chat id and label', () => {
+    expect(describe_({ running: [agent('a')] }).agents).toEqual([
+      { id: 'a', label: 'agent a', state: 'working' },
+    ]);
+  });
+
+  it('reads the state from the running list: awaiting permission is waiting, paused is paused', () => {
+    const running = [
+      agent('p', 3, undefined, 'paused'),
+      agent('w', 2, undefined, 'awaiting-permission'),
+      agent('r', 1, undefined, 'running'),
+    ];
+    expect(describe_({ running }).agents.map((a) => a.state)).toEqual([
+      'waiting',
+      'working',
+      'paused',
+    ]);
+  });
+
+  it('puts agents waiting on the person first, then the newest first', () => {
+    const running = [
+      agent('old', 1),
+      agent('new', 9),
+      agent('asks', 2, undefined, 'awaiting-permission'),
+      agent('mid', 4),
+    ];
+    expect(describe_({ running }).agents.map((a) => a.id)).toEqual(['asks', 'new', 'mid', 'old']);
+  });
+
+  it('leaves out ended agents', () => {
+    expect(describe_({ running: [agent('a'), agent('b', 1, 3)] }).agents.map((a) => a.id)).toEqual([
       'a',
     ]);
-    expect(describe_({ running: [agent('a', 1, 3)] })).toEqual([]);
   });
 
-  it('keeps two kinds that share an item id apart', () => {
-    const e = describe_({ running: [agent('x'), watch('x')] });
-    expect(new Set(e.map((x) => x.id)).size).toBe(2);
+  it('keeps an agent and a watch that share an item id apart', () => {
+    const view = describe_({ running: [agent('x'), watch('x')] });
+    expect([view.agents.length, view.background.length]).toEqual([1, 1]);
   });
 
-  it('handles 100 agents', () => {
-    const running = Array.from({ length: 100 }, (_, i) => agent(`a${i}`, i));
-    expect(describe_({ running })).toHaveLength(100);
+  it('handles 1000 agents', () => {
+    const running = Array.from({ length: 1000 }, (_, i) =>
+      agent(`a${i}`, i, undefined, i % 10 === 0 ? 'awaiting-permission' : 'running'),
+    );
+    const { agents } = describe_({ running });
+    expect(agents).toHaveLength(1000);
+    expect(agents.slice(0, 100).every((a) => a.state === 'waiting')).toBe(true);
   });
 
   it('names a process by its command and keeps the item as the list had it', () => {
@@ -220,6 +249,7 @@ describe('live entries', () => {
       id: 'p1',
       kind: 'process',
       label: 'node server.js',
+      status: 'running',
       startedAt: 4,
       endedAt: undefined,
     });
@@ -237,27 +267,21 @@ describe('liveKindCount', () => {
   });
 });
 
-describe('artifact entries', () => {
-  it.each([
-    [0, 0, 0],
-    [1, 1, 0],
-    [5, 5, 0],
-    [6, 5, 1],
-    [200, 5, 195],
-  ])('%i artifacts: %i chips, %i overflow', (n, chips, overflow) => {
-    const e = describe_({ artifacts: artifacts(n) });
-    expect(e).toHaveLength(n);
-    expect(e.filter((x) => x.chip)).toHaveLength(chips);
-    expect(overflowCount(e)).toBe(overflow);
-    expect(ARTIFACT_CHIP_LIMIT).toBe(5);
-  });
-
-  it('keeps the given newest-first order and gives the chips to the newest', () => {
-    const e = describe_({ artifacts: artifacts(8) });
-    expect(e.map((x) => x.text)).toEqual([8, 7, 6, 5, 4, 3, 2, 1].map((n) => `Page ${n}`));
-    expect(e.slice(0, 5).every((x) => x.chip)).toBe(true);
-    expect(e.slice(5).some((x) => x.chip)).toBe(false);
-    expect(e[0]!.id).toBe('a8');
+describe('items', () => {
+  it('carries every artifact and pad as given, newest first', () => {
+    const pad = {
+      artifactId: 'pad1',
+      title: 'Pad',
+      path: '',
+      url: '',
+      ref: { kind: 'pad' as const, padId: 'p1' },
+      seq: 99,
+      at: 0,
+    };
+    const items = describe_({ artifacts: [pad, ...artifacts(200)] }).items;
+    expect(items).toHaveLength(201);
+    expect(items[0]!.ref).toEqual({ kind: 'pad', padId: 'p1' });
+    expect(items[1]!.artifactId).toBe('a200');
   });
 });
 

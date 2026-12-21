@@ -127,7 +127,6 @@ describe('voiceAppView', () => {
     for (const type of [
       'composer_draft.list',
       'tasks.state',
-      'host.delegate_entry',
       'notifications.changed',
       'cards.changed',
       'timers.changed',

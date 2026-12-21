@@ -94,7 +94,7 @@ export class HostFacts {
   private of(chatId: string): HostChatFacts | undefined {
     const { chatState, chatLog, turnControl, sessionTurns } = this.host;
     const s = chatState.get(chatId);
-    if (!s || s.subagent) return undefined;
+    if (!s) return undefined;
     const requests = turnControl.blockers(chatId).map((b) => ({
       id: b.id,
       kind: b.kind,

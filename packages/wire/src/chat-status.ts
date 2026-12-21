@@ -1,5 +1,6 @@
-// What a chat page says about its chat, as one ordered list both the web chips and the phone's
-// status strip draw. Each surface only decides how an entry looks and what a tap does.
+// What a chat page says about its chat, as one description both the web bar and the phone's
+// status strip draw: the goal, the background work, the artifacts and pads, the agents, and what the
+// chat is about. Each surface only decides how a part looks and what a tap does.
 
 import type {
   ArtifactTabRef,
@@ -79,17 +80,9 @@ export function mergeArtifacts(
   return [...live, ...older].filter((a) => !archivedIds.has(a.artifactId)).sort(newestFirst);
 }
 
-/** Left to right: the one decision about which fact comes first. */
-export const STATUS_ORDER = [
-  'agent',
-  'watch',
-  'process',
-  'browser',
-  'screen',
-  'tick',
-  'goal',
+/** What the chat is about, in the order it is listed. */
+export const ABOUT_KINDS = [
   'tasks',
-  'artifact',
   'reminder',
   'wake',
   'parent',
@@ -98,10 +91,7 @@ export const STATUS_ORDER = [
   'hidden',
   'snoozed',
 ] as const;
-export type ChatStatusKind = (typeof STATUS_ORDER)[number];
-
-/** Artifact chips drawn before the rest are summed up as "+N". */
-export const ARTIFACT_CHIP_LIMIT = 5;
+export type AboutKind = (typeof ABOUT_KINDS)[number];
 
 /** The kinds of live thing, in the order they are listed. */
 export const LIVE_KINDS = ['agent', 'watch', 'process', 'browser', 'screen', 'tick'] as const;
@@ -122,19 +112,31 @@ export const liveKindCount = (kind: LiveKind, n: number): string => count(n, ...
 export const isLiveKind = (kind: string): kind is LiveKind =>
   (LIVE_KINDS as readonly string[]).includes(kind);
 
-export interface StatusEntry {
-  /** Unique in the list: the kind, or the artifact's or live item's own id. */
-  id: string;
-  kind: ChatStatusKind;
+export interface GoalEntry {
   text: string;
-  /** Beside the text: the live count, or tasks done of all. */
+  /** Position among the goals, when there is more than one. */
   count?: string;
-  /** Needs the person's notice: held, paused or stopped. */
+  /** Needs the person's notice: paused or waiting on them. */
+  warn: boolean;
+}
+
+export interface AboutEntry {
+  kind: AboutKind;
+  text: string;
+  /** Beside the text: tasks done of all. */
+  count?: string;
+  /** Needs the person's notice: a wake held for credit. */
   warn?: boolean;
-  /** The live item an entry of a live kind stands for. */
-  itemId?: string;
-  /** False for an artifact past the limit; it is only listed in the artifacts popover. */
-  chip: boolean;
+}
+
+/** What an agent is doing: `waiting` is on the person, so it is listed first. */
+export type AgentState = 'waiting' | 'working' | 'paused';
+
+export interface AgentEntry {
+  /** The agent's own chat. */
+  id: string;
+  label: string;
+  state: AgentState;
 }
 
 /**
@@ -147,6 +149,8 @@ export interface LiveItem {
   kind: LiveKind;
   /** What the thing is, in its own words: an agent's title, a watch's description, a command. */
   label: string;
+  /** Absent for what the running list does not carry. */
+  status?: RunningItem['status'] | undefined;
   /** Newest first within a kind; a thing with no start (the browser) sorts last. */
   startedAt?: number | undefined;
   endedAt?: number | undefined;
@@ -158,6 +162,7 @@ export function liveItemOf(item: RunningItem): LiveItem {
     id: item.id,
     kind: item.kind,
     label: item.kind === 'process' ? item.command : item.label,
+    status: item.status,
     startedAt: item.startedAt,
     endedAt: item.endedAt,
   };
@@ -180,7 +185,7 @@ export interface ChatStatusInput {
   jobName?: string | null | undefined;
   /** Everything live in the chat, from every source; ended items are ignored. */
   running: readonly LiveItem[];
-  /** Newest first, as `mergeArtifacts` returns them. */
+  /** Artifacts and pads, newest first, as `mergeArtifacts` returns them. */
   artifacts: readonly ArtifactRef[];
 }
 
@@ -196,85 +201,90 @@ export function goalStateWord(
     : GOAL_PHASE_LABEL[set.phase];
 }
 
-type Fields = Pick<StatusEntry, 'text' | 'count' | 'warn'>;
-const one = (kind: ChatStatusKind, fields: Fields): StatusEntry[] => [
-  { id: kind, kind, chip: true, ...fields },
-];
+export interface ChatStatusView {
+  goal: GoalEntry | null;
+  /** Watches, processes, browsers, screens and job ticks, by kind then newest first. */
+  background: LiveItem[];
+  /** Artifacts and pads together, newest first; a pad's `ref.kind` is `pad`. */
+  items: readonly ArtifactRef[];
+  /** Waiting on the person first, then the rest newest first. */
+  agents: AgentEntry[];
+  about: AboutEntry[];
+}
 
-const liveEntries =
-  (kind: LiveKind) =>
-  (i: ChatStatusInput): StatusEntry[] =>
-    i.running
-      .filter((r) => r.kind === kind && r.endedAt === undefined)
-      .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))
-      .map((r) => ({ id: `${kind}:${r.id}`, kind, itemId: r.id, text: r.label, chip: true }));
+const AGENT_RANK: Record<AgentState, number> = { waiting: 0, working: 1, paused: 2 };
 
-const entriesOf: Record<ChatStatusKind, (i: ChatStatusInput, now: number) => StatusEntry[]> = {
-  agent: liveEntries('agent'),
-  watch: liveEntries('watch'),
-  process: liveEntries('process'),
-  browser: liveEntries('browser'),
-  screen: liveEntries('screen'),
-  tick: liveEntries('tick'),
-  goal: (i) => {
-    const set = i.goalSet;
-    if (!set) return [];
-    const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
-    const position = goalPosition(set);
-    return one('goal', {
-      text: goalTitle(shown),
-      ...(position !== null ? { count: position } : {}),
-      warn: set.phase === 'paused' || set.phase === 'needs_you',
-    });
-  },
+const agentState = (status: LiveItem['status']): AgentState =>
+  status === 'awaiting-permission' ? 'waiting' : status === 'paused' ? 'paused' : 'working';
+
+const startedNewestFirst = (a: LiveItem, b: LiveItem): number =>
+  (b.startedAt ?? 0) - (a.startedAt ?? 0);
+
+const aboutOf: Record<AboutKind, (i: ChatStatusInput, now: number) => AboutEntry[]> = {
   tasks: (i) => {
     if (i.todos.length === 0) return [];
     const done = i.todos.filter((t) => t.status === 'completed').length;
     const head =
       i.todos.find((t) => t.status === 'in_progress') ??
       i.todos.find((t) => t.status !== 'completed');
-    return one('tasks', {
-      text: head?.text ?? 'All tasks done',
-      count: `${done}/${i.todos.length}`,
-    });
+    return [
+      { kind: 'tasks', text: head?.text ?? 'All tasks done', count: `${done}/${i.todos.length}` },
+    ];
   },
-  artifact: (i) =>
-    i.artifacts.map((a, n) => ({
-      id: a.artifactId,
-      kind: 'artifact',
-      text: a.title,
-      chip: n < ARTIFACT_CHIP_LIMIT,
-    })),
-  reminder: (i) => (i.reminder?.trim() ? one('reminder', { text: i.reminder }) : []),
+  reminder: (i) => (i.reminder?.trim() ? [{ kind: 'reminder', text: i.reminder }] : []),
   wake: (i) =>
     i.pendingWake
-      ? one('wake', { text: i.pendingWake.message, warn: creditPause(i) !== null })
+      ? [{ kind: 'wake', text: i.pendingWake.message, warn: creditPause(i) !== null }]
       : [],
   parent: (i) =>
     i.parentChatId === undefined
       ? []
-      : one('parent', {
-          text: i.parentName ? `Started by "${i.parentName}" chat` : 'Started by another chat',
-        }),
+      : [
+          {
+            kind: 'parent',
+            text: i.parentName ? `Started by "${i.parentName}" chat` : 'Started by another chat',
+          },
+        ],
   job: (i) =>
     i.jobId === null
       ? []
-      : one('job', { text: i.jobName ? `Run by "${i.jobName}" job` : 'Run by a job' }),
-  archived: (i) => (i.status === 'archived' ? one('archived', { text: 'Archived' }) : []),
+      : [{ kind: 'job', text: i.jobName ? `Run by "${i.jobName}" job` : 'Run by a job' }],
+  archived: (i) => (i.status === 'archived' ? [{ kind: 'archived', text: 'Archived' }] : []),
   // An archived chat that keeps the flag is drawn as archived only.
-  hidden: (i) => (i.hidden && i.status === 'active' ? one('hidden', { text: 'Hidden' }) : []),
+  hidden: (i) => (i.hidden && i.status === 'active' ? [{ kind: 'hidden', text: 'Hidden' }] : []),
   snoozed: (i, now) =>
     i.snoozedUntil !== null && i.snoozedUntil > now
-      ? one('snoozed', { text: `Snoozed until ${formatWakeAt(i.snoozedUntil, now)}` })
+      ? [{ kind: 'snoozed', text: `Snoozed until ${formatWakeAt(i.snoozedUntil, now)}` }]
       : [],
 };
 
-/** Everything worth saying about the chat, in `STATUS_ORDER`; artifacts keep their given order. */
-export function describeChatStatus(input: ChatStatusInput, now: number): StatusEntry[] {
-  return STATUS_ORDER.flatMap((kind) => entriesOf[kind](input, now));
+function goalOf(set: GoalSetView | null | undefined): GoalEntry | null {
+  if (!set) return null;
+  const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
+  const position = goalPosition(set);
+  return {
+    text: goalTitle(shown),
+    ...(position !== null ? { count: position } : {}),
+    warn: set.phase === 'paused' || set.phase === 'needs_you',
+  };
 }
 
-/** Artifacts that did not get a chip. */
-export function overflowCount(entries: readonly StatusEntry[]): number {
-  return entries.filter((e) => !e.chip).length;
+/** Everything worth saying about the chat. */
+export function describeChatStatus(input: ChatStatusInput, now: number): ChatStatusView {
+  const live = input.running.filter((r) => r.endedAt === undefined);
+  const background = LIVE_KINDS.filter((k) => k !== 'agent').flatMap((kind) =>
+    live.filter((r) => r.kind === kind).sort(startedNewestFirst),
+  );
+  const agents = live
+    .filter((r) => r.kind === 'agent')
+    .sort(startedNewestFirst)
+    .map((r): AgentEntry => ({ id: r.id, label: r.label, state: agentState(r.status) }))
+    .sort((a, b) => AGENT_RANK[a.state] - AGENT_RANK[b.state]);
+  return {
+    goal: goalOf(input.goalSet),
+    background,
+    items: input.artifacts,
+    agents,
+    about: ABOUT_KINDS.flatMap((kind) => aboutOf[kind](input, now)),
+  };
 }

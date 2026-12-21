@@ -765,6 +765,12 @@ export const HostComponent = z
   .strict();
 export type HostComponent = z.infer<typeof HostComponent>;
 
+/**
+ * Set while the chat is a `patch_agent` subagent: the chat it reports to. A subagent is an ordinary chat
+ * that is kept out of every list, count and notification; the field is absent once it is spun off.
+ */
+const subagentOfField = z.string().min(1).optional();
+
 export const ChatSpawnedEvent = z
   .object({
     type: z.literal('chat.spawned'),
@@ -775,6 +781,7 @@ export const ChatSpawnedEvent = z
     parentChatId: z.string().min(1).optional(),
     /** The parent chat's name when the host knows it, so a surface that has not loaded the parent can still name it. */
     parentChatName: z.string().optional(),
+    subagentOf: subagentOfField,
     /** Position in the account feed; set by the server on what it sends surfaces. */
     feedPos: z.number().int().nonnegative().optional(),
     ...forSurfaceIdField,
@@ -1818,6 +1825,7 @@ export type HostChatFactsEvent = z.infer<typeof HostChatFactsEvent>;
 export const ChatStateEvent = z
   .object({
     type: z.literal('chat.state'),
+    subagentOf: subagentOfField,
     /**
      * The account this chat's current — or most recent — turn ran on (spec/10 §
      * Backend credentials — which account a turn ran on). Absent before the
@@ -8530,35 +8538,12 @@ export const HostRecordImportEvent = z
   .object({
     type: z.literal('host.record_import'),
     chatId: z.string().min(1),
-    /**
-     * Set when `chatId` is a `patch_agent` subagent: the chat it belongs to.
-     * The server keeps the subagent's record against it and never lists it
-     * (spec/02 § Native subagent dispatch).
-     */
-    parentChatId: z.string().min(1).optional(),
     /** Typed shallowly; the server validates each as a frame of its own. */
     events: z.array(z.object({ type: z.string().min(1) }).passthrough()),
     done: z.boolean(),
   })
   .strict();
 export type HostRecordImportEvent = z.infer<typeof HostRecordImportEvent>;
-
-/**
- * Host -> server, through the host outbox: one entry of a `patch_agent`
- * subagent's record (spec/02 § Native subagent dispatch). `event` is the
- * logged frame, addressed to the subagent's own chatId; the server keeps it in
- * that chat's record, against `parentChatId`, and never broadcasts it or lists
- * the subagent.
- */
-export const HostDelegateEntryEvent = z
-  .object({
-    type: z.literal('host.delegate_entry'),
-    parentChatId: z.string().min(1),
-    /** Typed shallowly; the server validates it as a frame of its own. */
-    event: z.object({ type: z.string().min(1) }).passthrough(),
-  })
-  .strict();
-export type HostDelegateEntryEvent = z.infer<typeof HostDelegateEntryEvent>;
 
 /** Server -> host: the record holds what `host.record_import` sent for this chat. */
 export const HostRecordImportAckEvent = z
@@ -11849,7 +11834,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatTurnStartedEvent,
   ChatTurnEndedEvent,
   HostRecordImportEvent,
-  HostDelegateEntryEvent,
   HostRecordImportAckEvent,
   HostOutboxEvent,
   HostOutboxAckEvent,
@@ -12216,7 +12200,6 @@ export const EVENT_SCHEMAS = {
   'chat.turn_started': ChatTurnStartedEvent,
   'chat.turn_ended': ChatTurnEndedEvent,
   'host.record_import': HostRecordImportEvent,
-  'host.delegate_entry': HostDelegateEntryEvent,
   'host.record_import_ack': HostRecordImportAckEvent,
   'host.outbox': HostOutboxEvent,
   'host.outbox_ack': HostOutboxAckEvent,

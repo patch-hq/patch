@@ -196,6 +196,11 @@ export class SurfaceConnections {
     return this.sendWhere(() => true, event);
   }
 
+  /** To the surfaces that have `chatId` open. */
+  sendToWatchers(chatId: string, event: WireEvent): number {
+    return this.sendWhere((conn) => conn.watchedChats.has(chatId), event);
+  }
+
   /** A failed write is skipped: the caller counts what was delivered. */
   private sendWhere(match: (conn: ConnectedSurface) => boolean, event: WireEvent): number {
     let count = 0;

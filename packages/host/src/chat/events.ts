@@ -1,6 +1,5 @@
 import {
   LOGGED_EVENT_TYPES,
-  isOutboxEvent,
   type ArtifactTabRef,
   type ChatMessageEvent,
   type LoggedEvent,
@@ -352,21 +351,10 @@ export class ChatEvents {
         ...(nativeRef !== undefined ? { nativeRef } : {}),
         ...(branchId !== undefined ? { branchId } : {}),
       }) as WireEvent;
-    // spec/02 § Background work: a subagent's entries reach the server only wrapped with their parent.
     const subagent =
-      typeof chatId === 'string' ? this.host.chatState.get(chatId)?.subagent : undefined;
-    if (subagent) {
-      this.host.delegates.noteActivity(chatId as string);
-      if (isOutboxEvent(event)) {
-        this.host.opts.emit({
-          type: 'host.delegate_entry',
-          parentChatId: subagent.parentChatId,
-          event: stamped(event),
-        } as WireEvent);
-      }
-    } else {
-      this.host.opts.emit(stamped(event));
-    }
+      typeof chatId === 'string' && this.host.chatState.get(chatId)?.subagent !== undefined;
+    if (subagent) this.host.delegates.noteActivity(chatId as string);
+    this.host.opts.emit(stamped(event));
     if (!skipHistory) this.host.toolRuns.track(event);
     if (subagent) return;
     if (event.type === 'chat.tool_call')

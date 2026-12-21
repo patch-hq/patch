@@ -1,6 +1,6 @@
 // spec/15 § Chat detail — Delegate tool row: a `patch_delegate` call carries
-// a live status pill and an "Open transcript" row that pushes a read-only
-// screen, rather than collapsing like an ordinary tool call.
+// a live status pill and a row that opens the agent's own chat, rather than
+// collapsing like an ordinary tool call.
 
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
@@ -15,16 +15,9 @@ import {
   byTestId,
   hasText,
 } from './testUtils/render';
-import { api as clientApi, useChatStore, usePresenceStore } from '@patch/client';
+import { useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams, routerMock, __resetRouterMock } from './stubs/expo-router';
 import { openSheet } from './testUtils/status';
-
-const getDelegateHistory = vi.fn(async () => ({
-  events: [
-    { seq: 0, role: 'user', content: 'go do the thing' },
-    { seq: 1, role: 'assistant', content: 'done, here is the result' },
-  ],
-}));
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -48,10 +41,6 @@ let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  getDelegateHistory.mockClear();
-  vi.spyOn(clientApi, 'getDelegateHistory').mockImplementation(
-    getDelegateHistory as unknown as typeof clientApi.getDelegateHistory,
-  );
   __resetRouterMock();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
@@ -114,7 +103,7 @@ function emitDelegateCall(tool: string, result: unknown): void {
 }
 
 describe('patch_delegate tool row', () => {
-  it('shows a fixed Started pill and Open transcript row once the ack lands', () => {
+  it('shows a fixed Started pill once the ack lands', () => {
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Started')).toBe(true);
@@ -166,41 +155,17 @@ describe('patch_delegate tool row', () => {
     expect(hasText(findHost(r.root, byTestId('tool-source')), 'Agents · Started')).toBe(true);
   });
 
-  it('is a collapsible row: collapsed by default, expands inline to the transcript, collapses again', async () => {
+  it('is a collapsible row that opens the agent’s own chat, not a copy of it', async () => {
     emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
     const r = renderRN(<ChatDetailScreen />);
-    expect(findAllHost(r.root, byTestId('delegate-transcript-stream'))).toHaveLength(0);
-    expect(getDelegateHistory).not.toHaveBeenCalled();
-
+    expect(findAllHost(r.root, byTestId('agent-open'))).toHaveLength(0);
     await actAsync(async () => {
       findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
       await flush();
     });
-    expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
-    expect(findAllHost(r.root, byTestId('delegate-transcript-msg'))).toHaveLength(2);
-    expect(hasText(r.root, 'done, here is the result')).toBe(true);
-    // Inline in the parent: no navigation to a screen of its own.
     expect(routerMock.push).not.toHaveBeenCalled();
-
-    await actAsync(async () => {
-      findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
-      await flush();
-    });
-    expect(findAllHost(r.root, byTestId('delegate-transcript-stream'))).toHaveLength(0);
-  });
-
-  it('a failed transcript fetch shows the error and logs it, instead of spinning forever', async () => {
-    emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    getDelegateHistory.mockRejectedValueOnce(new Error('chat_not_found'));
-    const r = renderRN(<ChatDetailScreen />);
-    await actAsync(async () => {
-      findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
-      await flush();
-    });
-    expect(findAllHost(r.root, byTestId('delegate-transcript-error'))).toHaveLength(1);
-    expect(logged).toHaveBeenCalled();
-    logged.mockRestore();
+    findHost(r.root, byTestId('agent-open')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/sub-1');
   });
 
   it('reads the ack out of an MCP text block, not just a direct object', () => {
@@ -286,7 +251,7 @@ describe('running delegates in the status sheet', () => {
     expect(hasText(rows(r)[0]!, 'out of credit')).toBe(false);
   });
 
-  it('opens the read-only transcript from the row', async () => {
+  it('opens the agent’s own chat from the row', async () => {
     const r = renderRN(<ChatDetailScreen />);
     setAgents(['sub-1', 'draft the email']);
     openSheet(r);
@@ -294,28 +259,6 @@ describe('running delegates in the status sheet', () => {
       findHost(r.root, byTestId('status-delegate-open')).props.onPress();
       await flush();
     });
-    expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'sub-1');
-  });
-});
-
-describe('transcript refresh', () => {
-  it('reads on open, then again only when the agent’s list item changes — no interval', async () => {
-    emitDelegateCall('mcp__patch__patch_delegate', { id: 'sub-1', label: 'draft the email' });
-    setAgents(['sub-1', 'draft the email', { lastActivityAt: 1 }]);
-    const r = renderRN(<ChatDetailScreen />);
-    await actAsync(async () => {
-      findHost(r.root, byTestId('delegate-tool-call-summary')).props.onPress();
-      await flush();
-    });
-    expect(getDelegateHistory).toHaveBeenCalledTimes(1);
-    await actAsync(async () => {
-      await flush();
-    });
-    expect(getDelegateHistory).toHaveBeenCalledTimes(1);
-    await actAsync(async () => {
-      setAgents(['sub-1', 'draft the email', { lastActivityAt: 2 }]);
-      await flush();
-    });
-    expect(getDelegateHistory).toHaveBeenCalledTimes(2);
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/sub-1');
   });
 });
