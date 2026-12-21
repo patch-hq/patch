@@ -11,11 +11,10 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Logger } from 'pino';
-import { rootBranch, rootBranchId } from '@patch/wire';
 import type { ChatInputSource } from '@patch/wire';
 import { ChatStateMap } from './chatState.js';
 import type { SdkPermissionMode } from './chatState.js';
-import type { MetaStore, ChatMeta } from './meta.js';
+import type { MetaStore, NewChatMeta } from './meta.js';
 
 /**
  * Derive the per-turn `voicePrefix` tag for an inbound `chat.input` that
@@ -101,7 +100,7 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
     }
     if (!chatState.has(id)) {
       const existing = metaStore.read(id);
-      const meta: ChatMeta = existing ?? {
+      const meta: NewChatMeta = existing ?? {
         chatId: id,
         folder,
         name: SPECIAL_THREAD_FOLDER_NAMES[id],
@@ -112,8 +111,6 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
         archivedAt: null,
         permissionMode: permissionModeDefault,
         createdAt: ts,
-        activeBranchId: rootBranchId(id),
-        branches: [rootBranch(id, ts)],
         updatedAt: ts,
       };
       if (!existing) metaStore.write(meta);

@@ -215,8 +215,8 @@ export const ChatMeta = z
     /**
      * The chat's track graph (spec/04 § Branching). A chat is a graph, not a
      * line: editing a user turn forks a new track from it. Oldest-first, root
-     * (`parentBranchId: null`) at index 0. A chat has its root from creation;
-     * a meta written without one gets it on read (`withRootBranch`).
+     * (`parentBranchId: null`) at index 0. The store starts the graph with the
+     * chat's main branch (`withRootBranch`) when a meta arrives without one.
      */
     branches: z
       .array(
@@ -516,6 +516,23 @@ export interface UnreadableChat {
   error: string;
 }
 
+/** A meta before the store has given it a branch graph: the main branch is the store's to start. */
+export type NewChatMeta = Omit<ChatMeta, 'activeBranchId' | 'branches'> &
+  Partial<Pick<ChatMeta, 'activeBranchId' | 'branches'>>;
+
+/** The meta with its graph started: a chat's main branch is the one every chat has. */
+function withRootBranch(meta: NewChatMeta): ChatMeta {
+  if (
+    meta.activeBranchId !== undefined &&
+    meta.branches !== undefined &&
+    meta.branches.length > 0
+  ) {
+    return meta as ChatMeta;
+  }
+  const root = rootBranch(meta.chatId, meta.createdAt);
+  return { ...meta, activeBranchId: root.branchId, branches: [root] };
+}
+
 export interface MetaStore {
   /** Returns absolute path of meta.json for chatId (file may not exist). */
   pathFor(chatId: string): string;
@@ -537,7 +554,7 @@ export interface MetaStore {
   /** The chats the most recent `list()` could not read, and why. */
   unreadable(): UnreadableChat[];
   read(chatId: string): ChatMeta | undefined;
-  write(meta: ChatMeta): void;
+  write(meta: NewChatMeta): void;
   /** Called with every meta this store writes, after it is durable. One observer. */
   observeWrites?(fn: (meta: ChatMeta) => void): void;
   /** Atomic increment helper: reads, runs `mut`, writes back. Caller must serialise. */
@@ -644,19 +661,7 @@ export function createMetaStore(patchHome: string): MetaStore {
       const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
       rest['pendingTurn'] = kept;
     }
-    return renameLegacyKeys(migrateGoalMeta(withRootBranch(rest)));
-  }
-
-  /** A meta written before every chat had a branch graph gets its main track here, the one place it is made. */
-  function withRootBranch(meta: Record<string, unknown>): Record<string, unknown> {
-    if (
-      typeof meta['activeBranchId'] === 'string' &&
-      Array.isArray(meta['branches']) &&
-      meta['branches'].length > 0
-    )
-      return meta;
-    const root = rootBranch(String(meta['chatId']), Number(meta['createdAt']));
-    return { ...meta, activeBranchId: root.branchId, branches: [root] };
+    return renameLegacyKeys(migrateGoalMeta(withRootBranch(rest as unknown as NewChatMeta)));
   }
 
   /**
@@ -805,7 +810,8 @@ export function createMetaStore(patchHome: string): MetaStore {
     writeObserver = fn;
   }
 
-  function write(meta: ChatMeta): void {
+  function write(given: NewChatMeta): void {
+    const meta = withRootBranch(given);
     writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(forDisk(meta), null, 2), 0o600);
     writeObserver?.(meta);
   }

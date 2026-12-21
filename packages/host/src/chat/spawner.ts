@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync, statSync } from 'node:fs';
-import { rootBranch, rootBranchId } from '@patch/wire';
 import { expandHome } from '../expandHome.js';
 import { chatStateFromMeta } from '../chatState.js';
-import type { ChatMeta } from '../meta.js';
+import type { NewChatMeta } from '../meta.js';
 import { chatInputToSendOptions, type SpawnChatOptions } from '../sendOptions.js';
 import type { ChatPart } from './context.js';
 import { FolderNotFoundError, NoModelCatalogueError } from './errors.js';
@@ -152,7 +151,7 @@ export class ChatSpawner {
     const permissionMode = req.permissionMode ?? host.permissionMode.defaultFor(model);
     // spec/10 § Folder accounts — the folder's account outranks one a spawn names.
     const preferredAccountId = host.opts.folderAccount?.(folder, model) ?? req.preferredAccountId;
-    const meta: ChatMeta = {
+    const meta: NewChatMeta = {
       chatId,
       folder,
       name: req.name ?? null,
@@ -171,8 +170,6 @@ export class ChatSpawner {
       ...(req.subagent ? { subagent: { ...req.subagent } } : {}),
       ...(req.spawnedByChatId !== undefined ? { spawnedByChatId: req.spawnedByChatId } : {}),
       createdAt: now,
-      activeBranchId: rootBranchId(chatId),
-      branches: [rootBranch(chatId, now)],
       updatedAt: now,
       lastUserActivity: now,
     };
