@@ -4,7 +4,6 @@
 
 import React from 'react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { Pressable, Text, View } from 'react-native';
 import { Phone } from 'lucide-react-native';
 import { theSurface } from '@patch/wire/call-model';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore';
@@ -14,7 +13,7 @@ import type { CallRecord } from '@patch/wire/call-model';
 import { endRemoteCall, switchCallHere } from '../lib/voiceCall';
 import { mySurfaceId } from '../lib/callSurface';
 import { callChatName } from '../lib/callStatus';
-import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
+import { Banner } from './ui/Banner';
 
 /** What the pill says of the call: a paused call or one whose line is lost is not simply live. */
 export function callStateLabel(r: Pick<CallRecord, 'state'>): string {
@@ -33,7 +32,6 @@ export function RemoteCallPill(): React.ReactElement | null {
 
 /** The pill for one call; its chat is looked up when the roster leaves it out (archived, hidden, snoozed). */
 function RemoteCall({ remote }: { remote: CallRecord }): React.ReactElement {
-  const colors = useTheme();
   const row = useChatStore((s) => s.chats[remote.chatId]);
   const lookup = useChatLookup(remote.chatId);
   const failed = lookup.phase === 'failed' ? lookup.message : null;
@@ -47,50 +45,23 @@ function RemoteCall({ remote }: { remote: CallRecord }): React.ReactElement {
       : callChatName(remote.chatId, row);
   const label = `${callStateLabel(remote)} on ${theSurface(remote.surfaceKind)}${name === null ? '' : ` · ${name}`}`;
   return (
-    <View
+    <Banner
       testID="remote-call-pill"
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.sm,
-        alignSelf: 'center',
-        borderRadius: radii.pill,
-        backgroundColor: colors.paperRaised,
-        borderWidth: 1,
-        borderColor: colors.leaf,
-        paddingLeft: space.md,
-        paddingVertical: space.xs,
-      }}
-    >
-      <Phone size={14} color={colors.ink} />
-      <Text
-        style={{ color: colors.ink, fontFamily: fonts.body, fontSize: textMin }}
-        numberOfLines={1}
-      >
-        {label}
-      </Text>
-      <Pressable
-        testID="remote-call-switch"
-        accessibilityRole="button"
-        accessibilityLabel="Switch the call to this phone"
-        onPress={() => switchCallHere(remote.callId)}
-        style={{ paddingHorizontal: space.md, paddingVertical: space.xs }}
-      >
-        <Text style={{ color: colors.leaf, fontFamily: fonts.bodyBold, fontSize: textMin }}>
-          Switch here
-        </Text>
-      </Pressable>
-      <Pressable
-        testID="remote-call-end"
-        accessibilityRole="button"
-        accessibilityLabel="End the call on the other device"
-        onPress={() => endRemoteCall(remote.callId)}
-        style={{ paddingRight: space.md, paddingVertical: space.xs }}
-      >
-        <Text style={{ color: colors.ink, fontFamily: fonts.bodyBold, fontSize: textMin }}>
-          End call
-        </Text>
-      </Pressable>
-    </View>
+      tone="muted"
+      icon={Phone}
+      lines={[label]}
+      actions={[
+        {
+          label: 'Switch here',
+          testID: 'remote-call-switch',
+          onPress: () => switchCallHere(remote.callId),
+        },
+        {
+          label: 'End call',
+          testID: 'remote-call-end',
+          onPress: () => endRemoteCall(remote.callId),
+        },
+      ]}
+    />
   );
 }
