@@ -253,7 +253,9 @@ const config: ExpoConfig = {
   // react-native-worklets linked into the APK; the JS imports both, so it must not reach a 0.3.16 APK.
   //
   // 0.3.18: expo-network, so the Connection page reads the OS's network state instead of asking a third party.
-  runtimeVersion: '0.3.18',
+  // 0.3.19: new notification sounds (res/raw/patch_normal.wav, patch_timer.wav) on new
+  // channels; the JS that creates them must not reach a 0.3.18 APK without the sounds.
+  runtimeVersion: '0.3.19',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no
@@ -357,12 +359,15 @@ const config: ExpoConfig = {
       'expo-notifications',
       {
         color: '#3a5e2c',
-        // The urgent rung's sound and the question sound (spec/09 § Reaching the
-        // user), played by the `patch_urgent_alert` and `patch_question` channels. The prebuild copies it into res/raw/.
+        // The notification sounds (spec/09 § Notification sounds), played by the
+        // `patch_messages_v2`, `patch_urgent_v2`, `patch_question_v2` and `patch_timer`
+        // channels. The prebuild copies them into res/raw/.
         // And the agent-calling triplet, which an agent's call rings with on the ringer (spec/15 § Incoming call).
         sounds: [
+          './assets/sounds/patch_normal.wav',
           './assets/sounds/patch_urgent.wav',
           './assets/sounds/patch_question.wav',
+          './assets/sounds/patch_timer.wav',
           './assets/sounds/call_agent_calling.wav',
         ],
       },

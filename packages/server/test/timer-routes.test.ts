@@ -82,6 +82,7 @@ describe('timer routes', () => {
         body: 'tea is done',
         urgent: true,
         data: { kind: 'timer' },
+        sound: 'timer',
       });
       const stop = await built.app.inject({
         method: 'POST',

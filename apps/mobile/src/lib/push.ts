@@ -27,6 +27,7 @@ import { syncReadySurfaces } from './ready/readySurfaces';
 import {
   awaitsRepresentation,
   initNotificationCategories,
+  MESSAGES_CHANNEL,
   presentWithDynamicCategory,
   registerNotificationResponseListener,
 } from './notificationResponses';
@@ -193,10 +194,19 @@ async function register(): Promise<void> {
     },
   });
 
-  // Channel for chat messages (default importance).
-  await Notifications.setNotificationChannelAsync('patch_messages', {
+  // Android fixes a channel's sound when it is first created, so a new sound
+  // needs a new channel id: each sounding channel carries a suffix, and the
+  // channels it replaced are deleted here. The sounds are raw resources bundled
+  // by the expo-notifications plugin (app.config.ts `sounds`), rendered from the
+  // same module the web and desktop apps play (spec/09 § Notification sounds).
+  for (const old of ['patch_urgent', 'patch_urgent_alert', 'patch_question', 'patch_messages']) {
+    await Notifications.deleteNotificationChannelAsync(old);
+  }
+  // Channel for an ordinary push.
+  await Notifications.setNotificationChannelAsync(MESSAGES_CHANNEL, {
     name: 'Messages',
     importance: Notifications.AndroidImportance.HIGH,
+    sound: 'patch_normal.wav',
   });
   // Channel for anything sent at priority='silent' — it should be waiting when
   // he next picks the phone up, and never before.
@@ -208,24 +218,26 @@ async function register(): Promise<void> {
     enableVibrate: false,
   });
   // Channel for anything sent at priority='urgent' — an ordinary notification
-  // with a more urgent sound (spec/09 § Reaching the user). The sound is a raw
-  // resource bundled by the expo-notifications plugin (app.config.ts `sounds`).
-  //
-  // Android fixes a channel's sound when it is first created, so the id carries
-  // a suffix: `patch_urgent` shipped once with the sound missing from the APK,
-  // took the default sound, and could never be corrected. It is deleted here.
-  await Notifications.deleteNotificationChannelAsync('patch_urgent');
-  await Notifications.setNotificationChannelAsync('patch_urgent_alert', {
+  // with a more urgent sound (spec/09 § Reaching the user).
+  await Notifications.setNotificationChannelAsync('patch_urgent_v2', {
     name: 'Urgent',
     importance: Notifications.AndroidImportance.HIGH,
     sound: 'patch_urgent.wav',
   });
   // Channel for a chat asking the user a question (`patch_ask_human`) — a
   // distinct sound so a blocked agent is told apart from news without looking.
-  await Notifications.setNotificationChannelAsync('patch_question', {
+  await Notifications.setNotificationChannelAsync('patch_question_v2', {
     name: 'Questions',
     importance: Notifications.AndroidImportance.HIGH,
     sound: 'patch_question.wav',
+  });
+  // Channel for a timer or alarm going off (spec/16 § Timers and alarms): its
+  // file rings for about ten seconds, and stopping the timer anywhere takes the
+  // notification, and so its sound, down.
+  await Notifications.setNotificationChannelAsync('patch_timer', {
+    name: 'Timers',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'patch_timer.wav',
   });
   // Channel for Manager calls — high importance + heads-up.
   await Notifications.setNotificationChannelAsync('patch_call', {
