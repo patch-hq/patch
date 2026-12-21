@@ -10,6 +10,7 @@ import {
   useOutboxVersion,
   type JobDraft,
 } from '@patch/client';
+import { phaseOf } from '@patch/outbox';
 import { api } from '../api/rest.js';
 import { useRefreshOnDrain } from './useRefreshOnDrain.js';
 import { useRefreshWhenUp } from './useRefreshWhenUp.js';
@@ -39,13 +40,17 @@ function withChanges<T extends JobRow>(jobs: T[]): T[] {
   };
   for (const e of outbox.list()) {
     if (e.kind !== 'change') continue;
+    // A refused edit is not applied: the row shows the server's copy, with the refusal beside it.
+    // A refused create stays, since there is no server copy to fall back to.
+    if (e.name !== 'job.create' && phaseOf(e) === 'notSent') continue;
     if (e.name === 'job.patch') {
       const { id, body } = e.body as { id: string; body: object };
       patch(id, body);
     } else if (e.name === 'job.create') {
       const { id, body } = e.body as { id: string; body: object };
       at.set(id, out.length);
-      out.push({ id, ...body } as unknown as T);
+      // A create body leaves out what is unset; a job row always says it.
+      out.push({ id, filter: null, ...body } as unknown as T);
     } else if (e.name === 'job.delete') {
       without([(e.body as { id: string }).id]);
     } else if (e.name === 'job.sequence') {

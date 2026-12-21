@@ -74,7 +74,8 @@ export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes
       if (saved) Object.assign(saved, body);
       return route.fulfill(json(saved ?? {}));
     }
-    return route.fulfill(json(jobs.find((j) => j['id'] === id) ?? {}));
+    const found = jobs.find((j) => j['id'] === id);
+    return found ? route.fulfill(json(found)) : route.fulfill(json({ error: 'not found' }, 404));
   });
   await page.route(/\/api\/jobs\/[^/]+\/run$/, (route) => {
     writes.runs.push(JSON.parse(route.request().postData() ?? '{}') as Record<string, unknown>);
