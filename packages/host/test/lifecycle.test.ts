@@ -162,6 +162,14 @@ describe('Host lifecycle (group 7)', () => {
     await expect(daemon.lifecycle.setDeleted('nope', true)).rejects.toThrow(ChatNotFoundError);
   });
 
+  it('an archive then a delete, applied in the order a returning host gets them, ends deleted', async () => {
+    const { daemon, folder, metaStore } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    await daemon.lifecycle.setArchived(chatId, true);
+    await daemon.lifecycle.setDeleted(chatId, true);
+    expect(metaStore.read(chatId)?.status).toBe('deleted');
+  });
+
   // E3: auto-archive has been removed entirely. Chats never leave the active
   // list on their own — they stay until manually archived (spec/04 + spec/14).
   it('E3: auto-archive machinery is gone (no sweep constant, no runArchiveSweep, chats never self-archive)', async () => {

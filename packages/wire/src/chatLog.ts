@@ -265,6 +265,7 @@ export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.fork_request',
   'chat.side_request',
   'chat.archive_request',
+  'chat.delete_request',
   'chat.snooze_request',
   'chat.snooze_back_clear_request',
   'chat.pin_request',
@@ -285,6 +286,7 @@ export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
  */
 export const PERSON_CHANGE_FIELD = {
   'chat.archive_request': 'status',
+  'chat.delete_request': 'status',
   'chat.pin_request': 'pinned',
   'chat.snooze_request': 'snoozedUntil',
   'chat.hide_request': 'hidden',

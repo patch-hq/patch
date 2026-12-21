@@ -212,12 +212,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
     timers: serverAsk.timers,
     screens: serverAsk.screens,
     archiveChat: async (chatId) => {
-      if (daemon().chatState.has(chatId)) {
-        await daemon().lifecycle.setArchived(chatId, true);
-        const stopped = daemon().metaStore.read(chatId)?.archiveStopped ?? [];
-        return stopped.length > 0 ? `Stopped: ${stopped.join(', ')}.` : null;
-      }
-      // Another host's chat: the server knows the owner and forwards.
+      // The server knows the owner, whichever host that is, and forwards.
       const ans = await deps.serverApi.request({
         method: 'POST',
         path: `/api/chats/${encodeURIComponent(chatId)}/archive`,

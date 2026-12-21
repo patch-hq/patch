@@ -1,7 +1,6 @@
 // What the server itself changes about a chat, apart from what a host reports.
 
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
-import { lifecycleStamps } from './chat-row.js';
 import { applyPersonChange } from './person-changes.js';
 import type { ChatSummary } from '@patch/wire';
 
@@ -23,17 +22,7 @@ export class ServerEdits {
     return this.t.eventOf(await this.t.put({ ...row, hostId, folder }));
   }
 
-  async setDeleted(chatId: string, deleted: boolean): Promise<void> {
-    const row = await this.t.open(chatId);
-    if (!row) return;
-    const status = deleted ? 'deleted' : 'active';
-    const { archivedAt: _a, deletedAt: _d, ...rest } = row;
-    void _a;
-    void _d;
-    await this.t.put({ ...rest, status, ...lifecycleStamps(row, status, this.t.now()) });
-  }
-
-  /** A person's archive, pin, snooze or hide, which the host has yet to apply: the chat's `chat.state` to send, or null if nothing moved. */
+  /** A person's archive, delete, pin, snooze or hide, which the host has yet to apply: the chat's `chat.state` to send, or null if nothing moved. */
   async changeByPerson(chatId: string, event: WireEvent): Promise<ChatStateEvent | null> {
     const row = await this.t.open(chatId);
     if (!row) return null;

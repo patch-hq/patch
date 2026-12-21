@@ -54,6 +54,12 @@ const CASES = [
     host: { status: 'active' },
   },
   {
+    name: 'delete',
+    request: { type: 'chat.delete_request', deleted: true },
+    person: { status: 'deleted' },
+    host: { status: 'active' },
+  },
+  {
     name: 'pin',
     request: { type: 'chat.pin_request', pinned: true },
     person: { pinned: true },
@@ -132,6 +138,41 @@ describe('a host frame while a change is held', () => {
   });
 });
 
+describe('delete', () => {
+  it('after an archive the host never applied, is the latest word on status', async () => {
+    const r = await rig();
+    await r.ask({ type: 'chat.archive_request', archived: true });
+    const position = await r.ask({ type: 'chat.delete_request', deleted: true });
+    await r.report({ status: 'archived' }, position - 1);
+    expect(r.get('c1')?.status).toBe('deleted');
+    await r.report({ status: 'deleted' }, position);
+    expect(r.get('c1')?.status).toBe('deleted');
+  });
+});
+
+describe('what a surface is sent', () => {
+  it('carries the server’s person fields, not a stale host frame’s', async () => {
+    const r = await rig();
+    await r.report({ createdAt: 1 });
+    await r.ask({ type: 'chat.archive_request', archived: true });
+    const frame = {
+      type: 'chat.state',
+      permissionMode: 'auto',
+      chatId: 'c1',
+      hostId: 'h1',
+      lastUpdated: 99,
+      status: 'active',
+      pinned: false,
+      hidden: false,
+      inboxApplied: { epoch: r.inbox.epochOf('h1'), through: -1 },
+    } as WireEvent;
+    const sent = r.state.gate(frame);
+    await r.state.settled();
+    expect(sent).toMatchObject({ status: 'archived', pinned: false });
+    expect((sent as { archivedAt?: number }).archivedAt).toBeDefined();
+  });
+});
+
 describe('archive', () => {
   it('stays archived across the host’s stale report, then a host-side message un-archives it', async () => {
     const r = await rig();
@@ -164,7 +205,11 @@ describe('archive', () => {
 
   it('does not touch a deleted chat', async () => {
     const r = await rig();
-    await r.state.setDeleted('c1', true);
+    await r.state.changeByPerson('c1', {
+      type: 'chat.delete_request',
+      chatId: 'c1',
+      deleted: true,
+    });
     await r.ask({ type: 'chat.archive_request', archived: true });
     expect(r.get('c1')?.status).toBe('deleted');
   });

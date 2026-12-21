@@ -27,6 +27,7 @@ export async function chatApp(seed?: (accountDir: string) => void) {
   seed?.(dir);
   const hostLink = new InProcessHostLink();
   const built = await buildAll({ logger: false, registry, hostLink, spawnErrorWaitMs: 50 });
+  hostLink.keepInInbox(built.hostInbox);
   const headers = { authorization: `Bearer ${jwt}` };
   return {
     app: built.app,

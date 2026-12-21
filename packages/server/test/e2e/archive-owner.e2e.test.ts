@@ -43,6 +43,7 @@ describe('e2e: archive while the host is away', () => {
       payload: { archived: true },
     });
     expect(res.statusCode).toBe(200);
+    await h.built.chatState.settled();
     expect((await h.built.chatState.open(chatId))?.status).toBe('archived');
 
     await h.waitHostOnline();
@@ -54,6 +55,51 @@ describe('e2e: archive while the host is away', () => {
     await h.built.chatState.settled();
     expect((await h.built.chatState.open(chatId))?.status).toBe('archived');
   });
+
+  it('an archive then a delete made while the host is away ends deleted on the server and the host', async () => {
+    h = await startHarness();
+    const harness = h;
+    const jwt = await h.mintSurface('srf-delete');
+    const auth = { authorization: `Bearer ${jwt}` };
+    const spawned = await h.built.app.inject({
+      method: 'POST',
+      url: '/api/chats',
+      headers: auth,
+      payload: { hostId: h.hostId, folder: h.folder, prompt: 'hello' },
+    });
+    const chatId = (spawned.json() as { chatId: string }).chatId;
+    await until(
+      () => harness.daemon.chatState.get(chatId) !== undefined,
+      5000,
+      'host has the chat',
+    );
+    await until(
+      async () => (await harness.built.chatState.open(chatId)) !== undefined,
+      5000,
+      'server has the chat',
+    );
+
+    h.dropHostLink();
+    await h.waitHostOffline();
+    await h.built.app.inject({
+      method: 'POST',
+      url: `/api/chats/${chatId}/archive`,
+      headers: auth,
+      payload: { archived: true },
+    });
+    await h.built.app.inject({ method: 'DELETE', url: `/api/chats/${chatId}`, headers: auth });
+    await h.built.chatState.settled();
+    expect((await h.built.chatState.open(chatId))?.status).toBe('deleted');
+
+    await h.waitHostOnline();
+    await until(
+      () => harness.daemon.chatState.get(chatId)?.status === 'deleted',
+      10_000,
+      'host applied the delete',
+    );
+    await h.built.chatState.settled();
+    expect((await h.built.chatState.open(chatId))?.status).toBe('deleted');
+  }, 30_000);
 
   it.each([
     [

@@ -190,8 +190,8 @@ describe('ChatState', () => {
     state.onSectionsMoved((moved) => ticks.push(moved.map((r) => r.chatId)));
     await spawn(state, 'a');
     await spawn(state, 'b');
-    await state.setDeleted('a', true);
-    await state.setDeleted('b', true);
+    await state.changeByPerson('a', { type: 'chat.delete_request', chatId: 'a', deleted: true });
+    await state.changeByPerson('b', { type: 'chat.delete_request', chatId: 'b', deleted: true });
     expect(ticks.flat()).toEqual(['a', 'b']);
   });
 

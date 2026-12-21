@@ -2,7 +2,8 @@
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
 
-import { type WireEvent } from '@patch/wire';
+import { isInboxEvent, type WireEvent } from '@patch/wire';
+import type { HostInbox } from '../../src/host-inbox.js';
 import {
   fanOut,
   type HostEventGate,
@@ -87,8 +88,17 @@ export class InProcessHostLink implements HostLink {
     };
   }
 
+  private inbox: HostInbox | null = null;
+
+  /** Keep what a person asks of a host in the server's inbox, as the real link does, so the server shows it. */
+  keepInInbox(inbox: HostInbox): void {
+    this.inbox = inbox;
+  }
+
   send(surfaceId: string, event: WireEvent): boolean {
     this.sent.push({ surfaceId, event });
+    if (this.inbox && isInboxEvent(event))
+      this.inbox.append(this.attachedHostId ?? 'd1', surfaceId, event);
     return true;
   }
 

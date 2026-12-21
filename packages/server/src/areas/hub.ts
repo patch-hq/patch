@@ -214,11 +214,15 @@ export function buildHubArea(
     { connections, networks },
   );
   hub.register(app);
-  // A person's archive, pin, snooze or hide is the server's to show at once; the host's report of it waits for
-  // the host to have applied it. Archiving drops what the server holds for the chat.
+  // A person's archive, delete, pin, snooze or hide is the server's to show at once; the host's report of it waits
+  // for the host to have applied it. Archiving or deleting drops what the server holds for the chat.
   core.hostInbox.onPersonChange((_hostId, event) => {
     const { chatId } = event as { chatId: string };
-    if (event.type === 'chat.archive_request' && event.archived) serverQueue.clear(chatId);
+    if (
+      (event.type === 'chat.archive_request' && event.archived) ||
+      (event.type === 'chat.delete_request' && event.deleted)
+    )
+      serverQueue.clear(chatId);
     chatState
       .changeByPerson(chatId, event)
       .then((state) => state && hub.broadcastChatState(state))

@@ -69,12 +69,20 @@ describe('archivedAt and deletedAt', () => {
     const { rig, at } = await clocked();
     await seedReported(rig, 'c1');
     at(4000);
-    await rig.state.setDeleted('c1', true);
+    await rig.state.changeByPerson('c1', {
+      type: 'chat.delete_request',
+      chatId: 'c1',
+      deleted: true,
+    });
     expect(rig.get('c1')).toMatchObject({ status: 'deleted', deletedAt: 4000 });
     at(5000);
     await rig.observe(state('c1', 'deleted', 3));
     expect(rig.get('c1')?.deletedAt).toBe(4000);
-    await rig.state.setDeleted('c1', false);
+    await rig.state.changeByPerson('c1', {
+      type: 'chat.delete_request',
+      chatId: 'c1',
+      deleted: false,
+    });
     expect(rig.get('c1')?.deletedAt).toBeUndefined();
   });
 
