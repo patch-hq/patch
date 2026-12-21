@@ -9,24 +9,13 @@
 
 import type { JSX } from 'react';
 import { OpenableLink } from './OpenableLink.js';
-import { compactModelLabel } from '@patch/wire';
-import { type ChatRow, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
-
-/** What changed between two linked chats, e.g. `Opus 5.5 → GPT-5.5` or `laptop → server`. */
-export function continuationChange(
-  earlier: Pick<ChatRow, 'model' | 'hostId'> | undefined,
-  later: Pick<ChatRow, 'model' | 'hostId'> | undefined,
-  hostName: (hostId: string) => string,
-): string | null {
-  if (!earlier || !later) return null;
-  if (earlier.hostId !== later.hostId) {
-    return `${hostName(earlier.hostId)} → ${hostName(later.hostId)}`;
-  }
-  if (earlier.model && later.model && earlier.model !== later.model) {
-    return `${compactModelLabel(earlier.model)} → ${compactModelLabel(later.model)}`;
-  }
-  return null;
-}
+import {
+  type ChatRow,
+  continuationChange,
+  hostNameOf,
+  useChatStore,
+  usePresenceStore,
+} from '@patch/client';
 
 export function ContinuationDivider({
   row,

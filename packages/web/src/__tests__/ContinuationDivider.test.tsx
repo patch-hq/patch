@@ -5,7 +5,7 @@
 import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { ContinuationDivider, continuationChange } from '../components/ContinuationDivider.js';
+import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { type ChatRow, useChatStore } from '@patch/client';
 
 const row = (o: Partial<ChatRow>): ChatRow =>
@@ -57,8 +57,5 @@ describe('ContinuationDivider', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByTestId('continuation-start')).toBeNull();
-    expect(
-      continuationChange({ hostId: 'a', model: 'm' }, { hostId: 'b', model: 'm' }, (h) => h),
-    ).toBe('a → b');
   });
 });
