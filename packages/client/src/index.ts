@@ -14,6 +14,7 @@ export * from './lib/useQuestionActivity.js';
 export * from './lib/usage.js';
 export * from './lib/relativeTime.js';
 export * from './lib/duration.js';
+export * from './lib/useDelegateHistory.js';
 export * from './lib/connectionBanner.js';
 export * from './lib/hostUpdates.js';
 export * from './lib/useChatLookup.js';

@@ -15,7 +15,7 @@ import {
   byTestId,
   hasText,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { api as clientApi, useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams, routerMock, __resetRouterMock } from './stubs/expo-router';
 import { openSheet } from './testUtils/status';
 
@@ -33,8 +33,6 @@ vi.mock('../src/api/rest', () => ({
     deleteChat: vi.fn(),
     pinChat: vi.fn(),
     uploadAttachment: vi.fn(),
-    getDelegateHistory: (...args: unknown[]) =>
-      (getDelegateHistory as unknown as (...a: unknown[]) => Promise<unknown>)(...args),
   },
 }));
 vi.mock('../src/api/ws', () => ({
@@ -51,6 +49,9 @@ let ChatDetailScreen: React.ComponentType;
 beforeEach(async () => {
   vi.clearAllMocks();
   getDelegateHistory.mockClear();
+  vi.spyOn(clientApi, 'getDelegateHistory').mockImplementation(
+    getDelegateHistory as unknown as typeof clientApi.getDelegateHistory,
+  );
   __resetRouterMock();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
