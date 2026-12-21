@@ -5,16 +5,16 @@
 
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
+import { appliesTo, settingsPage } from '@patch/wire/settings';
 import { SettingsSection } from '../../src/components/SettingsSection';
-import { isExperimentalPage, settingsPage } from '../../src/components/settings/pages';
-import { SettingsPageContext } from '../../src/components/settings/pageContext';
 import { NoticeRow } from '../../src/components/settings/hostText';
+import { SettingsPageView } from '../../src/components/settings/PageView';
 import { SettingsPage } from '../../src/components/settings/SettingsPage';
 
 export default function SettingsPageScreen(): React.ReactElement {
   const { page } = useLocalSearchParams<{ page: string }>();
-  const entry = settingsPage(page ?? '');
-  if (!entry) {
+  const found = settingsPage(page ?? '');
+  if (!found || !appliesTo(found, 'phone')) {
     return (
       <SettingsPage title="Settings" testID="settings-page-unknown">
         <SettingsSection>
@@ -23,16 +23,5 @@ export default function SettingsPageScreen(): React.ReactElement {
       </SettingsPage>
     );
   }
-  return (
-    <SettingsPageContext.Provider
-      value={{
-        id: entry.id,
-        title: entry.title,
-        intro: entry.intro,
-        experimental: isExperimentalPage(entry.id),
-      }}
-    >
-      <entry.Page />
-    </SettingsPageContext.Provider>
-  );
+  return <SettingsPageView pageId={found.id} />;
 }

@@ -11,12 +11,12 @@ import {
   ClaudeSettingsEditor,
   ClaudeSettingsRow,
 } from '../src/components/settings/ClaudeSettingsSection';
-import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { api } from '../src/api/rest';
 import { renderRN, findHost, queryHost, byTestId, textOf, actAsync } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({
   setPreferences: vi.fn(),
@@ -95,7 +95,7 @@ describe('settings.json editor', () => {
 
 describe('Connected services page', () => {
   it('holds no settings.json row; that lives under Provider settings', () => {
-    const r = render(<ServicesPage />);
+    const r = render(<SettingsPageView pageId="services" />);
     expect(queryHost(r.root, byTestId('claude-json-edit'))).toBeNull();
   });
 });

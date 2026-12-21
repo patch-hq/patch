@@ -6,12 +6,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { act } from 'react-test-renderer';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { ChatsPage } from '../src/components/settings/ChatsSection';
 import { renderRN, findHost, byTestId, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { useReadAloud } from '../src/lib/readAloud';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({ setPreferences: vi.fn() });
 
@@ -32,7 +32,7 @@ describe('mobile Settings → Chats', () => {
     vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     }));
-    const r = renderRN(<ChatsPage />);
+    const r = renderRN(<SettingsPageView pageId="chats" />);
     mounted.push(r);
     await flush();
     const get = (id: string) => findHost(r.root, byTestId(id));
@@ -52,7 +52,7 @@ describe('mobile Settings → Chats', () => {
     vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     }));
-    const r = renderRN(<ChatsPage />);
+    const r = renderRN(<SettingsPageView pageId="chats" />);
     mounted.push(r);
     await flush();
     const get = (id: string) => findHost(r.root, byTestId(id));
@@ -89,7 +89,7 @@ describe('mobile Settings → Chats — Account for automatic jobs', () => {
     vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     }));
-    const r = renderRN(<ChatsPage />);
+    const r = renderRN(<SettingsPageView pageId="chats" />);
     mounted.push(r);
     await flush();
     const get = (id: string) => findHost(r.root, byTestId(id));
@@ -107,7 +107,7 @@ describe('mobile Settings → Chats — Account for automatic jobs', () => {
   it('shows an account it no longer holds as it is, never as Automatic', async () => {
     const data = seedSettings();
     putSettings({ ...data, preferences: { ...data.preferences, backgroundAccount: 'gone' } });
-    const r = renderRN(<ChatsPage />);
+    const r = renderRN(<SettingsPageView pageId="chats" />);
     mounted.push(r);
     await flush();
     const gone = findHost(r.root, byTestId('background-account-gone'));
@@ -122,7 +122,7 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
     vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     }));
-    const r = renderRN(<ChatsPage />);
+    const r = renderRN(<SettingsPageView pageId="chats" />);
     mounted.push(r);
     await flush();
     return findHost(r.root, byTestId('small-job-models-input'));
@@ -159,7 +159,7 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
     vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     }));
-    const r = renderRN(<ChatsPage />);
+    const r = renderRN(<SettingsPageView pageId="chats" />);
     mounted.push(r);
     await flush();
     const get = (id: string) => findHost(r.root, byTestId(id));
@@ -182,7 +182,7 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
   });
 
   it('the read-aloud speed is chosen here, for this device, without touching shared settings', async () => {
-    const r = renderRN(<ChatsPage />);
+    const r = renderRN(<SettingsPageView pageId="chats" />);
     mounted.push(r);
     await flush();
     act(() => useReadAloud.getState().setRate(1));

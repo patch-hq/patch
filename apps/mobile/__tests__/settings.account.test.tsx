@@ -11,7 +11,6 @@ import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  AccountPage,
   AccountSection,
   ThisSurfaceSection,
   serverHost,
@@ -35,6 +34,7 @@ import { saveCredential, clearCredential, loadCredential } from '../src/lib/cred
 import { getServerUrl } from '../src/config';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({ me: vi.fn(), revoke: vi.fn(), setPreferences: vi.fn() });
 
@@ -87,7 +87,7 @@ describe('Settings — Account page', () => {
   it('Sync position toggle writes the shared setting', async () => {
     seedSettings();
     vi.mocked(api.setPreferences).mockResolvedValue({ preferences: {} } as never);
-    const r = renderRN(<AccountPage />);
+    const r = renderRN(<SettingsPageView pageId="account" />);
     const toggle = findHost(r.root, byTestId('sync-position'));
     expect(toggle.props.value).toBe(true);
     await actAsync(async () => {
@@ -98,7 +98,7 @@ describe('Settings — Account page', () => {
   });
 
   it('is titled Account and composes the account group and This device', () => {
-    const r = renderRN(<AccountPage />);
+    const r = renderRN(<SettingsPageView pageId="account" />);
     expect(findHost(r.root, byTestId('settings-page-account'))).toBeTruthy();
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Account');
     expect(findHost(r.root, byTestId('settings-account'))).toBeTruthy();
@@ -108,7 +108,7 @@ describe('Settings — Account page', () => {
   });
 
   it('Back pops the page', () => {
-    const r = renderRN(<AccountPage />);
+    const r = renderRN(<SettingsPageView pageId="account" />);
     findHost(r.root, byTestId('settings-back')).props.onPress();
     expect(routerMock.back).toHaveBeenCalled();
   });
@@ -280,7 +280,7 @@ describe('Settings — This device', () => {
 it('opens recovery without waiting for the account request', async () => {
   const { useUiStore } = await import('../src/stores/uiStore');
   useUiStore.setState({ diagnosticsOpen: false });
-  const r = renderRN(<AccountPage />);
+  const r = renderRN(<SettingsPageView pageId="account" />);
   findHost(r.root, byTestId('account-connection')).props.onPress();
   expect(useUiStore.getState().diagnosticsOpen).toBe(true);
 });

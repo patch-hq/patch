@@ -5,14 +5,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PROMPT_CATALOGUE } from '@patch/wire';
-import { AgentPage } from '../src/components/settings/AgentBehaviorSection';
 import { VoicePersonEditor } from '../src/components/settings/VoiceProfilesSection';
-import { GoalsPage } from '../src/components/settings/GoalsSection';
-import {
-  ManagerPage,
-  MeetingsPage,
-  VoicePage,
-} from '../src/components/settings/PreferenceSections';
 import {
   renderRN,
   findHost,
@@ -31,6 +24,7 @@ import {
   settingsFixture,
 } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
@@ -112,7 +106,7 @@ describe('Settings prompts', () => {
         expect(textOf(get(r, `prompt-${id}-state`))).toBe('Default');
       }
     }
-    const r = mount(<AgentPage />);
+    const r = mount(<SettingsPageView pageId="agent" />);
     await flush();
     await actAsync(() => get(r, 'prompt-agent.watch-check-in-open').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
@@ -120,13 +114,13 @@ describe('Settings prompts', () => {
       params: { page: 'prompts', prompt: 'agent.watch-check-in' },
     });
     // The goal judge's instructions link from Goals.
-    const g = mount(<GoalsPage />);
+    const g = mount(<SettingsPageView pageId="goals" />);
     await flush();
     expect(get(g, 'prompt-goal.judge.core-open')).toBeTruthy();
   });
 
   it('writes the check-in interval, and ignores a value that is not a positive whole number', async () => {
-    const r = mount(<AgentPage />);
+    const r = mount(<SettingsPageView pageId="agent" />);
     await flush();
     expect(get(r, 'watch-check-in-minutes').props.value).toBe('60');
     await actAsync(() => get(r, 'watch-check-in-minutes').props.onChangeText('0'));
@@ -149,7 +143,7 @@ describe('Settings prompts', () => {
         },
       },
     });
-    const r = mount(<AgentPage />);
+    const r = mount(<SettingsPageView pageId="agent" />);
     await flush();
     expect(textOf(get(r, 'prompt-agent.watch-check-in-shown'))).toBe('Mine.');
     expect(textOf(get(r, 'prompt-agent.watch-check-in-state'))).toBe('Edited');
@@ -158,7 +152,7 @@ describe('Settings prompts', () => {
 
 describe('Settings → Meetings models and timing', () => {
   it('shows the default meeting models and writes the interval, with no transcription model field', async () => {
-    const r = mount(<MeetingsPage />);
+    const r = mount(<SettingsPageView pageId="meetings" />);
     await flush();
     expect(get(r, 'meeting-analysis-model')).toBeTruthy();
     expect(get(r, 'meeting-cleanup-model')).toBeTruthy();
@@ -213,7 +207,7 @@ describe("a recognised person's prompt", () => {
 
   it('is opened from Who is speaking on Voice calls, and opens its editor', async () => {
     seedPeople('');
-    const r = mount(<VoicePage />);
+    const r = mount(<SettingsPageView pageId="voice" />);
     await flush();
     await actAsync(() => get(r, 'voice-more-speakers').props.onPress());
     expect(textOf(get(r, 'voice-person-p1-state'))).toBe('No voice yet');

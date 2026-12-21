@@ -12,9 +12,9 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 mockClientApi({});
@@ -22,7 +22,7 @@ mockClientApi({});
 const ROW = 'provider-setting-claude-cleanupPeriodDays';
 const mounted: ReactTestRenderer[] = [];
 async function open(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProviderSettingsPage />);
+  const r = renderRN(<SettingsPageView pageId="provider-settings" />);
   mounted.push(r);
   await flush();
   return r;

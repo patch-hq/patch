@@ -13,7 +13,7 @@ import {
   type MemoryDetail as MemoryText,
   type MemorySummary,
 } from '@patch/wire';
-import { MemoriesPage, MemoryDetail } from '../src/components/settings/MemoriesSection';
+import { MemoryDetail } from '../src/components/settings/MemoriesSection';
 import {
   renderRN,
   findHost,
@@ -29,6 +29,7 @@ import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 import { useMemoriesStore } from '../src/stores/memoriesStore';
 import { api } from '../src/api/rest';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({
   setPreferences: vi.fn(async (patch: Record<string, unknown>) => ({
@@ -124,7 +125,7 @@ const shown = (r: ReactTestRenderer): string[] =>
 
 describe('Memories page', () => {
   it('the Memory switch writes the shared harnessMemoryEnabled (spec/01 § Settings)', async () => {
-    const r = await render(<MemoriesPage />);
+    const r = await render(<SettingsPageView pageId="memories" />);
     const toggle = findHost(r.root, byTestId('harness-memory-enabled'));
     expect(toggle.props.value).toBe(true);
     await actAsync(() => toggle.props.onValueChange(false));
@@ -132,7 +133,7 @@ describe('Memories page', () => {
   });
 
   it('groups a page by project with counts, and shows the rest on request', async () => {
-    const r = await render(<MemoriesPage />);
+    const r = await render(<SettingsPageView pageId="memories" />);
     expect(shown(r)).toEqual(['Android nav bar', 'Tom’s phone']);
     expect(textOf(findHost(r.root, byTestId(`memories-group-${PORTFOLIO}-count`)))).toBe('2');
     expect(textOf(findHost(r.root, byTestId('memories-more')))).toBe('Show more (1 left)');
@@ -142,7 +143,7 @@ describe('Memories page', () => {
   });
 
   it('search and the type chips ask the server, and say when nothing matches', async () => {
-    const r = await render(<MemoriesPage />);
+    const r = await render(<SettingsPageView pageId="memories" />);
     await actAsync(() => findHost(r.root, byTestId('memories-type-feedback')).props.onPress());
     expect(shown(r)).toEqual(['Android nav bar']);
     await actAsync(() => findHost(r.root, byTestId('memories-search')).props.onChangeText('zz'));
@@ -150,13 +151,13 @@ describe('Memories page', () => {
   });
 
   it('a project chip narrows to that project', async () => {
-    const r = await render(<MemoriesPage />);
+    const r = await render(<SettingsPageView pageId="memories" />);
     await actAsync(() => findHost(r.root, byTestId(`memories-project-${PATCH}`)).props.onPress());
     expect(shown(r)).toEqual(['Deploy order']);
   });
 
   it('reads again when the server says memories changed', async () => {
-    const r = await render(<MemoriesPage />);
+    const r = await render(<SettingsPageView pageId="memories" />);
     expect(shown(r)).toHaveLength(2);
     serve([deploy]);
     await actAsync(() => useMemoriesStore.getState().changed());
@@ -165,15 +166,15 @@ describe('Memories page', () => {
 
   it('says there are none, and says when the read fails', async () => {
     serve([]);
-    let r = await render(<MemoriesPage />);
+    let r = await render(<SettingsPageView pageId="memories" />);
     expect(textOf(findHost(r.root, byTestId('memories-empty')))).toBe('No memories yet');
     vi.mocked(api.memories).mockRejectedValue(new Error('offline'));
-    r = await render(<MemoriesPage />);
+    r = await render(<SettingsPageView pageId="memories" />);
     expect(textOf(findHost(r.root, byTestId('memories-error')))).toContain('offline');
   });
 
   it('tapping a memory opens it by id', async () => {
-    const r = await render(<MemoriesPage />);
+    const r = await render(<SettingsPageView pageId="memories" />);
     findHost(r.root, byTestId('memory-nav')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith({
       pathname: '/settings/memory',

@@ -14,7 +14,7 @@ import {
 } from '@patch/wire';
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
-import { writeShared } from './sharedWrite';
+import { writeShared } from './save';
 import { ButtonRow, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { WorkspaceForm } from './WorkspaceForm';

@@ -10,7 +10,7 @@ import { endpointIdFor, type ModelEndpoint, type ModelEndpointApi } from '@patch
 import { api } from '../../api/rest';
 import { space } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { patchShared, writeShared } from './sharedWrite';
+import { saveSettings, writeShared } from './save';
 import { ButtonRow, Field, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 
@@ -42,7 +42,7 @@ export function ModelEndpoints(): React.ReactElement {
     };
     setBusy(true);
     try {
-      if (!(await patchShared('Model endpoint', { modelEndpoints: [...endpoints, endpoint] })))
+      if (!(await saveSettings('Model endpoint', { modelEndpoints: [...endpoints, endpoint] })))
         return;
       if (
         key.trim() &&
@@ -86,7 +86,7 @@ export function ModelEndpoints(): React.ReactElement {
                         text: 'Remove',
                         style: 'destructive',
                         onPress: () =>
-                          void patchShared('Model endpoint', {
+                          void saveSettings('Model endpoint', {
                             modelEndpoints: endpoints.filter((x) => x.id !== e.id),
                           }),
                       },

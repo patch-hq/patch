@@ -9,7 +9,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import type { McpServerConfig } from '@patch/wire';
-import { McpPage, McpServerEditor } from '../src/components/settings/McpSection';
+import { McpServerEditor } from '../src/components/settings/McpSection';
 import {
   renderRN,
   findHost,
@@ -24,6 +24,7 @@ import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { api } from '../src/api/rest';
 import { reportHost, resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({ setPreferences: vi.fn(), setMcpToken: vi.fn(), clearMcpToken: vi.fn() });
 
@@ -85,7 +86,7 @@ function pressAlert(text: string): void {
 
 describe('MCP page', () => {
   it('lists Patch, built in, then the account’s servers in order', () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     const rows = findAllHost(r.root, (i) =>
       /^mcp-server-[^-]+(-[a-z]+)*$/.test(String(i.props.testID)),
     )
@@ -107,7 +108,7 @@ describe('MCP page', () => {
   });
 
   it('a switch sends the whole list with that one server flipped', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-server-chrome-devtools-enabled')).props.onValueChange(true),
     );
@@ -117,26 +118,26 @@ describe('MCP page', () => {
   it('has no host picker, and needs no host online', () => {
     reportHost('d1', { hostName: 'laptop' }, false);
     reportHost('d2', { hostName: 'mac' });
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     expect(queryHost(r.root, byTestId('host-switcher'))).toBeNull();
     expect(findHost(r.root, byTestId('mcp-server-playwright-enabled')).props.disabled).toBeFalsy();
   });
 
   it('names a host that cannot run a server only as a problem', () => {
-    const quiet = render(<McpPage />);
+    const quiet = render(<SettingsPageView pageId="mcp" />);
     expect(queryHost(quiet.root, byTestId('mcp-problems'))).toBeNull();
     reportHost('d1', {
       hostName: 'laptop',
       mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     expect(textOf(findHost(r.root, byTestId('mcp-problem-playwright')))).toBe(
       "playwrightCan't start: npx isn't installed",
     );
   });
 
   it('tapping a server opens it; Add server opens an empty one', () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     findHost(r.root, byTestId('mcp-server-playwright')).props.onPress();
     expect(routerMock.push).toHaveBeenLastCalledWith({
       pathname: '/settings/mcp-server',
@@ -270,7 +271,7 @@ describe('tools for the voice', () => {
   });
 
   it('says how many tools a server has and how many are off, and counts the total', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     expect(textOf(findHost(r.root, byTestId('mcp-server-home')))).toContain(
       '2 tools · 1 turned off for the voice',
     );
@@ -278,7 +279,7 @@ describe('tools for the voice', () => {
   });
 
   it('a server has its own Voice and Agent switches', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-server-home-voice')).props.onValueChange(false),
     );
@@ -286,7 +287,7 @@ describe('tools for the voice', () => {
   });
 
   it('a built-in group has a Voice switch', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-group-chats-voice')).props.onValueChange(false),
     );
@@ -294,7 +295,7 @@ describe('tools for the voice', () => {
   });
 
   it('a built-in group has an Agent switch; a group with no agent tools has none', async () => {
-    const r = render(<McpPage />);
+    const r = render(<SettingsPageView pageId="mcp" />);
     await actAsync(() =>
       findHost(r.root, byTestId('mcp-group-chats-enabled')).props.onValueChange(false),
     );

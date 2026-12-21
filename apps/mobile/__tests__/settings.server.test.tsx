@@ -4,8 +4,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { ServerPage } from '../src/components/settings/ServerSection';
-import { settingsPage } from '../src/components/settings/pages';
+import { settingsPage } from '@patch/wire/settings';
 import {
   renderRN,
   findHost,
@@ -18,6 +17,7 @@ import {
 import { api } from '../src/api/rest';
 import { loadCachedServerInfo } from '../src/lib/serverInfoCache';
 import { store, SERVER_INFO_KEY } from '../src/lib/credential';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/rest', () => {
   class ApiError extends Error {
@@ -39,7 +39,7 @@ const INFO = {
 };
 
 async function open(): Promise<ReturnType<typeof renderRN>> {
-  const r = renderRN(<ServerPage />);
+  const r = renderRN(<SettingsPageView pageId="server" />);
   await actAsync(async () => {
     await flush();
   });

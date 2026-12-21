@@ -16,7 +16,7 @@ import { ScrollView, Switch, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { agentToolGroupOf, PROMPT_CATALOGUE } from '@patch/wire';
 import { TOOL_CATALOG, type ToolCategory, useToolsStore, usePreference } from '@patch/client';
-import { promptHref } from './settings/PromptLink';
+import { promptHref } from './settings/rows/PromptRow';
 import { SettingsButton } from './settings/ui';
 import { space, textMin, typography, useTheme } from '../lib/theme';
 

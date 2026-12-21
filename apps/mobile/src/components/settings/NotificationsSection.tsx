@@ -1,21 +1,17 @@
-// Settings → Notifications: every phone and computer signed in, each with its
-// own level, plus the master switch that means "all devices". The levels are
-// account settings, so from any one device you can see and change them all.
-// The bell in the app keeps collecting whatever a device is set to.
+// Settings → Notifications: every phone and computer signed in, each with its own level, plus the
+// master switch that means "all devices". The levels are account settings, so from any one device
+// you can see and change them all. The bell in the app keeps collecting whatever a device is set to.
 
 import type { SettingsResponse } from '@patch/client';
+import { usePreferencesStore } from '@patch/client';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import type { NotificationLevel, SendToPhoneAfter } from '@patch/wire';
-import { SettingsSection } from '../SettingsSection';
-import { SettingsPage } from './SettingsPage';
-import { Chips, SettingsButton, ToggleRow, WithSettings } from './ui';
-import { Row } from '../ui/Row';
-import { patchShared } from './sharedWrite';
-import { writePreferences } from './PreferenceSections';
+import { errorCopy, type NotificationLevel } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore';
-import { errorCopy } from '@patch/wire';
+import { Row } from '../ui/Row';
+import { saveSettings } from './save';
+import { Chips, SettingsButton, ToggleSwitch, WithSettings } from './ui';
 
 const LEVELS = ['all', 'urgent', 'off'] as const satisfies readonly NotificationLevel[];
 const LEVEL_LABELS: Record<NotificationLevel, string> = {
@@ -28,128 +24,125 @@ const LEVEL_HINTS: Record<NotificationLevel, string> = {
   urgent: 'Only what needs you: permission prompts, questions, failures, calls',
   off: 'Nothing on this device; the bell still collects it',
 };
-const AFTER_OPTIONS = ['1m', '5m', 'lock'] as const satisfies readonly SendToPhoneAfter[];
-const AFTER_LABELS: Record<SendToPhoneAfter, string> = {
-  '1m': '1 minute',
-  '5m': '5 minutes',
-  lock: 'Only when I lock',
-};
 const KIND_LABELS: Record<string, string> = { web: 'Web', desktop: 'Desktop', mobile: 'Android' };
 
-export function NotificationsPage(): React.ReactElement {
+/** Whether Android lets Patch show notifications; null until read. Re-read on return from system settings. */
+function useNotificationsGranted(): boolean | null {
   const pushError = useUiStore((s) => s.pushError);
   const [granted, setGranted] = useState<boolean | null>(null);
-
-  const readPermission = useCallback(() => {
+  const read = useCallback(() => {
     Notifications.getPermissionsAsync().then(
       (p) => setGranted(p.granted),
       (e: Error) => pushError(errorCopy.title('pushFailed'), { detail: e }),
     );
   }, [pushError]);
-
   useEffect(() => {
-    readPermission();
-    // Coming back from system settings re-reads it.
+    read();
     const sub = AppState.addEventListener('change', (s) => {
-      if (s === 'active') readPermission();
+      if (s === 'active') read();
     });
     return () => sub.remove();
-  }, [readPermission]);
-
-  return (
-    <SettingsPage title="Notifications" testID="settings-page-notifications">
-      <WithSettings testID="notifications">
-        {(data) => <Devices data={data} granted={granted} />}
-      </WithSettings>
-    </SettingsPage>
-  );
+  }, [read]);
+  return granted;
 }
 
-function Devices({
-  data,
-  granted,
-}: {
-  data: SettingsResponse;
-  granted: boolean | null;
-}): React.ReactElement {
-  const devices = data.devices.filter((d) => d.surfaceKind in KIND_LABELS);
-  const levels = data.preferences.deviceNotifications;
-  const level = (id: string): NotificationLevel => levels[id] ?? 'all';
-  const anyOn = devices.some((d) => level(d.surfaceId) !== 'off');
-  const own = devices.find((d) => d.isCurrent);
+const devicesOf = (data: SettingsResponse): SettingsResponse['devices'] =>
+  data.devices.filter((d) => d.surfaceKind in KIND_LABELS);
 
+const levelOf = (data: SettingsResponse, surfaceId: string): NotificationLevel =>
+  data.preferences.deviceNotifications[surfaceId] ?? 'all';
+
+export function NotificationsMaster(): React.ReactElement {
   return (
-    <>
-      <SettingsSection testID="settings-notifications">
-        <ToggleRow
-          label="Notifications"
-          subtitle={
-            anyOn
-              ? 'Every device below. Off here turns them all off.'
-              : 'Off on every device. The bell in the app still collects them.'
-          }
-          testID="notifications-master"
-          value={anyOn}
-          onChange={(on) =>
-            writePreferences({
-              deviceNotifications: Object.fromEntries(
-                devices.map((d) => [d.surfaceId, on ? 'all' : 'off'] as const),
-              ),
-            })
-          }
-        />
-        {granted === false && own && level(own.surfaceId) !== 'off' ? (
+    <WithSettings testID="notifications">
+      {(data) => {
+        const devices = devicesOf(data);
+        const anyOn = devices.some((d) => levelOf(data, d.surfaceId) !== 'off');
+        return (
           <Row
-            title="Blocked in system settings"
-            subtitle="Android is not letting Patch show notifications."
+            title="Notifications"
+            subtitle={
+              anyOn
+                ? 'Every device below. Off here turns them all off.'
+                : 'Off on every device. The bell in the app still collects them.'
+            }
             right={
-              <SettingsButton
-                label="Open settings"
-                variant="quiet"
-                testID="notifications-open-settings"
-                onPress={() => void Linking.openSettings()}
+              <ToggleSwitch
+                testID="notifications-master"
+                label="Notifications"
+                value={anyOn}
+                onChange={(on) =>
+                  void saveSettings('Notifications', {
+                    deviceNotifications: Object.fromEntries(
+                      devices.map((d) => [d.surfaceId, on ? 'all' : 'off'] as const),
+                    ),
+                  })
+                }
               />
             }
           />
-        ) : null}
-      </SettingsSection>
-      <SettingsSection title="Devices" testID="settings-notification-devices">
-        {devices.map((d) => (
-          <Row
-            key={d.surfaceId}
-            title={d.label}
-            subtitle={d.isCurrent ? 'This device' : (KIND_LABELS[d.surfaceKind] ?? d.surfaceKind)}
-            testID={`notifications-device-${d.surfaceId}`}
-            stack
-          >
-            <Chips
-              options={LEVELS}
-              selected={level(d.surfaceId)}
-              testIDPrefix={`notifications-level-${d.surfaceId}`}
-              labelPrefix={`${d.label} notifications`}
-              labelOf={(l) => LEVEL_LABELS[l]}
-              hintOf={(l) => LEVEL_HINTS[l]}
-              onSelect={(next) =>
-                writePreferences({ deviceNotifications: { ...levels, [d.surfaceId]: next } })
-              }
-            />
-          </Row>
-        ))}
-      </SettingsSection>
-      {devices.some((d) => d.surfaceKind === 'mobile') ? (
-        <SettingsSection testID="settings-send-to-phone">
-          <Row title="Send to my phone after" testID="send-to-phone-after" stack>
-            <Chips
-              options={AFTER_OPTIONS}
-              selected={data.preferences.sendToPhoneAfter}
-              testIDPrefix="send-to-phone-after"
-              labelPrefix="Send to my phone after"
-              labelOf={(o) => AFTER_LABELS[o]}
-              onSelect={(next) => void patchShared('Send to my phone', { sendToPhoneAfter: next })}
-            />
-          </Row>
-        </SettingsSection>
-      ) : null}
-    </>
+        );
+      }}
+    </WithSettings>
+  );
+}
+
+export function NotificationsBlocked(): React.ReactElement | null {
+  const granted = useNotificationsGranted();
+  const data = usePreferencesStore((s) =>
+    s.details && s.preferences ? { ...s.details, preferences: s.preferences } : null,
+  );
+  const own = data ? devicesOf(data).find((d) => d.isCurrent) : undefined;
+  if (granted !== false || !data || !own || levelOf(data, own.surfaceId) === 'off') return null;
+  return (
+    <Row
+      title="Blocked in system settings"
+      subtitle="Android is not letting Patch show notifications."
+      right={
+        <SettingsButton
+          label="Open settings"
+          variant="quiet"
+          testID="notifications-open-settings"
+          onPress={() => void Linking.openSettings()}
+        />
+      }
+    />
+  );
+}
+
+export function NotificationsDevices(): React.ReactElement {
+  return (
+    <WithSettings testID="notification-devices">
+      {(data) => (
+        <>
+          {devicesOf(data).map((d) => (
+            <Row
+              key={d.surfaceId}
+              title={d.label}
+              subtitle={d.isCurrent ? 'This device' : (KIND_LABELS[d.surfaceKind] ?? d.surfaceKind)}
+              testID={`notifications-device-${d.surfaceId}`}
+              stack
+            >
+              <Chips
+                options={LEVELS}
+                selected={levelOf(data, d.surfaceId)}
+                testIDPrefix={`notifications-level-${d.surfaceId}`}
+                labelPrefix={`${d.label} notifications`}
+                labelOf={(l) => LEVEL_LABELS[l]}
+                hintOf={(l) => LEVEL_HINTS[l]}
+                onSelect={(next) =>
+                  void saveSettings('Notifications', {
+                    deviceNotifications: {
+                      ...data.preferences.deviceNotifications,
+                      [d.surfaceId]: next,
+                    },
+                  })
+                }
+              />
+            </Row>
+          ))}
+        </>
+      )}
+    </WithSettings>
   );
 }

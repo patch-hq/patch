@@ -4,8 +4,7 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { GoalsPage } from '../src/components/settings/GoalsSection';
-import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
+import { SETTINGS_PAGES, settingsPage } from '@patch/wire/settings';
 import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
@@ -16,6 +15,7 @@ import {
   settingsFixture,
 } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
@@ -69,7 +69,7 @@ describe('Settings → Goals', () => {
   });
 
   it('shows Sonnet 5.5 as the judge model by default, and writes a pick', async () => {
-    const r = mount(<GoalsPage />);
+    const r = mount(<SettingsPageView pageId="goals" />);
     await flush();
     expect(textOf(get(r, 'goal-model'))).toBe('Sonnet 5.5');
     await actAsync(() => get(r, 'goal-model').props.onPress());
@@ -81,7 +81,7 @@ describe('Settings → Goals', () => {
   });
 
   it('shows the default judge and writes the level tapped', async () => {
-    const r = mount(<GoalsPage />);
+    const r = mount(<SettingsPageView pageId="goals" />);
     expect(get(r, 'goal-stringency-summary').props.children).toBe('Review');
     await actAsync(async () => {
       get(r, 'goal-stringency-3').props.onPress();
@@ -91,7 +91,7 @@ describe('Settings → Goals', () => {
   });
 
   it('links the judge instructions and the extra guidance into Prompts', async () => {
-    const r = mount(<GoalsPage />);
+    const r = mount(<SettingsPageView pageId="goals" />);
     expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('None');
     expect(textOf(get(r, 'prompt-goal.judge.core-state'))).toBe('Default');
     await actAsync(() => get(r, 'prompt-goal.judge.guidance-open').props.onPress());
@@ -110,7 +110,7 @@ describe('Settings → Goals', () => {
         },
       },
     });
-    const r = mount(<GoalsPage />);
+    const r = mount(<SettingsPageView pageId="goals" />);
     expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('Judge harshly.');
     expect(textOf(get(r, 'prompt-goal.judge.guidance-state'))).toBe('Edited');
   });

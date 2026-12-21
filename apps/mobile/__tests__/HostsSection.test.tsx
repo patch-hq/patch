@@ -21,12 +21,13 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { HostsPage, HostsSection } from '../src/components/settings/HostsSection';
+import { HostsSection } from '../src/components/settings/HostsSection';
 import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, putSettings, currentSettings } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const wsMock = {
   send: vi.fn(),
@@ -197,7 +198,7 @@ describe('mobile Settings → Hosts → Add a host', () => {
   });
 
   async function openAddHost(): Promise<ReactTestRenderer> {
-    const r = render(<HostsPage />);
+    const r = render(<SettingsPageView pageId="hosts" />);
     await actAsync(async () => {
       findHost(r.root, byTestId('add-host')).props.onPress();
       await flush();
@@ -208,13 +209,13 @@ describe('mobile Settings → Hosts → Add a host', () => {
 
   it('is a page titled Hosts, with the host list under it', () => {
     reportHost('h1', { hostName: 'laptop' });
-    const r = render(<HostsPage />);
+    const r = render(<SettingsPageView pageId="hosts" />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Hosts');
     expect(findHost(r.root, byTestId('host-h1'))).toBeTruthy();
   });
 
   it('opens on demand with the server’s command, published platforms and a pairing code', async () => {
-    const r0 = render(<HostsPage />);
+    const r0 = render(<SettingsPageView pageId="hosts" />);
     expect(api.hostManifest).not.toHaveBeenCalled();
     expect(queryHost(r0.root, byTestId('add-host-panel'))).toBeNull();
     r0.unmount();

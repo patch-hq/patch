@@ -25,7 +25,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
+import { SETTINGS_PAGES, settingsPage } from '@patch/wire/settings';
 import { reportHost, resetHosts, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __resetUseUpdates, __setUseUpdates } from './stubs/expo-updates';

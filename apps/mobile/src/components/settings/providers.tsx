@@ -29,7 +29,7 @@ import {
 import { api } from '../../api/rest';
 import { acpChoices, chatgptChoices, claudeChoices, type AddChoice } from './addChoices';
 import { ChatGPTSignInFlow, ClaudeSignInFlow } from './SignInFlows';
-import { writeShared } from './sharedWrite';
+import { writeShared } from './save';
 
 /** One account as the server stores it, whichever provider it is for. */
 export interface SharedRow {

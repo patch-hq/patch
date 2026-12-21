@@ -5,11 +5,11 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
-import { NotificationsPage } from '../src/components/settings/NotificationsSection';
 import { renderRN as renderBase, findHost, byTestId, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { putSettings, seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 mockClientApi({
@@ -54,7 +54,7 @@ function render(el: React.ReactElement) {
 describe('Settings → Notifications (phone)', () => {
   it('lists phones and computers, not terminals, each defaulting to All', () => {
     seedSettings({ devices: DEVICES });
-    const r = render(<NotificationsPage />);
+    const r = render(<SettingsPageView pageId="notifications" />);
     expect(
       findHost(r.root, byTestId('notifications-level-phone-1-all')).props.accessibilityState,
     ).toMatchObject({ selected: true });
@@ -68,7 +68,7 @@ describe('Settings → Notifications (phone)', () => {
       ...data,
       preferences: { ...data.preferences, deviceNotifications: { 'mac-1': 'urgent' } },
     });
-    const r = render(<NotificationsPage />);
+    const r = render(<SettingsPageView pageId="notifications" />);
     await actAsync(async () => {
       findHost(r.root, byTestId('notifications-level-phone-1-off')).props.onPress();
       await flush();
@@ -80,7 +80,7 @@ describe('Settings → Notifications (phone)', () => {
 
   it('the master switch sets every device off, and back to All', async () => {
     seedSettings({ devices: DEVICES });
-    const r = render(<NotificationsPage />);
+    const r = render(<SettingsPageView pageId="notifications" />);
     expect(findHost(r.root, byTestId('notifications-master')).props.value).toBe(true);
     await actAsync(async () => {
       findHost(r.root, byTestId('notifications-master')).props.onValueChange(false);
@@ -93,7 +93,7 @@ describe('Settings → Notifications (phone)', () => {
 
   it('offers Send to my phone after once a phone is paired, and writes the choice', async () => {
     seedSettings({ devices: DEVICES });
-    const r = render(<NotificationsPage />);
+    const r = render(<SettingsPageView pageId="notifications" />);
     await actAsync(async () => {
       findHost(r.root, byTestId('send-to-phone-after-5m')).props.onPress();
       await flush();
@@ -103,7 +103,7 @@ describe('Settings → Notifications (phone)', () => {
 
   it('hides Send to my phone after when no phone is paired', () => {
     seedSettings({ devices: [device('mac-1', 'desktop', 'Mac', true)] });
-    const r = render(<NotificationsPage />);
+    const r = render(<SettingsPageView pageId="notifications" />);
     expect(() => findHost(r.root, byTestId('send-to-phone-after'))).toThrow();
   });
 });

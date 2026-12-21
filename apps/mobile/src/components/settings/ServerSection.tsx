@@ -1,16 +1,13 @@
-// Settings → Server (spec/14 § Server): which machine holds the chats, what it
-// runs and how big its records are.
+// Settings → Server (spec/14 § Server): which machine holds the chats, what it runs, how big its
+// records are and how its backups are doing.
 
 import React from 'react';
 import { formatBytes, type ServerInfo } from '@patch/wire';
 import { ApiError, api } from '../../api/rest';
 import { loadCachedServerInfo, saveCachedServerInfo } from '../../lib/serverInfoCache';
-import { SettingsSection } from '../SettingsSection';
-import { SettingsPage } from './SettingsPage';
-import { Row } from '../ui/Row';
-import { ErrorLine, SettingsButton, ValueRow } from './ui';
+import { ErrorLine, ValueRow } from './ui';
 
-export function ServerPage(): React.ReactElement {
+function useServerInfo(): { info: ServerInfo | undefined; error: Error | null } {
   const [info, setInfo] = React.useState<ServerInfo | undefined>(loadCachedServerInfo);
   const [error, setError] = React.useState<Error | null>(null);
   React.useEffect(() => {
@@ -23,10 +20,15 @@ export function ServerPage(): React.ReactElement {
       })
       .catch((e: Error) => setError(e));
   }, []);
+  return { info, error };
+}
+
+export function ServerInfoRows(): React.ReactElement | null {
+  const { info, error } = useServerInfo();
   const tooOld = error instanceof ApiError && error.status === 404;
   const loading = info === undefined && error === null;
   return (
-    <SettingsPage title="Server" testID="settings-page-server">
+    <>
       {error ? (
         <ErrorLine
           testID="server-error"
@@ -34,7 +36,7 @@ export function ServerPage(): React.ReactElement {
         />
       ) : null}
       {tooOld ? null : (
-        <SettingsSection testID="server-info">
+        <>
           <ValueRow
             label="Running on"
             value={info?.machine}
@@ -54,21 +56,41 @@ export function ServerPage(): React.ReactElement {
             loading={loading}
             testID="server-data"
           />
-          <Row
-            title="Move server"
-            testID="server-move"
-            right={
-              <SettingsButton
-                label="Move"
-                variant="quiet"
-                disabled
-                onPress={() => undefined}
-                testID="server-move-button"
-              />
-            }
-          />
-        </SettingsSection>
+        </>
       )}
-    </SettingsPage>
+    </>
+  );
+}
+
+const when = (iso: string): string => new Date(iso).toLocaleString();
+
+export function ServerBackups(): React.ReactElement | null {
+  const { info } = useServerInfo();
+  const backup = info?.backup;
+  if (backup === undefined) return null;
+  return (
+    <>
+      <ValueRow
+        label="Backups"
+        value={backup.directory}
+        subtitle={
+          backup.onDataDisk ? 'Same disk: protects against corruption, not disk loss' : undefined
+        }
+        testID="server-backup-location"
+      />
+      <ValueRow
+        label="Last backup"
+        value={backup.lastSuccessAt ? when(backup.lastSuccessAt) : 'Never'}
+        testID="server-backup-last"
+      />
+      {backup.lastFailure ? (
+        <ValueRow
+          label="Last failure"
+          value={when(backup.lastFailure.at)}
+          subtitle={backup.lastFailure.message}
+          testID="server-backup-failure"
+        />
+      ) : null}
+    </>
   );
 }

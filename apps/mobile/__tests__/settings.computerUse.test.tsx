@@ -4,7 +4,6 @@
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { ComputerUsePage } from '../src/components/settings/ComputerUseSection';
 import {
   renderRN,
   findHost,
@@ -17,6 +16,7 @@ import {
 import { api } from '../src/api/rest';
 import { __resetRouterMock } from './stubs/expo-router';
 import { resetHosts } from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({
@@ -26,7 +26,7 @@ vi.mock('../src/api/rest', () => ({
 type R = ReturnType<typeof renderRN>;
 const mounted: R[] = [];
 async function mount(): Promise<R> {
-  const r = renderRN(<ComputerUsePage />);
+  const r = renderRN(<SettingsPageView pageId="computer" />);
   mounted.push(r);
   await flush();
   return r;

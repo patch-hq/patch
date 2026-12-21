@@ -18,7 +18,6 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ProvidersPage } from '../src/components/settings/ProvidersPage';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import {
@@ -28,6 +27,7 @@ import {
   putSettings,
   currentSettings,
 } from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/rest', () => {
   class ApiError extends Error {
@@ -78,7 +78,7 @@ function seed(acp?: (typeof WORK)[]): void {
 
 const mounted: ReactTestRenderer[] = [];
 async function open(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProvidersPage />);
+  const r = renderRN(<SettingsPageView pageId="providers" />);
   mounted.push(r);
   await flush();
   return r;

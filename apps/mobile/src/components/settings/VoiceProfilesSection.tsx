@@ -23,7 +23,7 @@ import { api } from '../../api/rest';
 import { space, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { NoticeRow } from './hostText';
-import { patchShared } from './sharedWrite';
+import { saveSettings } from './save';
 import { SettingsPage } from './SettingsPage';
 import {
   ButtonRow,
@@ -86,7 +86,7 @@ function Speakers({ preferences }: { preferences: AccountPreferences }): React.R
   const [adding, setAdding] = React.useState(false);
   const [name, setName] = React.useState('');
   const save = (next: VoiceProfile[]): Promise<boolean> =>
-    patchShared('Voice profiles', { voiceProfiles: next });
+    saveSettings('Voice profiles', { voiceProfiles: next });
 
   const add = (): void => {
     const trimmed = name.trim();
@@ -185,7 +185,7 @@ function Speakers({ preferences }: { preferences: AccountPreferences }): React.R
               testIDPrefix="voice-match-level"
               labelPrefix="How sure Patch must be of a voice"
               onSelect={(l) =>
-                void patchShared('Voice recognition', {
+                void saveSettings('Voice recognition', {
                   voiceMatchThreshold: VOICE_MATCH_LEVELS[l],
                 })
               }
@@ -224,7 +224,7 @@ function CutOffRow({ threshold }: { threshold: number }): React.ReactElement {
       setDraft(String(shown));
       return;
     }
-    if (n !== shown) void patchShared('Voice recognition', { voiceMatchThreshold: n / 100 });
+    if (n !== shown) void saveSettings('Voice recognition', { voiceMatchThreshold: n / 100 });
   };
   return (
     <Row title="Match when at least" testID="voice-match-cutoff-row" stack>

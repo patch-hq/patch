@@ -18,10 +18,10 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { ServicesPage } from '../src/components/settings/ServicesPage';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => {
@@ -63,7 +63,7 @@ function state(providerKeys = KEYS) {
 
 const mounted: ReactTestRenderer[] = [];
 async function openKeys(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ServicesPage />);
+  const r = renderRN(<SettingsPageView pageId="services" />);
   mounted.push(r);
   return r;
 }

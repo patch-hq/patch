@@ -11,7 +11,6 @@ import type { ReactTestRenderer } from 'react-test-renderer';
 import { act } from 'react-test-renderer';
 import { bedrockMonth, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { lightColors } from '../src/lib/theme';
-import { ProvidersPage } from '../src/components/settings/ProvidersPage';
 import {
   renderRN,
   findHost,
@@ -30,6 +29,7 @@ import {
   seedSettings,
   putSettings,
 } from './testUtils/settingsFixtures';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: vi.fn(() => ({ send })) }));
@@ -84,7 +84,7 @@ function shared(claude = [WORK, PERSONAL], strategy: 'priority' | 'round-robin' 
 
 const mounted: ReactTestRenderer[] = [];
 async function render(): Promise<ReactTestRenderer> {
-  const r = renderRN(<ProvidersPage />);
+  const r = renderRN(<SettingsPageView pageId="providers" />);
   mounted.push(r);
   await flush();
   return r;

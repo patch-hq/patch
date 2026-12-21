@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import { type ChatRow } from '@patch/client';
 import { space, useTheme } from '../../lib/theme';
 import { toggleDisabled } from '../../lib/chatMeta';
-import { ManagerOptions } from '../settings/PreferenceSections';
+import { PageSections } from '../settings/PageView';
 import { Group } from '../ui/Group';
 import { Row } from '../ui/Row';
 
@@ -50,7 +50,7 @@ export function ManagerBar({
           nestedScrollEnabled
           style={{ maxHeight: 360, marginTop: space.sm }}
         >
-          <ManagerOptions />
+          <PageSections pageId="manager" />
         </ScrollView>
       ) : null}
     </View>

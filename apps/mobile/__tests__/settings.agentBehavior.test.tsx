@@ -10,8 +10,6 @@ import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { AgentPage } from '../src/components/settings/AgentBehaviorSection';
-import { ProviderSettingsPage } from '../src/components/settings/ProviderSettingsSection';
 import {
   renderRN,
   findHost,
@@ -32,6 +30,7 @@ import {
   putSettings,
 } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const send = vi.fn();
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send }) }));
@@ -70,14 +69,14 @@ async function pick(r: R, picker: string, id: string): Promise<void> {
 }
 
 async function renderProviderSettings(): Promise<R> {
-  const r = mount(<ProviderSettingsPage />);
+  const r = mount(<SettingsPageView pageId="provider-settings" />);
   await flush();
   return r;
 }
 
 /** Render the Agent page and let the model catalogue settle. */
 async function renderAgent(): Promise<R> {
-  const r = mount(<AgentPage />);
+  const r = mount(<SettingsPageView pageId="agent" />);
   await flush();
   return r;
 }

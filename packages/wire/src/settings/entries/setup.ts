@@ -32,7 +32,6 @@ export const SETUP_ENTRIES = {
   }),
 
   'provider-keys': custom({ label: 'Keys' }),
-  'anthropic-workspace': custom({ label: 'Anthropic workspace' }),
 
   'mcp-builtin': custom({ label: 'Patch tools' }),
   'mcp-servers': custom({ label: 'Servers' }),

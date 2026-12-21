@@ -6,8 +6,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Hook } from '@patch/wire/hooks';
-import { HooksPage } from '../src/components/settings/HooksSection';
-import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
+import { SETTINGS_PAGES, settingsPage } from '@patch/wire/settings';
 import {
   renderRN,
   findHost,
@@ -25,6 +24,7 @@ import { __resetRouterMock } from './stubs/expo-router';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { toastText } from './helpers/errorTitle';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
 vi.mock('../src/api/rest', () => ({
@@ -65,7 +65,7 @@ type R = ReturnType<typeof renderRN>;
 const mounted: R[] = [];
 const get = (r: R, id: string) => findHost(r.root, byTestId(id));
 async function mount(): Promise<R> {
-  const r = renderRN(<HooksPage />);
+  const r = renderRN(<SettingsPageView pageId="hooks" />);
   mounted.push(r);
   await flush();
   return r;

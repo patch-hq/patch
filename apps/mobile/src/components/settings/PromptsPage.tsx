@@ -27,8 +27,7 @@ import { SettingsSection } from '../SettingsSection';
 import { Row } from '../ui/Row';
 import { StateChip } from '../ui/StateChip';
 import { NoticeRow } from './hostText';
-import { SettingsPage } from './SettingsPage';
-import { savePrompts } from './sharedWrite';
+import { savePrompts } from './save';
 import { Chips, Field, SettingsButton, WithSettings } from './ui';
 
 type Filter = 'All' | 'Edited';
@@ -37,13 +36,11 @@ const SHOWN = 3;
 
 const ROWS = promptRows();
 
-export function PromptsPage(): React.ReactElement {
+export function PromptsEditor(): React.ReactElement {
   return (
-    <SettingsPage title="Prompts" testID="settings-prompts-page">
-      <WithSettings testID="prompts-loading">
-        {(data) => <PromptsBody overrides={data.preferences.promptOverrides} />}
-      </WithSettings>
-    </SettingsPage>
+    <WithSettings testID="prompts-loading">
+      {(data) => <PromptsBody overrides={data.preferences.promptOverrides} />}
+    </WithSettings>
   );
 }
 
