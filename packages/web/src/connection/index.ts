@@ -9,6 +9,7 @@ import {
   registerTaskEvents,
   registerReportEvents,
   registerViewPositionEvents,
+  registerListViewEvents,
   usePresenceStore,
 } from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
@@ -37,6 +38,7 @@ export function createWebConnection(): Connection {
   registerTaskEvents(conn);
   registerReportEvents(conn);
   registerViewPositionEvents(conn);
+  registerListViewEvents(conn);
   registerBrowserEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);

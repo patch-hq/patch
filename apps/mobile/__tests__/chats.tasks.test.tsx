@@ -2,6 +2,7 @@
 // ChatsScreen: areas, tasks, their chats, the tick with its Undo window,
 // Unsorted, the add fields, and the load error.
 
+import { useListViewStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -23,7 +24,6 @@ import {
   TASK_UNDO_MS,
   type ChatRow,
 } from '@patch/client';
-import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
@@ -98,7 +98,7 @@ beforeEach(() => {
     // Filed in a task but archived: drawn where archived chats are, not under it.
     row('c9', { status: 'archived' }),
   ]);
-  useUiStore.setState({ attentionOnly: false, stateFilter: 'all', grouping: 'tasks' });
+  useListViewStore.setState({ filter: 'all', grouping: 'tasks', owed: {} });
   usePresenceStore.setState({
     connection: 'connected',
     hostOnline: true,
@@ -208,7 +208,7 @@ describe('Tasks grouping — the list', () => {
     useChatStore
       .getState()
       .hydrate([row('c1', { chatStatus: { state: 'failed', since: 0 } }), row('c2'), row('c3')]);
-    useUiStore.setState({ stateFilter: 'failed' });
+    useListViewStore.setState({ filter: 'failed' });
     const r = renderRN(<ChatsScreen />);
     expect(queryHost(r.root, byTestId('task-veg'))).not.toBeNull();
     expect(queryHost(r.root, byTestId('task-sheet'))).toBeNull();

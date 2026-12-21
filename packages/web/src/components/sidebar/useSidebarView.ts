@@ -14,7 +14,9 @@ import {
 } from '../../lib/chatGroups.js';
 import {
   groupByStatus,
+  listFilterParts,
   matchesStateFilter,
+  useListViewStore,
   type SidebarGrouping,
   type StatusGroup,
 } from '@patch/client';
@@ -67,8 +69,8 @@ function useHeldGroups(): {
   releaseOrder: () => void;
 } {
   const chats = useChatList();
-  const chatSort = useUiStore((s) => s.chatSort);
-  const groupSort = useUiStore((s) => s.groupSort);
+  const chatSort = useListViewStore((s) => s.chatSort);
+  const groupSort = useListViewStore((s) => s.groupSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const folderOrder = useUiStore((s) => s.folderOrder);
   const fresh = useMemo(
@@ -108,8 +110,7 @@ function useHeldGroups(): {
  * in view, and the queue keeps it until a reply hands it back to the agent.
  */
 function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: boolean } {
-  const attentionOnly = useUiStore((s) => s.attentionOnly);
-  const stateFilter = useUiStore((s) => s.stateFilter);
+  const { attentionOnly, stateFilter } = listFilterParts(useListViewStore((s) => s.filter));
   const activeChatId = useFocusedChatId();
   const activeIsWorking = useChatStore(
     (s) => activeChatId !== null && isRunning(s.chats[activeChatId]),
@@ -151,10 +152,10 @@ export function useSidebarView(searching: boolean): SidebarModel {
   const { view, attentionOnly } = useFilteredView(grouped);
   const tasksOn = useExperimental('experimentalTasks');
   const grouping = effectiveGrouping(
-    useUiStore((s) => s.grouping),
+    useListViewStore((s) => s.grouping),
     tasksOn,
   );
-  const stateFilter = useUiStore((s) => s.stateFilter);
+  const filtering = useListViewStore((s) => s.filter !== 'all');
   const folded = useUiStore((s) => s.collapsedFolders);
   const taskAreas = useTasksStore((s) => s.areas);
   const taskList = useTasksStore((s) => s.tasks);
@@ -164,8 +165,8 @@ export function useSidebarView(searching: boolean): SidebarModel {
   // not read as the filter missing it.
   const soleProject = view.folders.length <= 1;
   const collapsed = useMemo(
-    () => (attentionOnly || stateFilter !== 'all' || soleProject ? [] : folded),
-    [attentionOnly, stateFilter, folded, soleProject],
+    () => (filtering || soleProject ? [] : folded),
+    [filtering, folded, soleProject],
   );
 
   const statusGroups = useMemo(

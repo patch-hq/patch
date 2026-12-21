@@ -5526,6 +5526,71 @@ export const ViewPositionUpdatedEvent = z
   .strict();
 export type ViewPositionUpdatedEvent = z.infer<typeof ViewPositionUpdatedEvent>;
 
+/** Which chats the list shows: everything, the Unread queue, or one state. */
+export const ListFilter = z.enum(['all', 'unread', 'ready', 'working', 'waiting', 'failed']);
+export type ListFilter = z.infer<typeof ListFilter>;
+
+/** How the list's active chats are grouped. */
+export const ListGrouping = z.enum(['project', 'status', 'tasks']);
+export type ListGrouping = z.infer<typeof ListGrouping>;
+
+/** How chats order within a group (spec/14 § Sidebar ordering). */
+export const ListChatSort = z.enum(['recent', 'created', 'name', 'manual']);
+export type ListChatSort = z.infer<typeof ListChatSort>;
+
+/** How the groups order; `same-as-chats` follows `ListChatSort`. */
+export const ListGroupSort = z.enum(['recent', 'created', 'name', 'manual', 'same-as-chats']);
+export type ListGroupSort = z.infer<typeof ListGroupSort>;
+
+/**
+ * How the chat list is shown, one choice for the whole account so every
+ * surface opens on the same view (spec/05 § List view).
+ */
+export const ListView = z
+  .object({
+    filter: ListFilter,
+    grouping: ListGrouping,
+    chatSort: ListChatSort,
+    groupSort: ListGroupSort,
+  })
+  .strict();
+export type ListView = z.infer<typeof ListView>;
+
+/** A surface's own copy: the last view, and the changes the server has not yet answered with. */
+export const ListViewStored = z.object({ view: ListView, owed: ListView.partial() }).strict();
+export type ListViewStored = z.infer<typeof ListViewStored>;
+
+export const DEFAULT_LIST_VIEW: ListView = {
+  filter: 'all',
+  grouping: 'project',
+  chatSort: 'recent',
+  groupSort: 'same-as-chats',
+};
+
+/** Surface → server: the parts of the list view the user just changed. */
+export const ListViewSetEvent = z
+  .object({
+    type: z.literal('list_view.set'),
+    filter: ListFilter.optional(),
+    grouping: ListGrouping.optional(),
+    chatSort: ListChatSort.optional(),
+    groupSort: ListGroupSort.optional(),
+  })
+  .strict();
+export type ListViewSetEvent = z.infer<typeof ListViewSetEvent>;
+
+/** Server → every surface: the account's list view, on connect and after every change. */
+export const ListViewUpdatedEvent = z
+  .object({
+    type: z.literal('list_view.updated'),
+    filter: ListFilter,
+    grouping: ListGrouping,
+    chatSort: ListChatSort,
+    groupSort: ListGroupSort,
+  })
+  .strict();
+export type ListViewUpdatedEvent = z.infer<typeof ListViewUpdatedEvent>;
+
 /**
  * A not-yet-sent NEW chat (spec/14 § New chat drafts): folder + host + model
  * + text. Server-owned exactly like composer drafts — one account-wide set,
@@ -11593,6 +11658,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   ComposerDraftAttachmentsListEvent,
   ViewPositionSetEvent,
   ViewPositionUpdatedEvent,
+  ListViewSetEvent,
+  ListViewUpdatedEvent,
   NewChatDraftSetEvent,
   NewChatDraftRemoveEvent,
   NewChatDraftUpdatedEvent,
@@ -11961,6 +12028,8 @@ export const EVENT_SCHEMAS = {
   'composer_draft.attachments_list': ComposerDraftAttachmentsListEvent,
   'view_position.set': ViewPositionSetEvent,
   'view_position.updated': ViewPositionUpdatedEvent,
+  'list_view.set': ListViewSetEvent,
+  'list_view.updated': ListViewUpdatedEvent,
   'new_chat_draft.set': NewChatDraftSetEvent,
   'new_chat_draft.remove': NewChatDraftRemoveEvent,
   'new_chat_draft.updated': NewChatDraftUpdatedEvent,

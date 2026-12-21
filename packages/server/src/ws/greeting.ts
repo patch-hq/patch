@@ -7,6 +7,7 @@ import type { NewChatDraftStore } from '../new-chat-drafts.js';
 import type { TaskStore } from '../tasks.js';
 import type { ReportStore } from '../reports.js';
 import type { ViewPositionStore } from '../view-position.js';
+import type { ListViewStore } from '../list-view.js';
 import type { HostPresence } from './host-presence.js';
 import type { HostReports } from './host-reports.js';
 import type { CallRelay } from './call-relay.js';
@@ -19,6 +20,7 @@ export interface GreetingDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'list'>;
   composerAttachments?: Pick<DraftAttachmentStore, 'list'>;
   viewPosition?: Pick<ViewPositionStore, 'get'>;
+  listView?: Pick<ListViewStore, 'get'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'list'>;
   tasks?: Pick<TaskStore, 'state'>;
   agentReports?: Pick<ReportStore, 'state'>;
@@ -76,6 +78,7 @@ export function sendGreeting(
   }
   const viewPosition = deps.viewPosition?.get();
   if (viewPosition) send({ type: 'view_position.updated', ...viewPosition });
+  if (deps.listView) send({ type: 'list_view.updated', ...deps.listView.get() });
   if (deps.newChatDrafts) send({ type: 'new_chat_draft.list', drafts: deps.newChatDrafts.list() });
   if (deps.tasks) send(deps.tasks.state());
   if (deps.agentReports) send(deps.agentReports.state());

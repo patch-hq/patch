@@ -4,6 +4,7 @@
 // ChatsScreen: picking a view, starting/removing a batch member, and the
 // Unread filter's FIFO ordering + the "held row" release-on-navigate rule.
 
+import { useListViewStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
@@ -26,13 +27,13 @@ import {
   usePreferencesStore,
 } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
-import { useUiStore } from '../src/stores/uiStore';
 import { __resetRouterMock } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
 import { mockClientApi } from './testUtils/mockClientApi';
+import '../src/lib/outbox';
 
 vi.mock('../src/lib/voiceNote', () => ({
   startVoiceNote: vi.fn(),
@@ -112,7 +113,7 @@ beforeEach(() => {
   seedSettings({ preferences: { ...DEFAULT_SHARED_SETTINGS, ...EXPERIMENTAL_ON } });
   useChatStore.getState()._reset();
   useBatchStore.getState()._reset();
-  useUiStore.setState({ attentionOnly: false, stateFilter: 'all' });
+  useListViewStore.setState({ filter: 'all', owed: {} });
   usePresenceStore.setState({
     connection: 'connected',
     hostOnline: true,
@@ -170,23 +171,21 @@ describe('Chats tab view row', () => {
     expect(useBatchStore.getState().mode).toBe('regular');
   });
 
-  it('picking Unread sets attentionOnly and clears any state filter/batch mode', () => {
-    useUiStore.setState({ stateFilter: 'working' });
+  it('picking Unread sets the Unread filter and clears batch mode', () => {
+    useListViewStore.setState({ filter: 'working' });
     const r = renderRN(<ChatsScreen />);
     selectView(r, 'unread');
-    expect(useUiStore.getState().attentionOnly).toBe(true);
-    expect(useUiStore.getState().stateFilter).toBe('all');
+    expect(useListViewStore.getState().filter).toBe('unread');
     expect(useBatchStore.getState().mode).toBe('regular');
   });
 
   it.each(['working', 'waiting', 'failed'] as const)(
     'picking %s sets the state filter and clears Unread/batch',
     (value) => {
-      useUiStore.setState({ attentionOnly: true });
+      useListViewStore.setState({ filter: 'unread' });
       const r = renderRN(<ChatsScreen />);
       selectView(r, value);
-      expect(useUiStore.getState().stateFilter).toBe(value);
-      expect(useUiStore.getState().attentionOnly).toBe(false);
+      expect(useListViewStore.getState().filter).toBe(value);
       expect(useBatchStore.getState().mode).toBe('regular');
     },
   );

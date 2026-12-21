@@ -8,7 +8,7 @@
 import { useChatList } from '../lib/chatRows.js';
 import { useMemo, type JSX } from 'react';
 import { ChevronRight, Compass, Layers } from 'lucide-react';
-import { type ChatRow, useBatchView, useExperimental } from '@patch/client';
+import { type ChatRow, useBatchView, useExperimental, useListViewStore } from '@patch/client';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -23,9 +23,9 @@ export function MiniSidebar(): JSX.Element {
   const { running: batchRunning } = useBatchView();
 
   const experimental = useExperimental('experimentalManager');
-  const chatSort = useUiStore((s) => s.chatSort);
+  const chatSort = useListViewStore((s) => s.chatSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
-  const groupSort = useUiStore((s) => s.groupSort);
+  const groupSort = useListViewStore((s) => s.groupSort);
   const grouped = useMemo(
     () => groupChats(chats, { chatSort, groupSort, manualOrder }),
     [chats, chatSort, groupSort, manualOrder],
