@@ -13,8 +13,6 @@ const SURFACES = [join(ROOT, 'packages/web/src'), join(ROOT, 'apps/mobile/src')]
 const OWNED: Record<string, string> = {
   relativeTime: 'lib/relativeTime',
   formatDuration: 'lib/duration',
-  BLOCKING_ATTEMPT_THRESHOLD: 'lib/diagnosticsView',
-  diagnosticsHeadline: 'lib/diagnosticsView',
   useChatLookup: 'lib/useChatLookup',
   continuationChange: 'lib/continuation',
   chatsInProject: 'lib/snooze',

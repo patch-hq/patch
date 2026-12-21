@@ -36,7 +36,6 @@ export * from './lib/questionCountdown.js';
 export * from './lib/hostUpdates.js';
 export * from './lib/snooze.js';
 export * from './lib/useChatLookup.js';
-export * from './lib/diagnosticsView.js';
 export * from './lib/link.js';
 export * from './lib/usePendingConfirm.js';
 export * from './stores/modelCatalogStore.js';
