@@ -13,6 +13,7 @@ import {
   statusOf,
   useChatRow,
   useChatIdIn,
+  useChatList,
   useChatRows,
   useChatRowsOf,
   useChatStore,
@@ -363,6 +364,23 @@ describe('reading some rows', () => {
     act(() => store().patchRow('c1', { name: 'renamed' }));
     act(() => tree.unmount());
     expect(seen.at(-1)).toBe('renamed');
+  });
+
+  it('lists every row, taken again when one moves', () => {
+    act(() => store().hydrate([row('c1'), row('c2')]));
+    const seen: string[][] = [];
+    const Probe = () => {
+      seen.push(useChatList().map((r) => r.chatId));
+      return null;
+    };
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(createElement(Probe));
+    });
+    act(() => store().patchRow('c2', { name: 'renamed' }));
+    act(() => tree.unmount());
+    expect(seen.at(0)).toEqual(['c1', 'c2']);
+    expect(seen.length).toBe(2);
   });
 
   it('finds the chat in a folder on the same host, not on another', () => {

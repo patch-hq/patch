@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { act, create } from 'react-test-renderer';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   addressWordOrNull,
@@ -8,6 +10,7 @@ import {
   providerConnectedForModel,
   requirePreferences,
   sameValue,
+  usePreference,
   usePreferencesStore,
   type AccountPreferences,
   type SettingsResponse,
@@ -158,6 +161,24 @@ describe('across starts', () => {
     expect(memory.has('patch.settings.last.v1')).toBe(false);
   });
 
+  it('a copy with nothing in it is said so and dropped', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const copy of ['null', '{}']) {
+      memory.set('patch.settings.last.v1', copy);
+      expect((await coldStart()).usePreferencesStore.getState().preferences).toBeNull();
+    }
+    expect(error).toHaveBeenCalledTimes(2);
+  });
+
+  it('a copy without shared state keeps the preferences it has', async () => {
+    memory.set('patch.settings.last.v1', JSON.stringify({ preferences: DEFAULT_SHARED_SETTINGS }));
+    const next = await coldStart();
+    expect(next.usePreferencesStore.getState()).toMatchObject({
+      preferences: DEFAULT_SHARED_SETTINGS,
+      shared: null,
+    });
+  });
+
   it('forgetting the account drops its settings from storage too', async () => {
     settings.mockResolvedValueOnce(response(1, 'mine'));
     await usePreferencesStore.getState().load();
@@ -169,6 +190,29 @@ describe('across starts', () => {
 
   it('reading a preference before any answer throws', () => {
     expect(() => requirePreferences()).toThrow('before they loaded');
+  });
+
+  it('a component reading a preference before any answer throws', () => {
+    const Probe = () =>
+      createElement(
+        'i',
+        null,
+        usePreference((p) => p.addressWord),
+      );
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => act(() => void create(createElement(Probe)))).toThrow('before they loaded');
+    error.mockRestore();
+  });
+});
+
+describe('a failed load', () => {
+  it('offers a retry that loads again', async () => {
+    settings.mockRejectedValueOnce(new Error('offline'));
+    await usePreferencesStore.getState().load();
+    settings.mockResolvedValueOnce(response(1, 'back'));
+    toasts.errors[0]!.opts!.retry!();
+    await vi.waitFor(() => expect(requirePreferences().addressWord).toBe('back'));
+    expect(usePreferencesStore.getState().error).toBeNull();
   });
 });
 

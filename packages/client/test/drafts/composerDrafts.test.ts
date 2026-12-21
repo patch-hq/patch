@@ -227,6 +227,21 @@ describe('drafts imported from an older place', () => {
     expect(JSON.parse(m.memory.get(COMPOSER_IMPORTED_KEY)!)).toEqual([]);
   });
 
+  it('are settled by what the server says of them, and an edit made first is the draft’s to send', async () => {
+    const { m, store: fresh } = await startImported();
+    fresh.applyDraftUpdated('kept', 'newer on server', 5);
+    fresh.setDraft('unknown', 'edited here');
+    fresh.applyDraftList([
+      { chatId: 'kept', text: 'newer on server', updatedAt: 5 },
+      { chatId: 'unknown', text: 'older on server', updatedAt: 1 },
+    ]);
+    expect(fresh.get('kept')).toBe('newer on server');
+    expect(fresh.get('unknown')).toBe('edited here');
+    vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS);
+    expect(m.wire.sent).toEqual([set('unknown', 'edited here')]);
+    expect(JSON.parse(m.memory.get(COMPOSER_IMPORTED_KEY)!)).toEqual([]);
+  });
+
   it('are not sent before the server has been heard', async () => {
     const { m } = await startImported();
     vi.advanceTimersByTime(DRAFT_SEND_DEBOUNCE_MS * 5);
