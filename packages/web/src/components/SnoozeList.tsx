@@ -1,9 +1,7 @@
 // The rows of the Snooze sheet: Until done, the times, Pick a time….
 
 import { Fragment, type JSX } from 'react';
-import { SNOOZE_UNTIL_COMPLETE, needsGoal, type SnoozeChoice } from '@patch/wire';
-import { chosenNow, useSnoozeChoices } from '../lib/snoozePresets.js';
-import { type ChatRow } from '@patch/client';
+import { chooseSnooze, useSnoozeChoices, type ChatRow } from '@patch/client';
 
 export function SnoozeList({
   row,
@@ -19,13 +17,6 @@ export function SnoozeList({
 }): JSX.Element {
   const choices = useSnoozeChoices();
 
-  function choose(id: SnoozeChoice['id']): void {
-    const fresh = chosenNow(id);
-    if (!fresh) return;
-    if (fresh.until === SNOOZE_UNTIL_COMPLETE && row && needsGoal(row)) onGoal();
-    else onPick(fresh.until);
-  }
-
   return (
     <div className="snooze-list">
       {choices.map((c, i) => (
@@ -34,7 +25,7 @@ export function SnoozeList({
             type="button"
             className="snooze-row"
             data-testid={`snooze-sheet-preset-${c.id}`}
-            onClick={() => choose(c.id)}
+            onClick={() => chooseSnooze(c.id, row, { onPick, onGoal })}
           >
             <span>{c.label}</span>
             <span className="snooze-row-at">{c.detail}</span>

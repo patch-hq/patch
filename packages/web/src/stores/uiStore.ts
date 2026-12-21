@@ -24,6 +24,7 @@ import {
   DEFAULT_SIDEBAR_GROUPING,
   SIDEBAR_GROUPINGS,
   type SidebarGrouping,
+  type SnoozeTarget,
   type ChatStateFilter,
 } from '@patch/client';
 import { NO_JOB_FILTER, type JobFilter } from '../lib/jobFilter.js';
@@ -708,12 +709,6 @@ export const TOAST_TTL_MS = 4000;
 /** Toasts shown at once; older ones wait behind them. */
 export const TOAST_STACK_MAX = 3;
 
-/** What the Snooze sheet is open for (spec/14 § Snooze sheet). */
-export type SnoozeSheetTarget =
-  | { kind: 'chat'; chatId: string }
-  | { kind: 'project'; folder: string; hostId: string; name: string }
-  | { kind: 'chats'; chatIds: string[] };
-
 /** The goal editor opened on a chat; `text` pre-fills a new goal, `onConfirmed` runs once it is set. */
 export interface GoalEditorTarget {
   chatId: string;
@@ -727,8 +722,8 @@ interface UiState {
   openGoalEditor(target: GoalEditorTarget): void;
   closeGoalEditor(): void;
   /** The open Snooze sheet, or `null`. Held here so it outlives the menu that opened it. */
-  snoozeSheet: SnoozeSheetTarget | null;
-  openSnoozeSheet(target: SnoozeSheetTarget): void;
+  snoozeSheet: SnoozeTarget | null;
+  openSnoozeSheet(target: SnoozeTarget): void;
   closeSnoozeSheet(): void;
   /**
    * Jobs view's expired one-off section expanded? Collapsed by default

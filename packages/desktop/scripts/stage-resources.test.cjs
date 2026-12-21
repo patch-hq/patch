@@ -1,13 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  symlinkSync,
-  writeFileSync,
-} = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const path = require('node:path');
 const { readFileSync } = require('node:fs');
@@ -108,9 +101,7 @@ test('wanted() keeps non-tarballs and darwin-arm64 tarballs', () => {
 
 test('does not carry the folder the host tarball was made from', () => {
   const r = repo(['host-latest.json', 'install.sh', 'patch-host-1-darwin-arm64.tar.gz']);
-  mkdirSync(path.join(r.repoRoot, 'dist', 'host', 'patch-host-1-darwin-arm64', 'node_modules'), {
-    recursive: true,
-  });
+  mkdirSync(path.join(r.repoRoot, 'dist', 'host', 'patch-host-1-darwin-arm64', 'node_modules'), { recursive: true });
   const staged = stage({ ...r, buildServer: fakeRelease, target: 'darwin-arm64' });
   assert.deepEqual(readdirSync(path.join(staged, 'host')).sort(), [
     'host-latest.json',
@@ -136,12 +127,11 @@ test('prunes sharp builds for other platforms, with their links, and keeps this 
   mkdirSync(path.join(pnpm, '@img+sharp-wasm32@1'));
   const removed = pruneNativeModules(server, 'darwin-arm64');
   assert.equal(removed, 12);
-  assert.deepEqual(
-    readdirSync(pnpm)
-      .filter((n) => n.startsWith('@img'))
-      .sort(),
-    ['@img+sharp-darwin-arm64@1', '@img+sharp-libvips-darwin-arm64@1', '@img+sharp-wasm32@1'],
-  );
+  assert.deepEqual(readdirSync(pnpm).filter((n) => n.startsWith('@img')).sort(), [
+    '@img+sharp-darwin-arm64@1',
+    '@img+sharp-libvips-darwin-arm64@1',
+    '@img+sharp-wasm32@1',
+  ]);
   assert.deepEqual(readdirSync(path.join(pnpm, 'sharp@1', 'node_modules', '@img')).sort(), [
     'sharp-darwin-arm64',
     'sharp-libvips-darwin-arm64',

@@ -5,8 +5,8 @@ import React from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 import { AlarmClock } from 'lucide-react-native';
 import { errorCopy, formatWakeAt } from '@patch/wire';
+import { parseCustomSnooze } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
-import { parseCustomSnooze } from '../lib/snooze';
 import { radii, space, textMin, typography, useTheme } from '../lib/theme';
 
 export function SnoozeCustomStep({

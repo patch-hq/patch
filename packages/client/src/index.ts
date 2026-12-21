@@ -17,6 +17,7 @@ export * from './lib/duration.js';
 export * from './lib/useDelegateHistory.js';
 export * from './lib/connectionBanner.js';
 export * from './lib/hostUpdates.js';
+export * from './lib/snooze.js';
 export * from './lib/useChatLookup.js';
 export * from './lib/diagnosticsView.js';
 export * from './stores/outageStore.js';

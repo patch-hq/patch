@@ -22,6 +22,7 @@ import {
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api, ApiError } from '../api/rest.js';
+import { api as clientApi } from '@patch/client';
 import { SPECIAL_THREAD_IDS, DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import * as newWindow from '../lib/newWindow.js';
 import { __setAudioOpenerForTests } from '../lib/callDriver.js';
@@ -1302,7 +1303,7 @@ describe('Sidebar', () => {
         lastUpdated: 4,
       }),
     ]);
-    const snoozeSpy = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    const snoozeSpy = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/snz'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-30-minutes'));
@@ -1328,7 +1329,7 @@ describe('Sidebar', () => {
         lastUpdated: 1,
       }),
     ]);
-    const snoozeSpy = vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
+    const snoozeSpy = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/untilc'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-until-done'));
@@ -1344,7 +1345,7 @@ describe('Sidebar', () => {
         rowFixture({ chatId: 't1', folder: '/home/tom/projects/fail-snz', lastUpdated: 2 }),
         rowFixture({ chatId: 't2', folder: '/home/tom/projects/fail-snz', lastUpdated: 1 }),
       ]);
-    vi.spyOn(api, 'snoozeChat').mockImplementation((chatId: string) =>
+    vi.spyOn(clientApi, 'snoozeChat').mockImplementation((chatId: string) =>
       chatId === 't2' ? Promise.reject(new Error('offline')) : Promise.resolve(undefined as never),
     );
     renderInRouter();

@@ -58,4 +58,6 @@ const distDir = path.join(DESKTOP_DIR, 'dist');
 fs.mkdirSync(distDir, { recursive: true });
 const payload = { ...info, signed };
 fs.writeFileSync(path.join(distDir, 'build-info.json'), JSON.stringify(payload, null, 2) + '\n');
-console.log(`[write-build-info] ${payload.version} / ${payload.gitSha} / signed=${payload.signed}`);
+console.log(
+  `[write-build-info] ${payload.version} / ${payload.gitSha} / signed=${payload.signed}`,
+);

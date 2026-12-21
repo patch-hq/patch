@@ -1,45 +1,14 @@
-// Applying a snooze on the phone (spec/04 § Snooze): the rules live in `@patch/wire`;
-// this supplies the store, the request, the toast and the move off the open chat.
+// What a snooze does on the phone beyond the shared flow: the toast with Undo and the move off the open chat.
 
-import {
-  isReservedSpecialThread,
-  runSnooze,
-  type SnoozeGoalDeps,
-  type SnoozeRequest,
-} from '@patch/wire';
-import type { ChatRow } from '@patch/client';
-import type { Project } from '../stores/rosterIndex';
+import { runSnooze, type SnoozeGoalDeps, type SnoozeRequest } from '@patch/wire';
+import { snoozeDeps as shared } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
-import { api } from '../api/rest';
 import { navigateAfterSnooze } from './snoozeNav';
 
-export function snoozeDeps(): SnoozeGoalDeps {
-  return {
-    request: (chatId, until, setId, waitForSet) => api.snoozeChat(chatId, until, setId, waitForSet),
+export const snoozeDeps = (): SnoozeGoalDeps =>
+  shared({
     toast: (title, undo) => useUiStore.getState().pushSnoozeToast(title, undo),
-    error: (title, detail) => useUiStore.getState().pushError(title, { detail }),
-    leave: (chatIds) => navigateAfterSnooze(chatIds),
-    setGoal: (chatId, goals) => api.setGoal(chatId, goals),
-  };
-}
+    leave: navigateAfterSnooze,
+  });
 
-export function snooze(req: SnoozeRequest): void {
-  void runSnooze(snoozeDeps(), req);
-}
-
-/**
- * Every chat a project snooze reaches: the project's chats that are not special
- * threads and not archived or deleted — snoozed and pinned ones included.
- */
-export function chatsInProject(all: ChatRow[], { folder, hostId }: Project): ChatRow[] {
-  return all
-    .filter(
-      (c) =>
-        c.folder === folder &&
-        c.hostId === hostId &&
-        !isReservedSpecialThread(c.chatId) &&
-        c.status !== 'archived' &&
-        (c.status as string) !== 'deleted',
-    )
-    .sort((a, b) => b.lastUpdated - a.lastUpdated || (a.chatId < b.chatId ? -1 : 1));
-}
+export const snooze = (req: SnoozeRequest): void => void runSnooze(snoozeDeps(), req);

@@ -64,32 +64,6 @@ export function isSpecialThread(chatId: string): boolean {
 }
 
 /**
- * Every chat in `folder` that an "archive all in project" would move
- * (spec/14 § Sidebar → Folders). Deliberately NOT `grouped.folders[].rows`:
- * `groupChats` buckets pinned and snoozed chats out before the folder list is
- * built, so the drawn rows are only the part of the project that happens to be
- * listed under its header. Archiving just those leaves the pinned and snoozed
- * ones behind — the project looks half-archived, which reads as the archive
- * having silently failed.
- *
- * Excluded: special threads (can't be archived — spec/06), already-archived
- * chats (nothing to do) and soft-deleted chats (cold storage; archiving them
- * would drag them back out of Deleted).
- */
-export function chatsInProject(all: ChatRow[], folder: string, hostId: string): ChatRow[] {
-  return all
-    .filter(
-      (c) =>
-        c.folder === folder &&
-        c.hostId === hostId &&
-        !isSpecialThread(c.chatId) &&
-        c.status !== 'archived' &&
-        c.status !== 'deleted',
-    )
-    .sort((a, b) => b.lastUpdated - a.lastUpdated || cmpId(a, b));
-}
-
-/**
  * How the active list is ordered (spec/14 § Sidebar ordering). `recent` is the
  * time of the last message the user sent (or the chat's creation if they never
  * have) — the only key an agent reply cannot move. `created` is when the chat

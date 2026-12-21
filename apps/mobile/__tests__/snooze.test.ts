@@ -1,26 +1,14 @@
-// Phone-side snooze helpers (spec/04 § Snooze): the typed custom time, the "is this chat
+// Phone-side snooze helpers (spec/04 § Snooze): the "is this chat
 // snoozed" derivation and the compact wake time for a row. The rows of the sheet and
 // their resolution are tested in @patch/wire.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { formatWakeTimeCompact, parseCustomSnooze } from '../src/lib/snooze';
+import { formatWakeTimeCompact } from '../src/lib/snooze';
 import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import { isSnoozed } from '@patch/client';
 
 afterEach(() => {
   vi.useRealTimers();
-});
-
-describe('parseCustomSnooze', () => {
-  const now = new Date(2026, 9, 15, 12, 0, 0).getTime();
-  it('parses a local date and time', () => {
-    expect(parseCustomSnooze('2026-10-16 09:30', now)).toBe(new Date(2026, 9, 16, 9, 30).getTime());
-  });
-  it('rejects malformed, impossible and past input', () => {
-    expect(() => parseCustomSnooze('tomorrow', now)).toThrow(/YYYY-MM-DD/);
-    expect(() => parseCustomSnooze('2026-02-31 09:00', now)).toThrow(/does not exist/);
-    expect(() => parseCustomSnooze('2026-10-15 11:00', now)).toThrow(/future/);
-  });
 });
 
 describe('isSnoozed', () => {

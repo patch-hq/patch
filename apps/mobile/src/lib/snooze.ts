@@ -1,22 +1,7 @@
-// Phone-side snooze formats (spec/04 § Snooze). The sheet's rows and the apply path are in
-// `@patch/wire`; Custom is typed as `YYYY-MM-DD HH:mm` (no native date picker, which would
-// need a new APK, spec/15 § Row tools).
+// Phone-side snooze formats (spec/04 § Snooze): wake times sized for a row's timestamp slot.
 
 import { formatWakeAt, isSnoozeUntilComplete } from '@patch/wire';
 import { compactTime } from './compactTime';
-
-/** Parses a typed local `YYYY-MM-DD HH:mm`; throws on malformed or past input (no fallback). */
-export function parseCustomSnooze(text: string, now: number = Date.now()): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})$/.exec(text.trim());
-  if (!m) throw new Error('enter a date and time as YYYY-MM-DD HH:mm');
-  const [y, mo, d, h, mi] = m.slice(1).map(Number) as [number, number, number, number, number];
-  const at = new Date(y, mo - 1, d, h, mi, 0, 0);
-  if (at.getMonth() !== mo - 1 || at.getDate() !== d || h > 23 || mi > 59) {
-    throw new Error('that date or time does not exist');
-  }
-  if (at.getTime() <= now) throw new Error('pick a time in the future');
-  return at.getTime();
-}
 
 /**
  * Wake time sized for a row's right-hand timestamp slot (`compactTime`);

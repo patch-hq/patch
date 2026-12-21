@@ -3,6 +3,7 @@
 import { useState, type JSX } from 'react';
 import { Clock } from 'lucide-react';
 import { errorCopy, formatWakeAt } from '@patch/wire';
+import { parseCustomSnooze } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { DateTimeField } from './DateTimeField.js';
 
@@ -19,8 +20,11 @@ export function SnoozeCustomStep({ onSnooze }: { onSnooze: (until: number) => vo
   const at = new Date(value).getTime();
 
   function submit(): void {
-    if (at <= Date.now()) useUiStore.getState().pushError(errorCopy.title('timeInPast'));
-    else onSnooze(at);
+    try {
+      onSnooze(parseCustomSnooze(value));
+    } catch (e) {
+      useUiStore.getState().pushError(errorCopy.title('chooseTime'), { detail: e as Error });
+    }
   }
 
   return (
