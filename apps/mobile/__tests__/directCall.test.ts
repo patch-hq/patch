@@ -303,7 +303,12 @@ describe('direct call refusals and pause', () => {
     const pushError = vi.spyOn(useUiStore.getState(), 'pushError');
     vi.mocked(startVoiceAudioService).mockClear();
     const { mic } = fakeMic();
-    await start('c1', { mod: fakeModule().mod, mic, micPermission: async () => false });
+    await start('c1', {
+      mod: fakeModule().mod,
+      mic,
+      micPermission: async () => false,
+      post: (async () => ({})) as never,
+    });
     // The service is a microphone foreground service: starting it without the
     // permission makes Android kill the app.
     expect(startVoiceAudioService).not.toHaveBeenCalled();
