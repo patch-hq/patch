@@ -6,15 +6,14 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderRN, flush } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { api, useChatStore, usePresenceStore } from '@patch/client';
 import { __setLocalSearchParams } from './stubs/expo-router';
 
-const getChat = vi.hoisted(() => vi.fn());
+const getChat = vi.spyOn(api, 'getChat');
 const startVoiceCall = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/rest', async (orig) => ({
   ...(await orig<typeof import('../src/api/rest')>()),
   api: {
-    getChat,
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
   },

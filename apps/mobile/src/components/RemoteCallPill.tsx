@@ -8,8 +8,7 @@ import { Pressable, Text, View } from 'react-native';
 import { Phone } from 'lucide-react-native';
 import { theSurface } from '@patch/wire/call-model';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore';
-import { useChatStore } from '@patch/client';
-import { useChatLookup } from '../lib/chatLookup';
+import { useChatLookup, useChatStore } from '@patch/client';
 import type { CallRecord } from '@patch/wire/call-model';
 import { endRemoteCall, switchCallHere } from '../lib/voiceCall';
 import { mySurfaceId } from '../lib/callSurface';
@@ -35,12 +34,7 @@ export function RemoteCallPill(): React.ReactElement | null {
 function RemoteCall({ remote }: { remote: CallRecord }): React.ReactElement {
   const colors = useTheme();
   const row = useChatStore((s) => s.chats[remote.chatId]);
-  const lookup = useChatLookup(remote.chatId);
-  const failed = lookup.phase === 'failed' ? lookup.message : null;
-  React.useEffect(() => {
-    if (failed !== null)
-      console.error(`call pill: could not look up chat ${remote.chatId}: ${failed}`);
-  }, [failed, remote.chatId]);
+  useChatLookup(remote.chatId);
   const name =
     row === undefined && remote.chatId !== SPECIAL_THREAD_IDS.manager
       ? null

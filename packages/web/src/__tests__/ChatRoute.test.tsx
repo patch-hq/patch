@@ -22,6 +22,7 @@ import {
   usePresenceStore,
   useToolsStore,
   usePreferencesStore,
+  api as clientApi,
 } from '@patch/client';
 import { resetOutbox, sendMessage } from '../lib/outbox.js';
 import { setActiveWs } from '../api/ws.js';
@@ -5069,7 +5070,7 @@ describe('ChatRoute regression', () => {
   // look the same: the roster hasn't landed (transient, no actions), and the
   // roster HAS landed without it (a real answer, with a way out).
   describe('unknown chat', () => {
-    const getChat = vi.mocked(api.getChat);
+    const getChat = vi.spyOn(clientApi, 'getChat');
 
     function summaryRow(chatId: string): ChatSummaryRow {
       return {
@@ -5097,18 +5098,16 @@ describe('ChatRoute regression', () => {
       getChat.mockReset();
     });
 
-    it('shows the loading state and looks nothing up while the roster is still in flight', () => {
-      // `_reset()` in the outer beforeEach leaves `hydrated: false`.
+    it('shows the loading state while the lookup is in flight', () => {
+      getChat.mockReturnValue(new Promise(() => undefined));
       renderChat('c-unknown');
       expect(screen.getByTestId('chat-main-loading')).toBeInTheDocument();
       expect(screen.queryByTestId('chat-main-empty')).toBeNull();
       expect(screen.queryByTestId('chat-missing-retry')).toBeNull();
-      expect(getChat).not.toHaveBeenCalled();
     });
 
-    it('looks the chat up by id once the roster has landed without it', async () => {
+    it('looks the chat up by id when the roster holds no row for it', async () => {
       getChat.mockRejectedValue(new ApiError(404, 'chat not found: c-unknown', null));
-      useChatStore.getState().hydrate([]);
       renderChat('c-unknown');
       await waitFor(() => expect(getChat).toHaveBeenCalledWith('c-unknown'));
     });

@@ -1,4 +1,5 @@
-// Owns the account-level lists and settings the server sends whole and re-sends on change. Anything
+// Owns the account-level lists and settings the server sends whole and re-sends on change; the
+// settings are read on every greeting, so there is one trigger for loading them. Anything
 // that reacts to one learns of it from the store, not the event.
 
 import type { Connection } from '../connection/connection.js';
@@ -8,6 +9,7 @@ import { usePreferencesStore } from '../stores/preferencesStore.js';
 import { useTimersStore } from '../stores/timersStore.js';
 
 export function registerAccountStateEvents(conn: Connection): void {
+  conn.onLink({ authenticated: () => void usePreferencesStore.getState().load() });
   conn.own('settings.changed', (event) =>
     usePreferencesStore.getState().apply({
       version: event.version,
