@@ -1,24 +1,21 @@
 import {
-  SNOOZE_UNTIL_COMPLETE,
   count,
   errorCopy,
   isReservedSpecialThread,
-  needsGoal,
   snoozeChoices,
   type SnoozeChoice,
-  type SnoozeGoalDeps,
+  type SnoozeDeps,
 } from '@patch/wire';
 import type { ChatRow } from '../chat/row.js';
 import { platform } from '../platform.js';
 import { api } from '../rest/endpoints/index.js';
 import { usePreference, requirePreferences } from '../stores/preferencesStore.js';
 
-export type SnoozeStep = 'list' | 'custom' | 'goal';
+export type SnoozeStep = 'list' | 'custom';
 
 export const SNOOZE_TITLES: Record<SnoozeStep, string> = {
   list: 'Snooze',
   custom: 'Pick a time',
-  goal: 'Set goal to snooze',
 };
 
 /** What the Snooze sheet is open for (spec/14 § Snooze sheet). */
@@ -52,21 +49,20 @@ export function snoozeTargetRows(chats: Record<string, ChatRow>, target: SnoozeT
   return ids.flatMap((id) => (chats[id] ? [chats[id]] : []));
 }
 
-/** What the sheet says it is snoozing, and whether the request is one chat or a set. */
+/** What the sheet says it is snoozing. */
 export function describeSnoozeTarget(
   target: SnoozeTarget,
   rows: readonly ChatRow[],
   titleOf: (row: ChatRow) => string,
-): { name: string; subtitle: string; scope: 'chat' | 'set'; single: ChatRow | null } {
+): { name: string; subtitle: string } {
   if (target.kind === 'chat') {
-    const single = rows[0] ?? null;
-    const name = single ? titleOf(single) : '';
-    return { name, subtitle: name, scope: 'chat', single };
+    const name = rows[0] ? titleOf(rows[0]) : '';
+    return { name, subtitle: name };
   }
   const chats = count(rows.length, 'chat');
   return target.kind === 'project'
-    ? { name: target.name, subtitle: `${target.name} · ${chats}`, scope: 'set', single: null }
-    : { name: chats, subtitle: chats, scope: 'set', single: null };
+    ? { name: target.name, subtitle: `${target.name} · ${chats}` }
+    : { name: chats, subtitle: chats };
 }
 
 function hours(p: { snoozeMorningHour: number; snoozeEveningHour: number }) {
@@ -78,19 +74,11 @@ export function useSnoozeChoices(): SnoozeChoice[] {
   return snoozeChoices(hours(usePreference((p) => p)));
 }
 
-/**
- * Act on a chosen row as it resolves now, not as it was drawn: "Until done" on a chat with
- * nothing to wait on needs a goal first. A row no longer offered is said so.
- */
-export function chooseSnooze(
-  id: SnoozeChoice['id'],
-  row: ChatRow | null,
-  to: { onPick(until: number): void; onGoal(): void },
-): void {
+/** Snooze to a chosen row as it resolves now, not as it was drawn. A row no longer offered is said so. */
+export function chooseSnooze(id: SnoozeChoice['id'], onPick: (until: number) => void): void {
   const fresh = snoozeChoices(hours(requirePreferences())).find((c) => c.id === id);
   if (!fresh) return platform().toast.error(errorCopy.title('timeInPast'));
-  if (fresh.until === SNOOZE_UNTIL_COMPLETE && row && needsGoal(row)) to.onGoal();
-  else to.onPick(fresh.until);
+  onPick(fresh.until);
 }
 
 /** A custom time that cannot be snoozed to; `title` is the copy the surface shows. */
@@ -132,12 +120,11 @@ export function submitCustomSnooze(text: string, onPick: (until: number) => void
 export function snoozeDeps(surface: {
   toast(title: string, undo: () => void): void;
   leave(chatIds: string[]): void;
-}): SnoozeGoalDeps {
+}): SnoozeDeps {
   return {
-    request: (chatId, until, setId, waitForSet) => api.snoozeChat(chatId, until, setId, waitForSet),
+    request: (chatId, until, setId) => api.snoozeChat(chatId, until, setId),
     toast: surface.toast,
     error: (title, detail) => platform().toast.error(title, { detail }),
     leave: surface.leave,
-    setGoal: (chatId, goals) => api.setGoal(chatId, goals),
   };
 }

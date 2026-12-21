@@ -10,7 +10,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   renderRN,
   findHost,
-  findAllHost,
   byTestId,
   hasText,
   textOf,
@@ -22,7 +21,6 @@ import LifecycleScreen from '../app/lifecycle/[kind]';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 
 import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
@@ -138,14 +136,13 @@ describe('Snoozed — membership', () => {
 });
 
 describe('Snoozed — grouped by when it wakes', () => {
-  it('lists Today, Tomorrow, Later and Until done, each with its wake time', async () => {
+  it('lists Today, Tomorrow and Later, each with its wake time', async () => {
     const screen = await snoozedScreen([
       row({ chatId: 'a', name: 'Alpha', snoozedUntil: IN_AN_HOUR }),
       row({ chatId: 'b', name: 'Bravo', snoozedUntil: TOMORROW }),
       row({ chatId: 'c', name: 'Charlie', snoozedUntil: NEXT_WEEK }),
-      row({ chatId: 'd', name: 'Delta', snoozedUntil: SNOOZE_UNTIL_COMPLETE }),
     ]);
-    const headers = ['Today', 'Tomorrow', 'Later', 'Until done'];
+    const headers = ['Today', 'Tomorrow', 'Later'];
     const text = textOf(screen.root);
     expect(headers.map((h) => text.indexOf(h))).toEqual(
       [...headers.map((h) => text.indexOf(h))].sort((x, y) => x - y),
@@ -154,7 +151,6 @@ describe('Snoozed — grouped by when it wakes', () => {
     expect(textOf(findHost(screen.root, byTestId('row-time-a')))).toBe('11:00');
     expect(textOf(findHost(screen.root, byTestId('row-time-b')))).toBe('Wed');
     expect(textOf(findHost(screen.root, byTestId('row-time-c')))).toBe('Sat');
-    expect(findAllHost(screen.root, byTestId('row-time-d'))).toHaveLength(0);
   });
 
   it("Unsnooze is on the row's swipe tray, and clears the snooze on the server", async () => {
@@ -166,7 +162,7 @@ describe('Snoozed — grouped by when it wakes', () => {
     findHost(tray, (i) => i.props['accessibilityLabel'] === 'Unsnooze chat').props['onPress']();
 
     await vi.waitFor(() =>
-      expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null, undefined, false, expect.anything()),
+      expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null, undefined, expect.anything()),
     );
   });
 });

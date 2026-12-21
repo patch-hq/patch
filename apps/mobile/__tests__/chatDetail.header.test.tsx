@@ -941,13 +941,7 @@ describe('chat-detail — kebab menu', () => {
     )!;
     unsnooze.props.onPress();
     await vi.waitFor(() =>
-      expect(apiMocks.snoozeChat).toHaveBeenCalledWith(
-        'c1',
-        null,
-        undefined,
-        false,
-        expect.anything(),
-      ),
+      expect(apiMocks.snoozeChat).toHaveBeenCalledWith('c1', null, undefined, expect.anything()),
     );
   });
 

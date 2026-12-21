@@ -2,7 +2,6 @@
 import {
   folderName,
   isReservedSpecialThread,
-  isSnoozeUntilComplete,
   type ChatQuery,
   type ChatSection,
   type ChatSort,
@@ -103,15 +102,7 @@ function primaryParts(by: ChatSort['by'], dir: RankPart['dir']): RankPart[] {
     case 'deletedAt':
       return [part((c) => c.deletedAt ?? null, dir), lastActivity];
     case 'snoozedUntil':
-      return [
-        part(
-          (c) =>
-            c.snoozedUntil === null || isSnoozeUntilComplete(c.snoozedUntil)
-              ? null
-              : c.snoozedUntil,
-          dir,
-        ),
-      ];
+      return [part((c) => c.snoozedUntil, dir)];
     case 'lastActivity':
       return [part((c) => c.lastUserActivity, dir)];
     case 'created':

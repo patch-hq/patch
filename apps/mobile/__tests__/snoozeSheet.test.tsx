@@ -1,5 +1,5 @@
 // The Snooze sheet and the Back state on the phone (spec/04 § Snooze, spec/15
-// § Snooze sheet): the one list that snoozes on choosing, its Pick a time and goal
+// § Snooze sheet): the one list that snoozes on choosing, its Pick a time
 // steps, applying a snooze as one set with a toast and Undo, the project's snoozed
 // row on the Chats tab, the returned rows' second lines, and the transcript divider.
 
@@ -9,7 +9,6 @@ import {
   renderRN,
   findHost,
   findAllHost,
-  queryHost,
   byTestId,
   hasText,
   textOf,
@@ -30,7 +29,6 @@ import { ErrorToasts } from '../src/components/ErrorToasts';
 import ChatsScreen from '../app/(tabs)/chats';
 import { __resetRouterMock, routerMock } from './stubs/expo-router';
 import { seedSettings, putSettings } from './testUtils/settingsFixtures';
-import { goalSetFixture } from './testUtils/goalSet';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { toastText } from './helpers/errorTitle';
 
@@ -141,22 +139,15 @@ const open = (target: Parameters<typeof showSnoozeSheet>[0]): ReturnType<typeof 
 };
 
 describe('the Snooze sheet', () => {
-  it('is one list: Until done, the times with their wake, Pick a time — no slider, run box or confirm', () => {
+  it('is one list: the times with their wake, Pick a time — no slider, run box or confirm', () => {
     seedThree();
     const r = open({ kind: 'chat', chatId: 'a' });
     expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Snooze');
     expect(textOf(findHost(r.root, byTestId('snooze-sheet-subtitle')))).toBe('Migrate billing');
-    for (const l of [
-      'Until done',
-      '30 minutes',
-      '1 hour',
-      'Tomorrow morning',
-      'Next week',
-      'Pick a time…',
-    ]) {
+    for (const l of ['30 minutes', '1 hour', 'Tomorrow morning', 'Next week', 'Pick a time…']) {
       expect(hasText(r.root, l)).toBe(true);
     }
-    expect(hasText(r.root, 'turns, goals and agents complete')).toBe(true);
+    expect(hasText(r.root, 'Until done')).toBe(false);
     expect(hasText(r.root, 'Snoozed chats run in the background')).toBe(true);
     expect(hasText(findHost(r.root, byTestId('snooze-sheet-preset-1-hour')), '17:05')).toBe(true);
     expect(
@@ -179,99 +170,12 @@ describe('the Snooze sheet', () => {
       'c',
       NOW + 30 * 60_000,
       expect.any(String),
-      false,
       expect.anything(),
     );
     expect(useSnoozeSheetStore.getState().target).toBeNull();
     const toast = useUiStore.getState().errors.find((e) => e.action?.label === 'Undo');
     expect(toast?.message).toBe('Timesheet snoozed until 16:35');
     expect(toast?.detail).toBeUndefined();
-  });
-
-  it('Until done on a chat with a goal snoozes at once with the sentinel', async () => {
-    seedThree();
-    useChatStore.getState().hydrate([row('a', { name: 'Billing', goalSet: goalSetFixture() })]);
-    const r = open({ kind: 'chat', chatId: 'a' });
-    press(r, 'snooze-sheet-preset-until-done');
-    await actAsync(flushMicrotasks);
-    expect(snoozeChatSpy).toHaveBeenCalledWith(
-      'a',
-      8_640_000_000_000_000,
-      expect.any(String),
-      false,
-      expect.anything(),
-    );
-    expect(draftGoalSpy).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['agents running', { runningAgents: 1, backgroundTasks: 1 }],
-    ['a turn running', { chatStatus: { state: 'running' as const, since: 0 } }],
-  ])(
-    'Until done on a chat with %s and no goal snoozes at once without drafting one',
-    async (_n, over) => {
-      seedThree();
-      useChatStore.getState().hydrate([row('a', { name: 'Billing', ...over })]);
-      const r = open({ kind: 'chat', chatId: 'a' });
-      press(r, 'snooze-sheet-preset-until-done');
-      await actAsync(flushMicrotasks);
-      expect(snoozeChatSpy).toHaveBeenCalledWith(
-        'a',
-        8_640_000_000_000_000,
-        expect.any(String),
-        false,
-        expect.anything(),
-      );
-      expect(draftGoalSpy).not.toHaveBeenCalled();
-    },
-  );
-
-  it('Until done on an idle chat with no goal opens the goal step: drafting, edit, goal set, then snoozed', async () => {
-    seedSettings();
-    let finish!: (v: { goal: string }) => void;
-    draftGoalSpy.mockReturnValue(new Promise((res) => (finish = res)));
-    seedThree();
-    const r = open({ kind: 'chat', chatId: 'c' });
-    press(r, 'snooze-sheet-preset-until-done');
-    expect(textOf(findHost(r.root, byTestId('snooze-sheet-title')))).toBe('Set goal to snooze');
-    expect(hasText(r.root, 'writing a goal…')).toBe(true);
-    expect(queryHost(r.root, byTestId('goal-confirm'))).toBeNull();
-    expect(draftGoalSpy).toHaveBeenCalledWith('c');
-    await actAsync(async () => finish({ goal: 'Finish the billing migration' }));
-    expect(findHost(r.root, byTestId('goal-text')).props['value']).toBe(
-      'Finish the billing migration',
-    );
-    expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Set goal and snooze');
-    type(r, 'goal-text', 'Ship it');
-    press(r, 'goal-confirm');
-    await actAsync(flushMicrotasks);
-    await actAsync(flushMicrotasks);
-    expect(snoozeChatSpy).toHaveBeenCalled();
-    expect(setGoalSpy).toHaveBeenCalledWith(
-      'c',
-      expect.objectContaining({
-        goals: [expect.objectContaining({ kind: 'prose', text: 'Ship it' })],
-      }),
-    );
-    expect(setGoalSpy.mock.invocationCallOrder[0]!).toBeLessThan(
-      snoozeChatSpy.mock.invocationCallOrder[0]!,
-    );
-  });
-
-  it('does not snooze when the goal is refused', async () => {
-    seedSettings();
-    draftGoalSpy.mockResolvedValue({ goal: 'g' });
-    setGoalSpy.mockRejectedValueOnce(new Error('no'));
-    seedThree();
-    const r = open({ kind: 'chat', chatId: 'c' });
-    press(r, 'snooze-sheet-preset-until-done');
-    await actAsync(flushMicrotasks);
-    expect(findHost(r.root, byTestId('goal-text')).props['value']).toBe('g');
-    press(r, 'goal-confirm');
-    await actAsync(flushMicrotasks);
-    expect(useUiStore.getState().errors.some((e) => toastText(e).includes('no'))).toBe(true);
-    expect(snoozeChatSpy).not.toHaveBeenCalled();
-    expect(useChatStore.getState().chats['c']?.goalSet ?? null).toBeNull();
   });
 
   it("wakes at the account's snooze morning hour", async () => {
@@ -288,7 +192,6 @@ describe('the Snooze sheet', () => {
       'c',
       new Date(2026, 9, 16, 7, 0, 0, 0).getTime(),
       expect.any(String),
-      false,
       expect.anything(),
     );
   });
@@ -319,17 +222,7 @@ describe('the Snooze sheet', () => {
     snoozeChatSpy.mockClear();
     press(t, 'toast-action');
     await actAsync(flushMicrotasks);
-    expect(snoozeChatSpy).toHaveBeenCalledWith('a', null, undefined, false, expect.anything());
-  });
-
-  it('a project Until done goes busy chats first', async () => {
-    seedThree();
-    const r = open({ kind: 'project', folder: WORK.folder, hostId: WORK.hostId, name: 'work' });
-    press(r, 'snooze-sheet-preset-until-done');
-    await actAsync(flushMicrotasks);
-    expect(snoozeChatSpy).toHaveBeenCalledTimes(3);
-    expect(snoozeChatSpy.mock.calls.map((c) => c[0])).toEqual(['a', 'b', 'c']);
-    expect(snoozeChatSpy.mock.calls.map((c) => c[3])).toEqual([true, true, true]);
+    expect(snoozeChatSpy).toHaveBeenCalledWith('a', null, undefined, expect.anything());
   });
 
   it('a refused snooze stays as a change that was not sent, without a toast', async () => {
@@ -378,22 +271,13 @@ describe('the Chats tab', () => {
       .hydrate([
         row('a'),
         row('b', { snoozedUntil: NOW + 3_600_000 }),
-        row('z', { folder: '/home/tom/projects/other', snoozedUntil: 8_640_000_000_000_000 }),
+        row('z', { folder: '/home/tom/projects/other', snoozedUntil: NOW + 7_200_000 }),
       ]);
     const r = renderRN(<ChatsScreen />);
     expect(findAllHost(r.root, byTestId(`folder-snoozed-${FOLDER}`))).toHaveLength(0);
     expect(findAllHost(r.root, byTestId('folder-snoozed-/home/tom/projects/other'))).toHaveLength(
       0,
     );
-  });
-
-  it('a snoozed chat that needs you is in the live list with a quiet line, not in Snoozed', () => {
-    useChatStore
-      .getState()
-      .hydrate([row('a', { snoozedUntil: 8_640_000_000_000_000, snoozeShown: true })]);
-    const r = renderRN(<ChatsScreen />);
-    expect(textOf(findHost(r.root, byTestId('snooze-state-a')))).toBe('snoozed until done');
-    expect(findAllHost(r.root, byTestId(`folder-snoozed-${FOLDER}`))).toHaveLength(0);
   });
 
   it('the project header carries a clock that opens the project sheet', () => {

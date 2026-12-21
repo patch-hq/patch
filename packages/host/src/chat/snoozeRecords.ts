@@ -26,12 +26,7 @@ export class SnoozeRecords {
     }));
   }
 
-  open(
-    chatId: string,
-    state: ChatState,
-    until: number,
-    opts: { setId?: string; waitForSet?: boolean },
-  ): void {
+  open(chatId: string, state: ChatState, until: number, opts: { setId?: string }): void {
     const now = this.host.now();
     const record: SnoozeRecord = {
       setId: opts.setId ?? `set-${chatId}-${now}`,
@@ -40,7 +35,6 @@ export class SnoozeRecords {
       until,
       endedAt: null,
       outcome: { kind: 'none' },
-      ...(opts.waitForSet === true ? { waitForSet: true } : {}),
       backCleared: false,
     };
     state.snoozeRecords = [...state.snoozeRecords, record].slice(-MAX_SNOOZE_RECORDS);

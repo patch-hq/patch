@@ -3,7 +3,7 @@
 // pins how that becomes the flat list the screen draws.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { SNOOZE_UNTIL_COMPLETE, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   buildList,
   cardPos,
@@ -173,7 +173,7 @@ describe('Snoozed', () => {
   });
 
   it('draws no card for a project whose chats are all snoozed', () => {
-    seed(row({ chatId: 'z', snoozedUntil: SNOOZE_UNTIL_COMPLETE }));
+    seed(row({ chatId: 'z', snoozedUntil: later }));
     expect(outline(list())).toEqual(['empty']);
   });
 });

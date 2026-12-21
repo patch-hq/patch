@@ -1,7 +1,7 @@
 // SnoozeSheet — the one place a snooze is chosen, for a chat and for a whole
 // project (spec/04 § Snooze, spec/14 § Snooze sheet). One list: choosing a row
-// snoozes at once, and the toast's Undo covers a mistake. "Pick a time…" and
-// "Until done" on a chat with nothing to wait on open a step in the same sheet.
+// snoozes at once, and the toast's Undo covers a mistake. "Pick a time…" opens a
+// step in the same sheet.
 // Opened through `uiStore.openSnoozeSheet` so it outlives the menu that asked.
 
 import { useCallback, useState, type JSX } from 'react';
@@ -21,7 +21,6 @@ import { useUiStore } from '../stores/uiStore.js';
 import { chatName, snooze } from '../lib/snoozeApply.js';
 import { Modal } from './Modal.js';
 import { SnoozeCustomStep } from './SnoozeCustomStep.js';
-import { SnoozeGoalStep } from './SnoozeGoalStep.js';
 import { SnoozeList } from './SnoozeList.js';
 
 export function SnoozeSheet(): JSX.Element | null {
@@ -34,12 +33,12 @@ function SheetBody({ target }: { target: SnoozeTarget }): JSX.Element {
   const rows = useChatStore(useShallow((s) => snoozeTargetRows(s.chats, target)));
   const [step, setStep] = useState<SnoozeStep>('list');
   const toList = useCallback(() => setStep('list'), []);
-  const { name, subtitle, scope, single } = describeSnoozeTarget(target, rows, chatName);
+  const { name, subtitle } = describeSnoozeTarget(target, rows, chatName);
 
   function apply(until: number): void {
     close();
     if (target.kind === 'chats') useSelectionStore.getState().clear();
-    snooze({ targets: rows, until, name, scope });
+    snooze({ targets: rows, until, name });
   }
 
   function openSettings(): void {
@@ -79,17 +78,10 @@ function SheetBody({ target }: { target: SnoozeTarget }): JSX.Element {
         </button>
       </div>
       {step === 'list' ? (
-        <SnoozeList
-          row={single}
-          onPick={apply}
-          onGoal={() => setStep('goal')}
-          onCustom={() => setStep('custom')}
-        />
-      ) : step === 'custom' ? (
+        <SnoozeList onPick={apply} onCustom={() => setStep('custom')} />
+      ) : (
         <SnoozeCustomStep onSnooze={apply} />
-      ) : single ? (
-        <SnoozeGoalStep row={single} onBack={toList} onDone={close} />
-      ) : null}
+      )}
     </Modal>
   );
 }

@@ -15,7 +15,7 @@ import { api } from '../api/rest.js';
 
 const NOW = 1_700_000_000_000;
 
-function seed(snoozedUntil: number | null, snoozeShown = false): void {
+function seed(snoozedUntil: number | null): void {
   useChatStore.getState().hydrate([
     {
       chatId: 'c1',
@@ -30,7 +30,6 @@ function seed(snoozedUntil: number | null, snoozeShown = false): void {
       disabled: false,
       lastUpdated: NOW,
       ...(snoozedUntil !== null ? { snoozedUntil } : {}),
-      ...(snoozeShown ? { snoozeShown } : {}),
     },
     {
       chatId: 'c2',
@@ -82,14 +81,6 @@ describe('Sidebar — snoozed chats', () => {
   it('leaves a project’s snoozed chats off its section, with no row for them', () => {
     seed(NOW + 3_600_000);
     renderSidebar();
-    expect(screen.queryByTestId('folder-snoozed-~/proj')).toBeNull();
-  });
-
-  it('draws a snoozed chat that needs the user in the active list with a quiet state line', () => {
-    seed(8_640_000_000_000_000, true);
-    renderSidebar();
-    expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
-    expect(screen.getByTestId('snooze-state-c1')).toHaveTextContent('snoozed until done');
     expect(screen.queryByTestId('folder-snoozed-~/proj')).toBeNull();
   });
 

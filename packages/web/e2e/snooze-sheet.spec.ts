@@ -2,9 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 // Real-browser e2e (dev harness, real Sidebar/ChatHeader/SnoozeSheet + real
 // CSS, no backend) for the one-list snooze sheet: choosing a time snoozes at
-// once with a toast and Undo, Until done asks for a goal only when there is
-// nothing to wait for, a project snoozes its chats under one set id, and a
-// snoozed chat that needs you stays in the active list.
+// once with a toast and Undo, and a project snoozes its chats under one set id.
 const HARNESS = '/app/dev-harness.html?chat=chat_md';
 const FOLDER = '/home/tom/projects/work';
 const HOUR = 3_600_000;
@@ -90,12 +88,8 @@ async function openProjectSheet(page: Page): Promise<void> {
   await page.getByTestId(`folder-snooze-${FOLDER}`).click();
 }
 
-const UNTIL_DONE = 8_640_000_000_000_000;
-
 test.describe('snooze sheet', () => {
-  test('lists the choices, Until done first, with no slider, run panel or confirm button', async ({
-    page,
-  }) => {
+  test('lists the choices, with no slider, run panel or confirm button', async ({ page }) => {
     // Diagnostic: what the page did between the seed and the sheet (a reload, a crash).
     const seen: string[] = [];
     page.on('framenavigated', (f) => {
@@ -129,7 +123,8 @@ test.describe('snooze sheet', () => {
       `store when the sheet opened: ${JSON.stringify(held)}; page events: ${JSON.stringify(seen)}`,
     ).toHaveText('Migrate billing');
     const rows = sheet.locator('.snooze-row');
-    await expect(rows.first()).toContainText('Until done');
+    await expect(sheet).not.toContainText('Until done');
+    await expect(rows.first()).toContainText('30 minutes');
     for (const label of ['30 minutes', '1 hour', 'Tomorrow morning', 'Next week', 'Pick a time']) {
       await expect(sheet.getByText(label)).toBeVisible();
     }
@@ -181,70 +176,6 @@ test.describe('snooze sheet', () => {
     expect(calls).toEqual([]);
   });
 
-  test('Until done on a running chat with a goal snoozes without asking for one', async ({
-    page,
-  }) => {
-    const calls = await stubSnooze(page);
-    await seed(
-      page,
-      THREE({
-        goalSet: {
-          goals: [
-            {
-              id: 'g1',
-              kind: 'prose',
-              text: 'Finish the billing migration',
-              title: null,
-              items: [],
-              outcome: null,
-            },
-          ],
-          strictness: 'review',
-          checkInEvery: null,
-          remindEvery: null,
-          current: 0,
-          phase: 'working',
-          checks: 0,
-          startedAt: 1,
-        },
-      }),
-    );
-    await openSheet(page);
-    await page.getByTestId('snooze-sheet-preset-until-done').click();
-    await expect.poll(() => calls.length).toBe(1);
-    expect(calls[0]!.body['snoozedUntil']).toBe(UNTIL_DONE);
-    await expect(page.getByTestId('goal-editor')).toHaveCount(0);
-  });
-
-  test('Until done on an idle chat with no goal drafts one, sets it, then snoozes', async ({
-    page,
-  }) => {
-    const order: string[] = [];
-    await page.route('**/api/chats/*/goal-draft', async (route) => {
-      order.push('draft');
-      await route.fulfill({ json: { goal: 'Finish the billing migration' } });
-    });
-    await page.route('**/api/chats/*/goal', async (route) => {
-      order.push('goal');
-      await route.fulfill({ json: { ok: true } });
-    });
-    await page.route('**/api/chats/*/snooze', async (route) => {
-      order.push('snooze');
-      await route.fulfill({ json: { ok: true } });
-    });
-    await seed(page, THREE({ chatStatus: { state: 'idle', since: 0 } }));
-    await openSheet(page);
-    await page.getByTestId('snooze-sheet-preset-until-done').click();
-    await expect(page.getByTestId('snooze-sheet-title')).toHaveText('Set goal to snooze');
-    await expect(page.getByTestId('goal-text')).toHaveValue('Finish the billing migration');
-    await expect(page.getByTestId('goal-confirm')).toHaveText('Set goal and snooze');
-    await page.screenshot({ path: 'screenshots-goals/desktop-snooze-goal-step.png' });
-    await page.getByTestId('goal-confirm').click();
-    // StrictMode in the harness runs the draft effect twice; only the order matters.
-    await expect.poll(() => order.filter((x) => x !== 'draft')).toEqual(['goal', 'snooze']);
-    expect(order[0]).toBe('draft');
-  });
-
   test('Pick a time refuses a past time and snoozes a future one', async ({ page }) => {
     const calls = await stubSnooze(page);
     await seed(page, THREE());
@@ -282,22 +213,9 @@ test.describe('snooze sheet', () => {
     await seed(page, [
       row('chat_md', 'Migrate billing'),
       row('w2', 'Fix flaky checkout', { snoozedUntil: Date.now() + 2 * HOUR }),
-      row('w3', 'Tempo timesheet', { snoozedUntil: UNTIL_DONE }),
     ]);
     await expect(page.getByTestId(`folder-snoozed-${FOLDER}`)).toHaveCount(0);
     await expect(page.getByTestId('chat-row-w2')).toHaveCount(0);
-  });
-
-  test('a snoozed chat that needs you stays in the active list with a quiet line', async ({
-    page,
-  }) => {
-    await seed(page, [
-      row('chat_md', 'Elsewhere', { folder: '/home/tom/projects/other' }),
-      row('w2', 'Fix flaky checkout', { snoozedUntil: Date.now() + 2 * HOUR, snoozeShown: true }),
-    ]);
-    await expect(page.getByTestId('chat-row-w2')).toBeVisible();
-    await expect(page.getByTestId('snooze-state-w2')).toBeVisible();
-    await expect(page.getByTestId(`folder-snoozed-${FOLDER}`)).toHaveCount(0);
   });
 });
 

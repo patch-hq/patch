@@ -101,8 +101,10 @@ async function everything(
       ...over,
     }),
   );
-  // patch_report. (patch_notify / patch_ask_human are delivered: see below.)
+  // patch_report, patch_notify and patch_ask_human.
   await link.emit({ type: 'notify', chatId, kind: 'report', message: 'report' });
+  await link.emit({ type: 'notify', chatId, channel: 'push', priority: 'urgent', message: 'look' });
+  await link.emit({ type: 'notify', chatId, channel: 'push', kind: 'ask', message: 'needs you' });
   // patch_call.
   await link.emit({ type: 'patch.call', chatId, message: 'ring ring' } as WireEvent);
 }
@@ -143,32 +145,6 @@ describe('snoozed chats are silent, end to end', () => {
       expect(bell.json()).toMatchObject({ items: [], unread: 0 });
       const chat = await built.app.inject({ method: 'GET', url: '/api/chats/c1', headers: auth });
       expect(chat.json().snoozedUntil).toBe(until);
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  it('what the agent itself sends from a snoozed chat is delivered', async () => {
-    const { built, link, sent } = await harness();
-    try {
-      await link.emit(spawned('c1'));
-      await link.emit(state('c1', { activity: 'running', snoozedUntil: Date.now() + 3_600_000 }));
-      await link.emit({
-        type: 'notify',
-        chatId: 'c1',
-        channel: 'push',
-        priority: 'normal',
-        message: 'look',
-      });
-      await link.emit({
-        type: 'notify',
-        chatId: 'c1',
-        channel: 'push',
-        kind: 'ask',
-        message: 'needs you',
-      });
-      await settle();
-      expect(sent.length).toBe(2);
     } finally {
       await built.app.close();
     }

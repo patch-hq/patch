@@ -1,8 +1,7 @@
-// Goal drafter for "Snooze until done" (spec/04 § Snooze). A chat snoozed until
-// done with no goal of its own gets one written from the conversation, because
-// the goal is what decides when the chat comes back. One cheap one-shot call on
+// Goal drafter for the goal editor's "Draft from chat". A goal is written from
+// the conversation for the user to accept or edit. One cheap one-shot call on
 // the chat's own provider, shaped like `titleGen.ts`. NO FALLBACK: a failed
-// draft resolves to null and the caller refuses the snooze, saying why.
+// draft resolves to null and the caller says why.
 
 import { type BedrockRun } from './providers/claude/env.js';
 import { type SdkBackend } from './sdkBackend.js';

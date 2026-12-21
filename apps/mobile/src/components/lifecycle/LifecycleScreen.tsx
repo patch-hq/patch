@@ -8,7 +8,6 @@ import { BackHandler, FlatList, Pressable, Text, View } from 'react-native';
 import { ChevronLeft } from 'lucide-react-native';
 import {
   SECTION_VIEWS,
-  isSnoozeUntilComplete,
   sortOfView,
   viewQuery,
   type BulkAction,
@@ -31,7 +30,7 @@ import { bulkChats } from '../../lib/bulkChats';
 import { EMPTY_STATES } from '../../lib/emptyStates';
 import { useGoBack } from '../../lib/goBack';
 import { LIFECYCLE_SCREENS } from '../../lib/lifecycleScreens';
-import { formatWakeTimeCompact } from '../../lib/snooze';
+import { compactTime } from '../../lib/compactTime';
 import { space, typography, useTheme } from '../../lib/theme';
 import { useChatQuery } from '../../lib/useChatQuery';
 import { ChatRowItem } from '../ChatRow';
@@ -132,13 +131,7 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
                 chatId={chat.chatId}
                 fallback={chat}
                 position={posOf(items, index)}
-                {...(kind === 'snoozed'
-                  ? {
-                      trailing: isSnoozeUntilComplete(chat.snoozedUntil)
-                        ? ''
-                        : formatWakeTimeCompact(chat.snoozedUntil!),
-                    }
-                  : {})}
+                {...(kind === 'snoozed' ? { trailing: compactTime(chat.snoozedUntil!) } : {})}
                 {...(selecting
                   ? {
                       selection: {

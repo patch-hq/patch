@@ -17,7 +17,7 @@ import {
   type Value,
 } from './roster-keys.js';
 
-export { SNOOZE_COMPLETE, type SortBy, type Value } from './roster-keys.js';
+export { type SortBy, type Value } from './roster-keys.js';
 
 export type Phase = 'pinned' | 'rest' | 'any';
 export type Lead = 'state' | 'folder' | 'job' | 'ids';
@@ -89,7 +89,7 @@ export function leadsFor(by: SortBy, dir: Dir, phase: Phase): boolean {
   return LEAD_SORTS.has(by) && dir === 'desc' && phase !== 'pinned';
 }
 
-const SNOOZED = `coalesce(snoozed_until > :now AND status = 'active' AND coalesce(snooze_shown, 0) = 0, 0)`;
+const SNOOZED = `coalesce(snoozed_until > :now AND status = 'active', 0)`;
 
 const range = (column: string, name: string): string =>
   `(:${name}Has = 0 OR (${column} IS NOT NULL AND (:${name}From IS NULL OR ${column} >= :${name}From) AND (:${name}To IS NULL OR ${column} <= :${name}To)))`;

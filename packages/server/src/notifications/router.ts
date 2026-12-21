@@ -89,15 +89,6 @@ export interface PushBackend {
   send(tokens: string[], payload: PushPayload): Promise<PushSendResult>;
 }
 
-export interface RouteOptions {
-  /**
-   * The agent itself chose to alert the user (`patch_notify`, `patch_ask_human`).
-   * A snoozed chat is silent for everything Patch raises on its own, but the user
-   * is not watching it, so what the agent deliberately sends is delivered anyway.
-   */
-  agentSent?: boolean;
-}
-
 export class NotificationRouter {
   private readonly deps: NotificationRouterDeps;
 
@@ -106,8 +97,8 @@ export class NotificationRouter {
   }
 
   /** Route a `notify` event: to its own channel if it names one, else to every computer and, when the user is away from them, the phones. */
-  async route(event: NotifyEvent, opts: RouteOptions = {}): Promise<void> {
-    if (opts.agentSent !== true && (await this.deps.isChatSnoozed?.(event.chatId))) {
+  async route(event: NotifyEvent): Promise<void> {
+    if (await this.deps.isChatSnoozed?.(event.chatId)) {
       this.deps.logger.info(
         { chatId: event.chatId, kind: event.kind },
         'notify dropped: chat is snoozed',

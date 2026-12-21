@@ -11,7 +11,7 @@ import type { ChatState } from '../src/chat-state.js';
 import { stateRig } from './helpers/chat-state-rig.js';
 import { BatchStore } from '../src/batch/store.js';
 import { BatchNotifier } from '../src/notifications/batch.js';
-import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
+import type { NotificationRouter } from '../src/notifications/router.js';
 import { createHostFacts } from './support/turn-facts.js';
 
 const logger = pino({ level: 'silent' });
@@ -44,7 +44,6 @@ function state(chatId: string, over: Partial<Record<string, unknown>> = {}): Wir
 
 interface Routed {
   event: NotifyEvent;
-  opts: RouteOptions;
 }
 
 describe('BatchNotifier', () => {
@@ -67,8 +66,8 @@ describe('BatchNotifier', () => {
     pendingTimers = [];
     now = 1_000_000;
     const router = {
-      route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
-        routed.push({ event, opts });
+      route: async (event: NotifyEvent) => {
+        routed.push({ event });
       },
     } as unknown as NotificationRouter;
     notifier = new BatchNotifier({
@@ -193,7 +192,7 @@ describe('BatchNotifier', () => {
       store,
       chats,
       router: {
-        route: async (e: NotifyEvent) => void routed.push({ event: e, opts: {} }),
+        route: async (e: NotifyEvent) => void routed.push({ event: e }),
       } as unknown as NotificationRouter,
       logger: { info: logger.info.bind(logger), warn: logger.warn.bind(logger) },
       now: () => now,

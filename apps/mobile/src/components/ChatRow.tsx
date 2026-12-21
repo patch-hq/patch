@@ -30,7 +30,7 @@ import { useAmbiguousHostLabel } from '../lib/hostLabel';
 import { compactTime } from '../lib/compactTime';
 import type { CardPos } from '../lib/chatList';
 import { CardRule, cardGap, cardSlice } from './chats/Card';
-import { chatStatusLabel, deriveBadge, rowBack, snoozeStateLine } from '@patch/wire';
+import { chatStatusLabel, deriveBadge, rowBack } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { confirmArchive } from '../lib/confirmArchive';
 import { setChatHidden, toggleArchive, togglePin, unsnoozeChat } from '../lib/chatRowActions';
@@ -252,8 +252,6 @@ function ChatRowView({
   // Back from a snooze (spec/04 § Snooze → Back): only on a row that is drawn live,
   // never on the Snoozed or Archived screens.
   const back = isSnoozed(row) || row.status === 'archived' ? null : rowBack(row);
-  // A snoozed chat that needs you is drawn live, with a quiet line saying it is snoozed.
-  const stateLine = row.snoozeShown && isSnoozed(row) ? snoozeStateLine(row.snoozedUntil!) : null;
 
   const activeId = useActiveChatStore((s) => s.activeChatId);
   const isActive = activeId === row.chatId;
@@ -426,17 +424,6 @@ function ChatRowView({
               >
                 {back.line.text}
               </Text>
-            ) : null}
-            {stateLine ? (
-              <View
-                testID={`snooze-state-${row.chatId}`}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs, marginTop: 2 }}
-              >
-                <AlarmClock size={12} color={colors.ink3} />
-                <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
-                  {stateLine}
-                </Text>
-              </View>
             ) : null}
             {note !== null ? (
               <RowChangeNote chatId={row.chatId} note={note} />

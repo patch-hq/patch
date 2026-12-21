@@ -160,20 +160,11 @@ export const chatsApi = {
   // resolved here so a slow request can't drift the wake time); null unsnoozes.
   // `setId` names the user action — a project snooze sends one id for every
   // chat — so the host can clear the Back state of the whole set at once.
-  snoozeChat: (
-    chatId: string,
-    snoozedUntil: number | null,
-    setId?: string,
-    waitForSet = false,
-    signal?: AbortSignal,
-  ) =>
+  snoozeChat: (chatId: string, snoozedUntil: number | null, setId?: string, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/snooze`, {
       method: 'POST',
       signal,
-      body:
-        setId === undefined
-          ? { snoozedUntil }
-          : { snoozedUntil, setId, ...(waitForSet ? { waitForSet: true } : {}) },
+      body: setId === undefined ? { snoozedUntil } : { snoozedUntil, setId },
     }),
   // spec/04 § Snooze → Back — the chat was opened; the host clears its whole set.
   clearSnoozeBack: (chatId: string) =>

@@ -17,7 +17,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import type { NotifyEvent } from '@patch/wire';
 import { startHarness, record, until, type E2EHarness } from './harness.js';
-import type { RouteOptions } from '../../src/notifications/router.js';
 
 let h: E2EHarness | undefined;
 afterEach(async () => {
@@ -31,7 +30,7 @@ function recordNotifications(harness: E2EHarness): NotifyEvent[] {
   const router = harness.built.notificationRouter;
   // Recorded, not delivered: the channels themselves have their own tests, and
   // what is under test here is which turns the server decides to announce.
-  router.route = async (event: NotifyEvent, _opts: RouteOptions = {}): Promise<void> => {
+  router.route = async (event: NotifyEvent): Promise<void> => {
     raised.push(event);
   };
   return raised;

@@ -290,7 +290,7 @@ export interface HostOptions {
   /** The strictness a goal set made by the host (`/goal <text>`, a job, the agent) starts with: Settings → Goals, read per goal. */
   goalStrictness?: () => GoalStrictness;
   /**
-   * Writes the goal offered to a chat snoozed "until done" that has none
+   * Writes the goal the editor offers from a chat's conversation
    * (`goalDraft.ts`). Null when it cannot, and the request then fails. Optional
    * so existing host tests never touch the SDK.
    */

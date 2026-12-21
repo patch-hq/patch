@@ -27,7 +27,6 @@ describe('chatMenuItems', () => {
       'copy-id',
       'pin',
       'snooze',
-      'snooze-until-done',
       'hide',
       'archive',
       'move',
@@ -41,10 +40,9 @@ describe('chatMenuItems', () => {
     expect(ids('c1', { hasThreads: true })).toContain('threads');
   });
 
-  it('a snoozed chat offers Unsnooze and no snooze-until-done; a hidden one Show, not Hide', () => {
+  it('a snoozed chat offers Unsnooze; a hidden one Show, not Hide', () => {
     const snoozed = chatMenuItems('c1', { ...PLAIN, snoozed: true });
     expect(snoozed.find((i) => i.id === 'snooze')?.label).toBe('Unsnooze');
-    expect(snoozed.map((i) => i.id)).not.toContain('snooze-until-done');
     const hidden = ids('c1', { hidden: true });
     expect(hidden).toContain('show');
     expect(hidden).not.toContain('hide');

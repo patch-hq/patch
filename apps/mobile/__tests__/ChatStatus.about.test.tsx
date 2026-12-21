@@ -196,13 +196,7 @@ describe('snoozed', () => {
     expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
     actSync(() => findHost(r.root, byTestId('status-snoozed-unsnooze')).props.onPress());
     await vi.waitFor(() =>
-      expect(apiMocks.snoozeChat).toHaveBeenCalledWith(
-        'c1',
-        null,
-        undefined,
-        false,
-        expect.anything(),
-      ),
+      expect(apiMocks.snoozeChat).toHaveBeenCalledWith('c1', null, undefined, expect.anything()),
     );
   });
 

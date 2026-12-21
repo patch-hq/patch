@@ -9,7 +9,7 @@ import { SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { ChatState } from '../src/chat-state.js';
 import { stateRig } from './helpers/chat-state-rig.js';
 import { ChatCompletionNotifier } from '../src/notifications/chat-complete.js';
-import type { NotificationRouter, RouteOptions } from '../src/notifications/router.js';
+import type { NotificationRouter } from '../src/notifications/router.js';
 import { goalSet } from './support/goal-set.js';
 import { createHostFacts } from './support/turn-facts.js';
 
@@ -47,7 +47,6 @@ function stopped(chatId: string): WireEvent {
 
 interface Routed {
   event: NotifyEvent;
-  opts: RouteOptions;
 }
 
 describe('ChatCompletionNotifier', () => {
@@ -73,8 +72,8 @@ describe('ChatCompletionNotifier', () => {
     warnings = [];
     batchMembers = new Set();
     const router = {
-      route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
-        routed.push({ event, opts });
+      route: async (event: NotifyEvent) => {
+        routed.push({ event });
         if (failRouter) throw new Error('router is down');
       },
     } as unknown as NotificationRouter;
@@ -294,7 +293,6 @@ describe('ChatCompletionNotifier', () => {
     await seedRunning('c1');
     await feed(state('c1', { activity: 'idle' }));
     expect(routed[0]?.event.channel).toBeUndefined();
-    expect(routed[0]?.opts).toEqual({});
   });
 
   test('the message names the chat and carries its status summary', async () => {
@@ -601,8 +599,8 @@ describe('ChatCompletionNotifier', () => {
       const bare = new ChatCompletionNotifier({
         chats,
         router: {
-          route: async (event: NotifyEvent, opts: RouteOptions = {}) => {
-            routed.push({ event, opts });
+          route: async (event: NotifyEvent) => {
+            routed.push({ event });
           },
         } as unknown as NotificationRouter,
         logger,

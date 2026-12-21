@@ -1,8 +1,7 @@
 // SnoozeSheet — the one place a snooze is chosen on the phone, for a chat and for a
 // whole project (spec/04 § Snooze, spec/15 § Snooze sheet). A bottom sheet with one
 // list: choosing a row snoozes at once and the toast's Undo covers a mistake.
-// "Pick a time…" and "Until done" on a chat with nothing to wait on open a step in
-// the same sheet.
+// "Pick a time…" opens a step in the same sheet.
 
 import React from 'react';
 import { Pressable, Text } from 'react-native';
@@ -23,14 +22,11 @@ import { space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
 import { SheetHeader } from './ui/SheetHeader';
 import { SnoozeCustomStep } from './SnoozeCustomStep';
-import { SnoozeGoalStep } from './SnoozeGoalStep';
 import { SnoozeList } from './SnoozeList';
 
-type SnoozeSheetTarget = SnoozeTarget & { step?: SnoozeStep };
-
 interface SheetState {
-  target: SnoozeSheetTarget | null;
-  open(target: SnoozeSheetTarget): void;
+  target: SnoozeTarget | null;
+  open(target: SnoozeTarget): void;
   close(): void;
 }
 
@@ -40,7 +36,7 @@ export const useSnoozeSheetStore = create<SheetState>((set) => ({
   close: () => set({ target: null }),
 }));
 
-export function showSnoozeSheet(target: SnoozeSheetTarget): void {
+export function showSnoozeSheet(target: SnoozeTarget): void {
   useSnoozeSheetStore.getState().open(target);
 }
 
@@ -49,19 +45,19 @@ export function SnoozeSheet(): React.ReactElement | null {
   return target === null ? null : <SheetBody target={target} />;
 }
 
-function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElement {
+function SheetBody({ target }: { target: SnoozeTarget }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
   const close = useSnoozeSheetStore((s) => s.close);
-  const [step, setStep] = React.useState<SnoozeStep>(target.step ?? 'list');
+  const [step, setStep] = React.useState<SnoozeStep>('list');
   const toList = React.useCallback(() => setStep('list'), []);
 
   const rows = snoozeTargetRows(useChatStore.getState().chats, target);
-  const { name, subtitle, scope, single } = describeSnoozeTarget(target, rows, deriveChatTitle);
+  const { name, subtitle } = describeSnoozeTarget(target, rows, deriveChatTitle);
 
   const apply = (until: number): void => {
     close();
-    snooze({ targets: rows, until, name, scope });
+    snooze({ targets: rows, until, name });
   };
 
   return (
@@ -104,17 +100,10 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
         {subtitle}
       </Text>
       {step === 'list' ? (
-        <SnoozeList
-          row={single}
-          onPick={apply}
-          onGoal={() => setStep('goal')}
-          onCustom={() => setStep('custom')}
-        />
-      ) : step === 'custom' ? (
+        <SnoozeList onPick={apply} onCustom={() => setStep('custom')} />
+      ) : (
         <SnoozeCustomStep onPick={apply} />
-      ) : single ? (
-        <SnoozeGoalStep row={single} name={name} onBack={toList} onDone={close} />
-      ) : null}
+      )}
     </Sheet>
   );
 }

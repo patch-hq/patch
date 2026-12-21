@@ -175,20 +175,17 @@ export class MobileUpdateNotifier {
     const deepLink = tag
       ? `https://github.com/${this.deps.repo}/releases/download/${tag}/${apk.file}`
       : undefined;
-    await this.deps.router.route(
-      {
-        type: 'notify',
-        chatId: UPDATE_CHAT_ID,
-        channel: 'push',
-        message: `Patch ${apk.version} needs installing. Tap to download it.`,
-        // Never held back because the user is at a computer, and makes no
-        // sound: it waits on the phone for the next time it is picked up.
-        priority: 'silent',
-        kind: 'app-update',
-        ...(deepLink ? { deepLink } : {}),
-      },
-      {},
-    );
+    await this.deps.router.route({
+      type: 'notify',
+      chatId: UPDATE_CHAT_ID,
+      channel: 'push',
+      message: `Patch ${apk.version} needs installing. Tap to download it.`,
+      // Never held back because the user is at a computer, and makes no
+      // sound: it waits on the phone for the next time it is picked up.
+      priority: 'silent',
+      kind: 'app-update',
+      ...(deepLink ? { deepLink } : {}),
+    });
     this.writeAnnounced({ runtimeVersion: apk.runtimeVersion, version: apk.version });
     this.deps.logger.info(
       { version: apk.version, runtimeVersion: apk.runtimeVersion },

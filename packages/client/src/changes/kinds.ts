@@ -64,16 +64,10 @@ export const changeKinds = {
     apply: (row) =>
       row.lastMessageSeq === undefined ? row : { ...row, readSeq: row.lastMessageSeq },
   }),
-  'chat.snooze': kind<{
-    chatId: string;
-    snoozedUntil: number | null;
-    setId?: string;
-    waitForSet?: boolean;
-  }>({
+  'chat.snooze': kind<{ chatId: string; snoozedUntil: number | null; setId?: string }>({
     lane: (b) => b.chatId,
     replaces: true,
-    send: (b, signal) =>
-      api.snoozeChat(b.chatId, b.snoozedUntil, b.setId, b.waitForSet ?? false, signal),
+    send: (b, signal) => api.snoozeChat(b.chatId, b.snoozedUntil, b.setId, signal),
     apply: (row, b) => ({ ...row, snoozedUntil: b.snoozedUntil }),
   }),
   'chat.hide': kind<{ chatId: string; hidden: boolean }>({

@@ -1,12 +1,11 @@
 // The roster against the in-memory query it replaces: every section, sort and filter, paged by cursor, must
 // give the same chats in the same order.
 
-import { RESERVED_SPECIAL_THREAD_IDS, SNOOZE_UNTIL_COMPLETE, type ChatQuery } from '@patch/wire';
+import { RESERVED_SPECIAL_THREAD_IDS, type ChatQuery } from '@patch/wire';
 import { describe, expect, it } from 'vitest';
 import type { ChatSummary } from '@patch/wire';
 import { matches, rankOf, rankRows } from './query-oracle.js';
 import { Roster } from '../../src/roster.js';
-import { SNOOZE_COMPLETE } from '../../src/roster-query.js';
 import { openDb } from './fixture.js';
 
 const NOW = 1_000_000;
@@ -34,8 +33,7 @@ function makeRows(n: number): ChatSummary[] {
       pinned,
       // An unpinned chat's stale pin time does not order it: the roster ranks it with the rest.
       pinnedAt: pinned ? (maybe(Math.floor(r() * 5)) ?? null) : null,
-      snoozedUntil: maybe(pick([NOW - 5, NOW + 5, SNOOZE_UNTIL_COMPLETE]), 0.3) ?? null,
-      snoozeShown: maybe(true, 0.1),
+      snoozedUntil: maybe(pick([NOW - 5, NOW + 5, NOW + 10_000]), 0.3) ?? null,
       lastUpdated: Math.floor(r() * 20),
       lastUserActivity: Math.floor(r() * 20),
       createdAt: maybe(Math.floor(r() * 10)),
@@ -51,10 +49,7 @@ function makeRows(n: number): ChatSummary[] {
 
 const clock = {
   isSnoozed: (c: ChatSummary) =>
-    c.snoozedUntil !== null &&
-    c.snoozedUntil > NOW &&
-    c.status === 'active' &&
-    c.snoozeShown !== true,
+    c.snoozedUntil !== null && c.snoozedUntil > NOW && c.status === 'active',
 };
 
 async function seeded() {
@@ -282,9 +277,5 @@ describe('Roster', () => {
       expect(recent[0]).toBe('c449');
       expect(recent.at(-1)).toBe('c400');
     });
-  });
-
-  it('uses the same "never ends" snooze as the wire', () => {
-    expect(SNOOZE_COMPLETE).toBe(SNOOZE_UNTIL_COMPLETE);
   });
 });

@@ -2,10 +2,9 @@
 // Talk (Call, Read aloud), Open (New chat, Tools, Documents, Threads) and This
 // chat (goal, tasks, wake, the special-thread switches, Snooze, Archive, Move,
 // Delete). The shared chat menu from @patch/wire decides what applies to a
-// given chat; the phone carries a short subset of it. Pin, Hide, Show and
-// Snooze until done stay on the Chats tab's long-press sheet and the snooze
-// sheet, Copy chat ID stays on desktop, and the reading speed is in
-// Settings → Chats.
+// given chat; the phone carries a short subset of it. Pin, Hide and Show stay
+// on the Chats tab's long-press sheet, Copy chat ID stays on desktop, and the
+// reading speed is in Settings → Chats.
 
 import type { Href } from 'expo-router';
 import {

@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { FOLDER, cronJob, editJob, stubEditor } from './support/jobEditor.js';
 
 // The one goal editor (spec/04 § Goals) from each way in, in a real browser: the
-// header menu, the goal row, the sidebar menu, `/goal <text>`, snooze until done
+// header menu, the goal row, the sidebar menu, `/goal <text>`
 // and the job editor. Screenshots go to screenshots-goals/.
 const chat = (id: string): string => `/app/dev-harness.html?chat=${id}`;
 const SHOTS = 'screenshots-goals';

@@ -1312,30 +1312,11 @@ describe('Sidebar', () => {
     const setIds = snoozeSpy.mock.calls.map((c) => c[2]);
     expect(setIds[0]).toEqual(expect.any(String));
     expect(new Set(setIds).size).toBe(1);
-    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0], false);
-    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0], false);
-    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0], false);
+    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0]);
+    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0]);
+    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0]);
     expect(snoozeSpy.mock.calls.map((c) => c[0])).not.toContain(SPECIAL_THREAD_IDS.manager);
     vi.useRealTimers();
-  });
-
-  it('a project with one running chat offers Until complete, sent busy chat first with waitForSet', async () => {
-    useChatStore.getState().hydrate([
-      rowFixture({ chatId: 'u1', folder: '/home/tom/projects/untilc', lastUpdated: 2 }),
-      rowFixture({
-        chatId: 'u2',
-        folder: '/home/tom/projects/untilc',
-        chatStatus: { state: 'running', since: 0 },
-        lastUpdated: 1,
-      }),
-    ]);
-    const snoozeSpy = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/untilc'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-preset-until-done'));
-    await waitFor(() => expect(snoozeSpy).toHaveBeenCalledTimes(2));
-    expect(snoozeSpy.mock.calls.map((c) => c[0])).toEqual(['u2', 'u1']);
-    expect(snoozeSpy.mock.calls.every((c) => c[3] === true)).toBe(true);
   });
 
   it('whole-project snooze toasts the chat that failed', async () => {

@@ -83,7 +83,6 @@ describe('the options an endpoint takes', () => {
     await api.rotateChat('c');
     await api.snoozeChat('c', 5);
     await api.snoozeChat('c', 5, 'set');
-    await api.snoozeChat('c', 5, 'set', true);
     await api.serverMoveStart('h', true);
     await api.serverMoveStart('h', false);
     await api.browseFolders('h');
