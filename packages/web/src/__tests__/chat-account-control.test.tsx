@@ -38,11 +38,11 @@ describe('AccountControl', () => {
     expect(screen.getByTestId('chat-account')).not.toHaveAttribute('title');
   });
 
-  it('reads the account the chat is on, and the list says what each choice does', () => {
+  it('reads Auto with the account the chat is on, and the list says what each choice does', () => {
     render(<AccountControl chatId="c1" />);
-    expect(screen.getByTestId('chat-account')).toHaveTextContent('work');
+    expect(screen.getByTestId('chat-account')).toHaveTextContent('Auto (work)');
     act(() => seed({ id: 'a1', label: 'Default' }));
-    expect(screen.getByTestId('chat-account')).toHaveTextContent('Default');
+    expect(screen.getByTestId('chat-account')).toHaveTextContent('Auto (Default)');
     fireEvent.click(screen.getByTestId('chat-account'));
     const options = screen.getAllByRole('option');
     expect(options[0]).toHaveTextContent('Switch automatically');
@@ -116,9 +116,17 @@ describe('AccountControl', () => {
     expect(labels.some((l) => l.includes('Other agent') || l.includes('Default'))).toBe(false);
   });
 
-  it('says Automatic, not a bare "Account", before any turn has run', () => {
+  it('says Auto, not a bare "Account", before any turn has run', () => {
     seed(null);
     render(<AccountControl chatId="c1" />);
-    expect(screen.getByTestId('chat-account')).toHaveTextContent('Automatic');
+    expect(screen.getByTestId('chat-account')).toHaveTextContent(/^Auto$/);
+  });
+
+  it('names a locked account without Auto', () => {
+    useChatStore.setState((s) => ({
+      chats: { ...s.chats, c1: { ...s.chats.c1!, preferredAccountId: 'a1' } },
+    }));
+    render(<AccountControl chatId="c1" />);
+    expect(screen.getByTestId('chat-account')).toHaveTextContent(/^Default$/);
   });
 });

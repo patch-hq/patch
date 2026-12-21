@@ -65,7 +65,9 @@ test('a new chat names the account it starts on, and sends it with the spawn', a
   await expect.poll(() => spawn).toMatchObject({ preferredAccountId: 'a2' });
 });
 
-test('a live chat’s header names the account its latest turn ran on', async ({ page }) => {
+test('a live chat’s header reads Auto with the account its latest turn ran on', async ({
+  page,
+}) => {
   await page.goto('/app/dev-harness.html?chat=chat_bus');
   await expect(page.getByTestId('chat-account')).toHaveCount(0);
   await applyEvent(page, {
@@ -76,7 +78,7 @@ test('a live chat’s header names the account its latest turn ran on', async ({
     permissionMode: 'auto',
     account: { id: 'a2', label: 'personal' },
   });
-  await expect(page.getByTestId('chat-account')).toHaveText('personal');
+  await expect(page.getByTestId('chat-account')).toHaveText('Auto (personal)');
 });
 
 test('a live chat with two accounts gets an account dropdown styled like the approval mode', async ({
@@ -103,7 +105,7 @@ test('a live chat with two accounts gets an account dropdown styled like the app
     preferredAccountId: null,
   });
   const select = page.getByTestId('chat-account');
-  await expect(select).toHaveText('work');
+  await expect(select).toHaveText('Auto (work)');
   await select.click();
   const list = page.getByTestId('chat-account-list');
   await expect(list.getByRole('option')).toHaveText([

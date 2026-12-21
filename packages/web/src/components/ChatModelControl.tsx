@@ -4,7 +4,13 @@
 // with the message about to be sent rather than in the header.
 
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { harnessForModel, isReservedSpecialThread, lockableAccounts, errorCopy } from '@patch/wire';
+import {
+  chatAccountLabel,
+  errorCopy,
+  harnessForModel,
+  isReservedSpecialThread,
+  lockableAccounts,
+} from '@patch/wire';
 import { Cpu, UserRound } from 'lucide-react';
 import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import {
@@ -79,22 +85,21 @@ export function AccountControl({
       >
         <UserRound size={18} aria-hidden />
         <span className="setting-word" data-collapsible="">
-          {row.account.label}
+          {chatAccountLabel(settled === null ? undefined : row.account.label, row.account.label)}
         </span>
       </span>
     ) : null;
   }
   const shown = pending.shown(settled);
-  // The trigger names the account the chat is on: the one it is locked to, or
-  // under Switch automatically the one its latest turn ran on.
   const locked = shown !== null ? choices.find((a) => a.id === shown) : undefined;
-  const onNow = locked?.label ?? row.account?.label;
   return (
     <PopupSelect
       testId={testId}
       ariaLabel="Account"
       icon={<UserRound size={18} aria-hidden />}
-      {...(changeLabel === undefined ? { triggerLabel: onNow ?? 'Automatic' } : {})}
+      {...(changeLabel === undefined
+        ? { triggerLabel: chatAccountLabel(locked?.label, row.account?.label) }
+        : {})}
       // No native tooltip: one already showing when the list opens draws over it,
       // and the Automatic option already names the account in use.
       pending={pending.pending}
