@@ -99,7 +99,6 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     anthropicWorkspaceId: () => providerKeys.anthropicWorkspace(),
     claudeSubscription: deps.claudeSubscription,
     deepgramApiKey: () => providerKeys.get('deepgram'),
-    elevenlabsApiKey: () => providerKeys.get('elevenlabs'),
     ...(speech.stt.liveRecognizer ? { liveRecognizer: speech.stt.liveRecognizer } : {}),
     openaiApiKey: () => providerKeys.get('openai'),
     elevenLabsApiKey: () => providerKeys.get('elevenlabs'),

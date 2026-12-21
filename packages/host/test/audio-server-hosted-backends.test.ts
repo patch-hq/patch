@@ -8,7 +8,7 @@
 // APIs and this suite must never spend. Dictation on Deepgram is covered in
 // audio-server-native-tier.test.ts.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
@@ -22,10 +22,10 @@ import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
 import {
   startAudioServer,
-  closeReason,
   type AudioServerHandle,
   type AudioServerOptions,
 } from '../src/audio/server.js';
+import { closeReason } from '../src/audio/closeCodes.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
 import { createKokoro } from '../src/audio/kokoro.js';
 import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
@@ -224,78 +224,77 @@ describe('audio server — hosted backends on every app surface', () => {
     extra: Partial<AudioServerOptions> = {},
   ): Promise<AudioServerHandle & { port: number }> {
     const cfg: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...voiceConfig };
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      makeTimeline: () => ({
-        beginTurn: () => ({ set() {}, finish() {} }),
-      }),
-      voiceAgentLink: fakeVoiceAgentLink().link,
-      voiceToolbox: emptyToolbox(),
-      getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
-      getVideoSharpness: () => 'low',
-      getCallCostLimits: () => ({ warnUsd: 1 }),
-      port: 0,
-      logger,
-      accountPublicKey: voiceKeys.publicKey,
-      whisper: transcribers.local,
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new SilentVad(),
-      submitUserTurn: async ({ chatId, message }) => {
-        submitted.push({ chatId, message });
-        return 'heavy agent reply';
-      },
-      chatExists: () => true,
-      getVoiceConfig: () => cfg,
-      ...(keys.gemini ? { geminiApiKey: 'g-key' } : {}),
-      ...(keys.openai ? { openaiApiKey: 'o-key' } : {}),
-      ...(keys.elevenlabs ? { elevenLabsApiKey: 'e-key' } : {}),
-      ...(keys.anthropic ? { anthropicApiKey: 'a-key' } : {}),
-      ...(keys.groq ? { groqApiKey: 'q-key' } : {}),
-      elevenLabsAgents: new ElevenLabsAgentRegistry(
-        join(mkdtempSync(join(tmpdir(), 'el-agents-')), 'agents.json'),
+    const handle = await startAudioServer(
+      audioServerOptions(voiceKeys.publicKey, {
+        makeTimeline: () => ({
+          beginTurn: () => ({ set() {}, finish() {} }),
+        }),
+        voiceAgentLink: fakeVoiceAgentLink().link,
+        voiceToolbox: emptyToolbox(),
+        getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+        getVideoSharpness: () => 'low',
+        getCallCostLimits: () => ({ warnUsd: 1 }),
         logger,
-      ),
-      elevenLabsFetch: (async (url: string, init: RequestInit) => {
-        const path = new URL(url).pathname;
-        elevenRest.push(`${init.method} ${path}`);
-        if (typeof init.body === 'string') elevenBodies.push({ path, body: JSON.parse(init.body) });
-        if (path === '/v1/convai/tools') return Response.json({ id: 't1' });
-        if (path === '/v1/convai/agents/create') return Response.json({ agent_id: 'a1' });
-        if (path.includes('get-signed-url')) return Response.json({ signed_url: 'wss://signed/c' });
-        return Response.json({});
-      }) as unknown as AudioServerOptions['elevenLabsFetch'],
-      elevenLabsWsCtor: function (this: unknown, url: string) {
-        const sent: string[] = [];
-        const inst = Object.assign(new EventEmitter(), {
-          url,
-          sent,
-          send(data: string) {
-            sent.push(data);
-          },
-          close() {},
-        });
-        queueMicrotask(() => inst.emit('open'));
-        eleven.push(inst);
-        return inst;
-      } as unknown as AudioServerOptions['elevenLabsWsCtor'],
-      geminiWsCtor: function (this: unknown, url: string) {
-        const inst = new FakeGeminiWs(url);
-        queueMicrotask(() => inst.emit('open'));
-        gemini.push(inst);
-        return inst;
-      } as unknown as new (url: string) => WsSocket,
-      openaiWsCtor: function (
-        this: unknown,
-        url: string,
-        opts: { headers: Record<string, string> },
-      ) {
-        const inst = new FakeOpenAIWs(url, opts);
-        queueMicrotask(() => inst.emit('open'));
-        openai.push(inst);
-        return inst;
-      } as unknown as OpenAIWsCtor,
-      ...extra,
-    });
+        whisper: transcribers.local,
+        makeVad: () => new SilentVad(),
+        submitUserTurn: async ({ chatId, message }) => {
+          submitted.push({ chatId, message });
+          return 'heavy agent reply';
+        },
+        getVoiceConfig: () => cfg,
+        ...(keys.gemini ? { geminiApiKey: 'g-key' } : {}),
+        ...(keys.openai ? { openaiApiKey: 'o-key' } : {}),
+        ...(keys.elevenlabs ? { elevenLabsApiKey: 'e-key' } : {}),
+        ...(keys.anthropic ? { anthropicApiKey: 'a-key' } : {}),
+        ...(keys.groq ? { groqApiKey: 'q-key' } : {}),
+        elevenLabsAgents: new ElevenLabsAgentRegistry(
+          join(mkdtempSync(join(tmpdir(), 'el-agents-')), 'agents.json'),
+          logger,
+        ),
+        elevenLabsFetch: (async (url: string, init: RequestInit) => {
+          const path = new URL(url).pathname;
+          elevenRest.push(`${init.method} ${path}`);
+          if (typeof init.body === 'string')
+            elevenBodies.push({ path, body: JSON.parse(init.body) });
+          if (path === '/v1/convai/tools') return Response.json({ id: 't1' });
+          if (path === '/v1/convai/agents/create') return Response.json({ agent_id: 'a1' });
+          if (path.includes('get-signed-url'))
+            return Response.json({ signed_url: 'wss://signed/c' });
+          return Response.json({});
+        }) as unknown as AudioServerOptions['elevenLabsFetch'],
+        elevenLabsWsCtor: function (this: unknown, url: string) {
+          const sent: string[] = [];
+          const inst = Object.assign(new EventEmitter(), {
+            url,
+            sent,
+            send(data: string) {
+              sent.push(data);
+            },
+            close() {},
+          });
+          queueMicrotask(() => inst.emit('open'));
+          eleven.push(inst);
+          return inst;
+        } as unknown as AudioServerOptions['elevenLabsWsCtor'],
+        geminiWsCtor: function (this: unknown, url: string) {
+          const inst = new FakeGeminiWs(url);
+          queueMicrotask(() => inst.emit('open'));
+          gemini.push(inst);
+          return inst;
+        } as unknown as new (url: string) => WsSocket,
+        openaiWsCtor: function (
+          this: unknown,
+          url: string,
+          opts: { headers: Record<string, string> },
+        ) {
+          const inst = new FakeOpenAIWs(url, opts);
+          queueMicrotask(() => inst.emit('open'));
+          openai.push(inst);
+          return inst;
+        } as unknown as OpenAIWsCtor,
+        ...extra,
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     return server;
   }

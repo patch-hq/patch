@@ -3,7 +3,7 @@
 // call reaches the provider untouched, a session that takes no video says so,
 // the cost warning and the shut-off reach the surface.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach } from 'vitest';
@@ -13,9 +13,6 @@ import { WebSocket } from 'ws';
 import type { WebSocket as WsSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import type { CostLimits } from '../src/audio/call-cost-guard.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
-import { MockVad } from '../src/audio/vad.js';
 import {
   encodeAudio,
   decodeAudio,
@@ -87,33 +84,27 @@ describe('audio server — video and spend guards', () => {
   async function start(
     limits: CostLimits = { warnUsd: 100 },
   ): Promise<AudioServerHandle & { port: number }> {
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      makeTimeline: () => ({ userSaid() {}, beginReply: () => ({ set() {}, finish() {} }) }),
-      voiceAgentLink: fakeVoiceAgentLink().link,
-      voiceToolbox: emptyToolbox(),
-      getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
-      getVideoSharpness: () => 'high',
-      getCallCostLimits: () => limits,
-      host: '127.0.0.1',
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'mock reply',
-      chatExists: () => true,
-      getVoiceConfig: () => DEFAULT_VOICE_CONFIG,
-      getVoiceAgent: () => DEFAULT_VOICE_AGENT,
-      geminiApiKey: () => 'test-key',
-      geminiWsCtor: function (this: unknown): FakeGeminiWs {
-        const inst = new FakeGeminiWs();
-        queueMicrotask(() => inst.emit('open'));
-        instances.push(inst);
-        return inst;
-      } as unknown as new (url: string) => WsSocket,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        makeTimeline: () => ({ userSaid() {}, beginReply: () => ({ set() {}, finish() {} }) }),
+        voiceAgentLink: fakeVoiceAgentLink().link,
+        voiceToolbox: emptyToolbox(),
+        getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+        getVideoSharpness: () => 'high',
+        getCallCostLimits: () => limits,
+        host: '127.0.0.1',
+        logger,
+        getVoiceConfig: () => DEFAULT_VOICE_CONFIG,
+        getVoiceAgent: () => DEFAULT_VOICE_AGENT,
+        geminiApiKey: () => 'test-key',
+        geminiWsCtor: function (this: unknown): FakeGeminiWs {
+          const inst = new FakeGeminiWs();
+          queueMicrotask(() => inst.emit('open'));
+          instances.push(inst);
+          return inst;
+        } as unknown as new (url: string) => WsSocket,
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     return server;
   }

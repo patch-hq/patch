@@ -10,12 +10,12 @@
 // E1-7 (mint endpoint refuses unauthenticated callers) lives in the server
 // package's voice-token.test.ts, which drives the real Fastify route.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper, validateWhisperCredentials } from '../src/audio/whisper.js';
+import { validateWhisperCredentials } from '../src/audio/whisper.js';
 import { createKokoro, validateKokoroModel } from '../src/audio/kokoro.js';
 import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
@@ -101,32 +101,29 @@ async function startServer(opts: {
   recorded?: RecordedTurn[];
   tts?: TtsSpeaker;
 }): Promise<Handle> {
-  const handle = await startAudioServer({
-    calls: makeCalls().calls,
-    // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-    getCallMode: () => 'direct' as const,
-    port: 0,
-    logger,
-    accountPublicKey: keys.publicKey,
-    whisper: createWhisper({ backend: 'mock', logger }),
-    tts: opts.tts ?? createKokoro({ backend: 'mock', logger }),
-    makeVad: opts.makeVad ?? ((): Vad => new MockVad()),
-    submitUserTurn: async ({ chatId, message, source }) => {
-      // Mirror the host's real prefixing (index.ts submitUserTurn): the voice
-      // prefix is prepended to the message TEXT — exactly what gets committed
-      // as the user turn. NOT a system prompt.
-      const prefix =
-        source.kind === 'voice-device'
-          ? `[voice • device:${source.deviceId}] `
-          : `[voice • ${source.surfaceKind}] `;
-      const surface = source.kind === 'voice-device' ? 'device' : source.surfaceKind;
-      opts.recorded?.push({ chatId, text: `${prefix}${message}`, surface });
-      return opts.reply ?? 'mock reply';
-    },
-    // This is a happy-path pipeline harness: treat every chat as existing.
-    chatExists: (): boolean => true,
-    ...(opts.cap !== undefined ? { maxConcurrentSessions: opts.cap } : {}),
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
+      logger,
+      tts: opts.tts ?? createKokoro({ backend: 'mock', logger }),
+      makeVad: opts.makeVad ?? ((): Vad => new MockVad()),
+      submitUserTurn: async ({ chatId, message, source }) => {
+        // Mirror the host's real prefixing (index.ts submitUserTurn): the voice
+        // prefix is prepended to the message TEXT — exactly what gets committed
+        // as the user turn. NOT a system prompt.
+        const prefix =
+          source.kind === 'voice-device'
+            ? `[voice • device:${source.deviceId}] `
+            : `[voice • ${source.surfaceKind}] `;
+        const surface = source.kind === 'voice-device' ? 'device' : source.surfaceKind;
+        opts.recorded?.push({ chatId, text: `${prefix}${message}`, surface });
+        return opts.reply ?? 'mock reply';
+      },
+      // This is a happy-path pipeline harness: treat every chat as existing.
+      ...(opts.cap !== undefined ? { maxConcurrentSessions: opts.cap } : {}),
+    }),
+  );
   return Object.assign(handle, { port: handle.address().port });
 }
 

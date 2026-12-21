@@ -637,8 +637,6 @@ function dispatchFrame(frame: AudioEvent, cb: AudioSessionCallbacks, stopTts: ()
     case 'audio.cost_warning':
       cb.onCostWarning?.(frame);
       return;
-    case 'audio.chat_switched':
-      return;
     case 'audio.error':
       if (onCallOf(frame.code) === 'continues') cb.onNotice?.(frame);
       else cb.onHostError(frame);

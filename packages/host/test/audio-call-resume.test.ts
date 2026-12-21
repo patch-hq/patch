@@ -5,6 +5,7 @@
 // sockets; the Gemini end is an in-memory fake. Time is faked, the sockets
 // are not.
 
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, afterEach, beforeEach, vi } from 'vitest';
 import pino from 'pino';
 import { EventEmitter } from 'node:events';
@@ -14,9 +15,6 @@ import { makeCalls } from './helpers/calls.js';
 import type { CallRecord } from '@patch/wire';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
-import { MockVad } from '../src/audio/vad.js';
 import {
   CALL_RESUME_WINDOW_MS,
   decodeAudio,
@@ -102,26 +100,22 @@ async function start(restored?: CallRecord[]): Promise<void> {
   ended = [];
   hostBack = [];
   const agent = fakeVoiceAgent();
-  const handle = await startAudioServer({
-    port: 0,
-    logger,
-    accountPublicKey: keys.publicKey,
-    whisper: createWhisper({ backend: 'mock', logger }),
-    tts: createKokoro({ backend: 'mock', logger }),
-    makeVad: () => new MockVad(),
-    submitUserTurn: async () => 'ok',
-    chatExists: () => true,
-    ...agent,
-    geminiWsCtor: function (url: string): FakeGemini {
-      const g = new FakeGemini(url);
-      queueMicrotask(() => g.emit('open'));
-      geminis.push(g);
-      return g;
-    } as unknown as new (url: string) => WsSocket,
-    calls: calls.calls,
-    onCallEnded: (info) => ended.push(info.init.sessionId),
-    onCallRestored: (chatId) => hostBack.push(chatId),
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      logger,
+      submitUserTurn: async () => 'ok',
+      ...agent,
+      geminiWsCtor: function (url: string): FakeGemini {
+        const g = new FakeGemini(url);
+        queueMicrotask(() => g.emit('open'));
+        geminis.push(g);
+        return g;
+      } as unknown as new (url: string) => WsSocket,
+      calls: calls.calls,
+      onCallEnded: (info) => ended.push(info.init.sessionId),
+      onCallRestored: (chatId) => hostBack.push(chatId),
+    }),
+  );
   calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
 }

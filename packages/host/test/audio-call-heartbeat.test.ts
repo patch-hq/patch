@@ -2,17 +2,14 @@
 // the host's heartbeat, the round trip it measures from the surface's echo,
 // and the surface's call log kept in the host's own log.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { startCallHeartbeat } from '../src/audio/call-heartbeat.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
 import { decodeAudio, encodeAudio, type AudioEvent } from '@patch/wire/audio';
-import { MockVad } from '../src/audio/vad.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
 
 const keys = voiceTestKeys();
@@ -40,19 +37,14 @@ async function start(): Promise<{ port: number; logs: Array<Record<string, unkno
     { level: 'info' },
     { write: (s: string) => logs.push(JSON.parse(s) as Record<string, unknown>) },
   );
-  const handle = await startAudioServer({
-    calls: makeCalls().calls,
-    port: 0,
-    logger,
-    accountPublicKey: keys.publicKey,
-    whisper: createWhisper({ backend: 'mock', logger }),
-    tts: createKokoro({ backend: 'mock', logger }),
-    makeVad: () => new MockVad(),
-    submitUserTurn: async () => 'ok',
-    chatExists: () => true,
-    heartbeatIntervalMs: 20,
-    ...fakeVoiceAgent(),
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      logger,
+      submitUserTurn: async () => 'ok',
+      heartbeatIntervalMs: 20,
+      ...fakeVoiceAgent(),
+    }),
+  );
   server = Object.assign(handle, { port: handle.address().port });
   return { port: server.port, logs };
 }

@@ -5,15 +5,13 @@
 //   - Smoke: a session that sends speech frames receives a transcript +
 //            a TTS chunk back.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import pino from 'pino';
 import { connect as netConnect } from 'node:net';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
 import type { TtsSpeaker, TtsSynthesis } from '../src/audio/tts.js';
 import {
   encodeAudio,
@@ -22,7 +20,7 @@ import {
   type AudioEvent,
 } from '@patch/wire/audio';
 import { createHmac } from 'node:crypto';
-import { MockVad, type Vad, type VadFrameResult } from '../src/audio/vad.js';
+import { type Vad, type VadFrameResult } from '../src/audio/vad.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
 
 const keys = voiceTestKeys();
@@ -64,26 +62,22 @@ async function startServer(opts?: {
   silentSessionMs?: number;
   logger?: pino.Logger;
 }): Promise<AudioServerHandle & { port: number }> {
-  const handle = await startAudioServer({
-    calls: makeCalls().calls,
-    ...fakeVoiceAgent(),
-    // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-    getCallMode: () => 'direct' as const,
-    port: 0,
-    logger: opts?.logger ?? logger,
-    accountPublicKey: keys.publicKey,
-    whisper: createWhisper({ backend: 'mock', logger }),
-    tts: createKokoro({ backend: 'mock', logger }),
-    makeVad: () => new MockVad(),
-    submitUserTurn: async () => opts?.reply ?? 'mock reply',
-    // Default: every chat exists. Tests for E1-d3 override this.
-    chatExists: opts?.chatExists ?? ((): boolean => true),
-    ...(opts?.cap !== undefined ? { maxConcurrentSessions: opts.cap } : {}),
-    ...(opts?.silentSessionMs !== undefined
-      ? { silentSessionMs: opts.silentSessionMs, silentSweepMs: 20 }
-      : {}),
-    ...(opts?.onDeviceSession !== undefined ? { onDeviceSession: opts.onDeviceSession } : {}),
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      ...fakeVoiceAgent(),
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
+      logger: opts?.logger ?? logger,
+      submitUserTurn: async () => opts?.reply ?? 'mock reply',
+      // Default: every chat exists. Tests for E1-d3 override this.
+      chatExists: opts?.chatExists ?? ((): boolean => true),
+      ...(opts?.cap !== undefined ? { maxConcurrentSessions: opts.cap } : {}),
+      ...(opts?.silentSessionMs !== undefined
+        ? { silentSessionMs: opts.silentSessionMs, heartbeatIntervalMs: 20 }
+        : {}),
+      ...(opts?.onDeviceSession !== undefined ? { onDeviceSession: opts.onDeviceSession } : {}),
+    }),
+  );
   const addr = handle.address();
   return Object.assign(handle, { port: addr.port });
 }
@@ -391,19 +385,15 @@ describe('audio WSS server', () => {
       }
       async close(): Promise<void> {}
     }
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new CapturingVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        makeVad: () => new CapturingVad(),
+        submitUserTurn: async () => 'ok',
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-le';
     const ws = await openSocket(server.port, sid);
@@ -571,19 +561,15 @@ describe('audio WSS server', () => {
         return { iterator: gen(), async cancel() {} };
       },
     };
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: throwingKokoro,
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        tts: throwingKokoro,
+        submitUserTurn: async () => 'ok',
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-speak-fail';
     const surfaceId = 's-speak-fail';
@@ -620,21 +606,16 @@ describe('audio WSS server', () => {
     const closedEvents: { wasPhoneCall: boolean }[] = [];
     // `startServer()` doesn't thread `onSessionClosed` through — build a
     // dedicated handle directly.
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-      onSessionClosed: (info) => closedEvents.push(info),
-      ...fakeVoiceAgent(),
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async () => 'ok',
+        onSessionClosed: (info) => closedEvents.push(info),
+        ...fakeVoiceAgent(),
+      }),
+    );
     const s3 = Object.assign(handle, { port: handle.address().port });
     try {
       // A phone-side voice-call (web/desktop/mobile) closing -> wasPhoneCall: true.
@@ -757,22 +738,18 @@ describe('audio WSS server', () => {
       }
       async close(): Promise<void> {}
     }
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new ScriptedVad(),
-      submitUserTurn: async ({ chatId }) => {
-        submittedChatIds.push(chatId);
-        return 'ok';
-      },
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        makeVad: () => new ScriptedVad(),
+        submitUserTurn: async ({ chatId }) => {
+          submittedChatIds.push(chatId);
+          return 'ok';
+        },
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-focus';
     const surfaceId = 's-focus';
@@ -1032,22 +1009,18 @@ describe('audio WSS server', () => {
       }
       reset(): void {}
     }
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new SilentVad(),
-      submitUserTurn: async ({ chatId }) => {
-        submitted.push({ chatId });
-        return 'ok';
-      },
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        makeVad: () => new SilentVad(),
+        submitUserTurn: async ({ chatId }) => {
+          submitted.push({ chatId });
+          return 'ok';
+        },
+      }),
+    );
     const s = Object.assign(handle, { port: handle.address().port });
     try {
       const sid = 'sess-note';
@@ -1099,22 +1072,18 @@ describe('audio WSS server', () => {
       }
       reset(): void {}
     }
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new SilentVad(),
-      submitUserTurn: async ({ chatId }) => {
-        submitted.push(chatId);
-        return 'ok';
-      },
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        makeVad: () => new SilentVad(),
+        submitUserTurn: async ({ chatId }) => {
+          submitted.push(chatId);
+          return 'ok';
+        },
+      }),
+    );
     const s = Object.assign(handle, { port: handle.address().port });
     try {
       const sid = 'sess-note-cancel';
@@ -1310,19 +1279,15 @@ describe('audio WSS server', () => {
       async close(): Promise<void> {}
     }
     await server.close();
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new RecordingVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        makeVad: () => new RecordingVad(),
+        submitUserTurn: async () => 'ok',
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-pcm-mismatch';
     const ws = await openSocket(server.port, sid);
@@ -1387,19 +1352,15 @@ describe('audio WSS server', () => {
       reset(): void {}
       async close(): Promise<void> {}
     }
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new ThrowingVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        makeVad: () => new ThrowingVad(),
+        submitUserTurn: async () => 'ok',
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-mic-err';
     const ws = await openSocket(server.port, sid);
@@ -1555,26 +1516,21 @@ describe('audio WSS server', () => {
 
   test('a finalizeNote failure during session_end{committed} is caught and logged, and the socket still closes', async () => {
     await server.close();
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-      // `getPendingPermission` throwing SYNCHRONOUSLY inside processTranscript
-      // propagates up through finalizeNote's returned promise, exercising the
-      // server's `.catch` around the voice-note finalize path.
-      getPendingPermission: () => {
-        throw new Error('boom mid-finalize');
-      },
-      resolvePermission: () => {},
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async () => 'ok',
+        // `getPendingPermission` throwing SYNCHRONOUSLY inside processTranscript
+        // propagates up through finalizeNote's returned promise, exercising the
+        // server's `.catch` around the voice-note finalize path.
+        getPendingPermission: () => {
+          throw new Error('boom mid-finalize');
+        },
+        resolvePermission: () => {},
+      }),
+    );
     const s = Object.assign(handle, { port: handle.address().port });
     try {
       const sid = 'sess-note-finalize-err';
@@ -1616,20 +1572,15 @@ describe('audio WSS server', () => {
 
   test('phoneCallActive() is true only while a phone-side voice-call (non-device) session is active', async () => {
     await server.close();
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-      ...fakeVoiceAgent(),
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async () => 'ok',
+        ...fakeVoiceAgent(),
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     expect(server.phoneCallActive()).toBe(false);
 
@@ -1691,22 +1642,17 @@ describe('audio WSS server', () => {
   test('injectUtterance returns false for an unknown surface, true (+ drives a turn) for a live one, and logs a failure without throwing', async () => {
     await server.close();
     const submittedChatIds: string[] = [];
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async ({ chatId }) => {
-        submittedChatIds.push(chatId);
-        return 'ok';
-      },
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async ({ chatId }) => {
+          submittedChatIds.push(chatId);
+          return 'ok';
+        },
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
 
     // No session for this surface yet.
@@ -1748,24 +1694,19 @@ describe('audio WSS server', () => {
 
   test('injectUtterance failure (rejected injectTranscript) is caught and logged, not thrown', async () => {
     await server.close();
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-      // Throws synchronously inside processTranscript -> rejects injectTranscript.
-      getPendingPermission: () => {
-        throw new Error('boom on inject');
-      },
-      resolvePermission: () => {},
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async () => 'ok',
+        // Throws synchronously inside processTranscript -> rejects injectTranscript.
+        getPendingPermission: () => {
+          throw new Error('boom on inject');
+        },
+        resolvePermission: () => {},
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-inject-err';
     const surfaceId = 's-inject-err';
@@ -1801,19 +1742,14 @@ describe('audio WSS server', () => {
 
   test('speakCanned (handle-level) returns false for an unknown surface and true for a live one', async () => {
     await server.close();
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async () => 'ok',
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     expect(server.speakCanned('no-such-surface', 'hello')).toBe(false);
 
@@ -1847,20 +1783,15 @@ describe('audio WSS server', () => {
   test('the JTI replay guard prunes entries whose TTL has expired (opts.nowMs clock control)', async () => {
     await server.close();
     let now = 1_000_000;
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-      nowMs: () => now,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async () => 'ok',
+        nowMs: () => now,
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const jti = 'ttl-jti-1';
     const sid1 = 'sess-ttl-1';
@@ -1923,19 +1854,15 @@ describe('audio WSS server', () => {
 
   test('uses the default VAD factory (MockVad) when opts.makeVad is not supplied', async () => {
     await server.close();
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      // No `makeVad` — exercises the internal `?? (() => new MockVad())` default.
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        // No `makeVad` — exercises the internal `?? (() => new MockVad())` default.
+        submitUserTurn: async () => 'ok',
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sid = 'sess-default-vad';
     const ws = await openSocket(server.port, sid);
@@ -2074,19 +2001,14 @@ describe('audio WSS server', () => {
   // the orphaned surfaceId, rather than throwing.
   test('surface-routing methods return false/no-op for a surfaceId whose session was replaced by a same-sessionId collision', async () => {
     await server.close();
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new MockVad(),
-      submitUserTurn: async () => 'ok',
-      chatExists: (): boolean => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        submitUserTurn: async () => 'ok',
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
 
     const sharedSessionId = 'sess-collide';
