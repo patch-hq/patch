@@ -1,12 +1,13 @@
 // One-time changes to what this host has stored. Each runs once, in order; `host.json` keeps how many have run,
 // and a migration is recorded only after it has finished, so one interrupted by a crash runs again whole.
 
+import { ACCOUNT_PROVIDERS, type ProviderAccountsKey } from '@patch/wire';
 import type { Daemon } from './chatRunner.js';
 import type { HostStateStore } from './hostState.js';
 
 export interface MigrationInput {
   daemon: Daemon;
-  secrets: Record<'claude' | 'codex', readonly { id: string; auto?: boolean | undefined }[]>;
+  secrets: Record<ProviderAccountsKey, readonly { id: string; auto?: boolean | undefined }[]>;
 }
 
 /**
@@ -15,7 +16,9 @@ export interface MigrationInput {
  */
 function clearAutomaticPins({ daemon, secrets }: MigrationInput): void {
   const personal = new Set(
-    [...secrets.claude, ...secrets.codex].filter((a) => a.auto === false).map((a) => a.id),
+    ACCOUNT_PROVIDERS.flatMap((p) => secrets[p.accountsKey])
+      .filter((a) => a.auto === false)
+      .map((a) => a.id),
   );
   for (const meta of daemon.metaStore.list()) {
     const pin = meta.preferredAccountId;
