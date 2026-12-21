@@ -17,7 +17,8 @@ import {
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { deriveWaiting, type WaitingRow } from '../lib/waiting.js';
 import { OpenableButton } from './OpenableLink.js';
-import { DecisionDeck, type DeckEntry } from './DecisionCards.js';
+import { DecisionDeck } from './DecisionCards.js';
+import { useOpenDecisions } from '../lib/openDecisions.js';
 
 function Row({ row, name, now }: { row: WaitingRow; name: string; now: number }): JSX.Element {
   const when =
@@ -68,21 +69,7 @@ function WaitingList(): JSX.Element {
     queryFn: async () => (await api.listJobs()) as { jobs: Job[] },
   });
   const rows = useMemo(() => deriveWaiting(chats, data?.jobs ?? []), [chats, data]);
-  // Every open decision card across chats, oldest first (spec/14 § Decision cards).
-  const decisions = useMemo<DeckEntry[]>(
-    () =>
-      Object.values(chats)
-        .filter((c) => c.status === 'active')
-        .flatMap((c) =>
-          (c.decisions ?? []).map((card) => ({
-            chatId: c.chatId,
-            card,
-            chatName: deriveChatTitle(c.name ?? null),
-          })),
-        )
-        .sort((a, b) => a.card.createdAt - b.card.createdAt),
-    [chats],
-  );
+  const decisions = useOpenDecisions();
 
   return (
     <main className="waiting-route pads-route" data-testid="waiting-route">
