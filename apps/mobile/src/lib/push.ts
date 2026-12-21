@@ -104,9 +104,11 @@ async function mintAndRegister(fresh = false): Promise<void> {
   if (!tok.data) {
     throw new Error('initPush: empty Expo push token');
   }
-  // The main app on Android rings an agent's call natively from a data-only push
-  // (PatchMessagingService); Patch Voice never rings (spec/07 § Voice-only app).
-  await api.pushRegister(tok.data, fresh, Platform.OS === 'android' && !isVoiceApp());
+  // The main app on Android rings an agent's call and a timer natively from a
+  // data-only push (PatchMessagingService); Patch Voice never rings (spec/07 §
+  // Voice-only app).
+  const ringsNatively = Platform.OS === 'android' && !isVoiceApp();
+  await api.pushRegister(tok.data, fresh, ringsNatively, ringsNatively);
 }
 
 /**

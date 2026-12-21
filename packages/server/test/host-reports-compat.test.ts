@@ -6,7 +6,6 @@ function reports(serverVersion: string | undefined): HostReports {
   return new HostReports({
     registry: {
       listedHostIds: () => ['h1'],
-      managerHostId: () => null,
       hostName: () => undefined,
       markHostReported: () => undefined,
     },

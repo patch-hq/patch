@@ -58,7 +58,7 @@ The environment supplies only what the process cannot know about itself: the acc
 
 A backend's storage does not decide what a chat remembers. Patch's record of a chat is held by the server: one append-only log per chat, in Patch's format, holding every message, tool call, result, artifact and decision in the order it was shown. It is the source for display, search, paging and every surface. Each entry carries the provider's own message or turn id (`nativeRef`), which is how native edit and rewind are offered.
 
-A chat has exactly one writer, its host, which numbers the chat's entries; the server stores them in that order and never renumbers. A host taking over a chat (a replaced host, a Manager home change) continues from the server's last entry.
+A chat has exactly one writer, its host, which numbers the chat's entries; the server stores them in that order and never renumbers. A host taking over a chat (a replaced host, a moved chat) continues from the server's last entry.
 
 The provider's session stays on the host in the provider's own format. Patch never reads it for display and never edits it, so a provider pruning, rotating or losing its session costs the model's memory, never the chat's history.
 

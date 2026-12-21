@@ -40,7 +40,6 @@ import {
   type SharedSettingsService,
 } from './shared-settings/index.js';
 import { authed } from './http/authed.js';
-import { applySettingsPatch, type ManagerFolderCheck } from './manager-folder-check.js';
 
 export interface SettingsRoutesDeps {
   registry: Registry;
@@ -57,7 +56,6 @@ export interface SettingsRoutesDeps {
   };
   now?: () => number;
   /** Whether a Manager folder is a folder on the Manager's home host (spec/06 § Manager prompt and folder). */
-  checkManagerFolder?: ManagerFolderCheck;
   /** The MCP OAuth network calls; tests stand in for the server's authorization server. */
   mcpOAuth?: McpOAuthOps;
 }
@@ -210,7 +208,7 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
   app.patch(
     '/api/settings/shared',
     handle(SharedSettingsPatch, async (_req, body) => {
-      await applySettingsPatch(shared, deps.checkManagerFolder, body);
+      await shared.update(body);
     }),
   );
 

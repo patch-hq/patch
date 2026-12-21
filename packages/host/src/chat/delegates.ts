@@ -109,10 +109,7 @@ export class Delegates {
 
   private accountOf(chatId: string): string | undefined {
     const ranOn = this.host.accounts.ranOn.get(chatId);
-    return ranOn === undefined
-      ? undefined
-      : (this.host.opts.accountService.label(this.host.chatState.get(chatId)?.model, ranOn) ??
-          ranOn);
+    return ranOn === undefined ? undefined : (this.host.opts.accountService.label(ranOn) ?? ranOn);
   }
 
   isDelegate(chatId: string): boolean {

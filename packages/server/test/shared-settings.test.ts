@@ -198,14 +198,6 @@ describe('SharedSettingsService', () => {
     expect(service.current().goalStringency).toBe(DEFAULT_SHARED_SETTINGS.goalStringency);
   });
 
-  it('the Manager folder: empty or absolute, anything else refused', () => {
-    expect(service.current().managerFolder).toBe('');
-    expect(service.update({ managerFolder: '/srv/work' }).managerFolder).toBe('/srv/work');
-    expect(service.update({ managerFolder: 'C:\\work' }).managerFolder).toBe('C:\\work');
-    expect(service.update({ managerFolder: '' }).managerFolder).toBe('');
-    expect(() => service.update({ managerFolder: 'work' })).toThrow(SettingsError);
-  });
-
   it('has each experimental feature off by default, and a write persists across a restart', () => {
     expect(service.current().experimentalTerminal).toBe(false);
     expect(service.update({ experimentalTerminal: true }).experimentalTerminal).toBe(true);
@@ -712,7 +704,6 @@ describe('SharedSettingsService', () => {
         updateAvailable: false,
         permissionModeDefault: 'default',
         defaultModel: 'claude-opus-5',
-        runsManager: false,
         backends: [],
         components: [],
       }) as WireEvent;

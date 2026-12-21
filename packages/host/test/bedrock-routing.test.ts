@@ -7,98 +7,145 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
-import { AccountRotation, type FailoverAccount } from '../src/accountFailover.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type AccountStrategy } from '@patch/wire';
 import {
-  BEDROCK_CAP_REACHED,
-  bedrockCapRefusal,
-  bedrockCappedWith,
-  pendingBedrockSpendUsd,
-} from '../src/bedrockAccounts.js';
+  AccountChooser,
+  AccountDirectory,
+  waitText,
+  type HeldAccount,
+} from '../src/accounts/accountChoice.js';
+import { BedrockCaps } from '../src/accounts/claudeCaps.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
+import { bedrockCappedWith, pendingBedrockSpendUsd } from '../src/bedrockAccounts.js';
 import { Outbox } from '../src/outbox.js';
 
 const NOW = Date.UTC(2026, 10, 23, 12);
 
+function host(accounts: HeldAccount[], strategy: AccountStrategy = 'priority') {
+  const directory = new AccountDirectory();
+  directory.register('claude', {
+    held: () => accounts,
+    strategy: () => strategy,
+    elsewhere: (id) => (id === 'bedrock-elsewhere' ? 'held on another host' : undefined),
+  });
+  const ledger = new AccountLedger({ poolOf: (id) => directory.poolOf(id) });
+  return { ledger, chooser: new AccountChooser(directory, ledger) };
+}
+const held = (id: string, extra: Partial<HeldAccount> = {}): HeldAccount => ({
+  id,
+  label: id,
+  connected: true,
+  ...extra,
+});
+
 describe('a capped Bedrock account', () => {
-  it('is not run for a chat locked to it', () => {
-    const r = new AccountRotation(() => NOW);
-    const accounts: FailoverAccount[] = [
-      { id: 'oauth', connected: true, auto: false },
-      { id: 'bed', connected: true, auto: false, capped: true },
-    ];
-    r.markExhausted('bed', BEDROCK_CAP_REACHED, Date.UTC(2026, 11, 1), undefined, 'limit');
-    expect(r.usableAccount(accounts, { preferred: 'bed' })).toBeUndefined();
-    expect(r.effectiveAccount(accounts, { preferred: 'bed' })).toBeUndefined();
-    expect(r.startTurn(accounts, { preferred: 'bed' })).toBeUndefined();
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const pending: ReturnType<Outbox['pending']> = [];
+  const spend = (spentUsd: number) => ({
+    id: 'bed',
+    bedrock: { monthlyCapUsd: 100, spentUsd, spentMonth: '2026-11' },
   });
 
-  it('is refused even before the host has recorded it as spent', () => {
-    // Pending spend took it past the cap a moment ago; no exhaustion record yet.
-    const r = new AccountRotation(() => NOW);
-    const accounts: FailoverAccount[] = [{ id: 'bed', connected: true, capped: true }];
-    expect(r.effectiveAccount(accounts, { preferred: 'bed' })).toBeUndefined();
-    expect(r.effectiveAccount(accounts)).toBeUndefined();
-  });
-
-  it('with every subscription spent, an Automatic turn runs nowhere, waiting on both', () => {
-    const r = new AccountRotation(() => NOW);
-    const accounts: FailoverAccount[] = [
-      { id: 'bed', connected: true, capped: true },
-      { id: 'oauth', connected: true },
-    ];
-    r.markExhausted('bed', BEDROCK_CAP_REACHED, Date.UTC(2026, 11, 1), undefined, 'limit');
-    r.markExhausted('oauth', 'limit', NOW + 3_600_000, undefined, 'limit');
-    // Neither is run: the turn pauses as a limit until the earliest reset.
-    expect(r.effectiveAccount(accounts)).toBeUndefined();
-    expect(r.usableAccounts(accounts)).toEqual([]);
-    expect(r.spentInRoute(accounts)).toMatchObject([
-      { accountId: 'bed', capped: true },
-      { accountId: 'oauth', resetsAt: NOW + 3_600_000 },
+  it('is entered in the ledger until the first of next month, and never run, pinned or not', () => {
+    const { ledger, chooser } = host([
+      held('oauth', { auto: false }),
+      held('bed', { auto: false }),
     ]);
+    new BedrockCaps(ledger, () => pending).sync([spend(100) as never]);
+    expect(ledger.get('bed')).toMatchObject({
+      kind: 'cap',
+      source: 'cap',
+      until: Date.UTC(2026, 11, 1),
+    });
+    expect(chooser.choose({ scope: 'claude', pin: 'bed', starting: true })).toMatchObject({
+      waitingOn: { accountId: 'bed', kind: 'cap', pinned: true },
+    });
+    vi.advanceTimersByTime(Date.UTC(2026, 11, 1) - NOW);
+    expect(chooser.choose({ scope: 'claude', pin: 'bed' })).toMatchObject({
+      account: { id: 'bed' },
+    });
   });
 
-  it('with only capped accounts left, an Automatic turn has nowhere to run', () => {
-    const r = new AccountRotation(() => NOW);
-    const accounts: FailoverAccount[] = [
-      { id: 'bed', connected: true, capped: true },
-      { id: 'oauth', connected: false },
-    ];
-    expect(r.effectiveAccount(accounts)).toBeUndefined();
+  it('is ready at once when the cap is raised above the spend, and a refusal is not lifted by that', () => {
+    const { ledger } = host([held('bed'), held('other')]);
+    const caps = new BedrockCaps(ledger, () => pending);
+    caps.sync([spend(100) as never]);
+    const lifted = vi.fn();
+    ledger.onLift(lifted);
+    caps.sync([spend(50) as never]);
+    expect(ledger.get('bed')).toBeUndefined();
+    expect(lifted).toHaveBeenCalledWith(['bed']);
+    ledger.mark('other', { kind: 'limit', source: 'refusal', reason: 'x' });
+    caps.sync([{ id: 'other' }]);
+    expect(ledger.get('other')).toBeDefined();
+  });
+
+  it('with every subscription spent, an Automatic turn waits, on the account that returns first', () => {
+    const { ledger, chooser } = host([held('bed'), held('oauth')]);
+    new BedrockCaps(ledger, () => pending).sync([spend(100) as never]);
+    ledger.mark('oauth', {
+      kind: 'limit',
+      source: 'refusal',
+      reason: 'limit',
+      until: NOW + 3_600_000,
+    });
+    expect(chooser.choose({ scope: 'claude' })).toMatchObject({
+      waitingOn: { accountId: 'oauth', resetsAt: NOW + 3_600_000 },
+    });
   });
 
   it('says it is the monthly cap, names the account, and when it lifts', () => {
-    expect(bedrockCapRefusal('Work AWS', NOW)).toBe(
-      'Work AWS: Monthly spending cap reached. It is limited until 2026-12-01T00:00:00Z.',
+    const { ledger, chooser } = host([held('Work AWS')]);
+    new BedrockCaps(ledger, () => pending).sync([{ ...spend(100), id: 'Work AWS' } as never]);
+    const choice = chooser.choose({ scope: 'claude' });
+    expect('waitingOn' in choice && waitText(choice.waitingOn)).toBe(
+      'No account this chat may use has credit. Work AWS is at its monthly spending cap until 2026-12-01T00:00:00Z.',
     );
+  });
+
+  it('counts spend the server has not acknowledged against the cap', () => {
+    const owed = [
+      {
+        position: 1,
+        event: { type: 'host.account_spend', hostId: 'h', accountId: 'bed', costUsd: 6, at: NOW },
+      },
+    ] as unknown as ReturnType<Outbox['pending']>;
+    const { ledger } = host([held('bed')]);
+    const caps = new BedrockCaps(ledger, () => owed);
+    expect(caps.remainingUsd(spend(95) as never, NOW)).toBe(-1);
+    caps.sync([spend(95) as never]);
+    expect(ledger.get('bed')).toBeDefined();
   });
 });
 
 describe('a chat locked to an account this host does not hold', () => {
-  const accounts: FailoverAccount[] = [{ id: 'sub', connected: true }];
-
   it('is refused when the account is a Bedrock account on another host', () => {
-    const r = new AccountRotation(() => NOW);
-    const route = { preferred: 'bedrock-elsewhere', preferredHeldElsewhere: true };
-    expect(r.order(accounts, route)).toEqual([]);
-    expect(r.effectiveAccount(accounts, route)).toBeUndefined();
-    expect(r.usableAccount(accounts, route)).toBeUndefined();
+    const { chooser } = host([held('sub')]);
+    expect(chooser.choose({ scope: 'claude', pin: 'bedrock-elsewhere' })).toEqual({
+      refused: { kind: 'absent', reason: 'held on another host' },
+    });
   });
 
   it('follows the strategy when the account was removed', () => {
-    const r = new AccountRotation(() => NOW);
-    expect(r.effectiveAccount(accounts, { preferred: 'removed' })).toBe('sub');
+    const { chooser } = host([held('sub')]);
+    expect(chooser.choose({ scope: 'claude', pin: 'removed' })).toMatchObject({
+      account: { id: 'sub' },
+    });
   });
 });
 
 describe('no account set to switch to automatically', () => {
-  it('orders nothing, so the turn is refused rather than run on the store’s default', () => {
-    const r = new AccountRotation(() => NOW);
-    const accounts: FailoverAccount[] = [
-      { id: 'oauth', connected: true, auto: false },
-      { id: 'bed', connected: true, auto: false },
-    ];
-    expect(r.order(accounts)).toEqual([]);
-    expect(r.effectiveAccount(accounts)).toBeUndefined();
+  it('is refused, rather than run on the store’s default', () => {
+    const { chooser } = host([held('oauth', { auto: false }), held('bed', { auto: false })]);
+    expect(chooser.choose({ scope: 'claude' })).toMatchObject({
+      refused: { reason: 'No account is set to switch to automatically' },
+    });
   });
 });
 

@@ -49,7 +49,6 @@ export interface SharedSettingsDeps {
   acpRegistry: Pick<AcpRegistry, 'setConfigured'>;
   setDefaultModel: (model: string) => void;
   applySpecialThreadModel: () => void;
-  applyManagerSettings: () => void;
   applyHarnessConfig: () => void;
   refreshMcpTools: () => void;
   applySpeechEngine: () => void;
@@ -146,11 +145,6 @@ function table(d: SharedSettingsDeps): Entry[] {
     {
       take: ['voiceMatchThreshold'],
       log: ['voice match threshold changed', 'voiceMatchThreshold'],
-    },
-    {
-      take: ['managerFolder'],
-      apply: d.applyManagerSettings,
-      log: ['manager prompt or folder changed', 'managerFolder'],
     },
     {
       take: ['managerContextWindow'],

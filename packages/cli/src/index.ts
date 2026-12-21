@@ -26,7 +26,6 @@ import { registerSettingsCommands } from './commands/settings.js';
 import { registerVoiceCommands } from './commands/voice.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerManageCommands } from './commands/manage.js';
-import { registerManagerCommands } from './commands/manager.js';
 import { resolveCliVersion } from './version.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -167,7 +166,6 @@ registerSettingsCommands(program);
 registerVoiceCommands(program);
 registerDoctorCommand(program);
 registerManageCommands(program);
-registerManagerCommands(program);
 
 // Reject an unknown TOP-LEVEL command before it falls through to the default
 // (TUI) action. The program carries a default `.action()` (bare `patch` →

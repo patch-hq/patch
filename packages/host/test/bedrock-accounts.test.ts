@@ -7,19 +7,29 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClaudeStoredAccount } from '@patch/auth';
 import {
   BEDROCK_CAP_REACHED,
   BedrockSignIn,
+  bedrockRunOf,
   checkAwsProfile,
   claudeAccountsIdentity,
   readAwsProfiles,
   type ExecFileFn,
 } from '../src/bedrockAccounts.js';
-import { AccountRotation, type FailoverAccount } from '../src/accountFailover.js';
-import { runClaudeOneShot, type ClaudeOneShotDeps } from '../src/claudeOneShot.js';
-import { bedrockAtCap, bedrockCapResetsAt } from '@patch/wire';
+import pino from 'pino';
+import { BACKGROUND_ACCOUNT_AUTO, bedrockAtCap, bedrockCapResetsAt } from '@patch/wire';
+import {
+  AccountChooser,
+  AccountDirectory,
+  type HeldAccount,
+} from '../src/accounts/accountChoice.js';
+import { createAccountState } from '../src/accounts/accountState.js';
+import type { ClaudeAccounts } from '../src/accounts/claudeAccounts.js';
+import { claudeHeldAccounts } from '../src/accounts/claudeHeld.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
+import { createOneShots } from '../src/accounts/oneShots.js';
 
 let dir: string;
 let env: NodeJS.ProcessEnv;
@@ -246,23 +256,36 @@ describe('BedrockSignIn', () => {
   });
 });
 
-describe('AccountRotation.order and auto', () => {
-  const accounts: FailoverAccount[] = [
-    { id: 'a', connected: true },
-    { id: 'off', connected: true, auto: false },
-    { id: 'b', connected: true, auto: true },
+function chooserOn(
+  accounts: HeldAccount[],
+  strategy: 'priority' | 'round-robin' | 'soonest-reset' | 'least-used' = 'priority',
+) {
+  const directory = new AccountDirectory();
+  directory.register('claude', { held: () => accounts, strategy: () => strategy });
+  const ledger = new AccountLedger();
+  return { ledger, chooser: new AccountChooser(directory, ledger) };
+}
+
+describe('auto', () => {
+  const accounts: HeldAccount[] = [
+    { id: 'a', label: 'a', connected: true },
+    { id: 'off', label: 'off', connected: true, auto: false },
+    { id: 'b', label: 'b', connected: true, auto: true },
   ];
 
   it('leaves an account with auto off out of every strategy', () => {
-    const rotation = new AccountRotation(() => 0);
     for (const strategy of ['priority', 'round-robin', 'soonest-reset', 'least-used'] as const) {
-      expect(rotation.order(accounts, { strategy }).map((a) => a.id)).toEqual(['a', 'b']);
+      const { ledger, chooser } = chooserOn(accounts, strategy);
+      ledger.mark('a', { kind: 'limit', source: 'refusal', reason: 'x' });
+      ledger.mark('b', { kind: 'limit', source: 'refusal', reason: 'x' });
+      expect(chooser.choose({ scope: 'claude' })).toMatchObject({ waitingOn: {} });
     }
   });
 
   it('a chat locked to it runs on it', () => {
-    const rotation = new AccountRotation(() => 0);
-    expect(rotation.usableAccount(accounts, { preferred: 'off' })).toBe('off');
+    expect(chooserOn(accounts).chooser.choose({ scope: 'claude', pin: 'off' })).toMatchObject({
+      account: { id: 'off' },
+    });
   });
 });
 
@@ -271,17 +294,24 @@ describe('Bedrock cap', () => {
     const now = Date.UTC(2026, 10, 23, 12);
     const capped = { ...bedrockFields, spentUsd: 100 };
     expect(bedrockAtCap(capped, now)).toBe(true);
-    let clock = now;
-    const rotation = new AccountRotation(() => clock);
-    rotation.markExhausted('b1', BEDROCK_CAP_REACHED, bedrockCapResetsAt(now), undefined, 'limit');
-    const accounts: FailoverAccount[] = [
-      { id: 'b1', connected: true },
-      { id: 'c1', connected: true },
-    ];
-    expect(rotation.usableAccount(accounts)).toBe('c1');
-    expect(rotation.exhaustedUntil('b1')).toBe(Date.UTC(2026, 11, 1));
-    clock = Date.UTC(2026, 11, 1);
-    expect(rotation.usableAccount(accounts)).toBe('b1');
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const { ledger, chooser } = chooserOn([
+      { id: 'b1', label: 'b1', connected: true },
+      { id: 'c1', label: 'c1', connected: true },
+    ]);
+    ledger.mark('b1', {
+      kind: 'cap',
+      source: 'cap',
+      reason: BEDROCK_CAP_REACHED,
+      until: bedrockCapResetsAt(now),
+    });
+    expect(chooser.choose({ scope: 'claude' })).toMatchObject({ account: { id: 'c1' } });
+    expect(ledger.get('b1')?.until).toBe(Date.UTC(2026, 11, 1));
+    vi.setSystemTime(Date.UTC(2026, 11, 1));
+    vi.advanceTimersByTime(Date.UTC(2026, 11, 1) - now);
+    expect(chooser.choose({ scope: 'claude' })).toMatchObject({ account: { id: 'b1' } });
+    vi.useRealTimers();
   });
 
   it('spend, cap, auto, region, prefix and label are not new keys; the credential, host or profile is', () => {
@@ -348,50 +378,62 @@ describe('one-shot calls and backgroundAccount', () => {
     { id: 'b1', label: 'Work AWS', credential: null, auto: false, bedrock: bedrockFields },
     { id: 'c2', label: 'Spare', credential: { accessToken: 'tok-c2' }, auto: false },
   ];
-  const silent = { info: () => {}, warn: () => {} };
-  const deps = (rotation = new AccountRotation(() => 0)): ClaudeOneShotDeps => ({
-    accounts: () => stored,
-    rotation,
-    route: (preferred) => ({
-      accounts: stored.map((a) => ({
-        id: a.id,
-        connected: true,
-        ...(a.auto !== undefined ? { auto: a.auto } : {}),
-      })),
-      route: {
-        strategy: 'priority',
-        ...(preferred !== undefined ? { preferred } : {}),
-      },
-    }),
-    resolveOAuth: async (id) => {
-      const a = stored.find((x) => x.id === id);
+  const logger = pino({ level: 'silent' });
+  const claudeOn = (accounts: ClaudeStoredAccount[]) => {
+    const signIn = { signedOut: () => false, error: () => undefined };
+    const resolveOAuth = async (id?: string) => {
+      const a = accounts.find((x) => x.id === id);
       return a?.credential
-        ? { ok: true, accessToken: a.credential.accessToken }
-        : { ok: false, reason: 'no credential' };
-    },
-    probeBlocked: () => false,
-    onMarked: () => {},
-    logger: silent,
-  });
-  const seen = async (only?: string, d = deps()) => {
-    const calls: Array<{ token: string; profile?: string }> = [];
-    const out = await runClaudeOneShot(
-      d,
-      'title gen',
-      async (token, bedrock) => {
-        calls.push({ token, ...(bedrock ? { profile: bedrock.awsProfile } : {}) });
-        return 'ok';
+        ? { ok: true as const, accessToken: a.credential.accessToken }
+        : { ok: false as const, reason: 'no credential' };
+    };
+    return {
+      hasAccounts: accounts.length > 0,
+      held: () => claudeHeldAccounts(accounts, { get: () => undefined }, signIn),
+      usage: { get: () => undefined },
+      resolveOAuth,
+      credentialedIds: () => accounts.filter((a) => a.credential !== null).map((a) => a.id),
+      credentialOf: async (held: HeldAccount) => {
+        const a = accounts.find((x) => x.id === held.id)!;
+        const bedrock = bedrockRunOf(a);
+        if (bedrock) return { ok: true as const, accessToken: '', accountId: a.id, bedrock };
+        const r = await resolveOAuth(a.id);
+        return r.ok ? { ...r, accountId: a.id } : r;
       },
-      only,
-    );
+    } as unknown as ClaudeAccounts;
+  };
+  const shotsOn = (
+    accounts: ClaudeStoredAccount[],
+    background: string = BACKGROUND_ACCOUNT_AUTO,
+  ) => {
+    const state = createAccountState({ patchHome: dir, logger });
+    const claude = claudeOn(accounts);
+    state.directory.register('claude', { held: () => claude.held(), strategy: () => 'priority' });
+    return {
+      state,
+      shots: createOneShots({ claude, state, backgroundAccount: () => background, logger }),
+    };
+  };
+  const seen = async (only?: string, spend?: (ledger: AccountLedger) => void) => {
+    const { shots, state } = shotsOn(stored, only);
+    spend?.(state.ledger);
+    const calls: Array<{ token: string; profile?: string }> = [];
+    const run = async (token: string, bedrock?: { awsProfile: string }) => {
+      calls.push({ token, ...(bedrock ? { profile: bedrock.awsProfile } : {}) });
+      return 'ok';
+    };
+    const out =
+      only === undefined
+        ? await shots.runOnAccountWithCredit('title gen', run)
+        : await shots.runOnBackgroundAccount('title gen', run);
     return { out, calls };
   };
 
   it('auto: the normal order, never an account with auto off', async () => {
     expect((await seen()).calls).toEqual([{ token: 'tok-c1' }]);
-    const rotation = new AccountRotation(() => 0);
-    rotation.markExhausted('c1', 'spent');
-    const spent = await seen(undefined, deps(rotation));
+    const spent = await seen(undefined, (l) =>
+      l.mark('c1', { kind: 'limit', source: 'refusal', reason: 'spent' }),
+    );
     expect(spent.out).toBeNull();
     expect(spent.calls).toEqual([]);
   });
@@ -402,9 +444,14 @@ describe('one-shot calls and backgroundAccount', () => {
 
   it('a named account runs there alone, even spent, rather than anywhere else', async () => {
     expect((await seen('c2')).calls).toEqual([{ token: 'tok-c2' }]);
-    const rotation = new AccountRotation(() => 0);
-    rotation.markExhausted('b1', BEDROCK_CAP_REACHED, Date.UTC(2026, 11, 1));
-    const capped = await seen('b1', deps(rotation));
+    const capped = await seen('b1', (l) =>
+      l.mark('b1', {
+        kind: 'cap',
+        source: 'cap',
+        reason: BEDROCK_CAP_REACHED,
+        until: Date.now() + 60_000,
+      }),
+    );
     expect(capped.out).toBeNull();
     expect(capped.calls).toEqual([]);
   });
@@ -421,27 +468,19 @@ describe('one-shot calls and backgroundAccount', () => {
       { id: 'b1', label: 'Work AWS', credential: null, bedrock: bedrockFields },
       { id: 'c1', label: 'Claude', credential: { accessToken: 'tok-c1' } },
     ];
-    const d = { ...deps(), accounts: () => mixed };
     const calls: string[] = [];
-    const out = await runClaudeOneShot(
-      d,
-      'voice agent',
-      async (token) => {
-        calls.push(token);
-        return 'ok';
-      },
-      undefined,
-      true,
-    );
+    const run = async (token: string) => {
+      calls.push(token);
+      return 'ok';
+    };
+    const out = await shotsOn(mixed).shots.runOnAccountWithCredit('voice agent', run, {
+      subscriptionOnly: true,
+    });
     expect(out).toBe('ok');
     expect(calls).toEqual(['tok-c1']);
-    const none = await runClaudeOneShot(
-      { ...d, accounts: () => mixed.slice(0, 2) },
-      'voice agent',
-      async () => 'ok',
-      undefined,
-      true,
-    );
+    const none = await shotsOn(mixed.slice(0, 2)).shots.runOnAccountWithCredit('voice agent', run, {
+      subscriptionOnly: true,
+    });
     expect(none).toBeNull();
   });
 });

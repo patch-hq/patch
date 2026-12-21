@@ -156,9 +156,13 @@ describe('bootstrap()', () => {
     const { useUiStore } = await import('../src/stores/uiStore');
     const { useFolderStore } = await import('../src/stores/folderStore');
     await bootstrap();
-    expect(
-      useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load chats')),
-    ).toBe(true);
+    await vi.waitFor(
+      () =>
+        expect(
+          useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load chats')),
+        ).toBe(true),
+      { timeout: 5000 },
+    );
     expect(useFolderStore.getState().byHost).toEqual({});
   });
 

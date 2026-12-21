@@ -300,25 +300,6 @@ describe('the Manager folder', () => {
   });
 });
 
-describe('a change of home', () => {
-  it('says the folder went back to the default when it was a path on the old home', async () => {
-    const t = setup();
-    const manager = await t.daemon.spawner.spawn({ folder: t.folder });
-    t.events.length = 0;
-    await t.daemon.specialThread.handOver(manager, {
-      nextSeq: 10,
-      fromHostName: 'Laptop',
-      toHostName: 'Server',
-      message: '',
-      folderReset: '/Users/me/work',
-    });
-    expect(systemLines(t.events)).toEqual([
-      'Home moved · Laptop to Server',
-      'Folder back to the default · /Users/me/work is on Laptop',
-    ]);
-  });
-});
-
 describe('finished chats', () => {
   it('one machine turn into the Manager: a note per chat with its last reply, then the line', async () => {
     n = 0;

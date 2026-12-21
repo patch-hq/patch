@@ -6,9 +6,6 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Manager chat — Auto manager', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/api/manager/home', (r) =>
-      r.fulfill({ contentType: 'application/json', body: JSON.stringify({ hostId: 'd1' }) }),
-    );
     await page.route('**/api/manager/finished', (r) =>
       r.fulfill({
         contentType: 'application/json',

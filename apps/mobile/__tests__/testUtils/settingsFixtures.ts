@@ -127,7 +127,6 @@ export function reportHost(
     hostVersion: '0.1.375',
     updateAvailable: false,
     permissionModeDefault: 'default',
-    runsManager: false,
     backends: [],
     components: [],
     ...hostPatch,

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import type { WireEvent } from '@patch/wire';
+import { chatRow } from './helpers/roster-rows.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -61,6 +62,7 @@ describe('voiceprint routes', () => {
       label: 'web',
     });
     const built = await buildAll({ logger: false, registry, hostLink: link });
+    await built.store.roster.upsert(chatRow('thread_manager', { hostId: 'd1', folder: '/m' }));
     return { built, auth: { authorization: `Bearer ${jwt}` } };
   }
 

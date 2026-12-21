@@ -2939,8 +2939,6 @@ export const SharedSettings = z
     managerWake: ManagerWake.default('off'),
     /** The batch interval for `managerWake: 'batched'`, in minutes. */
     managerWakeIntervalMinutes: z.number().int().positive().default(30),
-    /** The absolute folder on the home host the Manager works in; `''` is the default `~/.patch/threads/manager`. */
-    managerFolder: z.string().default(''),
     /** The address Patch Voice reaches this server at (spec/07 § Voice-only app): an https URL, or loopback http for a local stack. `''` is unset, and the pairing code's address is used. */
     voiceAppAddress: z
       .string()
@@ -3444,7 +3442,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
-  managerFolder: '',
   voiceAppAddress: '',
   managerContextWindow: 80,
   meetingAnalysisModel: DEFAULT_MEETING_MODEL,
@@ -4255,8 +4252,6 @@ export const HostInfoEvent = z
      * model on a host with none is an error saying so, never a guess.
      */
     defaultModel: z.string().min(1).optional(),
-    /** Whether the server has this host running the special threads (spec/06). */
-    runsManager: z.boolean(),
     /**
      * A salted hash of the OS's id for the machine this host runs on, so the server
      * can tell which host shares its machine. Absent from a machine whose id cannot
@@ -6797,19 +6792,6 @@ export const HostRenameEvent = z
 export type HostRenameEvent = z.infer<typeof HostRenameEvent>;
 
 /**
- * Server → host: this host does (or does not) run the Manager.
- * The server decides, sent as each host attaches and when the Manager moves
- * (spec/06); no surface can send it.
- */
-export const HostSetManagerEvent = z
-  .object({
-    type: z.literal('host.set_manager'),
-    ...hostIdField,
-  })
-  .strict();
-export type HostSetManagerEvent = z.infer<typeof HostSetManagerEvent>;
-
-/**
  * Server → surfaces: this host was removed from the account
  * (`DELETE /api/hosts/:hostId`). Its credential is revoked, so it cannot
  * reconnect without being paired again; a surface drops it from its host list
@@ -8640,31 +8622,24 @@ export const HostInboxAckEvent = z
 export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
 
 /**
- * Server -> host: the user made this host the Manager's home (spec/06 § Changing
- * home). The host continues each special thread's record from the server's
- * high-water mark under the same chat id: `nextSeqs` names the next seq of every
- * special thread. The host marks the handover in the
- * Manager's transcript naming both hosts, and sends `message` (the summary the
- * user approved; empty when they cleared it) as an ordinary message. `epoch`
- * counts changes, so a host told the same one twice acts on it once.
+ * Server -> host, through the host inbox: where a chat that keeps its id lives now (the Manager,
+ * spec/04 § Moving to another host). Sent to the host it left and to the host it went to. `toHostId`
+ * equal to the receiver's own id means the chat is now its own: it creates the chat, numbers
+ * its entries from `nextSeq` (the server's high-water mark + 1, the one thing the server says
+ * about numbering) and announces it. Any other receiver stops everything running for the chat,
+ * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
+ * host's default.
  */
-export const HostManagerHandoverEvent = z
+export const ChatMovedEvent = z
   .object({
-    type: z.literal('host.manager_handover'),
-    hostId: z.string().min(1),
-    epoch: z.number().int().positive(),
-    nextSeqs: z.record(z.string().min(1), z.number().int().nonnegative()),
-    fromHostName: z.string().min(1),
-    toHostName: z.string().min(1),
-    message: z.string(),
-    /**
-     * The Manager folder the move put back to the default, a path on the old
-     * home; the new home says so in the thread. Absent when it was the default.
-     */
-    folderReset: z.string().min(1).optional(),
+    type: z.literal('chat.moved'),
+    chatId: z.string().min(1),
+    toHostId: HostId,
+    nextSeq: z.number().int().nonnegative(),
+    folder: z.string().min(1).optional(),
   })
   .strict();
-export type HostManagerHandoverEvent = z.infer<typeof HostManagerHandoverEvent>;
+export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;
 
 /**
  * Server → host: whether the server's queue holds work for the chats named (a
@@ -9795,116 +9770,6 @@ export const PatchHostSearchDoneEvent = z
   })
   .strict();
 export type PatchHostSearchDoneEvent = z.infer<typeof PatchHostSearchDoneEvent>;
-
-// ---------------------------------------------------------------------------
-// Moving a chat between hosts (spec/04 § Moving a chat to another host)
-//
-// A chat lives on one host, but it is not welded to it. The SERVER drives a
-// move as three round trips, each one `patch.chat_move.request` to one host:
-//
-//   1. `export` on the chat's current host: everything the chat IS on disk —
-//      its `~/.patch/chats/<id>/` directory (history log, meta, native session
-//      mirror), the blobs its log references, the attachments its turns
-//      carried, and the Claude transcript when the mirror has not got it.
-//   2. `import` on the target host, with that bundle and the folder the chat
-//      will run in there. The target writes it, loads the chat, and announces
-//      it (`chat.spawned` + `chat.state`) like any other chat of its own.
-//   3. `retire` on the old host: the chat leaves its memory, and its directory
-//      is kept aside under `~/.patch/moved/` rather than deleted.
-//
-// From `export` until `retire` the old host refuses new turns for the chat, so
-// nothing can land in a copy that is about to stop existing. A move that fails
-// after `export` sends `release`, which lifts that refusal and leaves the chat
-// exactly where it was.
-//
-// NO FALLBACK: any step that fails stops the move where it is, and the chat
-// stays on whichever host still owns it — never two live copies, never none.
-
-/** One file in a move bundle. `path` is namespaced: `chat/<rel>`, `blob/<sha256>`, `attachment/<name>`. */
-export const ChatMoveFile = z
-  .object({
-    path: z.string().min(1),
-    /** The file's bytes, base64. */
-    data: z.string(),
-  })
-  .strict();
-export type ChatMoveFile = z.infer<typeof ChatMoveFile>;
-
-export const ChatMoveBundle = z
-  .object({
-    chatId: z.string().min(1),
-    /** The folder the chat ran in on the host it is leaving. */
-    sourceFolder: z.string().min(1),
-    files: z.array(ChatMoveFile),
-    /** The chat's own entries from its folder's attachment manifest, keyed by id. */
-    attachments: z.record(z.string(), z.unknown()),
-    /** Canonical transcript included by a server-copy takeover. */
-    events: z.array(z.object({ type: z.string().min(1) }).passthrough()).optional(),
-  })
-  .strict();
-export type ChatMoveBundle = z.infer<typeof ChatMoveBundle>;
-
-export const ChatMoveOp = z.enum(['export', 'import', 'retire', 'release', 'refolder']);
-export type ChatMoveOp = z.infer<typeof ChatMoveOp>;
-
-export const PatchChatMoveRequestEvent = z
-  .object({
-    type: z.literal('patch.chat_move.request'),
-    requestId: z.string().min(1),
-    /** The host this step runs on. */
-    ...hostIdField,
-    chatId: z.string().min(1),
-    op: ChatMoveOp,
-    /**
-     * `import` and `refolder`: the absolute folder the chat will run in on this
-     * host. `refolder` is a move within one host: the host does export, retire
-     * and import itself, so the chat keeps its id and its session.
-     */
-    folder: z.string().min(1).optional(),
-    /** `import` only: what `export` produced, or what the server built from its own copy. */
-    bundle: ChatMoveBundle.optional(),
-    /**
-     * `retire` only: this host was never asked to export the chat — another host
-     * took it over from the server's copy. Whatever is running for it here is
-     * stopped, then its directory is set aside.
-     */
-    force: z.boolean().optional(),
-  })
-  .strict();
-export type PatchChatMoveRequestEvent = z.infer<typeof PatchChatMoveRequestEvent>;
-
-export const ChatMoveErrorCode = z.enum([
-  /** The chat is not on this host. */
-  'not_found',
-  /** It is mid-turn, waiting on a permission, or has a wake or watch armed. */
-  'busy',
-  /** A special thread, or a chat whose session is on a harness a move cannot carry. */
-  'unsupported',
-  /** `import`: the target folder is not a directory on this host. */
-  'folder_not_found',
-  /** `import`: this host already has a chat with that id. */
-  'already_exists',
-  /** `export`: the bundle would be too big to send in one frame. */
-  'too_large',
-  'internal',
-]);
-export type ChatMoveErrorCode = z.infer<typeof ChatMoveErrorCode>;
-
-export const PatchChatMoveResponseEvent = z
-  .object({
-    type: z.literal('patch.chat_move.response'),
-    requestId: z.string().min(1),
-    /** Echoes the host that answered. */
-    ...hostIdField,
-    chatId: z.string().min(1),
-    op: ChatMoveOp,
-    ok: z.boolean(),
-    /** `export`: the chat, ready to import. */
-    bundle: ChatMoveBundle.optional(),
-    error: z.object({ code: ChatMoveErrorCode, message: z.string() }).strict().optional(),
-  })
-  .strict();
-export type PatchChatMoveResponseEvent = z.infer<typeof PatchChatMoveResponseEvent>;
 
 // ---------------------------------------------------------------------------
 // Claude on Amazon Bedrock (spec/10 § Backend credentials, § Spending caps)
@@ -11807,7 +11672,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   TasksPlaceEvent,
   // Host controls (spec/03 § Host events)
   HostRenameEvent,
-  HostSetManagerEvent,
   HostRemovedEvent,
   SigninRequestedEvent,
   SigninResolvedEvent,
@@ -11991,7 +11855,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   FeedFollowEvent,
   FeedResetEvent,
   HostReconciledEvent,
-  HostManagerHandoverEvent,
+  ChatMovedEvent,
   ChatQueueHeldEvent,
   PatchSkillsRequestEvent,
   PatchSkillsResponseEvent,
@@ -12017,8 +11881,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBlobResponseEvent,
   PatchTtsRequestEvent,
   PatchTtsResponseEvent,
-  PatchChatMoveRequestEvent,
-  PatchChatMoveResponseEvent,
   PatchAwsProfileCheckRequestEvent,
   PatchAwsProfileCheckResponseEvent,
   HostAccountSpendEvent,
@@ -12179,7 +12041,6 @@ export const EVENT_SCHEMAS = {
   'tasks.op': TasksOpEvent,
   'tasks.place': TasksPlaceEvent,
   'host.rename': HostRenameEvent,
-  'host.set_manager': HostSetManagerEvent,
   'host.removed': HostRemovedEvent,
   'signin.requested': SigninRequestedEvent,
   'signin.resolved': SigninResolvedEvent,
@@ -12361,7 +12222,7 @@ export const EVENT_SCHEMAS = {
   'feed.follow': FeedFollowEvent,
   'feed.reset': FeedResetEvent,
   'host.reconciled': HostReconciledEvent,
-  'host.manager_handover': HostManagerHandoverEvent,
+  'chat.moved': ChatMovedEvent,
   'chat.queue_held': ChatQueueHeldEvent,
   'patch.skills.request': PatchSkillsRequestEvent,
   'patch.skills.response': PatchSkillsResponseEvent,
@@ -12387,8 +12248,6 @@ export const EVENT_SCHEMAS = {
   'patch.blob.response': PatchBlobResponseEvent,
   'patch.tts.request': PatchTtsRequestEvent,
   'patch.tts.response': PatchTtsResponseEvent,
-  'patch.chat_move.request': PatchChatMoveRequestEvent,
-  'patch.chat_move.response': PatchChatMoveResponseEvent,
   'patch.aws_profile_check.request': PatchAwsProfileCheckRequestEvent,
   'patch.aws_profile_check.response': PatchAwsProfileCheckResponseEvent,
   'host.account_spend': HostAccountSpendEvent,

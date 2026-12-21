@@ -578,14 +578,11 @@ async function bootMain(
   const home = mkdtempSync(join(tmpdir(), 'patch-main-home-'));
   // A real install keeps the version it runs, which is what a failed update rolls back to.
   if (opts.selfUpdateManifest) mkdirSync(join(home, 'versions', VERSION), { recursive: true });
-  // The server says which host runs the Manager; a test boots as that host
-  // (remembered from an earlier `host.set_manager`) unless it asks not to.
-  const runsManager = envOverrides['__NOT_MANAGER__'] === undefined;
   // The mock speech engine is a fixture only host state can name (the speech
   // setting never offers it); every boot gets it unless a test names another.
   writeFileSync(
     join(home, 'host.json'),
-    JSON.stringify({ runsManager, speechBackend: 'mock', ...opts.hostJson }),
+    JSON.stringify({ speechBackend: 'mock', ...opts.hostJson }),
   );
   if (opts.claudeStore) {
     writeFileSync(join(home, 'claude-oauth.json'), JSON.stringify(opts.claudeStore), {
@@ -659,7 +656,6 @@ async function bootMain(
     ...envOverrides,
   };
   delete env['__NO_DAEMON_KEY__'];
-  delete env['__NOT_MANAGER__'];
   for (const [k, v] of Object.entries(env)) {
     savedEnv[k] = process.env[k];
     if (v === undefined) delete process.env[k];
@@ -1628,64 +1624,6 @@ describe('src/index.ts main() — full host boot', () => {
     }
   }, 30_000);
 
-  it('a host that does not run the Manager refuses a voice session for it, even with a copy on disk', async () => {
-    // spec/06 § Where special threads run: only the home runs the threads. An
-    // old home keeps its copy of the Manager's folder; a device sent there by
-    // mistake is told so, not answered by a Manager the record will refuse.
-    const boot = await bootMain({ __NOT_MANAGER__: '1' });
-    try {
-      await boot.fakeServer.waitForAuthed();
-      createMetaStore(boot.home).write({
-        chatId: 'thread_manager',
-        folder: makeFolder(),
-        name: null,
-        nextSeq: 0,
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      });
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/old-home-session-1`);
-      await new Promise<void>((resolve, reject) => {
-        ws.once('open', () => resolve());
-        ws.once('error', reject);
-      });
-      const events: AudioEvent[] = [];
-      ws.on('message', (data: Buffer, isBinary: boolean) => {
-        if (isBinary) return;
-        try {
-          events.push(decodeAudio(data.toString('utf8')));
-        } catch {
-          /* ignore non-audio-codec frames */
-        }
-      });
-      const token = await boot.voiceToken({
-        accountId: 'acct-1',
-        surfaceId: 'surface-old-home',
-        sessionId: 'old-home-session-1',
-        chatId: 'thread_manager',
-      });
-      ws.send(
-        encodeAudio({
-          type: 'audio.session_start',
-          sessionId: 'old-home-session-1',
-          accountId: 'acct-1',
-          surfaceId: 'surface-old-home',
-          surfaceKind: 'device',
-          deviceId: 'surface-old-home',
-          chatId: 'thread_manager',
-          role: 'voice-device-conv',
-          token,
-        }),
-      );
-      await waitFor(
-        () => events.some((e) => e.type === 'audio.error' && e.code === 'session_not_found'),
-        10_000,
-      );
-      ws.close();
-    } finally {
-      await boot.cleanup();
-    }
-  }, 30_000);
-
   it('a call on the voice agent: a spoken "yes" or "no" answers a waiting permission (spec/07 § Permission prompts during voice)', async () => {
     const gemini = geminiHarness();
     const boot = await bootMain({}, { geminiWsCtor: gemini.ctor });
@@ -2247,13 +2185,18 @@ describe('src/index.ts main() — full host boot', () => {
     rmSync(kokoroModelHome, { recursive: true, force: true });
   });
 
-  it('a host the server has not given the Manager creates no Manager, and does once told it runs it', async () => {
-    const boot = await bootMain({ __NOT_MANAGER__: '1' });
+  it('a host holds no Manager until the server says the chat moved to it', async () => {
+    const boot = await bootMain();
     try {
       await boot.fakeServer.waitForAuthed();
       expect(boot.ready.daemon.chatState.has('thread_manager')).toBe(false);
 
-      boot.fakeServer.send({ type: 'host.set_manager', hostId: 'd1' });
+      boot.fakeServer.send({
+        type: 'chat.moved',
+        chatId: 'thread_manager',
+        toHostId: 'd1',
+        nextSeq: 0,
+      });
       await waitFor(() => boot.ready.daemon.chatState.has('thread_manager'));
       // The server learns of them, or no surface would ever see the new Manager.
       await boot.fakeServer.waitForFrame(
@@ -2409,143 +2352,6 @@ describe('src/index.ts main() — full host boot', () => {
       await waitFor(() => JSON.stringify(hostJson()['smallJobModels']) === '["m9"]');
       // ...and no engine runs: the host says so rather than using another.
       await waitFor(() => hostJson()['speechBackend'] === 'off');
-    } finally {
-      await boot.cleanup();
-    }
-  }, 30_000);
-
-  it('a host made the Manager home creates it, marks the handover once, and ignores a repeat', async () => {
-    const boot = await bootMain({ __NOT_MANAGER__: '1' });
-    try {
-      await boot.fakeServer.waitForAuthed();
-      expect(boot.ready.daemon.chatState.has('thread_manager')).toBe(false);
-
-      const handover = (epoch: number, message: string): WireEvent => ({
-        type: 'host.manager_handover',
-        hostId: 'd1',
-        epoch,
-        nextSeqs: { thread_manager: 12 },
-        fromHostName: 'Laptop',
-        toHostName: 'Server',
-        message,
-      });
-      boot.fakeServer.send(handover(3, ''));
-      await waitFor(() => boot.ready.daemon.chatState.has('thread_manager'));
-      await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'chat.spawned' && e.chatId === 'thread_manager',
-      );
-      const divider = (await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.message' &&
-          e.chatId === 'thread_manager' &&
-          e.role === 'system' &&
-          e.content === 'Home moved · Laptop to Server',
-      )) as { seq: number };
-      expect(divider.seq).toBeGreaterThanOrEqual(12);
-      const hostJson = (): { managerEpoch?: number; runsManager?: boolean } =>
-        JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
-      expect(hostJson()).toMatchObject({ managerEpoch: 3, runsManager: true });
-
-      // The same change told again changes nothing.
-      boot.fakeServer.send(handover(3, 'something else'));
-      await new Promise((r) => setTimeout(r, 150));
-      expect(hostJson().managerEpoch).toBe(3);
-      expect(
-        boot.fakeServer.received.some(
-          (e) => e.type === 'chat.message' && e.content === 'something else',
-        ),
-      ).toBe(false);
-    } finally {
-      await boot.cleanup();
-    }
-  }, 30_000);
-
-  it('acts on a handover whose epoch is below one it kept from before handovers', async () => {
-    // A host that ran the Manager under the failover that came before handovers
-    // kept that epoch (26 here); the server's first handover is epoch 1.
-    const boot = await bootMain({ __NOT_MANAGER__: '1' }, { hostJson: { managerEpoch: 26 } });
-    try {
-      await boot.fakeServer.waitForAuthed();
-      boot.fakeServer.send({
-        type: 'host.manager_handover',
-        hostId: 'd1',
-        epoch: 1,
-        nextSeqs: { thread_manager: 500 },
-        fromHostName: 'Laptop',
-        toHostName: 'Server',
-        message: '',
-      });
-      const divider = (await boot.fakeServer.waitForFrame(
-        (e) =>
-          e.type === 'chat.message' &&
-          e.chatId === 'thread_manager' &&
-          e.content === 'Home moved · Laptop to Server',
-      )) as { seq: number };
-      expect(divider.seq).toBe(500);
-      const hostJson = JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8')) as {
-        managerEpoch?: number;
-      };
-      expect(hostJson.managerEpoch).toBe(1);
-    } finally {
-      await boot.cleanup();
-    }
-  }, 30_000);
-
-  it('a new Manager home carries the Manager on from the server’s high-water mark', async () => {
-    const boot = await bootMain({ __NOT_MANAGER__: '1' });
-    try {
-      await boot.fakeServer.waitForAuthed();
-      boot.fakeServer.send({
-        type: 'host.manager_handover',
-        hostId: 'd1',
-        epoch: 1,
-        nextSeqs: { thread_manager: 40 },
-        fromHostName: 'Laptop',
-        toHostName: 'Server',
-        message: '',
-      });
-      await waitFor(() => boot.ready.daemon.chatState.has('thread_manager'));
-      await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'chat.message' && e.chatId === 'thread_manager' && e.role === 'system',
-      );
-      const before = boot.fakeServer.received.length;
-      boot.fakeServer.send({
-        type: 'chat.input',
-        chatId: 'thread_manager',
-        message: 'after the move',
-        localId: 'manager-after-move',
-      });
-      await boot.fakeServer.waitForFrame(
-        (e) => e.type === 'chat.message' && e.chatId === 'thread_manager' && e.role === 'assistant',
-        15_000,
-      );
-      const seqs = boot.fakeServer.received
-        .slice(before)
-        .filter((e) => (e as { chatId?: string }).chatId === 'thread_manager' && 'seq' in e)
-        .map((e) => (e as { seq: number }).seq)
-        .filter((seq) => seq >= 0);
-      expect(seqs.length).toBeGreaterThan(0);
-      expect(Math.min(...seqs)).toBe(40);
-    } finally {
-      await boot.cleanup();
-    }
-  }, 30_000);
-
-  it('ignores a handover addressed to another host', async () => {
-    const boot = await bootMain({ __NOT_MANAGER__: '1' });
-    try {
-      await boot.fakeServer.waitForAuthed();
-      boot.fakeServer.send({
-        type: 'host.manager_handover',
-        hostId: 'someone-else',
-        epoch: 1,
-        nextSeqs: { thread_manager: 0 },
-        fromHostName: 'A',
-        toHostName: 'B',
-        message: 'x',
-      });
-      await new Promise((r) => setTimeout(r, 150));
-      expect(boot.ready.daemon.chatState.has('thread_manager')).toBe(false);
     } finally {
       await boot.cleanup();
     }
@@ -2710,7 +2516,7 @@ describe('src/index.ts main() — full host boot', () => {
   });
 
   // Settings → drag to rank: the stored accounts array IS the failover
-  // priority (accountFailover.ts), so host.backend_reorder_accounts rewrites it,
+  // priority (accounts/accountOrder.ts), so host.backend_reorder_accounts rewrites it,
   // reports the new order, and the next turn runs on whichever is now first.
   // spec/10 § Backend credentials: the accounts, their order and the strategy
   // are shared settings; a host takes them from the snapshot and every turn
@@ -3136,7 +2942,9 @@ describe('src/index.ts main() — full host boot', () => {
         'chat-capped',
       )!;
       expect(paused.resetsAt).toBe(reset.getTime());
-      expect(paused.message).toContain('Work AWS: Monthly spending cap reached');
+      expect(paused.message).toContain(
+        'Pinned to Work AWS, which is at its monthly spending cap until',
+      );
 
       // No lock, and no account set to switch to automatically.
       spawn('chat-no-auto');

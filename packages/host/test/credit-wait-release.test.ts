@@ -42,7 +42,8 @@ function setup() {
       resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
       nextAfterExhausted: () => undefined,
       // Each chat's own route: the pinned chat's is its account alone, which stays spent.
-      hostOutOfCredit: (chatId) => spent.has(chatId ?? ''),
+      hostOutOfCredit: (chat) =>
+        spent.has(chat.preferredAccountId === undefined ? 'auto' : 'pinned'),
     }),
     emit: () => undefined,
     logger: pino({ level: 'silent' }),

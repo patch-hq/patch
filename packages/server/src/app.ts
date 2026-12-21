@@ -5,7 +5,6 @@ import type { SurfaceConnections } from './areas/connections.js';
 import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildAccountsArea } from './areas/accounts.js';
-import { managerFolderProblem, type ManagerFolderCheck } from './manager-folder-check.js';
 import { buildActivityArea } from './areas/activity.js';
 import { buildArtifactsArea } from './areas/artifacts.js';
 import { buildAuthArea } from './areas/auth.js';
@@ -20,6 +19,7 @@ import { buildHubArea } from './areas/hub.js';
 import { buildJobsArea, openJobStore } from './areas/jobs.js';
 import { buildManagerArea } from './areas/manager.js';
 import { buildMoveArea } from './areas/move.js';
+import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
@@ -230,6 +230,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     web,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub });
+  const rehome = buildRehome(core, { hub });
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
@@ -238,19 +239,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
-  const voice = buildVoiceArea(app, opts, core, { devices, managerHome: manager.managerHome });
-  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts });
-  const checkManagerFolder: ManagerFolderCheck = (path) =>
-    managerFolderProblem(
-      {
-        managerHostId: manager.specialThreadHost,
-        hostName: (id) => core.registry.hostName(id),
-        isOnline: (id) => core.hostLink.isOnline(id),
-        hostFiles: hosts.hostFiles,
-      },
-      path,
-    );
-  buildAccountsArea(app, opts, core, { settings, checkManagerFolder });
+  const voice = buildVoiceArea(app, opts, core, { devices });
+  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
+  buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
     hostFiles: hosts.hostFiles,
@@ -262,7 +253,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     devices,
     notifications,
     downloadsDir: downloads.dir,
-    checkManagerFolder,
+    rehome,
   });
   const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications });
 

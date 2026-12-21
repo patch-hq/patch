@@ -247,8 +247,8 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
     'draws none on %s, however many hosts have reported',
     async (page) => {
       vi.stubGlobal('fetch', makeFetch());
-      reportHost('d1', { hostName: 'mac', runsManager: false });
-      reportHost('d2', { hostName: 'hetzner', runsManager: true });
+      reportHost('d1', { hostName: 'mac' });
+      reportHost('d2', { hostName: 'hetzner' });
       renderSettings(`/settings/${page}`);
       await screen.findByTestId(`settings-${page}`);
       expect(screen.queryByTestId('settings-host-switch')).toBeNull();

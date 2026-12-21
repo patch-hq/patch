@@ -5,7 +5,7 @@ import type { ChatPart } from './context.js';
 import { KeyedTimers } from './keyedTimers.js';
 import type { ChatMeta } from '../meta.js';
 import { backoffMs, type RetryClass } from '../retryPolicy.js';
-import { accountKey } from './accountRoute.js';
+import { accountAsk, accountKey } from './accountRoute.js';
 import type { PendingTurn } from './recovery.js';
 
 const RESUME_ADMIT_TIMEOUT_MS = 30_000;
@@ -205,7 +205,6 @@ export class ParkRegistry {
     this.timers.clear(WAIT_TIMER + key);
     this.branchWaits.delete(key);
     this.keepBranchWait(entry.chatId, entry.branchId, undefined);
-    this.host.accounts.endAttempts(key);
     this.host.sideTurns
       .send({
         chatId: entry.chatId,
@@ -227,7 +226,6 @@ export class ParkRegistry {
     this.timers.clear(WAIT_TIMER + key);
     this.branchWaits.delete(key);
     this.tries.delete(key);
-    this.host.accounts.endAttempts(accountKey(chatId, branchId));
     this.keepBranchWait(chatId, branchId, undefined);
   }
 
@@ -311,7 +309,6 @@ export class ParkRegistry {
   /** A turn settled: the next failure starts from the first account. */
   settled(chatId: string): void {
     this.tries.delete(chatId);
-    this.host.accounts.endAttempts(chatId);
     this.host.recovery.unpark(chatId);
     // A turn got an answer, so the network is up: whatever waits on it looks now.
     if (this.host.recovery.connectionParks().length > 0) this.lookForConnection();
@@ -321,7 +318,6 @@ export class ParkRegistry {
   clear(chatId: string): void {
     this.disarm(chatId);
     this.tries.delete(chatId);
-    this.host.accounts.endAttempts(chatId);
   }
 
   dispose(): void {
@@ -361,7 +357,6 @@ export class ParkRegistry {
     this.host.refusals.forget(chatId);
     this.host.recovery.unpark(chatId);
     // The user is asserting the situation changed: the spent account is eligible again.
-    this.host.accounts.forgetTried(chatId);
     // Before the re-send: a send that re-acks a duplicate localId emits no state.
     if (pending) this.host.recovery.markSending(chatId);
     this.host.emitState(chatId);
@@ -411,7 +406,8 @@ export class ParkRegistry {
   private routeHasCredit(chatId: string): boolean {
     return (
       harnessTraitsForModel(this.host.chatState.get(chatId)?.model).rateLimitSweeps &&
-      this.host.opts.accountService.hostOutOfCredit(chatId) !== true
+      this.host.opts.accountService.hostOutOfCredit(accountAsk(this.host.chatState.get(chatId))) !==
+        true
     );
   }
 

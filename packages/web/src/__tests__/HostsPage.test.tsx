@@ -9,7 +9,12 @@
 // its detail and removal live on Hosts, a host's settings.json and permission
 // mode on Agent, and its memory entries on Memories.
 
-import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
+import {
+  usePresenceStore,
+  usePreferencesStore,
+  requirePreferences,
+  useChatStore,
+} from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -23,7 +28,7 @@ import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { api } from '../api/rest.js';
-import type { Connection } from '@patch/client';
+import type { Connection, ChatRow } from '@patch/client';
 import { setActiveWs } from '../api/ws.js';
 import { reportHost, clearHosts, setSharedAccounts } from './presenceHelpers.js';
 import { resetShared } from './sharedHelpers.js';
@@ -124,7 +129,7 @@ afterEach(() => {
 describe('Settings → Hosts', () => {
   it('lists EVERY registered host, not just one', () => {
     reportHost('host-a', { hostName: 'laptop' });
-    reportHost('host-b', { hostName: 'beta-box', runsManager: false });
+    reportHost('host-b', { hostName: 'beta-box' });
     renderPage('hosts');
     expect(screen.getByTestId('host-host-a-label')).toHaveTextContent('laptop');
     expect(screen.getByTestId('host-host-b-label')).toHaveTextContent('beta-box');
@@ -501,13 +506,19 @@ describe('Settings → Hosts → a host that reports while its page is open', ()
 // Removing a host from the account (spec/11 § Host installation). It is
 // the one irreversible thing on the page, so it is confirmed first, and it is a
 // server call — the host may well be offline when someone gives up on it.
+function managerOn(hostId: string): void {
+  useChatStore.setState({
+    chats: { thread_manager: { chatId: 'thread_manager', hostId, folder: '/m' } as ChatRow },
+  });
+}
+
 describe('Settings → Hosts → remove', () => {
   beforeEach(() => {
     reportHost('host-a', { hostName: 'laptop' });
-    reportHost('host-b', { hostName: 'beta', runsManager: false });
+    reportHost('host-b', { hostName: 'beta' });
     // A third host is the Manager's home, so removing either of these is plain.
     reportHost('host-c', { hostName: 'home-box' });
-    fetchRoutes['GET /api/manager/home'] = () => json(200, { hostId: 'host-c' });
+    managerOn('host-c');
   });
 
   const hostRemoveCalls = (): Array<{ url: string; method: string }> =>
@@ -574,9 +585,8 @@ describe('Settings → Hosts → remove', () => {
     expect(screen.getByTestId('host-detail-host-a')).toBeInTheDocument();
   });
 
-  // spec/06 § Changing home: the Manager never moves by itself.
   it('the Manager home is not removed: it asks for a new home first and sends no DELETE', async () => {
-    fetchRoutes['GET /api/manager/home'] = () => json(200, { hostId: 'host-a' });
+    managerOn('host-a');
     renderPage('hosts');
     openRow('host-a');
     fireEvent.click(screen.getByTestId('host-host-a-remove'));
@@ -610,7 +620,6 @@ describe('Settings → Hosts → remove', () => {
     expect(await screen.findByTestId('confirm-modal')).toHaveTextContent('Remove laptop');
     fireEvent.click(screen.getByTestId('confirm-ok'));
     await waitFor(() => expect(usePresenceStore.getState().hosts['host-a']).toBeUndefined());
-    expect(fetchCalls.some((c) => c.url === '/api/manager/home')).toBe(false);
   });
 });
 

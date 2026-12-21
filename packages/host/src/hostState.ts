@@ -39,13 +39,6 @@ const HostStateFile = z
     hostName: z.string().min(1).optional(),
     /** This host's DEFAULT permission mode (`host.settings`). */
     permissionModeDefault: PermissionMode.optional(),
-    /** Does the server have this host running the Manager (`host.set_manager`)? */
-    runsManager: z.boolean().optional(),
-    /**
-     * The last change of the Manager's home this host acted on
-     * (`host.manager_handover`), so the same one told twice is acted on once.
-     */
-    managerEpoch: z.number().int().nonnegative().optional(),
     /**
      * The model this host's next model-less spawn runs on — the ACCOUNT's
      * `defaultModel`, mirrored down by the server (`host.settings`).
@@ -92,8 +85,6 @@ const HostStateFile = z
      * the host's own generous built-in default stands.
      */
     managerContextWindow: z.number().int().positive().optional(),
-    /** The last `managerFolder` the server sent (spec/06 § Manager prompt and folder). Absent until the first one. */
-    managerFolder: z.string().optional(),
     /**
      * The goal judge's settings (`shared` → `goalModel`, `goalStringency`,
      * spec/04 § Goals), kept so a host that restarts before the server's first

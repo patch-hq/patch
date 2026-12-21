@@ -16,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { CodexAccounts } from '../src/codexAccounts.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
 import { CodexBackend } from '../src/codexBackend.js';
 import { CodexSessions } from '../src/codexSessions.js';
 import { ModelEndpointRegistry } from '../src/modelEndpoints.js';
@@ -41,6 +42,7 @@ function setup(executable: string, baseUrl = 'http://127.0.0.1:11434/v1') {
   mkdirSync(cwd);
   // No Codex login at all: an endpoint chat needs none.
   const accounts = new CodexAccounts({
+    ledger: new AccountLedger(),
     root: join(root, 'openai'),
     hostId: 'test',
     executable,
@@ -141,9 +143,11 @@ describe('a chat on an OpenAI-compatible endpoint, at the Codex protocol boundar
     await accounts.close();
   });
 
-  it('an ordinary Codex model still needs a ChatGPT login', async () => {
+  it('an ordinary Codex model needs an account its turn gate chose', async () => {
     const { collect, accounts } = setup(fake);
-    await expect(collect({ model: 'openai/gpt-5', prompt: 'hi' })).rejects.toThrow(/sign-in/i);
+    await expect(collect({ model: 'openai/gpt-5', prompt: 'hi' })).rejects.toThrow(
+      /no openai account was chosen/i,
+    );
     await accounts.close();
   });
 });

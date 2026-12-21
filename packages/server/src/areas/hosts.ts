@@ -7,9 +7,9 @@ import { FolderRegistry } from '../folder-registry.js';
 import { registerFolderRoutes } from '../folder-routes.js';
 import { registerHostControlRoutes } from '../host-control-routes.js';
 import { registerHostFilesRoutes } from '../host-files-routes.js';
+import { removalRefusal } from '../host-addressing.js';
 import { attachHostLogRelay } from '../host-log.js';
 import { registerMcpAppRoutes } from '../mcp-app-routes.js';
-import { ManagerHomeError } from '../manager-home.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { UNREPORTED_HOST_TTL_MS } from '../registry.js';
 import type { ServerQueue } from '../server-queue.js';
@@ -159,21 +159,15 @@ export function buildHostsArea(
 
   // The host's credential is revoked (its next hello is answered `auth.revoked`
   // and it wipes its key), its link closed, and every surface told. The
-  // Manager's home is refused with 409 while another host remains: the Manager
-  // never moves by itself. Chats that ran on the host stay: their history is the account's.
+  // Manager's home is refused with 409 while another host remains. Chats that ran on the host stay: their history is the account's.
   app.delete(
     '/api/hosts/:hostId',
     authed<{ Params: { hostId: string } }>(registry, async (req, reply, auth) => {
       const { hostId } = req.params;
       if (!registry.isRegisteredHost(hostId)) return unknownHost(reply, hostId);
-      try {
-        removeHostFromAccount(hostId, auth.surfaceId);
-      } catch (e) {
-        if (e instanceof ManagerHomeError && e.code === 'is_home') {
-          return reply.code(409).send({ error: 'manager_home', message: e.message, hostId });
-        }
-        throw e;
-      }
+      const refusal = await removalRefusal(core, hostId);
+      if (refusal) return reply.code(409).send({ error: 'manager_home', message: refusal, hostId });
+      removeHostFromAccount(hostId, auth.surfaceId);
       return { ok: true, hosts: hub.hosts() };
     }),
   );

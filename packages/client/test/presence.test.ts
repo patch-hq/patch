@@ -41,7 +41,6 @@ const report = (hostId: string, extra: Record<string, unknown> = {}): HostInfoEv
     updateAvailable: false,
     autoJobs: { title: true, toolRunLabels: true, sendBackSummary: false },
     permissionModeDefault: 'bypassPermissions',
-    runsManager: true,
     backends: [],
     components: [],
     voiceCatalog: {},

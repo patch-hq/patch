@@ -293,7 +293,6 @@ describe('InboundHostLink', () => {
   it("routes a chat.permission_response to the chat's host, not home, and only when it names the chat", async () => {
     link = newLink({
       resolveChatHost: (chatId) => (chatId === 'c-mac' ? 'd-mac' : 'd-home'),
-      managerHostId: () => 'd-home',
       registeredHostIds: () => ['d-home', 'd-mac'],
     });
     const mac = await makePair(wss, url);
@@ -388,7 +387,7 @@ describe('InboundHostLink', () => {
     /** Sets up a link whose dead letters go to a folder; returns what was set aside. */
     function withDeadLetters() {
       const dir = mkdtempSync(join(tmpdir(), 'patch-dead-'));
-      const ingest = memoryIngest({ dataDir: dir, managerHostId: () => 'd-manager' });
+      const ingest = memoryIngest({ dataDir: dir });
       const aside = (host: string): Array<{ position: number; why: string; frame: unknown }> => {
         const f = join(dir, 'host-dead-letter', `${host}.jsonl`);
         return existsSync(f)
@@ -403,7 +402,13 @@ describe('InboundHostLink', () => {
 
     it('sets aside a frame the record refuses, acknowledges its position, and the link carries on', async () => {
       const { ingest, aside, dir } = withDeadLetters();
-      link = newLink({ ingest });
+      const told: Array<{ hostId: string; chatId?: string; message: string }> = [];
+      link = newLink({
+        ingest,
+        chatName: () => 'Plans',
+        hostName: () => 'Mac',
+        onRefused: (r) => told.push(r),
+      });
       link.onEvent((e) => ((e as { seq?: number }).seq === 2 ? 'refused' : undefined));
       const events: WireEvent[] = [];
       link.onEvent((e) => void events.push(e));
@@ -411,19 +416,18 @@ describe('InboundHostLink', () => {
       client.send(JSON.stringify({ type: 'host.outbox', position: 0, event: say(1) }));
       client.send(JSON.stringify({ type: 'host.outbox', position: 1, event: say(2) }));
       client.send(JSON.stringify({ type: 'host.outbox', position: 2, event: say(3) }));
+      client.send(JSON.stringify({ type: 'host.outbox', position: 3, event: say(2) }));
       await waitFor(
-        () => frames.some((f) => f.type === 'host.outbox_ack' && (f.through as number) === 2),
+        () => frames.some((f) => f.type === 'host.outbox_ack' && (f.through as number) === 3),
         2000,
       );
       expect(link.isOnline('d1')).toBe(true);
-      expect(aside('d1')).toHaveLength(1);
-      expect(aside('d1')[0]).toMatchObject({ position: 1, frame: { seq: 2 } });
-      // The chat is told, in words, that an entry was set aside.
-      const told = events.find((e) => e.type === 'chat.error') as
-        | Extract<WireEvent, { type: 'chat.error' }>
-        | undefined;
-      expect(told?.error.code).toBe('record_refused');
-      expect(told?.chatId).toBe('c1');
+      expect(aside('d1').map((a) => a.position)).toEqual([1, 3]);
+      // The bell says it once per chat on the link, in plain words; the chat itself is told nothing.
+      expect(told).toHaveLength(1);
+      expect(told[0]).toMatchObject({ hostId: 'd1', chatId: 'c1' });
+      expect(told[0]?.message).toMatch(/^Mac sent updates for Plans\. They were set aside: /);
+      expect(events.some((e) => e.type === 'chat.error')).toBe(false);
       rmSync(dir, { recursive: true, force: true });
     });
 
@@ -440,9 +444,12 @@ describe('InboundHostLink', () => {
       rmSync(dir, { recursive: true, force: true });
     });
 
-    it('sets aside a frame a handler threw on, and a thread this host does not run, each acknowledged', async () => {
+    it('sets aside a frame a handler threw on, and a chat that lives on another host, each acknowledged', async () => {
       const { ingest, aside, dir } = withDeadLetters();
-      link = newLink({ ingest, managerHostId: () => 'd-manager' });
+      link = newLink({
+        ingest,
+        resolveChatHost: (chatId) => (chatId === 'thread_manager' ? 'd-manager' : null),
+      });
       link.onEvent((e) => {
         if ((e as { content?: string }).content === 'boom') throw new Error('boom');
       });
@@ -659,7 +666,6 @@ describe('InboundHostLink', () => {
       link = newLink({
         inbox,
         resolveChatHost: () => null,
-        managerHostId: () => 'd-home',
         registeredHostIds: () => ['d-home', 'd-other'],
         hostName: (id) => (id === 'd-home' ? 'Hetzner' : 'Tom’s Mac'),
       });
@@ -682,7 +688,6 @@ describe('InboundHostLink', () => {
       link = newLink({
         inbox,
         resolveChatHost: () => null,
-        managerHostId: () => 'd1',
         registeredHostIds: () => ['d1'],
       });
       link.send('srf-1', input('L1'));

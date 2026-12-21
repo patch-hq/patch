@@ -49,8 +49,6 @@ import { ShortCodeStore } from './short-codes.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
-import { applySettingsPatch, type ManagerFolderCheck } from './manager-folder-check.js';
-import { ManagerHomeError } from './manager-home-error.js';
 import { authed } from './http/authed.js';
 
 /** Validate that `s` decodes from base64url to exactly 32 bytes (Ed25519 pub key). */
@@ -366,7 +364,10 @@ export interface AuthRoutesDeps {
    * Whether a Manager folder is a folder on the Manager's home host; null
    * when it is (spec/06 § Manager prompt and folder).
    */
-  checkManagerFolder?: ManagerFolderCheck;
+  /** A host has just been registered against the account. */
+  hostRegistered?: (hostId: string) => Promise<void>;
+  /** Why a host cannot be removed from the account, or null (spec/06). */
+  removalRefusal?: (hostId: string) => Promise<string | null>;
   registry: Registry;
   presence: PresenceTracker;
   /** Each device's last speech-engine report, shown in Settings (spec/05 § Speech engines). */
@@ -1049,16 +1050,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         );
         return reply.code(403).send(VOICE_APP_FORBIDDEN);
       }
+      // The Manager's host is not revoked while another host remains.
+      const refusal = deps.registry.isRegisteredHost(parsed.data.id)
+        ? await deps.removalRefusal?.(parsed.data.id)
+        : null;
+      if (refusal) {
+        return reply
+          .code(409)
+          .send({ error: 'manager_home', message: refusal, hostId: parsed.data.id });
+      }
       try {
         deps.registry.revoke(parsed.data.id);
       } catch (e) {
-        // The Manager's home host is not revoked while another host remains
-        // (spec/06 § Changing home): the user chooses the new home first.
-        if (e instanceof ManagerHomeError && e.code === 'is_home') {
-          return reply
-            .code(409)
-            .send({ error: 'manager_home', message: e.message, hostId: parsed.data.id });
-        }
         return reply.code(404).send({ error: (e as Error).message });
       }
       // spec/10: invalidate the JWT (registry.revoke, above) AND terminate the
@@ -1223,11 +1226,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // Committed here and pushed to every host as a snapshot (spec/01 § Settings).
       try {
-        const preferences = await applySettingsPatch(
-          deps.accountSettings,
-          deps.checkManagerFolder,
-          parsed.data,
-        );
+        const preferences = await deps.accountSettings.update(parsed.data);
         return reply.code(200).send({ preferences });
       } catch (e) {
         if (e instanceof SettingsError) {
@@ -1518,6 +1517,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         issuedAt: iat,
         reported: false,
       });
+      await deps.hostRegistered?.(parsed.data.hostId);
       hostRegisterStore.complete(parsed.data.nonce, entry, daemonKey, now());
       joinProgress.report(parsed.data.nonce, {
         stage: 'connected',

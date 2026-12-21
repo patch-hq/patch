@@ -124,7 +124,6 @@ describe('voice device control on the server', () => {
       hostVersion: '0.1.0',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      runsManager: true,
       backends: [],
       components: [],
     } as unknown as WireEvent);

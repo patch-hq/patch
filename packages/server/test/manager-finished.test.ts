@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
+import { HELD_ROWS } from '../src/held-rows.js';
 import type { ChatState } from '../src/chat-state.js';
 import { stateRig } from './helpers/chat-state-rig.js';
 import { createHostFacts } from './support/turn-facts.js';
@@ -58,11 +59,11 @@ describe('ManagerFinishedCollector', () => {
     return new ManagerFinishedCollector({
       chats,
       settings: () => settings,
-      managerHostId: () => (hostOnline ? 'd1' : undefined),
+      hostOnline: () => hostOnline,
       hostDescribed: () => hostTakes !== false,
       hostName: (id) => (id === 'd1' ? 'Studio Mac' : undefined),
-      deliver: (req) => delivered.push(req),
-      tellManager: (req) => {
+      deliver: (_host, req) => delivered.push(req),
+      tellManager: (_host, req) => {
         if (!hostOnline) throw new Error('offline');
         told.push(req);
       },
@@ -108,6 +109,14 @@ describe('ManagerFinishedCollector', () => {
     reported = [];
     told = [];
     collector = make();
+    await emit(spawned(SPECIAL_THREAD_IDS.manager));
+  });
+
+  test('the Manager row is read from the roster when many chats have pushed it out of memory', async () => {
+    for (let i = 0; i < HELD_ROWS + 1; i++) await emit(spawned(`filler${i}`));
+    expect(chats.held(SPECIAL_THREAD_IDS.manager)).toBeUndefined();
+    await finish('c1');
+    expect(await collector.sendNow()).toMatchObject({ outcome: 'sent' });
   });
 
   test('off by default', () => {

@@ -24,22 +24,13 @@ The toolset is not what makes them special — every chat in patch has the same 
 
 The thread is a single chat. Its record grows forever; the provider session under it is resumed turn to turn and rotated on a schedule (§ Session rotation).
 
-Anything Patch delivers into a special thread — a finished-chats delivery, a rotation handoff, a handover — is a visible message in the thread's record (`04-chats-and-folders.md` § Notes to the agent). Nothing reaches the thread's model unseen.
+Anything Patch delivers into a special thread — a finished-chats delivery, a rotation handoff, a move's summary — is a visible message in the thread's record (`04-chats-and-folders.md` § Notes to the agent). Nothing reaches the thread's model unseen.
 
 ## Where special threads run
 
-The special thread is a singleton and lives on one host, the Manager's home
-host. The user chooses it in Settings → Manager, from any surface; until they do,
-the first host that registered is the home. Only the home host creates the
-thread folders, runs the thread, delivers finished chats, and writes its entries; the
-server accepts entries for them from no other host (one writer,
-`04-chats-and-folders.md` § History). `patch_send_to`, `patch_peek` and
-`patch_history` addressed to a special thread reach it through the server,
-whichever host the caller is on.
+A special thread is a chat on one host, the host its chat row names; the first host that registered gets it until the user moves it. The user chooses the host in Settings → Manager → Home host, from any surface, and the move is a chat move (`04-chats-and-folders.md` § Moving to another host): the Manager keeps its id and its record. That host creates the thread folder, runs the thread, delivers finished chats and writes its entries; the server records entries for the thread from no other host (one writer). `patch_send_to`, `patch_peek` and `patch_history` addressed to a special thread reach it through the server, whichever host the caller is on.
 
-The threads never move host by themselves: there is no failover (§ Changing home). Removing the home host is refused while any other host is registered, on every route that can remove one (Settings → Hosts → Remove, `patch hosts remove`, `DELETE /api/hosts/:hostId`, `POST /api/auth/revoke`; 409 `manager_home`), with a message saying to choose a new home first; the surfaces ask for that up front and take the user to Settings → Manager. The last host can be removed; the account then has no home until a host is paired. While the home host is offline the thread shows that
-status (`12-error-and-offline.md`), stay readable from the server's record, and
-take messages, which the server holds and delivers when the home host returns.
+Threads never move by themselves; there is no failover. Removing the host a special thread lives on is refused while any other host is registered, on every route that can remove one (Settings → Hosts → Remove, `patch hosts remove`, `DELETE /api/hosts/:hostId`, `POST /api/auth/revoke`; 409 `manager_home`), with a message saying to move it first; the surfaces ask for that up front and take the user to Settings → Manager. While its host is offline the thread shows that status (`12-error-and-offline.md`), stays readable from the server's record, and takes messages, which the server holds and delivers when the host returns.
 
 Through the cross-chat tools the Manager reaches every chat the same way,
 wherever it lives: it reads and messages any chat through the server, and
@@ -81,19 +72,6 @@ touching general project conversations; the Manager's role itself is the Manager
 prompt.
 
 What sits in the folder is the thread's own working state: its `CLAUDE.md`, and whatever the agent writes while it runs.
-
-### Changing home
-
-Changing the home host is a visible handover. The new home continues each
-thread's record from the server's high-water
-mark for that thread under the same chat id.
-The provider session stays on the old host, so the new home starts a fresh one,
-and context carries over only as the thread's next message, shown to the user
-before it is sent: Patch drafts a summary of the thread's recent conversation,
-the user edits or clears it, and it goes as an ordinary message. A divider in
-the transcript marks the handover, naming both hosts. The old home stops writing
-the thread at once, or when it next attaches if it is offline, and keeps its
-copy of the thread folder, `CLAUDE.md` included, where it was.
 
 ## Cross-chat toolset
 
@@ -256,33 +234,6 @@ This is the equivalent of "reply-all goes to the sender" in email. It removes th
 
 The Manager's web/mobile composer is fully enabled: text and tap-to-talk. It is the primary actively-driven thread. It stays usable whatever Auto manager is set to (§ Auto manager).
 
-## Changing home
-
-Changing the home host is a visible handover, made only by the user, from
-Settings → Manager → Home host (web, desktop and mobile) or `patch manager home
---set` (`17-cli.md`). Picking another host changes nothing yet: the surface
-asks the server for a draft (`GET /api/manager/home/draft?hostId=`): the thread's
-recent conversation, the last `managerContextWindow` messages, which the user
-edits or clears before confirming (`PUT /api/manager/home` `{hostId, message}`).
-
-The server records the change, puts the thread on the new home in the chat
-list (the host that calls, voice devices and messages for them are routed to),
-sends `host.set_manager` naming the new home to every host, and sends the new
-home `host.manager_handover`. The new home creates
-the thread and carries its record on under the same chat id from the
-server's high-water mark for it (`nextSeqs`, by thread id; without it the server
-would refuse the new home's entries as clashing with ones it holds). In the
-Manager it writes a divider ("Home moved · A to B") into the transcript and sends
-`message` as an ordinary message. The provider session
-stays on the old host, so the new one starts fresh and nothing reaches the model
-unseen. A host that was away when told is told again when it attaches and acts on
-each change once (`epoch`, compared for equality with the last one it acted
-on, never as an order). The old home stops writing the thread, or does when
-it next attaches, and keeps its copy of the thread folder where it was.
-
-A replay of the Manager is answered from the server's record; nothing stitches
-stretches that different hosts ran.
-
 ## Disabled
 
 Special threads hold fixed sidebar slots and have no "off the home screen" state to hold — `archive`/`snooze`/`delete` are all refused for them (enforced server-side and host-side, not just by the UI hiding the affordance; a hand-crafted CLI/API call is refused the same way). Instead it can be **disabled**: a chat-level `disabled` flag (`chat.state`, spec/03), set with `patch chats disable/enable <id>` or, for the Manager, by the Auto manager toggle (§ Auto manager).
@@ -343,7 +294,7 @@ A Manager session's first turn starts with an `Open chats` note: the active chat
 
 The Manager prompt (`agent.manager-prompt`, Settings → Manager → Prompts) is the Manager's role: plain text the user edits, Default or Custom like every prompt row, with the built-in default a short neutral description of the role and of how finished chats arrive. It is applied to each Manager turn; an edit takes effect from the next turn. The home host appends it to that turn's system prompt, through the same official system-prompt option as the patch-tools guidance (`principles.md` § No hidden prompt content), after that guidance. Because it rides the system prompt rather than a message, every session has it from its first turn, including one started by Clear, a bounded-context trim, a rotation or a home move. No other chat is given it. A provider that takes no system prompt (an ACP agent; the `systemPrompt` capability, `02-host.md` § Provider adapters) is not given it either, and the Manager's thread says so once per session ("Manager prompt not applied · ACP agent takes no system prompt"), not on every turn.
 
-The Manager folder (`managerFolder`, Settings → Manager → Home) is the absolute path on the home host the Manager works in, so it can use that folder's skills and instruction files; empty is the default `~/.patch/threads/manager`. The server checks a new path on the home host (a host files list) before it saves it, whoever writes it — web, phone or `patch settings set manager-folder` — and refuses it with the reason: "<path> is not a folder on <host>", or that the home host is offline or did not answer, naming the host by name. When the setting changes, the home host moves the Manager's chat folder there, retires its provider session (a session belongs to its folder) and writes the divider "Folder changed · <path> · new session"; the next turn starts a fresh session there. A folder that is no longer there when the host applies it is refused: the folder is left as it was and the Manager's record says why ("Folder not changed: <path> is not a folder on <host>"), once for that path rather than at every restart. A folder is a path on one host, so changing the home puts it back to the default: the server clears it after the old home has stopped running the Manager and before the new home starts, and the new home writes "Folder back to the default · <path> is on <old host>" after the handover divider (`host.manager_handover` `folderReset`). Speakers keeps its own folder.
+The Manager works in the folder its chat row names, on its home host, so it can use that folder's skills and instruction files; the default is `~/.patch/threads/manager`. The folder is chosen with the host when the Manager is moved (`chat.moved` `folder`), an absolute path on that host. Speakers keeps its own folder.
 
 ### Finished chats
 

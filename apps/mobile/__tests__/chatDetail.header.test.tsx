@@ -165,7 +165,6 @@ describe('chat-detail header', () => {
       hostVersion: '0.1.400',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      runsManager: false,
       backends: [],
       components: [],
     });
@@ -836,6 +835,7 @@ describe('chat-detail — kebab menu', () => {
       'Loop or wake…',
       'Add tasks',
       'Clear context',
+      'Move to…',
       'Auto-notify',
       'Previous',
       'Next',

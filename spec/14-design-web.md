@@ -1456,9 +1456,8 @@ One strip under the top of every screen from `updateNotice` (`03-wire-protocol.m
 
 - Home — the home host (`06-threads-manager-speakers.md` § Where special
   threads run), a picker of every registered host; choosing another opens the
-  handover under it, the server's drafted message in an editable box with
-  Cancel and Move to <host>, and nothing changes until Move
-  (§ Changing home). Then Folder, the Manager's folder (`06-threads-manager-speakers.md`
+  move draft (`04-chats-and-folders.md` § Moving to another host), and nothing
+  changes until it is sent. Then Folder, the Manager's folder (`06-threads-manager-speakers.md`
   § Manager prompt and folder), shown as its path with Change, which opens a
   path field; Save writes it through the server, which checks it is a folder
   on the home host, and the server's refusal ("<path> is not a folder on

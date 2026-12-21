@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodexAccounts } from '../src/codexAccounts.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -57,7 +58,13 @@ rl.on('line', line => {
       },
     ]),
   );
-  const accounts = new CodexAccounts({ root, hostId: 'd', executable, onChange: () => {} });
+  const accounts = new CodexAccounts({
+    ledger: new AccountLedger(),
+    root,
+    hostId: 'd',
+    executable,
+    onChange: () => {},
+  });
   try {
     await accounts.add({
       type: 'host.backend_add_account',
@@ -77,7 +84,7 @@ rl.on('line', line => {
     expect(await accounts.models()).toEqual([
       { id: 'openai/test-model', label: 'Test model · ChatGPT' },
     ]);
-    expect((await accounts.resolve({ preferred: 'original' })).client.alive).toBe(true);
+    expect((await accounts.clientFor('original', 'chatgpt')).client.alive).toBe(true);
   } finally {
     await accounts.close();
   }

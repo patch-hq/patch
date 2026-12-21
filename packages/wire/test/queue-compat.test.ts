@@ -49,7 +49,7 @@ describe('what a newer server adds to frames an older host or surface reads', ()
   });
 
   it('a frame type an older reader lacks is dropped, not refused', () => {
-    for (const type of ['server.queue_mode', 'host.manager_handover']) {
+    for (const type of ['server.queue_mode', 'host.stage']) {
       const result = decodeCompat(JSON.stringify({ type: `${type}.future`, chatId: 'c1' }));
       expect(result.ok).toBe(false);
     }
