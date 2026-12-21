@@ -173,7 +173,8 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         message: kept?.error ?? `server answered ${ans.status}`,
       });
     }
-    await daemon.lifecycle.declareStatus(callerChatId, 'report', title);
+    // Kept means delivered: the push goes now, and a failure past this point is logged rather
+    // than refused, since a refusal would have the agent send the same report again.
     emitWire({
       type: 'notify',
       chatId: callerChatId,
@@ -182,6 +183,14 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       kind: 'report',
       reportId: kept.id,
     });
+    try {
+      await daemon.lifecycle.declareStatus(callerChatId, 'report', title);
+    } catch (err) {
+      app.log.error(
+        { err, chatId: callerChatId, reportId: kept.id },
+        'patch_report: kept and pushed, but the chat row could not show it',
+      );
+    }
     app.log.info({ chatId: callerChatId, reportId: kept.id, title }, 'patch_report: kept');
     return { ok: true, id: kept.id };
   });
