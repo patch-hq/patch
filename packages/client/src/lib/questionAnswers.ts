@@ -65,15 +65,17 @@ export function answerFor(question: AskQuestion, picks: QuestionPicks): string {
   return joinAnswer(free.length > 0 ? [...labels, free] : labels);
 }
 
-export function allAnswered(questions: readonly AskQuestion[], picks: QuestionPicks): boolean {
-  return questions.every((q) => answerFor(q, picks).length > 0);
-}
-
+/** The answers to send: one per question answered, none for a question left blank. */
 export function answersOf(
   questions: readonly AskQuestion[],
   picks: QuestionPicks,
 ): Record<string, string> {
-  return Object.fromEntries(questions.map((q) => [q.question, answerFor(q, picks)]));
+  const answers: Record<string, string> = {};
+  for (const q of questions) {
+    const answer = answerFor(q, picks);
+    if (answer.length > 0) answers[q.question] = answer;
+  }
+  return answers;
 }
 
 /** The picks a resolved card shows, read back from the answers the host recorded. */
