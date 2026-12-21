@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { JobCreateBody, JobPatchBody } from '@patch/wire/jobs';
-import { draftFromJob, newDraft } from '../model/draft.js';
-import { filterOf, toBody } from '../model/toBody.js';
-import { makeJob } from './fixtures.js';
+import { draftFromJob, newDraft } from '../../src/jobs/draft.js';
+import { filterOf, toBody } from '../../src/jobs/toBody.js';
+import { makeJob } from '../../src/testing/jobFixtures.js';
 
 describe('toBody for an existing job', () => {
   const job = makeJob({

@@ -8,9 +8,8 @@ import { errorCopy } from '@patch/wire';
 import { api } from '../../../api/rest.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
-import { draftFromJob } from '../model/draft.js';
-import { toBody } from '../model/toBody.js';
 import type { SavePlan } from './edit.js';
+import { draftFromJob, toBody } from '@patch/client';
 
 export function useSequenceSave(onDone: () => void): {
   saving: boolean;

@@ -9,7 +9,7 @@ import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { api } from '../../../api/rest.js';
 import { JobsList } from '../list/JobsList.js';
-import { follows, makeJob } from './fixtures.js';
+import { follows, makeJob } from '@patch/client/testing';
 
 const openRef = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/open.js', async (orig) => ({

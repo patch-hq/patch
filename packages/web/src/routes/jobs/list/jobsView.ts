@@ -13,7 +13,7 @@ import {
   sortJobs,
   type JobSort,
 } from '@patch/wire';
-import { shortSchedule } from '../model/schedule.js';
+import { shortSchedule } from '@patch/client';
 import {
   buildSequences,
   type Sequence,

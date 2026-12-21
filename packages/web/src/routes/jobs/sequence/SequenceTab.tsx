@@ -6,9 +6,6 @@ import { useMemo, useState, type JSX } from 'react';
 import { indents } from '../list/jobsView.js';
 import { useJobsQuery } from '../list/useJobsQuery.js';
 import { openNewJob } from '../list/useRowActions.js';
-import { followsDraft } from '../model/draft.js';
-import { shortSchedule } from '../model/schedule.js';
-import { buildSequences } from '../model/sequences.js';
 import {
   applyEdit,
   canSwap,
@@ -21,6 +18,8 @@ import {
 import { useTabDirty } from '../useTabDirty.js';
 import { StepRow } from './StepRow.js';
 import { useSequenceSave } from './useSequenceSave.js';
+import { followsDraft, shortSchedule } from '@patch/client';
+import { buildSequences } from '../model/sequences.js';
 
 export function SequenceTab({ head, tabId }: { head: string; tabId: string }): JSX.Element {
   const { data, isLoading } = useJobsQuery();

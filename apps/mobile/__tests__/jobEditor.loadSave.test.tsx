@@ -1,10 +1,10 @@
 // Jobs editor (spec/15 § Jobs editor) — create-vs-edit mode, the
 // load-existing-job effect (incl. its stale-response guard), the folder-seed
 // effect, the skills-fetch effect (incl. its own stale-response guard),
-// save/create/patch, delete, and the header. The pure form logic
-// (validateForm/formToBody/jobToForm) is unit-tested independently in
-// jobEditor.test.ts — here we only need to prove the SCREEN wires it up
-// and reacts to loading/error states correctly. Trigger-type-specific fields
+// save/create/patch, delete, and the header. The draft model, validation and
+// body shaping are shared with web and tested in @patch/client — here we only
+// need to prove the SCREEN wires them up and reacts to loading/error states
+// correctly. Trigger-type-specific fields
 // and action-type-specific fields are covered in
 // jobEditor.triggers.test.tsx / jobEditor.actions.test.tsx.
 
@@ -385,15 +385,38 @@ describe('JobEditor — save', () => {
     vi.mocked(api.patchJob).mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
     await actAsync(async () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    expect(api.patchJob).toHaveBeenCalledWith(
-      'job-1',
-      expect.objectContaining({ name: 'Nightly digest' }),
-    );
+    expect(api.patchJob).toHaveBeenCalledWith('job-1', { name: 'Renamed' });
     expect(routerMock.back).toHaveBeenCalled();
+  });
+
+  it('a rename sends only the name: what the form has no control for is never dropped', async () => {
+    __setLocalSearchParams({ id: 'job-1' });
+    const job: Job = {
+      ...baseJob,
+      filter: '$.kind = "a"',
+      action: {
+        type: 'spawn',
+        hostId: 'd1',
+        folder: '/home/tom/p',
+        prompt: 'go',
+        loop: { every: '5m', message: 'again' },
+      },
+    };
+    vi.mocked(api.getJob).mockResolvedValue(job);
+    vi.mocked(api.patchJob).mockResolvedValue(job);
+    const r = renderRN(<JobEditor />);
+    await flush();
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
+    await actAsync(async () => {
+      findHost(r.root, byTestId('job-save')).props.onPress();
+      await flush();
+    });
+    expect(api.patchJob).toHaveBeenCalledWith('job-1', { name: 'Renamed' });
   });
 
   it('shows "Saving…" and disables the button while the save is in flight', async () => {
@@ -666,18 +689,18 @@ describe('JobEditor — model round-trip', () => {
     expect(findHost(r.root, byTestId('job-spawn-model-option-claude-retired-1'))).toBeDefined();
   });
 
-  it('saving a job left on Host default PATCHes an action with no model', async () => {
+  it('saving a job left on Host default does not send its action', async () => {
     __setLocalSearchParams({ id: 'job-1' });
     vi.mocked(api.getJob).mockResolvedValue(baseJob);
     vi.mocked(api.patchJob).mockResolvedValue(baseJob);
     const r = renderRN(<JobEditor />);
     await flush();
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
     await actAsync(async () => {
       findHost(r.root, byTestId('job-save')).props.onPress();
       await flush();
     });
-    const body = vi.mocked(api.patchJob).mock.calls[0]![1] as { action: Record<string, unknown> };
-    expect(body.action).not.toHaveProperty('model');
+    expect(vi.mocked(api.patchJob).mock.calls[0]![1]).not.toHaveProperty('action');
   });
 
   it('picking a model then saving PATCHes it onto the action', async () => {

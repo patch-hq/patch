@@ -6,7 +6,7 @@ import { api } from '../../../api/rest.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { SequenceTab } from '../sequence/SequenceTab.js';
-import { follows, makeJob } from './fixtures.js';
+import { follows, makeJob } from '@patch/client/testing';
 
 const jobs = () => [
   makeJob({ id: 'h', name: 'Deploy' }),

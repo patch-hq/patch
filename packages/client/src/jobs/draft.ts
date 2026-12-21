@@ -5,10 +5,12 @@
 // changed against it.
 
 import type { Job, JobAction, JobGate, JobTrigger, Queueing, RunWindow } from '@patch/wire/jobs';
-import { parseDateRangeFromFilter } from '../../../lib/jobDateRangeFilter.js';
-import type { AddressDraft } from '../editor/webhookCheck.js';
+import { parseDateRangeFromFilter } from './dateRangeFilter.js';
+import { blankAddress, type AddressDraft } from './webhookCheck.js';
 import { scheduleUnreadable } from './schedule.js';
-import type { FollowCondition } from './sequences.js';
+
+/** What a follow-up job waits for: the parent's success, or any outcome. */
+export type FollowCondition = 'success' | 'any';
 
 export interface JobDates {
   /** ISO 8601, or null for no lower bound. */
@@ -146,4 +148,66 @@ export function isDirty(draft: JobDraft, fresh?: JobDraft): boolean {
   const { schedule: _a, ...mine } = draft;
   const { schedule: _b, ...theirs } = from;
   return !deepEqual(mine, theirs);
+}
+
+/** Sentinel group value for the Group picker's "New group…" option. */
+export const NEW_GROUP = '__new_group__';
+
+/** The Group picker's options: every distinct group already in use across the jobs, alphabetical. */
+export function buildGroupOptions(jobs: readonly { group?: string }[]): string[] {
+  const distinct = new Set(jobs.map((j) => j.group).filter((g): g is string => !!g));
+  return [...distinct].sort((a, b) => a.localeCompare(b));
+}
+
+/** A morning cron in the account's zone; absent means UTC on the wire. */
+export function defaultCron(zone: string): JobTrigger {
+  return {
+    type: 'cron',
+    expression: '0 9 * * *',
+    ...(zone !== '' && zone !== 'UTC' ? { timezone: zone } : {}),
+  };
+}
+
+function defaultTrigger(type: JobTrigger['type'], zone: string): JobTrigger {
+  switch (type) {
+    case 'cron':
+      return defaultCron(zone);
+    case 'recurrence':
+      return {
+        type,
+        rrule: 'FREQ=WEEKLY;BYDAY=SU;BYHOUR=9;BYMINUTE=0',
+        timezone: zone === '' ? 'UTC' : zone,
+      };
+    case 'webhook':
+      return { type, address: '' };
+    case 'follows':
+      return { type, jobId: '' };
+  }
+}
+
+/**
+ * Switch the draft to another kind of trigger. Going back to the kind the job
+ * was loaded with restores that trigger; a new webhook starts on a new address,
+ * ready to be named.
+ */
+export function withTriggerType(draft: JobDraft, type: JobTrigger['type'], zone: string): JobDraft {
+  if (draft.trigger.type === type) return draft;
+  const stored = draft.base?.trigger;
+  return {
+    ...draft,
+    schedule: { text: '' },
+    address: type === 'webhook' && stored?.type !== 'webhook' ? blankAddress() : null,
+    trigger: stored?.type === type ? stored : defaultTrigger(type, zone),
+  };
+}
+
+/** A blank job in the account's zone, placed on `pair` (a host and folder) when there is one. */
+export function blankDraft(
+  zone: string,
+  pair: { hostId: string; folder: string } | null,
+): JobDraft {
+  return newDraft({
+    trigger: defaultCron(zone),
+    action: { type: 'spawn', hostId: pair?.hostId ?? '', folder: pair?.folder ?? '', prompt: '' },
+  });
 }

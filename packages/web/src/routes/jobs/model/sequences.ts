@@ -4,8 +4,7 @@
 // so the steps do not shuffle between renders.
 
 import type { Job } from '@patch/wire/jobs';
-
-export type FollowCondition = 'success' | 'any';
+import type { FollowCondition } from '@patch/client';
 
 export interface SequenceStep {
   job: Job;

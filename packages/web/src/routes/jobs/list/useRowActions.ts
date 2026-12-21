@@ -21,7 +21,7 @@ import { openRef } from '../../../lib/open.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
-import { duplicateDraft, followsDraft, NEW_JOB_ID, type JobDraft } from '../model/draft.js';
+import { NEW_JOB_ID, duplicateDraft, followsDraft, type JobDraft } from '@patch/client';
 
 const icon = (Icon: typeof Play): ReactNode =>
   createElement(Icon, { size: 14, 'aria-hidden': true });

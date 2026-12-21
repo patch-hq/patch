@@ -6,8 +6,8 @@ import {
   followsDraft,
   isDirty,
   newDraft,
-} from '../model/draft.js';
-import { makeJob } from './fixtures.js';
+} from '../../src/jobs/draft.js';
+import { makeJob } from '../../src/testing/jobFixtures.js';
 
 describe('draftFromJob', () => {
   it('lifts the date range out of the filter and leaves the JSONata remainder', () => {

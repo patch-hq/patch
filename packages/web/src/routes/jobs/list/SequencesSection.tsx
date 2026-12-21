@@ -3,9 +3,9 @@
 // not reach a first job is shown beside them with the reason.
 
 import type { JSX, MouseEvent } from 'react';
-import type { Sequence } from '../model/sequences.js';
 import { JobRow, type RowStep } from './JobRow.js';
 import { indents, type JobsView, type ListJob } from './jobsView.js';
+import { type Sequence } from '../model/sequences.js';
 
 interface Props {
   sequences: JobsView['sequences'];

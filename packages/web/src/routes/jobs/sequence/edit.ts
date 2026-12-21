@@ -4,7 +4,8 @@
 // only what differs from the server.
 
 import type { FollowsTrigger, Job } from '@patch/wire/jobs';
-import type { FollowCondition, SequenceStep } from '../model/sequences.js';
+import type { FollowCondition } from '@patch/client';
+import { type SequenceStep } from '../model/sequences.js';
 
 export interface Edit {
   triggers: Readonly<Record<string, FollowsTrigger>>;

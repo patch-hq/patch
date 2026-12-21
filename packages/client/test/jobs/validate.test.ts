@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { JobAction } from '@patch/wire/jobs';
-import { draftFromJob, newDraft } from '../model/draft.js';
-import { validateDraft } from '../model/validate.js';
-import { follows, makeJob } from './fixtures.js';
+import { draftFromJob, newDraft } from '../../src/jobs/draft.js';
+import { validateDraft } from '../../src/jobs/validate.js';
+import { follows, makeJob } from '../../src/testing/jobFixtures.js';
 
 const action = makeJob({ id: 'x' }).action;
 const good = newDraft({ name: 'N', action });

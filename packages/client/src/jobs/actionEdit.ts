@@ -6,17 +6,20 @@
 
 import { permissionModesFor } from '@patch/wire';
 import type { JobAction } from '@patch/wire/jobs';
-import type { JobDraft } from '../model/draft.js';
+import type { JobDraft } from './draft.js';
 
-/** Set `fields` on the action; an `undefined` value removes the key. */
-export function setActionFields(action: JobAction, fields: Record<string, unknown>): JobAction {
-  const next: Record<string, unknown> = { ...action };
-  for (const [key, value] of Object.entries(fields)) {
-    if (value === undefined) delete next[key];
-    else next[key] = value;
+/** Set `fields` on `value`; an `undefined` value removes the key. */
+export function setFields<T extends object>(value: T, fields: Record<string, unknown>): T {
+  const next = { ...value } as Record<string, unknown>;
+  for (const [key, field] of Object.entries(fields)) {
+    if (field === undefined) delete next[key];
+    else next[key] = field;
   }
-  return next as JobAction;
+  return next as T;
 }
+
+export const setActionFields = (action: JobAction, fields: Record<string, unknown>): JobAction =>
+  setFields(action, fields);
 
 export const withAction = (draft: JobDraft, fields: Record<string, unknown>): JobDraft => ({
   ...draft,

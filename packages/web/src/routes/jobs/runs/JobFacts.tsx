@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import type { JobListEntry } from '@patch/wire/jobs';
 import { formatDateTime } from '../../../lib/formatDateTime.js';
 import { useSenderLabel } from '../editor/useAddresses.js';
-import { shortSchedule } from '../model/schedule.js';
+import { shortSchedule } from '@patch/client';
 
 function facts(job: JobListEntry, sender: string | undefined): Array<[string, string]> {
   const { action } = job;

@@ -9,9 +9,8 @@ import { api } from '../../../api/rest.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
 import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
-import type { JobDraft } from '../model/draft.js';
-import { toBody } from '../model/toBody.js';
 import { describeApiError } from './describeApiError.js';
+import { saveJob, toBody, type JobDraft } from '@patch/client';
 
 type JobList = { jobs: Job[] };
 
@@ -21,14 +20,7 @@ export function useSaveJob(tabId: string, draft: JobDraft, dirty: boolean) {
   const jobId = draft.base?.id ?? 'new';
 
   const save = useMutation({
-    mutationFn: async (): Promise<Job> => {
-      const out = toBody(draft);
-      // An edited address is saved first, so the job saves against the new settings.
-      if (out.address) await api.patchAddress(out.address.id, out.address.body);
-      return (
-        out.kind === 'create' ? await api.createJob(out.body) : await api.patchJob(out.id, out.body)
-      ) as Job;
-    },
+    mutationFn: (): Promise<Job> => saveJob(api, draft),
     onSuccess: (job) => {
       // The list is the draft's base: put the saved job in it before the draft goes.
       qc.setQueryData<JobList>(['jobs'], (old) => ({

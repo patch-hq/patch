@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { JobAction } from '@patch/wire/jobs';
-import { newDraft } from '../model/draft.js';
+import { newDraft } from '../../src/jobs/draft.js';
 import {
   chatModeOf,
   setActionFields,
   withActionKind,
   withChatMode,
   withModel,
-} from '../editor/actionEdit.js';
+} from '../../src/jobs/actionEdit.js';
 
 const where = { hostId: 'h2', folder: '/other' };
 const spawn: JobAction = {

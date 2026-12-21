@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import { OpenableLink } from '../../../components/OpenableLink.js';
-import type { FollowCondition, SequenceStep } from '../model/sequences.js';
+import type { FollowCondition } from '@patch/client';
+import { type SequenceStep } from '../model/sequences.js';
 
 interface Props {
   step: SequenceStep;

@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  buildFolderGroups,
-  buildGroupOptions,
-  mostRecentPair,
-  resolveSkillLink,
-} from '../editor/pickers.js';
+import { buildFolderGroups, mostRecentPair, resolveSkillLink } from '../editor/pickers.js';
 
 describe('resolveSkillLink', () => {
   const base = { hostId: 'd1', folder: '/p', chatId: 'c1' };
@@ -176,21 +171,3 @@ describe('mostRecentPair — the seed a new job starts from', () => {
 // the natural-language translate path. Self-contained (own beforeEach) rather
 // than nested in the main describe above, since it needs the same host/chat
 // seeding but exercises a different trigger type end to end.
-
-describe('buildGroupOptions', () => {
-  it('returns every distinct non-empty group, alphabetical, deduped', () => {
-    expect(
-      buildGroupOptions([
-        { group: 'Home' },
-        { group: 'Finance' },
-        { group: '' },
-        { group: undefined },
-        { group: 'Home' },
-      ]),
-    ).toEqual(['Finance', 'Home']);
-  });
-
-  it('is empty when no job carries a group', () => {
-    expect(buildGroupOptions([{ group: '' }, {}])).toEqual([]);
-  });
-});

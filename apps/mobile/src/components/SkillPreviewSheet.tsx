@@ -14,7 +14,7 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radii, space, typography, fonts, useTheme } from '../lib/theme';
 import { editRoute } from '../lib/hostFiles';
-import { resolveSkillEditTarget } from '../lib/jobEditor';
+import { resolveSkillEditTarget } from '../lib/skillEditTarget';
 
 /** Frontmatter fields already shown elsewhere in the sheet — excluded from
  *  the "rest of the frontmatter" list so nothing repeats. */

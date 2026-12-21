@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { buildSequences } from '../model/sequences.js';
 import {
   applyEdit,
   canSwap,
@@ -9,7 +8,8 @@ import {
   setCondition,
   swapWithNext,
 } from '../sequence/edit.js';
-import { follows, makeJob } from './fixtures.js';
+import { follows, makeJob } from '@patch/client/testing';
+import { buildSequences } from '../model/sequences.js';
 
 const chain = () => [
   makeJob({ id: 'h' }),
