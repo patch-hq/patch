@@ -186,6 +186,11 @@
       "types": "./dist/problem-report.d.ts",
       "import": "./dist/problem-report.js",
       "default": "./dist/problem-report.js"
+    },
+    "./settings": {
+      "types": "./dist/settings/index.d.ts",
+      "import": "./dist/settings/index.js",
+      "default": "./dist/settings/index.js"
     }
   },
   "scripts": {
