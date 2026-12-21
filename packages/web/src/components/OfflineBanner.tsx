@@ -3,9 +3,8 @@
 // Carries the Diagnose action that opens the connection diagnostics screen (spec/12 § Connection diagnostics screen)
 // — "Reconnecting…" alone says nothing the user can act on or report.
 
-import { useEffect, type JSX } from 'react';
-import { migratingLine, migrationRetryMs } from '@patch/wire';
-import { probeMigration, useMigrationStore, usePresenceStore, usePreference } from '@patch/client';
+import type { JSX } from 'react';
+import { usePresenceStore, usePreference } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 
 export function OfflineBanner(): JSX.Element | null {
@@ -15,28 +14,7 @@ export function OfflineBanner(): JSX.Element | null {
   const restarting = usePresenceStore((s) => s.restarting);
   const autoUpdate = usePreference((p) => p.autoUpdateHosts);
   const updateNeeded = usePresenceStore((s) => s.updateNeeded);
-  const migrating = useMigrationStore((s) => s.status);
   const unreachable = connection !== 'connected' && failedAttempts > 0;
-  // A server that will not connect may be migrating its records: ask it, and keep asking at its pace.
-  useEffect(() => {
-    if (!unreachable) {
-      useMigrationStore.getState().set(null);
-      return;
-    }
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const run = async (): Promise<void> => {
-      const found = await probeMigration();
-      if (stopped) return;
-      useMigrationStore.getState().set(found?.status ?? null);
-      if (found) timer = setTimeout(() => void run(), migrationRetryMs(found.retryAfter));
-    };
-    void run();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [unreachable, failedAttempts]);
   if (updateNeeded !== null) {
     return (
       <div className="offline-banner" data-testid="update-needed-banner" role="alert">
@@ -45,13 +23,6 @@ export function OfflineBanner(): JSX.Element | null {
     );
   }
   if (!unreachable) return null;
-  if (migrating !== null) {
-    return (
-      <div className="offline-banner" data-testid="migration-banner" role="status">
-        <span>{migratingLine(migrating)}</span>
-      </div>
-    );
-  }
   return (
     <div className="offline-banner" data-testid="offline-banner" role="status">
       <span>

@@ -1,7 +1,7 @@
 // A chat's subscriptions as records of their own (spec/08 § Subscriptions): where they are kept,
 // what ends them, how a request reaches the chat, and how they still look to older hosts and apps.
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -85,35 +85,6 @@ describe('subscriptions', () => {
     const kept = subscribe(store);
     store.unsubscribe(kept.id);
     expect(store.getAddress('a1')).not.toBeNull();
-  });
-
-  it('turns a job stored as a subscription into a record on load, and removes the job', () => {
-    const path = join(dir, 'jobs', 'j_old.json');
-    writeFileSync(
-      path,
-      JSON.stringify({
-        id: 'j_old',
-        name: 'Old watch',
-        enabled: true,
-        trigger: { type: 'webhook', address: 'a1' },
-        filter: 'true',
-        action: { type: 'message', chatId: 'c9', prompt: 'x', includePayload: true },
-        ownerChatId: 'c9',
-        subscription: true,
-        expiresAt: 4_000_000_000_000,
-        createdAt: 5,
-        updatedAt: 5,
-      }),
-    );
-    const store = open();
-    expect(store.get('j_old')).toBeNull();
-    expect(existsSync(path)).toBe(false);
-    expect(store.subscriptions.get('j_old')).toMatchObject({
-      chatId: 'c9',
-      line: 'Old watch',
-      filter: 'true',
-      expiresAt: 4_000_000_000_000,
-    });
   });
 
   it('still shows older hosts and apps a subscription as a job, and takes their writes', () => {

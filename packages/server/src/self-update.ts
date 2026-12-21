@@ -28,9 +28,6 @@ import { readMirrorState } from './release-mirror.js';
 /** How often a deferral that is still going is logged as an error, so a stuck update is never quiet. */
 export const DEFER_ALERT_EVERY_MS = 30 * 60 * 1000;
 
-/** A migration whose progress has stood still this long is stuck, and no longer holds an install back. */
-export const MIGRATION_STALL_MS = 10 * 60 * 1000;
-
 /** Between attempts at the same release, so a failing install is not a loop. */
 export const RETRY_AFTER_MS = 30 * 60 * 1000;
 
@@ -89,12 +86,6 @@ export interface SelfUpdaterOptions {
   /** For what needs attention: a deferral that has gone on too long, an install that failed. */
   logError: (msg: string) => void;
   now?: () => number;
-  /**
-   * The progress of a migration this server reports on its own /api/healthz, or null when it is not migrating.
-   * An install restarts the server, which throws away a migration that is getting somewhere, so one that is
-   * advancing is waited for; one that stands still for `MIGRATION_STALL_MS` is not.
-   */
-  migrating?: () => Promise<string | null>;
   /** Starts the installer as the transient unit `unit`. Replaced in tests. */
   launch?: (installer: string, home: string, unit: string) => Promise<void>;
 }
@@ -167,8 +158,6 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
 
   const rejectedAlertedAt = new Map<string, number>();
   let starting = false;
-  let migrationToken: string | null = null;
-  let migrationChangedAt = 0;
 
   return async () => {
     if (starting) return;
@@ -205,26 +194,6 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
         );
       }
       return;
-    }
-    if (plan.kind === 'install' && opts.migrating) {
-      const token = await opts.migrating();
-      if (token === null) {
-        migrationToken = null;
-      } else {
-        if (token !== migrationToken) {
-          migrationToken = token;
-          migrationChangedAt = now();
-        }
-        if (now() - migrationChangedAt < MIGRATION_STALL_MS) {
-          opts.log(
-            `self-update: release ${plan.to} waits for this server's migration to finish (${token})`,
-          );
-          return;
-        }
-        opts.logError(
-          `self-update: this server's migration has made no progress for ${Math.round(MIGRATION_STALL_MS / 60_000)} min (${token}); installing ${plan.to} anyway`,
-        );
-      }
     }
     deferred.delete(plan.to);
     if (plan.kind === 'manual') {

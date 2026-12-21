@@ -2,7 +2,7 @@
 // the user's choice, never moved by the server, and changing it is a handover.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
@@ -180,18 +180,5 @@ describe('ManagerHome', () => {
     const reloaded = Registry.load(dir);
     expect(reloaded.managerHostId()).toBe('h2');
     expect(reloaded.managerHandover()).toMatchObject({ epoch: 1, message: 'm' });
-  });
-
-  it('reads a handover recorded before `nextSeqs`', async () => {
-    twoHosts();
-    await home.change('h2', 'm');
-    const file = join(dir, 'registry.json');
-    const raw = JSON.parse(readFileSync(file, 'utf8'));
-    delete raw.managerHandover.nextSeqs;
-    raw.managerHandover.nextSeq = 5;
-    writeFileSync(file, JSON.stringify(raw));
-    expect(Registry.load(dir).managerHandover()).toMatchObject({
-      nextSeqs: { thread_manager: 5 },
-    });
   });
 });

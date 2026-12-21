@@ -16,7 +16,6 @@
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { generateUserKeypair, loadUserIdentity } from '@patch/auth';
-import { canonicalizeHostNames } from '@patch/wire';
 import { ulid } from 'ulid';
 import { z } from 'zod';
 
@@ -45,9 +44,7 @@ export function readHostIdentity(patchHome: string): HostIdentity | undefined {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw err;
   }
-  // A file written before the host rename names the key `daemonId`.
-  const onDisk: unknown = JSON.parse(raw);
-  const parsed = HostIdentityFile.safeParse(canonicalizeHostNames(onDisk));
+  const parsed = HostIdentityFile.safeParse(JSON.parse(raw));
   if (!parsed.success) {
     throw new Error(
       `host identity at ${path} is malformed: ${parsed.error.issues.map((i) => i.message).join(', ')}`,
@@ -58,16 +55,6 @@ export function readHostIdentity(patchHome: string): HostIdentity | undefined {
   const derived = loadUserIdentity(parsed.data.privateKey);
   if (derived.publicKey !== parsed.data.publicKey) {
     throw new Error(`host identity at ${path}: publicKey does not match privateKey`);
-  }
-  if (onDisk !== null && typeof onDisk === 'object' && 'daemonId' in onDisk) {
-    // Rewrite once in the current format so the old key is never read again.
-    const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
-    writeFileSync(tmp, `${JSON.stringify(parsed.data, null, 2)}\n`, {
-      encoding: 'utf8',
-      mode: 0o600,
-    });
-    renameSync(tmp, path);
-    chmodSync(path, 0o600);
   }
   return parsed.data;
 }

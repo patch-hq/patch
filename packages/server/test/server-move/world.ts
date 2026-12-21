@@ -142,10 +142,17 @@ export function seedData(dataDir: string): { files: number } {
   }
   put('accounts/main/blobs/big.bin', Buffer.alloc(48 * 1024 * 3 + 777, 9));
   put('accounts/main/private.json', '{}', 0o600);
-  put('notes/empty.txt', '');
+  put('accounts/main/notes/empty.txt', '');
+  put(
+    'accounts.json',
+    JSON.stringify({ version: 1, accounts: [{ folder: 'main', accountId: null }] }),
+  );
   mkdirSync(join(dataDir, 'accounts', 'main', 'pads'), { recursive: true });
-  symlinkSync(join(dataDir, 'accounts', 'main'), join(dataDir, 'legacy-alias'));
-  return { files: files + 3 };
+  symlinkSync(
+    join(dataDir, 'accounts', 'main', 'notes'),
+    join(dataDir, 'accounts', 'main', 'alias'),
+  );
+  return { files: files + 4 };
 }
 
 export interface HostWorld {

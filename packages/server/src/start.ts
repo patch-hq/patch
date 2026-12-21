@@ -3,7 +3,6 @@
 
 import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
-import http from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import type { FastifyInstance, FastifyListenOptions } from 'fastify';
 import {
@@ -13,7 +12,6 @@ import {
   watchLoopLag,
 } from '@patch/wire/loop-lag';
 import { buildAll } from './app.js';
-import { BootGate } from './boot-gate.js';
 import type { ServerConfig } from './config.js';
 import { RelayService } from './relay-service.js';
 import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js';
@@ -111,53 +109,6 @@ export function listenOn(app: FastifyInstance, config: ServerConfig): Promise<nu
     },
     config,
   );
-}
-
-/** Listens with the gate, before the app exists, so the port answers "migrating" from the first moment. */
-export function listenGate(
-  gate: BootGate,
-  config: ServerConfig,
-  log: Listener['log'],
-): Promise<number> {
-  return listenWhere(
-    {
-      listen: (options) =>
-        new Promise<void>((resolve, reject) => {
-          gate.server.once('error', reject);
-          gate.server.listen(options, () => {
-            gate.server.off('error', reject);
-            resolve();
-          });
-        }),
-      address: () => gate.server.address(),
-      log,
-    },
-    config,
-  );
-}
-
-/** The progress token of a migration this server reports on its own healthz, or null when it is not migrating. */
-export async function localMigration(config: ServerConfig, port: number): Promise<string | null> {
-  const target = config.socketPath
-    ? { socketPath: config.socketPath }
-    : { host: '127.0.0.1', port };
-  const body = await new Promise<{ migrating?: Record<string, unknown> } | null>((resolve) => {
-    const req = http.get({ ...target, path: '/api/healthz', timeout: 5000 }, (res) => {
-      let s = '';
-      res.on('data', (d) => (s += d));
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(s));
-        } catch {
-          resolve(null);
-        }
-      });
-    });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve(null));
-  });
-  const m = body?.migrating;
-  return m ? [m.phase, m.chatsDone, m.chatsTotal, m.tick].join(':') : null;
 }
 
 /**
@@ -280,17 +231,7 @@ export async function startServer(
   }
   // One switch for every part of Patch; the app wires it to account settings.
   const updateControl = new UpdateControl({ dataDir: config.dataDir });
-  // Listening comes first: the migration can take many minutes, and a port that does not answer reads as a
-  // dead server. The gate says "migrating" with progress until the app is ready, then passes traffic through.
-  const gate = new BootGate();
-  const bootLog = {
-    info: (obj: object, msg: string) =>
-      console.log(JSON.stringify({ level: 30, time: Date.now(), ...obj, msg })),
-  };
-  gate.stopOnSignals(exit, (msg) => bootLog.info({}, msg));
-  const gatePort = await listenGate(gate, config, bootLog);
   const { app, issueFiler, calls, checkVoiceFirmware } = await buildAll({
-    boot: gate,
     ...(config.socketPath && dirname(config.socketPath) === config.dataDir
       ? { keepInDataDir: [basename(config.socketPath)] }
       : {}),
@@ -338,10 +279,8 @@ export async function startServer(
   app.addHook('onClose', async () => stopMirror?.());
   let stopFirmwareWatch: (() => void) | undefined;
   app.addHook('onClose', async () => stopFirmwareWatch?.());
-  app.addHook('onClose', async () => gate.close());
   await app.ready();
-  gate.handOver();
-  const port = gatePort;
+  const port = await listenOn(app, config);
   if (relay) {
     // The tunnel ends on this process's own loopback, so it starts once that listens.
     relay.start(`http://127.0.0.1:${port}`);
@@ -375,7 +314,6 @@ export async function startServer(
             downloadsDir,
             running,
             busy: () => calls.active() > 0,
-            migrating: () => localMigration(config, port),
             log: (msg) => app.log.info(msg),
             logError: (msg) => app.log.error(msg),
           }),

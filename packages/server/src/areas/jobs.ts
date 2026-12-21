@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import { Cron } from 'croner';
-import { strictnessFromSetting } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
 import { turnPhase } from '../chat-status.js';
 import { HookRunner } from '../hooks/runner.js';
@@ -45,7 +44,6 @@ export function openJobStore(
   app: FastifyInstance,
   opts: BuildOptions,
   core: CoreArea,
-  settings: SharedSettingsService,
 ): JobsInterface & AddressBook {
   if (opts.jobsStore) return opts.jobsStore;
   const store = new JobStore({
@@ -53,8 +51,6 @@ export function openJobStore(
     logger: core.log.child({ component: 'job-store' }),
     // Tests pass a registry rather than a data dir and must not accumulate fs watchers.
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
-    // A job saved with the old single goal is read in under the account's goal strictness.
-    goalStrictness: () => strictnessFromSetting(settings.current().goalStringency),
   });
   app.addHook('onClose', async () => store.close());
   return store;

@@ -4,12 +4,7 @@
 // a dictation still speaking into it.
 
 import { create } from 'zustand';
-import {
-  canonicalizeHostNames,
-  errorCopy,
-  type NewChatDraftBody,
-  type WireEvent,
-} from '@patch/wire';
+import { errorCopy, type NewChatDraftBody, type WireEvent } from '@patch/wire';
 import { draftsPlatform, platform, whenConfigured } from '../platform.js';
 import { createDraftSync } from './sync.js';
 import { hasDraftText } from './text.js';
@@ -88,7 +83,7 @@ function load(): { drafts: Record<string, NewChatDraft>; order: string[] } {
   const raw = platform().storage.getString(NEW_CHAT_DRAFTS_KEY);
   if (raw === undefined) return { drafts: {}, order: [] };
   try {
-    const p = canonicalizeHostNames(JSON.parse(raw)) as { drafts?: unknown; order?: unknown };
+    const p = JSON.parse(raw) as { drafts?: unknown; order?: unknown };
     const drafts: Record<string, NewChatDraft> = {};
     for (const [id, d] of Object.entries(p.drafts as Record<string, Partial<NewChatDraft>>)) {
       if (typeof d.folder !== 'string' || typeof d.text !== 'string') continue;

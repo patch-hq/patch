@@ -3,7 +3,6 @@
 
 import { appendFileSync } from 'node:fs';
 import pino from 'pino';
-import { Migration } from '../../src/migration/migration.js';
 import { openStore } from '../../src/store.js';
 import { BLOB_THRESHOLD_BYTES } from '../../src/record-rows.js';
 import { message, row } from '../helpers/rows.js';
@@ -48,19 +47,7 @@ async function unclosed(): Promise<void> {
   die();
 }
 
-/** Dies at the cutover step named, with the database open and the old files in place. */
-async function migrate(): Promise<void> {
-  const at = process.argv[4];
-  const { db } = await openStore({ accountDir, logger, readers: 1 });
-  const hooks = {
-    pause: async () => at === 'pause' && die(),
-    commit: async () => at === 'commit' && die(),
-    abort: async () => undefined,
-  };
-  await new Migration({ db, accountDir, logger: logger as never, hooks: hooks as never }).run();
-}
-
-const modes: Record<string, () => Promise<void>> = { records, roster, unclosed, migrate };
+const modes: Record<string, () => Promise<void>> = { records, roster, unclosed };
 void modes[mode]!().catch((error) => {
   console.error(error);
   process.exit(1);

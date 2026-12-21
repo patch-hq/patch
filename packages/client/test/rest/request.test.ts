@@ -9,7 +9,6 @@ import {
   requestUnrenewed,
   retryOnNetworkFailure,
   uploadAttachmentTo,
-  useMigrationStore,
   type CredentialPlatform,
   type RenewOutcome,
 } from '../../src/index.js';
@@ -44,7 +43,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
-  useMigrationStore.getState().set(null);
 });
 
 const lastInit = (): RequestInit => fetchMock.mock.calls.at(-1)![1] as RequestInit;
@@ -203,32 +201,6 @@ describe('an expired credential', () => {
     fetchMock.mockResolvedValueOnce(json({ error: 'surface revoked' }, 401));
     await expect(request('/api/x')).rejects.toMatchObject({ status: 401 });
     expect(credential.renew).not.toHaveBeenCalled();
-  });
-});
-
-describe('a server migrating its records', () => {
-  const migrating = { migrating: { phase: 'chats', chatsDone: 1, chatsTotal: 4 } };
-
-  it('is waited out as it says, shown, and cleared when it answers', async () => {
-    vi.useFakeTimers();
-    fetchMock
-      .mockResolvedValueOnce(json(migrating, 503, { 'retry-after': '2' }))
-      .mockResolvedValueOnce(json(migrating, 503));
-    const done = request('/api/x');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(useMigrationStore.getState().status).toMatchObject({ chatsDone: 1 });
-    await vi.advanceTimersByTimeAsync(2_000);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(await done).toEqual({ ok: true });
-    expect(useMigrationStore.getState().status).toBeNull();
-  });
-
-  it('is not what any other 503 is', async () => {
-    fetchMock.mockResolvedValueOnce(json({ error: 'busy' }, 503));
-    await expect(request('/api/x')).rejects.toMatchObject({ status: 503 });
-    fetchMock.mockResolvedValueOnce(json({ migrating: 1 }, 503));
-    await expect(request('/api/x')).rejects.toMatchObject({ status: 503 });
   });
 });
 
