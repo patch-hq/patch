@@ -35,7 +35,7 @@ describe('patch_spawn as the agent sees it', () => {
   const home = mkdtempSync(join(tmpdir(), 'patch-mcp-spawn-err-'));
   const folder = mkdtempSync(join(tmpdir(), 'patch-mcp-spawn-folder-'));
   mkdirSync(folder, { recursive: true });
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
   const daemon = new Daemon({
     hostId: 'host-a',
     metaStore: createMetaStore(home),

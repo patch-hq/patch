@@ -1,5 +1,5 @@
 // Loopback HTTP control plane for the host, on the Unix-domain socket at
-// ~/.patch/daemon.sock. One bearer key gates the whole socket (spec/02 § Control
+// ~/.patch/host.sock. One bearer key gates the whole socket (spec/02 § Control
 // IPC): the local CLI (`/chats/*`) and the cross-chat tool MCP child (`/internal/*`)
 // reach it the same way, as the same user on the same host.
 

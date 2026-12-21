@@ -131,7 +131,7 @@ scaffold-level smoke tests are:
 ## Local dev (no Docker)
 
 ```bash
-SDK_BACKEND=real pnpm --filter @patch/host dev   # UDS at ~/.patch/daemon.sock + TCP :3001 (real Claude via `claude login`; SDK_BACKEND has no default)
+SDK_BACKEND=real pnpm --filter @patch/host dev   # UDS at ~/.patch/host.sock + TCP :3001 (real Claude via `claude login`; SDK_BACKEND has no default)
 pnpm --filter @patch/server dev   # http://localhost:3000 (PORT env override-able)
 pnpm --filter @patch/web dev      # http://localhost:5173 (proxies /api, /ws)
 ```

@@ -116,10 +116,8 @@ const CORE = [
 ];
 
 /**
- * What the core still names, by file — only the old field names meta keeps on
- * disk for a host rolled back to an older build (`claudeSessionId`,
- * `claudeSessionAccountId`; spec/02 § Session capture). Lower it when disk
- * moves to the new names; never raise it.
+ * What the core still names, by file — only the old field names meta still reads
+ * (`claudeSessionId`, `claudeSessionAccountId`). Lower it when that reader goes; never raise it.
  */
 const CORE_BASELINE: Record<string, number> = {
   'packages/host/src/meta.ts': 2,

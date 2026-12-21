@@ -1,4 +1,3 @@
-import { removeRetiredHostState } from './assemble/retired.js';
 import { randomUUID } from 'node:crypto';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
@@ -475,7 +474,6 @@ async function startHost(
 
   // 4. Host (chat_state owner).
   const metaStore = createMetaStore(config.patchHome);
-  removeRetiredHostState(config.patchHome, metaStore, logger);
   // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
 

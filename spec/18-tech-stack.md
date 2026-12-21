@@ -42,7 +42,7 @@ No JavaScript files. No Rust on the Node side.
 ## Host
 
 - One adapter per provider (`02-host.md` § Provider adapters): the Agent Client Protocol for any ACP agent; @anthropic-ai/claude-agent-sdk for Claude Code, pointed at the host's own Claude Code install via `pathToClaudeCodeExecutable`, so a host runs the same `claude` the user runs; a managed Codex app-server process for Codex. Each turn runs under its own detached runner process (`02-host.md` § Host restarts).
-- Loopback control HTTP via Fastify on a Unix domain socket at `~/.patch/daemon.sock`.
+- Loopback control HTTP via Fastify on a Unix domain socket at `~/.patch/host.sock`.
 - MCP server (`patch-tools-server`) implemented with @modelcontextprotocol/sdk, launched per SDK query, communicates over UDS.
 - Silero VAD via onnxruntime-node, reading `silero_vad.onnx` out of the host's own install directory (§ Two shipping shapes).
 - Echo: no canceller on the host; each surface cancels its own speaker's echo (the OS on phone, web and desktop; the XMOS chip on the voice device).

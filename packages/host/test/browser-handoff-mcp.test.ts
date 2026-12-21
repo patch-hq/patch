@@ -74,7 +74,7 @@ describeRealBrowser('patch_browser_handoff — MCP to Chromium', () => {
       logger: silent,
       browser,
     });
-    const socketPath = join(home, 'daemon.sock');
+    const socketPath = join(home, 'host.sock');
     app = await buildControl(
       testControlDeps({ localKey: LOCAL_KEY, daemon, jobs: new MemoryJobsStore() }),
     );

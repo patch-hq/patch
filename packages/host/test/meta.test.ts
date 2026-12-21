@@ -11,33 +11,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { z } from 'zod';
 import { rootBranch, rootBranchId } from '@patch/wire';
-import { ChatMeta as ChatMetaSchema, createMetaStore, type ChatMeta } from '../src/meta.js';
-
-/**
- * The meta a build before the provider-neutral names reads: the same strict
- * shape with the session fields, and a queued fork's point, under their old names.
- */
-const PENDING_TURN = ChatMetaSchema.shape.pendingTurn.unwrap() as z.AnyZodObject;
-const OLD_READER = ChatMetaSchema.omit({
-  sessionId: true,
-  sessionAccountId: true,
-  pendingTurn: true,
-  strayTurns: true,
-})
-  .extend({
-    claudeSessionId: z.string().min(1).optional(),
-    claudeSessionAccountId: z.string().min(1).optional(),
-    pendingTurns: z
-      .array(
-        PENDING_TURN.omit({ fork: true }).extend({
-          fork: z.object({ resumeAtUuid: z.string().nullable() }).strict().optional(),
-        }),
-      )
-      .optional(),
-  })
-  .strict();
+import { createMetaStore, type ChatMeta } from '../src/meta.js';
 
 // F2: record the order of fsync/rename so we can prove fsync precedes rename
 // in the atomic-write path. We wrap the real node:fs so writes still land.
@@ -172,12 +147,15 @@ describe('meta store', () => {
     const got = createMetaStore(home).read('old');
     expect(got?.pendingTurn?.message).toBe('first');
     expect(got?.strayTurns?.map((t) => t.message)).toEqual(['second']);
-    // Written back, only the one turn remains, in the shape older builds read.
+    // Written back, only the one turn remains, as `pendingTurn`.
     createMetaStore(home).write(got!);
-    expect(JSON.parse(readFileSync(path, 'utf8')).pendingTurns).toEqual([{ message: 'first' }]);
+    const written = JSON.parse(readFileSync(path, 'utf8'));
+    expect(written.pendingTurn).toMatchObject({ message: 'first' });
+    expect(written).not.toHaveProperty('pendingTurns');
+    expect(written).not.toHaveProperty('strayTurns');
   });
 
-  it('keeps the session fields under the names older builds read, and reads either', () => {
+  it('writes the current field names, and still reads the old ones', () => {
     const store = createMetaStore(home);
     const m = makeMeta({
       chatId: 'named',
@@ -189,22 +167,27 @@ describe('meta store', () => {
     store.write(m);
     const path = join(home, 'chats', 'named', 'meta.json');
     const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, any>;
-    // On disk: the old names only, so a host rolled back to the previous build
-    // (which parses meta strictly) still reads it.
-    expect(onDisk).toMatchObject({ claudeSessionId: 'sess-1', claudeSessionAccountId: 'acct-a' });
-    expect(onDisk).not.toHaveProperty('sessionId');
-    expect(onDisk).not.toHaveProperty('sessionAccountId');
-    expect(onDisk.pendingTurns[0].fork).toEqual({ resumeAtUuid: 'u-7' });
-    expect(OLD_READER.safeParse(onDisk).success).toBe(true);
-    // Read back under the new names.
+    expect(onDisk).toMatchObject({ sessionId: 'sess-1', sessionAccountId: 'acct-a' });
+    expect(onDisk).not.toHaveProperty('claudeSessionId');
+    expect(onDisk).not.toHaveProperty('claudeSessionAccountId');
+    expect(onDisk).not.toHaveProperty('pendingTurns');
+    expect(onDisk.pendingTurn.fork).toEqual({ throughNativeId: 'u-7' });
     expect(store.read('named')).toEqual(m);
 
-    // A later build that writes the new names is read too, the new name first.
+    const { sessionId: _s, sessionAccountId: _a, pendingTurn: _p, ...rest } = onDisk;
     writeFileSync(
       path,
-      JSON.stringify({ ...onDisk, sessionId: 'sess-new', claudeSessionId: 'sess-old' }),
+      JSON.stringify({
+        ...rest,
+        claudeSessionId: 'sess-old',
+        claudeSessionAccountId: 'acct-old',
+        pendingTurns: [{ message: 'edit', fork: { resumeAtUuid: 'u-1' } }],
+      }),
     );
-    expect(store.read('named')!.sessionId).toBe('sess-new');
+    const old = createMetaStore(home).read('named')!;
+    expect(old.sessionId).toBe('sess-old');
+    expect(old.sessionAccountId).toBe('acct-old');
+    expect(old.pendingTurn?.fork).toEqual({ throughNativeId: 'u-1' });
   });
 
   it('round-trips a persisted lastError for an errored chat (G1-d6)', () => {
@@ -293,36 +276,6 @@ describe('meta store', () => {
   it('update() throws when meta.json is missing for chatId', () => {
     const store = createMetaStore(home);
     expect(() => store.update('never-written', (m) => m)).toThrow(/meta\.json missing/);
-  });
-
-  it('readSeq() returns undefined when no seq file has been written', () => {
-    const store = createMetaStore(home);
-    expect(store.readSeq('no-such-chat')).toBeUndefined();
-  });
-
-  it('writeSeq() rejects a negative/non-integer nextSeq (NO FALLBACK)', () => {
-    const store = createMetaStore(home);
-    expect(() => store.writeSeq('c1', -1)).toThrow(/invalid nextSeq/);
-    expect(() => store.writeSeq('c1', 1.5)).toThrow(/invalid nextSeq/);
-  });
-
-  it('readSeq() throws on a corrupt (non-numeric) seq file (NO FALLBACK)', () => {
-    const store = createMetaStore(home);
-    store.writeSeq('c1', 3);
-    writeFileSync(join(home, 'chats', 'c1', 'seq'), 'not-a-number', 'utf8');
-    expect(() => store.readSeq('c1')).toThrow(/corrupt seq file/);
-  });
-
-  it('readSeq() rethrows a non-ENOENT fs error', () => {
-    const store = createMetaStore(home);
-    store.writeSeq('perm1', 1);
-    const seqPath = join(home, 'chats', 'perm1', 'seq');
-    chmodSync(seqPath, 0o000);
-    try {
-      expect(() => store.readSeq('perm1')).toThrow();
-    } finally {
-      chmodSync(seqPath, 0o600); // restore so afterEach cleanup can remove it
-    }
   });
 
   it('read() rethrows a non-ENOENT fs error', () => {
@@ -416,15 +369,6 @@ describe('meta store', () => {
       expect(fsCalls.indexOf('fsync')).toBeLessThan(fsCalls.indexOf('rename'));
       // The write still landed.
       expect(store.read('durable')?.chatId).toBe('durable');
-    });
-
-    it('writeSeq() fsyncs the temp file BEFORE renaming it into place', () => {
-      const store = createMetaStore(home);
-      store.writeSeq('durable-seq', 9);
-
-      expect(fsCalls).toContain('fsync');
-      expect(fsCalls.indexOf('fsync')).toBeLessThan(fsCalls.indexOf('rename'));
-      expect(store.readSeq('durable-seq')).toBe(9);
     });
   });
 });

@@ -31,14 +31,14 @@ node packages/cli/dist/index.js --help
 
 Env overrides:
 
-| Variable                 | Effect                                          |
-| ------------------------ | ----------------------------------------------- |
-| `PATCH_HOME`             | Override `~/.patch` (alias: `PATCH_CONFIG_DIR`) |
-| `PATCH_SERVER_URL`       | Server base URL (overrides `config.serverUrl`)  |
-| `PATCH_DAEMON_SOCKET`    | Force a UDS path (else `~/.patch/daemon.sock`)  |
-| `PATCH_DAEMON_LOCAL_KEY` | Bearer key for host UDS endpoints               |
-| `PATCH_DAEMON_START_CMD` | Command for `patch host start`                  |
-| `PATCH_DAEMON_STOP_CMD`  | Command for `patch host stop`                   |
+| Variable               | Effect                                          |
+| ---------------------- | ----------------------------------------------- |
+| `PATCH_HOME`           | Override `~/.patch` (alias: `PATCH_CONFIG_DIR`) |
+| `PATCH_SERVER_URL`     | Server base URL (overrides `config.serverUrl`)  |
+| `PATCH_HOST_SOCKET`    | Force a UDS path (else `~/.patch/host.sock`)    |
+| `PATCH_HOST_LOCAL_KEY` | Bearer key for host UDS endpoints               |
+| `PATCH_HOST_START_CMD` | Command for `patch host start`                  |
+| `PATCH_HOST_STOP_CMD`  | Command for `patch host stop`                   |
 
 ## First-run
 

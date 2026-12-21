@@ -45,7 +45,7 @@ async function startHost(home: string, socketPath: string, localKey: string) {
 describe('patch-tools child across a host restart', () => {
   it('keeps working after the host mints a new key into the key file', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-keyrot-'));
-    const socketPath = join(home, 'daemon.sock');
+    const socketPath = join(home, 'host.sock');
     const keyFile = join(home, 'local.key');
     writeFileSync(keyFile, 'key-one');
 

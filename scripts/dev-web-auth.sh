@@ -119,7 +119,7 @@ mint_daemon() {
 # --- CLI dev config provisioning (TG1 e2e seam) ---------------------------
 #
 # The `patch` CLI (packages/cli) reaches the host two ways (spec/17 § Auth):
-#   - UDS mode:  PATCH_DAEMON_SOCKET=<home>/daemon.sock + PATCH_DAEMON_LOCAL_KEY
+#   - UDS mode:  PATCH_HOST_SOCKET=<home>/host.sock + PATCH_HOST_LOCAL_KEY
 #   - REST mode: config.json serverUrl + a credential.jwt bearer
 # This writes a DEDICATED CLI config home ($DATA_DIR/cli-home) wired to the dev
 # stack so the plan-encoded CLI e2e tests can drive the real binary. GATED to
@@ -224,7 +224,7 @@ if [[ "$WITH_DAEMON" == 1 ]]; then
   PATCH_HOME="$DAEMON_HOME" \
     PATCH_SERVER_WS_URL="ws://127.0.0.1:$SERVER_PORT/ws" \
     PATCH_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
-    PATCH_DAEMON_LOCAL_KEY=dev-local-key \
+    PATCH_HOST_LOCAL_KEY=dev-local-key \
     PATCH_DAEMON_HEALTHZ_PORT="$DAEMON_HEALTHZ_PORT" \
     PATCH_DAEMON_AUDIO_PORT="$DAEMON_AUDIO_PORT" \
     PATCH_MOCK_TURN_DELAY_MS="${PATCH_MOCK_TURN_DELAY_MS:-2500}" \
@@ -297,9 +297,9 @@ echo "   patch CLI (dev config home: $CLI_HOME)"
 echo "     REST mode:  PATCH_HOME=$CLI_HOME  (config.json serverUrl + credential.jwt)"
 if [[ "$WITH_DAEMON" == 1 ]]; then
 echo "     UDS  mode:  PATCH_HOME=$CLI_HOME \\"
-echo "                 PATCH_DAEMON_SOCKET=$DAEMON_HOME/daemon.sock \\"
-echo "                 PATCH_DAEMON_LOCAL_KEY=dev-local-key"
-echo "       e.g. PATCH_HOME=$CLI_HOME PATCH_DAEMON_SOCKET=$DAEMON_HOME/daemon.sock PATCH_DAEMON_LOCAL_KEY=dev-local-key node packages/cli/dist/index.js chats list --json"
+echo "                 PATCH_HOST_SOCKET=$DAEMON_HOME/host.sock \\"
+echo "                 PATCH_HOST_LOCAL_KEY=dev-local-key"
+echo "       e.g. PATCH_HOME=$CLI_HOME PATCH_HOST_SOCKET=$DAEMON_HOME/host.sock PATCH_HOST_LOCAL_KEY=dev-local-key node packages/cli/dist/index.js chats list --json"
 fi
 echo ""
 echo "   TD1 seams (dev-only): telegram-mock + diag routes on"

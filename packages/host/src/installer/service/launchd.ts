@@ -17,7 +17,6 @@
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { removeLegacyLaunchdJobs } from '../../migrations/legacy.js';
 import { installerLog } from '../runLog.js';
 import { launchdPlist, launchdPlistPath } from './definition.js';
 import {
@@ -154,7 +153,7 @@ export const launchdOps: ServiceOps = {
     mkdirSync(join(def.home, '.patch', 'logs'), { recursive: true });
     const mode = await launchdMode(def);
     const agentPath = launchdPlistPath(def.home);
-    const notes = await removeLegacyLaunchdJobs(def, mode.domain === 'system');
+    const notes: string[] = [];
     // Re-registering boots the whole job out, and a chat's turn runner belongs to that job
     // as far as launchd is concerned. So when the job is already loaded from a plist
     // identical to the one we would write, it is left exactly as it is and `start`

@@ -16,8 +16,8 @@ const CONFIG_ENV = [
   'PATCH_HOME',
   'PATCH_CONFIG_DIR',
   'PATCH_SERVER_URL',
-  'PATCH_DAEMON_SOCKET',
-  'PATCH_DAEMON_LOCAL_KEY',
+  'PATCH_HOST_SOCKET',
+  'PATCH_HOST_LOCAL_KEY',
 ] as const;
 
 function withTempPatchHome(fn: (dir: string) => void): void {

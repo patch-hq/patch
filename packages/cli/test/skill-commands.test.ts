@@ -1,8 +1,4 @@
 // Every command the patch-cli skill tells an agent to run must exist.
-//
-// The skill documented `patch host status --json | patch host list --json`
-// under Diagnostics; the CLI has no `daemon` group, so the first thing an agent
-// ran to diagnose a problem died with "unknown command 'daemon'".
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -160,8 +160,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
   const env = opts.env ?? process.env;
 
   const patchHome = patchHomeFrom(env);
-  const socketPath =
-    env['PATCH_HOST_SOCKET'] ?? env['PATCH_DAEMON_SOCKET'] ?? defaultSocketPath(patchHome);
+  const socketPath = env['PATCH_HOST_SOCKET'] ?? defaultSocketPath(patchHome);
 
   const healthzPort =
     env['PATCH_DAEMON_HEALTHZ_PORT'] === undefined

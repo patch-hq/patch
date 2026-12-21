@@ -13,13 +13,9 @@ import {
   type Tab,
   type Workspace,
 } from '../model/types.js';
-import { fromLegacy, readV3 } from './legacy.js';
-import { readV2 } from './migrate.js';
 import { arr, corrupt, num, readTree, rec, str } from './read.js';
 
 export const LAYOUT_KEY = 'patch.layout.v4';
-export const LAYOUT_KEY_V3 = 'patch.layout.v3';
-export const LAYOUT_KEY_V2 = 'patch.layout.v2';
 
 function readRef(v: unknown, path: string): Ref {
   return isRef(v) ? v : corrupt(path, v, 'not a valid ref');
@@ -105,14 +101,10 @@ function parse(text: string): unknown {
   }
 }
 
-/** The v4 layout; else the v3 or v2 one converted (left in place); else one new-chat group. */
+/** The saved layout, or one new-chat group when none is saved. */
 export function loadLayout(storage: Storage): Layout {
-  const v4 = storage.getItem(LAYOUT_KEY);
-  if (v4 !== null) return decodeLayout(parse(v4));
-  const v3 = storage.getItem(LAYOUT_KEY_V3);
-  if (v3 !== null) return fromLegacy(readV3(parse(v3)));
-  const v2 = storage.getItem(LAYOUT_KEY_V2);
-  return v2 !== null ? fromLegacy(readV2(parse(v2))) : emptyLayout();
+  const saved = storage.getItem(LAYOUT_KEY);
+  return saved === null ? emptyLayout() : decodeLayout(parse(saved));
 }
 
 export function saveLayout(storage: Storage, layout: Layout): void {

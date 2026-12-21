@@ -31,8 +31,8 @@ HOST_LOG="/tmp/patch-cli-sandbox-daemon.log"
 
 print_env() {
   echo "export PATCH_HOME='$CLI_HOME'"
-  echo "export PATCH_DAEMON_SOCKET='$HOME_DIR/daemon.sock'"
-  echo "export PATCH_DAEMON_LOCAL_KEY='dev-local-key'"
+  echo "export PATCH_HOST_SOCKET='$HOME_DIR/host.sock'"
+  echo "export PATCH_HOST_LOCAL_KEY='dev-local-key'"
   echo "export PATH='$ROOT/packages/cli/dist:'\"\$PATH\"  # so 'patch' resolves to the dev binary"
   echo "alias patch='node $ROOT/packages/cli/dist/index.js'"
 }
@@ -89,7 +89,7 @@ up() {
   PATCH_HOME="$HOME_DIR" \
     PATCH_SERVER_WS_URL="ws://127.0.0.1:$SERVER_PORT/ws" \
     PATCH_SERVER_URL="http://127.0.0.1:$SERVER_PORT" \
-    PATCH_DAEMON_LOCAL_KEY=dev-local-key \
+    PATCH_HOST_LOCAL_KEY=dev-local-key \
     PATCH_DAEMON_HEALTHZ_PORT="$DAEMON_HEALTHZ_PORT" \
     PATCH_DAEMON_AUDIO_PORT="$DAEMON_AUDIO_PORT" \
     PATCH_MOCK_TURN_DELAY_MS=1500 \

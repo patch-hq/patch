@@ -59,14 +59,14 @@ describe('assertIsolatedPath', () => {
 
   it('rejects a path INSIDE the live patch home', () => {
     const { home, env } = fakeLiveHome();
-    expect(() => assertIsolatedPath('socket', join(home, 'daemon.sock'), env)).toThrow(
+    expect(() => assertIsolatedPath('socket', join(home, 'host.sock'), env)).toThrow(
       /live Patch state/,
     );
   });
 
   it('names the label so the failure says which path was wrong', () => {
     const { home, env } = fakeLiveHome();
-    expect(() => assertIsolatedPath('host socket', join(home, 'daemon.sock'), env)).toThrow(
+    expect(() => assertIsolatedPath('host socket', join(home, 'host.sock'), env)).toThrow(
       /host socket/,
     );
   });

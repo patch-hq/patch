@@ -7,7 +7,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LEGACY_SERVICE_LABELS } from '../src/migrations/legacy.js';
 import {
   launchdOps,
   launchdPlist,
@@ -60,13 +59,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const launchctlVerbs = () =>
-  calls
-    .filter(
-      (c) =>
-        c[0] === 'launchctl' && !LEGACY_SERVICE_LABELS.some((l) => (c[2] ?? '').endsWith(`/${l}`)),
-    )
-    .map((c) => c[1]);
+const launchctlVerbs = () => calls.filter((c) => c[0] === 'launchctl').map((c) => c[1]);
 
 describe('launchd update keeps running chats alive', () => {
   it('an unchanged, loaded job is not booted out or re-bootstrapped', async () => {

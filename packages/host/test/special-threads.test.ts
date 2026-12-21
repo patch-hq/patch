@@ -63,7 +63,7 @@ async function startHost(opts: { home?: string; cwd?: string } = {}): Promise<St
   const home = opts.home ?? mkTmp('d1-home-');
   const cwd = opts.cwd ?? mkTmp('d1-cwd-');
   const sockDir = mkTmp('d1-sock-');
-  const socketPath = join(sockDir, 'daemon.sock');
+  const socketPath = join(sockDir, 'host.sock');
   const upstream: WireEvent[] = [];
   const capturedPrompts: string[] = [];
 
