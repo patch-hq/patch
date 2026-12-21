@@ -11,13 +11,12 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import {
-  DevicesPage,
-  LinkedDevicesSection,
-  VoiceDevicesRows,
+  DevicesList,
   buildPairingPayload,
   deviceSubtitle,
   qrPath,
-} from '../src/components/settings/DevicesSections';
+} from '../src/components/settings/devices/DevicesList';
+import { VoiceDevicesRows } from '../src/components/settings/devices/VoiceDevices';
 import {
   renderRN,
   findHost,
@@ -35,6 +34,7 @@ import { parsePairingUri } from '@patch/wire';
 import { setRoute } from '../src/config';
 import { seedSettings, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 mockClientApi({
   settings: vi.fn(),
@@ -155,21 +155,26 @@ describe('deviceSubtitle', () => {
 });
 
 describe('Settings — Devices page', () => {
-  it('is titled Devices, with Link a device in the header and Linked below', () => {
+  it('is titled Linked devices, with the list and Link a device in its first card', () => {
     seedSettings({ devices: DEVICES });
-    const r = renderRN(<DevicesPage />);
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Devices');
-    expect(textOf(findHost(r.root, byTestId('link-device')))).toBe('Link a device');
-    expect(findHost(r.root, byTestId('settings-devices'))).toBeTruthy();
+    const r = renderRN(<SettingsPageView pageId="devices" />);
+    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Linked devices');
+    expect(textOf(findHost(r.root, byTestId('link-device')))).toBe('Link');
+    expect(findHost(r.root, byTestId('settings-devices-0'))).toBeTruthy();
   });
 
   it('shows Screens and TV only while their switch is on', () => {
     const on = seedSettings({ devices: DEVICES });
-    expect(findHost(renderRN(<DevicesPage />).root, byTestId('settings-screens'))).toBeTruthy();
+    expect(
+      findHost(
+        renderRN(<SettingsPageView pageId="devices" />).root,
+        byTestId('settings-devices-2'),
+      ),
+    ).toBeTruthy();
     putSettings({ ...on, preferences: { ...on.preferences, experimentalScreens: false } });
-    const r = renderRN(<DevicesPage />);
-    expect(queryHost(r.root, byTestId('settings-screens'))).toBeNull();
-    expect(queryHost(r.root, byTestId('settings-tv'))).toBeNull();
+    const r = renderRN(<SettingsPageView pageId="devices" />);
+    expect(queryHost(r.root, byTestId('settings-devices-2'))).toBeNull();
+    expect(queryHost(r.root, byTestId('settings-devices-3'))).toBeNull();
   });
 });
 
@@ -187,7 +192,7 @@ describe('Linked devices', () => {
       isCurrent: false,
     });
     seedSettings({ devices: [...DEVICES, stale('gone-1'), stale('gone-2')] });
-    const r = renderRN(<LinkedDevicesSection />);
+    const r = renderRN(<DevicesList />);
     expect(queryHost(r.root, byTestId('device-gone-1'))).toBeNull();
     expect(textOf(findHost(r.root, byTestId('devices-unused-summary')))).toBe('2');
     await actAsync(async () => {
@@ -203,23 +208,22 @@ describe('Linked devices', () => {
     expect(api.revoke).toHaveBeenCalledWith('gone-2');
   });
 
-  it('is titled Linked and states the push-registration count', () => {
+  it('states the push-registration count', () => {
     seedSettings({ devices: DEVICES, push: { tokenCount: 2 } });
-    const r = renderRN(<LinkedDevicesSection />);
-    expect(hasText(r.root, 'Linked')).toBe(true);
+    const r = renderRN(<DevicesList />);
     expect(hasText(r.root, 'Push')).toBe(true);
     expect(textOf(findHost(r.root, byTestId('push-count')))).toBe('2 registered');
   });
 
   it('states a zero push count rather than hiding it', () => {
     seedSettings({ devices: DEVICES, push: { tokenCount: 0 } });
-    const r = renderRN(<LinkedDevicesSection />);
+    const r = renderRN(<DevicesList />);
     expect(textOf(findHost(r.root, byTestId('push-count')))).toBe('0 registered');
   });
 
   it('draws each device by name with its subtitle, and offers Revoke only on the others', () => {
     seedSettings({ devices: DEVICES });
-    const r = renderRN(<LinkedDevicesSection />);
+    const r = renderRN(<DevicesList />);
     expect(textOf(findHost(r.root, byTestId('device-me')))).toBe('MobileThis device');
     expect(queryHost(r.root, byTestId('device-revoke-me'))).toBeNull();
     expect(textOf(findHost(r.root, byTestId('device-desk')))).toBe(
@@ -235,7 +239,7 @@ describe('Linked devices', () => {
     vi.mocked(api.settings).mockResolvedValue(
       settingsFixture({ devices: [DEVICES[0]!, DEVICES[2]!] }),
     );
-    const r = renderRN(<LinkedDevicesSection />);
+    const r = renderRN(<DevicesList />);
     await actAsync(async () => {
       findHost(r.root, byTestId('device-revoke-desk')).props.onPress();
       await flush();
@@ -249,7 +253,7 @@ describe('Linked devices', () => {
   it('a failed revoke is reported and the row stays', async () => {
     seedSettings({ devices: DEVICES });
     vi.mocked(api.revoke).mockRejectedValue(new Error('HTTP 403'));
-    const r = renderRN(<LinkedDevicesSection />);
+    const r = renderRN(<DevicesList />);
     await actAsync(async () => {
       findHost(r.root, byTestId('device-revoke-desk')).props.onPress();
       await flush();
@@ -265,14 +269,14 @@ describe('Linked devices', () => {
 
   it('with no devices shows "No linked devices" (and still the push count)', () => {
     seedSettings({ devices: [] });
-    const r = renderRN(<LinkedDevicesSection />);
+    const r = renderRN(<DevicesList />);
     expect(textOf(findHost(r.root, byTestId('devices-empty')))).toBe('No linked devices');
     expect(findHost(r.root, byTestId('push-count'))).toBeTruthy();
   });
 
   it('before settings load: a spinner; on a failed load, the failure with a Retry', async () => {
     putSettings(null, { error: null });
-    const r = renderRN(<LinkedDevicesSection />);
+    const r = renderRN(<DevicesList />);
     expect(findHost(r.root, byTestId('devices-loading'))).toBeTruthy();
     await actAsync(() => usePreferencesStore.setState({ error: 'HTTP 502' }));
     expect(textOf(findHost(r.root, byTestId('devices-error')))).toBe(
@@ -290,7 +294,7 @@ describe('Linked devices', () => {
 describe('Link a device', () => {
   it('mints a code only when opened, and draws it as a scannable QR plus the nonce', async () => {
     seedSettings();
-    const r = renderRN(<DevicesPage />);
+    const r = renderRN(<SettingsPageView pageId="devices" />);
     expect(api.surfacePairStart).not.toHaveBeenCalled();
     expect(queryHost(r.root, byTestId('link-device-panel'))).toBeNull();
     await openLink(r);
@@ -310,7 +314,7 @@ describe('Link a device', () => {
   it('draws dark modules on a light ground in either colour scheme', async () => {
     seedSettings();
     const modules = async (): Promise<{ ground: unknown; ink: unknown }> => {
-      const r = renderRN(<DevicesPage />);
+      const r = renderRN(<SettingsPageView pageId="devices" />);
       await openLink(r);
       const svg = findHost(r.root, byTestId('link-device-qr'));
       return {
@@ -331,7 +335,7 @@ describe('Link a device', () => {
   it('shows a loading line until the code arrives', async () => {
     seedSettings();
     vi.mocked(api.surfacePairStart).mockReturnValue(new Promise(() => {}));
-    const r = renderRN(<DevicesPage />);
+    const r = renderRN(<SettingsPageView pageId="devices" />);
     await openLink(r);
     expect(textOf(findHost(r.root, byTestId('link-device-loading')))).toBe(
       'Issuing a pairing code…',
@@ -342,7 +346,7 @@ describe('Link a device', () => {
   it('a mint failure is shown with a Retry, never a decorative image', async () => {
     seedSettings();
     vi.mocked(api.surfacePairStart).mockRejectedValueOnce(new Error('HTTP 500'));
-    const r = renderRN(<DevicesPage />);
+    const r = renderRN(<SettingsPageView pageId="devices" />);
     await openLink(r);
     expect(queryHost(r.root, byTestId('link-device-qr'))).toBeNull();
     expect(textOf(findHost(r.root, byTestId('link-device-error')))).toBe(
@@ -362,7 +366,7 @@ describe('Link a device', () => {
     vi.mocked(api.surfacePairStart)
       .mockResolvedValueOnce({ nonce: 'first', expiresAt: 1 })
       .mockResolvedValueOnce({ nonce: 'second', expiresAt: 2 });
-    const r = renderRN(<DevicesPage />);
+    const r = renderRN(<SettingsPageView pageId="devices" />);
     await openLink(r);
     expect(textOf(findHost(r.root, byTestId('link-device-nonce')))).toBe('first');
     await actAsync(async () => {

@@ -6,7 +6,7 @@
 import { usePreferencesStore } from '@patch/client';
 import React from 'react';
 import { api } from '../../api/rest';
-import { writeShared } from './sharedWrite';
+import { writeShared } from './save';
 import { ButtonRow, Field, FieldLabel, RowValue, SettingsButton } from './ui';
 
 export function McpToken(props: {

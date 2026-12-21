@@ -25,7 +25,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { SETTINGS_PAGES, settingsPage } from '../src/components/settings/pages';
+import { SETTINGS_PAGES, appliesTo, settingsPage } from '@patch/wire/settings';
 import { reportHost, resetHosts, settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __resetUseUpdates, __setUseUpdates } from './stubs/expo-updates';
@@ -132,22 +132,24 @@ describe('Settings tab — the list', () => {
       'Hosts',
       'Linked devices',
       'Connected services',
+      'Tools (MCP)',
       'Notifications',
       'Agent',
       'Chats',
       'Goals',
+      'Jobs',
       'Memories',
       'Prompts',
       'Dictation',
-      'Meetings',
-      'Tools (MCP)',
       'Provider settings',
       'Agent identity',
       'Updates',
       'Experimental features',
+      'Bug reports',
       'Report a problem',
       'Account',
     ]);
+
     const inGroup = (g: string): string[] =>
       findAllHost(findHost(r.root, byTestId(`settings-group-${g}`)), (i) =>
         /^settings-row-/.test(String(i.props.testID)),
@@ -158,14 +160,16 @@ describe('Settings tab — the list', () => {
       'Hosts',
       'Linked devices',
       'Connected services',
+      'Tools (MCP)',
       'Notifications',
     ]);
-    expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Memories', 'Prompts']);
-    expect(inGroup('Voice')).toEqual(['Dictation', 'Meetings']);
-    expect(inGroup('Advanced')).toEqual(['Tools (MCP)', 'Provider settings', 'Agent identity']);
+    expect(inGroup('Agents')).toEqual(['Agent', 'Chats', 'Goals', 'Jobs', 'Memories', 'Prompts']);
+    expect(inGroup('Voice')).toEqual(['Dictation']);
+    expect(inGroup('Advanced')).toEqual(['Provider settings', 'Agent identity']);
     expect(inGroup('App')).toEqual([
       'Updates',
       'Experimental features',
+      'Bug reports',
       'Report a problem',
       'Account',
     ]);
@@ -224,14 +228,15 @@ describe('Settings tab — the list', () => {
     });
     const r = render(<SettingsScreen />);
     await flush();
-    for (const p of SETTINGS_PAGES) {
+    const phonePages = SETTINGS_PAGES.filter((p) => appliesTo(p, 'phone'));
+    for (const p of phonePages) {
       findHost(r.root, byTestId(`settings-row-${p.id}`)).props.onPress();
       expect(routerMock.push).toHaveBeenLastCalledWith({
         pathname: '/settings/[page]',
         params: { page: p.id },
       });
     }
-    expect(routerMock.push).toHaveBeenCalledTimes(SETTINGS_PAGES.length);
+    expect(routerMock.push).toHaveBeenCalledTimes(phonePages.length);
   });
 
   it('puts a pip on Updates only when something is behind', async () => {
@@ -320,16 +325,13 @@ describe('/settings/[page]', () => {
     expect(textOf(findHost(r.root, byTestId('settings-identity-key-generation')))).toContain(
       'Ed25519 key',
     );
-    expect(textOf(findHost(r.root, byTestId('identity-enabled-status')))).toContain(
-      'Off — browser requests are unsigned',
-    );
     expect(findHost(r.root, byTestId('identity-enabled')).props.value).toBe(false);
     findHost(r.root, byTestId('identity-enabled')).props.onValueChange(true);
     await flush();
     expect(api.setPreferences).toHaveBeenCalledWith({
       agentIdentity: expect.objectContaining({ enabled: true }),
     });
-    const cloudflareValues = textOf(findHost(r.root, byTestId('identity-cloudflare-values')));
+    const cloudflareValues = textOf(r.root);
     expect(cloudflareValues).toContain('web_bot_auth');
     expect(cloudflareValues).toContain('Signature URL');
     expect(cloudflareValues).not.toContain('Verification method');
@@ -354,6 +356,7 @@ describe('/settings/[page]', () => {
       directoryUrl: 'http://localhost:8787/.well-known/http-message-signatures-directory',
       keyId: 'key-123',
     });
+    putSettings(settingsFixture());
     __setLocalSearchParams({ page: 'identity' });
     const r = render(<SettingsPageScreen />);
     await flush();
@@ -362,12 +365,12 @@ describe('/settings/[page]', () => {
     );
     expect(queryHost(r.root, byTestId('settings-identity-details'))).toBeNull();
     expect(queryHost(r.root, byTestId('settings-identity-urls'))).toBeNull();
-    expect(queryHost(r.root, byTestId('identity-cloudflare-values'))).toBeNull();
+    expect(textOf(r.root)).not.toContain('web_bot_auth');
     expect(queryHost(r.root, byTestId('identity-cloudflare'))).toBeNull();
   });
 
   it('renders each page by id, titled as the list names it, with a back arrow', async () => {
-    for (const p of SETTINGS_PAGES) {
+    for (const p of SETTINGS_PAGES.filter((q) => appliesTo(q, 'phone'))) {
       __setLocalSearchParams({ page: p.id });
       const r = render(<SettingsPageScreen />);
       await flush();
@@ -383,7 +386,7 @@ describe('/settings/[page]', () => {
     const r = render(<SettingsPageScreen />);
     await flush();
     expect(findHost(r.root, byTestId('settings-page-unknown'))).toBeTruthy();
-    expect(settingsPage('nope')).toBeNull();
+    expect(settingsPage('nope')).toBeUndefined();
     expect(settingsPage('usage')?.id).toBe('providers');
     expect(settingsPage('prompts')?.id).toBe('prompts');
   });

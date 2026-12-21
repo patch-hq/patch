@@ -10,7 +10,12 @@
 // first; nothing is patched locally — the list settles on the server's answer.
 // A host that cannot run a server is named, as a problem and never as a place.
 
-import { usePresenceStore, useExperimental, usePreference } from '@patch/client';
+import {
+  usePresenceStore,
+  useExperimental,
+  usePreference,
+  usePreferencesStore,
+} from '@patch/client';
 import React from 'react';
 import { Alert, Switch, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -34,8 +39,9 @@ import { SettingsSection } from '../SettingsSection';
 import { NoticeRow, hostName, sortedHosts } from './hostText';
 import { SettingsPage } from './SettingsPage';
 import { McpToken } from './McpToken';
-import { patchShared, writeShared } from './sharedWrite';
+import { saveSettings, writeShared } from './save';
 import { ButtonRow, ErrorLine, Field, FieldLabel, RowValue, SettingsButton } from './ui';
+import { McpSignIn } from './McpSignIn';
 import { Row } from '../ui/Row';
 
 /** What the account's hosts read from each server, and the hosts that could not run one. */
@@ -50,46 +56,43 @@ function useHostTools() {
   };
 }
 
-export function McpPage(): React.ReactElement {
+export function McpBuiltin(): React.ReactElement {
+  const preferences = usePreference((p) => p);
+  const screensOn = useExperimental('experimentalScreens');
+  return (
+    <SettingsSection title="Built in" testID="mcp-builtin">
+      <Row
+        testID="mcp-server-patch"
+        title="Patch tools"
+        subtitle="Built-in MCP server"
+        right={
+          <Switches
+            testID="mcp-server-patch"
+            label="Patch tools"
+            agent={preferences.patchMcpEnabled}
+            onAgent={(on) => void saveSettings('Tools', { patchMcpEnabled: on })}
+          />
+        }
+      />
+      {offeredToolGroups(screensOn).map((g) => (
+        <GroupRow
+          key={g.id}
+          group={g}
+          off={preferences.voiceToolGroupsOff}
+          agentOff={preferences.agentToolGroupsOff}
+        />
+      ))}
+    </SettingsSection>
+  );
+}
+
+export function McpServers(): React.ReactElement {
   const router = useRouter();
   const preferences = usePreference((p) => p);
   const { read, problems, skipped } = useHostTools();
   const screensOn = useExperimental('experimentalScreens');
   return (
-    <SettingsPage
-      title="Tools"
-      testID="settings-page-mcp"
-      right={
-        <SettingsButton
-          testID="mcp-add"
-          label="Add server"
-          onPress={() => router.push({ pathname: '/settings/mcp-server' })}
-        />
-      }
-    >
-      <SettingsSection title="Built in" testID="mcp-builtin">
-        <Row
-          testID="mcp-server-patch"
-          title="Patch tools"
-          subtitle="Built-in MCP server"
-          right={
-            <Switches
-              testID="mcp-server-patch"
-              label="Patch tools"
-              agent={preferences.patchMcpEnabled}
-              onAgent={(on) => void patchShared('Tools', { patchMcpEnabled: on })}
-            />
-          }
-        />
-        {offeredToolGroups(screensOn).map((g) => (
-          <GroupRow
-            key={g.id}
-            group={g}
-            off={preferences.voiceToolGroupsOff}
-            agentOff={preferences.agentToolGroupsOff}
-          />
-        ))}
-      </SettingsSection>
+    <>
       <SettingsSection title="MCP servers" testID="mcp-servers">
         {preferences.harnessMcpServers.map((s) => (
           <ServerRow
@@ -108,6 +111,17 @@ export function McpPage(): React.ReactElement {
               read,
             ),
           )}
+        />
+        <Row
+          title="Add a server"
+          right={
+            <SettingsButton
+              testID="mcp-add"
+              label="Add"
+              variant="quiet"
+              onPress={() => router.push({ pathname: '/settings/mcp-server' })}
+            />
+          }
         />
       </SettingsSection>
       {problems.length > 0 || skipped.length > 0 ? (
@@ -130,7 +144,7 @@ export function McpPage(): React.ReactElement {
           ))}
         </SettingsSection>
       ) : null}
-    </SettingsPage>
+    </>
   );
 }
 
@@ -205,14 +219,14 @@ function GroupRow({
           voice={!off.includes(group.id)}
           agent={!agentOff.includes(group.id)}
           onAgent={(on) =>
-            void patchShared('Agent tools', {
+            void saveSettings('Agent tools', {
               agentToolGroupsOff: on
                 ? agentOff.filter((x) => x !== group.id)
                 : [...agentOff, group.id],
             })
           }
           onVoice={(on) =>
-            void patchShared('Voice tools', {
+            void saveSettings('Voice tools', {
               voiceToolGroupsOff: on ? off.filter((x) => x !== group.id) : [...off, group.id],
             })
           }
@@ -232,8 +246,9 @@ function ServerRow({
   tools: McpServerTools | undefined;
 }): React.ReactElement {
   const router = useRouter();
+  const tokened = usePreferencesStore((s) => s.shared?.secrets.mcpTokens) ?? [];
   const set = (patch: Partial<McpServerConfig>): void =>
-    void patchShared('MCP servers', {
+    void saveSettings('MCP servers', {
       harnessMcpServers: list.map((s) => (s.name === server.name ? { ...s, ...patch } : s)),
     });
   return (
@@ -257,7 +272,9 @@ function ServerRow({
           onAgent={(enabled) => set({ enabled })}
         />
       }
-    />
+    >
+      {'url' in server && !tokened.includes(server.url) ? <McpSignIn url={server.url} /> : null}
+    </Row>
   );
 }
 
@@ -315,7 +332,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
       if (!(await writeShared('MCP token', () => api.setMcpToken(url.trim(), token.trim()))))
         return;
     }
-    void patchShared('MCP servers', { harnessMcpServers: result.list });
+    void saveSettings('MCP servers', { harnessMcpServers: result.list });
     router.back();
   };
 
@@ -326,7 +343,7 @@ export function McpServerEditor({ name }: { name: string | null }): React.ReactE
         text: 'Remove',
         style: 'destructive',
         onPress: () => {
-          void patchShared('MCP servers', {
+          void saveSettings('MCP servers', {
             harnessMcpServers: list.filter((s) => s.name !== name),
           });
           router.back();

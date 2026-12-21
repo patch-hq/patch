@@ -20,8 +20,7 @@ import {
 } from '@patch/client';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { ModelChoice } from './ModelChoice';
-import { SettingsPage } from './SettingsPage';
+import { ModelSelect } from './rows/ModelRow';
 import {
   ButtonRow,
   Chips,
@@ -36,15 +35,7 @@ import { Row } from '../ui/Row';
 
 const KINDS: readonly HookKind[] = ['script', 'prompt'];
 
-export function HooksPage(): React.ReactElement {
-  return (
-    <SettingsPage title="Hooks" testID="settings-page-hooks">
-      <HooksList />
-    </SettingsPage>
-  );
-}
-
-function HooksList(): React.ReactElement {
+export function HooksList(): React.ReactElement {
   const [hooks, setHooks] = React.useState<Hook[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [editing, setEditing] = React.useState<HookDraft | null>(null);
@@ -254,7 +245,7 @@ function HookEditor({
             value={draft.instructions}
             onChangeText={(instructions) => onChange({ ...draft, instructions })}
           />
-          <ModelChoice
+          <ModelSelect
             label="Model"
             testID="hook-editor-model"
             value={draft.model}

@@ -18,9 +18,9 @@ import {
 import { __clearAllMmkv } from './stubs/mmkv';
 import { api } from '../src/api/rest';
 import { TimeZoneOffer } from '../src/components/TimeZoneOffer';
-import { AccountPage } from '../src/components/settings/AccountSections';
 import { settingsFixture, putSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 let deviceZone = 'Europe/London';
 vi.mock('@patch/wire', async (importOriginal) => ({
@@ -98,11 +98,11 @@ describe('TimeZoneOffer', () => {
 describe('Settings → Account time zone', () => {
   it('shows the account zone and writes the one picked from the list', async () => {
     account('Europe/London');
-    const view = renderRN(<AccountPage />);
-    expect(hasText(findHost(view.root, byTestId('timezone-field')), 'Europe/London')).toBe(true);
-    actSync(() => findHost(view.root, byTestId('timezone-field')).props.onPress());
+    const view = renderRN(<SettingsPageView pageId="account" />);
+    expect(hasText(findHost(view.root, byTestId('timezone-select')), 'Europe/London')).toBe(true);
+    actSync(() => findHost(view.root, byTestId('timezone-select')).props.onPress());
     await actAsync(async () => {
-      findHost(view.root, byTestId('timezone-field-option-America/New_York')).props.onPress();
+      findHost(view.root, byTestId('timezone-select-option-America/New_York')).props.onPress();
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ timezone: 'America/New_York' });
@@ -110,7 +110,7 @@ describe('Settings → Account time zone', () => {
 
   it('an unset zone reads Not set', () => {
     account('');
-    const view = renderRN(<AccountPage />);
-    expect(hasText(findHost(view.root, byTestId('timezone-field')), 'Not set')).toBe(true);
+    const view = renderRN(<SettingsPageView pageId="account" />);
+    expect(hasText(findHost(view.root, byTestId('timezone-select')), 'Not set')).toBe(true);
   });
 });

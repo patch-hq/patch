@@ -1,13 +1,14 @@
-// Writing a shared setting (spec/01 § Settings), as web does.
-//
-// A write goes to the server, which commits it and sends it to every host; the
-// phone settles on the server's answer. A refusal is said in the server's own
-// words. Nothing here needs any particular host to be online.
+// Temporary copies of the shared write path from @patch/client, which owns it.
+// Remove this file and import from @patch/client once that commit is merged.
 
-import { usePreferencesStore } from '@patch/client';
-import type { AccountPreferences, SharedState } from '@patch/client';
-import { Alert } from 'react-native';
-import { type PromptOverridesPatch, problemsByPrompt } from '@patch/wire';
+import { platform, usePreferencesStore } from '@patch/client';
+import type { SharedState } from '@patch/client';
+import {
+  errorCopy,
+  problemsByPrompt,
+  type PromptOverridesPatch,
+  type SharedSettings,
+} from '@patch/wire';
 
 /** The server's own sentence for a refused change, else the error's. */
 export function problemText(err: unknown): string {
@@ -19,7 +20,23 @@ export function problemText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Run one write; settle on the committed state, or say why it was refused. */
+/** Change shared settings, settling on the committed settings; a refusal is an error toast. */
+export async function saveSettings(
+  label: string,
+  patch: Partial<SharedSettings>,
+): Promise<boolean> {
+  try {
+    await usePreferencesStore.getState().update(patch);
+    return true;
+  } catch (e) {
+    platform().toast.error(errorCopy.title('settingsNotSaved'), {
+      detail: `${label}: ${problemText(e)}`,
+    });
+    return false;
+  }
+}
+
+/** Run one write that answers with the committed state; settle on it, or say why it was refused. */
 export async function writeShared(
   what: string,
   call: () => Promise<SharedState>,
@@ -28,26 +45,14 @@ export async function writeShared(
     usePreferencesStore.getState().apply(await call());
     return true;
   } catch (e) {
-    Alert.alert(`${what} failed`, problemText(e));
+    platform().toast.error(errorCopy.title('settingsNotSaved'), {
+      detail: `${what}: ${problemText(e)}`,
+    });
     return false;
   }
 }
 
-/** Change shared settings, settling on the committed settings. */
-export async function patchShared(
-  what: string,
-  patch: Partial<AccountPreferences>,
-): Promise<boolean> {
-  try {
-    await usePreferencesStore.getState().update(patch);
-    return true;
-  } catch (e) {
-    Alert.alert(`${what} failed`, problemText(e));
-    return false;
-  }
-}
-
-export type PromptSave =
+type PromptSave =
   | { ok: true }
   | {
       ok: false;
@@ -71,7 +76,9 @@ export async function savePrompts(patch: PromptOverridesPatch): Promise<PromptSa
     if (body && typeof body === 'object' && body.error === 'invalid_prompt') {
       return { ok: false, ...problemsByPrompt(problemText(e)) };
     }
-    Alert.alert('Prompts failed', problemText(e));
+    platform().toast.error(errorCopy.title('settingsNotSaved'), {
+      detail: `Prompts: ${problemText(e)}`,
+    });
     return { ok: false, byId: new Map(), rest: [problemText(e)] };
   }
 }

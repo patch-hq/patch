@@ -18,8 +18,9 @@ import {
 } from '@patch/wire';
 import { space } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { patchShared } from './sharedWrite';
-import { ButtonRow, Field, Muted, SettingsButton, ToggleRow } from './ui';
+import { saveSettings } from './save';
+import { useDraftField } from './rows/shared';
+import { ErrorLine, Field, Muted, ToggleSwitch } from './ui';
 import { Row } from '../ui/Row';
 
 export function ProviderOwnSettings(): React.ReactElement {
@@ -81,57 +82,69 @@ function ProviderSettingRow({
       source = 'Set in the Claude Code settings below. ';
     }
   }
-  const save = (n: number): void => {
-    void patchShared(setting.label, {
+  const save = (n: number): Promise<boolean> =>
+    saveSettings(setting.label, {
       providerSettings: {
         ...preferences.providerSettings,
         [group.id]: { ...preferences.providerSettings[group.id], [setting.key]: n },
       },
     });
-  };
   const id = `provider-setting-${group.id}-${setting.key}`;
   const subtitle = `${source}${setting.description}`;
-  const [draft, setDraft] = React.useState(value === null ? '' : String(value));
-  React.useEffect(() => setDraft(value === null ? '' : String(value)), [value]);
+  const field = useDraftField(
+    value === null ? '' : String(value),
+    (text) => {
+      const n = Number(text.trim());
+      return text.trim() !== '' && Number.isInteger(n) && n >= setting.min && n <= setting.max
+        ? { ok: true, value: n }
+        : {
+            ok: false,
+            message: `${setting.label} must be a whole number from ${setting.min} to ${setting.max}`,
+          };
+    },
+    save,
+  );
   if (setting.kind === 'toggle') {
     return (
-      <ToggleRow
-        testID={`${id}-input`}
-        label={setting.label}
+      <Row
+        title={setting.label}
         subtitle={subtitle}
-        value={value === 1}
-        disabled={conn !== 'connected' || preferences === null}
-        onChange={(on) => save(on ? 1 : 0)}
+        right={
+          <ToggleSwitch
+            testID={`${id}-input`}
+            label={setting.label}
+            value={value === 1}
+            disabled={conn !== 'connected'}
+            onChange={(on) => void save(on ? 1 : 0)}
+          />
+        }
       />
     );
   }
-  const n = Number(draft.trim());
-  const valid = draft.trim() !== '' && Number.isInteger(n) && n >= setting.min && n <= setting.max;
   return (
     <Row
       testID={id}
-      title={`${setting.label} (${setting.kind === 'days' ? 'days' : 'MB'})`}
+      title={setting.label}
       subtitle={subtitle}
-    >
-      <View style={{ marginTop: space.sm }}>
-        <Field
-          testID={`${id}-input`}
-          accessibilityLabel={`${group.label}: ${setting.label}`}
-          value={draft}
-          placeholder={value === null ? 'No limit' : undefined}
-          onChangeText={setDraft}
-          keyboardType="number-pad"
-          editable={preferences !== null}
-        />
-        <ButtonRow>
-          <SettingsButton
-            testID={`${id}-save`}
-            label="Save"
-            disabled={conn !== 'connected' || preferences === null || !valid || n === value}
-            onPress={() => save(n)}
+      right={
+        <>
+          <Field
+            testID={`${id}-input`}
+            accessibilityLabel={`${group.label}: ${setting.label}`}
+            value={field.draft}
+            placeholder={value === null ? 'No limit' : undefined}
+            editable={conn === 'connected'}
+            onChangeText={field.edit}
+            onBlur={field.finish}
+            onSubmitEditing={field.finish}
+            keyboardType="number-pad"
+            style={{ width: 80, textAlign: 'center' }}
           />
-        </ButtonRow>
-      </View>
+          <Muted>{setting.kind === 'days' ? 'days' : 'MB'}</Muted>
+        </>
+      }
+    >
+      {field.error !== null ? <ErrorLine testID={`${id}-error`} message={field.error} /> : null}
     </Row>
   );
 }

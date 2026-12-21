@@ -21,12 +21,13 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { HostsPage, HostsSection } from '../src/components/settings/HostsSection';
 import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, putSettings, currentSettings } from './testUtils/settingsFixtures';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
+import { HostsList } from '../src/components/settings/HostsSection';
+import { SettingsPageView } from '../src/components/settings/PageView';
 
 const wsMock = {
   send: vi.fn(),
@@ -117,7 +118,7 @@ function setSharedClaude(
 /** The Hosts list with `hostId` already open, as a link to a host opens it. */
 function openHost(hostId: string): React.ReactElement {
   __setLocalSearchParams({ hostId });
-  return <HostsSection />;
+  return <HostsList />;
 }
 
 // ── the list ────────────────────────────────────────────────────────────────
@@ -126,7 +127,7 @@ describe('mobile Settings → Hosts → the list', () => {
   it('lists EVERY registered host, not just the default one, by name', () => {
     reportHost('host-b', { hostName: 'beta-box' });
     reportHost('host-a', { hostName: 'alpha' });
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-host-a-name')))).toBe('alpha');
     expect(textOf(findHost(r.root, byTestId('host-host-b-name')))).toBe('beta-box');
     // Sorted by name, not by insertion.
@@ -138,7 +139,7 @@ describe('mobile Settings → Hosts → the list', () => {
 
   it('says a host is awaiting its first report rather than naming it falsely', () => {
     usePresenceStore.setState({ hosts: { quiet: unreported('quiet') } });
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-quiet-name')))).toBe('quiet');
     expect(textOf(findHost(r.root, byTestId('host-quiet-status')))).toBe('awaiting first report');
   });
@@ -149,7 +150,7 @@ describe('mobile Settings → Hosts → the list', () => {
     usePresenceStore.setState((s) => ({
       hosts: { ...s.hosts, box: { ...s.hosts.box!, lastSeenAt: Date.now() - 3 * HOUR } },
     }));
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toBe('macOS · online');
     expect(textOf(findHost(r.root, byTestId('host-box-status')))).toBe(
       `Linux · offline since ${sinceLabel(Date.now() - 3 * HOUR)}`,
@@ -158,7 +159,7 @@ describe('mobile Settings → Hosts → the list', () => {
 
   it('leaves battery out of the subtitle, even when an older host reports it', () => {
     reportHost('mac', { platform: 'darwin', power: { onBattery: true, percent: 12 } });
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('host-mac-status')))).toBe('macOS · online');
   });
 
@@ -174,7 +175,7 @@ describe('mobile Settings → Hosts → the list', () => {
   });
 
   it('states plainly when no host is registered', () => {
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(textOf(findHost(r.root, byTestId('hosts-empty')))).toBe('No hosts yet');
   });
 });
@@ -197,7 +198,7 @@ describe('mobile Settings → Hosts → Add a host', () => {
   });
 
   async function openAddHost(): Promise<ReactTestRenderer> {
-    const r = render(<HostsPage />);
+    const r = render(<SettingsPageView pageId="hosts" />);
     await actAsync(async () => {
       findHost(r.root, byTestId('add-host')).props.onPress();
       await flush();
@@ -208,13 +209,13 @@ describe('mobile Settings → Hosts → Add a host', () => {
 
   it('is a page titled Hosts, with the host list under it', () => {
     reportHost('h1', { hostName: 'laptop' });
-    const r = render(<HostsPage />);
+    const r = render(<SettingsPageView pageId="hosts" />);
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Hosts');
     expect(findHost(r.root, byTestId('host-h1'))).toBeTruthy();
   });
 
   it('opens on demand with the server’s command, published platforms and a pairing code', async () => {
-    const r0 = render(<HostsPage />);
+    const r0 = render(<SettingsPageView pageId="hosts" />);
     expect(api.hostManifest).not.toHaveBeenCalled();
     expect(queryHost(r0.root, byTestId('add-host-panel'))).toBeNull();
     r0.unmount();
@@ -317,7 +318,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
   it('opens and closes a row on tap, any number at once', () => {
     reportHost('a', { hostName: 'alpha' });
     reportHost('b', { hostName: 'beta' });
-    const r = render(<HostsSection />);
+    const r = render(<HostsList />);
     expect(queryHost(r.root, byTestId('host-a-version'))).toBeNull();
     act(() => findHost(r.root, byTestId('host-a')).props.onPress());
     act(() => findHost(r.root, byTestId('host-b')).props.onPress());

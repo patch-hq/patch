@@ -10,7 +10,6 @@ import { api } from '../../api/rest';
 import { useUiStore } from '../../stores/uiStore';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
-import { SettingsPage } from './SettingsPage';
 import { Chips, ErrorLine, Muted, SettingsButton } from './ui';
 import { Row } from '../ui/Row';
 import { errorCopy, screenPermissionSteps } from '@patch/wire';
@@ -40,15 +39,7 @@ function reachLine(screen: ScreenUseStatus): string | undefined {
   return undefined;
 }
 
-export function ComputerUsePage(): React.ReactElement {
-  return (
-    <SettingsPage title="Computer use" testID="settings-page-computer">
-      <ComputerUseList />
-    </SettingsPage>
-  );
-}
-
-function ComputerUseList(): React.ReactElement {
+export function ComputerUseList(): React.ReactElement {
   const [hosts, setHosts] = React.useState<ComputerUseHost[] | null>(null);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<string | null>(null);

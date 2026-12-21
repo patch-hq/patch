@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { TvSection } from '../src/components/settings/DevicesSections';
+import { TvSection } from '../src/components/settings/devices/Tv';
 import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { setRoute } from '../src/config';
