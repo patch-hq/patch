@@ -1,11 +1,12 @@
 // ElevenLabs Agents session unit tests. Both the REST API and the conversation
 // socket are in-memory fakes — ElevenLabs is a paid API and nothing here may reach it.
 
+import type { VoiceCall } from '../src/audio/voiceCall.js';
 import { describe, test, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import {
-  ElevenLabsAgentSession,
+  openElevenLabsAgent,
   type ElevenLabsAgentDeps,
   type ElevenLabsWsCtor,
 } from '../src/audio/elevenlabs-agent.js';
@@ -138,7 +139,7 @@ const metadata = (out = 'pcm_24000', inp = 'pcm_16000') => ({
   },
 });
 
-async function open(session: ElevenLabsAgentSession, last: { ws?: FakeWs }): Promise<FakeWs> {
+async function open(session: VoiceCall, last: { ws?: FakeWs }): Promise<FakeWs> {
   session.onSessionStart();
   await vi.waitFor(() => expect(last.ws).toBeDefined());
   const ws = last.ws!;
@@ -153,7 +154,7 @@ describe('a server changing its tools during a call', () => {
   test('says on the call bar that ElevenLabs cannot change tools mid-call, and sends nothing', async () => {
     const live = liveToolbox();
     const { deps, last, events } = makeDeps({ toolbox: live.toolbox });
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     const sentBefore = ws.sent.length;
     live.addTool();
@@ -199,7 +200,7 @@ const toolCall = (name: string, parameters: unknown, id = 'call-1') => ({
 describe('ElevenLabsAgentSession — provisioning', () => {
   test('creates the voice agent tools and an agent on the chosen LLM, then dials the signed URL', async () => {
     const { deps, rest, last } = makeDeps({ instructions: 'Be this chat.' });
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     expect(rest.every((r) => r.key === 'e-key')).toBe(true);
     const tools = rest.filter((r) => r.path === '/v1/convai/tools');
@@ -269,7 +270,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('handoff never registers no pass-to-agent or status tool', async () => {
     const { deps, rest, last } = makeDeps({ handoff: 'never' });
-    await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+    await open(openElevenLabsAgent(makeInit(), deps), last);
     expect(
       rest.filter((r) => r.path === '/v1/convai/tools').map((t) => t.body!['tool_config'].name),
     ).toEqual([
@@ -285,7 +286,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('close deletes nothing: the agent and the conversation stay in ElevenLabs', async () => {
     const { deps, rest, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     await session.close();
     expect(ws.closed).toBe(true);
@@ -295,13 +296,13 @@ describe('ElevenLabsAgentSession — provisioning', () => {
   test('a second call reuses the agent: no agent or tool is created', async () => {
     const { deps, rest, last } = makeDeps();
     await (async () => {
-      const first = new ElevenLabsAgentSession(makeInit(), deps);
+      const first = openElevenLabsAgent(makeInit(), deps);
       await open(first, last);
       await first.close();
     })();
     const made = rest.length;
     last.ws = undefined;
-    const second = new ElevenLabsAgentSession(makeInit({ sessionId: 'sess-2' }), deps);
+    const second = openElevenLabsAgent(makeInit({ sessionId: 'sess-2' }), deps);
     await open(second, last);
     expect(rest.slice(made).map((r) => r.path.split('?')[0])).toEqual([
       '/v1/convai/conversation/get-signed-url',
@@ -311,12 +312,12 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('a changed setting updates the same agent and swaps its tools', async () => {
     const { deps, rest, last } = makeDeps();
-    const first = new ElevenLabsAgentSession(makeInit(), deps);
+    const first = openElevenLabsAgent(makeInit(), deps);
     await open(first, last);
     await first.close();
     const made = rest.length;
     last.ws = undefined;
-    const second = new ElevenLabsAgentSession(makeInit({ sessionId: 'sess-2' }), {
+    const second = openElevenLabsAgent(makeInit({ sessionId: 'sess-2' }), {
       ...deps,
       llm: 'claude-sonnet-4-5',
     });
@@ -346,7 +347,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
       { apiKey: 'k', fetchImpl: probe.deps.fetchImpl! },
       { key: 'voice', name: 'x', settings: 1, tools: [], conversationConfig: () => ({}) },
     );
-    new ElevenLabsAgentSession(makeInit(), {
+    openElevenLabsAgent(makeInit(), {
       ...deps,
       fetchImpl: async (url, init) =>
         url.includes('get-signed-url')
@@ -361,7 +362,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('hitting the max call duration carries the call on in a new session, with no error', async () => {
     const { deps, events, onFatal, onSessionEnded, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.emit('close', 1000, Buffer.from('Max call duration exceeded'));
     expect(onSessionEnded).toHaveBeenCalledTimes(1);
@@ -372,7 +373,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('any other close is still a failure, never taken for the limit', async () => {
     const { deps, onFatal, onSessionEnded, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.emit('close', 1003, Buffer.from('internal'));
     expect(onSessionEnded).not.toHaveBeenCalled();
@@ -381,7 +382,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('a rejected provisioning call is fatal and reported — no fallback', async () => {
     const { deps, events, onFatal, last } = makeDeps({}, '/v1/convai/agents/create');
-    new ElevenLabsAgentSession(makeInit(), deps).onSessionStart();
+    openElevenLabsAgent(makeInit(), deps).onSessionStart();
     await vi.waitFor(() => expect(onFatal).toHaveBeenCalled());
     expect(last.ws).toBeUndefined();
     const err = events.find((e) => e.type === 'audio.error') as { code: string; message: string };
@@ -391,7 +392,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('a conversation in the wrong audio format is fatal', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(last.ws).toBeDefined());
     last.ws!.emit('open');
@@ -407,7 +408,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 
   test('an agent that never initiates fails the call, naming the stalled stage', async () => {
     const { deps, events, onFatal, last } = makeDeps({ setupTimeoutMs: 1500 });
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(last.ws).toBeDefined());
     last.ws!.emit('open');
@@ -421,7 +422,7 @@ describe('ElevenLabsAgentSession — provisioning', () => {
 describe('ElevenLabsAgentSession — conversation', () => {
   test('mic frames queue until the conversation opens, then go as base64 user_audio_chunk', async () => {
     const { deps, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     session.onSessionStart();
     await session.onMicFrame(Int16Array.from([1, 2, 3, 4]));
     await vi.waitFor(() => expect(last.ws).toBeDefined());
@@ -439,7 +440,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('a turn: words → chat, reply text → chat, audio → surface, tts_end on the final chunk', async () => {
     const { deps, events, binary, timeline, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('what time is it'));
     ws.serverSend(response('Ten past two.'));
@@ -469,7 +470,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const { deps, events, last } = makeDeps();
-      const session = new ElevenLabsAgentSession(makeInit(), deps);
+      const session = openElevenLabsAgent(makeInit(), deps);
       const ws = await open(session, last);
       const vad = (score: number) => ({ type: 'vad_score', vad_score_event: { vad_score: score } });
       ws.serverSend(vad(0.1));
@@ -496,7 +497,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('a reply stays open until agent_response_complete, whatever the text and gaps', async () => {
     const { deps, events, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('tell me a story'));
     ws.serverSend(audioChunk(480));
@@ -517,7 +518,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('agent_response_complete ends the reply at once', async () => {
     const { deps, events, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('hi'));
     ws.serverSend(audioChunk(480));
@@ -531,7 +532,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('expressive audio tags are kept out of the chat', async () => {
     const { deps, timeline, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('say banana'));
     ws.serverSend(response('[happy] Banana! [laughs]'));
@@ -542,14 +543,14 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('a ping is answered with a pong carrying its event id', async () => {
     const { deps, last } = makeDeps();
-    const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
     ws.serverSend({ type: 'ping', ping_event: { event_id: 7, ping_ms: 0 } });
     expect(ws.ofType('pong')).toEqual([{ type: 'pong', event_id: 7 }]);
   });
 
   test('an interruption mid-reply stops the surface as a barge-in', async () => {
     const { deps, events, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('hello'));
     ws.serverSend(audioChunk(480));
@@ -561,7 +562,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('hands-free: the gate interrupting a reply stops the surface and drops the rest of that reply', async () => {
     const { deps, events, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('hello'));
     ws.serverSend(audioChunk(480));
@@ -581,7 +582,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test("an interruption puts ElevenLabs' own account of what was heard in the chat, marked as cut", async () => {
     const { deps, timeline, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('tell me a story'));
     ws.serverSend(response('Once upon a time there was a very long story indeed.'));
@@ -603,7 +604,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('chunks of a reply keep the provider paragraph breaks', async () => {
     const { deps, timeline, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('hi'));
     ws.serverSend(response('First paragraph.\n\n'));
@@ -620,7 +621,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('pass_to_agent answers "received" at once', async () => {
     const { deps, passed, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(toolCall(PASS_TO_AGENT_TOOL_NAME, { request: 'trains to Bath' }));
     await vi.waitFor(() => expect(ws.ofType('client_tool_result')).toHaveLength(1));
@@ -636,7 +637,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test("the agent's answer is pushed as a user_message once the agent is quiet", async () => {
     const { deps, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('trains please'));
     ws.serverSend(response('Passing it on.'));
@@ -657,7 +658,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
       },
     });
     const { deps, events, last } = makeDeps({ link });
-    const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
     ws.serverSend(toolCall(PASS_TO_AGENT_TOOL_NAME, { request: 'x' }));
     await vi.waitFor(() => expect(ws.ofType('client_tool_result')).toHaveLength(1));
     expect(String(ws.ofType('client_tool_result')[0]!['result'])).toContain(
@@ -670,7 +671,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('look_back answers at once from the host', async () => {
     const { deps, last } = makeDeps();
-    const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
     ws.serverSend(toolCall(LOOK_BACK_TOOL_NAME, { query: 'dentist' }, 'call-9'));
     await vi.waitFor(() => expect(ws.ofType('client_tool_result')).toHaveLength(1));
     expect(ws.ofType('client_tool_result')[0]).toEqual({
@@ -683,16 +684,18 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('an unknown tool is answered as an error and reported', async () => {
     const { deps, events, last } = makeDeps();
-    const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
     ws.serverSend(toolCall('mystery', {}));
-    expect(ws.ofType('client_tool_result')[0]).toMatchObject({ is_error: true });
+    await vi.waitFor(() =>
+      expect(ws.ofType('client_tool_result')[0]).toMatchObject({ is_error: true }),
+    );
     expect(events.some((e) => e.type === 'audio.error')).toBe(true);
   });
 
   test('noise ("...") is not a turn, a bubble, or answered', async () => {
     const { deps, events, last } = makeDeps();
     const timeline = deps.timeline as unknown as FakeTimeline;
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend(transcript('...'));
     ws.serverSend(response("I'm still here..."));
@@ -707,7 +710,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('the provider closing the socket is fatal', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
     ws.emit('close', 1003, Buffer.from('boom'));
     expect(onFatal).toHaveBeenCalledOnce();
     expect((events.find((e) => e.type === 'audio.error') as { message: string }).message).toContain(
@@ -717,9 +720,9 @@ describe('ElevenLabsAgentSession — conversation', () => {
 
   test('speak is refused loudly', async () => {
     const { deps, events, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     await open(session, last);
-    await session.speak();
+    await session.speak('hello');
     expect(events.some((e) => e.type === 'audio.error')).toBe(true);
   });
 });
@@ -727,7 +730,7 @@ describe('ElevenLabsAgentSession — conversation', () => {
 describe('ElevenLabsAgentSession — what it hears', () => {
   test('every transcript is a turn: hands-free is decided before audio reaches it (hands-free-gate.ts)', async () => {
     const { deps, events, last } = makeDeps();
-    const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+    const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
     ws.serverSend(transcript('pass me the salt'));
     const f = events.find((e) => e.type === 'audio.transcript_final') as Record<string, unknown>;
     expect(f['addressed']).toBeUndefined();
@@ -745,7 +748,7 @@ describe('ElevenLabsAgentSession — out of credits', () => {
 
   test('code 3000 while connecting ends the call saying the account is out of credits', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(last.ws).toBeDefined());
     last.ws!.emit('open');
@@ -764,7 +767,7 @@ describe('ElevenLabsAgentSession — out of credits', () => {
 
   test('code 3000 mid-call says the same', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.emit('close', 3000, Buffer.from('not available'));
     expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
@@ -778,14 +781,14 @@ describe('ElevenLabsAgentSession — out of credits', () => {
           status: 401,
         })) as unknown as ElevenLabsAgentDeps['fetchImpl'],
     });
-    new ElevenLabsAgentSession(makeInit(), deps).onSessionStart();
+    openElevenLabsAgent(makeInit(), deps).onSessionStart();
     await vi.waitFor(() => expect(onFatal).toHaveBeenCalled());
     expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
   });
 
   test('an error frame naming quota_exceeded says the same', async () => {
     const { deps, events, onFatal, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     const ws = await open(session, last);
     ws.serverSend({ type: 'error', error: { message: 'quota_exceeded' } });
     expect(events.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
@@ -796,7 +799,7 @@ describe('ElevenLabsAgentSession — out of credits', () => {
 describe('a call nobody is speaking into', () => {
   test('pings the socket every beat for 10 minutes without sending any audio', async () => {
     const { deps, last } = makeDeps();
-    const session = new ElevenLabsAgentSession(makeInit(), deps);
+    const session = openElevenLabsAgent(makeInit(), deps);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const ws = await open(session, last);
     try {
@@ -821,7 +824,7 @@ describe('a call nobody is speaking into', () => {
       [1003, false],
     ] as const) {
       const { deps, last, onFatal, onSessionEnded } = makeDeps();
-      const ws = await open(new ElevenLabsAgentSession(makeInit(), deps), last);
+      const ws = await open(openElevenLabsAgent(makeInit(), deps), last);
       ws.emit('close', code, Buffer.from(''));
       expect(onSessionEnded).toHaveBeenCalledTimes(ended ? 1 : 0);
       expect(onFatal).toHaveBeenCalledTimes(ended ? 0 : 1);
