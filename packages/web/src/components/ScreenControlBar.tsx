@@ -14,12 +14,17 @@ import {
   screenPermissionSteps,
 } from '@patch/wire';
 import { api } from '../api/rest.js';
-import { type ChatEventEntry, hostNameOf, useChatStore, usePresenceStore } from '@patch/client';
+import {
+  type ChatEventEntry,
+  hostNameOf,
+  useChatStore,
+  usePresenceStore,
+  useNow,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { imageDataUri } from '../chat/timeline/tools/blobs.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { formatStopwatch } from '../lib/elapsed.js';
-import { useNow } from '../lib/browserView.js';
 
 const EMPTY: readonly ChatEventEntry[] = [];
 

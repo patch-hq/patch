@@ -7,21 +7,12 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
-import { useChatRows, useExperimental, formatWakeCountdown } from '@patch/client';
+import { useChatRows, useExperimental, formatWakeCountdown, useNow } from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { deriveWaiting, type WaitingRow } from '../lib/waiting.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { OpenableButton } from './OpenableLink.js';
 import { DecisionDeck, type DeckEntry } from './DecisionCards.js';
-
-function useNow(intervalMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
-}
 
 function Row({ row, name, now }: { row: WaitingRow; name: string; now: number }): JSX.Element {
   const when =
@@ -66,7 +57,7 @@ export function WaitingPage(): JSX.Element {
 
 function WaitingList(): JSX.Element {
   const chats = useChatRows();
-  const now = useNow(1000);
+  const now = useNow(true, 1000);
   const { data, error, isPending } = useQuery({
     queryKey: ['jobs'],
     queryFn: async () => (await api.listJobs()) as { jobs: Job[] },

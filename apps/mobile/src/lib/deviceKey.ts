@@ -19,7 +19,7 @@ import * as Crypto from 'expo-crypto';
 import { store } from './credential';
 
 // Wire @noble/hashes sha512 into ed25519 so the synchronous getPublicKey works
-// (mirrors packages/auth/src/identity.ts — RN has no node:crypto Ed25519).
+// (as packages/auth/src/identity.ts does — RN has no node:crypto Ed25519).
 ed.etc.sha512Sync = (...m: Uint8Array[]): Uint8Array => sha512(ed.etc.concatBytes(...m));
 
 const DEVICE_PRIVATE_KEY = 'patch.devicePrivateKey.v1';

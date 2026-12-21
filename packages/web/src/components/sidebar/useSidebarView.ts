@@ -6,7 +6,6 @@ import {
   effectiveGrouping,
   groupByTasks,
   groupChats,
-  needsAttention,
   sortAttentionQueue,
   type FrozenOrder,
   type Grouped,
@@ -20,6 +19,7 @@ import {
 } from '@patch/client';
 import {
   isRunning,
+  needsAttention,
   useChatList,
   useChatStore,
   useTasksStore,

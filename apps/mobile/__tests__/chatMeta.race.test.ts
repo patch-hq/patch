@@ -2,9 +2,8 @@
 // write the server accepted.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { useChatStore } from '@patch/client';
+import { rowFromServer, useChatStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
-import { toChatListRow } from '../src/lib/chatListRow';
 import { writeGoal, writeReminder, writeTodos } from '../src/lib/chatMeta';
 import { api } from '../src/api/rest';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
@@ -40,7 +39,7 @@ beforeEach(() => {
   useChatStore.getState().show('c1');
   useUiStore.setState({ errors: [] } as never);
   useChatStore.getState().hydrate([
-    toChatListRow({
+    rowFromServer({
       chatId: 'c1',
       name: 'Chat',
       hostId: 'd1',

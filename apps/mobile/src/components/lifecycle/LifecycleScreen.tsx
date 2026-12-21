@@ -15,21 +15,22 @@ import {
   type ChatQuery,
   type ViewKind,
 } from '@patch/wire';
+import {
+  NO_SELECTION,
+  isSelected,
+  selectAll,
+  selectedCount,
+  targetOf,
+  toggle,
+  withHeadings,
+  type QueryItem,
+  type Selection,
+} from '@patch/client';
 import type { CardPos } from '../../lib/chatList';
 import { bulkChats } from '../../lib/bulkChats';
 import { EMPTY_STATES } from '../../lib/emptyStates';
 import { useGoBack } from '../../lib/goBack';
 import { LIFECYCLE_SCREENS } from '../../lib/lifecycleScreens';
-import { withHeadings, type QueryItem } from '../../lib/queryHeadings';
-import {
-  NO_SELECTION,
-  SELECT_ALL,
-  isSelected,
-  selectedCount,
-  targetOf,
-  toggle,
-  type Selection,
-} from '../../lib/selection';
 import { formatWakeTimeCompact } from '../../lib/snooze';
 import { space, typography, useTheme } from '../../lib/theme';
 import { useChatQuery } from '../../lib/useChatQuery';
@@ -63,7 +64,7 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
   const { rows, total, loadMore } = useChatQuery(viewQuery(kind, query));
   const by = sortOfView(kind, query).by;
   const selectable = view.bulk.length > 0;
-  const count = selectedCount(selection, total ?? 0);
+  const count = selectedCount(selection);
   const selecting = selectable && count > 0;
 
   // A new query selects different chats, so what was picked no longer applies.
@@ -85,7 +86,7 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
 
   const act = async (action: BulkAction): Promise<void> => {
     setBusy(true);
-    const done = await bulkChats(action, targetOf(selection, viewQuery(kind, query), total ?? 0));
+    const done = await bulkChats(action, targetOf(selection, viewQuery(kind, query)));
     setBusy(false);
     if (done) setSelection(NO_SELECTION);
   };
@@ -159,10 +160,10 @@ export function LifecycleScreen({ kind }: { kind: ViewKind }): React.ReactElemen
         <SelectionBar
           count={count}
           total={total ?? 0}
-          all={selection.all}
+          all={selection.mode === 'all'}
           actions={view.bulk}
           busy={busy}
-          onSelectAll={() => setSelection(SELECT_ALL)}
+          onSelectAll={() => setSelection(selectAll(total ?? 0))}
           onAction={(a) => void act(a)}
           onClear={() => setSelection(NO_SELECTION)}
         />

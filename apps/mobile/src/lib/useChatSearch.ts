@@ -6,7 +6,7 @@
 import React from 'react';
 import type { ChatSearchFilter, ChatSearchResponse } from '@patch/wire';
 import { api } from '../api/rest';
-import { searchableQuery } from './chatSearch';
+import { searchableQuery } from '@patch/client';
 
 const DEBOUNCE_MS = 300;
 

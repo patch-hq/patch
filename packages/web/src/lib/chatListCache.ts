@@ -15,8 +15,6 @@ import { type ChatRow, createChatListSaver } from '@patch/client';
 const DB_NAME = 'patch-chatlist';
 const STORE = 'list';
 const KEY = 'chats';
-/** How many rows to keep. The newest by last update; the rest load from the server. */
-export const MAX_CACHED_LIST_ROWS = 300;
 
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
@@ -76,17 +74,13 @@ export async function loadChatList(): Promise<ChatRow[] | null> {
   }
 }
 
-/** Replace the held copy with these rows (active ones only, newest first, bounded). */
+/** Replace the held copy with these rows. */
 export async function saveChatList(rows: readonly ChatRow[]): Promise<void> {
-  const keep = rows
-    .filter((r) => r.status === 'active')
-    .sort((a, b) => b.lastUpdated - a.lastUpdated)
-    .slice(0, MAX_CACHED_LIST_ROWS);
   try {
     const db = await openDb();
     if (!db) return;
     const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(keep, KEY);
+    tx.objectStore(STORE).put(rows, KEY);
     await done(tx);
   } catch (err) {
     console.warn('[patch] chat list cache write failed:', (err as Error).message);

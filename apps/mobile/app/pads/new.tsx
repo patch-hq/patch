@@ -1,4 +1,4 @@
-// New Pad (spec/14 § Pads — Starting a Pad, way (c), mirrored on the phone): a
+// New Pad (spec/14 § Pads — Starting a Pad, way (c)): a
 // name; Based on Blank or an app, then which earlier captures of that app to
 // start from; Desktop or Phone; the chat that owns it. Create makes the Pad
 // and opens it.

@@ -9,14 +9,19 @@ import {
   errorCopy,
   splitQuoteLines,
 } from '@patch/wire';
-import { type ChatEventEntry, useChatStore, usePreference } from '@patch/client';
+import {
+  type ChatEventEntry,
+  linkSkillTokens,
+  ownThreadEvents,
+  useChatStore,
+  usePreference,
+} from '@patch/client';
 import { api } from '../../api/rest.js';
 import { SkillRefChatContext } from '../../components/SkillRef.js';
-import { linkSkillTokens } from '../../lib/skillToken.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { copyImageToClipboard } from '../../lib/copyImage.js';
 import { Markdown } from '../../components/Markdown.js';
-import { openExistingSideThread, ownThreadEvents } from '../../lib/sideThreadActions.js';
+import { openExistingSideThread } from '../../lib/sideThreadActions.js';
 import { Copy, X, Check, Volume2, Square } from 'lucide-react';
 import { ToolDisclosure } from '../../components/ToolDisclosure.js';
 import { useReadAloud } from '../../lib/readAloud.js';

@@ -44,7 +44,7 @@ export function activeSlashToken(text: string, cursor: number): ActiveSlashToken
   const before = text.slice(0, cursor);
   const m = /(^|[\s\n])\/(\S*)$/.exec(before);
   if (!m) return null;
-  const query = m[2] ?? '';
+  const query = m[2]!;
   return { start: cursor - query.length - 1, query };
 }
 
@@ -60,8 +60,8 @@ export function findChipTokens(text: string, knownNames: ReadonlySet<string>): C
   const out: ChipToken[] = [];
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
-    const name = m[2] ?? '';
-    const start = m.index + (m[1]?.length ?? 0);
+    const name = m[2]!;
+    const start = m.index + m[1]!.length;
     if (knownNames.has(name)) out.push({ start, end: start + 1 + name.length, name });
   }
   return out;
@@ -82,9 +82,9 @@ export function chipEndingAt(
   const re = new RegExp(`(^|[\\s\\n])/(${NAME_PATTERN})[ \\n]$`);
   const m = re.exec(before);
   if (!m) return null;
-  const name = m[2] ?? '';
+  const name = m[2]!;
   if (!knownNames.has(name)) return null;
-  return { start: m.index + (m[1]?.length ?? 0) };
+  return { start: m.index + m[1]!.length };
 }
 
 /**

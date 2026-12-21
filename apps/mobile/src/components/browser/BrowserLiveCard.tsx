@@ -8,9 +8,9 @@
 import React, { useState, type ReactElement } from 'react';
 import { Image, Pressable, Text, TextInput, View } from 'react-native';
 import { Lock, X } from 'lucide-react-native';
-import { useBrowserHandoffStore, type BrowserForm } from '@patch/client';
+import { useBrowserHandoffStore, type BrowserForm, useNow } from '@patch/client';
 import { driveState, formatElapsed, siteOf, viewedTab } from '../../lib/browserHandoff';
-import { sendDone, sendInput, useBrowserWatch, useNow } from '../../lib/browserView';
+import { sendDone, sendInput, useBrowserWatch } from '../../lib/browserView';
 import { radii, space, textMin, useTheme } from '../../lib/theme';
 import { DriveAction, DriveChip, SiteTile, TOUCH_TARGET } from './parts';
 import { BrowserOpenView } from './BrowserOpenView';

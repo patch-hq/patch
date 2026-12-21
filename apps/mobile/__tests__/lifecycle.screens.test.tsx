@@ -15,7 +15,7 @@ import {
   touchRows,
 } from './testUtils/render';
 import LifecycleScreen from '../app/lifecycle/[kind]';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { QUERY_PAGE_SIZE, TEXT_DEBOUNCE_MS, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../src/stores/uiStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
 import { __clearAllMmkv } from './stubs/mmkv';
@@ -54,6 +54,8 @@ const screen = (kind: string): ReturnType<typeof renderRN> => {
   return renderRN(<LifecycleScreen />);
 };
 const settle = (): Promise<void> => actAsync(async () => {});
+const settleText = (): Promise<void> =>
+  actAsync(() => new Promise((done) => setTimeout(done, TEXT_DEBOUNCE_MS + 50)));
 const press = (r: ReturnType<typeof renderRN>, id: string): void =>
   actSync(() => findHost(r.root, byTestId(id)).props.onPress());
 const label = (r: ReturnType<typeof renderRN>, text: string): ReturnType<typeof findHost> =>
@@ -95,7 +97,7 @@ describe.each([
     expect(queryChatsSpy).toHaveBeenCalledTimes(1);
     expect(lastQuery()).toMatchObject({
       query: { section: kind, sort: { by: sortBy } },
-      limit: 50,
+      limit: QUERY_PAGE_SIZE,
     });
   });
 
@@ -148,13 +150,10 @@ describe('the list', () => {
     const list = findHost(r.root, byTestId('lifecycle-list-hidden'));
     actSync(() => list.props.onEndReached());
     await settle();
-    expect(lastQuery().cursor).toBe('50');
+    expect(lastQuery().cursor).toBe(String(QUERY_PAGE_SIZE));
     actSync(() => findHost(r.root, byTestId('lifecycle-list-hidden')).props.onEndReached());
     await settle();
-    expect(lastQuery().cursor).toBe('100');
-    actSync(() => findHost(r.root, byTestId('lifecycle-list-hidden')).props.onEndReached());
-    await settle();
-    expect(queryChatsSpy).toHaveBeenCalledTimes(3);
+    expect(queryChatsSpy).toHaveBeenCalledTimes(2);
     expect(hasText(r.root, 'Chat h119')).toBe(true);
   });
 
@@ -168,7 +167,10 @@ describe('the list', () => {
     serve(served.slice(1));
     actSync(() => useChatStore.getState().hydrate([]));
     await settle();
-    expect(queryChatsSpy.mock.calls.map((c) => c[0].cursor)).toEqual([undefined, '50']);
+    expect(queryChatsSpy.mock.calls.map((c) => c[0].cursor)).toEqual([
+      undefined,
+      String(QUERY_PAGE_SIZE),
+    ]);
     expect(hasText(r.root, 'Chat h0')).toBe(false);
     expect(hasText(r.root, 'Chat h1')).toBe(true);
     expect(Object.keys(useChatStore.getState().chats)).toHaveLength(0);
@@ -215,10 +217,10 @@ describe('search, filter and sort', () => {
     actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onChangeText('sync'));
     expect(queryChatsSpy).toHaveBeenCalledTimes(1);
     actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onSubmitEditing());
-    await settle();
+    await settleText();
     expect(lastQuery().query).toMatchObject({ section: 'archived', text: 'sync' });
     actSync(() => findHost(r.root, byTestId('lifecycle-search')).props.onChangeText(''));
-    await settle();
+    await settleText();
     expect(lastQuery().query).not.toHaveProperty('text');
   });
 
@@ -404,7 +406,7 @@ describe('an account of ten thousand hidden chats', () => {
     const r = screen('hidden');
     await settle();
     expect(queryChatsSpy).toHaveBeenCalledTimes(1);
-    expect(findAllHost(r.root, byTestId('chat-row-surface'))).toHaveLength(50);
+    expect(findAllHost(r.root, byTestId('chat-row-surface'))).toHaveLength(QUERY_PAGE_SIZE);
     actSync(() => label(r, 'Open chat Chat x0').props.onLongPress());
     press(r, 'select-all');
     expect(hasText(findHost(r.root, byTestId('selection-count')), '10,000 selected')).toBe(true);

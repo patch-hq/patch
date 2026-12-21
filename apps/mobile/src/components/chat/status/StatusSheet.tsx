@@ -3,7 +3,6 @@ import { Modal, Pressable, ScrollView, Text, View, type ScrollViewInstance } fro
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { STATUS_ORDER, isLiveKind, type ArtifactRef } from '@patch/wire';
 import { fonts, radii, space, typography, useTheme } from '../../../lib/theme';
-import { useNow } from '../../CallParts';
 import { Group } from '../../ui/Group';
 import { SectionHeader } from '../../ui/SectionHeader';
 import { ArtifactsSection } from './ArtifactsSection';
@@ -11,6 +10,7 @@ import { Paged } from './Paged';
 import { SheetProvider } from './sheetContext';
 import { StatusRow } from './StatusRow';
 import type { StatusItem } from './types';
+import { useNow } from '@patch/client';
 
 const TITLE: Record<string, string> = {
   goal: 'Goal',

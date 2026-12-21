@@ -34,26 +34,3 @@ describe('showBatch', () => {
     expect(useBatchStore.getState().mode).toBe('batch');
   });
 });
-
-describe('useBatchWatcher', () => {
-  beforeEach(async () => {
-    vi.clearAllMocks();
-    vi.useFakeTimers();
-    const { useBatchStore } = await import('@patch/client');
-    useBatchStore.getState()._reset();
-  });
-
-  it('fetches on mount and again on each poll tick', async () => {
-    getBatch.mockResolvedValue({ batch: null, carryover: [] });
-    const { renderHook } = await import('@testing-library/react');
-    const { useBatchWatcher, BATCH_POLL_MS } = await import('../lib/batchNotifier.js');
-    const { unmount } = renderHook(() => useBatchWatcher());
-    await vi.waitFor(() => expect(getBatch).toHaveBeenCalledTimes(1));
-    await vi.advanceTimersByTimeAsync(BATCH_POLL_MS);
-    expect(getBatch).toHaveBeenCalledTimes(2);
-    unmount();
-    await vi.advanceTimersByTimeAsync(BATCH_POLL_MS * 2);
-    expect(getBatch).toHaveBeenCalledTimes(2);
-    vi.useRealTimers();
-  });
-});

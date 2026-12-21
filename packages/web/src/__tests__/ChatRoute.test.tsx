@@ -2142,7 +2142,7 @@ describe('ChatRoute regression', () => {
         localId: 'Q1',
       },
     ]);
-    renderChat('c-unqueue', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-unqueue', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     expect(screen.getByTestId('queued-tools')).toBeInTheDocument();
@@ -2183,7 +2183,7 @@ describe('ChatRoute regression', () => {
     seedChat('c-edit-refused', [
       { seq: 1, kind: 'message', role: 'user', content: 'old', queued: true, localId: 'E9' },
     ]);
-    renderChat('c-edit-refused', wsMock(send));
+    renderChatSending('c-edit-refused', wsMock(send));
     fireEvent.click(screen.getByTestId('msg-content'));
     const box = screen.getByTestId('msg-edit-input') as HTMLTextAreaElement;
     fireEvent.change(box, { target: { value: 'new text' } });
@@ -2211,13 +2211,13 @@ describe('ChatRoute regression', () => {
   });
 
   it('unqueue whose ws.send throws surfaces "unqueue failed: …" (local removal already happened)', () => {
-    const send = vi.fn(() => {
-      throw new Error('down');
+    const send = vi.fn((e: { type: string }) => {
+      if (e.type === 'chat.unqueue_request') throw new Error('down');
     });
     seedChat('c-unqueue-throws', [
       { seq: 1, kind: 'message', role: 'user', content: 'x', queued: true, localId: 'Q3' },
     ]);
-    renderChat('c-unqueue-throws', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-unqueue-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getByTestId('queued-remove'));
@@ -2250,7 +2250,7 @@ describe('ChatRoute regression', () => {
         localId: 'Q2',
       },
     ]);
-    renderChat('c-promote', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-promote', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     // Promote the SECOND queued turn.
@@ -2320,14 +2320,14 @@ describe('ChatRoute regression', () => {
   });
 
   it('promote whose ws.send throws surfaces "promote failed: …"', () => {
-    const send = vi.fn(() => {
-      throw new Error('down');
+    const send = vi.fn((e: { type: string }) => {
+      if (e.type === 'chat.promote_request') throw new Error('down');
     });
     seedChat('c-promote-throws', [
       { seq: 1, kind: 'message', role: 'user', content: 'a', queued: true, localId: 'R1' },
       { seq: 2, kind: 'message', role: 'user', content: 'b', queued: true, localId: 'R2' },
     ]);
-    renderChat('c-promote-throws', { send, requestHistory() {} } as unknown as Parameters<
+    renderChatSending('c-promote-throws', { send, requestHistory() {} } as unknown as Parameters<
       typeof ChatRoute
     >[0]['ws']);
     fireEvent.click(screen.getAllByTestId('queued-promote')[1]!);
@@ -2422,7 +2422,7 @@ describe('ChatRoute regression', () => {
         ],
         { chatStatus: { state: 'running', since: 0 } },
       );
-      renderChat('c-up-still', wsMock(send));
+      renderChatSending('c-up-still', wsMock(send));
       const up = screen.getByTestId('queued-promote');
       expect(up).toHaveAttribute('aria-label', 'Send now');
       expect(up).toHaveAttribute('title', 'Send now');

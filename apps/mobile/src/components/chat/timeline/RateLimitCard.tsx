@@ -19,9 +19,9 @@ import {
   draftLinkedChat,
   linkedChatError,
   usePreferencesStore,
+  useNow,
 } from '@patch/client';
 import { useUiStore } from '../../../stores/uiStore';
-import { useNow } from '../../CallParts';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
 

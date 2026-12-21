@@ -4,8 +4,8 @@ import { X } from 'lucide-react-native';
 import { formatElapsed } from '../../lib/callStatus';
 import { space, textMin, typography, useTheme } from '../../lib/theme';
 import { Waveform } from '../CallParts';
-import { useNow } from '../CallParts';
 import { FIELD_BUTTON_SIZE, ICON_SIZE, ICON_STROKE } from './metrics';
+import { useNow } from '@patch/client';
 
 /** While dictating: how long it has run and the mic as a rolling waveform, or a spinner while the words are read. */
 export function DictationWave({

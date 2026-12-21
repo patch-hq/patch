@@ -10,7 +10,7 @@ import {
 } from '@patch/client';
 import { NO_TIMELINE } from './shared';
 import { branchPointsOf, buildTrackNav, placeTrackNav, deriveBadge } from '@patch/wire';
-import { editQueuedMessage, takeSentEdit } from '../../lib/queuedActions';
+import { editQueuedMessage, takeSentEdit } from '@patch/client';
 import { queueRefusedCopy, errorCopy } from '@patch/wire';
 import {
   attemptPager,

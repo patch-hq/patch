@@ -1,6 +1,6 @@
 // Root layout: bootstraps services, mounts persistent overlays.
 
-import { useBatchStore } from '@patch/client';
+import { useBatchStore, useBatchWatcher } from '@patch/client';
 import { CallStrip } from '../src/components/CallStrip';
 import { useFollowCallSwitch } from '../src/lib/callSwitchFollow';
 import { CallCamera } from '../src/components/CallCamera';
@@ -35,7 +35,6 @@ import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
 import { startVoiceNote } from '../src/lib/voiceNote';
 import { startCall } from '../src/lib/voiceCall';
-import { useBatchWatcher } from '../src/lib/batchNotifier';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';

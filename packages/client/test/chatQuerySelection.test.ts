@@ -8,7 +8,7 @@ import {
   targetOf,
   toggle,
   withTotal,
-} from '../lib/chatQuerySelection.js';
+} from '../src/lib/chatQuerySelection.js';
 
 const query: ChatQuery = { section: 'archived' };
 
@@ -25,6 +25,13 @@ describe('chat query selection', () => {
     expect(isSelected(s, 'x')).toBe(false);
     expect(isSelected(s, 'z')).toBe(true);
     expect(targetOf(s, query)).toEqual({ query, except: ['x', 'y'], expectedTotal: 1700 });
+  });
+
+  it('a picked set reports membership, and a new total leaves it be', () => {
+    const s = toggle(NO_SELECTION, 'a');
+    expect(isSelected(s, 'a')).toBe(true);
+    expect(isSelected(s, 'b')).toBe(false);
+    expect(withTotal(s, 5)).toBe(s);
   });
 
   it('puts a deselected chat back by toggling it again', () => {

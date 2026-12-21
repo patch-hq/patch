@@ -1,4 +1,4 @@
-// Pads (spec/14 § Pads, mirrored on the phone): every design space, grouped by
+// Pads (spec/14 § Pads): every design space, grouped by
 // the app it designs for, with a search box. A row opens the Pad.
 
 import type { PadView } from '@patch/wire';

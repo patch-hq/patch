@@ -10,17 +10,17 @@ import { checkHeld } from '../../lib/hookGate';
 import { enablePushNotifications } from '../../lib/push';
 import { addToTodo } from '../../lib/addToTodo';
 import { runSlashCommand } from '../../lib/slashCommands';
-import { useNow } from '../CallParts';
-import { accountsOutage } from '../../lib/usage';
 import type { PendingAttachment } from '../../stores/composerAttachmentStore';
 import {
   type ChatRow,
+  hostOutage,
   isRunning,
   markDictatedSend,
   outbox,
   useChatStore,
   usePendingConfirm,
   usePresenceStore,
+  useNow,
 } from '@patch/client';
 import { sendMessage } from '../../lib/outbox';
 import { useUiStore } from '../../stores/uiStore';
@@ -257,9 +257,8 @@ export function useSendPipeline({
   const hostAccounts = usePresenceStore((s) =>
     hostId ? (s.hosts[hostId]?.accounts[accountBackend]?.accounts ?? null) : null,
   );
-  const outage = accountsOutage(
+  const outage = hostOutage(
     (hostAccounts ?? []).filter((a) => !('kind' in a && a.kind === 'apiKey')),
-    Date.now(),
   );
   // Ticks only while out of credit, so Send comes back by itself once the pool refills.
   useNow(outage !== null);

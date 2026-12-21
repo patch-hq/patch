@@ -5,9 +5,8 @@
 
 import React from 'react';
 import { useActiveChatStore } from '../stores/activeChatStore';
-import { type ChatRow, isRunning, useChatStore } from '@patch/client';
+import { type ChatRow, isRunning, needsAttention, useChatStore } from '@patch/client';
 import { roster, useRosterVersion } from '../stores/rosterIndex';
-import { needsAttention } from './attentionQueue';
 
 export function useHeldAttention(enabled: boolean): ((row: ChatRow) => boolean) | null {
   const status = useRosterVersion('status', enabled);

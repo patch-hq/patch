@@ -21,6 +21,7 @@
 // broken, and it comes back on its own at a time this says.
 
 import {
+  hostOutage,
   usePresenceStore,
   usePreferencesStore,
   draftLinkedChat,
@@ -41,13 +42,7 @@ import {
 } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { LimitMenu } from './LimitMenu.js';
-import {
-  formatDurationWords,
-  formatReset,
-  formatResetDetail,
-  hostOutage,
-  listLabels,
-} from '../lib/usage.js';
+import { formatDurationWords, formatReset, formatResetDetail, listLabels } from '../lib/usage.js';
 import { openPath } from '../lib/open.js';
 
 export function OutOfUsageBanner({

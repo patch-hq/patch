@@ -4,7 +4,7 @@ import { api as shared, request } from '@patch/client';
 
 export { ApiError, isHostOffline } from '@patch/client';
 
-/** A crash the phone caught — mirrors the server's client-crash-routes schema. */
+/** A crash the phone caught, as the server's client-crash-routes schema takes it. */
 export interface CrashReport {
   source: 'boundary' | 'global' | 'native' | 'stall';
   message: string;

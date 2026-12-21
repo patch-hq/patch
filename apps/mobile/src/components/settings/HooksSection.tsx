@@ -11,13 +11,13 @@ import { api } from '../../api/rest';
 import { useRosterRows } from '../../stores/rosterIndex';
 import { useUiStore } from '../../stores/uiStore';
 import {
-  blankDraft,
+  blankHookDraft,
   canSave,
   draftFromHook,
   draftToBody,
   toggleIn,
   type HookDraft,
-} from '../../lib/hooksEditor';
+} from '@patch/client';
 import { radii, space, typography, useTheme } from '../../lib/theme';
 import { SettingsSection } from '../SettingsSection';
 import { ModelChoice } from './ModelChoice';
@@ -160,7 +160,7 @@ function HooksList(): React.ReactElement {
             testID="hook-add"
             label="Add hook"
             variant="quiet"
-            onPress={() => setEditing(blankDraft())}
+            onPress={() => setEditing(blankHookDraft())}
           />
         </ButtonRow>
       )}

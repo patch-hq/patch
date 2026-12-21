@@ -22,7 +22,6 @@ import { OfflineBanner } from '../../src/components/OfflineBanner';
 import { SidebarViewRow, useEffectiveGrouping } from '../../src/components/ViewRow';
 import { useHeldAttention } from '../../src/lib/attentionHold';
 import { buildList, entryKey, type Grouping, type ListEntry } from '../../src/lib/chatList';
-import { searchableQuery } from '../../src/lib/chatSearch';
 import { listBottomInset, useTheme } from '../../src/lib/theme';
 import {
   applySidebarView,
@@ -31,6 +30,7 @@ import {
   useBatchStore,
   useBatchView,
   useExperimental,
+  searchableQuery,
 } from '@patch/client';
 import { useRosterVersion } from '../../src/stores/rosterIndex';
 import { useUiStore } from '../../src/stores/uiStore';

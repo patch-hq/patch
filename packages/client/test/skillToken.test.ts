@@ -8,7 +8,7 @@ import {
   chipEndingAt,
   findChipTokens,
   spliceCompletion,
-} from '../lib/skillToken.js';
+} from '../src/lib/skillToken.js';
 
 describe('activeSlashToken', () => {
   it('is active at the very start of the message', () => {

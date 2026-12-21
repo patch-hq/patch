@@ -13,9 +13,8 @@
 //
 // A message row (`messageAt` supplied) ALSO toasts the real time the host
 // persisted the turn the instant the long-press fires — alongside the sheet,
-// not behind a button inside it — mirroring web's hover meta strip (spec/14
-// § Messages) as closely as a surface with no hover can: the long-press IS
-// the "hover", so the time shows the moment it registers, with no second tap
+// not behind a button inside it. There is no hover here: the long-press IS
+// the "hover" (web's meta strip, spec/14 § Messages), so the time shows the moment it registers, with no second tap
 // to go find it.
 //
 // Why not native selection in the bubble itself: the markdown renderer draws a

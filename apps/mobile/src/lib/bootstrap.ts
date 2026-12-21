@@ -15,10 +15,14 @@ import { resumeOutbox } from './hookGate';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
-import { useChatStore, useNotificationsStore, usePreferencesStore } from '@patch/client';
+import {
+  rowFromServer,
+  useChatStore,
+  useNotificationsStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useFolderStore } from '../stores/folderStore';
 import { api } from '../api/rest';
-import { toChatListRow } from './chatListRow';
 import { startIncomingRing } from './incomingRing';
 import { loadPreferences } from './preferences';
 import { ensurePermission } from './permissionGate';
@@ -97,7 +101,7 @@ export async function bootstrap(): Promise<void> {
   // stops being shown.
   try {
     const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
-    useChatStore.getState().hydrate(list.chats.map(toChatListRow));
+    useChatStore.getState().hydrate(list.chats.map(rowFromServer));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
   }
@@ -156,7 +160,7 @@ async function bootstrapVoiceApp(): Promise<void> {
   }
   try {
     const list = await whenReached(() => api.listChats({ snoozed: 'include' }));
-    useChatStore.getState().hydrate(list.chats.map(toChatListRow));
+    useChatStore.getState().hydrate(list.chats.map(rowFromServer));
   } catch (e) {
     useUiStore.getState().pushError(errorCopy.title('loadChatsFailed'), { detail: e as Error });
   }

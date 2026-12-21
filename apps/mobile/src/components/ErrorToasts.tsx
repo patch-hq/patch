@@ -1,4 +1,4 @@
-// ErrorToasts — the toast stack (spec/15 § Toasts; mobile mirror of web's). NO FALLBACK: every failed
+// ErrorToasts — the toast stack (spec/15 § Toasts). NO FALLBACK: every failed
 // REST/WS/upload path pushes to `uiStore`, so without this the failure is invisible and the control that triggered
 // it reads as a dead no-op.
 //

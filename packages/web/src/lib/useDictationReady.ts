@@ -3,12 +3,11 @@
 // present. The composer's mic and Getting started's "Set up dictation" both read
 // it, so they never disagree.
 
-import { useAccountKeys, usePreference } from '@patch/client';
+import { useAccountKeys, usePreference, voiceGap } from '@patch/client';
 import { useEffect, useState } from 'react';
 import { getDesktopBridge } from './desktopBridge.js';
 import { LOCAL_DICTATION_TASK } from './localDictationModel.js';
 import { ownDictationEngine } from './ownDictation.js';
-import { voiceGap } from './voiceReadiness.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';

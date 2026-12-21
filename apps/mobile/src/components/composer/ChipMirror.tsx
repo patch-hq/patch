@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView, Text } from 'react-native';
 import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT } from '../../lib/composerHeight';
-import type { ChipToken } from '../../lib/skillAutocomplete';
+import type { ChipToken } from '@patch/client';
 import { space, useTheme } from '../../lib/theme';
 import { FIELD_TEXT } from './metrics';
 

@@ -4,9 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { folderGroupKey, SPECIAL_THREAD_IDS } from '@patch/wire';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, needsAttention, useChatStore } from '@patch/client';
 import { seedChats } from '@patch/client/testing';
-import { needsAttention } from '../src/lib/attentionQueue';
 import { deriveChatTitle } from '../src/lib/labels';
 import { byProject, RECENT_CHATS, roster, sectionOf, subscribe } from '../src/stores/rosterIndex';
 
