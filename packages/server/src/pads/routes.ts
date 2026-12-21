@@ -634,7 +634,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     `${PFX}/`,
     withPad((_req, reply) => sendFile(reply, PUBLIC, 'editor.html')),
   );
-  for (const asset of ['editor.js', 'editor.css', 'queue.js', 'icon.svg']) {
+  for (const asset of ['editor.js', 'editor.css', 'queue.js', 'pad-view.js', 'icon.svg']) {
     app.get(
       `${PFX}/${asset}`,
       withPad((_req, reply) => sendFile(reply, PUBLIC, asset)),
@@ -686,6 +686,10 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   app.get(
     `${SHARED}/`,
     withShared((_req, reply) => sendFile(reply, PUBLIC, 'shared.html')),
+  );
+  app.get(
+    `${SHARED}/pad-view.js`,
+    withShared((_req, reply) => sendFile(reply, PUBLIC, 'pad-view.js')),
   );
   app.get(
     `${SHARED}/api`,
