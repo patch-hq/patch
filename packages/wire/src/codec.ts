@@ -34,18 +34,14 @@
 // is visible in the protocol's own design scars (see `editedNewString`).
 
 import { z } from 'zod';
-import { UNREPLAYABLE_SEQ, WireEvent, type WireEvent as WireEventT } from './events.js';
+import { WireEvent, type WireEvent as WireEventT } from './events.js';
 import { WireDecodeError } from './errors.js';
 import { headCodePoints } from './codepoints.js';
 import { collectUnknownEnumValues } from './openEnum.js';
 
 /** Encode a typed event to a WebSocket text-frame string. */
 export function encode(event: WireEventT): string {
-  return JSON.stringify(
-    event.type === 'chat.error' && event.seq === undefined
-      ? { ...event, seq: UNREPLAYABLE_SEQ }
-      : event,
-  );
+  return JSON.stringify(event);
 }
 
 /** Decode raw inbound data. Throws `WireDecodeError` on any failure. */

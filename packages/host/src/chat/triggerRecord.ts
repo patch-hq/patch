@@ -1,4 +1,4 @@
-import { triggerLineOf, type TriggerFacts } from '@patch/wire/rows';
+import { triggerLineOf, userTurnLine, type TriggerFacts } from '@patch/wire/rows';
 import type { ChatMessageEvent, JobSource, TurnOrigin } from '@patch/wire';
 
 /** What a turn says about who started it, from the request that began it or the ledger entry that carried it. */
@@ -13,7 +13,7 @@ export function triggerRecord(
   t: TurnTrigger,
   content: string,
 ): Pick<ChatMessageEvent, 'origin' | 'jobTrigger' | 'hookTrigger' | 'goalTrigger' | 'line'> {
-  const line = triggerLineOf(t, content);
+  const line = triggerLineOf(t, content) ?? userTurnLine({ content, ...t });
   return {
     ...(t.jobTrigger ? { jobTrigger: true as const } : {}),
     ...(t.hookTrigger ? { hookTrigger: t.hookTrigger } : {}),

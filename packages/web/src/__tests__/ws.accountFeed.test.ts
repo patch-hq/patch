@@ -223,7 +223,6 @@ describe('Connection with the account feed', () => {
       type: 'chat.error',
       chatId: 'c1',
       error: { code: 'chat_not_found', message: 'no such chat' },
-      seq: -1,
     });
     expect(again.ws.history.loadingEarlier('c1')).toBe(false);
     ws.close();

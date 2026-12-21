@@ -8,7 +8,7 @@ test('counts every personal string, whatever the case', () => {
 });
 
 test('a first name counts in prompt files and in string literals, not in comments', () => {
-  assert.equal(countPersonal('so it can go to Tom', 'packages/wire/src/sweep-prompt.ts'), 1);
+  assert.equal(countPersonal('so it can go to Tom', 'packages/wire/src/job-autonomy-prompt.ts'), 1);
   assert.equal(countPersonal('Tomorrow, tomato', 'packages/wire/src/x-prompt.ts'), 0);
   assert.equal(countPersonal('const m = "so it can go to Tom";', 'packages/web/src/App.tsx'), 1);
   assert.equal(countPersonal('const m = `[Pad] Tom sent ${n}`;', 'packages/server/src/format.ts'), 1);

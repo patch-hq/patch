@@ -268,6 +268,7 @@ export class SpecialThread {
         chatId,
         role: 'system',
         content,
+        line: { type: 'notice', text: content },
         seq: this.host.events.nextSeq(chatId),
         createdAt: at,
       });

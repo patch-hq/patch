@@ -70,8 +70,7 @@ describe('chatStore reducer', () => {
   });
 
   // spec/08 § Action, spec/14 § Job trigger turn — the wire field rides onto
-  // the timeline entry untouched, same additive-field pattern as `compaction`
-  // and `systemContext`.
+  // the timeline entry untouched, same additive-field pattern as `compaction`.
   it('chat.message carries jobTrigger onto the timeline entry', () => {
     const s = useChatStore.getState();
     s.applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
@@ -82,6 +81,7 @@ describe('chatStore reducer', () => {
       content: '{"route":"36","etaMinutes":4}',
       seq: 0,
       jobTrigger: true,
+      line: { type: 'trigger', source: 'job', body: '{"route":"36"}' },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]?.line).toMatchObject({ type: 'trigger', source: 'job' });
@@ -1867,7 +1867,6 @@ describe('chatStore — chat.note (spec/04 § Notes to the agent)', () => {
       ['message', 2],
     ]);
     expect(list[0]?.line).toEqual({ type: 'note', label: 'Goal set', text: 'Keep going.' });
-    expect(list[1]).not.toHaveProperty('systemContext');
     expect(useChatStore.getState().chats['c1']?.lastSeq).toBe(2);
   });
 });
@@ -2687,6 +2686,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Context compressed · from 168k',
       seq: 1,
       compaction: { trigger: 'auto', preTokens: 168165 },
+      line: { type: 'compaction', trigger: 'auto', preTokens: 168165 },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1);
@@ -2725,6 +2725,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → acceptEdits',
       seq: 4,
       permissionModeChange: 'acceptEdits',
+      line: { type: 'approval_mode', mode: 'acceptEdits' },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl).toHaveLength(1);
@@ -2750,6 +2751,7 @@ describe('chatStore — live voice-note transcription', () => {
       seq: 4,
       permissionModeChange: 'plan',
       permissionModeChangeAutomatic: true,
+      line: { type: 'approval_mode', mode: 'plan', automatic: true },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]).toMatchObject({
@@ -2768,6 +2770,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → acceptEdits',
       seq: 4,
       permissionModeChange: 'acceptEdits',
+      line: { type: 'approval_mode', mode: 'acceptEdits' },
     });
     const tl = useChatStore.getState().timelines['c1'] ?? [];
     expect(tl[0]?.line).toEqual({ type: 'approval_mode', mode: 'acceptEdits' });
@@ -2783,6 +2786,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → plan',
       seq: 2,
       permissionModeChange: 'plan',
+      line: { type: 'approval_mode', mode: 'plan' },
     } as const;
     s.applyEvent(ev);
     s.applyEvent(ev);
@@ -2799,6 +2803,7 @@ describe('chatStore — live voice-note transcription', () => {
       content: 'Permission mode → plan',
       seq: 1,
       permissionModeChange: 'plan',
+      line: { type: 'approval_mode', mode: 'plan' },
     });
     expect(useChatStore.getState().chats['c1']?.preview ?? null).toBeNull();
   });
@@ -3320,6 +3325,12 @@ describe('chatStore — provider-switch handoff rows (spec/04 § Handoff budget)
     seq: 4,
     role: 'system' as const,
     content: 'Handed off to openai/gpt-6-astra — carried 12 of 80 entries',
+    line: {
+      type: 'provider_switch' as const,
+      harness: 'codex' as const,
+      model: 'openai/gpt-6-astra',
+      seededMessages: 12,
+    },
     sessionChange: {
       harness: 'codex' as const,
       model: 'openai/gpt-6-astra',
@@ -3353,6 +3364,7 @@ describe('chatStore — provider-switch handoff rows (spec/04 § Handoff budget)
       role: 'system',
       content: 'Continued in a linked fresh chat',
       handoffLink: { chatId: 'c2' },
+      line: { type: 'linked_chat', chatId: 'c2' },
     });
     expect(useChatStore.getState().timelines['c1']![0]).toMatchObject({
       kind: 'line',

@@ -6,11 +6,11 @@
 // Mirrors the server's registry.ts fsync discipline. Read-modify-write callers
 // go through `update` to keep updates serialised per chatId.
 
-import { mkdirSync, readFileSync, readdirSync, statSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { writeFileAtomicSync } from './atomicWrite.js';
 import { z } from 'zod';
-import { StoredGoalSet, migrateGoalMeta } from './chat/goalSet.js';
+import { StoredGoalSet } from './chat/goalSet.js';
 import { StoredDecision } from './chat/decisions.js';
 import {
   ChatActivity,
@@ -380,12 +380,6 @@ export const ChatMeta = z
      */
     pendingTurn: OwedTurn.optional(),
     /**
-     * Turns an older host recorded beyond the one it owes: read from its
-     * `pendingTurns` list, handed to the server's queue once at the next start
-     * and never written back.
-     */
-    strayTurns: z.array(OwedTurn).optional(),
-    /**
      * Side branches' turns waiting to go again (spec/12 § Continue), by branch id, in the owed turn's own
      * shape: `message` is what is sent on that branch when the wait ends, `waitingFor` is `connection`.
      * Kept so a restart finds the wait and carries on; removed when the wait ends or the branch is stopped.
@@ -437,13 +431,6 @@ export const ChatMeta = z
      * (a chat that needs the user is shown). Absent ⇒ not hidden.
      */
     hidden: z.boolean().optional(),
-    /**
-     * Legacy, no longer read or written: "Hide until complete" was removed. Kept
-     * only so a meta.json written by an older host still parses (the schema is strict).
-     */
-    hideUntilComplete: z.boolean().optional(),
-    /** Legacy like `hideUntilComplete`: whether a person hid the chat is no longer recorded. */
-    hiddenByUser: z.boolean().optional(),
     /**
      * The chat whose `patch_spawn` created this one; absent for a chat a person
      * or a job started. Set once at spawn and never changed — surfaces show it
@@ -591,86 +578,6 @@ export function createMetaStore(patchHome: string): MetaStore {
   }
 
   /**
-   * Keys a chat's meta used to carry and no longer may.
-   *
-   * `ChatMeta` is `.strict()`, so a key that has been retired makes every meta
-   * file written before the retirement unreadable — which for `accountId` would
-   * have been every chat on the host. Dropped on read; the key leaves the disk
-   * for good the next time that chat's meta is written.
-   *
-   * `accountId` — a chat pinned the Claude account its turns ran on. A chat has
-   * no account now: every turn resolves the host's stored keys in order and
-   * takes the first with credit (spec/10-auth.md § Backend credentials).
-   *
-   * `retryMarks` — which user messages were re-sends, kept so a history rebuilt
-   * from the provider's transcript could fold them back together. History now
-   * comes only from Patch's record, whose entries carry `retryOfSeq` themselves.
-   *
-   * `interrupted` — a turn cut off by a restart left the chat waiting for Continue. A cut-off
-   * turn is now reported as stopped, and a turn's `waitingFor: 'retry'` goes the same way.
-   */
-  const RETIRED_META_KEYS = ['accountId', 'retryMarks', 'interrupted'] as const;
-
-  function dropRetiredKeys(parsed: unknown): unknown {
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
-    const rest = { ...(parsed as Record<string, unknown>) };
-    for (const key of RETIRED_META_KEYS) delete rest[key];
-    const owed = rest['pendingTurn'];
-    if (
-      owed !== null &&
-      typeof owed === 'object' &&
-      'waitingFor' in owed &&
-      owed.waitingFor === 'retry'
-    ) {
-      const { waitingFor: _retry, ...kept } = owed as Record<string, unknown>;
-      rest['pendingTurn'] = kept;
-    }
-    return renameLegacyKeys(migrateGoalMeta(withRootBranch(rest as unknown as NewChatMeta)));
-  }
-
-  /**
-   * Names the reader still accepts from files written before meta used the
-   * provider-neutral ones: `claudeSessionId` → `sessionId`, `claudeSessionAccountId`
-   * → `sessionAccountId`, a queued fork turn's `resumeAtUuid` → `throughNativeId`, and the
-   * one-entry `pendingTurns` list → `pendingTurn`. The writer only ever writes the new names.
-   */
-  const OLD_NAMES: ReadonlyArray<readonly [current: string, old: string]> = [
-    ['sessionId', 'claudeSessionId'],
-    ['sessionAccountId', 'claudeSessionAccountId'],
-  ];
-  const OLD_FORK_NAMES = ['throughNativeId', 'resumeAtUuid'] as const;
-
-  /** `obj` with each key named by `current` (first) or `old`, under `current`. */
-  function toCurrentNames(
-    obj: Record<string, unknown>,
-    names: ReadonlyArray<readonly [string, string]>,
-  ): Record<string, unknown> {
-    const out = { ...obj };
-    for (const [current, old] of names) {
-      if (!(old in out)) continue;
-      if (!(current in out)) out[current] = out[old];
-      delete out[old];
-    }
-    return out;
-  }
-
-  function renameLegacyKeys(meta: Record<string, unknown>): Record<string, unknown> {
-    const { pendingTurns, ...rest } = toCurrentNames(meta, OLD_NAMES);
-    if (!Array.isArray(pendingTurns)) return rest;
-    const [turn, ...stray] = pendingTurns.map((t: unknown) => {
-      const fork = (t as { fork?: Record<string, unknown> } | null)?.fork;
-      return fork
-        ? { ...(t as Record<string, unknown>), fork: toCurrentNames(fork, [OLD_FORK_NAMES]) }
-        : t;
-    });
-    return {
-      ...rest,
-      ...(turn !== undefined ? { pendingTurn: turn } : {}),
-      ...(stray.length > 0 ? { strayTurns: stray } : {}),
-    };
-  }
-
-  /**
    * Parsed meta keyed by the file's identity. Every replay lists every chat on
    * the host (`listDelegates`), and re-reading and re-validating thousands of
    * meta files each time froze the host for minutes until the server dropped
@@ -678,23 +585,6 @@ export function createMetaStore(patchHome: string): MetaStore {
    * write renames a new file into place, so a write always changes the inode.
    */
   const parsedCache = new Map<string, { key: string; meta: ChatMeta }>();
-
-  /**
-   * Files earlier builds left in a chat's directory that nothing reads: temp
-   * files from a write that never finished, and the sequence index. Removed the
-   * first time this process reads the chat, once, never on a timer.
-   */
-  const LEFTOVER = /^(meta\.json\.tmp\..*|seqindex\.jsonl)$/;
-  const tidied = new Set<string>();
-
-  function tidyChatDir(chatId: string): void {
-    if (tidied.has(chatId)) return;
-    tidied.add(chatId);
-    const dir = join(root, chatId);
-    for (const name of readdirSync(dir)) {
-      if (LEFTOVER.test(name)) rmSync(join(dir, name), { force: true });
-    }
-  }
 
   function read(chatId: string): ChatMeta | undefined {
     const p = pathFor(chatId);
@@ -710,7 +600,6 @@ export function createMetaStore(patchHome: string): MetaStore {
       }
       throw err;
     }
-    tidyChatDir(chatId);
     const hit = parsedCache.get(chatId);
     if (hit && hit.key === key) return structuredClone(hit.meta);
     let raw: string;
@@ -721,7 +610,7 @@ export function createMetaStore(patchHome: string): MetaStore {
       throw err;
     }
     const parsed: unknown = JSON.parse(raw);
-    const meta = ChatMeta.parse(dropRetiredKeys(parsed));
+    const meta = ChatMeta.parse(withRootBranch(parsed as NewChatMeta));
     parsedCache.set(chatId, { key, meta: structuredClone(meta) });
     return meta;
   }
@@ -733,8 +622,7 @@ export function createMetaStore(patchHome: string): MetaStore {
 
   function write(given: NewChatMeta): void {
     const meta = withRootBranch(given);
-    const { strayTurns: _handedOn, ...onDisk } = meta;
-    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(onDisk, null, 2), 0o600);
+    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(meta, null, 2), 0o600);
     writeObserver?.(meta);
   }
 

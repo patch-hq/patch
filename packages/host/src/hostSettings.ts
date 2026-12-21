@@ -20,7 +20,6 @@ const KEPT = {
   runsManager: 'own',
   ttsBackend: 'own',
   keepAwakeOnAc: 'own',
-  chatNameInterval: 'defaulted',
   autoJobs: 'defaulted',
   managerContextWindow: 'defaulted',
   goalStringency: 'defaulted',

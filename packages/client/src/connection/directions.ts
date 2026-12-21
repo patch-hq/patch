@@ -43,7 +43,6 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'host.restarting': 'host to server only: the server announces the restart on host.offline',
   'host.update_failed': 'host to server only',
   'host.health': 'host to server only',
-  'host.handoff': 'host to server only',
   'host.memory_*': 'between a host and the server',
   'host.queue_input': 'server to host only',
   'host.record_import*': 'between a host and the server',

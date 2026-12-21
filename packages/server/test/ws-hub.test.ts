@@ -709,6 +709,7 @@ describe('WS hub relay', () => {
             title: 'Report',
             url: '/a/1',
             path: 'r.html',
+            ref: { kind: 'artifact', chatId: 'chat-1', artifactId: 'a1' },
             updatedAt: 1,
             seq: 1,
           },

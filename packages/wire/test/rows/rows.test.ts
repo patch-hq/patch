@@ -238,13 +238,18 @@ describe('errors and notices', () => {
     const nudge = user(2, 'keep going', {
       origin: 'machine',
       goalTrigger: { kind: 'continue', reason: 'r' },
+      line: { type: 'trigger', source: 'goal', detail: 'r', step: 'continue', body: 'keep going' },
     });
     const { state } = build([user(1), nudge, reply(3)]);
     expect(kinds(state)).toEqual(['entry', 'entry']);
   });
 
   it('still draw an old goal nudge turn, which has no step', () => {
-    const old = user(2, 'keep going', { origin: 'machine', goalTrigger: { reason: 'r' } });
+    const old = user(2, 'keep going', {
+      origin: 'machine',
+      goalTrigger: { reason: 'r' },
+      line: { type: 'trigger', source: 'goal', detail: 'r', body: 'keep going' },
+    });
     expect(kinds(build([user(1), old, reply(3)]).state)).toEqual(['entry', 'entry', 'entry']);
   });
 
@@ -302,14 +307,6 @@ describe('errors and notices', () => {
     const first = pageAttempts(rows, new Map([[1, 0]]));
     expect(first[first.length - 1]).toBe(fail);
     expect(pageAttempts(rows, new Map([[1, 1]])).includes(fail)).toBe(false);
-  });
-
-  it('draw nothing for the retired recovery lines', () => {
-    const { state } = build([
-      user(1),
-      user(2, 'Turn interrupted by restart', { role: 'system', recovery: { kind: 'interrupted' } }),
-    ]);
-    expect(keys(state)).toEqual(['m1']);
   });
 
   it('carry the provider text on the failure, and move it to the attempt when the turn is retried', () => {
@@ -513,6 +510,7 @@ describe('what an event adds to an entry', () => {
         role: 'system',
         content: 'c',
         compaction: { trigger: 'auto', preTokens: 9 },
+        line: { type: 'compaction', trigger: 'auto', preTokens: 9 },
       } as never,
     ]);
     expect(rowsOf(state)[1]).toMatchObject({

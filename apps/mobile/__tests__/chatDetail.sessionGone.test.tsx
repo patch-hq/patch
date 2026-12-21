@@ -60,6 +60,7 @@ const seed = (extra: Record<string, unknown> = {}): void => {
     role: 'system',
     content: GONE,
     sessionGone: true,
+    line: { type: 'session_gone' },
     seq: 2,
   } as never);
 };

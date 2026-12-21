@@ -90,7 +90,6 @@ async function seedEverything(page: Page): Promise<void> {
   await reportHost(page, {
     harnessMemoryEnabled: true,
     kokoroVoice: 'af_heart',
-    chatNameInterval: 3,
     updateAvailable: true,
     backends: [{ id: 'claude-code', label: 'Claude Code', version: '2.1.0', state: 'present' }],
   });

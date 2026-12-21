@@ -240,8 +240,6 @@ The labels are `Hidden`, `Goal set`, `Goal cleared`, `Reminder`, `Hook advice`, 
 
 What the model receives is plain text: a header line `[Note: <label>]`, the body, then `[End note]`, at the front of the turn's message. It is not markup the provider treats specially, and a body that contains the end line has it escaped so it cannot close the note early. Only leading blocks are notes; the same words in the middle of a user's message are the user's own. The entry's seq is allocated ahead of the message's, so a replay from the provider's transcript, which holds the note and the message as one user turn, splits them into the same two entries at the same seqs. A restart re-send keeps the interrupted turn's own prompt inside its note, so the entry shows it in full while the user's message reads `Carry on`.
 
-A record written before notes were entries holds them as `<system-reminder>` blocks on the user message, or as a `systemContext` field on its `chat.message`. Those still replay: the blocks come out as `chat.note` entries labelled from their wording, and a stored `systemContext` is shown under its message as before. Nothing writes either form any more.
-
 ## Resume
 
 Each turn resumes the chat's provider session through the adapter's own resume. Turns keep running through a host restart and the host reattaches to them (`02-host.md`); a turn genuinely cut off shows as interrupted with Continue (`12-error-and-offline.md`).

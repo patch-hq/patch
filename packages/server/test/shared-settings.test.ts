@@ -251,40 +251,6 @@ describe('SharedSettingsService', () => {
     expect(() => service.update({ claudeSettingsJson: '' })).not.toThrow();
   });
 
-  it('takes a host’s own tools and Claude Code keys once, the account’s own winning, and tells every host', () => {
-    online = ['d1', 'd2'];
-    service.update({ claudeSettingsJson: '{"model":"opus"}' });
-    sent = [];
-    const server = {
-      name: 'a',
-      command: 'x',
-      args: [],
-      env: {},
-      enabled: true,
-      voice: false,
-      voiceOff: [],
-    };
-    const handoff = (hostId: string, command: string, settings: string): WireEvent =>
-      ({
-        type: 'host.handoff',
-        hostId,
-        harnessMcpServers: [{ ...server, command }],
-        claudeSettingsJson: settings,
-      }) as WireEvent;
-    service.handleHostEvent(handoff('d1', 'x', '{"model":"sonnet","theme":"dark"}'));
-    service.handleHostEvent(handoff('d2', 'y', '{"theme":"light","env":{}}'));
-    const now = service.current();
-    expect(now.harnessMcpServers.map((s) => [s.name, s.enabled])).toEqual([
-      ['a', true],
-      ['a-mac', false],
-    ]);
-    expect(JSON.parse(now.claudeSettingsJson)).toEqual({ model: 'opus', theme: 'dark', env: {} });
-    expect(snapshots('d2').length).toBeGreaterThan(0);
-    sent = [];
-    service.handleHostEvent(handoff('d1', 'x', '{"theme":"dark"}'));
-    expect(snapshots()).toEqual([]);
-  });
-
   it('refuses to start on a settings file with a key that is present and wrong', () => {
     writeFileSync(join(dir, 'settings.json'), JSON.stringify({ goalStringency: 'yes' }));
     expect(() => make()).toThrow(/not valid settings/);
@@ -480,23 +446,6 @@ describe('SharedSettingsService', () => {
     expect(() => service.revokeMcpToken(url)).toThrow(/no token/);
   });
 
-  it('takes the tokens a host held, an account’s own token for the address winning', () => {
-    const [ha, other] = ['https://ha.example.com/api/mcp', 'https://other.example.com/mcp'];
-    online = ['d1'];
-    service.setMcpToken(ha!, 'account-token');
-    service.handleHostEvent({
-      type: 'host.handoff',
-      hostId: 'd1',
-      mcpTokens: { [ha!]: 'host-token', [other!]: 'other-token' },
-    } as WireEvent);
-    expect(snapshots('d1').at(-1)!.event.secrets.mcpTokens).toEqual({
-      [ha!]: 'account-token',
-      [other!]: 'other-token',
-    });
-    // A restart keeps them: they are in the encrypted secrets, not in memory.
-    expect(make().secretsSummary().mcpTokens).toEqual([ha, other]);
-  });
-
   it('a file with settings the schema no longer has stops the server, naming them — nothing is rewritten', () => {
     writeFileSync(
       join(dir, 'settings.json'),
@@ -600,11 +549,11 @@ describe('SharedSettingsService', () => {
     online = ['d1', 'd2'];
     sent = [];
     const before = service.currentVersion();
-    service.update({ chatNameInterval: 5 });
+    service.update({ cleanupPeriodDays: 5 });
     expect(service.currentVersion()).toBe(before + 1);
     expect(snapshots().map((s) => s.hostId)).toEqual(['d1', 'd2']);
-    expect(snapshots('d1')[0]!.event.settings.chatNameInterval).toBe(5);
-    expect(broadcasts.at(-1)!.settings.chatNameInterval).toBe(5);
+    expect(snapshots('d1')[0]!.event.settings.cleanupPeriodDays).toBe(5);
+    expect(broadcasts.at(-1)!.settings.cleanupPeriodDays).toBe(5);
   });
 
   it('never puts a secret value on the surface frame', async () => {

@@ -3,7 +3,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { artifactRefOf, type ChatArtifactEvent } from '@patch/wire';
+import { type ChatArtifactEvent } from '@patch/wire';
 import { isArchived, readArchived, setArchived } from '../artifact-archive.js';
 import { authed } from '../http/authed.js';
 import type { RecordStore } from '../record-store.js';
@@ -35,7 +35,7 @@ const artifactRow = (e: ChatArtifactEvent) => ({
   artifactId: e.artifactId,
   title: e.title,
   url: e.url,
-  ref: artifactRefOf(e),
+  ref: e.ref,
   path: e.path,
   seq: e.seq,
   updatedAt: e.updatedAt,

@@ -1,11 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
-  DEFAULT_GOAL_STRINGENCY,
   GoalOutcome,
   GoalSetView,
   goalSetOpen,
   goalTitle,
-  strictnessFromSetting,
   type GoalInput,
   type GoalItemView,
   type GoalPhase,
@@ -211,63 +209,4 @@ export function goalSetView(set: StoredGoalSet, phase: GoalPhase): GoalSetView {
     startedAt,
     ...(endedAt !== undefined ? { endedAt } : {}),
   };
-}
-
-type LegacyMeta = Record<string, unknown>;
-
-/**
- * A meta file written before goals were one set: `goal`, `goalQueue` and `lastGoal` become a set, the
- * check-in is off, and the old keys go. Runs on every read until the file is next written.
- */
-export function migrateGoalMeta(raw: LegacyMeta): LegacyMeta {
-  const {
-    goal,
-    goalQueue,
-    lastGoal,
-    goalReminderEvery,
-    goalCheckInEvery: _checkIn,
-    goalReminderLastAt,
-    goalCheckInLastAt,
-    ...rest
-  } = raw;
-  void _checkIn;
-  if (rest['goalSet'] !== undefined) return rest;
-  const finished = lastGoal as
-    | { condition: string; startedAt: number; endedAt: number; outcome: 'met' | 'impossible' }
-    | null
-    | undefined;
-  const texts =
-    typeof goal === 'string'
-      ? [goal, ...((goalQueue as string[] | undefined) ?? [])]
-      : finished
-        ? [finished.condition]
-        : [];
-  if (texts.length === 0) return rest;
-  const now = (rest['updatedAt'] as number | undefined) ?? 0;
-  const goals: GoalView[] = texts.map((text, i) => ({
-    id: `legacy-${i}`,
-    kind: 'prose',
-    text,
-    title: null,
-    items: [],
-    outcome: typeof goal === 'string' ? null : finished!.outcome,
-  }));
-  const set: StoredGoalSet = {
-    goals,
-    strictness: strictnessFromSetting(DEFAULT_GOAL_STRINGENCY),
-    checkInEvery: null,
-    remindEvery: (goalReminderEvery as StoredGoalSet['remindEvery'] | undefined) ?? null,
-    current: 0,
-    outcome: null,
-    checks: 0,
-    startedAt: finished?.startedAt ?? now,
-    judgedThroughSeq: -1,
-    stalled: 0,
-    sinceCheckIn: 0,
-    lastCheckInAt: (goalCheckInLastAt as number | undefined) ?? now,
-    remindLastAt: (goalReminderLastAt as number | undefined) ?? now,
-    asks: 0,
-    ask: null,
-  };
-  return { ...rest, goalSet: settleSet(set, finished?.endedAt ?? now) };
 }

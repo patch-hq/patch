@@ -476,22 +476,6 @@ useChatStore.getState().hydrate([
     disabled: false,
     lastUpdated: 6,
   },
-  // A turn a host restart cut off and re-sent with its restart reminder
-  // (spec/02 § System-reminder disclosure) — drives the system-context e2e.
-  // Its transcript is seeded below through the real `chat.message` reducer.
-  {
-    chatId: 'chat_system_context',
-    hostId: 'd1',
-    permissionMode: 'auto' as const,
-    name: 'system context demo',
-    folder: '/home/tom/projects/bus',
-    chatStatus: { state: 'idle', since: 0 },
-    status: 'active',
-    pinned: false,
-    pinnedAt: null,
-    disabled: false,
-    lastUpdated: 6,
-  },
   // Two type-ahead turns parked behind a running turn (spec/04 ## Message
   // queueing) — drives the queued-message e2e: the hover-revealed promote (↑)
   // next to the remove (×).
@@ -3847,45 +3831,6 @@ furniture.forEach((e, i) => {
   });
 });
 seedGoalChats();
-// `chat_system_context` (spec/02 § System-reminder disclosure): a turn carrying
-// a todo-edit reminder, re-sent after a restart with the restart reminder, then
-// answered — all through the real reducer, so the fold is the store's own.
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_system_context',
-  role: 'user',
-  content: 'tidy the garden notes',
-  seq: 0,
-  systemContext: [
-    {
-      source: 'patch',
-      label: 'Todo list updated',
-      text: 'The user edited this chat’s task list. Adopt it before your next TodoWrite.',
-    },
-  ],
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_system_context',
-  role: 'user',
-  content: 'Carry on',
-  seq: 1,
-  retryOfSeq: 0,
-  systemContext: [
-    {
-      source: 'patch',
-      label: 'Turn interrupted by restart',
-      text: 'This turn was already running when the host restarted, and was cut off partway.',
-    },
-  ],
-});
-useChatStore.getState().applyEvent({
-  type: 'chat.message',
-  chatId: 'chat_system_context',
-  role: 'assistant',
-  content: 'Picking up where I left off with the garden notes.',
-  seq: 2,
-});
 // `?providerContextVerbosity=off|summary|full` seeds the account preference
 // the panel above reads (spec/02 § Provider-level context) — otherwise it is
 // left at the store's own default (`summary`), exercised by every other e2e

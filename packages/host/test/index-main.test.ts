@@ -2372,14 +2372,13 @@ describe('src/index.ts main() — full host boot', () => {
         settings: {
           ...DEFAULT_SHARED_SETTINGS,
           cleanupPeriodDays: 0,
-          chatNameInterval: 7,
           smallJobModels: ['m3'],
         },
         secrets: { claude: [], codex: [], providerKeys: {} },
       } as WireEvent);
       const hostJson = (): Record<string, unknown> =>
         JSON.parse(readFileSync(join(boot.home, 'host.json'), 'utf8'));
-      await waitFor(() => hostJson()['chatNameInterval'] === 7);
+      await waitFor(() => hostJson()['smallJobModels'] !== undefined);
       expect(hostJson()['smallJobModels']).toEqual(['m3']);
     } finally {
       await boot.cleanup();
@@ -2671,9 +2670,8 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
-  // spec/01 § Settings: the tools and the Claude Code settings are the account's;
-  // a host that held its own offers them once, then follows the snapshot.
-  it('hands its own tools list and settings.json to the account once, then takes the snapshot', async () => {
+  // spec/01 § Settings: the tools and the Claude Code settings are the account's; the host follows the snapshot.
+  it('takes its tools list from the snapshot, not from its own host.json', async () => {
     const own = [
       { name: 'mine', command: 'x', args: [], env: {}, enabled: true, voice: false, voiceOff: [] },
     ];
@@ -2703,15 +2701,9 @@ describe('src/index.ts main() — full host boot', () => {
         },
         secrets: { claude: [], codex: [], providerKeys: {} },
       });
-      const handoff = await boot.fakeServer.waitForFrame((e) => e.type === 'host.handoff');
-      expect(handoff).toMatchObject({ hostId: 'd1', harnessMcpServers: own });
-      expect((handoff as { claudeSettingsJson?: string }).claudeSettingsJson).toBe(
-        `{"model":"sonnet"}`,
-      );
       await vi.waitFor(() =>
         expect(harness().mcpServers?.map((s) => s.name)).toEqual(['account-wide']),
       );
-      expect(boot.fakeServer.received.filter((e) => e.type === 'host.handoff')).toHaveLength(1);
     } finally {
       await boot.cleanup();
     }
