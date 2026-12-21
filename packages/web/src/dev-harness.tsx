@@ -4046,27 +4046,27 @@ else if (params.get('counts') !== 'route') {
   }) as typeof window.fetch;
 }
 
-// The harness is its own server for settings: the account it seeded, with nothing linked.
+// The harness is its own server for settings where a spec has not stubbed them: the account it seeded,
+// with nothing linked.
 {
   const prevFetch = window.fetch.bind(window);
-  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  window.fetch = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const res = await prevFetch(input, init);
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const path = new URL(url, window.location.origin).pathname;
-    if ((init?.method ?? 'GET') !== 'GET' || path !== '/api/settings') {
-      return prevFetch(input, init);
-    }
-    return Promise.resolve(
-      new Response(
-        JSON.stringify({
-          account: null,
-          devices: [],
-          push: { tokenCount: 0 },
-          daemon: { registered: true, status: 'online', lastConnectedAt: null },
-          projectFolders: [],
-          preferences: usePreferencesStore.getState().preferences,
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } },
-      ),
+    const isRead =
+      (init?.method ?? 'GET') === 'GET' &&
+      new URL(url, window.location.origin).pathname === '/api/settings';
+    if (res.ok || !isRead) return res;
+    return new Response(
+      JSON.stringify({
+        account: null,
+        devices: [],
+        push: { tokenCount: 0 },
+        daemon: { registered: true, status: 'online', lastConnectedAt: null },
+        projectFolders: [],
+        preferences: usePreferencesStore.getState().preferences,
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
     );
   }) as typeof window.fetch;
 }
