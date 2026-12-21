@@ -24,8 +24,8 @@ export function SnoozeCustomStep({ onSnooze }: { onSnooze: (until: number) => vo
     try {
       until = parseCustomSnooze(value);
     } catch (e) {
-      const key = e instanceof SnoozeTimeError ? e.key : 'chooseTime';
-      useUiStore.getState().pushError(errorCopy.title(key), { detail: e as Error });
+      if (!(e instanceof SnoozeTimeError)) throw e;
+      useUiStore.getState().pushError(errorCopy.title(e.key), { detail: e });
       return;
     }
     onSnooze(until);

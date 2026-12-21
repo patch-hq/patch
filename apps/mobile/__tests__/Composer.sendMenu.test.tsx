@@ -122,7 +122,7 @@ describe('Composer — the send menu', () => {
     actSync(() => input.props['onChangeText']('2020-01-01 09:00'));
     actSync(() => findHost(r.root, byTestId('snooze-sheet-custom-submit')).props['onPress']());
     expect(setLoop).not.toHaveBeenCalled();
-    expect(toastText(useUiStore.getState().errors[0]!)).toContain('Choose a time');
+    expect(toastText(useUiStore.getState().errors[0]!)).toContain('Time in the past');
 
     const future = new Date(Date.now() + 86_400_000);
     const pad = (n: number): string => String(n).padStart(2, '0');
