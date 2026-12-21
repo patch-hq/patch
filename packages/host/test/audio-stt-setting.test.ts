@@ -2,7 +2,7 @@
 // turn-based call reads speech with the engine the account chose, and a host
 // that cannot run it refuses the call by name — never reading with another.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { fakeVoiceAgentLink, emptyToolbox } from './helpers/fakeVoiceAgentLink.js';
 import { describe, test, expect, afterEach, vi } from 'vitest';
@@ -11,7 +11,6 @@ import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { createSpeechToTextResolver } from '../src/audio/stt-engines.js';
 import type { WhisperBackend } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
 import type { Vad, VadFrameResult } from '../src/audio/vad.js';
 import {
   encodeAudio,
@@ -103,34 +102,31 @@ describe('audio server — speech to text setting on a host-speech conversation'
     voiceKeys: Partial<VoiceKeys> = {},
     local: { kokoro: boolean } = { kokoro: true },
   ): Promise<number> {
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      makeTimeline: () => ({
-        beginTurn: () => ({ set() {}, finish() {} }),
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        makeTimeline: () => ({
+          beginTurn: () => ({ set() {}, finish() {} }),
+        }),
+        voiceAgentLink: fakeVoiceAgentLink().link,
+        voiceToolbox: emptyToolbox(),
+        getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
+        getVideoSharpness: () => 'low',
+        getCallCostLimits: () => ({ warnUsd: 1 }),
+        logger,
+        whisper: stub(),
+        makeVad: () => new SilentVad(),
+        submitUserTurn: async () => 'reply',
+        getVoiceConfig: () => ({ ...DEFAULT_VOICE_CONFIG, speechToText }),
+        resolveSpeechToText: resolve,
+        // The device is answered directly: calls are with the chat's agent.
+        getCallMode: () => 'direct',
+        voiceFacts: () => ({
+          hostName: 'the Mac',
+          voiceKeys: { gemini: false, openai: false, groq: false, ...voiceKeys },
+          localEngines: { whisper: true, parakeet: true, kokoro: local.kokoro },
+        }),
       }),
-      voiceAgentLink: fakeVoiceAgentLink().link,
-      voiceToolbox: emptyToolbox(),
-      getVoiceInstructions: () => DEFAULT_VOICE_INSTRUCTIONS,
-      getVideoSharpness: () => 'low',
-      getCallCostLimits: () => ({ warnUsd: 1 }),
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: stub(),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => new SilentVad(),
-      submitUserTurn: async () => 'reply',
-      chatExists: () => true,
-      getVoiceConfig: () => ({ ...DEFAULT_VOICE_CONFIG, speechToText }),
-      resolveSpeechToText: resolve,
-      // The device is answered directly: calls are with the chat's agent.
-      getCallMode: () => 'direct',
-      voiceFacts: () => ({
-        hostName: 'the Mac',
-        voiceKeys: { gemini: false, openai: false, groq: false, ...voiceKeys },
-        localEngines: { whisper: true, parakeet: true, kokoro: local.kokoro },
-      }),
-    });
+    );
     server = Object.assign(handle, { port: handle.address().port });
     return server.port;
   }

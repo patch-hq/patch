@@ -20,7 +20,7 @@
 // group uses the real Kokoro sidecar when one is reachable on the standard
 // loopback port. NO audio is ever played — PCM values only.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { WebSocket } from 'ws';
@@ -240,24 +240,22 @@ async function startServer(o: {
 }): Promise<Handle> {
   // The REAL bridge, driven by the REAL chatRunner emission ordering.
   const bridge = createVoiceReplyBridge();
-  const handle = await startAudioServer({
-    calls: makeCalls().calls,
-    // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-    getCallMode: () => 'direct' as const,
-    port: 0,
-    logger,
-    accountPublicKey: keys.publicKey,
-    whisper: o.whisper ?? createWhisper({ backend: 'mock', logger }),
-    tts: o.tts,
-    makeVad: o.vad ?? ((): Vad => new MockVad()),
-    chatExists: (): boolean => true,
-    submitUserTurn: async ({ chatId, onReplyText }) => {
-      expect(chatId).toBe(CHAT);
-      const promise = bridge.awaitReply(chatId, onReplyText);
-      await replayTurn((e) => bridge.observe(e), o.reply, { deltas: o.deltas !== false });
-      return (await promise).text;
-    },
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+      getCallMode: () => 'direct' as const,
+      logger,
+      whisper: o.whisper ?? createWhisper({ backend: 'mock', logger }),
+      tts: o.tts,
+      makeVad: o.vad ?? ((): Vad => new MockVad()),
+      submitUserTurn: async ({ chatId, onReplyText }) => {
+        expect(chatId).toBe(CHAT);
+        const promise = bridge.awaitReply(chatId, onReplyText);
+        await replayTurn((e) => bridge.observe(e), o.reply, { deltas: o.deltas !== false });
+        return (await promise).text;
+      },
+    }),
+  );
   const h = Object.assign(handle, { port: handle.address().port });
   openHandles.push(h);
   return h;

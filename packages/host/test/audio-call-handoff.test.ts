@@ -2,16 +2,14 @@
 // the host keeps each call as a record, and a session opened with `takeOver`
 // moves the chat's call to the new surface and closes the old session.
 
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { makeCalls } from './helpers/calls.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
 import { encodeAudio } from '@patch/wire/audio';
-import { MockVad } from '../src/audio/vad.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
 
 const keys = voiceTestKeys();
@@ -37,18 +35,14 @@ afterEach(async () => {
 type Calls = ReturnType<typeof makeCalls>;
 
 async function start(calls: Calls): Promise<AudioServerHandle & { port: number }> {
-  const handle = await startAudioServer({
-    port: 0,
-    logger,
-    accountPublicKey: keys.publicKey,
-    whisper: createWhisper({ backend: 'mock', logger }),
-    tts: createKokoro({ backend: 'mock', logger }),
-    makeVad: () => new MockVad(),
-    submitUserTurn: async () => 'ok',
-    chatExists: () => true,
-    calls: calls.calls,
-    ...fakeVoiceAgent(),
-  });
+  const handle = await startAudioServer(
+    audioServerOptions(keys.publicKey, {
+      logger,
+      submitUserTurn: async () => 'ok',
+      calls: calls.calls,
+      ...fakeVoiceAgent(),
+    }),
+  );
   calls.attach(handle);
   server = Object.assign(handle, { port: handle.address().port });
   return server;

@@ -35,6 +35,8 @@ export function startCallHeartbeat(
   now: () => number = Date.now,
   /** What the call has cost so far, sent on every beat (spec/07 § Call cost); a session that is not a call has none. */
   cost?: () => LiveCallCost,
+  /** Run after every beat but the first: where a session's silence is judged. */
+  onBeat?: () => void,
 ): CallHeartbeat {
   let seq = 0;
   let echoed = 0;
@@ -57,7 +59,10 @@ export function startCallHeartbeat(
     seq += 1;
   };
   beat();
-  const timer = setInterval(beat, intervalMs);
+  const timer = setInterval(() => {
+    beat();
+    onBeat?.();
+  }, intervalMs);
   timer.unref();
   return {
     echoed(n) {

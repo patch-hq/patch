@@ -2,13 +2,11 @@
 // A voice session that needs VAD while it is missing is refused BY NAME — the
 // session never runs without detection and never falls back to a mock.
 
-import { makeCalls } from './helpers/calls.js';
+import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, afterEach } from 'vitest';
 import pino from 'pino';
 import { WebSocket } from 'ws';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
-import { createWhisper } from '../src/audio/whisper.js';
-import { createKokoro } from '../src/audio/kokoro.js';
 import { VoiceComponentMissingError } from '../src/voiceComponent.js';
 import { encodeAudio, decodeAudio, type AudioEvent } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
@@ -59,21 +57,16 @@ describe('audio server — voice component missing', () => {
   });
 
   test('a voice device answering directly is refused with voice_component_missing, naming the component', async () => {
-    const handle = await startAudioServer({
-      calls: makeCalls().calls,
-      // Voice devices follow the call mode: these tests are of calls with the chat's agent.
-      getCallMode: () => 'direct' as const,
-      port: 0,
-      logger,
-      accountPublicKey: keys.publicKey,
-      whisper: createWhisper({ backend: 'mock', logger }),
-      tts: createKokoro({ backend: 'mock', logger }),
-      makeVad: () => {
-        throw new VoiceComponentMissingError();
-      },
-      submitUserTurn: async () => 'mock reply',
-      chatExists: () => true,
-    });
+    const handle = await startAudioServer(
+      audioServerOptions(keys.publicKey, {
+        // Voice devices follow the call mode: these tests are of calls with the chat's agent.
+        getCallMode: () => 'direct' as const,
+        logger,
+        makeVad: () => {
+          throw new VoiceComponentMissingError();
+        },
+      }),
+    );
     server = Object.assign(handle, { port: handle.address().port });
     const sessionId = 's-no-voice';
     const ws = await openSocket(server.port, sessionId);
