@@ -63,8 +63,7 @@ describe('host disallows inert native tools (principles § Tool ownership)', () 
     ]) {
       expect(disallowed).toContain(t);
     }
-    // Sanity: we did NOT nuke the coding loop, or Bash wholesale — only its
-    // `run_in_background` flag is gated, separately, via canUseTool.
+    // Sanity: we did NOT nuke the coding loop, or Bash wholesale.
     expect(disallowed).not.toContain('Edit');
     expect(disallowed).not.toContain('Bash');
   });
@@ -120,7 +119,7 @@ describe('host disallows inert native tools (principles § Tool ownership)', () 
   });
 });
 
-describe('host denies native run_in_background in favour of patch_watch', () => {
+describe('host refuses a Bash command that detaches, in favour of patch_watch', () => {
   beforeEach(() => {
     queryCalls.length = 0;
   });
@@ -128,101 +127,56 @@ describe('host denies native run_in_background in favour of patch_watch', () => 
     queryCalls.length = 0;
   });
 
-  async function capturedCanUseTool(): Promise<
-    (toolName: string, input: Record<string, unknown>, ctx: unknown) => Promise<unknown>
-  > {
+  /** The PreToolUse hook the host gives the SDK for Bash, as a chat in bypassPermissions runs it. */
+  async function bashHook(): Promise<(input: unknown) => Promise<Record<string, unknown>>> {
     const { createRealSdkBackend } = await import('../src/sdkBackend.js');
     const backend = createRealSdkBackend();
-    const ac = new AbortController();
     for await (const _msg of backend.run({
       prompt: 'hello',
       cwd: '/tmp',
-      abortController: ac,
+      abortController: new AbortController(),
       oauthAccessToken: 'tok',
-      onPermissionRequest: async () => ({ approve: true }),
+      permissionMode: 'bypassPermissions',
     })) {
       void _msg;
     }
-    const canUseTool = queryCalls[0]!.options['canUseTool'] as (
-      toolName: string,
-      input: Record<string, unknown>,
-      ctx: unknown,
-    ) => Promise<unknown>;
-    expect(typeof canUseTool).toBe('function');
-    return canUseTool;
+    const hooks = queryCalls[0]!.options['hooks'] as {
+      PreToolUse: Array<{ matcher?: string; hooks: Array<(input: unknown) => Promise<never>> }>;
+    };
+    const bash = hooks.PreToolUse.find(
+      (m) => m.matcher !== undefined && new RegExp(m.matcher).test('Bash'),
+    );
+    expect(bash).toBeDefined();
+    return (input) => bash!.hooks[0]!(input);
   }
 
-  it('denies Bash with run_in_background:true, pointing at patch_watch', async () => {
-    const canUseTool = await capturedCanUseTool();
-    const result = (await canUseTool(
-      'Bash',
-      { command: 'sleep 100', run_in_background: true },
-      {},
-    )) as {
-      behavior: string;
-      message: string;
-    };
-    expect(result.behavior).toBe('deny');
-    expect(result.message).toMatch(/patch_watch/);
+  it.each([
+    'nohup aws sso login --use-device-code &',
+    'setsid sleep 100',
+    'sleep 5 & disown',
+    'cd /repo && nohup heavy pnpm test > /tmp/t.log 2>&1 &',
+    '(heavy sh /tmp/chain.sh > /dev/null 2>&1 &); echo queued',
+    'echo start\nnohup ./serve &',
+  ])('refuses %s, pointing at patch_watch', async (command) => {
+    const result = await (await bashHook())({ tool_name: 'Bash', tool_input: { command } });
+    expect(result).toEqual({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: expect.stringMatching(/patch_watch/),
+      },
+    });
   });
 
-  it.each(['nohup aws sso login --use-device-code &', 'setsid sleep 100', 'foo; disown'])(
-    'denies a Bash command that detaches: %s',
-    async (command) => {
-      const canUseTool = await capturedCanUseTool();
-      const result = (await canUseTool('Bash', { command }, {})) as {
-        behavior: string;
-        message: string;
-      };
-      expect(result.behavior).toBe('deny');
-      expect(result.message).toMatch(/patch_watch/);
-    },
-  );
-
-  it.each(['echo a && echo b', 'a & b; wait', 'sleep 100 &', 'echo "setsidx"', 'cat x >&2'])(
-    'does not flag an ordinary Bash command: %s',
-    async (command) => {
-      const { detachesFromBashCall } = await import('../src/providers/claude/permissions.js');
-      expect(detachesFromBashCall(command)).toBe(false);
-    },
-  );
-
-  it('leaves an ordinary Bash call (no run_in_background) to the normal permission gate', async () => {
-    const canUseTool = await capturedCanUseTool();
-    const result = (await canUseTool('Bash', { command: 'echo hi' }, {})) as {
-      behavior: string;
-    };
-    // onPermissionRequest was stubbed to always approve.
-    expect(result.behavior).toBe('allow');
-  });
-
-  it('leaves Bash with run_in_background:false alone', async () => {
-    const canUseTool = await capturedCanUseTool();
-    const result = (await canUseTool(
-      'Bash',
-      { command: 'echo hi', run_in_background: false },
-      {},
-    )) as { behavior: string };
-    expect(result.behavior).toBe('allow');
-  });
-
-  // An exact match, not just a substring check, so any future edit to the
-  // message fails this test rather than passing by accident.
-  it("Bash's deny message is the exact original text", async () => {
-    const canUseTool = await capturedCanUseTool();
-    const result = (await canUseTool(
-      'Bash',
-      { command: 'sleep 100', run_in_background: true },
-      {},
-    )) as { behavior: string; message: string };
-    expect(result.behavior).toBe('deny');
-    expect(result.message).toBe(
-      "Bash's run_in_background is disabled. The SDK spawns that process INSIDE its own process " +
-        'tree, so the host never gets a real pid for it — only an inherited output file it can ' +
-        "find indirectly (via lsof) — which means it can't be killed reliably and can't survive a " +
-        'host restart (backgroundTaskStats.ts). Use patch_watch(command, description) instead: the ' +
-        'host spawns it directly, holds a real pid, can kill it outright, re-attaches to it across a ' +
-        'restart, and delivers a message into this chat when it finishes.',
-    );
+  it.each([
+    'echo a && echo b',
+    'a & b; wait',
+    'sleep 100 &',
+    'echo "setsidx"',
+    'cat x >&2',
+    'grep -rn nohup scripts/',
+    'echo $(date)',
+  ])('lets %s run', async (command) => {
+    expect(await (await bashHook())({ tool_name: 'Bash', tool_input: { command } })).toEqual({});
   });
 });
