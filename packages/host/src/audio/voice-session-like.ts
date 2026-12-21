@@ -14,6 +14,7 @@
 import type { AudioSessionMode, AudioVideoFrameEvent } from '@patch/wire/audio';
 import type { SessionState } from './session.js';
 import type { EngineCosting } from './voiceCost.js';
+import { VoiceCall } from './voiceCall.js';
 
 /**
  * spec/07 § Keeping voice and text as one conversation — how a fast voice
@@ -119,5 +120,5 @@ export interface VideoSession {
 }
 
 export function takesVideo(s: VoiceSessionLike): s is VoiceSessionLike & VideoSession {
-  return 'onVideoFrame' in s && 'onVideoState' in s;
+  return s instanceof VoiceCall && s.takesVideo();
 }

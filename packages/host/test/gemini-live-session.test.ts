@@ -3,13 +3,14 @@
 // explicitly avoids spending in automated runs). See scripts/gemini-live-smoke.mjs
 // for the one real, manually-run end-to-end check against the live API.
 
+import type { VoiceCall } from '../src/audio/voiceCall.js';
 import { describe, test, expect, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import pino from 'pino';
 import type { WebSocket as WsSocket } from 'ws';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import {
-  GeminiLiveSession,
+  openGeminiLive,
   DEFAULT_GEMINI_LIVE_MODEL,
   END_OF_SPEECH_SILENCE_MS,
   type GeminiLiveDeps,
@@ -140,7 +141,7 @@ function makeDeps(overrides: Partial<GeminiLiveDeps> = {}): {
 
 /** Drive a session through connect + setupComplete, returning the fake ws. */
 async function openSession(
-  session: GeminiLiveSession,
+  session: VoiceCall,
   lastWs: { current?: FakeGeminiWs },
 ): Promise<FakeGeminiWs> {
   session.onSessionStart();
@@ -157,7 +158,7 @@ describe('GeminiLiveSession — a server changing its tools during a call', () =
   test('says on the call bar that Gemini cannot change tools mid-call, and sends nothing', async () => {
     const live = liveToolbox();
     const { deps, lastWs, audioEvents } = makeDeps({ toolbox: live.toolbox });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const sentBefore = ws.sent.length;
     live.addTool();
@@ -178,7 +179,7 @@ describe('GeminiLiveSession — a server changing its tools during a call', () =
 describe('GeminiLiveSession — connect + setup', () => {
   test("a call answering an agent's ring opens with its reason once setup is done", async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(
+    const session = openGeminiLive(
       makeInit({ callReason: 'The deploy failed; shall I roll back?' }),
       deps,
     );
@@ -191,7 +192,7 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test('a call the user placed opens with nothing: the model waits for them', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     expect(clientTurns(ws).some((t) => t.includes('just answered'))).toBe(false);
     await session.close();
@@ -199,7 +200,7 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test('waits out filler pauses: long end-of-speech silence and a no-reply-to-fragments rule', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const [first] = ws.sentJson() as [
       {
@@ -222,14 +223,14 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test("turns on sliding-window compression with no trigger or target, so Google's defaults apply", async () => {
     const { deps, lastWs } = makeDeps();
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     const [first] = ws.sentJson() as [{ setup: { contextWindowCompression: unknown } }];
     expect(first.setup.contextWindowCompression).toEqual({ slidingWindow: {} });
   });
 
   test('sends a setup message naming the dispatch tool and the default model', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const [first] = ws.sentJson() as [{ setup: { model: string; tools: unknown[] } }];
     expect(first.setup.model).toBe(DEFAULT_GEMINI_LIVE_MODEL);
@@ -239,7 +240,7 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test('honours a model override', async () => {
     const { deps, lastWs } = makeDeps({ model: 'models/gemini-custom' });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const [first] = ws.sentJson() as [{ setup: { model: string } }];
     expect(first.setup.model).toBe('models/gemini-custom');
@@ -247,13 +248,13 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test('speaks in the chosen voice, and in Gemini’s default when none is chosen', async () => {
     const chosen = makeDeps({ voice: 'Kore' });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), chosen.deps), chosen.lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), chosen.deps), chosen.lastWs);
     const [first] = ws.sentJson() as [{ setup: { generationConfig: Record<string, unknown> } }];
     expect(first.setup.generationConfig.speechConfig).toEqual({
       voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } },
     });
     const plain = makeDeps();
-    const ws2 = await openSession(new GeminiLiveSession(makeInit(), plain.deps), plain.lastWs);
+    const ws2 = await openSession(openGeminiLive(makeInit(), plain.deps), plain.lastWs);
     const [setup2] = ws2.sentJson() as [{ setup: { generationConfig: Record<string, unknown> } }];
     expect(setup2.setup.generationConfig.speechConfig).toBeUndefined();
   });
@@ -267,7 +268,7 @@ describe('GeminiLiveSession — connect + setup', () => {
         'Calm and sincere.',
       ),
     });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     expect(ws.url).toContain('.v1beta.GenerativeService');
     const [setup] = ws.sentJson() as [
       {
@@ -285,7 +286,7 @@ describe('GeminiLiveSession — connect + setup', () => {
     const { deps, lastWs } = makeDeps({
       soundConfig: soundConfig(VOICE_AGENT_ENGINES.gemini, {}, undefined),
     });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     expect(ws.url).toContain('.v1beta.GenerativeService');
     const [setup] = ws.sentJson() as [{ setup: { generationConfig: Record<string, unknown> } }];
     expect('enableAffectiveDialog' in setup.setup.generationConfig).toBe(false);
@@ -293,7 +294,7 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test('the instructions are the voice instructions, then the chat as it stands — nothing else', async () => {
     const { deps, lastWs, link } = makeDeps({ instructions: 'Be the voice of this chat.' });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     expect(link.startContext).toHaveBeenCalledWith('chat-1');
     const [first] = ws.sentJson() as [
@@ -308,7 +309,7 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test('the tone goes after the instructions and before the start context', async () => {
     const { deps, lastWs } = makeDeps({ instructions: 'Voice.', tone: 'Calm and slow.' });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     const [first] = ws.sentJson() as [
       { setup: { systemInstruction: { parts: Array<{ text: string }> } } },
     ];
@@ -324,7 +325,7 @@ describe('GeminiLiveSession — connect + setup', () => {
       },
     });
     const { deps, lastWs, audioEvents } = makeDeps({ link });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(lastWs.current).toBeDefined());
     lastWs.current!.emit('open');
@@ -338,7 +339,7 @@ describe('GeminiLiveSession — connect + setup', () => {
 
   test('emits gemini_unavailable and never sets state=listening when the socket errors before open', async () => {
     const { deps, audioEvents, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(lastWs.current).toBeDefined());
     lastWs.current!.emit('error', new Error('ECONNREFUSED'));
@@ -354,7 +355,7 @@ describe('GeminiLiveSession — connect + setup', () => {
 describe('GeminiLiveSession — mic audio', () => {
   test('queues mic frames until setup completes, then flushes them as realtimeInput', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(lastWs.current).toBeDefined());
     const ws = lastWs.current!;
@@ -377,7 +378,7 @@ describe('GeminiLiveSession — mic audio', () => {
 
   test('sends a mic frame immediately once setup is done', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const before = ws.sent.length;
     await session.onMicFrame(new Int16Array([42]));
@@ -386,7 +387,7 @@ describe('GeminiLiveSession — mic audio', () => {
 
   test('stats() reports mic frame/sample counts', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     await openSession(session, lastWs);
     // Rounded to 1 decimal place (mirrors VoiceSession.stats()) — use enough
     // samples that the rounding lands on a non-zero, easily-asserted value.
@@ -402,7 +403,7 @@ describe('GeminiLiveSession — mic audio', () => {
 describe('GeminiLiveSession — audio out + turn lifecycle', () => {
   test('forwards inlineData audio as tts_chunk/sendBinary and transitions to speaking', async () => {
     const { deps, lastWs, audioEvents, binaryFrames } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const pcm = new Int16Array([10, 20, 30]);
     const b64 = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64');
@@ -419,7 +420,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('turnComplete with accumulated input transcription emits transcript_final + tts_end and returns to listening', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'what time ' } } });
     ws.serverSend({ serverContent: { inputTranscription: { text: 'is it' } } });
@@ -439,7 +440,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('the user’s words are in the chat from their first words and grow as they stream', async () => {
     const { deps, lastWs, timeline } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'what time ' } } });
     ws.serverSend({ serverContent: { inputTranscription: { text: 'is it' } } });
@@ -456,7 +457,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('a <noise> transcript is no user words, and what the model says to it is its own call, played', async () => {
     const { deps, lastWs, audioEvents, binaryFrames } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: '<noise>' } } });
     const pcm = new Int16Array([1]);
@@ -478,7 +479,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('a lone "." transcript is no input: no partial, no chat message', async () => {
     const { deps, lastWs, audioEvents, timeline } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: '.' } } });
     ws.serverSend({ serverContent: { turnComplete: true } });
@@ -491,7 +492,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('a turn with input but no TTS audio reports gemini_unavailable (NO SILENT FAILURES)', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'hello' } } });
     ws.serverSend({ serverContent: { turnComplete: true } });
@@ -504,7 +505,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('a turn the model answers with bare "..." and no audio is not a call failure', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'ఆహ్ మనం' } } });
     ws.serverSend({ serverContent: { outputTranscription: { text: '...' } } });
@@ -515,7 +516,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('a light-layer-only turn with no dispatch still produces exactly one transcript_final + tts_end', async () => {
     const { deps, lastWs, audioEvents, passed } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({
       serverContent: { inputTranscription: { text: "what's the capital of France" } },
@@ -534,7 +535,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('barge-in (interrupted) emits audio.barge_in + tts_end{bargedIn:true} and returns to listening', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const pcm = new Int16Array([1]);
     const b64 = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64');
@@ -549,7 +550,7 @@ describe('GeminiLiveSession — audio out + turn lifecycle', () => {
 
   test('the turnComplete that follows a barge-in is not reported as a reply with no TTS audio', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const pcm = new Int16Array([1]);
     const b64 = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString('base64');
@@ -567,7 +568,7 @@ describe('GeminiLiveSession — pass to agent', () => {
   test('answers "received" at once and passes the request to the chat agent', async () => {
     const { deps, lastWs, passed } = makeDeps();
     const init = makeInit({ surfaceKind: 'mobile', sessionId: 'sess-42', chatId: 'chat-42' });
-    const session = new GeminiLiveSession(init, deps);
+    const session = openGeminiLive(init, deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({
       toolCall: {
@@ -602,7 +603,7 @@ describe('GeminiLiveSession — pass to agent', () => {
 
   test('dispatches count toward stats().turns via the following turnComplete', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: "what's my next train" } } });
     ws.serverSend({
@@ -627,7 +628,7 @@ describe('GeminiLiveSession — pass to agent', () => {
       },
     });
     const { deps, lastWs, audioEvents } = makeDeps({ link });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({
       toolCall: {
@@ -645,7 +646,7 @@ describe('GeminiLiveSession — pass to agent', () => {
 
   test('check_status, look_back and switch_chat are answered from the host at once', async () => {
     const { deps, lastWs, link } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({
       toolCall: {
@@ -687,7 +688,7 @@ describe('GeminiLiveSession — pass to agent', () => {
       }),
     });
     const { deps, lastWs, timeline } = makeDeps({ link });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({
       toolCall: { functionCalls: [{ id: 'w1', name: 'switch_chat', args: { chat: 'garden' } }] },
@@ -702,7 +703,7 @@ describe('GeminiLiveSession — pass to agent', () => {
 
   test('an unknown tool is answered as unknown, and nothing is passed on', async () => {
     const { deps, lastWs, passed } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({
       toolCall: { functionCalls: [{ id: 'x', name: 'some_other_tool', args: {} }] },
@@ -713,34 +714,16 @@ describe('GeminiLiveSession — pass to agent', () => {
 });
 
 describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
-  test('setMode/getMode round-trip', async () => {
-    const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit({ mode: 'call' }), deps);
-    await openSession(session, lastWs);
-    expect(session.getMode()).toBe('call');
-    session.setMode('hands-free');
-    expect(session.getMode()).toBe('hands-free');
-  });
-
-  test('setFocus/getCurrentChatId round-trip', async () => {
-    const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit({ chatId: 'chat-a' }), deps);
-    await openSession(session, lastWs);
-    expect(session.getCurrentChatId()).toBe('chat-a');
-    session.setFocus('chat-b');
-    expect(session.getCurrentChatId()).toBe('chat-b');
-  });
-
   test('finalizeNote is a documented no-op (voice notes stay on the fallback tier)', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     await openSession(session, lastWs);
     await expect(session.finalizeNote()).resolves.toBe(false);
   });
 
   test('injectTranscript sends a real text clientContent turn (dev/test seam, spec/07)', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     await session.injectTranscript('hello there');
     const frame = (
@@ -758,7 +741,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
 
   test('speak() asks Gemini to say the text verbatim (documented approximation)', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     await session.speak('your parcel has arrived');
     const frame = (
@@ -771,7 +754,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
 
   test('close() closes the socket and further mic frames are dropped', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     await session.close();
     expect(ws.closed).toBe(true);
@@ -782,7 +765,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
 
   test('the user’s words stream to the surface as partials while Gemini hears them', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'turn the ' } } });
     ws.serverSend({ serverContent: { inputTranscription: { text: 'lights off' } } });
@@ -797,7 +780,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
   test('Gemini hanging up mid-call is fatal and loud, not a log line', async () => {
     const onFatal = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.emit('close', 1003, Buffer.from('internal'));
     expect(onFatal).toHaveBeenCalledTimes(1);
@@ -812,7 +795,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
     const onFatal = vi.fn();
     const onSessionEnded = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal, onSessionEnded });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ goAway: { timeLeft: '30s' } });
     // The move starts at goAway, before the old connection closes.
@@ -828,7 +811,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
     const onSessionEnded = vi.fn();
     const onFatal = vi.fn();
     const { deps, lastWs } = makeDeps({ onSessionEnded, onFatal });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.emit('close', 1003, Buffer.from('internal'));
     expect(onSessionEnded).not.toHaveBeenCalled();
@@ -838,7 +821,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
   test('Gemini closing before setupComplete (bad model/key) fails the session instead of hanging', async () => {
     const onFatal = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(lastWs.current).toBeDefined());
     const ws = lastWs.current!;
@@ -853,7 +836,7 @@ describe('GeminiLiveSession — mode/focus passthrough + scope cuts', () => {
   test('our own close() is not reported as a failure', async () => {
     const onFatal = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     await session.close();
     ws.emit('close', 1000, '');
@@ -869,7 +852,7 @@ describe('GeminiLiveSession — one conversation with the chat', () => {
 
   test('writes the user words, then streams the spoken reply, into the chat timeline', async () => {
     const { deps, lastWs, timeline, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
 
     ws.serverSend({ serverContent: { inputTranscription: { text: 'what is ' } } });
@@ -903,7 +886,7 @@ describe('GeminiLiveSession — one conversation with the chat', () => {
 
   test("a hand-off flushes the words and the bridge, goes to the chat's agent, and what the voice says of the answer is written too", async () => {
     const { deps, lastWs, timeline, passed } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
 
     ws.serverSend({ serverContent: { inputTranscription: { text: 'add milk to my list' } } });
@@ -937,7 +920,7 @@ describe('GeminiLiveSession — one conversation with the chat', () => {
 
   test('the instructions carry no rules of the host’s own: tools say what they do', async () => {
     const { deps, lastWs } = makeDeps({ instructions: 'Only this.' });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     const [first] = ws.sentJson() as [
       {
         setup: {
@@ -965,7 +948,7 @@ describe('GeminiLiveSession — one conversation with the chat', () => {
 
   test('a barge-in writes only what was heard of the reply into the chat', async () => {
     const { deps, lastWs, timeline } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'tell me a story' } } });
     // 2s of audio and its words arrive at once; the user cuts in after a fraction of it.
@@ -988,7 +971,7 @@ describe('GeminiLiveSession — one conversation with the chat', () => {
 
   test('tallies the usage Gemini reports, the last report of each turn, by modality', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     const usage = (audioIn: number, textIn: number, audioOut: number) => ({
       promptTokenCount: audioIn + textIn,
@@ -1031,13 +1014,13 @@ const dispatchCall = {
 };
 
 describe('GeminiLiveSession — waiting on a hand-off', () => {
-  const answer = (session: GeminiLiveSession, text: string): void => {
+  const answer = (session: VoiceCall, text: string): void => {
     session.pushMessage(`Answer from the chat's agent: ${text}`, { handoffSettled: true });
   };
 
   test('the model talking on its own while a hand-off runs is played: the host drops none of it', async () => {
     const { deps, lastWs, binaryFrames } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({ serverContent: { inputTranscription: { text: 'list the files' } } });
     ws.serverSend(dispatchCall);
@@ -1051,7 +1034,7 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
 
   test('what the user says while waiting still gets a spoken reply', async () => {
     const { deps, lastWs, binaryFrames } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend(dispatchCall);
     ws.serverSend(speech());
@@ -1068,7 +1051,7 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
 
   test('the agent answer is said as a message once the conversation is quiet', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend(dispatchCall);
     ws.serverSend({ serverContent: { turnComplete: true } });
@@ -1083,7 +1066,7 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
 
   test('the answer waits while the user is talking, and is said when they stop', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend(dispatchCall);
     ws.serverSend({ serverContent: { turnComplete: true } });
@@ -1098,7 +1081,7 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
 
   test('pushes are said one at a time, in the order they arrived', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     session.pushMessage('first');
     session.pushMessage('second');
@@ -1110,7 +1093,7 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
 
   test('a server cancellation does not lose the answer', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend(dispatchCall);
     ws.serverSend({ serverContent: { turnComplete: true } });
@@ -1122,7 +1105,7 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
 
   test('an answer the model never speaks is reported, not swallowed', async () => {
     const { deps, lastWs, audioEvents } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend(dispatchCall);
     ws.serverSend({ serverContent: { turnComplete: true } });
@@ -1136,7 +1119,7 @@ describe('GeminiLiveSession — waiting on a hand-off', () => {
 describe('GeminiLiveSession — hand-off mode', () => {
   async function toolsFor(handoff: 'auto' | 'always' | 'never'): Promise<string[]> {
     const { deps, lastWs } = makeDeps({ handoff });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     const first = ws.sentJson()[0] as {
       setup: { tools?: Array<{ functionDeclarations: Array<{ name: string }> }> };
     };
@@ -1173,7 +1156,7 @@ describe('GeminiLiveSession — hand-off mode', () => {
 });
 
 describe('GeminiLiveSession — hands-free hears the mic like a call', () => {
-  const speak = async (session: GeminiLiveSession): Promise<void> => {
+  const speak = async (session: VoiceCall): Promise<void> => {
     for (let i = 0; i < 15; i++) await session.onMicFrame(new Int16Array(512).fill(8000));
     for (let i = 0; i < 80; i++) await session.onMicFrame(new Int16Array(512));
   };
@@ -1186,7 +1169,7 @@ describe('GeminiLiveSession — hands-free hears the mic like a call', () => {
     '%s: Gemini hears the raw stream and detects turns itself, with no activity frames from the host',
     async (mode) => {
       const { deps, lastWs } = makeDeps();
-      const session = new GeminiLiveSession(makeInit({ mode }), deps);
+      const session = openGeminiLive(makeInit({ mode }), deps);
       const ws = await openSession(session, lastWs);
       const [first] = ws.sentJson() as [
         { setup: { realtimeInputConfig: { automaticActivityDetection: Record<string, unknown> } } },
@@ -1205,7 +1188,7 @@ describe('GeminiLiveSession — hands-free hears the mic like a call', () => {
   test('switching between call and hands-free keeps the same session', async () => {
     const onSessionEnded = vi.fn();
     const { deps, lastWs } = makeDeps({ onSessionEnded });
-    const session = new GeminiLiveSession(makeInit({ mode: 'call' }), deps);
+    const session = openGeminiLive(makeInit({ mode: 'call' }), deps);
     await openSession(session, lastWs);
     session.setMode('hands-free');
     expect(onSessionEnded).not.toHaveBeenCalled();
@@ -1225,7 +1208,7 @@ describe('GeminiLiveSession — out of credits', () => {
   test('a close saying RESOURCE_EXHAUSTED ends the call saying the account is out of credits', async () => {
     const onFatal = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.emit('close', 1011, Buffer.from('RESOURCE_EXHAUSTED: quota exceeded'));
     expect(audioEvents.filter((e) => e.type === 'audio.error')).toEqual([limitEvent]);
@@ -1235,7 +1218,7 @@ describe('GeminiLiveSession — out of credits', () => {
   test('a refused connection naming RESOURCE_EXHAUSTED says the same', async () => {
     const onFatal = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(lastWs.current).toBeDefined());
     lastWs.current!.emit('error', new Error('Unexpected server response: 429 RESOURCE_EXHAUSTED'));
@@ -1246,7 +1229,7 @@ describe('GeminiLiveSession — out of credits', () => {
   test('any other close is still the generic failure', async () => {
     const onFatal = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.emit('close', 1003, Buffer.from('internal'));
     expect(audioEvents.find((e) => e.type === 'audio.error')).toMatchObject({
@@ -1262,7 +1245,7 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
     const onFatal = vi.fn();
     const onSessionEnded = vi.fn();
     const { deps, lastWs, audioEvents } = makeDeps({ onFatal, onSessionEnded });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     ws.emit('close', 1008, Buffer.from(INACTIVITY));
     expect(onSessionEnded).toHaveBeenCalledTimes(1);
     expect(onFatal).not.toHaveBeenCalled();
@@ -1273,7 +1256,7 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
     const onFatal = vi.fn();
     const onSessionEnded = vi.fn();
     const { deps, lastWs } = makeDeps({ onFatal, onSessionEnded });
-    const ws = await openSession(new GeminiLiveSession(makeInit(), deps), lastWs);
+    const ws = await openSession(openGeminiLive(makeInit(), deps), lastWs);
     ws.emit('close', 1008, Buffer.from('API key not valid'));
     expect(onSessionEnded).not.toHaveBeenCalled();
     expect(onFatal).toHaveBeenCalledTimes(1);
@@ -1281,7 +1264,7 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
 
   test('a call sends no keepalive: the host adds nothing to the mic stream', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const ws = await openSession(session, lastWs);
     try {
@@ -1296,7 +1279,7 @@ describe('GeminiLiveSession — a call nobody is speaking into', () => {
 
   test('hands-free sends a beat of silence every 30 s, because the gate lets no mic audio through', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit({ mode: 'hands-free' }), deps);
+    const session = openGeminiLive(makeInit({ mode: 'hands-free' }), deps);
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const ws = await openSession(session, lastWs);
     try {
@@ -1328,7 +1311,7 @@ describe('GeminiLiveSession — video', () => {
 
   test('passes a frame to Gemini as a realtimeInput video blob, untouched', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     session.onVideoFrame(frame);
     expect(ws.sentJson().at(-1)).toEqual({
@@ -1343,7 +1326,7 @@ describe('GeminiLiveSession — video', () => {
       ['high', 'MEDIA_RESOLUTION_HIGH'],
     ] as const) {
       const { deps, lastWs } = makeDeps({ videoSharpness: sharpness });
-      const session = new GeminiLiveSession(makeInit(), deps);
+      const session = openGeminiLive(makeInit(), deps);
       const ws = await openSession(session, lastWs);
       const [first] = ws.sentJson() as [
         { setup: { generationConfig: { mediaResolution: string } } },
@@ -1355,7 +1338,7 @@ describe('GeminiLiveSession — video', () => {
 
   test('a frame before setup is done, or after close, is not sent', async () => {
     const { deps, lastWs } = makeDeps();
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     session.onSessionStart();
     await vi.waitFor(() => expect(lastWs.current).toBeDefined());
     const ws = lastWs.current!;
@@ -1372,7 +1355,7 @@ describe('GeminiLiveSession — video', () => {
 
   test('prices the picture tokens Gemini reports for video', async () => {
     const { deps, lastWs } = makeDeps({ model: 'models/gemini-3.8-live' });
-    const session = new GeminiLiveSession(makeInit(), deps);
+    const session = openGeminiLive(makeInit(), deps);
     const ws = await openSession(session, lastWs);
     ws.serverSend({
       serverContent: { turnComplete: true },
