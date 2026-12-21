@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { accountChoice } from '../src/accountChoice.js';
 import {
   limitCardView,
   limitControls,
@@ -20,26 +21,11 @@ const row = (providerId: 'claude' | 'codex', accountId: string, out: boolean): A
 });
 const base = {
   now: NOW,
-  currentAccountId: 'work',
   currentProviderId: 'claude',
   overageBlocked: true,
 };
 
 describe('limitControls', () => {
-  it('another account with usage left can be moved to', () => {
-    const c = limitControls({
-      ...base,
-      rows: [row('claude', 'work', true), row('claude', 'home', false)],
-    });
-    expect(c.account.options.map((o) => o.id)).toEqual(['home']);
-  });
-  it('no other account has usage left -> disabled with the reason', () => {
-    const c = limitControls({
-      ...base,
-      rows: [row('claude', 'work', true), row('claude', 'home', true)],
-    });
-    expect(c.account).toMatchObject({ enabled: false, reason: 'No other account has usage left' });
-  });
   it('lists every connected provider with usage left, not a fixed pair', () => {
     const c = limitControls({
       ...base,
@@ -71,24 +57,6 @@ describe('limitControls', () => {
   });
 });
 
-describe('limitControls with a single account', () => {
-  it('says there is no other account, and no other provider, and why', () => {
-    const c = limitControls({ ...base, rows: [row('claude', 'work', true)] });
-    expect(c.onlyAccount).toBe(true);
-    expect(c.account.enabled).toBe(false);
-    expect(c.account.reason).toMatch(/Only one account is connected/);
-    expect(c.provider.reason).toMatch(/No other provider is connected/);
-  });
-  it('a second account that is also out is not "only one account"', () => {
-    const c = limitControls({
-      ...base,
-      rows: [row('claude', 'work', true), row('claude', 'home', true)],
-    });
-    expect(c.onlyAccount).toBe(false);
-    expect(c.account.reason).toBe('No other account has usage left');
-  });
-});
-
 describe('LIMIT_NAME', () => {
   // The headline names a pool a person SPENDS. Overage is the overflow that
   // covers for one of these, so it is not in this map at all — naming it as
@@ -111,21 +79,37 @@ describe('limitCardView', () => {
       accountId: 'work',
       ...over,
     }) as never;
+  const secrets = {
+    claude: ['work', 'home'].map((id) => ({ id, label: id, connected: true })),
+    codex: [],
+    providerKeys: [],
+  } as never;
   const view = (
     over: Record<string, unknown> = {},
     o: { pinned?: string | null; rows?: AccountUsageRow[] } = {},
-  ) =>
-    limitCardView({
+  ) => {
+    const rows = o.rows ?? [row('claude', 'work', true), row('claude', 'home', false)];
+    return limitCardView({
       limit: limit(over),
+      choice: accountChoice({
+        pinnedId: o.pinned ?? null,
+        ranOnId: 'work',
+        model: 'claude-sonnet-5',
+        hostId: null,
+        secrets,
+        rows,
+        now: NOW,
+        formatAt,
+      }),
       now: NOW,
       formatAt,
-      pinnedAccountId: o.pinned ?? null,
       currentProviderId: 'claude',
-      rows: o.rows ?? [row('claude', 'work', true), row('claude', 'home', false)],
+      rows,
     });
+  };
 
-  it('counts down to a stated reset, naming the account', () => {
-    const v = view({ resetsAt: NOW + 16 * 60_000, accountLabel: 'work' });
+  it('counts down to a stated reset, naming the account the chat is set to', () => {
+    const v = view({ resetsAt: NOW + 16 * 60_000 }, { pinned: 'work' });
     expect(v.heading).toBe('Session limit · work');
     expect(v.countdown).toBe(`Resets in 16 min · at ${NOW + 16 * 60_000}`);
   });
@@ -134,27 +118,34 @@ describe('limitCardView', () => {
     expect(view({ resetsAt: 0 }).countdown).toBeNull();
   });
   it('names an unknown scope a usage limit', () => {
-    expect(view({ scope: 'unknown' }).heading).toBe('Usage limit');
+    expect(view({ scope: 'unknown' }).heading).toBe('Usage limit · every account');
   });
 
-  it('an Automatic chat says it carries on by itself and offers no move: it walks the accounts', () => {
+  it('an Automatic chat names every account, carries on by itself and offers no move', () => {
     const v = view({ resetsAt: NOW + 60_000 });
-    expect(v.next).toBe('Carries on by itself on the first account with credit.');
+    expect(v.heading).toBe('Session limit · every account');
+    expect(v.next).toBe('Carries on by itself on the first account back.');
     expect(v.moves).toEqual([]);
   });
-  it('a pinned chat says it stays on its account, and a move says plainly that it changes the chat', () => {
-    const v = view({ resetsAt: NOW + 60_000, accountLabel: 'work' }, { pinned: 'work' });
-    expect(v.next).toBe(
-      'This chat stays on work and carries on by itself when it has credit again.',
-    );
-    expect(v.moves).toEqual([{ id: 'home', label: 'home', text: 'Move this chat to home' }]);
+  it('a pinned chat offers Automatic, then each other account with usage left, never its own', () => {
+    const v = view({ resetsAt: NOW + 60_000 }, { pinned: 'work' });
+    expect(v.next).toBe('Set to work, so it waits for it.');
+    expect(v.moves.map((m) => m.id)).toEqual([null, 'home']);
   });
-  it('a pinned chat with no other account that has credit offers nothing to press', () => {
+  it('after a move the card names the new account and no longer offers it', () => {
+    const v = view(
+      {},
+      { pinned: 'home', rows: [row('claude', 'work', false), row('claude', 'home', true)] },
+    );
+    expect(v.heading).toBe('Session limit · home');
+    expect(v.moves.map((m) => m.id)).toEqual([null, 'work']);
+  });
+  it('a pinned chat offers no account that is itself out, only Automatic', () => {
     const v = view(
       {},
       { pinned: 'work', rows: [row('claude', 'work', true), row('claude', 'home', true)] },
     );
-    expect(v.moves).toEqual([]);
+    expect(v.moves.map((m) => m.id)).toEqual([null]);
     expect(v.providers).toEqual([]);
     expect(v.extraUsage).toBe(false);
   });
