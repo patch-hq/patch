@@ -43,7 +43,9 @@ type NotificationAction =
    * place from `url` — the release's own copy, named in the push — when there
    * is one; otherwise the Updates page, which reads the published build.
    */
-  | { type: 'install'; url?: string; version?: string };
+  | { type: 'install'; url?: string; version?: string }
+  /** A report (spec/09 § `patch_report`): the report screen, whatever the switches. */
+  | { type: 'report'; reportId: string };
 
 type DeepLinkRejectionReason =
   /** The URI yielded no word distinctive enough to look for in the text. */
@@ -180,6 +182,16 @@ export function resolveNotificationAction(
     if (typeof url !== 'string' || url.length === 0) return { action: { type: 'install' } };
     const version = /patch-([^/]+)\.apk$/.exec(url)?.[1];
     return { action: { type: 'install', url, ...(version ? { version } : {}) } };
+  }
+  if (data['kind'] === 'report') {
+    const reportId = data['reportId'];
+    // A report push without its id still came from a chat: open that.
+    return {
+      action:
+        typeof reportId === 'string' && reportId.length > 0
+          ? { type: 'report', reportId }
+          : chatAction(data),
+    };
   }
   const deepLink = data['deepLink'];
   if (typeof deepLink === 'string' && deepLink.length > 0) {

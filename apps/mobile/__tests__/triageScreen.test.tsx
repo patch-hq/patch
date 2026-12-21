@@ -1,12 +1,15 @@
-// Triage on the phone (spec/14 § Triage): the oldest waiting chat in full, a
-// reply box, Send marks it read and moves on; a late finisher joins the end.
+// Triage on the phone (spec/15 § Inbox, Reports and Triage): the oldest waiting
+// chat in full (its open report, else its last message), a reply box, Send marks
+// it read and its reports done and moves on; a late finisher joins the end.
 
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderRN, findHost, byTestId, hasText, actAsync, flush } from './testUtils/render';
 import TriageScreen from '../app/triage';
-import { type ChatEventEntry, type ChatRow, useChatStore } from '@patch/client';
+import { type ChatEventEntry, type ChatRow, useChatStore, useReportsStore } from '@patch/client';
+import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { api } from '../src/api/rest';
 import { seedChats } from '@patch/client/testing';
 
 const sent = vi.hoisted(() => [] as { chatId: string; text: string }[]);
@@ -20,6 +23,9 @@ vi.mock('../src/lib/outbox', () => ({
     sent.push({ chatId, text });
     return 'local';
   },
+}));
+vi.mock('../src/api/rest', () => ({
+  api: { markChatReportsDone: vi.fn(async () => ({ ids: [] })) },
 }));
 vi.mock('../src/api/ws', () => ({
   getWs: () => ({
@@ -67,6 +73,9 @@ beforeEach(() => {
   replays.length = 0;
   marked.length = 0;
   useChatStore.getState()._reset();
+  useReportsStore.getState()._reset();
+  __resetRouterMock();
+  vi.mocked(api.markChatReportsDone).mockClear();
   seedChats({ a: row('a', 'first chat', 10), b: row('b', 'second chat', 20) });
   useChatStore.setState({ timelines: { a: msg('Message from A'), b: msg('Message from B') } });
 });
@@ -81,7 +90,7 @@ describe('Triage screen', () => {
     await flush();
     expect(hasText(get(r, 'triage-title'), 'first chat')).toBe(true);
     expect(hasText(get(r, 'triage-card'), 'Message from A')).toBe(true);
-    expect(hasText(get(r, 'triage-count'), '2 waiting')).toBe(true);
+    expect(r.root.findAll((n) => n.props.testID === 'triage-count')).toHaveLength(0);
     expect(replays).toContain('a');
   });
 
@@ -95,7 +104,6 @@ describe('Triage screen', () => {
         timelines: { ...useChatStore.getState().timelines, c: msg('Message from C') },
       });
     });
-    expect(hasText(get(r, 'triage-count'), '3 waiting')).toBe(true);
     for (const name of ['second chat', 'third chat']) {
       await type(r, 'go ahead');
       await press(r, 'triage-send');
@@ -106,6 +114,49 @@ describe('Triage screen', () => {
     expect(sent.map((s) => s.chatId)).toEqual(['a', 'b', 'c']);
     expect(marked).toEqual([['a'], ['b'], ['c']]);
     expect(get(r, 'triage-empty')).toBeTruthy();
+  });
+
+  it("shows the chat's open report in place of its last message; Send marks it done", async () => {
+    useReportsStore.getState().apply({
+      type: 'reports.state',
+      open: [
+        { id: 'r1', chatId: 'a', title: 'Morning email', body: '3 to reply to', createdAt: 5 },
+      ],
+    });
+    const r = renderRN(<TriageScreen />);
+    mounted.push(r);
+    await flush();
+    expect(hasText(get(r, 'triage-report-title'), 'Morning email')).toBe(true);
+    expect(hasText(get(r, 'triage-card'), 'Message from A')).toBe(false);
+    await type(r, 'thanks');
+    await press(r, 'triage-send');
+    expect(api.markChatReportsDone).toHaveBeenCalledWith('a');
+    // The next chat has no report: replying to it touches no reports.
+    await type(r, 'ok');
+    await press(r, 'triage-send');
+    expect(api.markChatReportsDone).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when marking the reports done fails', async () => {
+    vi.mocked(api.markChatReportsDone).mockRejectedValueOnce(new Error('offline'));
+    useReportsStore.getState().apply({
+      type: 'reports.state',
+      open: [{ id: 'r1', chatId: 'a', title: 'Morning email', body: 'x', createdAt: 5 }],
+    });
+    const r = renderRN(<TriageScreen />);
+    mounted.push(r);
+    await flush();
+    await type(r, 'thanks');
+    await press(r, 'triage-send');
+    expect(hasText(get(r, 'triage-error'), 'Mark done failed for first chat: offline')).toBe(true);
+  });
+
+  it('Open chat in the header opens the current chat', async () => {
+    const r = renderRN(<TriageScreen />);
+    mounted.push(r);
+    await flush();
+    await press(r, 'triage-open-chat');
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/a');
   });
 
   it('does not send an empty reply', async () => {

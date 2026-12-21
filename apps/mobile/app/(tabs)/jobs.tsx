@@ -163,6 +163,7 @@ function normalise(raw: Array<Record<string, unknown>>): JobShape[] {
 export default function Jobs(): React.ReactElement {
   const router = useRouter();
   const triageOn = useExperimental('experimentalTriage');
+  const inboxOn = useExperimental('experimentalInbox');
   const colors = useTheme();
   // The status-bar strip matches this screen's white top bar (spec/15 § Safe area).
   useRaisedStatusBar();
@@ -330,6 +331,26 @@ export default function Jobs(): React.ReactElement {
         <Text style={{ ...typography.title, color: colors.ink, flex: 1 }}>Jobs</Text>
         {view === 'jobs' ? (
           <>
+            {inboxOn ? (
+              <Pressable
+                onPress={() => router.push('/inbox' as Href)}
+                testID="inbox-open"
+                accessibilityRole="button"
+                accessibilityLabel="Inbox"
+                style={{
+                  paddingVertical: space.xs,
+                  paddingHorizontal: space.sm,
+                  marginRight: space.sm,
+                  borderRadius: radii.md,
+                  borderWidth: 1,
+                  borderColor: colors.divider,
+                }}
+              >
+                <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
+                  Inbox
+                </Text>
+              </Pressable>
+            ) : null}
             {triageOn ? (
               <Pressable
                 onPress={() => router.push('/triage' as Href)}
