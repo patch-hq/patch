@@ -55,4 +55,12 @@ describe('linkSkillTokens — code, links and punctuation', () => {
       '~/plant x/plant /plant/x /planter /plant-x',
     );
   });
+  it('keeps a run of indented code lines together', () => {
+    expect(linkSkillTokens('\n    one\n    /plant\nback /plant', known)).toBe(
+      `\n    one\n    /plant\nback ${link('plant')}`,
+    );
+  });
+  it('treats a lone backtick as text, so a skill after it still links', () => {
+    expect(linkSkillTokens('a ` b /plant', known)).toBe(`a \` b ${link('plant')}`);
+  });
 });
