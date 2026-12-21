@@ -3,8 +3,8 @@
 // which hosts are connected, never what a chat is doing.
 
 import type { JSX } from 'react';
-import { RefreshCw, Unplug } from 'lucide-react';
 import { hostBanner } from '@patch/wire';
+import { Banner } from './Banner.js';
 import { formatClock } from '../lib/formatDateTime.js';
 import { type ChatRow } from '@patch/client';
 
@@ -13,16 +13,8 @@ export function ChatHostBanner({ row }: { row: ChatRow }): JSX.Element | null {
   if (!banner) return null;
   const updating = banner.kind === 'updating';
   return (
-    <div
-      className={`host-banner ${updating ? 'updating' : 'offline'}`}
-      data-testid="host-banner"
-      role="status"
-    >
-      <span className="hb-icon">
-        {updating ? <RefreshCw size={14} aria-hidden /> : <Unplug size={14} aria-hidden />}
-      </span>
-      <span className="hb-text">{banner.title}</span>
-      <span className="hb-sub">{banner.detail}</span>
-    </div>
+    <Banner tone={updating ? 'info' : 'warn'} className="banner-chat" testId="host-banner">
+      <b>{banner.title}</b> {banner.detail}
+    </Banner>
   );
 }

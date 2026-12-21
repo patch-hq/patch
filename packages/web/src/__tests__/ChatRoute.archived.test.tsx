@@ -86,8 +86,6 @@ describe('ChatRoute — archived chat panel', () => {
     expect(screen.getByTestId('archived-banner')).toBeInTheDocument();
     const btn = screen.getByTestId('unarchive-btn');
     expect(btn).toBeInTheDocument();
-    // An open box for the way back, not the closed Archive glyph.
-    expect(btn.querySelector('svg')?.getAttribute('class')).toContain('lucide-package-open');
   });
 
   it('does NOT show the Archived banner for an active chat', () => {

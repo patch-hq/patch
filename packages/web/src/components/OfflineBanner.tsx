@@ -5,6 +5,7 @@
 
 import type { JSX } from 'react';
 import { usePresenceStore, usePreference } from '@patch/client';
+import { Banner } from './Banner.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 export function OfflineBanner(): JSX.Element | null {
@@ -17,30 +18,34 @@ export function OfflineBanner(): JSX.Element | null {
   const unreachable = connection !== 'connected' && failedAttempts > 0;
   if (updateNeeded !== null) {
     return (
-      <div className="offline-banner" data-testid="update-needed-banner" role="alert">
-        <span>{updateNeeded === 'shell' ? 'Update Patch' : 'Update needed'}</span>
-      </div>
+      <Banner tone="warn" className="banner-shell" testId="update-needed-banner">
+        {updateNeeded === 'shell' ? 'Update Patch' : 'Update needed'}
+      </Banner>
     );
   }
   if (!unreachable) return null;
   return (
-    <div className="offline-banner" data-testid="offline-banner" role="status">
-      <span>
-        {restarting
-          ? `Restarting${autoUpdate && restarting.version ? ` into ${restarting.version}` : ''}`
-          : 'Reconnecting…'}
-      </span>
-      {/* A server restart is expected and resolves itself: nothing to diagnose. */}
-      {restarting ? null : (
-        <button
-          type="button"
-          className="banner-diagnose"
-          data-testid="offline-diagnose"
-          onClick={() => setDiagnosticsOpen(true)}
-        >
-          Diagnose
-        </button>
-      )}
-    </div>
+    <Banner
+      tone="warn"
+      className="banner-shell"
+      testId="offline-banner"
+      actions={
+        // A server restart is expected and resolves itself: nothing to diagnose.
+        restarting ? null : (
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="offline-diagnose"
+            onClick={() => setDiagnosticsOpen(true)}
+          >
+            Diagnose
+          </button>
+        )
+      }
+    >
+      {restarting
+        ? `Restarting${autoUpdate && restarting.version ? ` into ${restarting.version}` : ''}`
+        : 'Reconnecting…'}
+    </Banner>
   );
 }

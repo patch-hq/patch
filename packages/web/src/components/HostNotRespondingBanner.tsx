@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type JSX } from 'react';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
+import { Banner } from './Banner.js';
 import { useRestartLocalHost } from './HostOfflineBanner.js';
 
 export function HostNotRespondingBanner(): JSX.Element | null {
@@ -16,19 +17,23 @@ export function HostNotRespondingBanner(): JSX.Element | null {
   }, [bridge]);
   if (responding || restart === null) return null;
   return (
-    <div className="daemon-offline-banner" data-testid="host-not-responding-banner" role="alert">
-      <span className="dot" aria-hidden />
-      <span>Host not responding</span>
-      <button
-        type="button"
-        className="banner-diagnose"
-        data-testid="host-not-responding-restart"
-        disabled={restart.busy}
-        onClick={restart.run}
-      >
-        {restart.busy ? 'Restarting…' : 'Restart'}
-      </button>
-      {restart.error ? <span>{restart.error}</span> : null}
-    </div>
+    <Banner
+      tone="warn"
+      className="banner-shell"
+      testId="host-not-responding-banner"
+      actions={
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="host-not-responding-restart"
+          disabled={restart.busy}
+          onClick={restart.run}
+        >
+          {restart.busy ? 'Restarting…' : 'Restart'}
+        </button>
+      }
+    >
+      Host not responding{restart.error ? ` · ${restart.error}` : ''}
+    </Banner>
   );
 }

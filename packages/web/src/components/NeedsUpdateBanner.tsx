@@ -5,6 +5,7 @@
 import { usePresenceStore, usePreference } from '@patch/client';
 import { useState, type JSX } from 'react';
 import { updateNotice } from '@patch/wire';
+import { Banner } from './Banner.js';
 import { api } from '../api/rest.js';
 import { sendToHost } from '../routes/settings/hostWrite.js';
 
@@ -33,27 +34,30 @@ export function NeedsUpdateBanner(): JSX.Element | null {
     }
   };
   return (
-    <div className="needs-update-banners" data-testid="needs-update-banner" role="alert">
-      <div className="needs-update-banner" data-testid="needs-update">
-        <span className="dot" aria-hidden />
-        <span>
-          {notice.lines.map((line) => (
-            <span key={line} style={{ display: 'block' }}>
-              {line}
-            </span>
-          ))}
-          {failure}
-        </span>
+    <Banner
+      tone="warn"
+      className="banner-shell"
+      testId="needs-update-banner"
+      actions={
         <button
           type="button"
-          className="needs-update-button"
+          className="btn btn-sm"
           data-testid="needs-update-button"
           disabled={busy}
           onClick={apply}
         >
           {busy ? 'Updating…' : 'Try again'}
         </button>
-      </div>
-    </div>
+      }
+    >
+      <span data-testid="needs-update">
+        {notice.lines.map((line) => (
+          <span key={line} style={{ display: 'block' }}>
+            {line}
+          </span>
+        ))}
+        {failure}
+      </span>
+    </Banner>
   );
 }

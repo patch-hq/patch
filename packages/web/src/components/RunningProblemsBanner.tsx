@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { useChatStore } from '@patch/client';
+import { Banner } from './Banner.js';
 
 const PROBLEM_TEXT = { process: "Can't list background processes" } as const;
 
@@ -10,9 +11,9 @@ export function RunningProblemsBanner({ chatId }: { chatId: string }): JSX.Eleme
   return (
     <>
       {problems.map((p) => (
-        <div key={p.kind} className="archived-banner" data-testid="running-problem" role="status">
+        <Banner key={p.kind} tone="warn" className="banner-chat" testId="running-problem">
           {`${PROBLEM_TEXT[p.kind]}: ${p.message}`}
-        </div>
+        </Banner>
       ))}
     </>
   );
