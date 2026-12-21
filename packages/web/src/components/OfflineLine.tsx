@@ -16,14 +16,16 @@ export function OfflineLine(): JSX.Element | null {
       actions={waiting > 0 ? <span>{waiting} waiting to send</span> : false}
     >
       {label === CANT_REACH_LABEL ? (
-        <button
-          type="button"
-          className="banner-link"
+        <a
+          href="/settings/server"
           data-testid="offline-diagnose"
-          onClick={() => openPath('/settings/server')}
+          onClick={(e) => {
+            e.preventDefault();
+            openPath('/settings/server');
+          }}
         >
           {label}
-        </button>
+        </a>
       ) : (
         label
       )}
