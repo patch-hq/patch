@@ -40,7 +40,7 @@ test.describe('Manager chat — Auto manager', () => {
     await page.getByTestId('manager-options-toggle').click();
     const panel = page.getByTestId('manager-options-panel');
     await expect(panel).toBeVisible();
-    await expect(panel.getByTestId('settings-manager-prompts')).toBeVisible();
+    await expect(panel.getByTestId('prompt-agent.manager-prompt')).toBeVisible();
     await expect(panel.getByTestId('special-thread-model')).toBeVisible();
     await page.screenshot({ path: 'test-results/manager-options-open.png' });
 
