@@ -13,6 +13,7 @@ import { useRouter } from 'expo-router';
 import {
   VOICE_MATCH_LEVELS,
   VOICE_PROFILES_MAX,
+  promptTextById,
   voicePersonPrompt,
   type RecentVoice,
   type VoiceProfile,
@@ -289,7 +290,10 @@ export function VoicePersonEditor({ id }: { id: string }): React.ReactElement {
   const router = useRouter();
   const preferences = usePreference((p) => p);
   const profile = preferences.voiceProfiles.find((p) => p.id === id) ?? null;
-  const initial = profile === null ? '' : voicePersonPrompt(profile, preferences.voiceGuestPrompt);
+  const initial =
+    profile === null
+      ? ''
+      : voicePersonPrompt(profile, promptTextById('voice.guest', preferences.promptOverrides));
   const [draft, setDraft] = React.useState(initial);
   const [saving, setSaving] = React.useState(false);
   const [problem, setProblem] = React.useState<string | null>(null);
