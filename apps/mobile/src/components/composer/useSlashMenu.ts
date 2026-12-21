@@ -58,7 +58,7 @@ export function useSlashMenu({
   const router = useRouter();
   const pressed = React.useRef(false);
 
-  const activeToken = activeSlashToken(body, cursorPos);
+  const activeToken = d.selecting ? null : activeSlashToken(body, cursorPos);
   const slashQuery = activeToken?.query ?? null;
   const slashActive = activeToken !== null;
 
