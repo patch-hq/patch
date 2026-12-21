@@ -10,6 +10,7 @@
 // edit permission requests open the diff rail (ws.ts dispatch) as before.
 
 import type { JSX } from 'react';
+import { CardActions } from './CardActions.js';
 import { useEffect } from 'react';
 import { Check, X } from 'lucide-react';
 import { useVoiceStore } from '../stores/voiceStore.js';
@@ -63,10 +64,10 @@ export function VoicePermissionBanner({
       <div className="vp-voicehint" data-testid="voice-permission-voicehint">
         say <strong>yes</strong> / <strong>no</strong>
       </div>
-      <div className="vp-buttons">
+      <CardActions>
         <button
           type="button"
-          className="vp-deny"
+          className="btn btn-lg"
           data-testid="voice-permission-deny"
           onClick={() => {
             onRespond(permission.requestId, false);
@@ -77,7 +78,7 @@ export function VoicePermissionBanner({
         </button>
         <button
           type="button"
-          className="vp-approve"
+          className="btn btn-lg btn-primary"
           data-testid="voice-permission-approve"
           onClick={() => {
             onRespond(permission.requestId, true);
@@ -86,7 +87,7 @@ export function VoicePermissionBanner({
         >
           <Check size={14} aria-hidden /> Approve
         </button>
-      </div>
+      </CardActions>
     </div>
   );
 }

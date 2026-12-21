@@ -305,32 +305,6 @@
   color: var(--ink-3);
   white-space: nowrap;
 }
-.vp-buttons {
-  display: flex;
-  gap: 8px;
-  flex: 0 0 auto;
-}
-.vp-approve,
-.vp-deny {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border-radius: var(--radius);
-  padding: 7px 14px;
-  cursor: pointer;
-  font-size: var(--text-min);
-}
-.vp-approve {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 0;
-}
-.vp-deny {
-  background: var(--bg-soft);
-  color: var(--ink-2);
-  border: 1px solid var(--line);
-}
-
 .incoming-call-avatar {
   position: relative;
   width: 72px;

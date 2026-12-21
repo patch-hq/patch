@@ -589,13 +589,6 @@ button.view-file-download {
 .hook-block-use-suggestion {
   margin-top: 6px;
 }
-.hook-block-actions {
-  display: flex;
-  gap: 8px;
-  justify-content: flex-end;
-  margin-top: 10px;
-}
-
 /* A tool result whose body stayed in the blob store (spec/04 § History —
    blobs). Replay sends the preview and the size; the rest arrives only if
    someone asks for it, because most of these rows are never opened. */

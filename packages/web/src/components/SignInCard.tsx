@@ -5,6 +5,7 @@
 // actions; a typed message ends the hand-off too (the composer says so).
 
 import type { JSX } from 'react';
+import { CardActions } from './CardActions.js';
 import { useBrowserHandoffStore } from '@patch/client';
 import { driveState, siteOf, viewedTab } from '../lib/browserHandoff.js';
 import { expandBrowser } from '../lib/browserLayout.js';
@@ -31,10 +32,10 @@ export function SignInCard({ chatId }: { chatId: string }): JSX.Element | null {
           {handoff.reason}
         </div>
       </div>
-      <div className="si-acts">
+      <CardActions>
         <button
           type="button"
-          className="si-btn primary"
+          className="btn btn-lg btn-primary"
           data-testid="signin-open"
           onClick={() => expandBrowser(chatId)}
         >
@@ -42,7 +43,7 @@ export function SignInCard({ chatId }: { chatId: string }): JSX.Element | null {
         </button>
         <button
           type="button"
-          className="si-btn"
+          className="btn btn-lg"
           data-testid="signin-done"
           onClick={() =>
             sendBrowser({
@@ -55,7 +56,7 @@ export function SignInCard({ chatId }: { chatId: string }): JSX.Element | null {
         >
           Done
         </button>
-      </div>
+      </CardActions>
     </div>
   );
 }
