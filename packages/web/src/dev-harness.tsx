@@ -2641,6 +2641,14 @@ useChatStore.setState((s) => ({
         at: 0,
       },
       { seq: 1, kind: 'message', role: 'assistant', content: 'Looking at the photo now.', at: 0 },
+      {
+        seq: 2,
+        kind: 'message',
+        role: 'user',
+        content:
+          'Run /a-very-long-skill-name-that-keeps-going-well-past-the-width-of-a-phone-bubble-without-a-break, then see [the /plant doc](https://example.test) and:\n\n~~~\n/plant\n~~~',
+        at: 0,
+      },
     ],
     chat_tool_image: [
       {

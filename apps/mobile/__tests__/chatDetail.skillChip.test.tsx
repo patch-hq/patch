@@ -178,4 +178,21 @@ describe('Skill chips in sent messages', () => {
     await actAsync(flush);
     expect(skillsMock).toHaveBeenCalledTimes(1);
   });
+
+  it('a tap while the skills list is loading opens the file once it arrives', async () => {
+    let answer: (v: unknown) => void = () => {};
+    skillsMock.mockReturnValue(new Promise((r) => (answer = r)));
+    const r = renderRN(chip('process-bits'));
+    actSync(() => findHost(r.root, byTestId('msg-skill-chip')).props.onPress());
+    expect(routerMock.push).not.toHaveBeenCalled();
+    await actAsync(async () => {
+      answer({ skills: ['process-bits'], paths: { 'process-bits': SKILL_PATH } });
+      await flush();
+    });
+    expect(routerMock.push).toHaveBeenCalledTimes(1);
+    expect(routerMock.push).toHaveBeenCalledWith({
+      pathname: '/hosts/[hostId]/edit',
+      params: { hostId: 'h1', path: SKILL_PATH },
+    });
+  });
 });

@@ -9,7 +9,7 @@ import { Sparkles } from 'lucide-react-native';
 import { errorCopy } from '@patch/wire';
 import { skillLabel } from '@patch/client';
 import { useOpenSkill } from '../lib/useSkillFiles';
-import { fonts, skillChipColors, useTheme } from '../lib/theme';
+import { fonts, radii, skillChipColors, useTheme } from '../lib/theme';
 import { useUiStore } from '../stores/uiStore';
 
 /** The chat whose folder resolves a sent message's skill names. */
@@ -23,10 +23,25 @@ export function SkillChip({ name }: { name: string }): React.ReactElement {
   const chip = skillChipColors(useTheme());
   const { open, reason } = useOpenSkill(chatId, name);
   const label = skillLabel(name);
-  const onPress = (): void => {
-    if (open) open();
-    else if (reason !== null)
+  const act = React.useCallback((): boolean => {
+    if (open) {
+      open();
+      return true;
+    }
+    if (reason !== null) {
       useUiStore.getState().pushError(errorCopy.title('openSkillFailed'), { detail: reason });
+      return true;
+    }
+    return false;
+  }, [open, reason]);
+  // A tap while the skills list is still loading is kept and carried out when
+  // the answer arrives, rather than dropped.
+  const waiting = React.useRef(false);
+  React.useEffect(() => {
+    if (waiting.current && act()) waiting.current = false;
+  }, [act]);
+  const onPress = (): void => {
+    if (!act()) waiting.current = true;
   };
   return (
     <Pressable
@@ -36,17 +51,19 @@ export function SkillChip({ name }: { name: string }): React.ReactElement {
       accessibilityLabel={`Open skill ${label}`}
       hitSlop={6}
       // An inline View inside a line of Text sits on the line's bottom edge;
-      // the small negative offset puts its text on the words' baseline.
+      // nudging it down puts its text on the words' baseline.
       style={{ transform: [{ translateY: 4 }] }}
     >
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
+          maxWidth: '100%',
           gap: 5,
           paddingLeft: 8,
           paddingRight: 10,
-          borderRadius: chip.radius,
+          // Fully round on one line; a wrapped long name reads as a rounded box.
+          borderRadius: radii.lg,
           borderWidth: 1,
           borderColor: chip.border,
           backgroundColor: chip.raised,
@@ -54,7 +71,13 @@ export function SkillChip({ name }: { name: string }): React.ReactElement {
       >
         <Sparkles size={14} color={chip.text} />
         <Text
-          style={{ color: chip.text, fontFamily: fonts.bodyMedium, fontSize: 16, lineHeight: 22 }}
+          style={{
+            color: chip.text,
+            fontFamily: fonts.bodyMedium,
+            fontSize: 16,
+            lineHeight: 22,
+            flexShrink: 1,
+          }}
         >
           {label}
         </Text>
