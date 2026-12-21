@@ -3966,10 +3966,11 @@ if (new URLSearchParams(window.location.search).get('hosts') === 'two') {
   usePresenceStore.getState().setHostFolders('d2', ['/Users/dev/code'], []);
 }
 
-// The fixtures seed more timelines than a surface keeps, and no history source backs them: a fixture chat
-// always counts as shown, so none is dropped from memory.
+// The fixtures seed more timelines than a surface keeps, and no history source backs them: while they
+// load every chat counts as shown, then each is shown in turn and the full set is put back.
 const fixtureTimelines = useChatStore.getState().timelines;
-chatPlatform().isShown = (id) => id in fixtureTimelines || surfaceShown(id);
+chatPlatform().isShown = surfaceShown;
+for (const id of Object.keys(fixtureTimelines)) useChatStore.getState().show(id);
 useChatStore.setState({ timelines: fixtureTimelines });
 
 // Which thread to show in the main panel (default: the Manager).
@@ -4041,6 +4042,31 @@ else if (params.get('counts') !== 'route') {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
+    );
+  }) as typeof window.fetch;
+}
+
+// The harness is its own server for settings: the account it seeded, with nothing linked.
+{
+  const prevFetch = window.fetch.bind(window);
+  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const path = new URL(url, window.location.origin).pathname;
+    if ((init?.method ?? 'GET') !== 'GET' || path !== '/api/settings') {
+      return prevFetch(input, init);
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          account: null,
+          devices: [],
+          push: { tokenCount: 0 },
+          daemon: { registered: true, status: 'online', lastConnectedAt: null },
+          projectFolders: [],
+          preferences: usePreferencesStore.getState().preferences,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      ),
     );
   }) as typeof window.fetch;
 }

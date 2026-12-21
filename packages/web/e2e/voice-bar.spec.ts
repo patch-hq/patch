@@ -22,7 +22,10 @@ async function act(page: Page, store: '__voiceStore' | '__store', fn: string, ..
 const elsewhere = (page: Page) =>
   page.evaluate(() => {
     const layout = (window as unknown as Record<string, Store>)['__layoutStore']!;
-    layout.getState()['_reset']!();
+    (layout as unknown as { setState(s: unknown, replace: boolean): void }).setState(
+      (layout as unknown as { getInitialState(): unknown }).getInitialState(),
+      true,
+    );
   });
 const status = (page: Page, name: string) =>
   page.getByTestId('voice-bar-status').and(page.getByRole('img', { name, exact: true }));
