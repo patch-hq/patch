@@ -1325,8 +1325,7 @@ position and answers `host.inbox_ack`. A message that starts a turn counts as
 applied once the host has accepted it (`chat.input_ack`), not when the turn
 ends. A position it has already applied is only acknowledged again; a message
 it cannot apply is reported in the chat. Every `chat.state` the host sends carries `inboxApplied {epoch, through}`, the highest position applied when the frame was made; once a position that changes a chat's archive, pin, snooze or hide is applied or refused, the host sends that chat's `chat.state` again so the server hears the outcome. Numbering of a chat's entries comes
-from the host's own log; a host taking over a chat (Manager home)
-continues from the server's high-water mark, read once at the handover.
+from the host's own log; a host taking over a chat continues from `nextSeq` in `chat.moved`.
 
 A turn runs with the link down: its events wait in the outbox, which survives a
 host restart. Live streaming (text deltas, tool progress) is not durable and does
