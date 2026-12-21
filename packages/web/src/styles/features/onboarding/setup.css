@@ -11,7 +11,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--space-xl);
   background: var(--scrim);
 }
 .conn-diagnostics-card {
@@ -24,12 +24,12 @@
   padding: 28px;
 }
 .conn-diagnostics-card h1 {
-  margin: 0 0 16px;
+  margin: 0 0 var(--space-lg);
   font-size: 22px;
   color: var(--ink);
 }
 .conn-diagnostics-running {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-md);
   color: var(--ink-3);
   font-size: var(--text-min);
 }
@@ -43,8 +43,8 @@
 .conn-diagnostics-checks li {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 2px 12px;
-  padding: 10px 12px;
+  gap: 2px var(--space-md);
+  padding: 10px var(--space-md);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius);
 }
@@ -81,7 +81,7 @@
   background: var(--bg-soft);
   color: var(--ink);
   border: 1px solid var(--line);
-  padding: 8px 16px;
+  padding: var(--space-sm) var(--space-lg);
   border-radius: var(--radius);
   font: inherit;
   font-size: var(--text-min);
@@ -101,9 +101,9 @@
 .gs-card {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 6px 4px 6px 10px;
+  gap: var(--space-sm);
+  margin: var(--space-xs) var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 6px var(--space-xs) 6px 10px;
   border-radius: var(--radius);
   font-size: var(--text-min);
   color: var(--ink-2);
@@ -144,7 +144,7 @@
   border: 0;
   background: none;
   color: var(--ink-3);
-  padding: 4px;
+  padding: var(--space-xs);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
@@ -172,7 +172,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   border-bottom: 1px solid var(--line);
   font-weight: 600;
 }
@@ -180,8 +180,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: var(--space-md);
+  padding: var(--space-md) var(--space-lg);
   font-size: var(--text-sm);
 }
 .gs-row + .gs-row {
@@ -193,13 +193,13 @@
 .gs-row-title {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   min-width: 0;
 }
 .gs-row-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   flex: none;
 }
 .gs-tick,
@@ -230,7 +230,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   max-width: 320px;
   z-index: calc(var(--z-overlay) + 50);
 }
@@ -239,7 +239,7 @@
 }
 .tz-offer-buttons {
   display: flex;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 
 /* First-use setup window (components/FeatureSetupModal.tsx, spec/07 § First use). */
@@ -257,10 +257,7 @@
 }
 .fs-modal h2 {
   margin: 0;
-  font:
-    500 24px/1.2 'Fraunces Variable',
-    Georgia,
-    serif;
+  font: 500 24px/1.2 var(--font-display);
   font-variation-settings:
     'opsz' 144,
     'SOFT' 30;
@@ -272,9 +269,9 @@
 .fs-choice {
   display: grid;
   grid-template-columns: 18px 1fr;
-  gap: 12px;
+  gap: var(--space-md);
   align-items: start;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   border: 1px solid var(--line);
   border-radius: 12px;
   cursor: pointer;
@@ -306,7 +303,7 @@
   box-sizing: border-box;
   width: 100%;
   margin-top: 10px;
-  padding: 8px 10px;
+  padding: var(--space-sm) 10px;
   font: inherit;
   font-size: var(--text-min);
   color: var(--ink);
@@ -318,9 +315,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
   margin: 0 -28px;
-  padding: 16px 28px 0;
+  padding: var(--space-lg) 28px 0;
   border-top: 1px solid var(--line);
 }
 .fs-later {

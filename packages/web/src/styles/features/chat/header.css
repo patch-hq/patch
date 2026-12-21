@@ -4,9 +4,9 @@
   container: chat-bar / inline-size;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   min-height: 44px;
-  padding: 0 12px 0 20px;
+  padding: 0 var(--space-md) 0 20px;
   border-bottom: 1px solid var(--line);
 }
 .chat-bar-actions {
@@ -74,7 +74,7 @@
      centred regardless of how wide the crumb or the action group is. */
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-lg);
 }
 /* Far-left zone: Back / Forward alone. The ZONE carries the `1 1 0` share
    that keeps the title optically centred, so the nav controls sit inside it
@@ -90,7 +90,7 @@
      narrow viewports squeezing it to zero. */
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   /* NOT `overflow: hidden`: this zone only ever holds `.nav-history` (the
      crumb that once lived here, and needed the clip for its ellipsis, moved
      under the title). With it, `.nav-history`'s own -12px pull-back (below)
@@ -118,7 +118,7 @@
   display: flex;
   align-items: baseline;
   justify-content: center;
-  gap: 12px;
+  gap: var(--space-md);
   min-width: 0;
   /* 100% plus the side padding below, which the negative margin hands back: a
      plain 100% clipped every title 6px short of fitting, so it always ended in
@@ -246,7 +246,7 @@
 .head-menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   padding: 6px 10px;
   text-align: left;
   background: transparent;
@@ -291,7 +291,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-sm);
   background: none;
   border: 0;
   padding: 0;
@@ -359,7 +359,7 @@
   min-width: 36px;
   height: 36px;
   border-radius: 18px;
-  gap: 4px;
+  gap: var(--space-xs);
   padding: 0 9px;
   font-size: var(--text-min);
   display: flex;
@@ -380,7 +380,7 @@
 .thinking-dots {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   height: 1em;
 }
 .thinking-dots span {
@@ -476,7 +476,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
@@ -513,7 +513,7 @@
   gap: 6px;
   width: auto;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
   background: transparent;
   border: 0;
   border-radius: 7px;
@@ -540,7 +540,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 4px 16px;
+  padding: var(--space-xs) var(--space-lg);
   background: var(--call-bg);
   color: var(--call-ink);
   font-size: var(--text-min);
@@ -586,22 +586,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 16px;
+  padding: 6px var(--space-lg);
   font-size: var(--text-min);
 }
 .manager-bar-options {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   background: none;
   border: 0;
   color: inherit;
   font: inherit;
   cursor: pointer;
-  padding: 4px 0;
+  padding: var(--space-xs) 0;
 }
 .manager-bar-panel {
   max-height: 50vh;
   overflow-y: auto;
-  padding: 0 16px 12px;
+  padding: 0 var(--space-lg) var(--space-md);
 }

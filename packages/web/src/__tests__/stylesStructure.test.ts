@@ -92,6 +92,63 @@ describe('src/styles is one system', () => {
     expect(raw.map(({ file, value }) => `${file}: border-radius ${value}`)).toEqual([]);
   });
 
+  // Spacing that lands on the scale (4 · 8 · 12 · 16 · 24 · 32 · 48) takes its
+  // --space token. The rest is off the scale: it may only shrink.
+  describe('spacing', () => {
+    const SCALE = new Set([4, 8, 12, 16, 24, 32, 48]);
+    const OFF_SCALE_LITERALS_MAX = 1172;
+    const literals = declarations('(?:padding|margin|gap|row-gap|column-gap)(?:-[a-z-]+)?')
+      .filter(({ value }) => !/calc\(|env\(/.test(value))
+      .flatMap(({ file, value }) =>
+        [...value.matchAll(/(?<![\w.-])(\d+)px\b/g)].map((m) => ({ file, px: Number(m[1]) })),
+      );
+
+    it('uses the space tokens where the scale has the size', () => {
+      expect(
+        literals.filter(({ px }) => SCALE.has(px)).map(({ file, px }) => `${file}: ${px}px`),
+      ).toEqual([]);
+    });
+
+    it('does not add spacing literals that are off the scale', () => {
+      expect(literals.filter(({ px }) => px !== 0 && !SCALE.has(px)).length).toBeLessThanOrEqual(
+        OFF_SCALE_LITERALS_MAX,
+      );
+    });
+  });
+
+  it('names fonts through the --font tokens, not families typed in again', () => {
+    const raw = [...declarations('font-family'), ...declarations('font')].filter(({ value }) =>
+      /['"]/.test(value),
+    );
+    expect(raw.map(({ file, value }) => `${file}: ${value}`)).toEqual([]);
+  });
+
+  // base/focus.css rings anything tabbable. A control restates it only to inset
+  // the ring (a negative offset, where its parent clips it) or because the global
+  // rule skips it: a text field, or the track a hidden checkbox draws for.
+  it('restates the focus ring only where the global one does not apply', () => {
+    const rules = files
+      .filter((f) => f !== 'base/focus.css')
+      .flatMap((f) =>
+        [
+          ...withoutComments(readStylesheet(f)).matchAll(
+            /([^{}]+):focus-visible([^{}]*)\{([^{}]*)\}/g,
+          ),
+        ]
+          .filter((m) => /outline:\s*2px solid var\(--accent\)/.test(m[3] as string))
+          .map((m) => ({
+            f,
+            selector: `${m[1]}:focus-visible${m[2]}`.trim(),
+            body: m[3] as string,
+          })),
+      )
+      .filter(
+        ({ selector, body }) =>
+          !/outline-offset:\s*-/.test(body) && !/input|textarea|select/.test(selector),
+      );
+    expect(rules.map(({ f, selector }) => `${f}: ${selector}`)).toEqual([]);
+  });
+
   // Colours belong in tokens/color.css, where they theme; a literal in a
   // component cannot follow dark mode. A shade of a token is
   // `color-mix(in srgb, var(--token) N%, transparent)`.

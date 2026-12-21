@@ -4,7 +4,7 @@
    rest are a page away. */
 .new-chat-usage {
   border-top: 1px solid var(--line-soft);
-  padding-top: 16px;
+  padding-top: var(--space-lg);
   display: grid;
   gap: 10px;
 }
@@ -12,7 +12,7 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .new-chat-usage-title {
   margin: 0;
@@ -23,7 +23,7 @@
 .new-chat-usage-pager {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-3);
 }
@@ -50,7 +50,7 @@
   row-gap: 6px;
   border: 1px solid var(--line-soft);
   border-radius: 14px;
-  padding: 10px 14px 12px;
+  padding: 10px 14px var(--space-md);
   background: var(--bg-panel);
   color: var(--ink-2);
   font-size: var(--text-min);
@@ -70,7 +70,7 @@
 .new-chat-usage-name {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: var(--space-sm);
   color: var(--ink);
   font-weight: 500;
   min-width: 0;
@@ -162,7 +162,7 @@
   align-self: stretch;
   width: 100%;
   box-sizing: border-box;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--bg-elevated);
@@ -174,7 +174,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
+  gap: var(--space-xs) var(--space-md);
 }
 .rate-limit-headline {
   /* Grows, so the reset time sits right beside the retry icon rather than
@@ -211,7 +211,7 @@
   color: var(--ink-3);
 }
 .limit-menu button {
-  padding: 8px 12px;
+  padding: var(--space-sm) var(--space-md);
   font-size: var(--text-min);
 }
 .limit-auto {
@@ -219,7 +219,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   color: var(--ink-3);
   cursor: pointer;
 }
@@ -275,7 +275,7 @@ button.chat-usage-crumb:hover {
   min-width: 40px;
   height: 40px;
   padding: 0 6px;
-  gap: 4px;
+  gap: var(--space-xs);
   color: var(--ink-3);
   font-size: var(--text-min);
   font-variant-numeric: tabular-nums;
@@ -317,10 +317,10 @@ button.chat-usage-crumb:hover {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
-  padding: 12px 14px;
+  padding: var(--space-md) 14px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-md);
 }
 .usage-pop-section h4 {
   margin: 0;

@@ -72,8 +72,8 @@ export function readStylesheet(path: string): string {
 let resolved: string | null = null;
 
 /**
- * `readAppCss()` with every scale token (tokens/scale.css: type, fonts, radii,
- * layers) replaced by its value, and integer `calc()`s on layers folded. For
+ * `readAppCss()` with every scale token (tokens/scale.css: type, fonts, layers;
+ * the generated radii and spacing) replaced by its value, and integer `calc()`s on layers folded. For
  * tests that check what a rule resolves to — a font face, a size, a stacking
  * order — rather than which token it names. Colour tokens are left alone: they
  * differ per theme, so they have no single value to substitute.
@@ -81,8 +81,13 @@ let resolved: string | null = null;
 export function readAppCssResolved(): string {
   if (resolved !== null) return resolved;
   const scale = new Map<string, string>();
-  for (const m of readStylesheet('tokens/scale.css').matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)) {
+  const declarations = /^\s*(--[\w-]+):\s*([^;]+);/gm;
+  for (const m of readStylesheet('tokens/scale.css').matchAll(declarations)) {
     scale.set(m[1] as string, (m[2] as string).trim());
+  }
+  for (const m of readStylesheet('tokens/tokens.generated.css').matchAll(declarations)) {
+    if (/^--(radius|space)/.test(m[1] as string))
+      scale.set(m[1] as string, (m[2] as string).trim());
   }
   resolved = readAppCss()
     .replace(/var\((--[\w-]+)\)/g, (whole, name: string) => scale.get(name) ?? whole)

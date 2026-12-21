@@ -20,7 +20,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  padding: 12px 16px;
+  padding: var(--space-md) var(--space-lg);
   font-size: var(--text-min);
   color: var(--ink);
   text-align: left;
@@ -40,8 +40,8 @@
 .mm-setup-head {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-xs);
 }
 .mm-setup-head b {
   flex: 1;
@@ -91,6 +91,6 @@
 .mm-setup-acts {
   display: flex;
   justify-content: flex-end;
-  gap: 8px;
+  gap: var(--space-sm);
   margin-top: 10px;
 }

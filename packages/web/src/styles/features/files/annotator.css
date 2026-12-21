@@ -19,8 +19,8 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
+  gap: var(--space-lg);
+  padding: 10px var(--space-lg);
   background: var(--bg-panel);
   border-bottom: 1px solid var(--line);
 }
@@ -118,7 +118,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: 16px;
+  padding: var(--space-lg);
 }
 .annotator-canvas {
   max-width: 100%;
@@ -134,7 +134,7 @@
   background: transparent;
   border: 1px dashed currentColor;
   font: 700 20px sans-serif;
-  padding: 2px 4px;
+  padding: 2px var(--space-xs);
   min-width: 120px;
   outline: none;
 }

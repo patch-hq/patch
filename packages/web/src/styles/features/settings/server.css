@@ -1,9 +1,9 @@
 /* Settings → Server → Move (spec/14 § Server). */
 .srv-pick {
   display: flex;
-  gap: 12px;
+  gap: var(--space-md);
   align-items: flex-start;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   cursor: pointer;
   border-top: 1px solid var(--line);
 }
@@ -11,7 +11,7 @@
   border-top: 0;
 }
 .srv-pick input {
-  margin: 4px 0 0;
+  margin: var(--space-xs) 0 0;
   accent-color: var(--accent);
 }
 .srv-pick.on {
@@ -41,14 +41,14 @@
 .srv-steps {
   list-style: none;
   margin: 0;
-  padding: 16px;
+  padding: var(--space-lg);
   display: grid;
   gap: 14px;
 }
 .srv-steps li {
   display: grid;
   grid-template-columns: 16px 1fr auto;
-  gap: 12px;
+  gap: var(--space-md);
   align-items: center;
   font-size: var(--text-sm);
   color: var(--ink-3);
@@ -97,7 +97,7 @@
 }
 .srv-bar {
   height: 6px;
-  margin: 0 16px 16px;
+  margin: 0 var(--space-lg) var(--space-lg);
   border-radius: 3px;
   background: var(--line);
   overflow: hidden;
@@ -110,7 +110,7 @@
 .srv-block {
   display: grid;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
 }
 .srv-wait {
   display: flex;
@@ -120,7 +120,7 @@
   color: var(--ink-3);
 }
 .srv-state {
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   font-size: var(--text-sm);
 }
 @media (max-width: 760px) {

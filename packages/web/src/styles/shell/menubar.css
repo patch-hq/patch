@@ -22,7 +22,7 @@
   grid-template-columns: none;
   align-items: center;
   gap: 0;
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
 }
 .menubar-recent:hover .menubar-mic-btn {
   /* hover-revealed mic-btn (spec/14) */
@@ -74,8 +74,8 @@
 }
 .menubar-row.manager {
   grid-template-columns: 1fr auto;
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-top: var(--space-md);
+  padding-bottom: var(--space-md);
 }
 .menubar-row.manager .menubar-name {
   font-weight: 600;
@@ -114,7 +114,7 @@
 }
 .menubar-tools {
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .menubar-tool {
   width: 24px;
@@ -130,22 +130,22 @@
 .menubar-divider {
   height: 1px;
   background: var(--line-soft);
-  margin: 8px 0;
+  margin: var(--space-sm) 0;
 }
 .menubar-input-wrap {
   margin-top: auto;
-  padding: 10px 12px 12px;
+  padding: 10px var(--space-md) var(--space-md);
   border-top: 1px solid var(--line-soft);
   background: var(--bg-panel);
 }
 .menubar-input-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  padding: 8px 10px 8px 12px;
+  padding: var(--space-sm) 10px var(--space-sm) var(--space-md);
 }
 .menubar-input {
   flex: 1;

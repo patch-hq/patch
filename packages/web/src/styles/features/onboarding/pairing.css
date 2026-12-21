@@ -18,7 +18,7 @@
   width: calc(100% - 32px);
   max-width: 420px;
   margin: 80px auto;
-  padding: 32px;
+  padding: var(--space-xxl);
   background: var(--bg-panel);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -26,26 +26,26 @@
 .pairing-error {
   color: var(--danger);
   font-size: max(0.9em, var(--text-min));
-  margin: 8px 0 0;
+  margin: var(--space-sm) 0 0;
 }
 .pairing-screen h1 {
   font-size: 32px;
   color: var(--accent-strong);
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-md);
 }
 .pairing-screen p {
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-md);
 }
 @media (max-width: 600px) {
   .pairing-screen {
-    margin-top: 48px;
-    padding: 24px;
+    margin-top: var(--space-xxxl);
+    padding: var(--space-xl);
   }
 }
 .pairing-screen ol {
   list-style: decimal outside;
   padding-left: 1.4em;
-  margin: 12px 0 16px;
+  margin: var(--space-md) 0 var(--space-lg);
 }
 .pairing-screen ol li {
   margin-bottom: 6px;
@@ -58,7 +58,7 @@
   padding: 10px;
   font-family: var(--font-mono);
   font-size: var(--text-min);
-  margin: 8px 0;
+  margin: var(--space-sm) 0;
 }
 .pairing-screen button {
   background: var(--accent);
@@ -72,19 +72,16 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  gap: var(--space-lg);
 }
 .set-typed {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .set-bigcode {
-  font:
-    600 40px/1 'JetBrains Mono Variable',
-    ui-monospace,
-    monospace;
+  font: 600 40px/1 var(--font-mono);
   letter-spacing: 0.08em;
-  padding: 8px 0;
+  padding: var(--space-sm) 0;
 }
 .set-qr canvas {
   border-radius: var(--radius-sm);
@@ -98,7 +95,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   padding: 10px;
-  margin: 8px 0;
+  margin: var(--space-sm) 0;
   font-family: var(--font-mono);
 }
 .pairing-alt {
@@ -121,7 +118,7 @@
 .machine-steps > li {
   display: grid;
   grid-template-columns: 28px 1fr;
-  gap: 12px;
+  gap: var(--space-md);
   counter-increment: machine-step;
 }
 .machine-steps > li::before {
@@ -144,15 +141,15 @@
 .machine-step-body {
   grid-column: 2;
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
   margin-top: -4px;
   min-width: 0;
 }
 .machine-copy {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 12px;
+  gap: var(--space-sm);
+  padding: 6px 6px 6px var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-soft);
@@ -160,7 +157,7 @@
 }
 .machine-copy-wrap {
   display: grid;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 .machine-copy {
@@ -169,11 +166,8 @@
 .machine-copy code {
   flex: 1;
   min-width: 0;
-  padding: 4px 0;
-  font:
-    14px/1.5 'JetBrains Mono Variable',
-    ui-monospace,
-    monospace;
+  padding: var(--space-xs) 0;
+  font: 14px/1.5 var(--font-mono);
   white-space: normal;
   overflow-wrap: anywhere;
   user-select: all;
@@ -206,7 +200,7 @@
   gap: 10px;
   font-size: var(--text-min);
   color: var(--ink-3);
-  padding: 4px 2px;
+  padding: var(--space-xs) 2px;
 }
 .machine-spin {
   width: 14px;
@@ -271,7 +265,7 @@
 .machine-failed {
   display: grid;
   justify-items: start;
-  gap: 12px;
+  gap: var(--space-md);
   font-size: var(--text-sm);
   color: var(--ink);
 }

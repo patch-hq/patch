@@ -23,6 +23,7 @@
 
 @import './styles/base/reset.css';
 @import './styles/base/typography.css';
+@import './styles/base/focus.css';
 
 @import './styles/primitives/button.css';
 @import './styles/primitives/chip.css';

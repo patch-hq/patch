@@ -5,7 +5,7 @@
 }
 .batch-panel > .toggle {
   margin: 0 var(--sb-inset-right) 10px var(--sb-inset);
-  padding: 0 8px;
+  padding: 0 var(--space-sm);
 }
 /* The empty batch names its way in by drawing the row's own batch toggle inside
    the sentence (spec/14 § Batch mode). Horizontal inset comes from
@@ -23,8 +23,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 4px var(--sb-inset-right) 8px var(--sb-inset);
-  padding: 0 8px;
+  margin: var(--space-xs) var(--sb-inset-right) var(--space-sm) var(--sb-inset);
+  padding: 0 var(--space-sm);
 }
 .batch-start-btn,
 .batch-checkin-now-btn {
@@ -42,14 +42,14 @@
   background: var(--bg-soft);
 }
 .batch-checkin {
-  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 0 8px;
+  margin: var(--space-xs) var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 0 var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-2);
 }
 .batch-running {
-  margin: 4px var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 0 8px;
+  margin: var(--space-xs) var(--sb-inset-right) 0 var(--sb-inset);
+  padding: 0 var(--space-sm);
   font-weight: 600;
   color: var(--ink);
 }
@@ -70,7 +70,7 @@
   align-items: center;
   gap: 6px;
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   border-radius: var(--radius);
 }
 .batch-row:hover {
@@ -83,7 +83,7 @@
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-width: 0;
   color: inherit;
   text-decoration: none;

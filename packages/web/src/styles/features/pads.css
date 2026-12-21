@@ -1,6 +1,6 @@
 .jobs-search {
   margin-left: auto;
-  margin-right: 8px;
+  margin-right: var(--space-sm);
   /* Small basis, grows to 240px: wrapping is decided on the basis, so a wide
      one pushes New job onto a second line once the four selects are in. */
   flex: 1 1 100px;
@@ -26,8 +26,8 @@
    option, so the head needs no captions and they sit as a run of compact
    fields between the search and the primary action. */
 .jobs-control {
-  margin-right: 8px;
-  padding: 7px 8px;
+  margin-right: var(--space-sm);
+  padding: 7px var(--space-sm);
   font: inherit;
   font-size: var(--text-sm);
   border: 1px solid var(--line);
@@ -44,7 +44,7 @@
 }
 .jobs-no-matches {
   margin: 0;
-  padding: 16px 28px;
+  padding: var(--space-lg) 28px;
   font-size: var(--text-sm);
   color: var(--ink-3);
 }
@@ -97,7 +97,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 18px;
-  padding: 12px 28px 6px;
+  padding: var(--space-md) 28px 6px;
 }
 .pads-tile {
   display: flex;
@@ -134,7 +134,7 @@
 }
 .pads-thumb.is-phone,
 .is-phone > .pads-thumb {
-  padding-top: 12px;
+  padding-top: var(--space-md);
 }
 .pads-thumb.is-phone img,
 .is-phone > .pads-thumb img {
@@ -145,21 +145,21 @@
   box-shadow: var(--shadow);
 }
 .pads-thumb-err {
-  padding: 8px;
+  padding: var(--space-sm);
   font-size: var(--text-min);
   color: var(--danger);
   overflow: hidden;
 }
 .pads-tile-body {
-  padding: 10px 12px 12px;
+  padding: 10px var(--space-md) var(--space-md);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .pads-tile-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .pads-tile-title {
   flex: 1;
@@ -181,7 +181,7 @@
 .pads-tile-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-3);
 }
@@ -230,9 +230,9 @@
 .pads-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   margin-top: 10px;
-  padding: 8px 12px 8px 8px;
+  padding: var(--space-sm) var(--space-md) var(--space-sm) var(--space-sm);
   max-width: 420px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -277,7 +277,7 @@
 .pads-card-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-3);
 }
@@ -305,8 +305,8 @@
 .pad-pane-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 16px 20px;
+  gap: var(--space-md);
+  padding: var(--space-lg) 20px;
   border-bottom: 1px solid var(--line);
 }
 .pad-pane-title {
@@ -330,20 +330,20 @@
 }
 .pad-pane-actions {
   display: flex;
-  gap: 4px;
+  gap: var(--space-xs);
 }
 .pad-share {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 20px;
+  gap: var(--space-sm);
+  padding: var(--space-sm) 20px;
   border-bottom: 1px solid var(--line);
 }
 .pad-share-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   white-space: nowrap;
   font-size: var(--text-min);
   color: var(--ink-3);
@@ -382,7 +382,7 @@
 .pads-input {
   font: inherit;
   font-size: var(--text-md);
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elevated);
@@ -404,14 +404,14 @@
 .pads-apps {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .pads-app {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
   min-height: 44px;
-  padding: 0 12px 0 6px;
+  padding: 0 var(--space-md) 0 6px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-elevated);
@@ -447,7 +447,7 @@
 .pads-shots {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 12px;
+  gap: var(--space-md);
 }
 .pads-shot {
   display: flex;
@@ -498,7 +498,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin-top: 4px;
+  margin-top: var(--space-xs);
 }
 .pads-seg {
   display: inline-flex;

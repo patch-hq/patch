@@ -18,7 +18,7 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 6px var(--space-md);
   border-radius: var(--radius-md);
   border: 1px solid var(--line);
   background: var(--bg-elevated);
@@ -39,7 +39,7 @@
   cursor: default;
 }
 .btn-lg {
-  padding: 8px 14px;
+  padding: var(--space-sm) 14px;
   font-size: inherit;
 }
 .btn-sm {
@@ -49,7 +49,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-sm);
 }
 .card-actions.end {
   justify-content: flex-end;
@@ -80,19 +80,4 @@
 }
 .btn-ghost.btn-danger:hover {
   background: var(--danger-tint);
-}
-
-/* The app's focus ring on every control that commits something (spec/14
-   § Controls). Each of these is a real `<button>` and so was already a tab
-   stop, but with no ring of its own the cursor was invisible on it — reachable
-   by keyboard and impossible to see. One rule rather than one per control, so a
-   new save control joins by name instead of re-deriving the treatment. */
-.btn:focus-visible,
-.browse-actions button:focus-visible,
-.diff-panel-actions button:focus-visible,
-.msg-edit-save:focus-visible,
-.set-nav button:focus-visible,
-.model-option:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }

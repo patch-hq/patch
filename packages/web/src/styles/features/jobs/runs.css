@@ -3,13 +3,13 @@
   width: 100%;
   max-width: 880px;
   margin: 0 auto;
-  padding: 24px 20px 48px;
+  padding: var(--space-xl) 20px var(--space-xxxl);
 }
 .runs-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-md);
   margin-bottom: 18px;
 }
 .runs-head h1 {
@@ -26,7 +26,7 @@
 .job-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px 40px;
+  gap: var(--space-md) 40px;
   margin: 0 0 26px;
 }
 .job-facts div {
@@ -52,7 +52,7 @@
   align-items: center;
   gap: 10px;
   margin: 0;
-  padding: 12px 16px;
+  padding: var(--space-md) var(--space-lg);
   border-bottom: 1px solid var(--line-soft);
   font-family: var(--font-display);
   font-size: 20px;
@@ -70,7 +70,7 @@
 }
 .runs-empty {
   margin: 0;
-  padding: 14px 16px;
+  padding: 14px var(--space-lg);
   color: var(--ink-3);
 }
 .run-row + .run-row {
@@ -79,7 +79,7 @@
 .run-line {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--space-lg);
   padding: 14px 18px;
   font-size: var(--text-md);
   color: var(--ink);
@@ -129,8 +129,8 @@ a.run-line[aria-current='true'],
   white-space: nowrap;
 }
 .run-output {
-  margin: 0 18px 12px;
-  padding: 8px;
+  margin: 0 18px var(--space-md);
+  padding: var(--space-sm);
   max-height: 240px;
   overflow: auto;
   border: 1px solid var(--line-soft);

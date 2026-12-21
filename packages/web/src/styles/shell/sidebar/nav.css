@@ -5,9 +5,9 @@
 .sidebar-view-trigger {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-xs);
   max-width: 100%;
-  padding: 4px 6px;
+  padding: var(--space-xs) 6px;
   color: var(--ink-2);
   font-size: var(--text-min);
   font-weight: 500;
@@ -45,7 +45,7 @@
 }
 .sidebar-view-option {
   gap: 6px;
-  padding: 6px 8px;
+  padding: 6px var(--space-sm);
   font-size: var(--text-min);
   color: var(--ink-2);
 }
@@ -62,7 +62,7 @@
 }
 /* A menu group's heading, inset with the options it labels. */
 .sidebar-view-group-label {
-  padding: 8px 8px 2px;
+  padding: var(--space-sm) var(--space-sm) 2px;
   font-size: var(--text-min);
   color: var(--ink-3);
 }
@@ -75,7 +75,7 @@
   /* Pinned to the bottom by the growing `.sb-scroll` band above it (not an auto
      margin here — that would split the free space with the lifecycle group). */
   flex-shrink: 0;
-  padding: 8px 0;
+  padding: var(--space-sm) 0;
   border-top: 1px solid var(--line-soft);
 }
 /* The page links in three equal columns, wrapping to a second row, on the sidebar's
@@ -83,7 +83,7 @@
 .nav-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  gap: var(--space-xs);
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
 }
 .nav-row {
@@ -91,7 +91,7 @@
   align-items: center;
   justify-content: center;
   gap: 10px;
-  padding: 7px 4px;
+  padding: 7px var(--space-xs);
   min-width: 0;
   color: var(--ink-2);
   text-decoration: none;

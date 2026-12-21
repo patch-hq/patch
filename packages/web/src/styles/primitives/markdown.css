@@ -3,14 +3,14 @@
   line-height: 1.5;
 }
 .md p {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
 }
 .md p:last-child {
   margin-bottom: 0;
 }
 .md ul,
 .md ol {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-sm);
   padding-left: 20px;
   /* Tailwind's preflight strips the marker off every ul/ol, which flattened a
      model-written list into unlabelled lines (spec/14 § Breathing room → List
@@ -45,7 +45,7 @@
      style headings are the SAME family, just heavier and a touch larger. */
   font-family: inherit;
   font-weight: 650;
-  margin: 8px 0 4px;
+  margin: var(--space-sm) 0 var(--space-xs);
   line-height: 1.3;
 }
 .md h1 {
@@ -63,7 +63,7 @@
   font-size: max(0.95em, var(--text-min));
 }
 .md blockquote {
-  margin: 8px 0;
+  margin: var(--space-sm) 0;
   padding-left: 10px;
   font-style: italic;
   color: var(--ink-2);
@@ -134,11 +134,11 @@
   }
 }
 .md-pre {
-  margin: 8px 0;
+  margin: var(--space-sm) 0;
   background: var(--bg-elevated);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
-  padding: 10px 12px;
+  padding: 10px var(--space-md);
   overflow-x: auto;
 }
 .md-pre code,

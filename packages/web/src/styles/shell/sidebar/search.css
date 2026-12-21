@@ -96,7 +96,7 @@
 .sr-hit {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  column-gap: 8px;
+  column-gap: var(--space-sm);
   row-gap: 3px;
   margin: 0 var(--sb-inset-right) 0 var(--sb-inset);
   padding: 9px 14px;
