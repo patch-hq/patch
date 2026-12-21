@@ -2,7 +2,7 @@
 // the shell (spec/16 § Timers and alarms). Each counts down against the clock
 // from `endsAt`; a ringing one sounds until it is stopped.
 
-import { formatDuration, useTimersStore } from '@patch/client';
+import { timerView, useTimersStore } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { Pause, Play, X } from 'lucide-react';
 import type { Timer } from '@patch/wire';
@@ -11,10 +11,7 @@ import { getDesktopBridge } from '../lib/desktopBridge.js';
 
 function TimerRow({ timer, now }: { timer: Timer; now: number }): JSX.Element {
   const act = useTimersStore((s) => s.act);
-  const ringing = timer.state === 'ringing';
-  const paused = timer.state === 'paused';
-  const name = timer.label !== '' ? timer.label : timer.kind === 'alarm' ? 'Alarm' : 'Timer';
-  const left = paused ? timer.leftMs! : timer.endsAt - now;
+  const { name, ringing, paused, face } = timerView(timer, now);
   return (
     <div
       className={`timer-row${ringing ? ' ringing' : ''}`}
@@ -23,7 +20,7 @@ function TimerRow({ timer, now }: { timer: Timer; now: number }): JSX.Element {
     >
       <span className="timer-name">{name}</span>
       <span className="timer-left" data-testid="timer-left">
-        {ringing ? 'Done' : formatDuration(left, 'clock')}
+        {face}
       </span>
       {!ringing && timer.kind === 'timer' && (
         <button
