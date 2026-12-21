@@ -36,7 +36,7 @@ describe('shared UI', () => {
     expect(using(/<Modal\b/)).toEqual([
       'src/components/ArtifactViewer.tsx',
       'src/components/ImageAnnotatorModal.tsx',
-      'src/components/MessageActions.tsx', // the full-screen edit and select views
+      'src/components/MessageTextViews.tsx', // the full-screen edit and select views
       'src/components/browser/BrowserOpenView.tsx',
       'src/components/chat/timeline/ZoomableImageViewer.tsx',
       'src/components/settings/ReportProblemSection.tsx', // the full-screen log preview

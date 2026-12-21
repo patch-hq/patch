@@ -11,7 +11,7 @@ import { Pressable, ScrollView, Text, TextInput, type ViewInstance } from 'react
 import { ChevronDown } from 'lucide-react-native';
 import { type Anchor, usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
-import { Popover } from './ui/Popover';
+import { Popover, PopoverNote } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 
 interface OptionPickerOption {
@@ -134,17 +134,9 @@ export function OptionPicker({
             />
           ) : null}
           {shown.length === 0 ? (
-            <Text
-              testID={`${testID}-empty`}
-              style={{
-                color: colors.ink3,
-                paddingHorizontal: space.md,
-                paddingVertical: space.sm,
-                fontSize: textMin,
-              }}
-            >
+            <PopoverNote testID={`${testID}-empty`}>
               {options.length === 0 ? emptyText : 'Nothing matches'}
-            </Text>
+            </PopoverNote>
           ) : (
             <ScrollView>
               {shown.map((o, n) => {
@@ -153,18 +145,7 @@ export function OptionPicker({
                 return (
                   <React.Fragment key={o.id}>
                     {heading ? (
-                      <Text
-                        testID={`${testID}-group-${o.group}`}
-                        style={{
-                          color: colors.ink3,
-                          fontFamily: fonts.body,
-                          fontSize: textMin,
-                          paddingHorizontal: space.md,
-                          paddingTop: space.sm,
-                        }}
-                      >
-                        {o.group}
-                      </Text>
+                      <PopoverNote testID={`${testID}-group-${o.group}`}>{o.group}</PopoverNote>
                     ) : null}
                     <PressableRow
                       popover

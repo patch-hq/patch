@@ -29,17 +29,7 @@
 // toast, never a silent no-op (NO FALLBACK).
 
 import React from 'react';
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { standardBase64 } from '../lib/servedFile';
 import { useRouter } from 'expo-router';
@@ -53,13 +43,14 @@ import {
   TextSelect,
   Volume2,
   X,
+  type LucideIcon,
 } from 'lucide-react-native';
 import { create } from 'zustand';
 import { useUiStore } from '../stores/uiStore';
 import { openSideThreadDraft } from '../lib/sideThreadActions';
 import { speakOrToast, useReadAloud } from '../lib/readAloud';
-import { fonts, radii, space, typography, useTheme } from '../lib/theme';
 import { PressableRow } from './ui/PressableRow';
+import { MessageEditView, MessageSelectView, Toast } from './MessageTextViews';
 import { Sheet } from './ui/Sheet';
 import { QUEUE_EDIT_LABEL, QUEUE_PROMOTE_LABEL, QUEUE_REMOVE_LABEL, errorCopy } from '@patch/wire';
 
@@ -308,10 +299,17 @@ export function MessageLongPress({
   );
 }
 
+interface MessageAction {
+  testID: string;
+  icon: LucideIcon;
+  label: string;
+  run: () => void;
+  /** Keep the sheet open: the action switches to another view. */
+  stay?: boolean;
+}
+
 /** The sheet, the select view and the toast. Mount once per screen. */
 export function MessageActionsHost(): React.ReactElement {
-  const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const text = useMessageActionStore((s) => s.text);
   const sideThread = useMessageActionStore((s) => s.sideThread);
@@ -332,6 +330,87 @@ export function MessageActionsHost(): React.ReactElement {
     return () => clearTimeout(t);
   }, [toast, toastId]);
 
+  const t = text;
+  const actions: MessageAction[] = [
+    ...(queued === undefined
+      ? []
+      : [
+          queued.promote && {
+            testID: 'message-action-promote',
+            icon: ArrowUp,
+            label: QUEUE_PROMOTE_LABEL,
+            run: queued.promote,
+          },
+          queued.edit && {
+            testID: 'message-action-queued-edit',
+            icon: Pencil,
+            label: QUEUE_EDIT_LABEL,
+            run: queued.edit,
+          },
+          {
+            testID: 'message-action-remove',
+            icon: X,
+            label: QUEUE_REMOVE_LABEL,
+            run: queued.remove,
+          },
+        ].filter((x) => !!x)),
+    {
+      testID: 'message-action-copy',
+      icon: Copy,
+      label: 'Copy text',
+      run: () => t !== null && void copyMessageText(t),
+    },
+    {
+      testID: 'message-action-select',
+      icon: TextSelect,
+      label: 'Select text',
+      stay: true,
+      run: () => useMessageActionStore.getState().select(),
+    },
+    ...(readKey === undefined
+      ? []
+      : [
+          {
+            testID: 'message-action-read',
+            icon: reading ? Square : Volume2,
+            label: reading ? 'Stop reading' : 'Read aloud',
+            run: () =>
+              reading ? useReadAloud.getState().stop() : t !== null && speakOrToast(readKey, t),
+          },
+        ]),
+    ...(edit === undefined
+      ? []
+      : [
+          {
+            testID: 'message-action-edit',
+            icon: Pencil,
+            label: 'Edit',
+            stay: true,
+            run: () => {
+              setDraft(text ?? '');
+              useMessageActionStore.getState().startEdit();
+            },
+          },
+        ]),
+    ...(retry === undefined
+      ? []
+      : [{ testID: 'message-action-retry', icon: RotateCcw, label: 'Retry', run: retry }]),
+    ...(sideThread === undefined
+      ? []
+      : [
+          {
+            testID: 'message-action-side-thread',
+            icon: GitFork,
+            label: 'Open side thread',
+            run: () => {
+              if (t === null) return;
+              openSideThreadDraft(sideThread.chatId, sideThread.seq, t);
+              router.push(`/chats/${sideThread.chatId}/threads`);
+            },
+          },
+        ]),
+  ];
+
   return (
     <>
       <Sheet
@@ -343,271 +422,40 @@ export function MessageActionsHost(): React.ReactElement {
           toast !== null && view === 'sheet' ? <Toast message={toast} anchor="top" /> : null
         }
       >
-        {queued !== undefined ? (
-          <>
-            {queued.promote !== undefined ? (
-              <PressableRow
-                testID="message-action-promote"
-                icon={ArrowUp}
-                label={QUEUE_PROMOTE_LABEL}
-                onPress={() => {
-                  const run = queued.promote;
-                  close();
-                  run?.();
-                }}
-              />
-            ) : null}
-            {queued.edit !== undefined ? (
-              <PressableRow
-                testID="message-action-queued-edit"
-                icon={Pencil}
-                label={QUEUE_EDIT_LABEL}
-                onPress={() => {
-                  const run = queued.edit;
-                  close();
-                  run?.();
-                }}
-              />
-            ) : null}
-            <PressableRow
-              testID="message-action-remove"
-              icon={X}
-              label={QUEUE_REMOVE_LABEL}
-              onPress={() => {
-                const run = queued.remove;
-                close();
-                run();
-              }}
-            />
-            <View
-              style={{
-                height: 1,
-                backgroundColor: colors.divider,
-                marginVertical: space.xs,
-              }}
-            />
-          </>
-        ) : null}
-        <PressableRow
-          testID="message-action-copy"
-          icon={Copy}
-          label="Copy text"
-          onPress={() => {
-            const t = text;
-            close();
-            if (t !== null) void copyMessageText(t);
-          }}
-        />
-        <PressableRow
-          testID="message-action-select"
-          icon={TextSelect}
-          label="Select text"
-          onPress={() => useMessageActionStore.getState().select()}
-        />
-        {readKey !== undefined ? (
+        {actions.map((item) => (
           <PressableRow
-            testID="message-action-read"
-            icon={reading ? Square : Volume2}
-            label={reading ? 'Stop reading' : 'Read aloud'}
+            key={item.testID}
+            testID={item.testID}
+            icon={item.icon}
+            label={item.label}
             onPress={() => {
-              const t = text;
-              close();
-              if (reading) useReadAloud.getState().stop();
-              else if (t !== null) speakOrToast(readKey, t);
+              if (item.stay !== true) close();
+              item.run();
             }}
           />
-        ) : null}
-        {edit !== undefined ? (
-          <PressableRow
-            testID="message-action-edit"
-            icon={Pencil}
-            label="Edit"
-            onPress={() => {
-              setDraft(text ?? '');
-              useMessageActionStore.getState().startEdit();
-            }}
-          />
-        ) : null}
-        {retry !== undefined ? (
-          <PressableRow
-            testID="message-action-retry"
-            icon={RotateCcw}
-            label="Retry"
-            onPress={() => {
-              const run = retry;
-              close();
-              run();
-            }}
-          />
-        ) : null}
-        {sideThread !== undefined ? (
-          <PressableRow
-            testID="message-action-side-thread"
-            icon={GitFork}
-            label="Open side thread"
-            onPress={() => {
-              const t = text;
-              const origin = sideThread;
-              close();
-              if (t === null) return;
-              openSideThreadDraft(origin.chatId, origin.seq, t);
-              router.push(`/chats/${origin.chatId}/threads`);
-            }}
-          />
-        ) : null}
+        ))}
       </Sheet>
 
-      <Modal
+      <MessageEditView
         visible={text !== null && view === 'edit'}
-        transparent
-        animationType="fade"
-        onRequestClose={close}
-      >
-        <View
-          testID="message-edit-view"
-          style={{
-            flex: 1,
-            backgroundColor: colors.paper,
-            paddingTop: insets.top + space.sm,
-            paddingBottom: insets.bottom + space.sm,
-            paddingHorizontal: space.md,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-            <Pressable
-              testID="message-edit-cancel"
-              onPress={close}
-              accessibilityRole="button"
-              style={{ padding: space.sm }}
-            >
-              <Text style={{ fontSize: 15, fontFamily: fonts.body, color: colors.ink2 }}>
-                Cancel
-              </Text>
-            </Pressable>
-            <View style={{ flex: 1 }} />
-            <Pressable
-              testID="message-edit-save"
-              onPress={() => {
-                const run = edit;
-                const next = draft;
-                close();
-                run?.(next);
-              }}
-              accessibilityRole="button"
-              style={{ padding: space.sm }}
-            >
-              <Text style={{ fontSize: 15, fontFamily: fonts.body, color: colors.ink }}>Save</Text>
-            </Pressable>
-          </View>
-          <TextInput
-            testID="message-edit-input"
-            value={draft}
-            onChangeText={setDraft}
-            multiline
-            autoFocus
-            style={{
-              flex: 1,
-              textAlignVertical: 'top',
-              fontSize: 16,
-              fontFamily: fonts.body,
-              color: colors.ink,
-              paddingTop: space.md,
-            }}
-          />
-        </View>
-      </Modal>
-
-      <Modal
+        draft={draft}
+        onDraft={setDraft}
+        onSave={() => {
+          const run = edit;
+          close();
+          run?.(draft);
+        }}
+        onCancel={close}
+      />
+      <MessageSelectView
         visible={text !== null && view === 'select'}
-        animationType="none"
-        onRequestClose={close}
-      >
-        <View
-          testID="message-select-view"
-          style={{
-            flex: 1,
-            backgroundColor: colors.paper,
-            paddingTop: insets.top + space.sm,
-            paddingBottom: insets.bottom,
-          }}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.md }}>
-            <Pressable
-              onPress={close}
-              style={{ padding: space.sm }}
-              accessibilityRole="button"
-              accessibilityLabel="Close"
-            >
-              <X size={22} color={colors.ink} />
-            </Pressable>
-            <Text style={{ ...typography.title, flex: 1, color: colors.ink }}>Select text</Text>
-            <Pressable
-              testID="message-select-copy-all"
-              onPress={() => {
-                if (text !== null) void copyMessageText(text);
-              }}
-              style={{ padding: space.sm }}
-              accessibilityRole="button"
-              accessibilityLabel="Copy all"
-            >
-              <Copy size={20} color={colors.ink2} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={{ padding: space.lg }}>
-            <Text
-              testID="message-select-text"
-              selectable
-              style={{ color: colors.ink, fontSize: 16, lineHeight: 24, fontFamily: fonts.body }}
-            >
-              {text}
-            </Text>
-          </ScrollView>
-          {toast !== null && view === 'select' ? <Toast message={toast} /> : null}
-        </View>
-      </Modal>
+        text={text}
+        toast={toast}
+        onClose={close}
+        onCopyAll={() => text !== null && void copyMessageText(text)}
+      />
 
       {toast !== null && text === null ? <Toast message={toast} /> : null}
     </>
-  );
-}
-
-function Toast({
-  message,
-  anchor = 'bottom',
-}: {
-  message: string;
-  /** 'top': the sheet is open underneath and would otherwise sit behind it. */
-  anchor?: 'top' | 'bottom';
-}): React.ReactElement {
-  const colors = useTheme();
-  const insets = useSafeAreaInsets();
-  return (
-    <View
-      pointerEvents="none"
-      style={{
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        ...(anchor === 'top' ? { top: insets.top + space.lg } : { bottom: space.xxxl * 2 }),
-        alignItems: 'center',
-      }}
-    >
-      <Text
-        testID="message-copied-toast"
-        accessibilityLiveRegion="polite"
-        style={{
-          color: colors.paper,
-          backgroundColor: colors.ink,
-          paddingHorizontal: space.lg,
-          paddingVertical: space.sm,
-          borderRadius: radii.lg,
-          overflow: 'hidden',
-          fontFamily: fonts.bodyBold,
-          fontSize: 14,
-        }}
-      >
-        {message}
-      </Text>
-    </View>
   );
 }
