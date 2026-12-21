@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   isDictatedSend,
   markDictatedSend,
-  useMigrationStore,
   useModelSwitchStore,
   useSignInStore,
 } from '../src/index.js';
@@ -12,23 +11,6 @@ describe('dictated sends', () => {
     markDictatedSend('a');
     expect(isDictatedSend('a')).toBe(true);
     expect(isDictatedSend('b')).toBe(false);
-  });
-});
-
-describe('migration store', () => {
-  it('holds the status it is given and clears it', () => {
-    const status = {
-      phase: 'chats',
-      chatsDone: 1,
-      chatsTotal: 2,
-      bytesDone: 3,
-      bytesTotal: 4,
-      tick: 0,
-    };
-    useMigrationStore.getState().set(status as never);
-    expect(useMigrationStore.getState().status).toBe(status);
-    useMigrationStore.getState().set(null);
-    expect(useMigrationStore.getState().status).toBeNull();
   });
 });
 

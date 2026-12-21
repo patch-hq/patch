@@ -621,7 +621,7 @@ Compatibility: the three events and `serverMove` fields are additive. A host old
 
 ## Forward compatibility
 
-Host names. A host is a `host`: the id is `hostId`, its lifecycle events are `host.online`, `host.offline`, `host.unauthenticated`, `host.host` and `host.account`, and a host's `hello` carries `clientType: 'host'`. A peer that sends the daemon names (`daemonId`, `daemonVersion`, `daemon.*`, `clientType: 'daemon'`) has them rewritten by both decoders to the host names before validation (`canonicalizeHostNames`), and everything the server, host and surfaces send uses the host names. REST bodies and query strings get the same rewrite on the server.
+Host names. A host is a `host`: the id is `hostId`, its lifecycle events are `host.online`, `host.offline`, `host.unauthenticated`, `host.host` and `host.account`, and a host's `hello` carries `clientType: 'host'`. Everything the server, host and surfaces send uses the host names.
 
 Patch ships as independently-deployable layers down unrelated delivery
 paths (`11-deployment.md` § Version reporting), so at any moment some reader is older than its

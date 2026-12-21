@@ -4,12 +4,12 @@
 // while connected.
 
 import React from 'react';
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { renderRN, hasText, findHost, byTestId, actAsync } from './testUtils/render';
+import { describe, it, expect, afterEach } from 'vitest';
+import { renderRN, hasText, findHost, byTestId } from './testUtils/render';
 import { OfflineBanner } from '../src/components/OfflineBanner';
 import { useUiStore } from '../src/stores/uiStore';
 import { useOutageStore } from '../src/stores/outageStore';
-import { useMigrationStore, usePresenceStore } from '@patch/client';
+import { usePresenceStore } from '@patch/client';
 
 afterEach(() => {
   usePresenceStore.setState({ connection: 'connecting' });
@@ -73,64 +73,5 @@ describe('OfflineBanner — degraded states render the banner', () => {
     expect(style.backgroundColor).not.toBe('#c46a12');
     expect(style.borderWidth).toBe(1);
     expect(findHost(r.root, byTestId('offline-dot'))).toBeTruthy();
-  });
-});
-
-describe('OfflineBanner — while the server migrates', () => {
-  const body = (chatsDone: number) => ({
-    ok: true,
-    migrating: {
-      phase: 'importing',
-      chatsDone,
-      chatsTotal: 18691,
-      bytesDone: 0,
-      bytesTotal: 0,
-      tick: 1,
-    },
-  });
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.useRealTimers();
-    useMigrationStore.getState().set(null);
-  });
-
-  it('shows the progress in place of Offline, and asks again at Retry-After', async () => {
-    vi.useFakeTimers();
-    let n = 0;
-    // A plain object, not a Response: a Response body settles on timers the fake clock holds back.
-    const fetchMock = vi.fn(async () => ({
-      headers: new Headers({ 'retry-after': '2' }),
-      json: async () => body(n++ === 0 ? 4210 : 5000),
-    }));
-    vi.stubGlobal('fetch', fetchMock);
-    usePresenceStore.setState({ connection: 'offline' });
-    useOutageStore.setState({ outageVisible: true });
-    const r = renderRN(<OfflineBanner />);
-    await actAsync(async () => {
-      await vi.advanceTimersByTimeAsync(10);
-    });
-
-    expect(hasText(r.root, 'Updating records · 4,210 of 18,691 chats')).toBe(true);
-    expect(hasText(r.root, 'Offline')).toBe(false);
-    await actAsync(async () => {
-      await vi.advanceTimersByTimeAsync(1_900);
-    });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await actAsync(async () => {
-      await vi.advanceTimersByTimeAsync(200);
-    });
-    expect(hasText(r.root, 'Updating records · 5,000 of 18,691 chats')).toBe(true);
-  });
-
-  it('is the usual banner when the server is not migrating', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response('{"ok":true}', { status: 200 })),
-    );
-    usePresenceStore.setState({ connection: 'offline' });
-    useOutageStore.setState({ outageVisible: true });
-    const r = renderRN(<OfflineBanner />);
-    await actAsync(async () => {});
-    expect(hasText(r.root, 'Offline')).toBe(true);
   });
 });

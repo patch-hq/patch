@@ -5,7 +5,7 @@
 // screen reads it once on open, so nothing that changes while it is showing
 // can move the options under the user's thumb.
 
-import { canonicalizeHostNames, type PermissionMode } from '@patch/wire';
+import type { PermissionMode } from '@patch/wire';
 import { platform } from '../platform.js';
 
 const KEY = 'patch.newChat.last.v1';
@@ -22,7 +22,7 @@ export function loadLastNewChat(): LastNewChat | null {
   if (raw === undefined) return null;
   let parsed: Partial<LastNewChat>;
   try {
-    parsed = canonicalizeHostNames(JSON.parse(raw)) as Partial<LastNewChat>;
+    parsed = JSON.parse(raw) as Partial<LastNewChat>;
   } catch (e) {
     throw new Error(`lastNewChat: stored value is not JSON (${(e as Error).message})`);
   }

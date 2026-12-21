@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach } from 'vitest';
 import { migrate } from '../../src/db/migrate.js';
 import { opNamed } from '../../src/db/registry.js';
-import { MIGRATIONS } from '../../src/db/schema.js';
+import { SCHEMA } from '../../src/db/schema.js';
 import { openWriter, type Sqlite } from '../../src/db/sqlite.js';
 import { Tx } from '../../src/db/tx.js';
 
@@ -24,7 +24,7 @@ export function useTempDir(): TempDir {
 
 export function migratedDb(path: string): Sqlite {
   const db = openWriter(path);
-  migrate(db, MIGRATIONS);
+  migrate(db, SCHEMA);
   return db;
 }
 

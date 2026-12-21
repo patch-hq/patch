@@ -269,7 +269,6 @@ export * from './accountRowView.js';
 // Claude on Amazon Bedrock: spend month and cap (spec/10 § Spending caps).
 export * from './bedrock.js';
 export * from './codec.js';
-export * from './persisted-names.js';
 export * from './openEnum.js';
 export * from './compatContract.js';
 export * from './host-health.js';
@@ -542,7 +541,6 @@ export * from './tts.js';
 export * from './autoJobs.js';
 export * from './history-ledger.js';
 export * from './voice-app-allowed.js';
-export * from './migration-status.js';
 
 // Client view logic with no framework or platform in it.
 export * from './quote-lines.js';

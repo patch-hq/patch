@@ -20,7 +20,6 @@
 // Capped at a bounded number of entries — an unbounded map would grow
 // forever on a busy webhook job.
 
-import { parsePersisted } from '../persisted-json.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
@@ -62,7 +61,7 @@ export class JobChatLinks {
     }
     let parsed: unknown;
     try {
-      parsed = parsePersisted(raw);
+      parsed = JSON.parse(raw);
     } catch (err) {
       this.logger?.warn(
         { err: (err as Error).message },

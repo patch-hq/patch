@@ -1,14 +1,8 @@
 // The one REST request layer. A non-2xx answer is thrown as an ApiError; nothing is swallowed.
-// A call whose credential ran out renews it once and asks again; a server migrating its records
-// is waited out. A request that got no answer at all is the caller's to wait for (`whenReached`).
+// A call whose credential ran out renews it once and asks again. A request that got no answer at all is
+// the caller's to wait for (`whenReached`).
 
-import {
-  SESSION_EXPIRED,
-  isExpiredAnswer,
-  migrationRetryMs,
-  readMigrating,
-  sendRenewing,
-} from '@patch/wire';
+import { SESSION_EXPIRED, isExpiredAnswer, sendRenewing } from '@patch/wire';
 import {
   credentialPlatform,
   platform,
@@ -16,7 +10,6 @@ import {
   type RequestBody,
   type UploadPart,
 } from '../platform.js';
-import { useMigrationStore } from '../stores/migrationStore.js';
 
 export class ApiError extends Error {
   override readonly name = 'ApiError';
@@ -122,22 +115,6 @@ async function attempt(path: string, init: RequestOptions): Promise<Response> {
   );
 }
 
-/** A server migrating its records answers everything `503 migrating`; the request waits as told and goes again. */
-async function waitingOutMigration<T>(run: () => Promise<T>): Promise<T> {
-  for (;;) {
-    try {
-      const out = await run();
-      if (useMigrationStore.getState().status !== null) useMigrationStore.getState().set(null);
-      return out;
-    } catch (e) {
-      const status = e instanceof ApiError && e.status === 503 ? readMigrating(e.body) : undefined;
-      if (!(e instanceof ApiError) || !status) throw e;
-      useMigrationStore.getState().set(status);
-      await new Promise((r) => setTimeout(r, migrationRetryMs(e.retryAfter)));
-    }
-  }
-}
-
 /**
  * The credential ran out (spec/10 § Renewal): renew it once, the renewal the socket also uses,
  * and ask again. A renewal the server refuses signs out like any refusal. A 401 otherwise signs
@@ -159,7 +136,7 @@ function renewing<T>(run: () => Promise<T>): Promise<T> {
 
 /** The answer, its body unread, for a caller that wants bytes or a stream. */
 export function requestResponse(path: string, init: RequestOptions = {}): Promise<Response> {
-  return renewing(() => waitingOutMigration(() => attempt(path, init)));
+  return renewing(() => attempt(path, init));
 }
 
 /** The answer's body, parsed as JSON (or the text it is). */
@@ -169,5 +146,5 @@ export async function request<T>(path: string, init: RequestOptions = {}): Promi
 
 /** As `request`, but an expired credential is not renewed: for the call that renews it. */
 export async function requestUnrenewed<T>(path: string, init: RequestOptions = {}): Promise<T> {
-  return (await readBody(await waitingOutMigration(() => attempt(path, init)))) as T;
+  return (await readBody(await attempt(path, init))) as T;
 }

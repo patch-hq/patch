@@ -4,12 +4,11 @@
 // for the disconnect grace with the app in the foreground, so opening an idle
 // app does not flash it. Per spec/15 § Offline / error states.
 
-import React, { useEffect } from 'react';
-import { migratingLine, migrationRetryMs } from '@patch/wire';
+import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useOutageStore } from '../stores/outageStore';
 import { useUiStore } from '../stores/uiStore';
-import { probeMigration, useMigrationStore, usePresenceStore, usePreference } from '@patch/client';
+import { usePresenceStore, usePreference } from '@patch/client';
 import { offlineBannerText } from '../lib/connection';
 import { radii, space, typography, useTheme } from '../lib/theme';
 
@@ -29,51 +28,8 @@ export function OfflineBanner(): React.ReactElement | null {
   const colors = useTheme();
   const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
   const banner = useOfflineBanner();
-  const migrating = useMigrationStore((s) => s.status);
-  const down = banner !== null;
-  // A server that will not connect may be migrating its records: ask it, and keep asking at its pace.
-  useEffect(() => {
-    if (!down) {
-      useMigrationStore.getState().set(null);
-      return;
-    }
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const run = async (): Promise<void> => {
-      const found = await probeMigration();
-      if (stopped) return;
-      useMigrationStore.getState().set(found?.status ?? null);
-      if (found) timer = setTimeout(() => void run(), migrationRetryMs(found.retryAfter));
-    };
-    void run();
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [down]);
   if (banner === null) return null;
   const { label, restarting } = banner;
-  if (migrating !== null) {
-    return (
-      <View
-        testID="migration-banner"
-        style={{
-          backgroundColor: colors.waitingTint,
-          borderColor: colors.waiting,
-          borderWidth: 1,
-          paddingHorizontal: space.md,
-          paddingVertical: space.xs,
-          borderRadius: radii.md,
-          marginHorizontal: space.sm,
-          marginTop: space.sm,
-        }}
-      >
-        <Text style={{ color: colors.waiting, ...typography.meta }}>
-          {migratingLine(migrating)}
-        </Text>
-      </View>
-    );
-  }
   return (
     <View
       testID="offline-banner"

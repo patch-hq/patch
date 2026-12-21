@@ -7,7 +7,6 @@
 // Implements `RevocationStoreInterface` from @patch/auth so the server's
 // auth gate can plug straight in.
 
-import { parsePersisted } from './persisted-json.js';
 import {
   existsSync,
   readFileSync,
@@ -27,7 +26,6 @@ import {
 } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 import { ManagerHomeError } from './manager-home-error.js';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
 
 const SurfaceRecord = z
   .object({
@@ -117,13 +115,8 @@ export interface AccountRecord {
 const PushTokenRecord = z
   .object({
     surfaceId: z.string().min(1),
-    /**
-     * Account that owns this surface (group 12 DX-4). Optional only for
-     * back-compat with pre-fix registry files; new writes always set it.
-     * `listPushTokens(accountId)` filters on this so multi-account
-     * deployments (when they arrive) don't leak tokens across boundaries.
-     */
-    accountId: z.string().min(1).optional(),
+    /** Account that owns this surface; `listPushTokens(accountId)` filters on it so tokens never cross accounts. */
+    accountId: z.string().min(1),
     token: z.string().min(1),
     registeredAt: z.number().int(),
     /** The phone rings an agent's call natively from a data-only push (spec/09 § `patch_call`). */
@@ -236,48 +229,7 @@ export class Registry implements RevocationStoreInterface {
       return r;
     }
     const raw = readFileSync(path, 'utf8');
-    const rawObj: unknown = parsePersisted(raw);
-    // Back-compat guard: accounts bootstrapped before the server became the
-    // credential authority (spec/10-auth) persisted only the account PUBLIC
-    // key. The current schema requires `userPrivateKey`, which the server
-    // cannot derive from the public key — so a plain `RegistryFile.parse()`
-    // just throws a raw ZodError and crash-loops. Detect that exact case and
-    // fail with an actionable migration instruction instead.
-    const acct = (rawObj as { account?: Record<string, unknown> } | null)?.account;
-    if (
-      acct &&
-      typeof acct === 'object' &&
-      typeof acct.userPublicKey === 'string' &&
-      typeof acct.userPrivateKey !== 'string'
-    ) {
-      throw new Error(
-        `registry.json at ${path} has a legacy account with no userPrivateKey ` +
-          `(bootstrapped before the server became the credential authority). ` +
-          `The server signs surface credentials with the account private key and ` +
-          `cannot derive it from the public key. Migrate with:\n` +
-          `  pnpm --filter @patch/server migrate:account-key --data-dir <dataDir> --key-file <account-private-key-file>\n` +
-          `The supplied key must derive to userPublicKey ${acct.userPublicKey}.`,
-      );
-    }
-    // Migration: the field was named `fcmTokens` when it held native FCM
-    // device tokens (pre-Expo-push). There's no way to derive an Expo push
-    // token from an old FCM one, and the surface re-registers on its next
-    // launch anyway (`push.ts` calls the register endpoint on every boot), so
-    // the old values are dead weight — strip the stale key rather than let
-    // `RegistryFile.parse`'s `.strict()` schema reject the whole file over a
-    // field it no longer knows.
-    if (rawObj && typeof rawObj === 'object' && 'fcmTokens' in rawObj) {
-      delete (rawObj as Record<string, unknown>)['fcmTokens'];
-    }
-    // Migration: a handover recorded before `nextSeqs` held
-    // the Manager's next seq alone, as `nextSeq`.
-    const handover = (rawObj as { managerHandover?: Record<string, unknown> } | null)
-      ?.managerHandover;
-    if (handover && typeof handover === 'object' && 'nextSeq' in handover) {
-      handover['nextSeqs'] = { [SPECIAL_THREAD_IDS.manager]: handover['nextSeq'] };
-      delete handover['nextSeq'];
-    }
-    const parsed = RegistryFile.parse(rawObj);
+    const parsed = RegistryFile.parse(JSON.parse(raw));
     const registry = new Registry(path, dataDir, parsed);
     registry.mergeDuplicateSurfaces();
     return registry;
@@ -826,11 +778,6 @@ export class Registry implements RevocationStoreInterface {
 
   /**
    * List Expo push tokens for an account. Excludes revoked surfaces.
-   *
-   * Group 12 (DX-4): properly scopes by `accountId`. Pre-fix records without
-   * an `accountId` field are included only for the bootstrapped account
-   * (the singleton-account assumption holds for upgrade paths). Multi-account
-   * deployments will always write `accountId` going forward.
    */
   listPushTokens(accountId: string): string[] {
     // A phone re-paired as a new surface holds the same token under two ids; it
@@ -844,14 +791,8 @@ export class Registry implements RevocationStoreInterface {
   ): { surfaceId: string; token: string; ringsNatively?: boolean }[] {
     const tokens = this.state.pushTokens ?? [];
     const revoked = new Set(this.state.surfaces.filter((s) => s.revoked).map((s) => s.surfaceId));
-    const singletonAccountId = this.state.account?.accountId;
     return tokens
-      .filter((t) => !revoked.has(t.surfaceId))
-      .filter((t) => {
-        if (t.accountId) return t.accountId === accountId;
-        // Legacy record (no accountId): attribute to the singleton account.
-        return singletonAccountId === accountId;
-      })
+      .filter((t) => !revoked.has(t.surfaceId) && t.accountId === accountId)
       .map((t) => ({
         surfaceId: t.surfaceId,
         token: t.token,

@@ -4,7 +4,7 @@
 // the installer's reports come back to the surface that showed it.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
@@ -23,8 +23,7 @@ describe('Add a computer or server', () => {
   let downloads: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'patch-join-'));
-    downloads = join(dir, 'downloads');
-    mkdirSync(downloads);
+    downloads = mkdtempSync(join(tmpdir(), 'patch-join-downloads-'));
     process.env['PATCH_DOWNLOADS_DIR'] = downloads;
   });
   afterEach(() => {

@@ -13,7 +13,6 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { parsePersisted } from '../persisted-json.js';
 
 export class FireDir<T> {
   constructor(
@@ -36,7 +35,7 @@ export class FireDir<T> {
     const path = join(this.dir, name);
     if (!existsSync(path)) return null;
     try {
-      return parsePersisted(readFileSync(path, 'utf8')) as T;
+      return JSON.parse(readFileSync(path, 'utf8')) as T;
     } catch (err) {
       this.logger.error({ name, err: (err as Error).message }, `jobs: unreadable ${this.label}`);
       return null;

@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { migrate } from '../../src/db/migrate.js';
-import { MIGRATIONS, type Migration } from '../../src/db/schema.js';
+import { SCHEMA, type Migration } from '../../src/db/schema.js';
 import { openWriter } from '../../src/db/sqlite.js';
 import { fixture } from './fixture.js';
 import { callOp, migratedDb, useTempDir } from './helpers.js';
 
 const dir = useTempDir();
-const CURRENT = MIGRATIONS.at(-1)!.version;
+const CURRENT = SCHEMA.migrations.at(-1)!.version;
+const withMigration = (migration: Migration) => ({
+  ...SCHEMA,
+  migrations: [...SCHEMA.migrations, migration],
+});
 const message = (seq: number, content: unknown, role = 'user') => ({
   chatId: 'c',
   seq,
@@ -27,14 +31,14 @@ describe('migrate', () => {
 
   it('runs nothing the second time', () => {
     const db = migratedDb(dir.file());
-    migrate(db, MIGRATIONS);
+    migrate(db, SCHEMA);
     expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT });
   });
 
   it('refuses a database from a newer build', () => {
     const db = migratedDb(dir.file());
     db.exec('PRAGMA user_version = 9');
-    expect(() => migrate(db, MIGRATIONS)).toThrow('schema 9');
+    expect(() => migrate(db, SCHEMA)).toThrow('schema 9');
   });
 
   it('adds a column, an index and a batched backfill to a populated table without moving it', () => {
@@ -48,7 +52,7 @@ describe('migrate', () => {
         d.exec("UPDATE events SET size = length(body) WHERE chat_id = 'c' AND seq < 1000");
       },
     };
-    migrate(db, [...MIGRATIONS, next]);
+    migrate(db, withMigration(next));
     expect(db.prepare('SELECT count(*) AS n FROM events WHERE size > 0').get()).toEqual({ n: 2 });
     expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT + 1 });
   });
@@ -62,15 +66,35 @@ describe('migrate', () => {
   ])('refuses a migration that %s a table, and leaves the database as it was', (_, sql) => {
     const db = migratedDb(dir.file());
     const bad: Migration = { version: CURRENT + 1, up: (d) => d.exec(sql) };
-    expect(() => migrate(db, [...MIGRATIONS, bad])).toThrow('rewrote table');
+    expect(() => migrate(db, withMigration(bad))).toThrow('rewrote table');
     expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT });
     expect(db.prepare('SELECT count(*) AS n FROM side').get()).toEqual({ n: 0 });
   });
 
-  it('reads an unmigrated file as version 0 and a missing migration list as nothing to do', () => {
+  it('upgrades a database from the schema before the baseline by dropping the import tables', () => {
     const db = openWriter(dir.file());
-    migrate(db, []);
-    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 0 });
+    SCHEMA.baseline(db);
+    db.exec(`
+      CREATE TABLE import_files (file TEXT PRIMARY KEY);
+      CREATE TABLE import_state (name TEXT PRIMARY KEY);
+      CREATE TABLE export_baseline (chat_id TEXT PRIMARY KEY);
+      PRAGMA user_version = 3;
+    `);
+    migrate(db, SCHEMA);
+    const names = db
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
+      .all()
+      .map((t) => t.name);
+    expect(names).toEqual(expect.arrayContaining(['chats', 'events']));
+    for (const gone of ['import_files', 'import_state', 'export_baseline'])
+      expect(names).not.toContain(gone);
+    expect(db.prepare('PRAGMA user_version').get()).toEqual({ user_version: CURRENT });
+  });
+
+  it('refuses a database older than the oldest it can upgrade', () => {
+    const db = openWriter(dir.file());
+    db.exec('PRAGMA user_version = 2');
+    expect(() => migrate(db, SCHEMA)).toThrow('can only upgrade from 3');
   });
 });
 

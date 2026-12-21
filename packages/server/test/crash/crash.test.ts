@@ -1,20 +1,15 @@
 // Every durability step survives a kill -9: what was acknowledged is there after the restart, nothing is
 // half done, and the database passes its own integrity check.
 
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { settleCutover } from '../../src/storage-boot.js';
 import { DATABASE_FILE } from '../../src/store.js';
 import { sealDatabases } from '../../src/server-move/seal.js';
-import { IMPORT_VERIFY } from '../../src/migration/read-ops.js';
-import { isCutOver } from '../../src/migration/migration.js';
-import { accountFolder, message, testStore } from '../helpers/store.js';
+import { accountFolder, testStore } from '../helpers/store.js';
 import { crash } from './crash.js';
-import pino from 'pino';
 import { DatabaseSync } from '../../src/db/sqlite.js';
 
-const logger = pino({ level: 'silent' });
 const TIMEOUT = 60_000;
 
 const integrity = (dir: string): string => {
@@ -64,34 +59,6 @@ describe('a kill at any moment', () => {
   );
 
   it(
-    'leaves the database whole and the old store in charge when killed before the cutover is written',
-    async () => {
-      const dir = oldStore();
-      await crash('migrate', dir, { arg: 'pause' });
-      expect(integrity(dir)).toBe('ok');
-      const store = await testStore(dir);
-      expect(await isCutOver(store.db)).toBe(false);
-      await settleCutover(store, { accountDir: dir, logger });
-      expect(await isCutOver(store.db)).toBe(true);
-      expect(await count(store, 'a')).toBe(30);
-    },
-    TIMEOUT,
-  );
-
-  it(
-    'runs the cutover to the same end when killed just after it was written',
-    async () => {
-      const dir = oldStore();
-      await crash('migrate', dir, { arg: 'commit' });
-      const store = await testStore(dir);
-      expect(await isCutOver(store.db)).toBe(true);
-      await settleCutover(store, { accountDir: dir, logger });
-      expect(await count(store, 'a')).toBe(30);
-    },
-    TIMEOUT,
-  );
-
-  it(
     'seals a database whose log was never checkpointed into one file that holds everything',
     async () => {
       const data = accountFolder();
@@ -110,18 +77,3 @@ describe('a kill at any moment', () => {
     TIMEOUT,
   );
 });
-
-function oldStore(): string {
-  const dir = accountFolder();
-  const lines = Array.from({ length: 30 }, (_, i) => JSON.stringify(message('a', i)));
-  writeFileSync(join(dir, 'chat-logs', 'a.jsonl'), `${lines.join('\n')}\n`);
-  return dir;
-}
-
-async function count(
-  store: Awaited<ReturnType<typeof testStore>>,
-  chatId: string,
-): Promise<number> {
-  return (JSON.parse(await store.db.read(IMPORT_VERIFY.summary, { chatId })) as { count: number })
-    .count;
-}

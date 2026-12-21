@@ -52,7 +52,6 @@
 //   - Mustache reference to a missing payload key → empty string (this is
 //     mustache's standard behaviour). Logged at debug.
 
-import { parsePersisted } from '../persisted-json.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FireDir } from './fire-dir.js';
@@ -1430,9 +1429,7 @@ export class JobDispatcher {
 
   private readAppendState(job: Job, keySlug: string | undefined): AppendState | undefined {
     const file = this.appendFile(job, keySlug);
-    return existsSync(file)
-      ? (parsePersisted(readFileSync(file, 'utf8')) as AppendState)
-      : undefined;
+    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as AppendState) : undefined;
   }
 
   /** The generation an append job is on now, before this fire may move it to the next. */

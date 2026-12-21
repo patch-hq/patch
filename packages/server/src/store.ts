@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { Database, exitOnFatal } from './db/database.js';
 import { moduleUrls } from './db/module-url.js';
-import { MIGRATION_MODULES } from './migration/modules.js';
+import { RECORD_MODULES } from './record-modules.js';
 import { RecordStore } from './record-store.js';
 import { Roster } from './roster.js';
 import { Search } from './search.js';
@@ -15,10 +15,10 @@ const SEARCH_MODULE = moduleUrls(join(import.meta.dirname, 'db'), import.meta.fi
 ])[0]!;
 
 /** Every module a worker of the account database loads. */
-export const STORE_MODULES = [...MIGRATION_MODULES, SEARCH_MODULE];
+export const STORE_MODULES = [...RECORD_MODULES, SEARCH_MODULE];
 
 export const DATABASE_FILE = 'patch.db';
-/** Where blob bodies live, under the account folder. The migration and the backup read the same place. */
+/** Where blob bodies live, under the account folder. The backup reads the same place. */
 export const BLOBS_DIR = join('chat-logs', 'blobs');
 
 export interface Store {
