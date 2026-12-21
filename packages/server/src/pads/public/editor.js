@@ -118,7 +118,8 @@
     ) {
       var r = p.getBoundingClientRect();
       // A page- or pane-sized wrapper (a main area beside a sidebar) isn't an object.
-      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4) break;
+      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4)
+        break;
       if (drawsBox(p)) return p;
     }
     return t;
@@ -379,42 +380,40 @@
       /* ignore */
     }
   }
-  // A captured screen keeps the width it was photographed at: the stage scrolls
-  // sideways rather than letting the design reflow into a different layout.
-  // When the stage is narrower than that (a phone), the whole screen is scaled
-  // down to fit instead, as a picture viewer would; pinching the page zooms in.
-  var zoom = 1,
+  // A screen lays out at a set width and is never reflowed narrower: a Phone is
+  // 390 wide (or the real phone's own width), a Desktop screen is the width it
+  // declares (a capture keeps the width it was photographed at) or at least 1024,
+  // taking any extra room. A stage narrower than that shrinks the whole screen to
+  // fit, as a picture viewer would; pinching zooms in.
+  var PHONE_WIDTH = 390,
+    DESKTOP_WIDTH = 1024,
+    device = 'desktop',
     zoomScreen = null;
+  function layoutWidth(avail) {
+    if (device === 'phone') return narrow.matches ? avail : PHONE_WIDTH;
+    return (screen && screen.width) || Math.max(DESKTOP_WIDTH, avail);
+  }
   function applyWidth() {
-    var w = screen && screen.width;
-    var fixed = w && !wrap.classList.contains('phone');
-    var stg = $('stage');
-    var avail = stg.clientWidth;
-    var fit = fixed && avail > 0 && avail < w ? avail / w : 1;
+    var stg = $('stage'),
+      avail = stg.clientWidth;
     if (screen && screen.id !== zoomScreen) {
       zoom = 1;
       zoomScreen = screen.id;
     }
-    wrap.style.width = '';
-    wrap.style.height = '';
-    wrap.style.margin = '';
-    wrap.style.marginRight = '';
-    wrap.style.transform = '';
-    wrap.style.transformOrigin = '';
-    wrap.style.minWidth = fixed && fit === 1 ? w + 'px' : '';
-    // The unscaled box the design lays out in: the screen's own width when it is
-    // being shrunk to fit, otherwise whatever the wrap naturally measures.
-    var w0 = fit < 1 ? w : wrap.offsetWidth;
-    var h0 = fit < 1 ? stg.clientHeight / fit : wrap.offsetHeight;
+    var w = layoutWidth(avail);
+    var fit = avail > 0 ? Math.min(1, avail / w) : 1;
     scale = fit * zoom;
+    ['height', 'margin', 'marginRight', 'transform', 'transformOrigin'].forEach(function (k) {
+      wrap.style[k] = '';
+    });
+    wrap.style.width = w + 'px';
     if (scale !== 1) {
-      wrap.style.width = w0 + 'px';
-      wrap.style.minWidth = '';
-      wrap.style.height = h0 + 'px';
+      var h = fit < 1 ? stg.clientHeight / fit : wrap.offsetHeight;
+      wrap.style.height = h + 'px';
       wrap.style.margin = '0';
       wrap.style.transformOrigin = '0 0';
       wrap.style.transform = 'scale(' + scale + ')';
-      wrap.style.marginRight = -(w0 - w0 * scale) + 'px';
+      wrap.style.marginRight = -(w - w * scale) + 'px';
     }
     stg.classList.toggle('zoomed', zoom > 1);
     wrap.dataset.scale = String(scale);
@@ -979,6 +978,7 @@
   });
 
   function setDevice(dv) {
+    device = dv;
     wrap.classList.toggle('phone', dv === 'phone');
     applyWidth();
     document.querySelectorAll('[data-device]').forEach(function (b) {
@@ -1701,7 +1701,8 @@
     var live = dict ? dict.btn : null;
     var box = document.activeElement;
     var btn = live;
-    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode) btn = box.parentNode.querySelector('button.mic');
+    if (!btn && box && box.tagName === 'TEXTAREA' && box.parentNode)
+      btn = box.parentNode.querySelector('button.mic');
     if (!btn) return reply('no-box');
     var stopping = !!(dict && dict.state === 'recording');
     btn.click();

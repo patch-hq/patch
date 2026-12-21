@@ -62,8 +62,8 @@
       iframe {
         border: 0;
         background: #fff;
-        height: 100%;
-        width: 100%;
+        flex: none;
+        transform-origin: 0 0;
       }
       #err {
         padding: 16px;
@@ -104,15 +104,33 @@
           document.title = pad.name;
           document.getElementById('name').textContent = pad.name;
           const nav = document.getElementById('screens');
+          // The editor's rule (see applyWidth in editor.js): a screen lays out at its
+          // set width and a narrower window shrinks it to fit rather than reflowing it.
+          const main = frame.parentElement;
+          let current = null;
+          const fitFrame = () => {
+            const avail = main.clientWidth;
+            const w =
+              pad.device === 'phone'
+                ? matchMedia('(max-width: 760px)').matches
+                  ? avail
+                  : 390
+                : current.width || Math.max(1024, avail);
+            const fit = Math.min(1, avail / w);
+            const h = main.clientHeight / fit;
+            frame.style.width = w + 'px';
+            frame.style.height = h + 'px';
+            frame.style.transform = fit < 1 ? 'scale(' + fit + ')' : '';
+            frame.style.marginRight = -(w - w * fit) + 'px';
+            frame.style.marginBottom = -(h - h * fit) + 'px';
+          };
+          addEventListener('resize', () => current && fitFrame());
           const show = (s, btn) => {
             nav.querySelectorAll('button').forEach((b) => b.removeAttribute('aria-current'));
             btn.setAttribute('aria-current', 'true');
             const [file, hash] = s.path.split('#');
-            frame.style.width = s.width
-              ? s.width + 'px'
-              : pad.device === 'phone'
-                ? '390px'
-                : '100%';
+            current = s;
+            fitFrame();
             frame.src =
               base +
               'f/' +

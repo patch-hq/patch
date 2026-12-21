@@ -132,7 +132,8 @@ button {
   gap: 6px;
   color: var(--ui-dim);
 }
-.tools button svg {
+.tools button svg,
+.device button svg {
   width: 16px;
   height: 16px;
   fill: none;
@@ -292,14 +293,12 @@ button {
 }
 .wrap {
   position: relative;
-  width: 100%;
   height: 100%;
   margin: 0 auto;
   flex: none;
   background: #fff;
 }
 .wrap.phone {
-  width: 390px;
   margin: 16px auto;
   height: calc(100% - 32px);
   border-radius: 18px;
@@ -690,11 +689,11 @@ iframe {
     gap: 8px;
     padding: 0 8px;
   }
-  .brand span,
-  .device {
+  .brand span {
     display: none;
   }
-  .tools button span {
+  .tools button span,
+  .device button span {
     display: none;
   }
   .modes button {
@@ -772,7 +771,6 @@ iframe {
     flex: none;
   }
   .wrap.phone {
-    width: 100%;
     margin: 0;
     height: 100%;
     border-radius: 0;
