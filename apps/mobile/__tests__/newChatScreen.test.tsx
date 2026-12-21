@@ -414,13 +414,13 @@ describe('NewChat — setup quick picks', () => {
   // thing". The list dropped from under the header, where the chat kebab menu
   // opens, rather than over the composer the way the Permissions list right
   // below it does.
-  it('All models… opens the full list over the composer, not under the header', async () => {
+  it('All models… opens the full list at the pill, not at the screen edge', async () => {
     const r = await renderReady();
     await press(r, 'composer-model-pill');
     await press(r, 'model-menu-all');
     const list = findHost(r.root, byTestId('model-picker-list'));
-    expect(list.props.style.bottom).toEqual(expect.any(Number));
-    expect(list.props.style.top).toBeUndefined();
+    expect(list.props.style.left).toBe(16);
+    expect(list.props.style.right).toBeUndefined();
   });
 
   it('model menu leads with the last model the USER chose, not a newer job chat or thread', async () => {
@@ -532,7 +532,7 @@ describe('NewChat — folder picker sheet', () => {
     expect(hasText(row, 'one')).toBe(true);
     expect(hasText(row, '~/projects/one')).toBe(true);
     // The chosen folder is ticked; rows carry no host tag or time.
-    expect(row.props.accessibilityState).toEqual({ selected: true });
+    expect(row.props.accessibilityState).toMatchObject({ selected: true });
     expect(hasText(row, 'd1-box')).toBe(false);
   });
 
@@ -631,8 +631,8 @@ describe('NewChat — folder picker sheet', () => {
     await openSheet(r);
     await press(r, 'folder-sheet-browse');
     expect(api.browseFolders).toHaveBeenCalledWith(HOST, undefined);
-    // No breadcrumb and nothing to Use at the roots view.
-    expect(findAllHost(r.root, byTestId('folder-sheet-breadcrumb'))).toHaveLength(0);
+    // The roots view is titled Browse, with nothing to Use.
+    expect(hasText(findHost(r.root, byTestId('folder-sheet-breadcrumb')), 'Browse')).toBe(true);
     expect(findAllHost(r.root, byTestId('folder-sheet-use-folder'))).toHaveLength(0);
     await press(r, 'folder-sheet-browse-entry-projects');
     expect(api.browseFolders).toHaveBeenLastCalledWith(HOST, '/p');

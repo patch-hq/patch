@@ -1,7 +1,7 @@
 import React, { useRef, useState, type ReactElement } from 'react';
-import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { Pressable, Text, View, type ScrollViewInstance } from 'react-native';
 import { STATUS_ORDER, isLiveKind, type ArtifactRef } from '@patch/wire';
-import { fonts, space, typography, useTheme } from '../../../lib/theme';
+import { fonts, typography, useTheme } from '../../../lib/theme';
 import { Sheet } from '../../ui/Sheet';
 import { Group } from '../../ui/Group';
 import { SectionHeader } from '../../ui/SectionHeader';
@@ -52,12 +52,7 @@ function Section({
   children: React.ReactNode;
 }): ReactElement {
   return (
-    <View
-      style={{ marginBottom: space.md }}
-      onLayout={focused ? (e) => scrollTo(e.nativeEvent.layout.y) : undefined}
-    >
-      {children}
-    </View>
+    <View onLayout={focused ? (e) => scrollTo(e.nativeEvent.layout.y) : undefined}>{children}</View>
   );
 }
 
@@ -113,66 +108,63 @@ export function StatusSheet({
     ));
 
   return (
-    <Sheet testID="status-sheet" onClose={onClose} scroll={false}>
+    <Sheet testID="status-sheet" onClose={onClose} scrollRef={scroll}>
       <SheetProvider value={{ close: onClose }}>
-        <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-          {shown.length > 0 ? (
-            <Section scrollTo={scrollTo} focused={isLiveKind(focus)}>
-              <SectionHeader
-                title="Running"
-                meta={String(live.length)}
-                action={
-                  stoppable.length >= 2 ? (
-                    <Pressable
-                      testID="status-stop-all"
-                      accessibilityRole="button"
-                      accessibilityLabel="Stop all"
-                      onPress={() => stoppable.forEach((i) => void i.stop?.())}
-                      hitSlop={8}
+        {shown.length > 0 ? (
+          <Section scrollTo={scrollTo} focused={isLiveKind(focus)}>
+            <SectionHeader
+              title="Running"
+              meta={String(live.length)}
+              action={
+                stoppable.length >= 2 ? (
+                  <Pressable
+                    testID="status-stop-all"
+                    accessibilityRole="button"
+                    accessibilityLabel="Stop all"
+                    onPress={() => stoppable.forEach((i) => void i.stop?.())}
+                    hitSlop={8}
+                  >
+                    <Text
+                      style={{
+                        ...typography.meta,
+                        color: colors.red,
+                        fontFamily: fonts.bodyMedium,
+                      }}
                     >
-                      <Text
-                        style={{
-                          ...typography.meta,
-                          color: colors.red,
-                          fontFamily: fonts.bodyMedium,
-                        }}
-                      >
-                        Stop all
-                      </Text>
-                    </Pressable>
-                  ) : undefined
-                }
-              />
-              <Paged key={String(showEnded)} items={shown} render={renderRow} />
-            </Section>
-          ) : null}
-          {ended.length > 0 ? (
-            <Pressable
-              testID="status-show-ended"
-              accessibilityRole="button"
-              onPress={() => setShowEnded(!showEnded)}
-              style={{ paddingBottom: space.md }}
-            >
-              <Text style={{ ...typography.meta, color: colors.ink3 }}>
-                {showEnded ? 'Hide ended' : `Show ended (${ended.length})`}
-              </Text>
-            </Pressable>
-          ) : null}
-          {renderAbout(about.filter(ranksBeforeArtifacts))}
-          {artifacts.length > 0 ? (
-            <Section scrollTo={scrollTo} focused={focus === 'artifact'}>
-              <SectionHeader title="Artifacts" meta={String(artifacts.length)} />
-              <ArtifactsSection
-                artifacts={artifacts}
-                onOpen={(a) => {
-                  onClose();
-                  onOpenArtifact(a);
-                }}
-              />
-            </Section>
-          ) : null}
-          {renderAbout(about.filter((i) => !ranksBeforeArtifacts(i)))}
-        </ScrollView>
+                      Stop all
+                    </Text>
+                  </Pressable>
+                ) : undefined
+              }
+            />
+            <Paged key={String(showEnded)} items={shown} render={renderRow} />
+          </Section>
+        ) : null}
+        {ended.length > 0 ? (
+          <Pressable
+            testID="status-show-ended"
+            accessibilityRole="button"
+            onPress={() => setShowEnded(!showEnded)}
+          >
+            <Text style={{ ...typography.meta, color: colors.ink3 }}>
+              {showEnded ? 'Hide ended' : `Show ended (${ended.length})`}
+            </Text>
+          </Pressable>
+        ) : null}
+        {renderAbout(about.filter(ranksBeforeArtifacts))}
+        {artifacts.length > 0 ? (
+          <Section scrollTo={scrollTo} focused={focus === 'artifact'}>
+            <SectionHeader title="Artifacts" meta={String(artifacts.length)} />
+            <ArtifactsSection
+              artifacts={artifacts}
+              onOpen={(a) => {
+                onClose();
+                onOpenArtifact(a);
+              }}
+            />
+          </Section>
+        ) : null}
+        {renderAbout(about.filter((i) => !ranksBeforeArtifacts(i)))}
       </SheetProvider>
     </Sheet>
   );

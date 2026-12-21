@@ -7,7 +7,6 @@
 import { useExperimental, useBatchStore, useBatchView } from '@patch/client';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import type { ViewInstance } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Layers } from 'lucide-react-native';
 import { useUiStore } from '../stores/uiStore';
@@ -20,7 +19,7 @@ import {
   type SidebarView,
 } from '@patch/client';
 import { fonts, radii, space, useTheme } from '../lib/theme';
-import { type Anchor, usePopoverPlace } from '../lib/popoverPlace';
+import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
 import { Popover } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
 
@@ -50,9 +49,7 @@ export function SidebarViewRow(): React.ReactElement {
   const grouping = useEffectiveGrouping();
   const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
 
-  const iconRef = React.useRef<ViewInstance>(null);
-  const [anchor, setAnchor] = React.useState<Anchor | null>(null);
-  const close = (): void => setAnchor(null);
+  const icon = useAnchor();
 
   const chips = SIDEBAR_VIEW_OPTIONS.filter((o) => batchOn || o.value !== 'batch');
   const groupings = SIDEBAR_GROUPINGS.filter((o) => tasksOn || o.value !== 'tasks');
@@ -128,15 +125,11 @@ export function SidebarViewRow(): React.ReactElement {
         </View>
       </View>
       <Pressable
-        ref={iconRef}
+        ref={icon.ref}
         testID="chats-grouping-button"
         accessibilityRole="button"
         accessibilityLabel="Group by"
-        onPress={() =>
-          iconRef.current?.measureInWindow((x, y, width, height) =>
-            setAnchor({ x, y, width, height }),
-          )
-        }
+        onPress={icon.open}
         style={{
           width: ICON_WIDTH,
           height: ICON_HEIGHT,
@@ -147,12 +140,12 @@ export function SidebarViewRow(): React.ReactElement {
       >
         <Layers size={24} color={colors.ink2} />
       </Pressable>
-      {anchor === null ? null : (
+      {icon.anchor === null ? null : (
         <Popover
           testID="chats-grouping-menu"
           name="ViewRow grouping"
-          onClose={close}
-          place={beside(anchor, 'right')}
+          onClose={icon.close}
+          place={beside(icon.anchor, 'right')}
           dismissLabel="Dismiss group menu"
         >
           {groupings.map((o) => (
@@ -163,7 +156,7 @@ export function SidebarViewRow(): React.ReactElement {
               label={o.label}
               current={o.value === grouping}
               onPress={() => {
-                close();
+                icon.close();
                 setGrouping(o.value);
               }}
             />

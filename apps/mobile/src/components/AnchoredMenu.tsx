@@ -58,9 +58,8 @@ export function AnchoredMenu({
    */
   placement?: 'top' | 'bottom';
   /**
-   * Drop from under this control instead of the screen's edge, right-aligned
-   * with it (the call strip's output button, which sits mid-row). Overrides
-   * `placement`; modal only.
+   * Drop from under this control instead of the screen's edge, aligned to the
+   * edge on its side of the window. Overrides `placement`; modal only.
    */
   anchorTo?: Anchor;
   /**
@@ -136,9 +135,7 @@ export function AnchoredMenu({
     );
   };
 
-  const place = anchorTo
-    ? beside(anchorTo, 'right')
-    : atEdge(placement === 'top' ? 'top' : 'bottom');
+  const place = anchorTo ? beside(anchorTo) : atEdge(placement === 'top' ? 'top' : 'bottom');
 
   return (
     <Popover

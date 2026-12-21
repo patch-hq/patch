@@ -2,13 +2,15 @@
 // choices is shown (menus, pickers, sheets).
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { Check, type LucideIcon } from 'lucide-react-native';
-import { fonts, space, useTheme } from '../../lib/theme';
+import { Check, ChevronRight, type LucideIcon } from 'lucide-react-native';
+import { fonts, space, typography, useTheme } from '../../lib/theme';
 
 export function PressableRow({
   testID,
   icon: Icon,
   label,
+  detail,
+  chevron = false,
   onPress,
   destructive = false,
   current = false,
@@ -18,6 +20,10 @@ export function PressableRow({
   testID?: string;
   icon?: LucideIcon;
   label: string;
+  /** A second, quieter line under the label. */
+  detail?: string;
+  /** Opens something further in: an arrow at the end. */
+  chevron?: boolean;
   onPress: () => void;
   destructive?: boolean;
   /** Marks the chosen row: bold and ticked. */
@@ -51,17 +57,24 @@ export function PressableRow({
           <Icon size={18} color={destructive ? colors.red : colors.ink2} />
         </View>
       ) : null}
-      <Text
-        style={{
-          flex: 1,
-          fontSize: 15,
-          fontFamily: current ? fonts.bodyBold : fonts.body,
-          color: ink,
-        }}
-      >
-        {label}
-      </Text>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          style={{
+            fontSize: 15,
+            fontFamily: current ? fonts.bodyBold : fonts.body,
+            color: ink,
+          }}
+        >
+          {label}
+        </Text>
+        {detail === undefined ? null : (
+          <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
+            {detail}
+          </Text>
+        )}
+      </View>
       {current ? <Check size={18} color={colors.leaf} /> : null}
+      {chevron ? <ChevronRight size={18} color={colors.inkFaint} /> : null}
     </Pressable>
   );
 }

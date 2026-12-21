@@ -1,9 +1,9 @@
 import React from 'react';
-import { Pressable, type ViewInstance } from 'react-native';
+import { Pressable } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Ear, Phone, Settings } from 'lucide-react-native';
 import { AnchoredMenu } from '../AnchoredMenu';
-import type { Anchor } from '../../lib/popoverPlace';
+import { useAnchor } from '../../lib/popoverPlace';
 import { mySurfaceId } from '../../lib/callSurface';
 import { endVoiceCall, startCall, startVoiceCall } from '../../lib/voiceCall';
 import { remoteCallsOf, useVoiceStore } from '../../stores/voiceStore';
@@ -18,8 +18,7 @@ import { radii, space, useTheme } from '../../lib/theme';
 export function ChatCallButton({ chatId }: { chatId: string }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
-  const ref = React.useRef<ViewInstance>(null);
-  const [menu, setMenu] = React.useState<Anchor | null>(null);
+  const button = useAnchor();
   const onCall = useVoiceStore((s) => s.activeSession?.chatId === chatId);
   const elsewhere = useVoiceStore(
     (s) =>
@@ -31,7 +30,7 @@ export function ChatCallButton({ chatId }: { chatId: string }): React.ReactEleme
   return (
     <>
       <Pressable
-        ref={ref}
+        ref={button.ref}
         testID="chat-call"
         accessibilityRole="button"
         accessibilityLabel={label}
@@ -40,7 +39,7 @@ export function ChatCallButton({ chatId }: { chatId: string }): React.ReactEleme
         onLongPress={() => {
           // Mid-call the button only ends or moves the call: no menu to offer.
           if (onCall || elsewhere) return;
-          ref.current?.measureInWindow((x, y, width, height) => setMenu({ x, y, width, height }));
+          button.open();
         }}
         style={{
           padding: space.sm,
@@ -50,11 +49,11 @@ export function ChatCallButton({ chatId }: { chatId: string }): React.ReactEleme
       >
         <Phone size={20} color={onCall ? colors.paper : colors.ink} />
       </Pressable>
-      {menu !== null ? (
+      {button.anchor !== null ? (
         <AnchoredMenu
           visible
-          anchorTo={menu}
-          onDismiss={() => setMenu(null)}
+          anchorTo={button.anchor}
+          onDismiss={button.close}
           onSelect={(id) => {
             if (id === 'call') void startCall(chatId);
             else if (id === 'hands-free') startVoiceCall(chatId, 'hands-free');

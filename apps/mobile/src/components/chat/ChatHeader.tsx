@@ -8,6 +8,7 @@ import { Pressable, Text, View } from 'react-native';
 import { folderName, isReservedSpecialThread } from '@patch/wire';
 import { space, typography, useTheme } from '../../lib/theme';
 import { Dialog } from '../ui/Dialog';
+import { SheetHeader } from '../ui/SheetHeader';
 import { goHome } from '../../lib/goBack';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
@@ -89,7 +90,7 @@ export function ChatHeader({
         <Text testID="chat-title-modal-folder" style={{ ...typography.meta, color: colors.ink3 }}>
           {row?.folder ?? '—'}
         </Text>
-        <Text style={{ ...typography.title, color: colors.ink, marginTop: space.sm }}>{title}</Text>
+        <SheetHeader title={title} />
       </Dialog>
     </>
   );

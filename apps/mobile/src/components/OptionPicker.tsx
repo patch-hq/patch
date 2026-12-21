@@ -7,9 +7,9 @@
 // can all reuse ONE picker rather than three separate wrapping-chip rows.
 
 import React from 'react';
-import { Pressable, ScrollView, Text, TextInput, type ViewInstance } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput } from 'react-native';
 import { ChevronDown } from 'lucide-react-native';
-import { type Anchor, usePopoverPlace } from '../lib/popoverPlace';
+import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { Popover, PopoverNote } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
@@ -50,12 +50,10 @@ export function OptionPicker({
 }): React.ReactElement {
   const colors = useTheme();
   const { beside } = usePopoverPlace();
-  const pillRef = React.useRef<ViewInstance>(null);
-  // The pill's rect in the window, taken as the list opens; null while closed.
-  const [anchor, setAnchor] = React.useState<Anchor | null>(null);
+  const pill = useAnchor();
   const [query, setQuery] = React.useState('');
   const close = (): void => {
-    setAnchor(null);
+    pill.close();
     setQuery('');
   };
   const q = query.trim().toLowerCase();
@@ -64,14 +62,10 @@ export function OptionPicker({
   return (
     <>
       <Pressable
-        ref={pillRef}
+        ref={pill.ref}
         testID={testID}
         disabled={disabled}
-        onPress={() =>
-          pillRef.current?.measureInWindow((x, y, width, height) =>
-            setAnchor({ x, y, width, height }),
-          )
-        }
+        onPress={pill.open}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -102,12 +96,12 @@ export function OptionPicker({
         <ChevronDown size={14} color={colors.ink3} />
       </Pressable>
 
-      {anchor === null ? null : (
+      {pill.anchor === null ? null : (
         <Popover
           testID={`${testID}-list`}
           name="OptionPicker"
           onClose={close}
-          place={beside(anchor, 'left', searchPlaceholder === undefined ? 360 : 520)}
+          place={beside(pill.anchor, 'left', searchPlaceholder === undefined ? 360 : 520)}
           dismissLabel={`Dismiss ${testID} list`}
         >
           {searchPlaceholder !== undefined ? (
