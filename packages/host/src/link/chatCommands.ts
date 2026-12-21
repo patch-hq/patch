@@ -88,6 +88,7 @@ export function createChatCommands(
     ) => daemon.lifecycle.setReminder(target(id), reminder, every),
     askDone: (id: string, rejected: boolean) =>
       daemon.lifecycle.resolveAsk(target(id), 'user', rejected),
+    reportSeen: (id: string) => daemon.lifecycle.reportSeen(target(id)),
 
     snooze: (id: string, until: number | null, opts?: { setId?: string; waitForSet?: boolean }) =>
       daemon.snooze.set(target(id), until, opts),
@@ -142,6 +143,7 @@ export const chatFrames = {
   'chat.rename_request': (c, e) => c.rename(e.chatId, e.name),
   'chat.reminder_request': (c, e) => c.reminder(e.chatId, e.reminder, e.every ?? null),
   'chat.ask_done_request': (c, e) => c.askDone(e.chatId, e.rejected === true),
+  'chat.report_seen_request': (c, e) => c.reportSeen(e.chatId),
   'chat.snooze_request': (c, e) =>
     c.snooze(e.chatId, e.snoozedUntil, {
       ...(e.setId !== undefined ? { setId: e.setId } : {}),

@@ -100,19 +100,20 @@ export function registerReach(ctx: ToolCtx): void {
   );
 
   server.registerTool(
-    'patch_surface',
+    'patch_report',
     {
       _meta: {
         blurb:
-          'Brings this chat back into view with a one-line finding on its row, and notifies the user.',
+          'Hands the user a report to read on its own, brings this chat back into view and notifies them.',
       },
       description:
-        "Bring this chat back into the user's view and tell them, when nothing is blocked and nothing is asked. It takes the chat out of Hidden/Archived, puts one line on its row in the sidebar, and sends a notification — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter. A job that did what it always does and found nothing unusual should say NOTHING and stay hidden. Write the summary as the finding itself ('the backup has been failing silently since Tuesday'), not as a description of the run ('backup check complete').",
+        "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox and as this chat's Triage card until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
       inputSchema: {
-        summary: z.string().min(1).max(200),
+        title: z.string().min(1).max(120),
+        body: z.string().min(1).max(8000),
       },
     },
-    async ({ summary }) =>
-      run(contract.surface, { body: { summary, callerChatId: caller.chatId } }),
+    async ({ title, body }) =>
+      run(contract.report, { body: { title, body, callerChatId: caller.chatId } }),
   );
 }

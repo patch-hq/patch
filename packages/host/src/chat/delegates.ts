@@ -39,7 +39,7 @@ export interface DelegateSummary {
  */
 const DISALLOWED_PATCH_TOOLS = [
   'mcp__patch__patch_notify',
-  'mcp__patch__patch_surface',
+  'mcp__patch__patch_report',
   'mcp__patch__patch_call',
   'mcp__patch__patch_end_call',
   'mcp__patch__patch_switch_call',

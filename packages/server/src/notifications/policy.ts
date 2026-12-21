@@ -102,6 +102,7 @@ export function pushPayload(event: NotifyEvent): PushPayload {
   if (event.callerName) data['callerName'] = event.callerName;
   if (event.deepLink) data['deepLink'] = event.deepLink;
   if (event.hostId) data['hostId'] = event.hostId;
+  if (event.reportId) data['reportId'] = event.reportId;
   if (event.actions) {
     data['actions'] = JSON.stringify(event.actions);
     data['categoryId'] = categoryIdForActions(event.actions);

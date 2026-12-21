@@ -6,6 +6,8 @@ import { ComposerDraftStore } from '../composer-drafts.js';
 import { DraftAttachmentStore } from '../draft-attachments.js';
 import { NewChatDraftStore } from '../new-chat-drafts.js';
 import { TaskStore } from '../tasks.js';
+import { ReportStore } from '../reports.js';
+import { registerReportRoutes } from '../reports-routes.js';
 import { sendExpoData } from '../notifications/expo.js';
 import { ViewPositionStore } from '../view-position.js';
 import { startHandoverPush } from '../view-position-push.js';
@@ -17,6 +19,8 @@ export interface DraftsArea {
   viewPosition: ViewPositionStore;
   newChatDrafts: NewChatDraftStore;
   tasks: TaskStore;
+  /** What agents handed the user with `patch_report` (spec/01 § Reports). */
+  agentReports: ReportStore;
   composerAttachments: DraftAttachmentStore;
   newChatAttachments: DraftAttachmentStore;
   /** Serving copies of attached files. */
@@ -48,6 +52,21 @@ export function buildDraftsArea(
     new NewChatDraftStore({ ...store, logger: log.child({ component: 'new-chat-drafts' }) });
   const tasks =
     opts.tasks ?? new TaskStore({ ...store, logger: log.child({ component: 'tasks' }) });
+  const agentReports =
+    opts.agentReports ??
+    new ReportStore({
+      dir: process.env['PATCH_REPORTS_DIR'] ?? join(accountDir, 'reports'),
+      nowMs: now,
+      idGenerator,
+      logger: log.child({ component: 'reports' }),
+    });
+  registerReportRoutes(app, {
+    logger: log.child({ component: 'reports' }),
+    registry,
+    roster: core.store.roster,
+    hostLink,
+    store: agentReports,
+  });
   const composerAttachments =
     opts.composerAttachments ??
     new DraftAttachmentStore({
@@ -97,6 +116,7 @@ export function buildDraftsArea(
     viewPosition,
     newChatDrafts,
     tasks,
+    agentReports,
     composerAttachments,
     newChatAttachments,
     attachmentsDir,

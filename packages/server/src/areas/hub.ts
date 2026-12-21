@@ -194,6 +194,7 @@ export function buildHubArea(
       speechEngines: devices.speechEngines,
       newChatDrafts: drafts.newChatDrafts,
       tasks: drafts.tasks,
+      agentReports: drafts.agentReports,
       composerAttachments: drafts.composerAttachments,
       newChatAttachments: drafts.newChatAttachments,
       idGenerator,

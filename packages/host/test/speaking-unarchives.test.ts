@@ -31,11 +31,16 @@ const LOCAL_KEY = 'k'.repeat(64);
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
-async function setup() {
+type ServerCall = { method: string; path: string; body?: unknown };
+
+async function setup(
+  serverAnswer: { status: number; body: unknown } = { status: 200, body: { id: 'rep-1' } },
+) {
   const home = mkdtempSync(join(tmpdir(), 'patch-speak-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-speak-folder-')));
   mkdirSync(folder, { recursive: true });
   const events: WireEvent[] = [];
+  const serverCalls: ServerCall[] = [];
   let id = 0;
   const daemon = new Daemon({
     hostId: 'd1',
@@ -58,9 +63,13 @@ async function setup() {
       jobs,
       localKey: LOCAL_KEY,
       emitWire: (e: WireEvent) => events.push(e),
-    }),
+      serverApi: async (call: ServerCall) => {
+        serverCalls.push(call);
+        return serverAnswer;
+      },
+    } as never),
   );
-  return { daemon, app, chatId, events };
+  return { daemon, app, chatId, events, serverCalls };
 }
 
 describe('a chat that reaches for the user leaves Archived', () => {
@@ -104,19 +113,32 @@ describe('a chat that reaches for the user leaves Archived', () => {
     }
   });
 
-  it('patch_surface un-archives, leaves the line on the row and pushes', async () => {
-    const { daemon, app, chatId, events } = await setup();
+  it('patch_report keeps the report, un-archives, puts the title on the row and pushes it', async () => {
+    const { daemon, app, chatId, events, serverCalls } = await setup();
     try {
       const res = await app.inject({
         method: 'POST',
-        url: '/internal/surface',
+        url: '/internal/report',
         headers: AUTH,
         payload: {
-          summary: 'the backup has been failing silently since Tuesday',
+          title: 'the backup has been failing silently since Tuesday',
+          body: '- last good run: Monday 02:00',
           callerChatId: chatId,
         },
       });
       expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ ok: true, id: 'rep-1' });
+      expect(serverCalls).toEqual([
+        {
+          method: 'POST',
+          path: '/api/reports/agent',
+          body: {
+            chatId,
+            title: 'the backup has been failing silently since Tuesday',
+            body: '- last good run: Monday 02:00',
+          },
+        },
+      ]);
       const state = daemon.chatState.get(chatId);
       expect(state?.status).toBe('active');
       expect(state?.statusKind).toBe('report');
@@ -125,8 +147,34 @@ describe('a chat that reaches for the user leaves Archived', () => {
       expect(
         // No channel: the server routes it to where the user is.
         events.find((e) => e.type === 'notify' && e.channel === undefined),
-        'surfacing a chat tells the user',
-      ).toMatchObject({ chatId, message: expect.stringContaining('failing silently') });
+        'a report tells the user, and its tap opens the report',
+      ).toMatchObject({
+        chatId,
+        kind: 'report',
+        reportId: 'rep-1',
+        message: expect.stringContaining('failing silently'),
+      });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a report the server will not keep changes nothing and says why', async () => {
+    const { daemon, app, chatId, events } = await setup({
+      status: 400,
+      body: { error: 'title is over 120 characters' },
+    });
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/internal/report',
+        headers: AUTH,
+        payload: { title: 'x', body: 'y', callerChatId: chatId },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(JSON.stringify(res.json())).toMatch(/over 120/);
+      expect(daemon.chatState.get(chatId)?.status).toBe('archived');
+      expect(events.some((e) => e.type === 'notify')).toBe(false);
     } finally {
       await app.close();
     }
@@ -137,9 +185,9 @@ describe('a chat that reaches for the user leaves Archived', () => {
     try {
       const res = await app.inject({
         method: 'POST',
-        url: '/internal/surface',
+        url: '/internal/report',
         headers: AUTH,
-        payload: { summary: 'something', callerChatId: 'chat-nope' },
+        payload: { title: 'something', body: 'b', callerChatId: 'chat-nope' },
       });
       expect(res.statusCode).toBe(404);
       expect((res.json() as { error: string }).error).toBe('chat_not_found');

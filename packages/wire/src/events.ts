@@ -2175,7 +2175,7 @@ export const ChatStateEvent = z
     statusKind: StatusKind.nullable().optional(),
     /**
      * Whether `statusKind` is DECLARED (the agent called `patch_ask_human` /
-     * `patch_surface` itself) rather than a generated one-shot's guess at
+     * `patch_report` itself) rather than a generated one-shot's guess at
      * whether the thread reads as a question. `report` is only ever declared —
      * the generator's KIND_MAP never produces it — but its generated `question`
      * guesses are frequent false positives (a reply that merely contains a `?`),
@@ -6129,6 +6129,43 @@ export const ChatAskDoneRequestEvent = z
   })
   .strict();
 export type ChatAskDoneRequestEvent = z.infer<typeof ChatAskDoneRequestEvent>;
+
+/**
+ * Server → host: the user is done with the chat's reports (spec/09 § `patch_report`, Done).
+ * The host clears a declared `report` status as if the chat had been opened. Sent by the
+ * server when a report is marked done; an older host drops it quietly.
+ */
+export const ChatReportSeenRequestEvent = z
+  .object({
+    type: z.literal('chat.report_seen_request'),
+    chatId: z.string().min(1),
+  })
+  .strict();
+export type ChatReportSeenRequestEvent = z.infer<typeof ChatReportSeenRequestEvent>;
+
+/** One open report, as `reports.state` carries it (spec/01 § Reports). */
+export const ReportView = z
+  .object({
+    id: z.string().min(1),
+    chatId: z.string().min(1),
+    title: z.string().min(1),
+    body: z.string(),
+    createdAt: z.number().int(),
+    doneAt: z.number().int().optional(),
+  })
+  .strict();
+export type ReportView = z.infer<typeof ReportView>;
+
+/** Server → surfaces: the open reports, newest first, on connect and after every change. */
+export const ReportsStateEvent = z
+  .object({
+    type: z.literal('reports.state'),
+    open: z.array(ReportView),
+    /** Set when a report file could not be read; it names the file. */
+    loadError: z.string().optional(),
+  })
+  .strict();
+export type ReportsStateEvent = z.infer<typeof ReportsStateEvent>;
 
 /**
  * Surface → host hide / show (spec/04 § Hidden). `hidden: false` is the
@@ -11185,6 +11222,8 @@ export const NotifyKind = openEnum([
   'app-update',
   'host-health',
   'signin-request',
+  /** A `patch_report` push: `reportId` names the report a phone's tap opens (spec/09 § `patch_report`). */
+  'report',
 ]);
 /** A value this build knows. A decoded one may also be `UnknownEnumValue`. */
 export type NotifyKind = (typeof NotifyKind.options)[number];
@@ -11285,6 +11324,8 @@ export const NotifyEvent = z
     needsYou: z.boolean().optional(),
     /** `kind: 'host-health'`: the host the notification is about; a tap opens it in Settings → Hosts. */
     hostId: z.string().min(1).optional(),
+    /** `kind: 'report'`: the report a phone's tap opens (spec/09 § `patch_report`). */
+    reportId: z.string().min(1).optional(),
   })
   .strict();
 export type NotifyEvent = z.infer<typeof NotifyEvent>;
@@ -11958,6 +11999,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   ChatSnoozeRequestEvent,
   ChatSnoozeBackClearRequestEvent,
   ChatAskDoneRequestEvent,
+  ChatReportSeenRequestEvent,
+  ReportsStateEvent,
   ChatHideRequestEvent,
   ChatDeleteRequestEvent,
   ChatGoalRequestEvent,
@@ -12328,6 +12371,8 @@ export const EVENT_SCHEMAS = {
   'chat.snooze_request': ChatSnoozeRequestEvent,
   'chat.snooze_back_clear_request': ChatSnoozeBackClearRequestEvent,
   'chat.ask_done_request': ChatAskDoneRequestEvent,
+  'chat.report_seen_request': ChatReportSeenRequestEvent,
+  'reports.state': ReportsStateEvent,
   'chat.hide_request': ChatHideRequestEvent,
   'chat.delete_request': ChatDeleteRequestEvent,
   'chat.goal_request': ChatGoalRequestEvent,
