@@ -347,13 +347,18 @@
   gap: 6px;
   vertical-align: baseline;
   padding: 0 10px 0 8px;
-  border-radius: var(--radius-pill);
+  /* Fully round on one line; a wrapped long name reads as a rounded box. */
+  border-radius: var(--radius-lg);
   border: 1px solid var(--accent-soft);
   background: var(--bg-elevated);
   color: var(--accent);
   font: inherit;
   font-weight: 500;
-  white-space: nowrap;
+  /* A long name wraps inside the pill rather than pushing past the bubble. */
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 .msg-skill-chip svg {
   flex: none;

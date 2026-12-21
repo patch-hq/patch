@@ -108,25 +108,87 @@ export function spliceCompletion(
 }
 
 /**
+ * The stretches of a markdown message a skill link must not be written into:
+ * code (fenced with backticks or tildes, closed or not; indented four spaces
+ * after a blank line; inline spans of any backtick count) and links, whose
+ * text a second link would break. Ranges are [start, end) offsets.
+ */
+function protectedRanges(text: string): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  // Block code, line by line.
+  const lines = text.split('\n');
+  let at = 0;
+  let fence: { char: string; len: number; start: number } | null = null;
+  let prevBlank = true;
+  let inIndented = false;
+  for (const line of lines) {
+    const lineEnd = at + line.length;
+    if (fence) {
+      const close = new RegExp(`^ {0,3}${fence.char === '`' ? '`' : '~'}{${fence.len},}\\s*$`);
+      if (close.test(line)) {
+        ranges.push([fence.start, lineEnd]);
+        fence = null;
+      }
+    } else {
+      const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      const indented = /^( {4}|\t)/.test(line) && line.trim() !== '';
+      if (open) {
+        fence = { char: open[1]!.charAt(0), len: open[1]!.length, start: at };
+        inIndented = false;
+      } else if (indented && (prevBlank || inIndented)) {
+        ranges.push([at, lineEnd]);
+        inIndented = true;
+      } else if (line.trim() !== '') {
+        inIndented = false;
+      }
+    }
+    prevBlank = line.trim() === '';
+    at = lineEnd + 1;
+  }
+  // An unclosed fence runs to the end, as markdown draws it.
+  if (fence) ranges.push([fence.start, text.length]);
+  const inBlock = (i: number): boolean => ranges.some(([a, b]) => i >= a && i < b);
+  // Inline code: a run of N backticks closed by the next run of exactly N.
+  const ticks = /`+/g;
+  const runs: Array<{ i: number; n: number }> = [];
+  for (let m = ticks.exec(text); m; m = ticks.exec(text)) {
+    if (!inBlock(m.index)) runs.push({ i: m.index, n: m[0].length });
+  }
+  for (let r = 0; r < runs.length; r++) {
+    const open = runs[r]!;
+    const close = runs.slice(r + 1).find((c) => c.n === open.n);
+    if (!close) continue;
+    ranges.push([open.i, close.i + close.n]);
+    r = runs.indexOf(close);
+  }
+  // Links and autolinks: `[text](url)`, `[text][ref]`, `<scheme:...>`.
+  const links = /\[[^\]\n]*\](?:\([^)\n]*\)|\[[^\]\n]*\])|<[A-Za-z][\w+.-]*:[^>\s]*>/g;
+  for (let m = links.exec(text); m; m = links.exec(text)) {
+    ranges.push([m.index, m.index + m[0].length]);
+  }
+  return ranges;
+}
+
+/**
  * Rewrite every `/<name>` in a SENT message whose name is a known skill into a
  * markdown link `[/name](patch-skill:name)` for the transcript to render as a
- * link to its SKILL.md. Unlike `findChipTokens` the name may end the text (a
- * sent message has no trailing space), and fenced/inline code is left alone.
+ * chip (spec/14 § Skill chips in sent messages). The name may end the text (a
+ * sent message has no trailing space) and may sit in brackets, quotes or
+ * emphasis, or before punctuation; code and existing links are left alone.
  */
 export function linkSkillTokens(text: string, knownNames: ReadonlySet<string>): string {
   if (knownNames.size === 0) return text;
-  return text
-    .split(/(```[\s\S]*?```|`[^`\n]*`)/)
-    .map((part, i) =>
-      i % 2 === 1
-        ? part
-        : part.replace(
-            new RegExp(`(^|[\\s\\n])/(${NAME_PATTERN})(?=[\\s\\n.,;:!?]|$)`, 'g'),
-            (m, pre: string, name: string) =>
-              knownNames.has(name) ? `${pre}[/${name}](patch-skill:${name})` : m,
-          ),
-    )
-    .join('');
+  const guarded = protectedRanges(text);
+  const isGuarded = (i: number): boolean => guarded.some(([a, b]) => i >= a && i < b);
+  // Before the `/`: the start, whitespace, an opening bracket, a quote or an
+  // emphasis mark. After the name: anything that cannot continue a name or a
+  // path, so `/plant's`, `/plant)` and `/plant**` link and `/plant/x` does not.
+  const re = new RegExp(`(^|[\\s(\"'*_\u201c\u2018])/(${NAME_PATTERN})(?![\\w/-])`, 'g');
+  return text.replace(re, (m, pre: string, name: string, offset: number) => {
+    const slash = offset + pre.length;
+    if (!knownNames.has(name) || isGuarded(slash)) return m;
+    return `${pre}[/${name}](patch-skill:${name})`;
+  });
 }
 
 /**
