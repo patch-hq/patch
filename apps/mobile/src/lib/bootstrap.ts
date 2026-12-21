@@ -22,8 +22,6 @@ import '../stores/pendingRows';
 import './refreshOnDelivery';
 import { startIncomingRing } from './incomingRing';
 import { loadPreferences } from './preferences';
-import { ensurePermission } from './permissionGate';
-import { canRingFullScreen } from './ringModule';
 import { reaimAtVoiceAddress } from '../voice/reaim';
 import { errorCopy } from '@patch/wire';
 
@@ -85,11 +83,9 @@ export async function bootstrap(): Promise<void> {
   // address word it gates utterances on (spec/07 § Session modes). Surfaced on
   // failure but never aborts bootstrap: a call opened before they load simply
   // carries no address word, which the host reports rather than guessing.
-  void loadPreferences()
-    .then(askToRingFullScreen)
-    .catch((e: Error) => {
-      useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
-    });
+  void loadPreferences().catch((e: Error) => {
+    useUiStore.getState().pushError(errorCopy.title('loadSettingsFailed'), { detail: e });
+  });
 
   // Roster catch-up. This is NOT what paints the Chats tab — the store is
   // already populated from the on-device cache at construction (spec/15 §
@@ -127,16 +123,6 @@ export async function bootstrap(): Promise<void> {
   }
 
   _booted = true;
-}
-
-/**
- * Agent calls are on but this phone may not ring full screen (turned off in
- * Android's settings, or on before it was asked): ask on open (spec/15 §
- * Ringing full screen).
- */
-async function askToRingFullScreen(prefs: { agentsCanCall: boolean }): Promise<void> {
-  if (!prefs.agentsCanCall || (await canRingFullScreen())) return;
-  await ensurePermission('fullScreen');
 }
 
 /** What Patch Voice needs to list chats and place a call: the account's settings, and the chat index. */
