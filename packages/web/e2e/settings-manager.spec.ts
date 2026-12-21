@@ -13,9 +13,6 @@ const patchOf = (page: Page) =>
 test.describe('Settings → Manager', () => {
   test.beforeEach(async ({ page }) => {
     await stubSettingsApi(page, {});
-    await page.route('**/api/manager/home', (r) =>
-      r.fulfill({ contentType: 'application/json', body: JSON.stringify({ hostId: 'mac' }) }),
-    );
     await page.route('**/api/chats/thread_manager', (r) =>
       r.fulfill({
         contentType: 'application/json',
@@ -49,7 +46,7 @@ test.describe('Settings → Manager', () => {
     page,
   }) => {
     const rows = [
-      'manager-folder',
+      'manager-home',
       'manager-wake-mode',
       'manager-context-window',
       'special-thread-model',
@@ -60,13 +57,12 @@ test.describe('Settings → Manager', () => {
     const positions = rows.map((r) => order.findIndex((t) => t === r || t === `${r}-row`));
     expect(positions.every((p) => p >= 0)).toBe(true);
     expect([...positions].sort((x, y) => x - y)).toEqual(positions);
-    await expect(page.getByTestId('manager-folder')).toBeVisible();
+    await expect(page.getByTestId('manager-home')).toBeVisible();
     await expect(page.getByTestId('prompt-agent.manager-prompt')).toBeVisible();
     // Titles and the one-line preview only: no explainer lines under the new rows.
     await expect(
       page.getByTestId('prompt-agent.manager-prompt').locator('.set-sub:not(.set-preview)'),
     ).toHaveCount(0);
-    await expect(page.getByTestId('manager-folder').locator('.set-sub')).toHaveCount(0);
     await expect(page.getByTestId('prompt-voice.manager.prompt')).toBeVisible();
     await expect(page.getByTestId('settings-sweep')).toHaveCount(0);
     await expect(page.getByTestId('manager-instructions')).toHaveCount(0);
@@ -126,38 +122,5 @@ test.describe('Settings → Manager', () => {
       'aria-current',
       'location',
     );
-  });
-
-  test('the folder is saved through the server, which checks it on the home host', async ({
-    page,
-  }) => {
-    await page.getByTestId('manager-folder-change').click();
-    await page.getByTestId('manager-folder-input').fill('/srv/work');
-    const patch = patchOf(page);
-    await page.getByTestId('manager-folder-save').click();
-    expect((await patch).postDataJSON()).toEqual({ managerFolder: '/srv/work' });
-    await expect(page.getByTestId('manager-folder-path')).toHaveText('/srv/work');
-  });
-
-  test('a folder the server refuses keeps the field open and says why', async ({ page }) => {
-    await page.route('**/api/settings', (r) =>
-      r.request().method() === 'PATCH'
-        ? r.fulfill({
-            status: 400,
-            contentType: 'application/json',
-            body: JSON.stringify({
-              error: 'manager_folder',
-              message: '/srv/nope is not a folder on Studio Mac',
-            }),
-          })
-        : r.fallback(),
-    );
-    await page.getByTestId('manager-folder-change').click();
-    await page.getByTestId('manager-folder-input').fill('/srv/nope');
-    await page.getByTestId('manager-folder-save').click();
-    await expect(page.getByTestId('manager-folder-error')).toHaveText(
-      '/srv/nope is not a folder on Studio Mac',
-    );
-    await expect(page.getByTestId('manager-folder-input')).toBeVisible();
   });
 });

@@ -162,16 +162,6 @@ export const settingsApi = {
     }),
   deleteMemory: (id: string) =>
     request<{ ok: true }>(`/api/memories/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  // The Manager's home host (spec/06 § Changing home). Moving it is a visible
-  // handover: fetch the draft, let the user edit or clear it, then PUT it.
-  managerHome: () => request<{ hostId: string | null }>('/api/manager/home'),
-  managerHomeDraft: (hostId: string) =>
-    request<{ message: string }>(`/api/manager/home/draft?hostId=${encodeURIComponent(hostId)}`),
-  setManagerHome: (hostId: string, message: string) =>
-    request<{ hostId: string }>('/api/manager/home', {
-      method: 'PUT',
-      body: { hostId, message },
-    }),
   // Selectable models for a new chat (spec/14 § Model selector). Live list —
   // the host reads it from Anthropic with its Claude OAuth credential, so a
   // newly released model is offered without a redeploy. NO FALLBACK: a failure

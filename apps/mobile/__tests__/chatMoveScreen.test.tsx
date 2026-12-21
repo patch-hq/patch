@@ -34,7 +34,6 @@ function report(hostId: string, hostName: string): void {
     hostVersion: '0.1.400',
     updateAvailable: false,
     permissionModeDefault: 'default',
-    runsManager: false,
     backends: [],
     components: [],
   });

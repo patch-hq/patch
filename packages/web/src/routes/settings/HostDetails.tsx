@@ -2,8 +2,14 @@
 // fix when there is one, its name, whether it keeps its Mac awake, its version
 // and removing it.
 
-import { usePresenceStore, type HostPresence, useExperimental, archLabel } from '@patch/client';
-import { errorCopy, hostIssues, type HostIssue } from '@patch/wire';
+import {
+  usePresenceStore,
+  useChatStore,
+  type HostPresence,
+  useExperimental,
+  archLabel,
+} from '@patch/client';
+import { SPECIAL_THREAD_IDS, errorCopy, hostIssues, type HostIssue } from '@patch/wire';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import { api, ApiError } from '../../api/rest.js';
@@ -15,7 +21,7 @@ import { HostComponents } from './HostComponents.js';
 import { looksLikeSerial } from './hostLabels.js';
 import { hostLabel } from './hostScope.js';
 import { sendHostSettings, sendToHost, useHostUpdate } from './hostWrite.js';
-import { serverSays } from './ManagerHomeGroup.js';
+import { serverSays } from './ManagerRows.js';
 import { Note, Row, useSettingsNav } from './ui.js';
 
 export function HostDetails({ host }: { host: HostPresence }): JSX.Element {
@@ -186,28 +192,18 @@ function RemoveHost({ host }: { host: HostPresence }): JSX.Element {
   const name = hostLabel(host);
 
   async function remove(): Promise<void> {
-    // The Manager never moves by itself (spec/06 § Changing home): its home is
-    // removed only after the user has chosen another one.
-    const others = Object.keys(usePresenceStore.getState().hosts).filter(
-      (id) => id !== host.hostId,
-    );
-    if (others.length > 0) {
-      let home: string | null;
-      try {
-        home = (await api.managerHome()).hostId;
-      } catch (e) {
-        pushError(errorCopy.failed('remove'), { detail: serverSays(e) });
-        return;
-      }
-      if (home === host.hostId) {
-        const choose = await useUiStore.getState().confirm({
-          title: `${name} is the Manager's home`,
-          message: `Choose a new home for the Manager before removing ${name}.`,
-          confirmLabel: 'Choose new home',
-        });
-        if (choose) showSettingsPage('manager');
-        return;
-      }
+    // The Manager is a chat on one host: removing that host waits for it to move.
+    if (
+      Object.keys(usePresenceStore.getState().hosts).length > 1 &&
+      useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]?.hostId === host.hostId
+    ) {
+      const choose = await useUiStore.getState().confirm({
+        title: `${name} is the Manager's home`,
+        message: `Choose a new home for the Manager before removing ${name}.`,
+        confirmLabel: 'Choose new home',
+      });
+      if (choose) showSettingsPage('manager');
+      return;
     }
     const ok = await useUiStore.getState().confirm({
       title: `Remove ${name}`,
