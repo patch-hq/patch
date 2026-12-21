@@ -72,6 +72,6 @@ describe('OfflineBanner — degraded states render the banner', () => {
     const style = findHost(r.root, byTestId('offline-banner')).props.style;
     expect(style.backgroundColor).not.toBe('#c46a12');
     expect(style.borderWidth).toBe(1);
-    expect(findHost(r.root, byTestId('offline-dot'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('offline-banner-dot'))).toBeTruthy();
   });
 });
