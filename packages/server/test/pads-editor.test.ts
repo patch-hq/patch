@@ -394,7 +394,7 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
-  it('shared view: a desktop screen on a phone is scaled to fit and keeps desktop proportions', async () => {
+  it('shared view: a desktop screen on a phone is scaled to fit and fills the stage height', async () => {
     const frameUrl = await newPad();
     const padId = frameUrl.split('/api/padx/')[1]!.split('/')[0];
     const bearer = await mintSurfaceCredential({
@@ -419,8 +419,13 @@ describe('pad editor in a browser', () => {
       412 / 1024,
       5,
     );
+    // The sandboxed design can't be read, so it can't be told from a page: it is never capped.
     const box = (await page.locator('#wrap').boundingBox())!;
-    expect(box.height).toBeLessThanOrEqual(box.width + 1);
+    const stage = await page
+      .locator('#wrap')
+      .evaluate((w) => w.parentElement!.parentElement!.getBoundingClientRect().height);
+    expect(box.height).toBeGreaterThan(box.width);
+    expect(box.height).toBeLessThanOrEqual(stage + 1);
     expect(errors).toEqual([]);
     await ctx.close();
   });
