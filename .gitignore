@@ -82,3 +82,4 @@ design/meeting-mode-v4/*.html
 # real-stack checklist runs and reports (packages/server/test/realstack)
 packages/server/test/realstack/.report/
 packages/server/test/realstack/.run/
+*.timestamp-*.mjs
