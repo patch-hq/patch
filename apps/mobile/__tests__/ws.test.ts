@@ -625,7 +625,13 @@ describe('message dispatch', () => {
 
   it('auth.expired is not a sign-out and says nothing: the close that follows renews it', () => {
     const sock = open();
-    sock.emitMessage(JSON.stringify({ type: 'auth.expired', reason: 'credential expired' }));
+    sock.emitMessage(
+      JSON.stringify({
+        type: 'auth.expired',
+        protocol: WIRE_PROTOCOL_VERSION,
+        reason: 'credential expired',
+      }),
+    );
     expect(useUiStore.getState().errors).toEqual([]);
     expect(usePresenceStore.getState().connection).not.toBe('unauthenticated');
   });
