@@ -225,6 +225,8 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       deps.serverQueue?.dropMachine(event.chatId);
       return relayChatRequest(event, conn);
     },
+    // Builds before the per-command cancel was removed still send it; a type with no entry closes the socket.
+    'chat.tool_cancel_request': () => {},
     ...rows(CHAT_REQUEST_TYPES, relayChatRequest),
   };
 }
