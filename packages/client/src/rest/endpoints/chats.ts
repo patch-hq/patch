@@ -187,9 +187,10 @@ export const chatsApi = {
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/ask-reject`, { method: 'POST' }),
   // spec/04 § Hidden — `hidden: false` is Show: the chat moves into the active
   // list without anything being sent to it.
-  hideChat: (chatId: string, hidden: boolean) =>
+  hideChat: (chatId: string, hidden: boolean, signal?: AbortSignal) =>
     request<unknown>(`/api/chats/${encodeURIComponent(chatId)}/hide`, {
       method: 'POST',
+      signal,
       body: { hidden },
     }),
   pinChat: (chatId: string, pinned: boolean, signal?: AbortSignal) =>

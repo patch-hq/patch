@@ -2,7 +2,9 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { bulkChats } from '../src/lib/bulkChats';
-import { useChatStore } from '@patch/client';
+import { clearDeviceCopies, useChatStore } from '@patch/client';
+import { mockClientApi } from './testUtils/mockClientApi';
+import { resetOutbox } from './testUtils/outbox';
 import { goalSetFixture } from './testUtils/goalSet';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 
@@ -15,9 +17,14 @@ vi.mock('../src/api/rest', async (orig) => ({
   api: { queryChats: queryChatsSpy, bulkChats: bulkChatsSpy },
 }));
 
+const archiveChatSpy = vi.fn().mockResolvedValue({ ok: true });
 const QUERY = { section: 'active' } as const;
 
 beforeEach(() => {
+  resetOutbox();
+  clearDeviceCopies();
+  archiveChatSpy.mockClear();
+  mockClientApi({ archiveChat: archiveChatSpy });
   __clearLastAlert();
   queryChatsSpy.mockReset();
   bulkChatsSpy.mockReset().mockResolvedValue({ done: 2, skipped: [] });
@@ -40,7 +47,8 @@ describe('bulk archive and open goals', () => {
     expect(bulkChatsSpy).not.toHaveBeenCalled();
     press('Archive');
     expect(await done).toBe(true);
-    expect(bulkChatsSpy).toHaveBeenCalledTimes(1);
+    expect(bulkChatsSpy).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(archiveChatSpy).toHaveBeenCalledTimes(2));
   });
 
   it('by ids: no open goal archives without asking', async () => {

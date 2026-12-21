@@ -1,12 +1,12 @@
 // Pads (spec/14 § Pads): every design space, grouped by
 // the app it designs for, with a search box. A row opens the Pad.
 
-import type { PadView } from '@patch/wire';
 import React from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { ArrowLeft, Layers, Plus } from 'lucide-react-native';
-import { api } from '../../src/api/rest';
+import { padsCopy } from '@patch/client';
+import { NotLoaded } from '../../src/components/NotLoaded';
 import { useRosterRows } from '../../src/stores/rosterIndex';
 import { useGoBack } from '../../src/lib/goBack';
 import { groupPads, padBadge, padRoute } from '../../src/lib/pads';
@@ -21,23 +21,15 @@ export default function PadsScreen(): React.ReactElement {
   const router = useRouter();
   const goBack = useGoBack('/(tabs)/jobs');
   const chats = useRosterRows();
-  const [pads, setPads] = React.useState<PadView[] | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
+  const copy = padsCopy().use();
+  const pads = copy.value?.pads ?? null;
   const [query, setQuery] = React.useState('');
 
-  const load = React.useCallback(async (): Promise<void> => {
-    try {
-      setPads((await api.listPads()).pads);
-      setError(null);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
   React.useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), PADS_POLL_MS);
+    void padsCopy().refresh();
+    const t = setInterval(() => void padsCopy().refresh(), PADS_POLL_MS);
     return () => clearInterval(t);
-  }, [load]);
+  }, []);
 
   const chatName = (chatId: string): string => chats[chatId]?.name ?? chatId;
   const groups = groupPads(pads ?? [], query, chatName);
@@ -101,19 +93,15 @@ export default function PadsScreen(): React.ReactElement {
         />
       ) : null}
       <ScrollView contentContainerStyle={{ padding: space.md, paddingBottom: space.md }}>
-        {error && pads === null ? (
-          <View testID="pads-error">
-            <Text style={{ color: colors.red }}>Failed to load pads: {error}</Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Retry"
-              onPress={() => void load()}
-              style={{ marginTop: space.xs }}
-            >
-              <Text style={{ ...typography.label, color: colors.leaf }}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : pads === null ? null : groups.length === 0 ? (
+        {pads === null ? (
+          copy.error ? (
+            <Text testID="pads-error" style={{ color: colors.red }}>
+              Failed to load pads: {copy.error}
+            </Text>
+          ) : (
+            <NotLoaded />
+          )
+        ) : groups.length === 0 ? (
           <Text testID="pads-empty" style={{ color: colors.ink3 }}>
             {query
               ? 'No pads match.'

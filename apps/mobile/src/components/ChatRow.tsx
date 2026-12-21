@@ -20,6 +20,8 @@ import { Animated, PanResponder, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AlarmClock, AlarmClockOff, Archive, Check, Eye, PackageOpen } from 'lucide-react-native';
 import { type ChatRow as ChatRowT, isHidden, isSnoozed, useChatRow } from '@patch/client';
+import { useChangeNote } from '../stores/pendingRows';
+import { RowChangeNote } from './chats/RowChangeNote';
 import { StatusBadge } from './StatusBadge';
 import { PinIcon } from './PinIcon';
 import { previewLine } from '../lib/badge';
@@ -256,6 +258,7 @@ function ChatRowView({
   const activeId = useActiveChatStore((s) => s.activeChatId);
   const isActive = activeId === row.chatId;
 
+  const note = useChangeNote(row.chatId);
   const preview = useSettledPreview(row);
   const hostLabel = useAmbiguousHostLabel(row);
   const detail = project === undefined ? preview : preview ? `${project} · ${preview}` : project;
@@ -435,7 +438,9 @@ function ChatRowView({
                 </Text>
               </View>
             ) : null}
-            {statusLabel ? (
+            {note !== null ? (
+              <RowChangeNote chatId={row.chatId} note={note} />
+            ) : statusLabel ? (
               <Text
                 testID={`row-status-${row.chatId}`}
                 numberOfLines={1}

@@ -260,7 +260,7 @@ export class Outbox {
     if (entry) this.fail(entry, 'blocked', message);
   }
 
-  /** Send a not-sent entry again: it rejoins its lane at the back, with a new hour. Retrying a blocked turn sends it anyway. */
+  /** Send a not-sent entry again, in its place in the lane and with a new hour. Retrying a blocked turn sends it anyway. */
   retry(lane: string, localId: string): void {
     const entry = this.get(lane, localId);
     if (!entry) return;
@@ -268,15 +268,21 @@ export class Outbox {
     if (entry.kind === 'turn' && entry.failure?.stage === 'blocked') delete entry.held;
     delete entry.failure;
     entry.attempts = 0;
-    entry.at = nextAt(this.now());
+    entry.sentAgainAt = this.now();
     this.changed(entry);
     this.start(entry);
   }
 
-  /** Drop an entry that was never delivered (discard, or a refused hook check). */
+  /** Drop an entry that was never delivered (discard, or a refused hook check). A new chat that is discarded takes the rest of its lane with it: those belong to a chat that will not exist. */
   discard(lane: string, localId: string): void {
     const entry = this.get(lane, localId);
-    if (entry) this.settle(entry, false);
+    if (!entry) return;
+    if (entry.kind === 'change' && entry.name === 'chat.spawn') {
+      for (const other of [...(this.lanes.get(lane)?.values() ?? [])]) {
+        if (other !== entry) this.settle(other, false);
+      }
+    }
+    this.settle(entry, false);
   }
 
   private start(entry: QueueEntry): void {
@@ -318,24 +324,24 @@ export class Outbox {
     this.pump(entry.chatId);
   }
 
-  /** Hand over the first ready entry of the lane, once nothing is awaiting an answer. Entries past their hour are not sent. */
+  /** Hand over the first entry of the lane, once nothing is awaiting an answer. An entry past its hour is not sent, and an entry that is not sent holds everything behind it until it is sent again or discarded. */
   private pump(lane: string): void {
-    for (;;) {
-      if (this.inFlight.has(lane)) return;
-      let head: QueueEntry | undefined;
-      for (const e of this.lanes.get(lane)?.values() ?? []) {
-        if (!e.failure && (!head || e.at < head.at)) head = e;
-      }
-      if (!head || !isReady(head)) return;
-      if (isExpired(head, this.now())) {
-        this.markFailed(head, 'send', NOT_SENT_IN_AN_HOUR);
-        continue;
-      }
-      this.inFlight.set(lane, head.localId);
-      if (head.kind === 'turn') this.transmit(head);
-      else this.sendChange(head);
+    if (this.inFlight.has(lane)) return;
+    const head = this.headOf(lane);
+    if (!head || head.failure || !isReady(head)) return;
+    if (isExpired(head, this.now())) {
+      this.markFailed(head, 'send', NOT_SENT_IN_AN_HOUR);
       return;
     }
+    this.inFlight.set(lane, head.localId);
+    if (head.kind === 'turn') this.transmit(head);
+    else this.sendChange(head);
+  }
+
+  private headOf(lane: string): QueueEntry | undefined {
+    let head: QueueEntry | undefined;
+    for (const e of this.lanes.get(lane)?.values() ?? []) if (!head || e.at < head.at) head = e;
+    return head;
   }
 
   private transmit(entry: OutboxEntry): void {

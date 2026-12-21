@@ -123,7 +123,7 @@ describe('changes', () => {
     w.calls[0]!.reject('boom');
     await settle();
     expect(w.calls).toHaveLength(1);
-    expect(notSentReason(box.get('c1', second)!)).toBe(NOT_SENT_IN_AN_HOUR);
+    expect(notSentReason(box.get('c1', second)!, w.clock.now)).toBe(NOT_SENT_IN_AN_HOUR);
     expect(box.get('c1', first)!.failure?.message).toBe('boom');
   });
 
@@ -146,6 +146,58 @@ describe('changes', () => {
     w.clock.now += HOLD_MS * 2;
     box.retry('c1', id);
     expect(phaseOf(box.get('c1', id)!, w.clock.now)).toBe('sending');
+  });
+
+  it('a change that is not sent holds its lane until it is sent again, then the rest go in order', async () => {
+    const w = world();
+    const box = w.make();
+    const first = await box.submit(pin('c1', true));
+    await box.submit({ name: 'chat.rename', lane: 'c1', body: { name: 'x' } });
+    w.calls[0]!.reject('no');
+    await settle();
+    expect(w.calls).toHaveLength(1);
+    box.retry('c1', first);
+    expect(w.calls).toHaveLength(2);
+    w.calls[1]!.resolve();
+    await settle();
+    expect(w.calls.map((c) => c.entry.name)).toEqual(['chat.pin', 'chat.pin', 'chat.rename']);
+  });
+
+  it('a held lane does not hold another lane', async () => {
+    const w = world();
+    const box = w.make();
+    await box.submit(pin('c1', true));
+    w.calls[0]!.reject('no');
+    await settle();
+    await box.submit(pin('c2', true));
+    expect(w.calls).toHaveLength(2);
+  });
+
+  it('discarding a change that is not sent lets the lane go on', async () => {
+    const w = world();
+    const box = w.make();
+    const first = await box.submit(pin('c1', true));
+    await box.submit({ name: 'chat.rename', lane: 'c1', body: { name: 'x' } });
+    w.calls[0]!.reject('no');
+    await settle();
+    box.discard('c1', first);
+    expect(w.calls.map((c) => c.entry.name)).toEqual(['chat.pin', 'chat.rename']);
+  });
+
+  it('discarding a new chat that was refused discards everything behind it', async () => {
+    const w = world();
+    const box = w.make();
+    const removed: boolean[] = [];
+    box.subscribe((c) => c.type === 'remove' && removed.push(c.delivered));
+    await box.submit({ name: 'chat.spawn', lane: 'n1', localId: 'n1', body: { chatId: 'n1' } });
+    await box.submit({ name: 'chat.rename', lane: 'n1', body: { name: 'x' } });
+    await box.enqueue({ chatId: 'n1', text: 'hello', files: [], disabledTools: [] });
+    w.calls[0]!.reject('no folder');
+    await settle();
+    box.discard('n1', 'n1');
+    expect(box.list()).toEqual([]);
+    expect(removed).toEqual([false, false, false]);
+    expect(w.calls).toHaveLength(1);
   });
 
   it('reports what waits, what is not sent and when the next hour ends', async () => {

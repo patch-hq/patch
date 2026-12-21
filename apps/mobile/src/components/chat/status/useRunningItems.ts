@@ -219,7 +219,8 @@ function useJobTickItems(chatId: string): StatusItem[] {
     return () => clearTimeout(t);
   }, [chatId, fireAt]);
 
-  if (error !== null) return [errorItem('jobs-error', `Failed to load scheduled jobs: ${error}`)];
+  if (error !== null && jobs.length === 0)
+    return [errorItem('jobs-error', `Failed to load scheduled jobs: ${error}`)];
   return jobs.map((job) => ({
     id: `job:${job.jobId}`,
     tier: 'running',

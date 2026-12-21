@@ -17,6 +17,7 @@ import {
   rankByQuery,
   setLastUsedSkill,
   spliceCompletion,
+  jobsCopy,
 } from '@patch/client';
 import { editRoute } from '../../lib/hostFiles';
 import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
@@ -107,20 +108,11 @@ export function useSlashMenu({
 
   const bangToken = activeBangToken(body, cursorPos);
   const bangActive = bangToken !== null;
-  const [jobList, setJobList] = React.useState<Job[] | null>(null);
+  const jobsHeld = jobsCopy().use((c) => c.value);
   React.useEffect(() => {
-    if (!bangActive) return;
-    let live = true;
-    api
-      .listJobs()
-      .then((r) => {
-        if (live) setJobList((r.jobs as Job[]).map((j) => ({ id: j.id, name: j.name })));
-      })
-      .catch((e) => live && pushLoadError('loadJobsFailed', e));
-    return () => {
-      live = false;
-    };
+    if (bangActive) void jobsCopy().refresh();
   }, [bangActive]);
+  const jobList = jobsHeld === undefined ? null : (jobsHeld.jobs as Job[]);
   const jobs = bangToken !== null && jobList !== null ? filterJobs(jobList, bangToken.query) : [];
 
   /** Backspace right after a chip removes the whole `/<skill> `. */

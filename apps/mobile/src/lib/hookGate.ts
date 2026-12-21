@@ -4,10 +4,21 @@
 
 import { errorCopy } from '@patch/wire';
 import type { HookRunResult } from '@patch/wire/hooks';
-import { outbox, useChatStore } from '@patch/client';
+import { outbox, usePresenceStore, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore';
 import './outbox'; // registers the phone's delivery platform
 import { adviseNotes, checkHooks } from './hookCheck';
+
+/** The check runs on the server, so it waits for the link rather than failing for want of one. */
+const linkUp = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (usePresenceStore.getState().connection === 'connected') return resolve();
+    const stop = usePresenceStore.subscribe((s) => {
+      if (s.connection !== 'connected') return;
+      stop();
+      resolve();
+    });
+  });
 
 export async function checkHeld(
   chatId: string,
@@ -16,6 +27,7 @@ export async function checkHeld(
 ): Promise<void> {
   const entry = outbox.turn(chatId, localId);
   if (!entry) return;
+  await linkUp();
   const res = await checkHooks(
     chatId,
     entry.text,

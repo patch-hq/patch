@@ -33,6 +33,13 @@ function nextLinkUp(signal: AbortSignal | undefined): Promise<void> {
   });
 }
 
+/** Resolves at once when the socket is connected, else when it next is. */
+export function untilConnected(signal?: AbortSignal): Promise<void> {
+  return usePresenceStore.getState().connection === 'connected'
+    ? Promise.resolve()
+    : nextLinkUp(signal);
+}
+
 /** Runs `send`; a request that got no answer waits for the link's next return and runs again. Any answer, and any other error, is the caller's. */
 export async function holdUntilReached<T>(
   send: () => Promise<T>,

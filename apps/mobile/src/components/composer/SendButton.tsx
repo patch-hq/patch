@@ -60,9 +60,7 @@ export function SendButton({
           backgroundColor: send.linkDown ? colors.divider : pressed ? colors.inkFaint : colors.ink2,
         })}
         accessibilityRole="button"
-        accessibilityLabel={
-          send.linkDown ? `Stop unavailable — ${send.linkReason ?? 'disconnected'}` : 'Stop turn'
-        }
+        accessibilityLabel={send.linkDown ? 'Stop needs a connection' : 'Stop turn'}
       >
         <Square size={14} color={colors.paperRaised} fill={colors.paperRaised} />
       </Pressable>

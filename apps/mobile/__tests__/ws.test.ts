@@ -9,7 +9,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AppState, __emitAppStateChange } from 'react-native';
 import {
   HEARTBEAT_INTERVAL_MS,
-  useOutageStore,
   outbox,
   STORE_BATCH_MS,
   TOO_OLD_RETRY_MS,
@@ -56,7 +55,6 @@ beforeEach(() => {
   // would spuriously suppress the connecting-state assertion below.
   usePresenceStore.getState().setConnection('connecting');
   usePresenceStore.setState({ hostOnline: false, hostsSeeded: false });
-  useOutageStore.setState({ outageVisible: false, serverLost: false });
   AppState.currentState = 'active';
   vi.spyOn(outbox, 'reconnected');
   vi.spyOn(outbox, 'ack');

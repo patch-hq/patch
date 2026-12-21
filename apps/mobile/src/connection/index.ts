@@ -5,7 +5,6 @@ import {
   registerBrowserEvents,
   registerDelivery,
   registerDraftEvents,
-  registerOutage,
   registerPresenceEvents,
   registerTaskEvents,
   registerReportEvents,
@@ -34,7 +33,6 @@ export function createMobileConnection(): Connection {
   });
   registerPresenceEvents(conn);
   registerPresenceEffects(conn);
-  registerOutage(conn);
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
