@@ -20,7 +20,7 @@ import {
   type ReportSource,
 } from '@patch/wire/problem-report';
 import { api } from '../../api/rest.js';
-import { ModalOverlay } from '../../components/ModalOverlay.js';
+import { Modal } from '../../components/Modal.js';
 import { getDesktopBridge } from '../../lib/desktopBridge.js';
 import { Group, Note, Pills, Row } from './ui.js';
 
@@ -401,60 +401,56 @@ export function ReportProblemGroups(): JSX.Element {
         </div>
       </Group>
       {preview !== null ? (
-        <ModalOverlay testId="report-preview-overlay">
-          <div className="modal-backdrop" onClick={() => setPreview(null)} />
-          <div
-            className="modal-card report-preview"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Preview"
-            data-testid="report-preview"
-          >
-            <h2 className="modal-title">
-              {preview === 'versions'
-                ? 'App and system versions'
-                : previewSource
-                  ? sourceTitle(previewSource)
-                  : ''}
-            </h2>
-            <p className="modal-message">
-              {preview === 'versions'
-                ? 'Goes in the issue text.'
-                : previewLog
-                  ? `Exactly what goes in the zip: ${lineCount(previewLog.lines)}${
-                      previewLog.from !== null && previewLog.to !== null
-                        ? ` from ${clock(previewLog.from)} to ${clock(previewLog.to)}`
-                        : ''
-                    }, after scrubbing.`
-                  : ''}
-            </p>
-            <pre className="report-pre" data-testid="report-preview-text">
-              {preview === 'versions' ? versionsText : (previewLog?.content ?? '')}
-            </pre>
-            <div className="modal-actions">
-              <button
-                type="button"
-                className="btn"
-                data-testid="report-leave-out"
-                onClick={() => {
-                  if (preview === 'versions') setWithVersions(false);
-                  else setTicked((t) => t.filter((id) => id !== preview));
-                  setPreview(null);
-                }}
-              >
-                Leave out
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                data-testid="report-preview-done"
-                onClick={() => setPreview(null)}
-              >
-                Done
-              </button>
-            </div>
+        <Modal
+          testId="report-preview"
+          label="Preview"
+          className="modal-card report-preview"
+          onClose={() => setPreview(null)}
+        >
+          <h2 className="modal-title">
+            {preview === 'versions'
+              ? 'App and system versions'
+              : previewSource
+                ? sourceTitle(previewSource)
+                : ''}
+          </h2>
+          <p className="modal-message">
+            {preview === 'versions'
+              ? 'Goes in the issue text.'
+              : previewLog
+                ? `Exactly what goes in the zip: ${lineCount(previewLog.lines)}${
+                    previewLog.from !== null && previewLog.to !== null
+                      ? ` from ${clock(previewLog.from)} to ${clock(previewLog.to)}`
+                      : ''
+                  }, after scrubbing.`
+                : ''}
+          </p>
+          <pre className="report-pre" data-testid="report-preview-text">
+            {preview === 'versions' ? versionsText : (previewLog?.content ?? '')}
+          </pre>
+          <div className="modal-actions">
+            <button
+              type="button"
+              className="btn"
+              data-testid="report-leave-out"
+              onClick={() => {
+                if (preview === 'versions') setWithVersions(false);
+                else setTicked((t) => t.filter((id) => id !== preview));
+                setPreview(null);
+              }}
+            >
+              Leave out
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              data-testid="report-preview-done"
+              onClick={() => setPreview(null)}
+            >
+              Done
+            </button>
           </div>
-        </ModalOverlay>
+        </Modal>
       ) : null}
     </>
   );

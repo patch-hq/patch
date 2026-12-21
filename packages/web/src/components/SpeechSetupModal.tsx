@@ -13,7 +13,7 @@ import { useSpeechSetupStore } from '../stores/speechSetupStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useAppTasksStore } from '../stores/appTasksStore.js';
 import { componentTaskId } from '../lib/componentTasks.js';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 import { errorCopy } from '@patch/wire';
 
 /** The components the local route downloads (about 1.9 GB together). */
@@ -60,15 +60,6 @@ export function SpeechSetupModal(): JSX.Element | null {
     void startMeeting(chatId);
   }, [request, downloading, whisper?.state, close]);
 
-  useEffect(() => {
-    if (!request) return;
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') close();
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [request, close]);
-
   if (!request) return null;
   const name = host ? hostLabel(host) : 'this host';
 
@@ -106,71 +97,67 @@ export function SpeechSetupModal(): JSX.Element | null {
   }
 
   return (
-    <ModalOverlay testId="speech-setup-overlay">
-      <div className="modal-backdrop" data-testid="speech-setup-backdrop" onClick={close} />
-      <div
-        className="modal-card confirm-modal"
-        data-testid="speech-setup"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Set up speech"
-      >
-        <h2 className="modal-title">Meetings need speech set up on {name}</h2>
-        <p className="modal-message">Choose one. The meeting starts once it is ready.</p>
-        <p className="modal-message">Add a speech API key (Groq)</p>
-        <input
-          type="password"
-          className="modal-input"
-          data-testid="speech-setup-key"
-          placeholder="Groq API key"
-          value={key}
-          disabled={busy || downloading}
-          onChange={(e) => setKey(e.target.value)}
-        />
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn-lg btn-primary"
-            data-testid="speech-setup-save-key"
-            disabled={busy || downloading || key.trim() === ''}
-            onClick={() => void saveKey()}
-          >
-            Save key
-          </button>
-        </div>
-        <p className="modal-message">
-          Or download the local voice models (about {localGb} GB on {name})
-        </p>
-        {downloading ? (
-          <p className="modal-message" data-testid="speech-setup-progress">
-            Downloading {Math.round(overall * 100)}%
-          </p>
-        ) : null}
-        {failed ? (
-          <p className="modal-message" data-testid="speech-setup-failed">
-            {failed.label} failed: {failed.error ?? 'download failed'}
-          </p>
-        ) : null}
-        <div className="modal-actions">
-          <button
-            type="button"
-            className="btn btn-lg"
-            data-testid="speech-setup-cancel"
-            onClick={close}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-lg btn-primary"
-            data-testid="speech-setup-download"
-            disabled={busy || downloading || !host}
-            onClick={download}
-          >
-            Download models
-          </button>
-        </div>
+    <Modal
+      testId="speech-setup"
+      label="Set up speech"
+      className="modal-card confirm-modal"
+      onClose={close}
+    >
+      <h2 className="modal-title">Meetings need speech set up on {name}</h2>
+      <p className="modal-message">Choose one. The meeting starts once it is ready.</p>
+      <p className="modal-message">Add a speech API key (Groq)</p>
+      <input
+        type="password"
+        className="modal-input"
+        data-testid="speech-setup-key"
+        placeholder="Groq API key"
+        value={key}
+        disabled={busy || downloading}
+        onChange={(e) => setKey(e.target.value)}
+      />
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg btn-primary"
+          data-testid="speech-setup-save-key"
+          disabled={busy || downloading || key.trim() === ''}
+          onClick={() => void saveKey()}
+        >
+          Save key
+        </button>
       </div>
-    </ModalOverlay>
+      <p className="modal-message">
+        Or download the local voice models (about {localGb} GB on {name})
+      </p>
+      {downloading ? (
+        <p className="modal-message" data-testid="speech-setup-progress">
+          Downloading {Math.round(overall * 100)}%
+        </p>
+      ) : null}
+      {failed ? (
+        <p className="modal-message" data-testid="speech-setup-failed">
+          {failed.label} failed: {failed.error ?? 'download failed'}
+        </p>
+      ) : null}
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="speech-setup-cancel"
+          onClick={close}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-lg btn-primary"
+          data-testid="speech-setup-download"
+          disabled={busy || downloading || !host}
+          onClick={download}
+        >
+          Download models
+        </button>
+      </div>
+    </Modal>
   );
 }

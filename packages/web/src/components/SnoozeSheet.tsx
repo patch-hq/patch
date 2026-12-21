@@ -4,7 +4,7 @@
 // "Until done" on a chat with nothing to wait on open a step in the same sheet.
 // Opened through `uiStore.openSnoozeSheet` so it outlives the menu that asked.
 
-import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { useCallback, useState, type JSX } from 'react';
 import { ChevronLeft, Settings } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { openRef } from '../lib/open.js';
@@ -14,7 +14,7 @@ import { useSelectionStore } from '../stores/selectionStore.js';
 import { useUiStore, type SnoozeSheetTarget } from '../stores/uiStore.js';
 import { chatsInProject } from '../lib/chatGroups.js';
 import { chatName, snooze } from '../lib/snoozeApply.js';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 import { SnoozeCustomStep } from './SnoozeCustomStep.js';
 import { SnoozeGoalStep } from './SnoozeGoalStep.js';
 import { SnoozeList } from './SnoozeList.js';
@@ -62,20 +62,10 @@ export function SnoozeSheet(): JSX.Element | null {
 function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   const close = useUiStore((s) => s.closeSnoozeSheet);
   const rows = useChatStore(useShallow(targetRows(target)));
-  const rootRef = useRef<HTMLDivElement | null>(null);
   const [step, setStep] = useState<Step>('list');
   const toList = useCallback(() => setStep('list'), []);
   const { targets, subtitle, name } = resolveTarget(target, rows);
   const single = target.kind === 'chat' ? (targets[0] ?? null) : null;
-
-  useEffect(() => {
-    rootRef.current?.focus();
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [close]);
 
   function apply(until: number): void {
     close();
@@ -89,63 +79,48 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): JSX.Element {
   }
 
   return (
-    <ModalOverlay testId="snooze-sheet-overlay">
-      <div
-        className="modal-backdrop snooze-scrim"
-        data-testid="snooze-sheet-scrim"
-        onClick={close}
-      />
-      <div
-        className="snooze-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Snooze"
-        data-testid="snooze-sheet"
-        tabIndex={-1}
-        ref={rootRef}
-      >
-        <div className="snooze-sheet-head">
-          <div className="snooze-sheet-titles">
-            {step === 'list' ? null : (
-              <button
-                type="button"
-                className="snooze-back"
-                data-testid="snooze-sheet-back"
-                onClick={toList}
-              >
-                <ChevronLeft size={14} aria-hidden />
-                Snooze
-              </button>
-            )}
-            <h2 className="display" data-testid="snooze-sheet-title">
-              {TITLES[step]}
-            </h2>
-            <span data-testid="snooze-sheet-subtitle">{subtitle}</span>
-          </div>
-          <button
-            type="button"
-            className="snooze-cog"
-            aria-label="Snooze settings"
-            title="Snooze settings"
-            data-testid="snooze-sheet-settings"
-            onClick={openSettings}
-          >
-            <Settings size={16} aria-hidden />
-          </button>
+    <Modal testId="snooze-sheet" label="Snooze" className="snooze-sheet" onClose={close}>
+      <div className="snooze-sheet-head">
+        <div className="snooze-sheet-titles">
+          {step === 'list' ? null : (
+            <button
+              type="button"
+              className="snooze-back"
+              data-testid="snooze-sheet-back"
+              onClick={toList}
+            >
+              <ChevronLeft size={14} aria-hidden />
+              Snooze
+            </button>
+          )}
+          <h2 className="display" data-testid="snooze-sheet-title">
+            {TITLES[step]}
+          </h2>
+          <span data-testid="snooze-sheet-subtitle">{subtitle}</span>
         </div>
-        {step === 'list' ? (
-          <SnoozeList
-            row={single}
-            onPick={apply}
-            onGoal={() => setStep('goal')}
-            onCustom={() => setStep('custom')}
-          />
-        ) : step === 'custom' ? (
-          <SnoozeCustomStep onSnooze={apply} />
-        ) : single ? (
-          <SnoozeGoalStep row={single} onBack={toList} onDone={close} />
-        ) : null}
+        <button
+          type="button"
+          className="snooze-cog"
+          aria-label="Snooze settings"
+          title="Snooze settings"
+          data-testid="snooze-sheet-settings"
+          onClick={openSettings}
+        >
+          <Settings size={16} aria-hidden />
+        </button>
       </div>
-    </ModalOverlay>
+      {step === 'list' ? (
+        <SnoozeList
+          row={single}
+          onPick={apply}
+          onGoal={() => setStep('goal')}
+          onCustom={() => setStep('custom')}
+        />
+      ) : step === 'custom' ? (
+        <SnoozeCustomStep onSnooze={apply} />
+      ) : single ? (
+        <SnoozeGoalStep row={single} onBack={toList} onDone={close} />
+      ) : null}
+    </Modal>
   );
 }

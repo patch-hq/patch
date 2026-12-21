@@ -15,9 +15,6 @@
 }
 
 /* Snooze sheet (spec/14 § Snooze sheet) */
-.snooze-scrim {
-  background: var(--scrim-soft);
-}
 .snooze-sheet {
   position: relative;
   width: min(400px, calc(100vw - 24px));
