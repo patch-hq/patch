@@ -683,6 +683,30 @@ describe('InboundHostLink', () => {
       expect(inbox.pending('d-other')).toEqual([]);
     });
 
+    it('a device opening a chat whose spawn is on its way gets no unknown-host error', async () => {
+      const inbox = new HostInbox({ logger: silentLogger });
+      link = newLink({
+        inbox,
+        resolveChatHost: () => null,
+        registeredHostIds: () => ['d-home', 'd-other'],
+      });
+      const events: WireEvent[] = [];
+      link.onEvent((e) => void events.push(e));
+      // Before the spawn: opening it is dropped quietly, not an error that fails the spawn.
+      link.send('srf-1', { type: 'chat.focus_change', chatId: 'new-chat', focused: true } as never);
+      expect(events).toEqual([]);
+      // During the spawn: frames for it route to the host the spawn names.
+      link.expectSpawn('new-chat', 'd-other');
+      link.send('srf-1', input('L1', 'new-chat'));
+      expect(events).toEqual([]);
+      expect(inbox.pending('d-other').map((e) => (e.event as { localId: string }).localId)).toEqual(
+        ['L1'],
+      );
+      link.spawnSettled('new-chat');
+      link.send('srf-1', input('L2', 'new-chat'));
+      expect(events).toHaveLength(1);
+    });
+
     it("with one registered host, an unresolved chat is that host's", async () => {
       const inbox = new HostInbox({ logger: silentLogger });
       link = newLink({

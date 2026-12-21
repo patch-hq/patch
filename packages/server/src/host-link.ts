@@ -50,6 +50,9 @@ export type HostEventGate = (
 ) => WireEvent | Promise<WireEvent>;
 
 export interface HostLink {
+  /** A spawn for `chatId` is on its way to `hostId`: route frames naming the chat there until it settles. */
+  expectSpawn?(chatId: string, hostId: string): void;
+  spawnSettled?(chatId: string): void;
   /**
    * The host on the other end of this link (spec/02 § Host identity).
    *
@@ -401,10 +404,13 @@ export class InboundHostLink implements HostLink {
     }
     const chatId = (event as { chatId?: unknown }).chatId;
     if (typeof chatId === 'string' && chatId.length > 0) {
-      const host = this.opts.resolveChatHost?.(chatId) ?? null;
+      const host = this.opts.resolveChatHost?.(chatId) ?? this.spawning.get(chatId) ?? null;
       if (host !== null && host.length > 0) {
         return this.sendTo(host, surfaceId, event);
       }
+      // A device that chose its chat's id opens the chat before the spawn names its host.
+      // Which chat it is looking at carries nothing to lose: no error for it.
+      if (event.type === 'chat.focus_change') return true;
       // The server does not know this chat's host. With ONE host ever registered
       // the default host below IS that chat's host. With more, a guess can
       // be WRONG — a chat on a different host would be misrouted and come back a
@@ -543,6 +549,18 @@ export class InboundHostLink implements HostLink {
       }
     }
     return latest;
+  }
+
+  /** Chats whose spawn is on its way to a host, by id: frames for them go there before the host confirms. */
+  private readonly spawning = new Map<string, string>();
+
+  /** A spawn for `chatId` is going to `hostId`; until `spawnSettled`, frames naming the chat route there. */
+  expectSpawn(chatId: string, hostId: string): void {
+    this.spawning.set(chatId, hostId);
+  }
+
+  spawnSettled(chatId: string): void {
+    this.spawning.delete(chatId);
   }
 
   injectHostEvent(event: WireEvent): void {

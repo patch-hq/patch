@@ -71,6 +71,7 @@ export function registerSpawnRoutes(
     const w = waiting.get(chatId);
     if (!w) return;
     waiting.delete(chatId);
+    deps.hostLink.spawnSettled?.(chatId);
     if (placeholderFor === chatId) placeholderFor = null;
     clearTimeout(w.timer);
     w.resolve(result);
@@ -171,10 +172,12 @@ export function registerSpawnRoutes(
       const outcome = new Promise<SpawnFailure | 'spawned' | 'timeout'>((resolve) => {
         const timer = setTimeout(() => {
           waiting.delete(chatId);
+          deps.hostLink.spawnSettled?.(chatId);
           if (placeholderFor === chatId) placeholderFor = null;
           resolve('timeout');
         }, deps.spawnErrorWaitMs ?? SPAWN_ERROR_WAIT_MS);
         waiting.set(chatId, { resolve, timer });
+        deps.hostLink.expectSpawn?.(chatId, hostId);
         placeholderFor = chatId;
       });
       deps.hostLink.send(auth.surfaceId, frame);
