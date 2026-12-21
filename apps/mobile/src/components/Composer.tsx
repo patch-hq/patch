@@ -31,13 +31,7 @@ import { startDictationMode } from '../lib/dictationMode';
 import { joinQuotes } from '../lib/composerQuotes';
 import { deriveChatTitle } from '../lib/labels';
 import { space, useTheme } from '../lib/theme';
-import {
-  isRunning,
-  useChatStore,
-  useLinkDown,
-  isAskOutstanding,
-  useExperimental,
-} from '@patch/client';
+import { isRunning, useChatStore, useLinkDown, useExperimental } from '@patch/client';
 
 export type { NewChatSetup } from './composer/useChatSettings';
 
@@ -219,7 +213,7 @@ export function Composer({
         placeholder={
           link.linkDown
             ? (link.linkReason ?? 'Disconnected…')
-            : isAskOutstanding(row)
+            : (row?.decisions?.length ?? 0) > 0
               ? 'Answer, or say what to change'
               : 'Message'
         }
