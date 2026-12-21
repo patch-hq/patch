@@ -205,6 +205,7 @@ export class ChatSpawner {
       folder: state.folder,
       ...(parentChatId !== undefined ? { parentChatId } : {}),
       ...(parentName ? { parentChatName: parentName } : {}),
+      ...(state.subagent !== undefined ? { subagentOf: state.subagent.parentChatId } : {}),
       ...(state.model !== undefined ? { model: state.model } : {}),
     });
   }

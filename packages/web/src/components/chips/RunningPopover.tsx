@@ -8,7 +8,6 @@ import { openRef } from '../../lib/open.js';
 import { useRunningItems } from '../../lib/running.js';
 import { useTerminalStore } from '../../stores/terminalStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { DelegateTranscript } from '../DelegateTranscript.js';
 import { CheckInForm } from '../running/CheckInForm.js';
 import { RunningRow } from '../running/RunningRow.js';
 import { Paged } from './Paged.js';
@@ -20,8 +19,8 @@ const sameItem = (scope: { itemId?: string }, id: string): boolean =>
 export type RunningScope = { kind: LiveKind; itemId?: string } | null;
 
 /**
- * What is running in the chat: stop it, read an agent's transcript, or change a watch's check-in.
- * Given a scope it lists only that thing or kind; a single agent opens with its transcript showing.
+ * What is running in the chat: stop it, open an agent's chat, or change a watch's check-in.
+ * Given a scope it lists only that thing or kind.
  */
 export function RunningPopover({
   chatId,
@@ -36,9 +35,6 @@ export function RunningPopover({
   const setShowEnded = useUiStore((s) => s.setRunningListShowEnded);
   const queuePending = useTerminalStore((s) => s.queuePending);
   const terminalOn = useExperimental('experimentalTerminal');
-  const [shownId, setShownId] = useState<string | null>(
-    scope?.kind === 'agent' ? (scope.itemId ?? null) : null,
-  );
   const [editingId, setEditingId] = useState<string | null>(null);
   const off = useOffListLive(chatId);
   const browsing = off.browsing && (!scope || scope.kind === 'browser');
@@ -54,7 +50,7 @@ export function RunningPopover({
     getActiveWs()?.send({ type: 'chat.running_stop', chatId, itemId: item.id });
 
   const opener = (item: RunningItem): (() => void) | undefined => {
-    if (item.kind === 'agent') return () => setShownId(shownId === item.id ? null : item.id);
+    if (item.kind === 'agent') return () => openRef({ kind: 'chat', chatId: item.id });
     if (item.kind !== 'watch' || !terminalOn) return undefined;
     return () => {
       queuePending(chatId, { kind: 'command', text: watchTailCommand(item.outputFile) });
@@ -74,13 +70,6 @@ export function RunningPopover({
       />
       {editingId === item.id && item.kind === 'watch' ? (
         <CheckInForm chatId={chatId} watch={item} onDone={() => setEditingId(null)} />
-      ) : null}
-      {shownId === item.id && item.kind === 'agent' ? (
-        <DelegateTranscript
-          parentId={chatId}
-          delegateId={item.id}
-          activity={`${item.status}:${item.lastActivityAt ?? ''}`}
-        />
       ) : null}
     </div>
   );

@@ -7,6 +7,7 @@ import type { SharedSettingsService } from '../shared-settings/index.js';
 import { ThreadRotator } from '../thread-rotation.js';
 import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
+import { ordinaryChats } from '../subagent-frames.js';
 import type { NotificationsArea } from './notifications.js';
 
 /**
@@ -58,8 +59,8 @@ export function buildManagerArea(
     now,
   });
   hostLink.onEvent((event) => {
-    void managerFinished.observe(event);
     if (event.type === 'manager.finished_result') void managerFinished.onResult(event);
+    else ordinaryChats(chatState, (e) => void managerFinished.observe(e))(event);
   });
   const finishedTick = setInterval(() => void managerFinished.tick(), MANAGER_FINISHED_TICK_MS);
   finishedTick.unref();

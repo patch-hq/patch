@@ -50,6 +50,7 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
       folder: state.folder,
       ...(state.spawnedByChatId !== undefined ? { parentChatId: state.spawnedByChatId } : {}),
       ...(parentName ? { parentChatName: parentName } : {}),
+      ...(state.subagent !== undefined ? { subagentOf: state.subagent.parentChatId } : {}),
     });
     // The full frame: the server's registry is rebuilt from this replay, and a field left out
     // is forgotten there until something next changes it.

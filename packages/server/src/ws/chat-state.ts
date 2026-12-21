@@ -8,16 +8,17 @@ export interface ChatStateDeps {
   logger: Logger;
   chatState: Pick<ChatState, 'open'>;
   hostLink: Pick<HostLink, 'send'>;
-  connections: Pick<SurfaceConnections, 'sendToAll'>;
+  connections: Pick<SurfaceConnections, 'sendToAll' | 'sendToWatchers'>;
 }
 
 /** What the server itself says about a chat's status, and the Continue a surface asks for. */
 export class ChatStateRelay {
   constructor(private readonly deps: ChatStateDeps) {}
 
-  /** Send a `chat.state` the server itself produced to every surface. */
+  /** Send a `chat.state` the server itself produced to every surface, or for a subagent's chat to those that have it open. */
   broadcast(event: Extract<WireEvent, { type: 'chat.state' }>): void {
-    this.deps.connections.sendToAll(event);
+    if (event.subagentOf === undefined) this.deps.connections.sendToAll(event);
+    else this.deps.connections.sendToWatchers(event.chatId, event);
   }
 
   /** Relay a Continue to the chat's host, only for a chat the server reads as Failed. The host decides from its own state. */

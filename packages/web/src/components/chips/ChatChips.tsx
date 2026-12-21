@@ -3,12 +3,10 @@ import { LayoutTemplate, Pause, Target } from 'lucide-react';
 import {
   LIVE_KINDS,
   goalStateWord,
-  isLiveKind,
   liveKindCount,
-  overflowCount,
   type ArtifactRef,
+  type ChatStatusView,
   type LiveKind,
-  type StatusEntry,
 } from '@patch/wire';
 import { useChatStatus } from '../../chat/useChatStatus.js';
 import { planChips } from '../../lib/chipFit.js';
@@ -47,8 +45,50 @@ function ArtifactChip({ artifact }: { artifact: ArtifactRef }): JSX.Element {
   );
 }
 
-type LiveEntry = StatusEntry & { kind: LiveKind };
-const isLiveEntry = (e: StatusEntry): e is LiveEntry => isLiveKind(e.kind);
+/** Artifact chips drawn before the rest are summed up as "+N". */
+const ARTIFACT_CHIP_LIMIT = 5;
+
+interface LiveEntry {
+  id: string;
+  kind: LiveKind;
+  text: string;
+  itemId: string;
+}
+interface RestEntry {
+  id: string;
+  kind: 'goal' | 'artifact';
+  text: string;
+  count?: string | undefined;
+  chip: boolean;
+}
+
+/** The status as chips: what is live, then the goal and the artifacts. */
+function chipEntries(status: ChatStatusView): { live: LiveEntry[]; rest: RestEntry[] } {
+  const live: LiveEntry[] = [
+    ...status.agents.map((a) => ({
+      id: `agent:${a.id}`,
+      kind: 'agent' as const,
+      text: a.label,
+      itemId: a.id,
+    })),
+    ...status.background.map((b) => ({
+      id: `${b.kind}:${b.id}`,
+      kind: b.kind,
+      text: b.label,
+      itemId: b.id,
+    })),
+  ];
+  const rest: RestEntry[] = [
+    ...(status.goal ? [{ id: 'goal', kind: 'goal' as const, chip: true, ...status.goal }] : []),
+    ...status.items.map((a, n) => ({
+      id: a.artifactId,
+      kind: 'artifact' as const,
+      text: a.title,
+      chip: n < ARTIFACT_CHIP_LIMIT,
+    })),
+  ];
+  return { live, rest };
+}
 
 /** The chat's live things, goal and artifacts as one row of chips, each opening its own detail. */
 export function ChatChips({
@@ -58,7 +98,7 @@ export function ChatChips({
   row: ChatRow;
   onEditGoal: () => void;
 }): JSX.Element {
-  const { entries, artifacts, archiveArtifact } = useChatStatus(row);
+  const { status, artifacts, archiveArtifact } = useChatStatus(row);
   const [open, setOpen] = useState<{
     kind: PopoverKind;
     scope: RunningScope;
@@ -73,9 +113,8 @@ export function ChatChips({
     };
   const close = (): void => setOpen(null);
   const byId = new Map(artifacts.map((a) => [a.artifactId, a]));
-  const hidden = overflowCount(entries);
-  const live = entries.filter(isLiveEntry);
-  const rest = entries.filter((e) => !isLiveEntry(e));
+  const { live, rest } = chipEntries(status);
+  const hidden = rest.filter((e) => !e.chip).length;
   const groups = LIVE_KINDS.map((kind) => ({
     kind,
     entries: live.filter((e) => e.kind === kind),
@@ -86,7 +125,7 @@ export function ChatChips({
   const measured = useRowWidths(
     rowRef,
     measureRef,
-    `${entries.map((e) => `${e.id}:${e.text}`).join('\n')}`,
+    [...live, ...rest].map((e) => `${e.id}:${e.text}`).join('\n'),
   );
   const width = (key: string): number => measured?.widths.get(key) ?? 0;
   const plan = measured
@@ -102,9 +141,9 @@ export function ChatChips({
       )
     : { collapsed: new Set<string>(), shown: groups.length };
   const folded = groups.slice(plan.shown).reduce((n, g) => n + g.entries.length, 0);
-  const scopeOf = (e: LiveEntry): RunningScope => ({ kind: e.kind, itemId: e.itemId! });
+  const scopeOf = (e: LiveEntry): RunningScope => ({ kind: e.kind, itemId: e.itemId });
 
-  const chip = (e: StatusEntry): JSX.Element | null => {
+  const chip = (e: RestEntry): JSX.Element | null => {
     if (!e.chip) return null;
     if (e.kind === 'artifact') {
       return <ArtifactChip key={e.id} artifact={byId.get(e.id)!} />;
@@ -137,7 +176,7 @@ export function ChatChips({
 
   const present = (): boolean => {
     if (!open) return false;
-    if (open.kind === 'goal') return entries.some((e) => e.kind === 'goal');
+    if (open.kind === 'goal') return status.goal !== null;
     if (open.kind === 'artifacts') return hidden > 0;
     return live.some(
       (e) =>

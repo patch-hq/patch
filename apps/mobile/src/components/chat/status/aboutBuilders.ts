@@ -22,15 +22,17 @@ import {
   creditPauseText,
   describeChatStatus,
   describeReminderEvery,
+  ABOUT_KINDS,
   GOAL_PHASE_LABEL,
   goalPosition,
-  isLiveKind,
+  LIVE_KINDS,
   liveKindCount,
   shortSpan,
-  STATUS_ORDER,
+  type AboutKind,
   type ArtifactRef,
+  type ChatStatusView,
   type LiveItem,
-  type StatusEntry,
+  type LiveKind,
 } from '@patch/wire';
 import { type ChatRow, type ProviderContextEntry, formatWakeCountdown } from '@patch/client';
 import { cancelWake, writeGoal, writeReminder } from '../../../lib/chatMeta';
@@ -56,22 +58,53 @@ export interface AboutContext {
   navigate: (path: string) => void;
 }
 
-type Kind = StatusEntry['kind'] | 'context';
-export type AboutEntry = Omit<StatusEntry, 'kind'> & { kind: Kind };
+type Kind = 'goal' | LiveKind | 'artifact' | AboutKind | 'context';
+export interface AboutEntry {
+  id: string;
+  kind: Kind;
+  text: string;
+  /** Beside the text: the goal's position, or tasks done of all. */
+  count?: string;
+  warn?: boolean;
+  /** False for an artifact past the limit; it is only listed in the sheet. */
+  chip: boolean;
+}
 
-/** Where the phone's own entry sits among the wire's. */
-const ORDER: readonly Kind[] = STATUS_ORDER.flatMap((k) =>
-  k === 'job' ? [k, 'context' as const] : [k],
-);
+/** Artifact chips drawn before the rest are summed up as "+N". */
+export const ARTIFACT_CHIP_LIMIT = 5;
 
-/** The strip is one row of small chips, so each kind of live thing is one chip counting its items; the sheet lists them. */
-function countLive(entries: StatusEntry[]): StatusEntry[] {
-  return entries.flatMap((e, n) => {
-    if (!isLiveKind(e.kind)) return [e];
-    if (entries.findIndex((o) => o.kind === e.kind) !== n) return [];
-    const total = entries.filter((o) => o.kind === e.kind).length;
-    return [{ id: e.kind, kind: e.kind, text: liveKindCount(e.kind, total), chip: true }];
+/** The sheet's sections, in order; the phone's own context row follows the job. */
+export const STATUS_ORDER: readonly Kind[] = [
+  ...LIVE_KINDS,
+  'goal',
+  'tasks',
+  'artifact',
+  ...ABOUT_KINDS.filter((k) => k !== 'tasks').flatMap((k) =>
+    k === 'job' ? [k, 'context' as const] : [k],
+  ),
+];
+
+/**
+ * The strip is one row of small chips, so each kind of live thing is one chip counting its items;
+ * the sheet lists them.
+ */
+function wireEntries(view: ChatStatusView): AboutEntry[] {
+  const liveCounts = LIVE_KINDS.flatMap((kind): AboutEntry[] => {
+    const n =
+      kind === 'agent' ? view.agents.length : view.background.filter((b) => b.kind === kind).length;
+    return n === 0 ? [] : [{ id: kind, kind, text: liveKindCount(kind, n), chip: true }];
   });
+  return [
+    ...liveCounts,
+    ...(view.goal ? [{ id: 'goal', kind: 'goal' as const, chip: true, ...view.goal }] : []),
+    ...view.items.map((a, n) => ({
+      id: a.artifactId,
+      kind: 'artifact' as const,
+      text: a.title,
+      chip: n < ARTIFACT_CHIP_LIMIT,
+    })),
+    ...view.about.map(({ kind, ...rest }) => ({ id: kind, kind, chip: true, ...rest })),
+  ];
 }
 
 const own = (kind: Kind, text: string, count?: string): AboutEntry => ({
@@ -90,7 +123,7 @@ export function aboutEntries(
   now: number,
 ): AboutEntry[] {
   const { row, queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
-  const wire: AboutEntry[] = countLive(
+  const wire = wireEntries(
     describeChatStatus(
       {
         ...row,
@@ -116,7 +149,7 @@ export function aboutEntries(
   if (providerContext && contextVerbosity !== 'off') {
     entries.push(own('context', 'Provider context', String(Object.keys(providerContext).length)));
   }
-  return entries.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  return entries.sort((a, b) => STATUS_ORDER.indexOf(a.kind) - STATUS_ORDER.indexOf(b.kind));
 }
 
 type Dress = Pick<StatusItem, 'icon'> &

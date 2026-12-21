@@ -205,7 +205,7 @@ describe('patch_delegate', () => {
     );
   });
 
-  it("delivers the subagent's FULL final reply to the parent as [from <label>], and is never on the wire itself", async () => {
+  it("delivers the subagent's FULL final reply to the parent as [from <label>], and is an ordinary chat on the wire that names its parent", async () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     const fullReply =
@@ -228,29 +228,19 @@ describe('patch_delegate', () => {
     const delivered = messagesOn(events, parentChatId).find((m) => m.content.includes(fullReply))!;
     expect(delivered.content).toBe(`[from ${label}; agent ${id}] ${fullReply}`);
 
-    // Invisible to the user: NOTHING addressed to the subagent's own chatId
-    // ever reached the outbound relay — no chat.spawned, no chat.state, no
-    // chat.message (spec/02 § Native subagent dispatch).
-    expect(events.some((e) => (e as { chatId?: string }).chatId === id)).toBe(false);
-    // Its entries go to the server's record only wrapped with their parent,
-    // for the parent's read-only transcript.
-    const wrapped = events.filter(
-      (e): e is Extract<WireEvent, { type: 'host.delegate_entry' }> =>
-        e.type === 'host.delegate_entry',
-    );
-    expect(wrapped.length).toBeGreaterThan(0);
-    for (const w of wrapped) {
-      expect(w.parentChatId).toBe(parentChatId);
-      expect((w.event as { chatId?: string }).chatId).toBe(id);
-    }
+    // The subagent is a chat of its own on the wire: announced with its parent, then its entries.
+    const own = events.filter((e) => (e as { chatId?: string }).chatId === id);
+    expect(own.find((e) => e.type === 'chat.spawned')).toMatchObject({ subagentOf: parentChatId });
+    expect(own.find((e) => e.type === 'chat.state')).toMatchObject({ subagentOf: parentChatId });
     expect(
-      wrapped.some(
-        (w) =>
-          w.event.type === 'chat.message' &&
-          (w.event as { role?: string; content?: string }).role === 'assistant' &&
-          (w.event as { content?: string }).content === fullReply,
+      own.some(
+        (e) =>
+          e.type === 'chat.message' &&
+          (e as { role?: string; content?: string }).role === 'assistant' &&
+          (e as { content?: string }).content === fullReply,
       ),
     ).toBe(true);
+    expect(events.some((e) => e.type.startsWith('host.delegate'))).toBe(false);
 
     const delegates = daemon.delegates.list(parentChatId);
     expect(delegates).toHaveLength(1);
@@ -286,13 +276,12 @@ describe('patch_delegate', () => {
       logger: silent,
       listChats: () => later.delegates.ids(),
       recordOf: (chatId) => later.chatEvents.delegateRecordForImport(chatId),
-      parentOf: (chatId) => later.delegates.parentOf(chatId),
       send: (e) => sent.push(e),
       defer: (fn) => fn(),
     });
     imp.start();
     const frame = sent[0] as Extract<WireEvent, { type: 'host.record_import' }>;
-    expect(frame).toMatchObject({ chatId: id, parentChatId, done: true });
+    expect(frame).toMatchObject({ chatId: id, done: true });
     expect(
       frame.events.some(
         (e) =>

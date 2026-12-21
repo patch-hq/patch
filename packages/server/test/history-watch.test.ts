@@ -129,3 +129,34 @@ describe('delivering a live entry', () => {
     expect(closed).toEqual([1013]);
   });
 });
+
+describe("delivering a subagent chat's state", () => {
+  const state = {
+    type: 'chat.state',
+    chatId: 'kid',
+    subagentOf: 'c',
+    permissionMode: 'auto',
+    lastUpdated: 1,
+  } as WireEvent;
+  const deliver = (conns: ConnectedSurface[], tap: () => void) =>
+    fanOut(
+      {
+        logger: { debug: () => undefined, warn: () => undefined } as never,
+        history: { divert: () => false },
+        connections: { allConns: () => conns, tap } as never,
+      },
+      state,
+      true,
+    );
+
+  it('reaches only the surfaces that have the chat open, and no tap', () => {
+    const watching = surface();
+    watching.conn.watchedChats.add('kid');
+    const other = surface();
+    const tap = vi.fn();
+    deliver([watching.conn, other.conn], tap);
+    expect(watching.sent).toEqual([state]);
+    expect(other.sent).toEqual([]);
+    expect(tap).not.toHaveBeenCalled();
+  });
+});

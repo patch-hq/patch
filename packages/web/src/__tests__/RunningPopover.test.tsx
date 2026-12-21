@@ -7,14 +7,11 @@ import { render, screen, cleanup, fireEvent, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RunningPopover, type RunningScope } from '../components/chips/RunningPopover.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
-import {
-  api as clientApi,
-  useBrowserHandoffStore,
-  useChatStore,
-  usePreferencesStore,
-} from '@patch/client';
+import { useBrowserHandoffStore, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
+import { useLayoutStore } from '../stores/layoutStore.js';
+import { findTab } from '../model/select.js';
 import { setActiveWs } from '../api/ws.js';
 
 vi.mock('../api/rest.js', () => ({
@@ -83,9 +80,6 @@ function renderList(scope: RunningScope = null): void {
 describe('RunningPopover', () => {
   const send = vi.fn();
   beforeEach(() => {
-    vi.spyOn(clientApi, 'getDelegateHistory').mockResolvedValue({
-      events: [{ seq: 0, role: 'user', content: 'hi' }],
-    });
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.setSystemTime(NOW);
     useChatStore.getState()._reset();
@@ -199,13 +193,11 @@ describe('RunningPopover', () => {
     expect(screen.queryByTestId('running-stop')).toBeNull();
   });
 
-  it('opens an agent transcript inline when its row is clicked', async () => {
+  it("opens an agent's own chat when its row is clicked", () => {
     renderList();
     publish([agent('a', 'one')]);
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('running-item'));
-    });
-    expect(screen.getByTestId('delegate-transcript-stream')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('running-item'));
+    expect(findTab(useLayoutStore.getState(), { kind: 'chat', chatId: 'a' })).toBeDefined();
   });
 
   it('tails a watch in the terminal when its row is clicked', () => {
@@ -273,15 +265,6 @@ describe('RunningPopover', () => {
       publish(mixed());
       expect(screen.getAllByTestId('running-item')).toHaveLength(1);
       expect(screen.queryByTestId('running-stop-all')).toBeNull();
-    });
-
-    it('opens a scoped agent with its transcript showing', async () => {
-      renderList({ kind: 'agent', itemId: 'a2' });
-      await act(async () => {
-        publish(mixed());
-      });
-      expect(screen.getAllByTestId('running-item')).toHaveLength(1);
-      expect(screen.getByTestId('delegate-transcript-stream')).toBeTruthy();
     });
 
     it('stops a scoped watch', () => {

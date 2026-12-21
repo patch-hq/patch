@@ -7,7 +7,7 @@ import { QUESTION_TOOL } from './record-rows.js';
 import type { RecordStore } from './record-store.js';
 
 /**
- * The requests on a chat still open for `branchId` (all of them, for a subagent, which has no branches). A question stays open until answered; an approval is open only
+ * The requests on a chat still open for `branchId` (all of them when none is named). A question stays open until answered; an approval is open only
  * while the chat waits on it.
  */
 export async function pendingRequests(

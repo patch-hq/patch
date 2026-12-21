@@ -148,6 +148,8 @@ export interface ChatSummary {
    */
   continuedFrom?: string;
   continuedIn?: string;
+  /** The chat this is a `patch_agent` subagent of; absent for an ordinary chat and once spun off. Rows with it are in no list. */
+  subagentOf?: string;
   /** The `localId` the spawning surface named; a repeat spawn naming it is answered with this chat. Server-owned. */
   spawnLocalId?: string;
   /**

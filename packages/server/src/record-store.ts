@@ -64,7 +64,6 @@ export interface Page {
 export interface Facts {
   /** The highest seq the server holds, or knows the host's log reaches; -1 when it holds none. */
   highWater: number;
-  parent: string | null;
   turnCount: number;
   /** The latest turn that started and has not ended. */
   openTurn: unknown;
@@ -270,14 +269,6 @@ export class RecordStore {
       RECORD_READ.userMessages,
       { ...range, after: range.after ?? null },
     );
-  }
-
-  /** Says the chat is a subagent of `parentChatId`, so its transcript stays readable through its parent. */
-  async noteParent(chatId: string, parentChatId: string): Promise<void> {
-    await this.db.write(RECORD_WRITE.apply, {
-      rows: [{ kind: 'parent', chatId, parent: parentChatId }],
-      blobDir: this.blobDir,
-    });
   }
 
   /**

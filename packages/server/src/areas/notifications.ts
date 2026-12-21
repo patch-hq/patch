@@ -15,6 +15,7 @@ import { registerNotificationRoutes } from '../notifications/routes.js';
 import { deliverVoiceResult } from '../notifications/voice-result.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
 import type { CoreArea } from './core.js';
+import { ordinaryChats } from '../subagent-frames.js';
 import type { DevicesArea } from './devices.js';
 
 export interface NotificationsArea {
@@ -87,7 +88,7 @@ export function buildNotificationsArea(
     logger: log.child({ component: 'batch-notifier' }),
     now,
   });
-  hostLink.onEvent((event) => void batchNotifier.observe(event));
+  hostLink.onEvent(ordinaryChats(chatState, (event) => void batchNotifier.observe(event)));
   settings.onChanged(() => void batchNotifier.recomputeTriggers());
   void batchNotifier.start();
   registerBatchRoutes(app, { registry, store: batchStore, notifier: batchNotifier });
@@ -129,7 +130,7 @@ export function buildNotificationsArea(
     // A running batch's member is silent; the batch's own check-in stands in.
     batch: { isSuppressedMember: (chatId) => batchStore.isSuppressedMember(chatId) },
   });
-  hostLink.onEvent((event) => chatCompletionNotifier.observe(event));
+  hostLink.onEvent(ordinaryChats(chatState, (event) => chatCompletionNotifier.observe(event)));
 
   // A turn that stops on a permission decision or a question never reaches
   // `idle`, so the completion notifier never sees it.
@@ -138,7 +139,7 @@ export function buildNotificationsArea(
     router,
     logger: log.child({ component: 'awaiting-permission' }),
   });
-  hostLink.onEvent((event) => awaitingPermissionNotifier.observe(event));
+  hostLink.onEvent(ordinaryChats(chatState, (event) => awaitingPermissionNotifier.observe(event)));
 
   // What an agent or host raised: logged on the bell, then routed.
   const routeNotify = async (event: NotifyEvent, agentSent: boolean): Promise<void> => {

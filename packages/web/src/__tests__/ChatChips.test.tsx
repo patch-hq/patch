@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, act, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatChips } from '../components/chips/ChatChips.js';
-import { api as clientApi, type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, useChatStore } from '@patch/client';
 
 vi.mock('../api/rest.js', () => ({
   api: {
@@ -59,7 +59,6 @@ const chips = () => screen.queryAllByTestId('running-chip');
 describe('ChatChips running things', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
-    vi.spyOn(clientApi, 'getDelegateHistory').mockResolvedValue({ events: [] });
   });
   afterEach(cleanup);
 
@@ -96,14 +95,11 @@ describe('ChatChips running things', () => {
     expect(chips().map((c) => c.textContent)).toEqual(['agent a']);
   });
 
-  it('opens an agent chip on that agent alone, with its transcript', async () => {
+  it('opens an agent chip on that agent alone', () => {
     renderChips([agent('a1'), agent('a2'), watch('w1')]);
-    await act(async () => {
-      fireEvent.click(chips()[1]!);
-    });
+    fireEvent.click(chips()[1]!);
     const popover = screen.getByRole('dialog', { name: 'Running' });
     expect(within(popover).getAllByTestId('running-item')).toHaveLength(1);
-    expect(within(popover).getByTestId('delegate-transcript-stream')).toBeTruthy();
   });
 
   it('opens a watch chip on that watch alone', () => {

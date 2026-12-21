@@ -1,6 +1,7 @@
 import React, { useRef, useState, type ReactElement } from 'react';
 import { Pressable, Text, View, type ScrollViewInstance } from 'react-native';
-import { STATUS_ORDER, isLiveKind, type ArtifactRef } from '@patch/wire';
+import { isLiveKind, type ArtifactRef } from '@patch/wire';
+import { STATUS_ORDER } from './aboutBuilders';
 import { fonts, typography, useTheme } from '../../../lib/theme';
 import { Sheet } from '../../ui/Sheet';
 import { Group } from '../../ui/Group';

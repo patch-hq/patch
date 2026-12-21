@@ -2,7 +2,7 @@
 // the agent's browser, its use of the host's screen and scheduled job ticks, all counted under one spinner.
 
 import React from 'react';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
 import { Bot, CalendarClock, Globe, Monitor, Terminal } from 'lucide-react-native';
 import {
   activeNote,
@@ -39,7 +39,6 @@ import {
 } from '../../../lib/browserHandoff';
 import { terminalRoute } from '../../../lib/hostFiles';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
-import { DelegateTranscript } from '../../DelegateTranscript';
 import { BackgroundTaskDetail } from './details/BackgroundTaskDetail';
 import { errorItem } from './useAwareItems';
 import type { StatusItem } from './types';
@@ -86,7 +85,7 @@ function runningToStatusItem(
             ? undefined
             : (now) => activeNote(now - lastActivityAt),
         clock: item.outOfCredit && !ended ? () => outOfCreditNote(item.outOfCredit!) : elapsed,
-        detail: React.createElement(DelegateTranscript, { chatId, delegateId: item.id }),
+        onPress: () => router.push(`/chats/${item.id}` as Href),
         actions: stopAction,
         testID: 'status-delegate',
       };

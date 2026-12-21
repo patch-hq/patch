@@ -3,7 +3,7 @@
 
 import { LayoutTemplate } from 'lucide-react-native';
 import { LIVE_ICON } from './liveIcons';
-import { isLiveKind, overflowCount, type StatusEntry } from '@patch/wire';
+import { isLiveKind } from '@patch/wire';
 import { type ChatRow } from '@patch/client';
 import { aboutEntries, aboutItems } from './aboutBuilders';
 import { useArtifacts, useOpenArtifact } from './useArtifacts';
@@ -56,7 +56,7 @@ export function useChatStatus(
     about,
     artifacts,
     chips,
-    overflow: overflowCount(entries as StatusEntry[]),
+    overflow: entries.filter((e) => !e.chip).length,
     openArtifact,
   };
 }

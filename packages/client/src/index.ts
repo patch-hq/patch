@@ -15,7 +15,6 @@ export * from './lib/usage.js';
 export * from './lib/relativeTime.js';
 export * from './lib/duration.js';
 export * from './lib/continuation.js';
-export * from './lib/useDelegateHistory.js';
 export * from './lib/toastClock.js';
 export * from './lib/agentMessage.js';
 export * from './lib/handoffState.js';
