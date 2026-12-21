@@ -608,13 +608,12 @@
         applyPreviews();
         notesDirty = true;
         PadView.unclip(d);
-        fitLayer();
-        draw();
+        view.layout();
       });
     });
     observer.observe(d.documentElement, { subtree: true, childList: true, characterData: true });
     // A scrollbar appears or goes when the content's height crosses the pane's.
-    if (win().ResizeObserver) new (win().ResizeObserver)(fitLayer).observe(d.body);
+    if (win().ResizeObserver) new (win().ResizeObserver)(view.layout).observe(d.body);
     d.addEventListener('keydown', onKey, true);
     // A design that routes with the hash changes screen without a load.
     win().addEventListener('hashchange', syncScreen);
