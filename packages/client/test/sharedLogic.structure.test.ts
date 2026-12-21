@@ -48,7 +48,6 @@ const OWNED: Record<string, string> = {
   sliderText: 'lib/settingsText',
   matchLevelOf: 'lib/settingsText',
   MATCH_LEVELS: 'lib/settingsText',
-  MatchLevel: 'lib/settingsText',
   useVoiceCatalog: 'lib/voiceCatalog',
   useTtsVoices: 'lib/voiceCatalog',
   directLineOf: 'lib/directCallLine',
@@ -60,7 +59,6 @@ const OWNED: Record<string, string> = {
 
 /** Old per-surface names that were folded into the owners above; they must not come back. */
 const RETIRED = [
-  'sizeLabel',
   'useSettledBadge',
   'useSettledPreview',
   'reportReading',
