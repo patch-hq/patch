@@ -10,7 +10,7 @@
 import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 import type { BedrockRun } from './providers/claude/env.js';
 
-// This is a model failover, separate from account failover (accountFailover.ts):
+// This is a model failover, separate from account failover (accounts/oneShots.ts):
 // the account gate picks the credential, this picks the model on that
 // credential. Every failed attempt is logged, and when the whole list fails the
 // last error is thrown with the models tried — a failover list is a defined

@@ -2710,7 +2710,7 @@ describe('src/index.ts main() — full host boot', () => {
   });
 
   // Settings → drag to rank: the stored accounts array IS the failover
-  // priority (accountFailover.ts), so host.backend_reorder_accounts rewrites it,
+  // priority (accounts/accountOrder.ts), so host.backend_reorder_accounts rewrites it,
   // reports the new order, and the next turn runs on whichever is now first.
   // spec/10 § Backend credentials: the accounts, their order and the strategy
   // are shared settings; a host takes them from the snapshot and every turn
