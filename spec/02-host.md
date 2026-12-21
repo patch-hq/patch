@@ -251,7 +251,7 @@ and goes only when it is deleted or removed.
 
 ### Migrations
 
-A change to what a host has stored that must happen once is an entry in an ordered list in the host (`hostMigrations.ts`). `host.json` keeps `migrations`, how many have run; the host runs the rest, in order, the first time it applies the shared settings after starting (some need what the settings hold), and records each only after it has finished, so one interrupted by a crash runs again whole. The first clears chat pins (`10-auth.md` § Choosing an account): every chat's `preferredAccountId` is removed except a pin to an account with `auto` off.
+A change to what a host has stored that must happen once is an entry in an ordered list in the host (`hostMigrations.ts`). `host.json` keeps `migrations`, how many have run; the host runs the rest, in order, the first time it applies the shared settings after starting (some need what the settings hold), and records each only after it has finished, so one interrupted by a crash runs again whole. The first clears chat pins (`10-auth.md` § Choosing an account): every chat's `preferredAccountId` is removed except a pin to an account with `auto` off. A chat that is not loaded is cleared in its stored meta and stays unloaded (§ Chat loading), so a surface's row for it shows the old pin until something loads the chat and its state goes out; a loaded chat is cleared and announced like any pin change.
 
 ### Desktop app and the local host
 
