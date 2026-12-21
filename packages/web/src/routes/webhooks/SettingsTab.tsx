@@ -10,7 +10,6 @@ import { formatDateTime } from '../../lib/formatDateTime.js';
 import { serverOrigin } from '../../lib/serverOrigin.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useUiStore } from '../../stores/uiStore.js';
-import { randomSecret } from '../jobs/editor/webhookCheck.js';
 import { CopyIcon } from './CopyIcon.js';
 import { useWebhookWrite } from './hooks.js';
 import {
@@ -22,6 +21,7 @@ import {
   senderOptions,
   senderPatch,
 } from './model.js';
+import { randomSecret } from '@patch/client';
 
 const MASK = '•'.repeat(24);
 

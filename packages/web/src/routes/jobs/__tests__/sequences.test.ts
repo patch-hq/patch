@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildSequences } from '../model/sequences.js';
-import { follows, makeJob } from './fixtures.js';
+import { follows, makeJob } from '@patch/client/testing';
 
 describe('buildSequences', () => {
   it('reads a chain off follows triggers, in order', () => {

@@ -27,6 +27,7 @@ import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
 import { lightColors } from '../src/lib/theme';
 import { putSettings } from './testUtils/settingsFixtures';
+import { __getLastAlert } from './stubs/react-native';
 
 /** The one registered host these screens address (spec/03 § Host events). */
 const HOST = 'd1';
@@ -349,7 +350,7 @@ describe('JobEditor — Prompt field', () => {
     expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe('summarize my day');
   });
 
-  it('binds to messagePrompt for message and updates on change, independent of spawnPrompt', async () => {
+  it('carries the prompt over when the action becomes a message, and edits the same prompt', async () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -366,7 +367,7 @@ describe('JobEditor — Prompt field', () => {
     await flush();
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('spawn text'); // still spawn mode
     selectPill(r, 'job-action-type', 'Message an existing chat');
-    expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe(''); // messagePrompt starts empty
+    expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe('spawn text');
     findHost(r.root, byTestId('job-prompt')).props.onChangeText('message text');
     expect(findHost(r.root, byTestId('job-prompt')).props.value).toBe('message text');
   });
@@ -535,6 +536,34 @@ describe('JobEditor — action type: script', () => {
     expect(body.action['prompt']).toBeUndefined();
   });
 
+  it('sends a padded timeout as the number, a blank one as none, and refuses one that is not a number', async () => {
+    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
+    vi.mocked(api.createJob).mockResolvedValue({});
+    const r = renderRN(<JobEditor />);
+    await flush();
+    findHost(r.root, byTestId('job-name')).props.onChangeText('gate');
+    selectPill(r, 'job-action-type', 'Run a script');
+    await flush();
+    findHost(r.root, byTestId('job-script-command')).props.onChangeText('exit 0');
+    const save = async (timeout: string): Promise<void> => {
+      findHost(r.root, byTestId('job-script-timeout')).props.onChangeText(timeout);
+      findHost(r.root, byTestId('job-save')).props.onPress();
+      await flush();
+    };
+    await save('30s');
+    expect(api.createJob).not.toHaveBeenCalled();
+    expect(__getLastAlert()?.title).toBe('Check the form');
+    await save('   ');
+    expect(vi.mocked(api.createJob).mock.calls[0]![0]).toMatchObject({
+      action: { command: 'exit 0' },
+    });
+    expect(vi.mocked(api.createJob).mock.calls[0]![0]).not.toHaveProperty('action.timeoutMs');
+    await save(' 90000 ');
+    expect(vi.mocked(api.createJob).mock.calls[1]![0]).toMatchObject({
+      action: { timeoutMs: 90000 },
+    });
+  });
+
   it('an existing gate job round-trips its command back out unchanged', async () => {
     // The phone must not be a way to LOSE a gate: it could already open one of
     // these jobs and save it, with the command nowhere on screen.
@@ -561,11 +590,11 @@ describe('JobEditor — action type: script', () => {
     const r = renderRN(<JobEditor />);
     await flush();
     expect(findHost(r.root, byTestId('job-script-command')).props.value).toBe(GATE);
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.patchJob).mock.calls[0]![1] as { action: Record<string, unknown> };
-    expect(body.action['command']).toBe(GATE);
-    expect(body.action['timeoutMs']).toBe(120000);
+    // Untouched, so not sent: the server keeps the command.
+    expect(vi.mocked(api.patchJob).mock.calls[0]![1]).toEqual({ name: 'Renamed' });
   });
 });
 
@@ -644,11 +673,10 @@ describe('JobEditor — the gate', () => {
     // Arrives with the gate already on and its script in the field.
     expect(findHost(r.root, byTestId('job-gate-command')).props.value).toBe(GATE);
     expect(findHost(r.root, byTestId('job-gate-timeout')).props.value).toBe('120000');
+    findHost(r.root, byTestId('job-name')).props.onChangeText('Renamed');
     findHost(r.root, byTestId('job-save')).props.onPress();
     await flush();
-    const body = vi.mocked(api.patchJob).mock.calls[0]![1] as { gate: Record<string, unknown> };
-    expect(body.gate['command']).toBe(GATE);
-    expect(body.gate['timeoutMs']).toBe(120000);
+    expect(vi.mocked(api.patchJob).mock.calls[0]![1]).toEqual({ name: 'Renamed' });
   });
 
   it('unticking the gate posts gate: null, so it actually clears', async () => {

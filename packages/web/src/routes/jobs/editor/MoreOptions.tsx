@@ -1,11 +1,10 @@
 import { useState, type JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { JobDraft } from '../model/draft.js';
-import type { Problems } from '../model/validate.js';
 import { type SectionProps } from './Field.js';
 import { MoreChat } from './moreChat.js';
 import { MoreGate } from './moreGate.js';
 import { MoreLimits } from './moreLimits.js';
+import { type JobDraft, type Problems } from '@patch/client';
 
 const day = (iso: string): string =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });

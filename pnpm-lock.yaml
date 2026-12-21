@@ -318,6 +318,9 @@ importers:
       '@patch/wire':
         specifier: workspace:*
         version: link:../wire
+      react-querybuilder:
+        specifier: ^8.24.1
+        version: 8.24.1(@types/react@19.3.3)(jsonata@2.1.0)(react@19.3.0)(redux@5.0.1)
     devDependencies:
       '@types/node':
         specifier: ^22.9.0
@@ -331,6 +334,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 2.1.9
         version: 2.1.9(vitest@2.1.9(@types/node@22.19.17)(jsdom@29.1.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(terser@5.46.2))
+      jsonata:
+        specifier: ^2.1.0
+        version: 2.1.0
       react:
         specifier: ^19.0.0
         version: 19.3.0
@@ -11691,6 +11697,18 @@ snapshots:
       react: 19.2.5
       react-redux: 9.3.0(@types/react@19.2.14)(react@19.2.5)(redux@5.0.1)
 
+  '@reduxjs/toolkit@2.12.0(react-redux@9.3.0(@types/react@19.3.3)(react@19.3.0)(redux@5.0.1))(react@19.3.0)':
+    dependencies:
+      '@standard-schema/spec': 1.1.0
+      '@standard-schema/utils': 0.3.0
+      immer: 11.1.18
+      redux: 5.0.1
+      redux-thunk: 3.1.0(redux@5.0.1)
+      reselect: 5.3.0
+    optionalDependencies:
+      react: 19.3.0
+      react-redux: 9.3.0(@types/react@19.3.3)(react@19.3.0)(redux@5.0.1)
+
   '@rolldown/pluginutils@1.0.0-beta.27': {}
 
   '@rollup/rollup-android-arm-eabi@4.60.2':
@@ -16964,6 +16982,24 @@ snapshots:
       - sequelize
       - spel2js
 
+  react-querybuilder@8.24.1(@types/react@19.3.3)(jsonata@2.1.0)(react@19.3.0)(redux@5.0.1):
+    dependencies:
+      '@react-querybuilder/core': 8.24.1(jsonata@2.1.0)
+      '@reduxjs/toolkit': 2.12.0(react-redux@9.3.0(@types/react@19.3.3)(react@19.3.0)(redux@5.0.1))(react@19.3.0)
+      react: 19.3.0
+      react-redux: 9.3.0(@types/react@19.3.3)(react@19.3.0)(redux@5.0.1)
+    transitivePeerDependencies:
+      - '@tanstack/db'
+      - '@traqula/parser-sparql-1-2'
+      - '@types/react'
+      - chevrotain
+      - drizzle-orm
+      - json-logic-js
+      - jsonata
+      - redux
+      - sequelize
+      - spel2js
+
   react-reconciler@0.29.2(react@18.3.1):
     dependencies:
       loose-envify: 1.4.0
@@ -16977,6 +17013,15 @@ snapshots:
       use-sync-external-store: 1.6.0(react@19.2.5)
     optionalDependencies:
       '@types/react': 19.2.14
+      redux: 5.0.1
+
+  react-redux@9.3.0(@types/react@19.3.3)(react@19.3.0)(redux@5.0.1):
+    dependencies:
+      '@types/use-sync-external-store': 0.0.6
+      react: 19.3.0
+      use-sync-external-store: 1.6.0(react@19.3.0)
+    optionalDependencies:
+      '@types/react': 19.3.3
       redux: 5.0.1
 
   react-refresh@0.14.2: {}
@@ -18051,7 +18096,6 @@ snapshots:
   use-sync-external-store@1.6.0(react@19.3.0):
     dependencies:
       react: 19.3.0
-    optional: true
 
   usocket@0.3.0:
     dependencies:

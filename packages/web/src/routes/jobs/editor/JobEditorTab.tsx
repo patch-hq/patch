@@ -6,7 +6,6 @@ import { formatDateTime } from '../../../lib/formatDateTime.js';
 import { useSaveHotkey } from '../../../components/EditorRail.js';
 import { UNSAVED_BADGE_LABEL } from '../../../lib/unsavedChanges.js';
 import { useJobDraftStore } from '../../../stores/jobDraftStore.js';
-import { NEW_JOB_ID } from '../model/draft.js';
 import { useTabDirty } from '../useTabDirty.js';
 import { ActionBar } from './ActionBar.js';
 import { IdentityRow } from './IdentityRow.js';
@@ -16,6 +15,7 @@ import { WhatSection } from './WhatSection.js';
 import { WhenSection } from './WhenSection.js';
 import { useJobDraft } from './useJobDraft.js';
 import { useSaveJob } from './useSaveJob.js';
+import { NEW_JOB_ID } from '@patch/client';
 
 export function JobEditorTab({
   jobId,

@@ -3,13 +3,16 @@ import type { JSX } from 'react';
 import { useChatList, useChatStore } from '@patch/client';
 import { ScriptCommandEditor } from './ScriptCommandEditor.js';
 import {
+  type ChatMode,
   chatModeOf,
-  withActionKind,
+  useChatRows,
+  useChatStore,
   withAction,
+  withActionKind,
   withChatMode,
   withModel,
-  type ChatMode,
-} from './actionEdit.js';
+} from '@patch/client';
+import { ScriptCommandEditor } from './ScriptCommandEditor.js';
 import { Field, Segmented, type SectionProps } from './Field.js';
 import { HostFolderPicker } from './HostFolderPicker.js';
 import { ModelField } from './ModelFields.js';

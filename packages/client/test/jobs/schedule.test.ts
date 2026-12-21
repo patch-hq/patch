@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shortCron, shortSchedule, triggerFromText } from '../model/schedule.js';
+import { shortCron, shortSchedule, triggerFromText } from '../../src/jobs/schedule.js';
 
 describe('shortCron', () => {
   it.each([

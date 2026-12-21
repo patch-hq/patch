@@ -8,7 +8,7 @@ import {
   buildFilterFromDateRange,
   isoToLocalInputValue,
   localInputValueToIso,
-} from '../lib/jobDateRangeFilter';
+} from '../../src/jobs/dateRangeFilter.js';
 
 const START = '2027-05-01T00:00:00.000Z';
 const STOP = '2027-09-01T00:00:00.000Z';

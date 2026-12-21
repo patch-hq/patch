@@ -10,8 +10,8 @@
 
 import { create } from 'zustand';
 import { errorCopy } from '@patch/wire';
-import type { JobDraft } from '../routes/jobs/model/draft.js';
 import { useUiStore } from './uiStore.js';
+import { type JobDraft } from '@patch/client';
 
 const STORAGE_KEY = 'patch.job-drafts.v2';
 

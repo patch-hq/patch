@@ -1,18 +1,6 @@
 import { requirePreferences } from '@patch/client';
 import { isJunkFolder, isReservedSpecialThread } from '@patch/wire';
 
-/** Sentinel group value for the Group picker's "New group…" option. */
-export const NEW_GROUP = '__new_group__';
-
-/**
- * The Group picker's options (spec/14 § Jobs view): every distinct group
- * already in use across the user's jobs, alphabetical.
- */
-export function buildGroupOptions(jobs: readonly { group?: string }[]): string[] {
-  const distinct = new Set(jobs.map((j) => j.group).filter((g): g is string => !!g));
-  return [...distinct].sort((a, b) => a.localeCompare(b));
-}
-
 /** One host's folders in the picker. */
 export interface FolderGroup {
   hostId: string;

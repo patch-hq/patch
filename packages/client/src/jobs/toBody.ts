@@ -3,15 +3,13 @@
 // changed meanwhile) are never overwritten. A new job gets a full create body.
 
 import type {
+  Job,
   JobCreateBody,
   JobPatchBody,
   JobTriggerInput,
   WebhookAddressPatch,
 } from '@patch/wire/jobs';
-import {
-  buildFilterFromDateRange,
-  parseDateRangeFromFilter,
-} from '../../../lib/jobDateRangeFilter.js';
+import { buildFilterFromDateRange, parseDateRangeFromFilter } from './dateRangeFilter.js';
 import { deepEqual, draftFromJob, type JobDraft } from './draft.js';
 
 /** Changes to the address the job names, saved before the job so the job sees them. */
@@ -30,7 +28,7 @@ export function triggerOf(draft: JobDraft): JobTriggerInput {
   if (trigger.type !== 'webhook' || trigger.address !== '' || !address) return trigger;
   return {
     type: 'webhook',
-    addressName: address.name,
+    addressName: address.name.trim(),
     check: address.check,
     ...(address.secret !== undefined ? { secret: address.secret } : {}),
     ...(address.handshake !== undefined ? { handshake: address.handshake } : {}),
@@ -80,17 +78,19 @@ export function toBody(draft: JobDraft): JobBody {
   const { base } = draft;
   const trigger = triggerOf(draft);
   const address = addressChange(draft);
+  const name = draft.name.trim();
+  const group = draft.group.trim();
   if (!base) {
     return {
       kind: 'create',
       ...(address ? { address } : {}),
       body: {
-        name: draft.name,
+        name,
         enabled: draft.enabled,
         trigger,
         action: draft.action,
         ...(filter !== null ? { filter } : {}),
-        ...(draft.group !== '' ? { group: draft.group } : {}),
+        ...(group !== '' ? { group } : {}),
         ...(draft.gate ? { gate: draft.gate } : {}),
         ...(draft.window ? { window: draft.window } : {}),
         ...(draft.concurrency !== null ? { concurrency: draft.concurrency } : {}),
@@ -104,12 +104,12 @@ export function toBody(draft: JobDraft): JobBody {
   }
   const was = draftFromJob(base);
   const body: JobPatchBody = {};
-  if (draft.name !== was.name) body.name = draft.name;
+  if (name !== was.name) body.name = name;
   if (draft.enabled !== was.enabled) body.enabled = draft.enabled;
   if (!deepEqual(draft.trigger, was.trigger)) body.trigger = trigger;
   if (filter !== base.filter) body.filter = filter;
   if (!deepEqual(draft.action, was.action)) body.action = draft.action;
-  if (draft.group !== was.group) body.group = draft.group;
+  if (group !== was.group) body.group = group;
   if (!deepEqual(draft.gate, was.gate)) body.gate = draft.gate;
   if (!deepEqual(draft.window, was.window)) body.window = draft.window;
   if (draft.concurrency !== was.concurrency) body.concurrency = draft.concurrency;
@@ -118,4 +118,20 @@ export function toBody(draft: JobDraft): JobBody {
   if (draft.oneOff !== was.oneOff) body.oneOff = draft.oneOff;
   if (draft.wakeHost !== was.wakeHost) body.wakeHost = draft.wakeHost;
   return { kind: 'patch', id: base.id, body, ...(address ? { address } : {}) };
+}
+
+/** The writes a save makes. */
+export interface JobWriter {
+  patchAddress(id: string, body: WebhookAddressPatch): Promise<unknown>;
+  createJob(body: JobCreateBody): Promise<unknown>;
+  patchJob(id: string, body: JobPatchBody): Promise<unknown>;
+}
+
+/** Save the draft: an edited address first, so the job saves against its new settings. */
+export async function saveJob(api: JobWriter, draft: JobDraft): Promise<Job> {
+  const out = toBody(draft);
+  if (out.address) await api.patchAddress(out.address.id, out.address.body);
+  return (
+    out.kind === 'create' ? await api.createJob(out.body) : await api.patchJob(out.id, out.body)
+  ) as Job;
 }

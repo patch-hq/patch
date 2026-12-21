@@ -20,7 +20,7 @@ import { useLayoutStore } from '../../../stores/layoutStore.js';
 import { useUiStore } from '../../../stores/uiStore.js';
 import { JobTab } from '../../../__tests__/helpers/jobTab.js';
 import { PromptTab } from '../prompt/PromptTab.js';
-import { makeJob, follows } from './fixtures.js';
+import { follows, makeJob } from '@patch/client/testing';
 
 vi.mock('../../../lib/monaco-loader.js', () => ({ ensureMonacoLoaded: async () => undefined }));
 // jsdom cannot host Monaco: a textarea with the editor's model path as its id.

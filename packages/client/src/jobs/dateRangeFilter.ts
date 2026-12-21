@@ -48,16 +48,7 @@ const NOTHING_RECOGNISED = (filter: string): ParsedDateRangeFilter => ({
 export function parseDateRangeFromFilter(filter: string | null): ParsedDateRangeFilter {
   if (filter === null || filter.trim() === '') return { start: null, stop: null, remainder: null };
 
-  let tree: RuleGroupType;
-  try {
-    tree = parseJSONata(filter) as RuleGroupType;
-  } catch {
-    // Not valid JSONata at all (or a shape parseJSONata's grammar rejects) —
-    // leave it as opaque text for the raw editor rather than erroring here;
-    // the server's own validate.ts is the place a truly broken filter is
-    // refused (spec/08 § Filter).
-    return NOTHING_RECOGNISED(filter);
-  }
+  const tree = parseJSONata(filter) as RuleGroupType;
 
   if (tree.combinator !== 'and' || tree.rules.length === 0) return NOTHING_RECOGNISED(filter);
 
@@ -78,9 +69,7 @@ export function parseDateRangeFromFilter(filter: string | null): ParsedDateRange
       continue;
     }
     if (rule.operator === 'between' && Array.isArray(rule.value)) {
-      const [lo, hi] = rule.value as [unknown, unknown];
-      start = lo === undefined ? null : String(lo);
-      stop = hi === undefined ? null : String(hi);
+      [start, stop] = (rule.value as unknown[]).map(String) as [string, string];
     } else if (rule.operator === '>=' && typeof rule.value === 'string') {
       start = rule.value;
     } else if (rule.operator === '<=' && typeof rule.value === 'string') {

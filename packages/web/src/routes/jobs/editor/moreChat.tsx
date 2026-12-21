@@ -1,4 +1,4 @@
-import { usePreference } from '@patch/client';
+import { usePreference, withAction } from '@patch/client';
 import { useState, type JSX } from 'react';
 import {
   goalEditorFrom,
@@ -16,7 +16,6 @@ import { uuidV4 } from '../../../lib/deviceId.js';
 import { Toggle } from '../../../components/Toggle.js';
 import { PERMISSION_MODES } from '../../../lib/approvalModes.js';
 import { permissionModeLabel } from '../../../lib/permissionModeLabel.js';
-import { withAction } from './actionEdit.js';
 import { Field, type SectionProps } from './Field.js';
 import { AccountField } from './ModelFields.js';
 

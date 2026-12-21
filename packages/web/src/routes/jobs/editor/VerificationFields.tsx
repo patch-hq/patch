@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import type { WebhookCheck } from '@patch/wire/jobs';
 import { Field, Segmented } from './Field.js';
 import { MoreCheckOptions } from './MoreCheckOptions.js';
-import { withCheck, withCheckType, type AddressSettings, type CheckType } from './webhookCheck.js';
+import { type AddressSettings, type CheckType, withCheck, withCheckType } from '@patch/client';
 
 /** Verification: the kind of check, its essential fields stacked, then the rest under More options. */
 export function VerificationFields<T extends AddressSettings>({

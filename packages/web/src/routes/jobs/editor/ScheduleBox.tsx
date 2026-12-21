@@ -1,9 +1,13 @@
-import { defaultHostId, usePresenceStore } from '@patch/client';
+import {
+  deepEqual,
+  defaultHostId,
+  shortCron,
+  triggerFromText,
+  usePresenceStore,
+} from '@patch/client';
 import { useState, type JSX } from 'react';
 import { ApiError, api } from '../../../api/rest.js';
 import { describeCron, recurrenceLabel } from '@patch/wire';
-import { deepEqual } from '../model/draft.js';
-import { shortCron, triggerFromText } from '../model/schedule.js';
 import { describeApiError } from './describeApiError.js';
 import { Field, type SectionProps } from './Field.js';
 import { timeZoneOptions } from './pickers.js';
