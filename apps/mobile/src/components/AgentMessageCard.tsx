@@ -14,7 +14,7 @@ import { useRouter, type Href } from 'expo-router';
 import { ArrowUpRight } from 'lucide-react-native';
 import { ChatMarkdown } from './ChatMarkdown';
 import { radii, space, textMin, useTheme } from '../lib/theme';
-import { useChatStore } from '@patch/client';
+import { agentMessageLabel, useChatStore } from '@patch/client';
 
 type AgentMessageDirection = 'sent' | 'from';
 
@@ -56,11 +56,7 @@ export function AgentMessageCard({
     >
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
         <Text style={{ fontSize: textMin, color: colors.ink3 }}>
-          {many
-            ? `Sent to ${extraTargets.length + 1} agents:`
-            : direction === 'sent'
-              ? 'Sent to'
-              : 'From'}
+          {agentMessageLabel(direction, extraTargets?.length ?? 0)}
         </Text>
         {chatId ? (
           <Pressable

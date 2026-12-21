@@ -11,7 +11,7 @@ import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CircleAlert, CircleCheck, Info, X } from 'lucide-react-native';
-import { TOAST_STACK_MAX, useToastClock } from '@patch/client';
+import { TOAST_STACK_MAX, toastAction, useToastClock } from '@patch/client';
 import { type UiError, useUiStore } from '../stores/uiStore';
 import { fonts, space, useTheme } from '../lib/theme';
 
@@ -51,6 +51,7 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
   const dismiss = useUiStore((s) => s.dismissError);
   const [open, setOpen] = React.useState(false);
   const { hold } = useToastClock(e, dismiss);
+  const act = toastAction(e);
 
   const Icon = e.level === 'error' ? CircleAlert : e.level === 'ok' ? CircleCheck : Info;
   const tone = e.level === 'error' ? colors.red : e.level === 'ok' ? colors.leaf : colors.ink3;
@@ -110,18 +111,18 @@ function Toast({ toast: e }: { toast: UiError }): React.ReactElement {
           </Text>
         ) : null}
       </Pressable>
-      {e.action ? (
+      {act ? (
         <Pressable
           testID="toast-action"
           accessibilityRole="button"
           onPress={() => {
-            e.action?.run();
+            act.run();
             dismiss(e.id);
           }}
           style={{ minHeight: 44, paddingHorizontal: 10, justifyContent: 'center' }}
         >
           <Text style={{ color: colors.leaf, fontFamily: fonts.bodyMedium, fontWeight: '600' }}>
-            {e.action.label}
+            {act.label}
           </Text>
         </Pressable>
       ) : null}

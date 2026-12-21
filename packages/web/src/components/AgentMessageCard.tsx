@@ -15,7 +15,7 @@ import { ArrowUpRight } from 'lucide-react';
 import { Markdown } from './Markdown.js';
 import { OpenableButton } from './OpenableLink.js';
 import { api } from '../api/rest.js';
-import { useChatStore } from '@patch/client';
+import { agentMessageLabel, useChatStore } from '@patch/client';
 
 export type AgentMessageDirection = 'sent' | 'from';
 
@@ -53,11 +53,7 @@ export function AgentMessageCard({
     >
       <div className="agent-msg-head">
         <span className="agent-msg-label">
-          {many
-            ? `Sent to ${extraTargets.length + 1} agents:`
-            : direction === 'sent'
-              ? 'Sent to'
-              : 'From'}
+          {agentMessageLabel(direction, extraTargets?.length ?? 0)}
         </span>
         {chatId ? (
           <ChatLink chatId={chatId}>{name}</ChatLink>
