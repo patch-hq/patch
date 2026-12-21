@@ -4,7 +4,7 @@ import {
   sidebarViewFrom,
   sidebarViewTriggerLabel,
   SIDEBAR_VIEW_OPTIONS,
-} from '../lib/sidebarView.js';
+} from '../src/index.js';
 
 describe('sidebarViewFrom', () => {
   it('reads "all" when nothing is active', () => {

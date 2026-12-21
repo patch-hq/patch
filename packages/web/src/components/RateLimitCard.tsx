@@ -17,10 +17,11 @@ import {
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
+  getModelCatalog,
+  loadModels,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
-import { getModelCatalog, loadModels } from '../lib/models.js';
 import { EXTRA_USAGE_URL, formatReset, formatResetDetail } from '../lib/usage.js';
 import { openPath } from '../lib/open.js';
 

@@ -25,6 +25,8 @@ import {
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
+  getModelCatalog,
+  loadModels,
 } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { OpenableLink } from './OpenableLink.js';
@@ -37,7 +39,6 @@ import {
   providerLabelForModel,
   errorCopy,
 } from '@patch/wire';
-import { getModelCatalog, loadModels } from '../lib/models.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { LimitMenu } from './LimitMenu.js';
 import {

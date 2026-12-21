@@ -1,5 +1,4 @@
-// Image annotator (spec/15 § Composer — attachments). The phone twin of
-// packages/web/src/components/ImageAnnotator.tsx: box, arrow, freehand and
+// Image annotator (spec/15 § Composer — attachments). Box, arrow, freehand and
 // text marks over a pending image attachment, flattened to a PNG on Done.
 //
 // The drawing happens in a WebView page built here as one self-contained HTML

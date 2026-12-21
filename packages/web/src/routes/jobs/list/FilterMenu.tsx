@@ -14,7 +14,7 @@ import {
   NO_JOB_FILTER,
   type JobFilter,
 } from '../../../lib/jobFilter.js';
-import { useModelCatalog } from '../../../lib/models.js';
+import { useModelCatalog } from '@patch/client';
 
 interface Props {
   filter: JobFilter;

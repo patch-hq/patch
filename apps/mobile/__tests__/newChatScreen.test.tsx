@@ -44,6 +44,7 @@ import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { captureSends } from './testUtils/outbox';
+import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
 import { startCall, startVoiceCall } from '../src/lib/voiceCall';
 import { startVideoCall } from '../src/lib/callVideo';
@@ -70,7 +71,6 @@ const { api, ApiErrorClass } = vi.hoisted(() => {
       browseFolders: vi.fn(),
       createFolder: vi.fn(),
       createChat: vi.fn(),
-      models: vi.fn(),
       deleteChat: vi.fn(),
       uploadAttachment: vi.fn(),
       // Step 3 of 3 (spec/14 & spec/15 § Composer → Attachments) — a
@@ -84,6 +84,7 @@ const { api, ApiErrorClass } = vi.hoisted(() => {
     },
   };
 });
+const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
 vi.mock('../src/api/rest', () => ({ api, ApiError: ApiErrorClass }));
 const wsSend = vi.fn();
 const socket = {
@@ -129,6 +130,7 @@ function chat(partial: Partial<ChatRow> & { chatId: string }): ChatRow {
 let submitSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
+  mockClientApi({ models: modelsSpy });
   seedSettings();
   vi.mocked(startVoiceCall).mockClear();
   vi.mocked(startCall).mockClear();
@@ -148,7 +150,7 @@ beforeEach(() => {
     hosts: { [HOST]: host(HOST) },
   });
   for (const f of Object.values(api)) f.mockReset();
-  api.models.mockResolvedValue({
+  modelsSpy.mockResolvedValue({
     models: [
       { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
       { id: 'claude-sonnet-5', label: 'Claude Sonnet 5' },
@@ -1047,8 +1049,8 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
   const r = await renderReady();
   // The compact pill reads the catalogue from its first open on.
   await press(r, 'composer-model-pill');
-  const calls = api.models.mock.calls.length;
-  api.models.mockResolvedValue({ models: [{ id: 'openai/test', label: 'ChatGPT test' }] });
+  const calls = modelsSpy.mock.calls.length;
+  modelsSpy.mockResolvedValue({ models: [{ id: 'openai/test', label: 'ChatGPT test' }] });
   await actAsync(async () => {
     usePresenceStore.getState().setHostAccount({
       type: 'host.account',
@@ -1058,7 +1060,7 @@ it('refreshes models when ChatGPT connects on the current host', async () => {
     });
     await flush();
   });
-  expect(api.models.mock.calls.length).toBeGreaterThan(calls);
+  expect(modelsSpy.mock.calls.length).toBeGreaterThan(calls);
   expect(findHost(r.root, byTestId('model-menu-option-openai/test'))).toBeTruthy();
 });
 

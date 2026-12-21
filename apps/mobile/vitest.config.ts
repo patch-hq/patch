@@ -32,7 +32,11 @@ export default defineConfig({
   test: {
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
-    setupFiles: ['__tests__/testUtils/reactActEnvironment.ts', 'src/clientPlatform.ts'],
+    setupFiles: [
+      '__tests__/testUtils/reactActEnvironment.ts',
+      '__tests__/testUtils/modelCatalogReset.ts',
+      'src/clientPlatform.ts',
+    ],
     pool: 'forks',
     coverage: {
       provider: 'v8',

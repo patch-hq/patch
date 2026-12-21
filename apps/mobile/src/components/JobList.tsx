@@ -12,7 +12,7 @@ import { Clock } from 'lucide-react-native';
 import { api } from '../api/rest';
 import { EmptyState } from './EmptyState';
 import { EMPTY_STATES } from '../lib/emptyStates';
-import { cronRowSubtitle, recurrenceRowSubtitle } from '../lib/jobRow';
+import { triggerLabel } from '../lib/jobDescribe';
 import { loadCachedJobs, saveCachedJobs } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
 
@@ -121,12 +121,12 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
   return (
     <>
       {jobs.map((j) => {
-        const subtitle =
-          j.triggerType === 'cron' && j.cron
-            ? cronRowSubtitle(j.cron, j.timezone)
-            : j.triggerType === 'recurrence' && j.rrule
-              ? recurrenceRowSubtitle(j.rrule, j.timezone ?? 'UTC')
-              : (j.triggerType ?? 'trigger');
+        const subtitle = triggerLabel({
+          type: j.triggerType,
+          expression: j.cron,
+          rrule: j.rrule,
+          timezone: j.timezone,
+        });
         return (
           <Pressable
             key={j.id}

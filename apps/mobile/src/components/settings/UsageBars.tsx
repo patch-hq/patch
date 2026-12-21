@@ -6,7 +6,8 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import { barTone, visibleWindows, type RowUsage } from '@patch/wire';
 import { space, typography, useTheme } from '../../lib/theme';
-import { SCOPE_LABEL, formatReadAt, formatUtilization, type UsageScope } from '../../lib/usage';
+import { SCOPE_LABEL, formatUtilization, type UsageScope } from '@patch/client';
+import { formatReadAt } from '../../lib/usage';
 import { Muted } from './ui';
 
 export function UsageBars({

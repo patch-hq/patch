@@ -7,7 +7,7 @@
 //
 // A side branch's content is pull-based (spec/04 § Parallel branches — not
 // broadcast live), so the active tab polls `GET /api/chats/:id/history`
-// while its branch is `running`, same as the web panel.
+// while its branch is `running`.
 
 import React from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -87,7 +87,7 @@ export function SideThreadsScreen({ chatId }: { chatId: string }): React.ReactEl
 
   // spec/15 § TRIGGER — the host mints the new branch's id, so the trigger
   // can only ARM an expectation; this reconciler opens the tab once
-  // `chat.branches` reports the real branch. Mirrors web's SideThreadsPanel.
+  // `chat.branches` reports the real branch.
   const seenRef = React.useRef<Set<string> | null>(null);
   React.useEffect(() => {
     const ids = sideBranches.map((b) => b.branchId);

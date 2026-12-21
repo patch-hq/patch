@@ -43,6 +43,7 @@ import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { compactModelLabel } from '../src/lib/modelLabel';
 import { lightColors } from '../src/lib/theme';
+import { mockClientApi } from './testUtils/mockClientApi';
 
 const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
 // Message hooks have their own tests (Composer.hooks.test.tsx); here the check passes.
@@ -55,7 +56,6 @@ vi.mock('../src/api/rest', () => ({
   api: {
     skills: vi.fn().mockResolvedValue({ skills: [] }),
     uploadAttachment: vi.fn(),
-    models: modelsSpy,
   },
 }));
 
@@ -75,6 +75,7 @@ import { toastText } from './helpers/errorTitle';
 let submitSpy: ReturnType<typeof captureSends>;
 
 beforeEach(() => {
+  mockClientApi({ models: modelsSpy });
   // The upload path these tests drive is the phone's Whisper engine.
   seedDictation('whisper');
   __clearAllMmkv();

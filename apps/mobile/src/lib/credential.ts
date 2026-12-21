@@ -1,5 +1,4 @@
-// Local credential persistence using MMKV. Mirrors the web `credential.ts`
-// module shape so the rest of the app reads the same way. NO FALLBACK: if
+// Local credential persistence using MMKV. NO FALLBACK: if
 // MMKV fails to initialise we throw — losing the credential silently
 // breaks pairing in non-obvious ways.
 

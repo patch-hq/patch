@@ -20,7 +20,8 @@ import { Sidebar } from '../components/Sidebar.js';
 import { StatusBadge } from '../components/StatusBadge.js';
 import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { matchesStateFilter, needsAttention } from '../lib/chatGroups.js';
+import { needsAttention } from '../lib/chatGroups.js';
+import { matchesStateFilter } from '@patch/client';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
   return {

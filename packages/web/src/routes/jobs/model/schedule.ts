@@ -1,11 +1,10 @@
 // One short phrase for when a job fires, for list rows and fact lines:
 // "Mon 07:00", "Every 15 min", "Todoist". Anything this cannot say exactly
-// falls through to the longer description in lib/jobDescribe.ts rather than
+// falls through to the longer description in wire's job-describe.ts rather than
 // guessing.
 
 import type { JobTrigger } from '@patch/wire/jobs';
-import { cronZoneLabel, runtimeTimeZone, parseNaturalSchedule } from '@patch/wire';
-import { describeTrigger } from '../../../lib/jobDescribe.js';
+import { cronZoneLabel, describeTrigger, runtimeTimeZone, parseNaturalSchedule } from '@patch/wire';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const pad = (n: number): string => String(n).padStart(2, '0');

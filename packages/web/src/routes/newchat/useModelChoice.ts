@@ -6,11 +6,12 @@ import {
   anyProviderConnected,
   providerConnectedForModel,
   usePreferencesStore,
+  loadModels,
+  useModelCatalog,
 } from '@patch/client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { backendIdForModel, errorCopy, lockableAccounts, providerForModel } from '@patch/wire';
 import { creditDefaultAccountId, modelSpent, useCredit } from '../../lib/credit.js';
-import { loadModels, useModelCatalog } from '../../lib/models.js';
 import { useUiStore } from '../../stores/uiStore.js';
 
 // How many models the Model row offers as chips (spec/14 §8): the account

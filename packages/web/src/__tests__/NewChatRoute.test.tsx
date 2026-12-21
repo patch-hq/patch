@@ -9,12 +9,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NewChatTab } from './helpers/newChatTab.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import {
-  setModelCatalog,
-  resetModelCatalog,
-  getModelCatalog,
-  type ModelOption,
-} from '../lib/models.js';
-import {
   reportHost,
   clearHosts,
   clearSharedAccounts,
@@ -46,6 +40,10 @@ import {
   useChatStore,
   usePresenceStore,
   useNewChatDraftStore,
+  setModelCatalog,
+  resetModelCatalog,
+  getModelCatalog,
+  type ModelOption,
 } from '@patch/client';
 import { seedChats } from '@patch/client/testing';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';

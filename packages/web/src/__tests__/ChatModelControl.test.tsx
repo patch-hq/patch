@@ -21,10 +21,15 @@ import { render as rtlRender, screen, fireEvent, cleanup, act } from '@testing-l
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import type { WireEvent } from '@patch/wire';
 import { ChatModelControl } from '../components/ChatModelControl.js';
-import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
+import {
+  type ChatRow,
+  useChatStore,
+  usePreferencesStore,
+  setModelCatalog,
+  resetModelCatalog,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../api/rest.js', () => ({

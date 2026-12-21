@@ -1,6 +1,7 @@
 import { useState, type DragEvent, type JSX } from 'react';
 import { Archive, Boxes, ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import type { FolderGroup, StatusGroup } from '../../lib/chatGroups.js';
+import type { FolderGroup } from '../../lib/chatGroups.js';
+import type { StatusGroup } from '@patch/client';
 import { openRef } from '../../lib/open.js';
 import { newDraft } from '../../model/workspace.js';
 import { folderName, projectLabel } from '@patch/wire';

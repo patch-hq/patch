@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseGoalCommand } from '../lib/goalCommand.js';
+import { parseGoalCommand } from '../src/index.js';
 
 describe('parseGoalCommand (patch/todo.md — /goal)', () => {
   it('recognises `/goal <text>` and returns the trimmed goal', () => {

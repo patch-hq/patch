@@ -17,10 +17,11 @@ import {
   useChatStore,
   usePreferencesStore,
   DEFAULT_PREFERENCES,
+  setModelCatalog,
+  resetModelCatalog,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
-import { setModelCatalog, resetModelCatalog } from '../lib/models.js';
 import { toastText } from './helpers/errorTitle.js';
 import { mockClientApi } from './mockClientApi.js';
 

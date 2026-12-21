@@ -13,6 +13,7 @@ import {
   type SharedBackendId,
   type SharedState,
   usePreferencesStore,
+  type UsageScope,
 } from '@patch/client';
 import React from 'react';
 import {
@@ -25,7 +26,6 @@ import {
   type HostAccountSummary,
 } from '@patch/wire';
 import { api } from '../../api/rest';
-import type { UsageScope } from '../../lib/usage';
 import { acpChoices, chatgptChoices, claudeChoices, type AddChoice } from './addChoices';
 import { ChatGPTSignInFlow, ClaudeSignInFlow } from './SignInFlows';
 import { writeShared } from './sharedWrite';

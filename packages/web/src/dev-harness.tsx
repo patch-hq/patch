@@ -72,6 +72,7 @@ import {
   useBatchStore,
   useBatchView,
   usePreferencesStore,
+  setModelCatalog,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -100,7 +101,6 @@ import { PaneTree } from './components/PaneTree.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { setActiveWs } from './api/ws.js';
 import type { TaskArea, TaskItem, TaskOp } from '@patch/wire';
-import { setModelCatalog } from './lib/models.js';
 import type { WireEvent } from '@patch/wire';
 import { runSearchChord } from './lib/searchTarget.js';
 import { useZenMode } from './lib/zenMode.js';

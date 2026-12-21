@@ -216,11 +216,12 @@ export function useSendPipeline({
       reminderEvery: row?.reminderEvery ?? null,
       clearGoal: () => void writeGoal(chatId, null),
       // The editor confirms the goals, then the text goes as the turn.
-      editGoal: (goal) =>
+      editGoal: (goal, message) =>
         showGoalEditor({
           chatId,
           text: goal,
-          onConfirmed: () => void sendTurn(chatId, goal, pending, draftAtSend, flags, true),
+          onConfirmed: () =>
+            message !== '' && void sendTurn(chatId, message, pending, draftAtSend, flags, true),
         }),
       setReminder: (r, every) => useChatStore.getState().setReminder(chatId, r, every),
       clearTimeline: () => useChatStore.getState().clearTimeline(chatId),

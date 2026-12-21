@@ -1,5 +1,5 @@
 // Human-readable renderers for a job's trigger and action on the Jobs tab
-// (spec/15 § Jobs screen), matching packages/web/src/lib/jobDescribe.ts.
+// (spec/15 § Jobs screen), trigger labels come from @patch/wire's `describeTrigger`.
 //
 // Deliberately loosely-typed (structural, not the strict `@patch/wire/jobs`
 // union) — the Jobs tab has always parsed job JSON tolerantly (see
@@ -16,8 +16,8 @@
 // web Jobs page.
 
 import { ensureChatId } from '@patch/wire/jobs';
-import { runtimeTimeZone } from '@patch/wire';
-import { cronRowSubtitle, recurrenceRowSubtitle } from './jobRow';
+import { describeTrigger } from '@patch/wire';
+import type { JobTrigger } from '@patch/wire/jobs';
 
 export interface DescribableTrigger {
   type?: string;
@@ -26,13 +26,14 @@ export interface DescribableTrigger {
   rrule?: string;
   address?: string;
   filter?: string;
+  on?: string;
 }
 
 /**
- * Natural-language label for any trigger shape the Jobs tab might see. Falls
- * back to the raw trigger type (or the literal `'trigger'`) for a shape this
- * can't phrase — a job with no trigger at all, or one of a kind this build
- * doesn't know — same tolerant fallback the Jobs tab has always used.
+ * Natural-language label for any trigger shape the Jobs tab might see: the same
+ * `describeTrigger` the web list uses, for the shapes it can phrase. A trigger
+ * missing the field its type needs, or of a kind this build doesn't know, reads
+ * as its raw type (or the literal `'trigger'`).
  */
 export function triggerLabel(
   trigger: DescribableTrigger | undefined,
@@ -40,18 +41,25 @@ export function triggerLabel(
   /** The webhook's sender, from its address. */
   sender?: string,
 ): string {
-  const zone = viewerTimeZone ?? runtimeTimeZone();
   switch (trigger?.type) {
     case 'cron':
       return trigger.expression
-        ? cronRowSubtitle(trigger.expression, trigger.timezone, zone)
+        ? describeTrigger(
+            { type: 'cron', expression: trigger.expression, timezone: trigger.timezone },
+            viewerTimeZone,
+          )
         : 'cron';
     case 'recurrence':
       return trigger.rrule
-        ? recurrenceRowSubtitle(trigger.rrule, trigger.timezone ?? 'UTC', zone)
+        ? describeTrigger(
+            { type: 'recurrence', rrule: trigger.rrule, timezone: trigger.timezone ?? 'UTC' },
+            viewerTimeZone,
+          )
         : 'recurrence';
     case 'webhook':
-      return sender ? `${sender} webhook` : 'webhook';
+      return describeTrigger({ type: 'webhook' } as JobTrigger, viewerTimeZone, sender);
+    case 'follows':
+      return describeTrigger({ type: 'follows', on: trigger.on } as JobTrigger);
     default:
       return trigger?.type ?? 'trigger';
   }

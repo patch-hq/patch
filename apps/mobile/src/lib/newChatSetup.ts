@@ -5,7 +5,7 @@
 
 import { isReservedSpecialThread } from '@patch/wire';
 import { type ChatRow } from '@patch/client';
-import type { ModelOption } from './models';
+import type { ModelOption } from '@patch/client';
 
 /** How many recent-model buttons the row carries — web's number. */
 const QUICK_PICKS = 3;

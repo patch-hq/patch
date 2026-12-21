@@ -13,17 +13,14 @@ import {
   useChatRows,
   useChatStore,
   useExperimental,
+  lastAssistantMessage,
+  triageQueue,
+  triageReason,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 import { openRef } from '../lib/open.js';
-import {
-  lastAssistantMessage,
-  loadHandled,
-  saveHandled,
-  triageQueue,
-  triageReason,
-} from '../lib/triageQueue.js';
+import { loadHandled, saveHandled } from '../lib/triageHandled.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { relativeTime } from '../lib/relativeTime.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';

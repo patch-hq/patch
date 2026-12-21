@@ -6,12 +6,11 @@ import { barTone, visibleWindows, type RateLimitWindow, type RowWindowScope } fr
 import {
   SCOPE_LABEL,
   SCOPE_ORDER,
-  formatReset,
-  formatResetDetail,
   formatUntil,
   formatUtilization,
   type UsageScope,
-} from '../../lib/usage.js';
+} from '@patch/client';
+import { formatReset, formatResetDetail } from '../../lib/usage.js';
 
 type Usage = Partial<Record<RowWindowScope, RateLimitWindow>> & { at?: number };
 

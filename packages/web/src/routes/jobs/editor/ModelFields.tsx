@@ -1,7 +1,6 @@
-import { usePreferencesStore } from '@patch/client';
+import { usePreferencesStore, loadModels, useModelCatalog } from '@patch/client';
 import { useEffect, type JSX } from 'react';
 import { lockableAccounts } from '@patch/wire';
-import { loadModels, useModelCatalog } from '../../../lib/models.js';
 import { Field } from './Field.js';
 
 interface Props {

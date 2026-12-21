@@ -1,7 +1,6 @@
 // ArtifactViewer — full-screen in-app view of a published artifact (spec/15 §
-// Artifacts; mirrors web's panel/new-tab choice in
-// `packages/web/src/lib/openArtifact.ts`, except mobile has no desktop web
-// panel to dock into, so the in-app view IS where every artifact opens). A
+// Artifacts). Mobile has no desktop web panel to dock into, so the in-app view
+// IS where every artifact opens. A
 // sandboxed WebView loads the artifact's served URL; Open in browser hands
 // the same URL to the OS browser for anyone who wants it there instead.
 //

@@ -23,6 +23,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
+import { mockClientApi } from './testUtils/mockClientApi';
 import { blankDraft, canSave, draftFromHook, draftToBody, toggleIn } from '../src/lib/hooksEditor';
 import { toastText } from './helpers/errorTitle';
 
@@ -36,7 +37,6 @@ vi.mock('../src/api/rest', () => ({
     enableHook: vi.fn(),
     disableHook: vi.fn(),
     folders: vi.fn(),
-    models: vi.fn(),
     settings: vi.fn(),
   },
 }));
@@ -100,9 +100,9 @@ beforeEach(() => {
   vi.mocked(api.folders)
     .mockReset()
     .mockResolvedValue({ hosts: [{ hostId: 'home', roots: ['/work'], recent: ['/other'] }] });
-  vi.mocked(api.models)
-    .mockReset()
-    .mockResolvedValue({ models: [{ id: 'm1', label: 'Model 1' }] });
+  mockClientApi({
+    models: vi.fn().mockResolvedValue({ models: [{ id: 'm1', label: 'Model 1' }] }),
+  });
 });
 afterEach(() => {
   for (const r of mounted.splice(0)) {

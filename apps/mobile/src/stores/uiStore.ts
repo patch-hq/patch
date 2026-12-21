@@ -9,13 +9,14 @@ import {
   type ErrorTitle,
   type ToastCondition,
 } from '@patch/wire';
-import { store } from '../lib/credential';
-import type { ChatStateFilter } from '../lib/stateFilter';
 import {
+  CHAT_STATE_FILTERS,
   DEFAULT_SIDEBAR_GROUPING,
   SIDEBAR_GROUPINGS,
+  type ChatStateFilter,
   type SidebarGrouping,
-} from '../lib/statusGroups';
+} from '@patch/client';
+import { store } from '../lib/credential';
 
 // The Chats tab's view dropdown (spec/15 § Chats tab) drives both of these.
 // Persisted in MMKV — the same store `batchStore`'s own `mode` already uses
@@ -23,7 +24,6 @@ import {
 // on you/Failed is a standing choice, remembered the same way Batch already is.
 const ATTENTION_ONLY_KEY = 'patch.sidebar.attentionOnly';
 const STATE_FILTER_KEY = 'patch.sidebar.stateFilter';
-const STATE_FILTERS: readonly ChatStateFilter[] = ['all', 'failed', 'working', 'waiting', 'done'];
 
 const GROUPING_KEY = 'patch.sidebar.grouping';
 
@@ -43,7 +43,7 @@ function loadStateFilter(): ChatStateFilter {
   const raw = store().getString(STATE_FILTER_KEY);
   // A missing or garbled value is a legitimate first run — not a swallowed
   // error — and falls back to 'all'.
-  return STATE_FILTERS.includes(raw as ChatStateFilter) ? (raw as ChatStateFilter) : 'all';
+  return CHAT_STATE_FILTERS.includes(raw as ChatStateFilter) ? (raw as ChatStateFilter) : 'all';
 }
 
 /** What can ride with an error title: the raw message, or a named next step. */
@@ -107,13 +107,12 @@ interface UiState {
    */
   diagnosticsBlockingClosed: boolean;
   /**
-   * The Chats tab view dropdown's Unread option (spec/15 § Needs attention;
-   * mirrors web's `uiStore.attentionOnly`). Off by default; persisted.
+   * The Chats tab view dropdown's Unread option (spec/15 § Needs attention). Off by default; persisted.
    */
   attentionOnly: boolean;
   /**
    * The Chats tab view dropdown's Working/Waiting on you/Failed options
-   * (mirrors web's `uiStore.stateFilter`). `'all'` — the default — filters
+   * (`'all'` — the default — filters
    * nothing. Persisted.
    */
   stateFilter: ChatStateFilter;
@@ -143,7 +142,7 @@ interface UiState {
   closeDiagnosticsBlocking(): void;
   setAttentionOnly(v: boolean): void;
   setStateFilter(v: ChatStateFilter): void;
-  /** How the Chats tab groups its active chats: by project or by status (mirrors web's `uiStore.grouping`). */
+  /** How the Chats tab groups its active chats: by project or by status. */
   grouping: SidebarGrouping;
   setGrouping(v: SidebarGrouping): void;
 }

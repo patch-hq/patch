@@ -4,18 +4,20 @@ import {
   applyFrozenOrder,
   captureOrder,
   effectiveGrouping,
-  groupByStatus,
   groupByTasks,
   groupChats,
-  matchesStateFilter,
   needsAttention,
   sortAttentionQueue,
   type FrozenOrder,
   type Grouped,
-  type SidebarGrouping,
-  type StatusGroup,
   type TasksView,
 } from '../../lib/chatGroups.js';
+import {
+  groupByStatus,
+  matchesStateFilter,
+  type SidebarGrouping,
+  type StatusGroup,
+} from '@patch/client';
 import {
   isRunning,
   useChatRows,
@@ -168,7 +170,7 @@ export function useSidebarView(searching: boolean): SidebarModel {
   );
 
   const statusGroups = useMemo(
-    () => (grouping === 'status' ? groupByStatus(view.folders) : []),
+    () => (grouping === 'status' ? groupByStatus(view.folders.flatMap((f) => f.rows)) : []),
     [grouping, view.folders],
   );
   const tasksView = useMemo(

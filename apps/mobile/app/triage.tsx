@@ -13,14 +13,13 @@ import {
   View,
 } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
-import { useChatStore } from '@patch/client';
+import { lastAssistantMessage, triageQueue, useChatStore } from '@patch/client';
 import { sendMessage } from '../src/lib/outbox';
 import { useRosterRows } from '../src/stores/rosterIndex';
 import { getWs } from '../src/api/ws';
 import { markChatRead } from '../src/lib/readMark';
 import { useGoBack } from '../src/lib/goBack';
 import { deriveChatTitle } from '../src/lib/labels';
-import { lastAssistantMessage, triageQueue } from '../src/lib/triageQueue';
 import { ChatMarkdown } from '../src/components/ChatMarkdown';
 import { fonts, radii, space, textMin, typography, useTheme } from '../src/lib/theme';
 
@@ -29,7 +28,7 @@ export default function TriageScreen(): React.ReactElement {
   const goBack = useGoBack('/(tabs)/jobs');
   const chats = useRosterRows();
   const timelines = useChatStore((s) => s.timelines);
-  const [answered, setAnswered] = React.useState<ReadonlyMap<string, number>>(new Map());
+  const [answered, setAnswered] = React.useState<Readonly<Record<string, number>>>({});
   const [draft, setDraft] = React.useState('');
   const queue = React.useMemo(() => triageQueue(chats, answered), [chats, answered]);
   const current = queue[0];
@@ -51,7 +50,7 @@ export default function TriageScreen(): React.ReactElement {
     void sendMessage(current.chatId, text, []);
     markChatRead(current.chatId);
     const seq = useChatStore.getState().chats[current.chatId]?.lastSeq ?? current.lastSeq;
-    setAnswered((prev) => new Map(prev).set(current.chatId, seq));
+    setAnswered((prev) => ({ ...prev, [current.chatId]: seq }));
   };
 
   return (
