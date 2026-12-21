@@ -3,12 +3,8 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { type ChatRow, useChatStore } from '@patch/client';
-import { ManagerBar } from '../components/ManagerBar.js';
+import { ManagerAutoRow } from '../routes/settings/ManagerRows.js';
 import { api } from '../api/rest.js';
-
-vi.mock('../routes/settings/SettingsPageView.js', () => ({
-  SettingsSections: () => <div data-testid="options-stub" />,
-}));
 
 function row(disabled: boolean): ChatRow {
   return {
@@ -31,21 +27,18 @@ function mount(r: ChatRow): void {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <ManagerBar row={r} />
+        <ManagerAutoRow />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-describe('ManagerBar', () => {
+describe('ManagerAutoRow', () => {
   beforeEach(() => vi.restoreAllMocks());
 
-  it('shows Auto manager on unless the Manager is disabled, and collapses the options', () => {
+  it('shows Auto manager on unless the Manager is disabled', () => {
     mount(row(true));
     expect(screen.getByTestId('manager-auto')).not.toBeChecked();
-    expect(screen.queryByTestId('options-stub')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('manager-options-toggle'));
-    expect(screen.getByTestId('options-stub')).toBeInTheDocument();
   });
 
   it('turning Auto manager off disables the thread; a refusal puts it back', async () => {

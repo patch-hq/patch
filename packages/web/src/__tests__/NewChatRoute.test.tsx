@@ -1684,7 +1684,7 @@ describe('/chats/new', () => {
     expect(bars[1]).toHaveStyle({ width: '100%' });
   });
 
-  it('fades a blocked account, lets a usable card be clicked to select it, and outlines the one that will be used', async () => {
+  it('fades a blocked account; the usage cards only display and the chat stays Automatic', async () => {
     setSharedAccounts({ claude: [{ connected: true }, { connected: true }, { connected: true }] });
     reportAccounts(
       'd1',
@@ -1708,20 +1708,18 @@ describe('/chats/new', () => {
     const card = (id: string): HTMLElement =>
       screen.getByTestId(`new-chat-usage-claude-code:${id}`);
     await screen.findByTestId('new-chat-usage');
-    // Auto: the strategy's pick (the host's active account) is the one outlined.
-    expect(card('c0').dataset.used).toBe('true');
-    expect(card('c1').dataset.used).toBe('false');
-    // Blocked: faded and not selectable.
     expect(card('c2').dataset.blocked).toBe('true');
     expect(card('c2').classList.contains('blocked')).toBe(true);
-    expect(card('c2').getAttribute('role')).toBeNull();
-    fireEvent.click(card('c2'));
-    expect(card('c0').dataset.used).toBe('true');
-    // Clicking a usable card selects it and moves the outline.
+    // Clicking a card pins nothing: Automatic stays chosen and says where it starts.
     fireEvent.click(card('c1'));
-    expect(card('c1').dataset.used).toBe('true');
-    expect(card('c0').dataset.used).toBe('false');
+    expect(screen.getByTestId('new-chat-account-auto').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('new-chat-account-starts-on')).toHaveTextContent(
+      'Starts on Claude 0',
+    );
+    // Only an account chip pins.
+    fireEvent.click(screen.getByTestId('new-chat-account-c1'));
     expect(screen.getByTestId('new-chat-account-c1').getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByTestId('new-chat-account-starts-on')).toBeNull();
   });
 
   it('offers a Bedrock account only for its own host, with its spend on the usage card', async () => {
@@ -1769,7 +1767,7 @@ describe('/chats/new', () => {
     expect(screen.getByTestId('new-chat-usage-claude-code:b1-spend')).toHaveTextContent(
       '$18.42 of $100 this month · estimated',
     );
-    fireEvent.click(card);
+    fireEvent.click(screen.getByTestId('new-chat-account-b1'));
     expect(screen.getByTestId('new-chat-account-b1')).toHaveAttribute('aria-checked', 'true');
 
     // Back on d1 the Bedrock choice goes: it cannot run there.
@@ -1778,7 +1776,7 @@ describe('/chats/new', () => {
     expect(screen.getByTestId('new-chat-account-auto')).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('defaults to the account that is in credit when the first one is spent, and keeps a later choice', async () => {
+  it('starts Automatic even when an account is spent, and pins only when a chip is picked', async () => {
     setSharedAccounts({ claude: [{ connected: true }, { connected: true }] });
     reportAccounts('d1', [
       {
@@ -1789,20 +1787,16 @@ describe('/chats/new', () => {
           session: { status: 'rejected', utilization: 1, resetsAt: Date.now() + 3_600_000 },
         },
       },
-      {
-        id: 'c1',
-        label: 'Claude 1',
-        connected: true,
-        usage: { session: { status: 'allowed', utilization: 0.1 } },
-      },
+      { id: 'c1', label: 'Claude 1', connected: true },
     ]);
     stubPickerFetch({ folders: [] });
     renderPicker();
 
     await screen.findByTestId('new-chat-account');
-    await waitFor(() =>
-      expect(screen.getByTestId('new-chat-account-c1')).toHaveAttribute('aria-checked', 'true'),
-    );
+    expect(screen.getByTestId('new-chat-account-auto')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('new-chat-account-c0')).toHaveTextContent('Claude 0 · back');
+    fireEvent.click(screen.getByTestId('new-chat-account-c1'));
+    expect(screen.getByTestId('new-chat-account-c1')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByTestId('new-chat-account-auto'));
     expect(screen.getByTestId('new-chat-account-auto')).toHaveAttribute('aria-checked', 'true');
   });

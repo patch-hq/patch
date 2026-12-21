@@ -56,7 +56,7 @@ test('a new chat names the account it starts on, and sends it with the spawn', a
   expect(rowY).toBeGreaterThan(modelY);
   // Chips, like every other row of the setup — not a native select.
   await expect(row.locator('select')).toHaveCount(0);
-  await expect(row.getByRole('radio')).toHaveText(['Auto', 'work', 'personal']);
+  await expect(row.getByRole('radio')).toHaveText(['Automatic', 'work', 'personal']);
   await expect(page.getByTestId('new-chat-account-auto')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('new-chat-account-a2').click();
   await expect(page.getByTestId('new-chat-account-a2')).toHaveAttribute('aria-checked', 'true');
@@ -65,10 +65,22 @@ test('a new chat names the account it starts on, and sends it with the spawn', a
   await expect.poll(() => spawn).toMatchObject({ preferredAccountId: 'a2' });
 });
 
-test('a live chat’s header reads Auto with the account its latest turn ran on', async ({
+test('a live chat’s header reads Automatic with the account its latest turn ran on', async ({
   page,
 }) => {
+  await stubSettingsApi(page, {
+    secrets: { claude: [{ id: 'a2', label: 'personal', connected: true }] },
+  });
   await page.goto('/app/dev-harness.html?chat=chat_bus');
+  await page.evaluate(async () => {
+    const res = await fetch('/api/settings/shared');
+    const state = await res.json();
+    (
+      window as unknown as { __preferencesStore: { getState(): { apply(s: unknown): void } } }
+    ).__preferencesStore
+      .getState()
+      .apply(state);
+  });
   await expect(page.getByTestId('chat-account')).toHaveCount(0);
   await applyEvent(page, {
     type: 'chat.state',
@@ -79,7 +91,7 @@ test('a live chat’s header reads Auto with the account its latest turn ran on'
     permissionMode: 'auto',
     account: { id: 'a2', label: 'personal' },
   });
-  await expect(page.getByTestId('chat-account')).toHaveText('Auto (personal)');
+  await expect(page.getByTestId('chat-account')).toHaveText('Automatic · on personal');
 });
 
 test('a live chat with two accounts gets an account dropdown styled like the approval mode', async ({
@@ -107,14 +119,10 @@ test('a live chat with two accounts gets an account dropdown styled like the app
     preferredAccountId: null,
   });
   const select = page.getByTestId('chat-account');
-  await expect(select).toHaveText('Auto (work)');
+  await expect(select).toHaveText('Automatic · on work');
   await select.click();
   const list = page.getByTestId('chat-account-list');
-  await expect(list.getByRole('option')).toHaveText([
-    /^Switch automatically/,
-    'Always work',
-    'Always personal',
-  ]);
+  await expect(list.getByRole('option')).toHaveText(['Automatic✓', 'work', 'personal']);
   await expect(list).toHaveAttribute('data-direction', 'up');
   await select.click();
   // A tooltip would sit over the open list, so the select carries none.
@@ -238,9 +246,9 @@ test('the chat’s account list offers a Bedrock account only on its own host, a
   await select.click();
   const list = page.getByTestId('chat-account-list');
   await expect(list.getByRole('option')).toHaveText([
-    /^Switch automaticallyCurrent: work/,
-    'Always work',
-    'Always personal',
-    'Always Work Bedrock (pay per use)',
+    'Automatic✓',
+    'work',
+    'personal',
+    'Work Bedrock',
   ]);
 });

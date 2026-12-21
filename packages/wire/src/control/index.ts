@@ -16,3 +16,4 @@ export * from './webhooks.js';
 export * from './screen.js';
 export * from './decisions.js';
 export * from './experimental.js';
+export * from './manager.js';

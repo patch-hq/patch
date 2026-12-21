@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ChatSearchFilter, ChatSearchResponse } from '@patch/wire';
+import { searchFailedText } from '@patch/client';
 import { api } from '../../api/rest.js';
 
 /** How long typing has to pause before the query is sent. */
@@ -41,9 +42,9 @@ export function useChatSearch(
           setResponse(r);
           setAnswer({ query, exclude, error: null });
         },
-        (e: unknown) => {
+        () => {
           if (ctrl.signal.aborted) return;
-          setAnswer({ query, exclude, error: e instanceof Error ? e.message : String(e) });
+          setAnswer({ query, exclude, error: searchFailedText() });
         },
       );
     }, SEARCH_DEBOUNCE_MS);

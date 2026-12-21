@@ -162,7 +162,7 @@ describe('sidebar row context menu', () => {
     await waitFor(() => expect(spy).toHaveBeenCalledWith('c1', 'new name', expect.anything()));
   });
 
-  it('Duplicate chat creates a new chat on the same host, folder, model and account', async () => {
+  it('Duplicate chat creates a new chat on the same host, folder and model, and leaves the account Automatic', async () => {
     useChatStore.getState().hydrate([rowFixture({ model: 'm1', preferredAccountId: 'acct' })]);
     const create = vi.spyOn(clientApi, 'createChat').mockResolvedValue({ chatId: 'c2' } as never);
     renderSidebar();
@@ -174,8 +174,8 @@ describe('sidebar row context menu', () => {
       folder: '~/proj',
       name: 'a chat (copy)',
       model: 'm1',
-      preferredAccountId: 'acct',
     });
+    expect(create.mock.calls[0]![0]).not.toHaveProperty('preferredAccountId');
   });
 
   it('Edit goal opens the goal editor on the chat', () => {

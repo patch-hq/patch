@@ -39,15 +39,6 @@ export function buildManagerArea(
     deliver: (id, req) => {
       hostLink.sendTo(id, 'manager-finished', { type: 'manager.finished_run', ...req });
     },
-    tellManager: (id, { message, localId }) => {
-      hostLink.sendTo(id, 'manager-moved-on', {
-        type: 'chat.input',
-        chatId: SPECIAL_THREAD_IDS.manager,
-        message,
-        localId,
-        origin: 'machine',
-      });
-    },
     reportFailure: (message) => {
       void notifications.router
         .route({
