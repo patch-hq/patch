@@ -6,7 +6,8 @@
 // a transcript can name the same skill in dozens of messages, and each one
 // asking the host separately would be dozens of round trips for one answer.
 // The answer is kept for a minute, so a skill added on the host shows up
-// without restarting the app.
+// without restarting the app; a caller that is about to offer the list (the
+// composer's `/` menu) asks for `fresh` and replaces the kept answer.
 
 import React from 'react';
 import { useRouter } from 'expo-router';
@@ -32,10 +33,10 @@ export function resetSkillFilesCache(): void {
   cache.clear();
 }
 
-function load(hostId: string, folder: string, now: number): Promise<SkillFiles> {
+function load(hostId: string, folder: string, now: number, fresh: boolean): Promise<SkillFiles> {
   const key = `${hostId}\n${folder}`;
   const hit = cache.get(key);
-  if (hit && now - hit.at < FRESH_MS) return hit.promise;
+  if (!fresh && hit && now - hit.at < FRESH_MS) return hit.promise;
   const promise = api.skills(folder, hostId).then((r) => ({
     names: new Set(r.skills ?? []),
     paths: r.paths,
@@ -49,10 +50,14 @@ function load(hostId: string, folder: string, now: number): Promise<SkillFiles> 
   return promise;
 }
 
-/** The skills visible from `folder` on `hostId`, or the error the host gave. */
+/**
+ * The skills visible from `folder` on `hostId`, or the error the host gave.
+ * Each time `fresh` turns true the host is asked again, whatever is kept.
+ */
 export function useSkillFiles(
   hostId: string,
   folder: string,
+  fresh = false,
 ): { files: SkillFiles | undefined; error: string | null } {
   const [state, setState] = React.useState<{ files: SkillFiles | undefined; error: string | null }>(
     { files: undefined, error: null },
@@ -60,7 +65,7 @@ export function useSkillFiles(
   React.useEffect(() => {
     if (hostId.trim() === '' || folder.trim() === '') return;
     let live = true;
-    load(hostId, folder, Date.now()).then(
+    load(hostId, folder, Date.now(), fresh).then(
       (files) => {
         if (live) setState({ files, error: null });
       },
@@ -71,7 +76,7 @@ export function useSkillFiles(
     return () => {
       live = false;
     };
-  }, [hostId, folder]);
+  }, [hostId, folder, fresh]);
   return state;
 }
 
