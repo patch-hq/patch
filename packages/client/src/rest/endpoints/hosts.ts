@@ -7,14 +7,6 @@ import {
 } from '@patch/wire';
 import { request } from '../request.js';
 
-/** One row of a host directory listing (spec/03 § Host files). */
-export interface HostFileEntry {
-  name: string;
-  /** A symlink is listed as what it points at; a dangling one is `other`. */
-  type: 'file' | 'dir' | 'other';
-  size?: number;
-}
-
 export interface HostJoinStart {
   code: string;
   expiresAt: number;
@@ -124,10 +116,6 @@ export const hostsApi = {
     }>(`/api/folders/create?hostId=${encodeURIComponent(hostId)}&dir=${encodeURIComponent(dir)}`, {
       method: 'POST',
     }),
-  // Host files (spec/03 § Host files, spec/14 § File browser): a host's
-  // filesystem by ABSOLUTE path, with no chat in between — climbing above a
-  // chat's folder, or browsing without a chat at all. No `path` lists the
-  // host user's home, and the answer says where that is.
   /** MCP Apps (SEP-1865): a tool's UI template (`resource`) or a call its UI makes (`call`). */
   mcpApp: (
     hostId: string,
@@ -145,30 +133,6 @@ export const hostsApi = {
       uiMeta?: Record<string, unknown>;
       result?: Record<string, unknown>;
     }>(`/api/hosts/${encodeURIComponent(hostId)}/mcp-app`, { method: 'POST', body }),
-  hostFilesList: (
-    hostId: string,
-    path?: string,
-    opts?: { recursive?: boolean; maxEntries?: number },
-  ) =>
-    request<{ path: string; parent: string | null; entries: HostFileEntry[] }>(
-      `/api/hosts/${encodeURIComponent(hostId)}/files?${new URLSearchParams({
-        ...(path ? { path } : {}),
-        ...(opts?.recursive ? { recursive: '1' } : {}),
-        ...(opts?.maxEntries !== undefined ? { maxEntries: String(opts.maxEntries) } : {}),
-      }).toString()}`,
-    ),
-  hostFileRead: (hostId: string, path: string) =>
-    request<{ path: string; content: string; size: number; version: string }>(
-      `/api/hosts/${encodeURIComponent(hostId)}/files/content?path=${encodeURIComponent(path)}`,
-    ),
-  // Saves only over the version it was opened at: a file changed on disk since
-  // is a 409 `conflict`, and nothing is written (the host-files version guard,
-  // spec/14 § File browser).
-  hostFileWrite: (hostId: string, body: { path: string; content: string; baseVersion: string }) =>
-    request<{ path: string; size: number; version: string }>(
-      `/api/hosts/${encodeURIComponent(hostId)}/files/content`,
-      { method: 'PUT', body },
-    ),
   /**
    * Add a computer or server (spec/10 § Host registration): the server mints a
    * single-use code, good for 15 minutes, and the one command that carries it.

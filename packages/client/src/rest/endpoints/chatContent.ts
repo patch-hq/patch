@@ -1,10 +1,4 @@
-import type {
-  BackgroundTaskStat,
-  ChatJudgeRulingEvent,
-  ContextManifest,
-  DocAction,
-  DocView,
-} from '@patch/wire';
+import type { BackgroundTaskStat, ChatJudgeRulingEvent, ContextManifest } from '@patch/wire';
 import { request, requestResponse } from '../request.js';
 
 /** What a chat's agent was handed: the capture in force, every capture, and the goal judge's rulings. */
@@ -66,87 +60,6 @@ export const chatContentApi = {
         `/api/chats/${encodeURIComponent(chatId)}/context/blob/${encodeURIComponent(sha)}`,
       )
     ).text(),
-  // Group 19: file browser
-  //
-  // Editor overhaul: the file tree is now hierarchical (expand/collapse at
-  // any depth) instead of one directory at a time, so this recursive walk is
-  // the tree's ONLY data source — `listFiles(chatId, path)` (single-directory
-  // listing + breadcrumb navigation) is gone, and with it the `['files',
-  // chatId, path]` query and the whole "current directory" concept. Entries
-  // carry `dirty` too now (the host computes it the same way the old
-  // per-directory listing did), so the pending-dot marker works at any depth.
-  listFilesRecursive: (chatId: string, maxEntries = 5000) =>
-    request<{
-      entries: Array<{ name: string; type: 'file' | 'dir'; dirty?: boolean }>;
-    }>(`/api/chats/${encodeURIComponent(chatId)}/files?recursive=1&maxEntries=${maxEntries}`),
-  getFileContent: (chatId: string, path: string) =>
-    request<{ path: string; content: string; size: number }>(
-      `/api/chats/${encodeURIComponent(chatId)}/files?path=${encodeURIComponent(path)}&content=1`,
-    ),
-  // The file browser's create / rename / delete (spec/14 § File browser). One
-  // call per operation, and it is awaited: these destroy or move real files, so
-  // the tree is only refreshed once the host says what happened. A rejection
-  // throws with the host's own reason.
-  fileOp: (
-    chatId: string,
-    body: { op: 'create' | 'create_dir' | 'delete' | 'rename'; path: string; to?: string },
-  ) =>
-    request<{ path: string }>(`/api/chats/${encodeURIComponent(chatId)}/files`, {
-      method: 'POST',
-      body,
-    }),
-  // G3: git HEAD blob for "view diff vs HEAD". Untracked files → empty content.
-  getFileContentAtHead: (chatId: string, path: string) =>
-    request<{ path: string; content: string; size: number }>(
-      `/api/chats/${encodeURIComponent(chatId)}/files?path=${encodeURIComponent(path)}&content=1&ref=head`,
-    ),
-  /** The raw bytes of a file (images, PDF) for a preview: a plain `<img src>` cannot carry the credential. */
-  getFileRawBlob: async (chatId: string, path: string): Promise<Blob> =>
-    (
-      await requestResponse(
-        `/api/chats/${encodeURIComponent(chatId)}/files/raw?path=${encodeURIComponent(path)}`,
-      )
-    ).blob(),
-  // spec/14 § Document editor, step 2 of 3 — mode, suggestions, threads,
-  // versions for one `.md` file.
-  getDoc: (chatId: string, path: string) =>
-    request<DocView>(
-      `/api/chats/${encodeURIComponent(chatId)}/doc?path=${encodeURIComponent(path)}`,
-    ),
-  // Every mode switch, accept/reject (one or all), comment/reply/resolve and
-  // restore goes through this one call — the host returns the updated view
-  // so the caller never needs a second fetch to see what it just did.
-  docAction: (chatId: string, path: string, action: DocAction) =>
-    request<DocView>(`/api/chats/${encodeURIComponent(chatId)}/doc/action`, {
-      method: 'POST',
-      body: { path, action },
-    }),
-  // spec/14 § Document editor, step 3 of 3 — opening a `.docx` converts it to
-  // the `.md` the editor actually opens. `warnings` names anything the
-  // conversion couldn't carry over, for the open-time banner.
-  convertDocx: (chatId: string, path: string) =>
-    request<{ mdPath: string; warnings: string[]; reused: boolean }>(
-      `/api/chats/${encodeURIComponent(chatId)}/doc/convert`,
-      { method: 'POST', body: { path } },
-    ),
-  /** The document as `docx`, `pdf` or `md`: its bytes and the name and warnings the host sent. The host also writes the file beside the `.md`. */
-  exportDoc: async (
-    chatId: string,
-    path: string,
-    format: 'docx' | 'pdf' | 'md',
-  ): Promise<{ bytes: ArrayBuffer; filename: string; warnings: string[] }> => {
-    const res = await requestResponse(`/api/chats/${encodeURIComponent(chatId)}/doc/export`, {
-      method: 'POST',
-      body: { path, format },
-    });
-    const exported = res.headers.get('x-patch-doc-path');
-    if (exported === null) throw new Error('export: the host named no file');
-    return {
-      bytes: await res.arrayBuffer(),
-      filename: exported.slice(exported.lastIndexOf('/') + 1),
-      warnings: JSON.parse(res.headers.get('x-patch-doc-warnings') ?? '[]') as string[],
-    };
-  },
   // What this chat's running background tasks are costing its host (spec/14
   // § Main chat panel — Background task bar). NO FALLBACK: `stats` carries an
   // entry only for a task the host could actually measure, so an id that comes
@@ -179,12 +92,4 @@ export const chatContentApi = {
     request<{ output: string }>(
       `/api/chats/${encodeURIComponent(chatId)}/watch/${encodeURIComponent(taskId)}/output?tail=${tail}`,
     ),
-  // Chat folder files (spec/14 § File browser): the folder a chat is pinned to,
-  // by path relative to it ('' lists the folder itself). Writing goes over the
-  // socket (`file.write`), not here — the server has no HTTP write.
-  chatFilesList: (chatId: string, path = '') =>
-    request<{
-      path: string;
-      entries: Array<{ name: string; type: 'file' | 'dir'; dirty?: boolean }>;
-    }>(`/api/chats/${encodeURIComponent(chatId)}/files?path=${encodeURIComponent(path)}`),
 };

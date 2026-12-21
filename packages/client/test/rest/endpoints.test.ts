@@ -17,7 +17,7 @@ beforeEach(() => {
     vi.fn(async (url: string, init: RequestInit) => {
       const body = typeof init.body === 'string' ? ` ${init.body}` : init.body ? ' <form>' : '';
       calls.push(`${init.method} ${url.replace('https://patch.test', '')}${body}`);
-      return new Response(JSON.stringify(REPORT), { headers: { 'x-patch-doc-path': 'a/b.docx' } });
+      return new Response(JSON.stringify(REPORT));
     }),
   );
 });
@@ -89,7 +89,7 @@ describe('the options an endpoint takes', () => {
     await api.browseFolders('h');
     await api.browseFolders('h', '/d');
     await api.hostFilesList('h');
-    await api.hostFilesList('h', '/p', { recursive: true, maxEntries: 9 });
+    await api.hostFilesList('h', '/p');
     await api.webhookRequests({ group: 'g' }, { filter: 'f', since: 3 });
     await api.runJob('j', { name: 'draft' });
     await api.runJob('j');
@@ -125,19 +125,6 @@ describe('the options an endpoint takes', () => {
     await expect(
       api.voiceDirectStream('/api/voice/direct/speak', {}, new AbortController().signal).next(),
     ).rejects.toThrow('cannot read a streamed answer');
-  });
-
-  it('hand back an exported document with the name and warnings the host sent', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      new Response('bytes', {
-        headers: { 'x-patch-doc-path': 'out/a.docx', 'x-patch-doc-warnings': '["w"]' },
-      }),
-    );
-    const out = await api.exportDoc('c', 'a.md', 'docx');
-    expect(out).toMatchObject({ filename: 'a.docx', warnings: ['w'] });
-    expect(new TextDecoder().decode(out.bytes)).toBe('bytes');
-    vi.mocked(fetch).mockResolvedValueOnce(new Response('bytes'));
-    await expect(api.exportDoc('c', 'a.md', 'pdf')).rejects.toThrow('the host named no file');
   });
 });
 

@@ -46,6 +46,7 @@ export * from './stores/remotePositionStore.js';
 export * from './stores/sideThreadsStore.js';
 export * from './call/callRecords.js';
 export * from './events/tasks.js';
+export * from './files/index.js';
 export * from './events/reports.js';
 export * from './events/browser.js';
 export * from './events/viewPosition.js';

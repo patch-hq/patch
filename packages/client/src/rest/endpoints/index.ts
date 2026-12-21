@@ -3,6 +3,7 @@ import { attachmentsApi } from './attachments.js';
 import { authApi } from './auth.js';
 import { chatContentApi } from './chatContent.js';
 import { chatsApi } from './chats.js';
+import { filesApi } from './files.js';
 import { glanceApi } from './glance.js';
 import { hostsApi } from './hosts.js';
 import { jobsApi } from './jobs.js';
@@ -17,6 +18,7 @@ export const api = {
   ...authApi,
   ...chatContentApi,
   ...chatsApi,
+  ...filesApi,
   ...glanceApi,
   ...hostsApi,
   ...jobsApi,
@@ -31,6 +33,7 @@ export type * from './attachments.js';
 export type * from './auth.js';
 export type * from './chatContent.js';
 export type * from './chats.js';
+export type * from './files.js';
 export type * from './glance.js';
 export type * from './hosts.js';
 export type * from './jobs.js';
