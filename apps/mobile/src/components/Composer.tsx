@@ -10,7 +10,6 @@
 import React from 'react';
 import { View, type TextInputInstance } from 'react-native';
 import { HookBlockSheet } from './HookBlockSheet';
-import { SkillPreviewSheet } from './SkillPreviewSheet';
 import { ContextRing } from './ContextRing';
 import { AttachmentStrip } from './composer/AttachmentStrip';
 import { ComposerField } from './composer/ComposerField';
@@ -254,13 +253,6 @@ export function Composer({
         ) : null}
         <SendButton send={send} edit={edit} />
       </View>
-      <SkillPreviewSheet
-        skill={slash.previewSkill}
-        frontmatter={slash.previewSkill?.frontmatter ?? {}}
-        paths={slash.previewSkill?.paths ?? {}}
-        hostId={row?.hostId ?? ''}
-        onClose={slash.closePreview}
-      />
     </View>
   );
 }

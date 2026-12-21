@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.16',
+  version: '0.3.17',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -248,7 +248,10 @@ const config: ExpoConfig = {
   // is left to the app); the service sends `pause`.
   //
   // 0.3.16: the call notification has only Pause beside Android's Hang up; mute is left to the app.
-  runtimeVersion: '0.3.16',
+  //
+  // 0.3.17: the composer's input is the live-markdown input (native chip spans), which needs
+  // react-native-worklets linked into the APK; the JS imports both, so it must not reach a 0.3.16 APK.
+  runtimeVersion: '0.3.17',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

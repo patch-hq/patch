@@ -56,6 +56,7 @@ export function activeSlashToken(text: string, cursor: number): ActiveSlashToken
  * whitespace, is plain text instead.
  */
 export function findChipTokens(text: string, knownNames: ReadonlySet<string>): ChipToken[] {
+  'worklet';
   const re = new RegExp(`(^|[\\s\\n])/(${NAME_PATTERN})(?=[\\s\\n])`, 'g');
   const out: ChipToken[] = [];
   let m: RegExpExecArray | null;

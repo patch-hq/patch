@@ -1,11 +1,6 @@
 import React from 'react';
-import {
-  Keyboard,
-  TextInput,
-  View,
-  useWindowDimensions,
-  type TextInputInstance,
-} from 'react-native';
+import MarkdownTextInput from '@expensify/react-native-live-markdown/src/MarkdownTextInput';
+import { Keyboard, View, useWindowDimensions, type TextInputInstance } from 'react-native';
 import { errorCopy } from '@patch/wire';
 import {
   COMPOSER_MAX_HEIGHT,
@@ -17,7 +12,7 @@ import { receiveImagePaste } from '../../lib/nativePaste';
 import { space, useTheme } from '../../lib/theme';
 import { useUiStore } from '../../stores/uiStore';
 import { AddButton } from './AddButton';
-import { ChipMirror } from './ChipMirror';
+import { chipMarkdownStyle, makeChipParser } from './chipParser';
 import { DictationMirror } from './DictationMirror';
 import { MicButton } from './MicButton';
 import { FIELD_TEXT, FIELD_PAD_SIDE, FIELD_RADIUS } from './metrics';
@@ -26,7 +21,7 @@ import type { ComposerDraft } from './useComposerDraft';
 import type { useDictation } from './useDictation';
 import type { SlashMenu } from './useSlashMenu';
 
-/** The text input with its in-field + and mic, and the mirrors painted over it while it holds chips or live dictation. */
+/** The text input, drawing each completed `/<skill>` as a pill, with its in-field + and mic and the mirror painted over it while dictating. */
 export function ComposerField({
   chatId,
   inputRef,
@@ -58,10 +53,13 @@ export function ComposerField({
 }): React.ReactElement {
   const colors = useTheme();
   const { height: windowHeight } = useWindowDimensions();
-  const [scrollY, setScrollY] = React.useState(0);
   const [laidOut, setLaidOut] = React.useState(false);
   const { livePreviewOn } = dictation;
-  const showChips = !livePreviewOn && slash.chipTokens.length > 0;
+  const parser = React.useMemo(
+    () => makeChipParser(slash.chipNames, slash.providerCommands),
+    [slash.chipNames, slash.providerCommands],
+  );
+  const markdownStyle = React.useMemo(() => chipMarkdownStyle(colors), [colors]);
   // The keyboard is away while dictating, so the field may take far more of the
   // screen than its typing cap before the words start scrolling.
   const maxHeight = livePreviewOn ? dictationMaxHeight(windowHeight) : COMPOSER_MAX_HEIGHT;
@@ -104,8 +102,12 @@ export function ComposerField({
         borderRadius: FIELD_RADIUS,
       }}
     >
-      <TextInput
+      <MarkdownTextInput
         ref={inputRef}
+        parser={parser}
+        markdownStyle={markdownStyle}
+        onPressIn={slash.pressIn}
+        onPress={slash.press}
         onLayout={() => setLaidOut(true)}
         autoFocus={autoFocus || editing}
         {...(editing ? { testID: 'queued-edit-input' } : {})}
@@ -120,18 +122,17 @@ export function ComposerField({
           d.typed(text);
         }}
         {...(d.forcedSelection ? { selection: d.forcedSelection } : {})}
-        onSelectionChange={(e) =>
-          d.selectionChanged(e.nativeEvent.selection.start, e.nativeEvent.selection.end)
-        }
-        onKeyPress={(e) => {
-          if (e.nativeEvent.key === 'Backspace') slash.backspace();
+        onSelectionChange={(e) => {
+          const { start, end } = e.nativeEvent.selection;
+          d.selectionChanged(start, end);
+          slash.caretMoved(start, end);
         }}
+        onKeyPress={(e) => slash.keyPressed(e.nativeEvent.key)}
         onFocus={d.focused}
         onBlur={d.blurred}
         editable={!resolving}
         multiline
         scrollEnabled
-        onScroll={(e) => setScrollY(e.nativeEvent.contentOffset.y)}
         // The mirror draws the live words in the same box, so a placeholder would sit on top of them.
         placeholder={livePreviewOn ? undefined : placeholder}
         placeholderTextColor={colors.ink3}
@@ -146,7 +147,7 @@ export function ComposerField({
           paddingLeft: padLeft,
           paddingRight: FIELD_PAD_SIDE,
           paddingVertical: space.sm,
-          color: showChips ? 'transparent' : colors.ink,
+          color: colors.ink,
           ...FIELD_TEXT,
         }}
       />
@@ -155,16 +156,6 @@ export function ComposerField({
           {...split}
           partial={dictation.livePartial}
           maxHeight={maxHeight}
-          padLeft={padLeft}
-          padRight={FIELD_PAD_SIDE}
-        />
-      ) : showChips ? (
-        <ChipMirror
-          body={d.body}
-          chips={slash.chipTokens}
-          isProviderCommand={(n) => slash.providerCommands.has(n)}
-          onPreview={slash.previewChip}
-          scrollY={scrollY}
           padLeft={padLeft}
           padRight={FIELD_PAD_SIDE}
         />

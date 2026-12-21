@@ -19,14 +19,15 @@
   },
   "dependencies": {
     "@babel/runtime": "^7.29.2",
+    "@expensify/react-native-live-markdown": "^0.1.382",
     "@expo-google-fonts/fraunces": "^0.2.3",
     "@expo-google-fonts/inter": "^0.2.3",
     "@expo-google-fonts/jetbrains-mono": "^0.2.3",
     "@noble/ed25519": "^2.2.3",
     "@noble/hashes": "^1.6.1",
     "@patch/client": "workspace:*",
-    "@patch/relay": "workspace:*",
     "@patch/outbox": "workspace:*",
+    "@patch/relay": "workspace:*",
     "@patch/wire": "workspace:*",
     "expo": "~58.1.2",
     "expo-application": "~58.1.2",
@@ -67,6 +68,7 @@
     "react-native-svg": "15.16.0",
     "react-native-view-shot": "6.1.1",
     "react-native-webview": "14.0.1",
+    "react-native-worklets": "^0.14.2",
     "zod": "^3.23.8",
     "zustand": "^5.0.0"
   },
@@ -86,8 +88,7 @@
     "autolinking": {
       "exclude": [
         "react-native-gesture-handler",
-        "react-native-reanimated",
-        "react-native-worklets"
+        "react-native-reanimated"
       ]
     }
   }

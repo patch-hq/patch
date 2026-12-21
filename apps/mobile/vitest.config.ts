@@ -72,6 +72,10 @@ export default defineConfig({
         __dirname,
         '__tests__/stubs/markdown-display.ts',
       ),
+      '@expensify/react-native-live-markdown/src/MarkdownTextInput': path.resolve(
+        __dirname,
+        '__tests__/stubs/live-markdown.ts',
+      ),
       'react-native-svg': path.resolve(__dirname, '__tests__/stubs/svg.ts'),
       'react-native-webview': path.resolve(__dirname, '__tests__/stubs/webview.ts'),
       'expo-audio': path.resolve(__dirname, '__tests__/stubs/expo-audio.ts'),
