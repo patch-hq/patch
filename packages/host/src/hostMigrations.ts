@@ -22,8 +22,12 @@ function clearAutomaticPins({ daemon, secrets }: MigrationInput): void {
   );
   for (const meta of daemon.metaStore.list()) {
     const pin = meta.preferredAccountId;
-    if (pin !== undefined && !personal.has(pin))
+    if (pin === undefined || personal.has(pin)) continue;
+    // A chat that is not loaded stays unloaded: it is cleared in its stored meta, and its state goes out when
+    // something loads it. A loaded chat is cleared and announced like any pin change.
+    if (daemon.chatState.loaded(meta.chatId))
       daemon.settings.setPreferredAccount(meta.chatId, null);
+    else daemon.metaStore.update(meta.chatId, ({ preferredAccountId: _pin, ...rest }) => rest);
   }
 }
 
