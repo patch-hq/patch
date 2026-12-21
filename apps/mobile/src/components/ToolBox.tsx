@@ -34,7 +34,7 @@ export function StateGlyph({ state }: { state: ToolBoxState }): React.ReactEleme
       ) : state === 'failed' ? (
         <CircleAlert size={16} color={colors.red} strokeWidth={2.2} />
       ) : (
-        <Spinner size={16} color={colors.amber} />
+        <Spinner size={16} color={colors.waiting} />
       )}
     </View>
   );

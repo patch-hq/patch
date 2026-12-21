@@ -14,7 +14,7 @@ function TimerRow({ timer, now }: { timer: Timer; now: number }): ReactElement {
   const colors = useTheme();
   const act = useTimersStore((s) => s.act);
   const { name, ringing, paused, face } = timerRowView(timer, now);
-  const tint = ringing ? colors.amber : colors.ink2;
+  const tint = ringing ? colors.waiting : colors.ink2;
   return (
     <View
       testID="timer-row"

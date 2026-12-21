@@ -31,7 +31,7 @@ export function ContextRing({
   const ctx = summariseContext(context);
   if (!ctx) return null;
   const stroke =
-    ctx.level === 'blocked' ? colors.red : ctx.level === 'warn' ? colors.amber : colors.leaf;
+    ctx.level === 'blocked' ? colors.red : ctx.level === 'warn' ? colors.waiting : colors.leaf;
   return (
     <>
       <Pressable

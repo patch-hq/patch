@@ -140,7 +140,7 @@ export function BedrockLines({
   const spent = bedrockSpentThisMonth(bedrock, now);
   const share = spent / bedrock.monthlyCapUsd;
   const pct = Math.min(100, Math.round(share * 100));
-  const fill = share >= 1 ? colors.red : share >= 0.75 ? colors.amber : colors.leaf;
+  const fill = share >= 1 ? colors.red : share >= 0.75 ? colors.waiting : colors.leaf;
   return (
     <View testID={testID}>
       <Line label="Host" testID={`${testID}-host`}>

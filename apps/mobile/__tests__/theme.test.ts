@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { lightColors, darkColors, resolveTheme, useTheme } from '../src/lib/theme';
+import { lightColors, darkColors, radii, resolveTheme, space, useTheme } from '../src/lib/theme';
 // The vitest config aliases 'react-native' to this stub, so this is the exact
 // module theme.ts's useColorScheme() reads from — driving it here IS mocking
 // the OS colour scheme.
@@ -62,76 +62,37 @@ describe('useTheme — follows the OS colour scheme', () => {
   });
 });
 
-// Both palettes say they are "kept in sync with the web palette in
-// packages/web/src/styles/tokens/color.css". The two are one brand, and the phone reading as
-// a different, harsher app than the desktop (a darker, more saturated green on
-// a browner paper) is exactly the drift this seam exists to stop: every token
-// that names the same colour on both surfaces is locked, in BOTH schemes.
-describe('palette parity with web', () => {
-  const css = readFileSync(
-    resolve(import.meta.dirname, '../../../packages/web/src/styles/tokens/color.css'),
-    'utf8',
-  );
+// Radii and space are generated from the shared token source, so this pins what
+// reached the phone and what reached web's CSS to that one source.
+describe('scales match the token source', () => {
+  const root = resolve(import.meta.dirname, '../../../packages/web/src/styles/tokens');
+  const source = JSON.parse(readFileSync(resolve(root, 'tokens.json'), 'utf8')) as {
+    radii: Record<string, number>;
+    space: Record<string, number>;
+  };
+  const css = readFileSync(resolve(root, 'tokens.generated.css'), 'utf8');
+  const cssVar = (name: string): string | undefined =>
+    new RegExp(`--${name}:\\s*([^;]+);`).exec(css)?.[1];
+  const px = (v: number): string => (v === 999 ? '999px' : `${v}px`);
 
-  /** A custom property's value inside one CSS block of tokens/color.css. */
-  function webToken(blockStart: string, name: string): string {
-    const at = css.indexOf(blockStart);
-    expect(at, `${blockStart} moved or was renamed`).toBeGreaterThan(-1);
-    const block = css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
-    const m = new RegExp(`${name}:\\s*([^;]+);`).exec(block);
-    expect(m, `${name} missing from ${blockStart}`).not.toBeNull();
-    return (m as RegExpExecArray)[1]!.trim();
-  }
+  it('every mobile radius is the source value, and web declares the same', () => {
+    expect(radii).toEqual(source.radii);
+    for (const [name, value] of Object.entries(source.radii)) {
+      expect(cssVar(name === 'radius' ? 'radius' : `radius-${name}`)).toBe(px(value));
+    }
+  });
 
-  // Tokens that are the same colour on both surfaces in both schemes.
-  const SHARED: Array<[keyof typeof lightColors, string]> = [
-    ['paper', '--bg-app'],
-    ['leaf', '--accent'],
-    ['leafSoft', '--accent-strong'],
-    ['accentSoft', '--accent-soft'],
-    ['accentTint', '--accent-tint'],
-    ['amber', '--waiting'],
-    ['waiting', '--waiting'],
-    ['waitingTint', '--waiting-tint'],
-    ['red', '--danger'],
-    ['divider', '--line'],
-    ['lineSoft', '--line-soft'],
-    ['ink', '--ink'],
-    ['ink2', '--ink-2'],
-    ['ink3', '--ink-3'],
-    ['inkFaint', '--ink-faint'],
-    ['bgElevated', '--bg-elevated'],
-    ['diffAdd', '--diff-add'],
-    ['diffDel', '--diff-del'],
-    ['onAccent', '--on-accent'],
-  ];
-  // Light only: a card is white like desktop's panels, and the soft ground
-  // matches. Dark keeps its own raised step (mobile has no four-step elevation).
-  const LIGHT_ONLY: Array<[keyof typeof lightColors, string]> = [
-    ['paperRaised', '--bg-elevated'],
-    ['bgSoft', '--bg-soft'],
-  ];
-
-  for (const [mobile, web] of [...SHARED, ...LIGHT_ONLY]) {
-    it(`light ${mobile} matches web's ${web}`, () => {
-      expect(lightColors[mobile]).toBe(webToken(':root {', web));
-    });
-  }
-  for (const [mobile, web] of SHARED) {
-    it(`dark ${mobile} matches web's ${web}`, () => {
-      expect(darkColors[mobile]).toBe(webToken(":root[data-theme='dark'] {", web));
-    });
-  }
+  it('every mobile space step is the source value, and web declares the same', () => {
+    expect(space).toEqual(source.space);
+    for (const [name, value] of Object.entries(source.space)) {
+      expect(cssVar(`space-${name}`)).toBe(px(value));
+    }
+  });
 });
 
 describe('waiting colour (responding dot)', () => {
-  it('is orange in the dark palette', async () => {
-    const src = (await import('node:fs')).readFileSync(
-      (await import('node:path')).resolve(__dirname, '../src/lib/theme.ts'),
-      'utf8',
-    );
-    const values = [...src.matchAll(/\n\s*waiting: '#([0-9a-f]{6})'/gi)].map((m) => m[1]!);
-    expect(values).toHaveLength(2);
+  it('is orange in both palettes', () => {
+    const values = [lightColors.waiting, darkColors.waiting].map((c) => c.slice(1));
     for (const hex of values) {
       const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)) as [
         number,

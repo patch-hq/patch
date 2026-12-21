@@ -32,7 +32,7 @@ export function NeedsYouCard({ chatId }: { chatId: string }): React.ReactElement
       }}
     >
       <View style={{ flexDirection: 'row', gap: space.sm }}>
-        <Text style={{ ...typography.label, color: colors.amber }}>Needs you</Text>
+        <Text style={{ ...typography.label, color: colors.waiting }}>Needs you</Text>
         {asking ? (
           <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: textMin, flex: 1 }}>
             {`Goal: ${goalTitle(asking.goals[Math.min(asking.current, asking.goals.length - 1)]!)}`}

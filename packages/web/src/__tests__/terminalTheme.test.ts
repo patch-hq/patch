@@ -5,25 +5,14 @@
 // jsdom has no stylesheet cascade, so this is locked against the source of
 // the stylesheets (same approach as desktopReviewStyles.test.ts): every colour in
 // the terminal block must be a `--term-*` token, the token must be defined in
-// all three palette blocks, and the light values must clear AA.
+// both palette blocks, and the light values must clear AA.
 
 import { describe, it, expect } from 'vitest';
-import { readAppCss, readStylesheet } from '../styles/readAppCss.js';
-
-const css = readAppCss();
+import { paletteBlock, readStylesheet } from '../styles/readAppCss.js';
 
 /** The terminal's own stylesheet. */
 function terminalSection(): string {
   return readStylesheet('features/files/terminal.css');
-}
-
-/** The body of a top-level palette block, by its selector. */
-function paletteBlock(selector: string): string {
-  const at = css.indexOf(selector);
-  expect(at, `${selector} not found`).toBeGreaterThan(-1);
-  const open = css.indexOf('{', at);
-  const close = css.indexOf('}', open);
-  return css.slice(open + 1, close);
 }
 
 /** Value of a custom property inside a palette block body. */
@@ -103,24 +92,12 @@ describe('terminal follows the app theme (spec/14 § Terminal, § Theming)', () 
     }
   });
 
-  it('defines every --term-* token in all three palette blocks', () => {
-    const light = paletteBlock(':root {');
-    const darkExplicit = paletteBlock(":root[data-theme='dark'] {");
-    const darkMedia = paletteBlock(':root:not([data-theme]) {');
-    for (const token of TERM_TOKENS) {
-      expect(light, `${token} missing from :root (light)`).toContain(token);
-      expect(darkExplicit, `${token} missing from [data-theme='dark']`).toContain(token);
-      expect(darkMedia, `${token} missing from the prefers-color-scheme block`).toContain(token);
-    }
-  });
-
-  it('keeps the two dark blocks in sync', () => {
-    const darkExplicit = paletteBlock(":root[data-theme='dark'] {");
-    const darkMedia = paletteBlock(':root:not([data-theme]) {');
-    for (const token of TERM_TOKENS) {
-      expect(tokenValue(darkMedia, token), `${token} drifted between the dark blocks`).toBe(
-        tokenValue(darkExplicit, token),
-      );
+  it('defines every --term-* token in both palette blocks', () => {
+    for (const theme of ['light', 'dark'] as const) {
+      const block = paletteBlock(theme);
+      for (const token of TERM_TOKENS) {
+        expect(block, `${token} missing from the ${theme} palette`).toContain(token);
+      }
     }
   });
 
@@ -128,7 +105,7 @@ describe('terminal follows the app theme (spec/14 § Terminal, § Theming)', () 
   // EXCEPT --term-stderr, which was deliberately lifted off the original #e8776b
   // because stderr carries walls of ordinary tool output, not just error lines.
   it('holds the dark terminal palette', () => {
-    const dark = paletteBlock(":root[data-theme='dark'] {");
+    const dark = paletteBlock('dark');
     expect(tokenValue(dark, '--term-bg')).toBe('#14140f');
     expect(tokenValue(dark, '--term-ink')).toBe('#e8e6df');
     expect(tokenValue(dark, '--term-ink-dim')).toBe('#8f8a7e');
@@ -140,7 +117,7 @@ describe('terminal follows the app theme (spec/14 § Terminal, § Theming)', () 
   });
 
   it('gives light mode a genuinely light terminal surface', () => {
-    const light = paletteBlock(':root {');
+    const light = paletteBlock('light');
     const bg = tokenValue(light, '--term-bg');
     // Paper, not ink: the light surface must be bright enough to read as light.
     expect(luminance(bg)).toBeGreaterThan(0.6);
@@ -149,11 +126,8 @@ describe('terminal follows the app theme (spec/14 § Terminal, § Theming)', () 
   });
 
   it('clears AA for terminal text in BOTH palettes', () => {
-    for (const [name, selector] of [
-      ['light', ':root {'],
-      ['dark', ":root[data-theme='dark'] {"],
-    ] as const) {
-      const block = paletteBlock(selector);
+    for (const name of ['light', 'dark'] as const) {
+      const block = paletteBlock(name);
       const bg = tokenValue(block, '--term-bg');
       const btn = tokenValue(block, '--term-btn-bg');
       for (const token of ['--term-ink', '--term-ink-dim', '--term-stderr', '--term-caret']) {
@@ -176,7 +150,7 @@ describe('terminal follows the app theme (spec/14 § Terminal, § Theming)', () 
   // all lands on stderr — it is a body-text stream. AA is the floor for a shouted
   // line; a wall of 12px red on the deepest dark surface needs AAA to stay readable.
   it('clears AAA for dark stderr, which carries body-text volumes', () => {
-    const dark = paletteBlock(":root[data-theme='dark'] {");
+    const dark = paletteBlock('dark');
     const ratio = contrast(tokenValue(dark, '--term-stderr'), tokenValue(dark, '--term-bg'));
     expect(
       ratio,
@@ -187,7 +161,7 @@ describe('terminal follows the app theme (spec/14 § Terminal, § Theming)', () 
   // ...but it must not solve contrast by going white: stderr has to stay visibly the
   // warm stream next to the neutral off-white of --term-ink, or the signal is gone.
   it('keeps dark stderr distinguishable from ordinary ink', () => {
-    const dark = paletteBlock(":root[data-theme='dark'] {");
+    const dark = paletteBlock('dark');
     const stderrHex = tokenValue(dark, '--term-stderr').replace('#', '');
     const [r, g, b] = [0, 2, 4].map((i) => parseInt(stderrHex.slice(i, i + 2), 16)) as [
       number,

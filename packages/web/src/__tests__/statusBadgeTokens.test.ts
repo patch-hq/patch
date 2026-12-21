@@ -1,7 +1,7 @@
 // spec/14 § Status badges — `permission` ("waiting on you") carries its own hue,
 // distinct from the `working` orange and the `done` green. The painted result is
 // proven in a real browser (e2e/status-badge-color.spec.ts); what CAN'T be seen
-// there is a token defined in only SOME of the three theme blocks — a miss shows
+// there is a token defined in only SOME of the theme blocks — a miss shows
 // up only for users on the theme that lost it, and light-mode e2e would stay
 // green throughout. So the wiring is locked here against the source of index.css.
 //
@@ -13,10 +13,9 @@ import { readAppCss } from '../styles/readAppCss.js';
 
 const css = readAppCss();
 
-// The palette is declared three times: `:root` (light), the explicit dark block,
-// and the `prefers-color-scheme: dark` block. Every state colour must appear in
-// all three or a theme ships without it.
-const THEME_BLOCKS = 3;
+// The palette is declared twice: `:root` (light) and the `prefers-color-scheme: dark`
+// block. Every state colour must appear in both or a theme ships without it.
+const THEME_BLOCKS = 2;
 
 // Every declared value of one custom property, lowercased, without the `#`.
 // The trailing colon in the pattern keeps `--waiting` from also matching
@@ -27,11 +26,11 @@ function tokenValues(token: string): string[] {
 }
 
 describe('permission status token', () => {
-  it('is defined in all three theme blocks', () => {
+  it('is defined in both theme blocks', () => {
     expect(tokenValues('permission')).toHaveLength(THEME_BLOCKS);
   });
 
-  it('has a tint counterpart in all three theme blocks', () => {
+  it('has a tint counterpart in both theme blocks', () => {
     expect(tokenValues('permission-tint')).toHaveLength(THEME_BLOCKS);
   });
 
@@ -93,7 +92,7 @@ describe('permission-coloured surfaces', () => {
 describe('waiting (responding dot) token', () => {
   // The working dot must read as orange in every theme — the dark value was a
   // tan (#c8ac6a, hue ~43°) that looked yellow-beige.
-  it('is orange (hue 20–35°, saturated) in all three theme blocks', () => {
+  it('is orange (hue 20–35°, saturated) in both theme blocks', () => {
     const values = tokenValues('waiting');
     expect(values).toHaveLength(THEME_BLOCKS);
     for (const hex of values) {

@@ -315,7 +315,7 @@ export function CallPanel({ chatId }: { chatId: string }): React.ReactElement | 
             style={{
               fontFamily: fonts.body,
               fontSize: 14,
-              color: colors.amber,
+              color: colors.waiting,
             }}
           >
             {view.word}

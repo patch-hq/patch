@@ -101,7 +101,7 @@ describe('ChatsScreen — header', () => {
   it('colours the dot by the WS link: green connected, amber reconnecting, red offline', () => {
     const expected = {
       connected: lightColors.leaf,
-      reconnecting: lightColors.amber,
+      reconnecting: lightColors.waiting,
       offline: lightColors.red,
     } as const;
     for (const conn of ['connected', 'reconnecting', 'offline'] as const) {

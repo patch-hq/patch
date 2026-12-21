@@ -17,7 +17,7 @@ export function StateChip({
   const colors = useTheme();
   const color = {
     ok: colors.leaf,
-    warn: colors.amber,
+    warn: colors.waiting,
     bad: colors.red,
     plain: colors.ink,
     quiet: colors.ink3,

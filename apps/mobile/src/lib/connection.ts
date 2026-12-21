@@ -28,9 +28,9 @@ export function connectionDotColor(
       return null;
     case 'connected':
       // Link up, but a host that has connected before is offline: amber.
-      return hostDown ? colors.amber : colors.leaf;
+      return hostDown ? colors.waiting : colors.leaf;
     case 'reconnecting':
-      return colors.amber;
+      return colors.waiting;
     case 'offline':
     case 'unauthenticated':
       return colors.red;

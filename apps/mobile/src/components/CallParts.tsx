@@ -135,7 +135,7 @@ export function StatusIcon({ icon }: { icon: CallStatusIcon }): React.ReactEleme
     working: colors.ink2,
     speaking: colors.leafSoft,
     paused: colors.inkFaint,
-    reconnecting: colors.amber,
+    reconnecting: colors.waiting,
     lost: colors.red,
   }[icon];
   const Icon = {

@@ -70,7 +70,7 @@ function CronFields({
       </Field>
       <View style={{ marginBottom: space.md }}>
         {unreadable ? (
-          <Text style={{ color: colors.amber, fontSize: textMin }}>
+          <Text style={{ color: colors.waiting, fontSize: textMin }}>
             Couldn’t read “{draft.schedule.text.trim()}” — set the cron directly below.
           </Text>
         ) : (

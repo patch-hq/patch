@@ -73,7 +73,7 @@ export function SettingsPage({
             style={{
               fontFamily: fonts.bodyMedium,
               fontSize: textMin,
-              color: colors.amber,
+              color: colors.waiting,
               backgroundColor: colors.waitingTint,
               borderRadius: 12,
               overflow: 'hidden',

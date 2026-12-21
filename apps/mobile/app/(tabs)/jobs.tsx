@@ -737,7 +737,7 @@ function JobRow({ job: j, actions }: { job: Row; actions: RowActions }): React.R
           {agoLabel(j.latestRun?.ts ?? null)}
         </Text>
         {queued ? (
-          <Text style={{ ...typography.meta, color: colors.amber }} testID={`job-queued-${j.id}`}>
+          <Text style={{ ...typography.meta, color: colors.waiting }} testID={`job-queued-${j.id}`}>
             {queued}
           </Text>
         ) : null}

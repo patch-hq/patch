@@ -91,3 +91,15 @@ export function readAppCssResolved(): string {
     );
   return resolved;
 }
+
+const PALETTE_BLOCK = {
+  light: /^:root \{\n([\s\S]*?)\n\}/m,
+  dark: /@media \(prefers-color-scheme: dark\) \{\n {2}:root \{\n([\s\S]*?)\n {2}\}/,
+};
+
+/** The body of the light or dark palette block in the generated tokens. */
+export function paletteBlock(theme: 'light' | 'dark'): string {
+  const m = PALETTE_BLOCK[theme].exec(readStylesheet('tokens/tokens.generated.css'));
+  if (!m) throw new Error(`no ${theme} palette block in tokens.generated.css`);
+  return m[1]!;
+}

@@ -21,7 +21,7 @@ export function GoalRow({ chatId, set }: { chatId: string; set: GoalSetView }): 
   const markColor: Record<GoalMark, string> = {
     open: colors.ink2,
     done: colors.ink3,
-    needs_you: colors.amber,
+    needs_you: colors.waiting,
   };
   return (
     <View testID="goal-detail" style={{ gap: space.sm }}>
