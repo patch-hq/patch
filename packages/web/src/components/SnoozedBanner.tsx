@@ -3,12 +3,10 @@
 import type { JSX } from 'react';
 import { type ChatRow, isSnoozed } from '@patch/client';
 import { formatWakeAt } from '@patch/wire';
-import { api } from '../api/rest.js';
-import { useRowAction } from '../lib/useRowAction.js';
+import { unsnoozeChat } from '../lib/chatChanges.js';
 import { Banner } from './Banner.js';
 
 export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
-  const unsnooze = useRowAction('unsnooze', () => api.snoozeChat(row.chatId, null));
   if (!isSnoozed(row)) return null;
   return (
     <Banner
@@ -20,7 +18,7 @@ export function SnoozedBanner({ row }: { row: ChatRow }): JSX.Element | null {
           type="button"
           className="btn btn-sm"
           data-testid="unsnooze-banner-btn"
-          onClick={unsnooze}
+          onClick={() => unsnoozeChat(row.chatId)}
         >
           Unsnooze
         </button>

@@ -180,7 +180,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     expect(screen.getByTestId('settings-providers')).toBeInTheDocument();
   });
 
-  it('says when /api/settings cannot be read, and its Retry reads again', async () => {
+  it('keeps what it held when /api/settings cannot be read, shows no toast, and reads again on the next load', async () => {
     let fail = true;
     vi.stubGlobal(
       'fetch',
@@ -191,10 +191,10 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
       ),
     );
     renderSettings('/settings/devices');
-    await waitFor(() => expect(errors()).toHaveLength(1));
-    expect(errors()[0]).toContain('Couldn’t load settings');
+    await waitFor(() => expect(usePreferencesStore.getState().error).toContain('boom'));
+    expect(errors()).toHaveLength(0);
     fail = false;
-    useUiStore.getState().errors[0]?.retry?.();
+    await usePreferencesStore.getState().load();
     await waitFor(() => expect(usePreferencesStore.getState().details).not.toBeNull());
   });
 

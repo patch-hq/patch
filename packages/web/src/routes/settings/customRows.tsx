@@ -32,6 +32,7 @@ import { PromptsEditor } from './PromptsGroups.js';
 import { ProviderAccounts, AcpAgents } from './ProvidersRows.js';
 import { ClaudeSettingsEditor, ProviderOwnSettings } from './ProviderSettingsGroups.js';
 import { ReportProblemGroups } from './ReportProblemGroups.js';
+import { ConnectionRows } from './ConnectionRows.js';
 import { ServerBackupsRows, ServerInfoRows, ServerMoveRow } from './ServerRows.js';
 import { ProviderKeysRows } from './ServicesRows.js';
 import { ShortcutsGroups } from './ShortcutsGroups.js';
@@ -55,6 +56,7 @@ export const CUSTOM_ROWS = {
   'server-info': ServerInfoRows,
   'server-backups': ServerBackupsRows,
   'server-move': { group: ServerMoveRow },
+  'server-connection': ConnectionRows,
 
   'hosts-list': HostsListRows,
   'host-add': { group: HostAddRow },

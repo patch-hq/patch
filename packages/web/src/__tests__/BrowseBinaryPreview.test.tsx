@@ -22,7 +22,6 @@ import { FileEditorTab } from '../components/FileEditorTab.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore } from '@patch/client';
 import { api } from '../api/rest.js';
-import { toastText } from './helpers/errorTitle.js';
 
 vi.mock('../lib/monaco-loader.js', () => ({
   ensureMonacoLoaded: async () => undefined,
@@ -148,7 +147,7 @@ describe('FileEditorTab — binary/image/PDF preview', () => {
     expect(preview.querySelector('img')).toBeNull();
   });
 
-  it('a failed raw-bytes fetch surfaces an error in the preview pane AND as a toast — never a silent blank pane', async () => {
+  it('a failed raw-bytes fetch surfaces an error in the preview pane, with no toast — never a silent blank pane', async () => {
     vi.spyOn(api, 'getFileRawBlob').mockRejectedValue(new Error('raw fetch failed'));
     render(withQuery(tab('photo.png')));
 
@@ -159,11 +158,7 @@ describe('FileEditorTab — binary/image/PDF preview', () => {
       return el;
     });
     expect(err.textContent).toContain('raw fetch failed');
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => toastText(e).includes('raw fetch failed')),
-      ).toBe(true);
-    });
+    expect(useUiStore.getState().errors).toEqual([]);
   });
 
   it('revokes the previous object URL when switching to a different binary file', async () => {

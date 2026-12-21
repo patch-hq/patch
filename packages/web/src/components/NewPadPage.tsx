@@ -17,7 +17,7 @@ import { deriveChatTitle } from '../lib/chatTitle.js';
 import { chatIdOf, focusedWorkspace } from '../model/select.js';
 import { PATCH_SCREENS, PHONE_SIZE, DESKTOP_SIZE, captureRoute } from '../lib/padCapture.js';
 import { SPECIAL_THREAD_IDS, errorCopy } from '@patch/wire';
-import { usePadsStore } from '../stores/padsStore.js';
+import { refreshPads } from '../lib/pads.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 
 const BLANK = '';
@@ -111,7 +111,7 @@ export function NewPadPage({
         ...(screens.length ? { screens } : {}),
         ...(from.length ? { from } : {}),
       });
-      void usePadsStore.getState().refresh();
+      void refreshPads();
       void qc.invalidateQueries({ queryKey: ['pad-library'] });
       useLayoutStore.getState().promote(tabId, { kind: 'pad', padId: pad.id });
     } catch (e) {

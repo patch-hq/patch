@@ -780,19 +780,6 @@ interface UiState {
   /** The "Getting started" guide modal. */
   guideOpen: boolean;
   /**
-   * Connection diagnostics screen opened on demand from a banner's Diagnose
-   * action (spec/12 § Connection diagnostics screen). The BLOCKING variant is
-   * derived from presence state, not this flag.
-   */
-  diagnosticsOpen: boolean;
-  /**
-   * The user has closed the BLOCKING diagnostics takeover (spec/12 §
-   * Connection diagnostics screen). Latched for the session so a surface that
-   * has still never connected does not have the window taken back off the user
-   * on the next failed attempt; the banners' Diagnose action is how it returns.
-   */
-  diagnosticsBlockingClosed: boolean;
-  /**
    * The sidebar's global chat search query (components/search), as
    * typed — untrimmed. Search is on while the trimmed text is at least
    * `CHAT_SEARCH_MIN_QUERY` long; then the chat list shows server results.
@@ -919,8 +906,6 @@ interface UiState {
   setZenMode(v: boolean): void;
   setCheatSheetOpen(v: boolean): void;
   setGuideOpen(v: boolean): void;
-  setDiagnosticsOpen(v: boolean): void;
-  closeDiagnosticsBlocking(): void;
   setSearchQuery(q: string): void;
   openSearch(): void;
   /** Hides the field and clears what was typed. */
@@ -1036,8 +1021,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   sidebarMini: loadBool(SIDEBAR_MINI_KEY),
   cheatSheetOpen: false,
   guideOpen: false,
-  diagnosticsOpen: false,
-  diagnosticsBlockingClosed: false,
   searchQuery: '',
   searchOpen: false,
   searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE,
@@ -1138,12 +1121,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   setGuideOpen(v) {
     set({ guideOpen: v });
-  },
-  setDiagnosticsOpen(v) {
-    set({ diagnosticsOpen: v });
-  },
-  closeDiagnosticsBlocking() {
-    set({ diagnosticsBlockingClosed: true });
   },
   setSearchQuery(q) {
     set({ searchQuery: q });

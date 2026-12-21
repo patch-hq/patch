@@ -134,7 +134,7 @@ export function Composer({
     );
     return () => window.clearTimeout(id);
   }, [outageResetsAt]);
-  const sendBlocked = (offline && isNewChat) || claudeDisconnected;
+  const sendBlocked = claudeDisconnected;
 
   const submitRef = useRef<SubmitFn | null>(null);
   const input = useComposerInput({

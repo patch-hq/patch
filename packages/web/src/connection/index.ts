@@ -5,7 +5,6 @@ import {
   registerBrowserEvents,
   registerDelivery,
   registerDraftEvents,
-  registerOutage,
   registerPresenceEvents,
   registerTaskEvents,
   registerReportEvents,
@@ -28,7 +27,6 @@ export function createWebConnection(): Connection {
   const conn = new Connection({ ledger: new HistoryLedger(), readsHistory: true });
   registerPresenceEvents(conn);
   registerPresenceEffects(conn);
-  registerOutage(conn);
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);

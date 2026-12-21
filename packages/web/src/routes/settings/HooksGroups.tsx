@@ -3,6 +3,7 @@
 // Settings → Keys' Secrets block: a card of rows, an inline editor form,
 // enable/disable, delete.
 
+import { useProjects } from '../../lib/projects.js';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -174,7 +175,7 @@ function HookEditor({
 }): JSX.Element {
   const hosts = usePresenceStore((st) => st.hosts);
   const chats = useChatList();
-  const { data: folderData } = useQuery({ queryKey: ['folders'], queryFn: () => api.folders() });
+  const folderData = useProjects();
   const modelCatalog = useModelCatalog();
   // The model catalogue is per host: ask the first host the hook is gated
   // to, else the account default. No host to ask means no list — said, not guessed.

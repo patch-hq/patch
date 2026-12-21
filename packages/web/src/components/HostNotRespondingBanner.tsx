@@ -4,7 +4,7 @@
 import { useEffect, useState, type JSX } from 'react';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { Banner } from './Banner.js';
-import { useRestartLocalHost } from './HostOfflineBanner.js';
+import { useRestartLocalHost } from '../lib/useRestartLocalHost.js';
 
 export function HostNotRespondingBanner(): JSX.Element | null {
   const bridge = getDesktopBridge()?.localHost;

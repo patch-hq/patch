@@ -5,8 +5,9 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
-const deleteChat = vi.fn(async (_chatId: string) => ({ ok: true as const }));
-vi.mock('../api/rest.js', () => ({ api: { deleteChat: (id: string) => deleteChat(id) } }));
+import { api as sharedApi } from '@patch/client';
+
+const deleteChat = vi.spyOn(sharedApi, 'deleteChat');
 
 import {
   _resetUnsentNewChats,
@@ -26,8 +27,8 @@ function created(): void {
 }
 
 beforeEach(() => {
-  deleteChat.mockClear();
-  deleteChat.mockImplementation(async () => ({ ok: true as const }));
+  deleteChat.mockReset();
+  deleteChat.mockResolvedValue({ ok: true } as never);
   _resetUnsentNewChats();
   useChatStore.getState()._reset();
   useChatStore.getState().show('chat_created_empty');
@@ -44,24 +45,26 @@ describe('unsentNewChat', () => {
     vi.resetModules();
     await import('../clientPlatform.js');
     const fresh = await import('../lib/unsentNewChat.js');
-    const store = (await import('@patch/client')).useChatStore;
+    const fresh$ = await import('@patch/client');
+    const store = fresh$.useChatStore;
+    const freshDelete = vi.spyOn(fresh$.api, 'deleteChat').mockResolvedValue({ ok: true } as never);
     store.setState({ hydrated: false });
     store.getState().ensureChat(ID, '/home/tom/projects/portfolio');
 
     fresh.discardUnsentNewChats(new Set());
-    expect(deleteChat).not.toHaveBeenCalled();
+    expect(freshDelete).not.toHaveBeenCalled();
 
     store.setState({ hydrated: true });
     fresh.discardUnsentNewChats(new Set());
-    expect(deleteChat).toHaveBeenCalledWith(ID);
+    await vi.waitFor(() => expect(freshDelete).toHaveBeenCalledWith(ID, expect.anything()));
   });
 
-  it('deletes the chat once the user is somewhere else, and forgets it', () => {
+  it('deletes the chat once the user is somewhere else, and forgets it', async () => {
     created();
     discardUnsentNewChats(new Set(['chat_md']));
 
     expect(useChatStore.getState().chats[ID]).toBeUndefined();
-    expect(deleteChat).toHaveBeenCalledWith(ID);
+    await vi.waitFor(() => expect(deleteChat).toHaveBeenCalledWith(ID, expect.anything()));
 
     discardUnsentNewChats(new Set());
     expect(deleteChat).toHaveBeenCalledTimes(1);
@@ -110,7 +113,7 @@ describe('unsentNewChat', () => {
     expect(deleteChat).not.toHaveBeenCalled();
   });
 
-  it('waits while a call is running on it, then deletes it if the call left nothing', () => {
+  it('waits while a call is running on it, then deletes it if the call left nothing', async () => {
     created();
     seedCall(ID);
     discardUnsentNewChats(new Set(['chat_md']));
@@ -118,19 +121,6 @@ describe('unsentNewChat', () => {
 
     clearCalls();
     discardUnsentNewChats(new Set(['chat_md']));
-    expect(deleteChat).toHaveBeenCalledWith(ID);
-  });
-
-  it('logs it when the server refuses the delete', async () => {
-    deleteChat.mockImplementation(async () => {
-      throw new Error('server down');
-    });
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    created();
-    discardUnsentNewChats(new Set(['chat_md']));
-    await vi.waitFor(() =>
-      expect(logged).toHaveBeenCalledWith('empty new chat removal:', 'server down'),
-    );
-    logged.mockRestore();
+    await vi.waitFor(() => expect(deleteChat).toHaveBeenCalledWith(ID, expect.anything()));
   });
 });

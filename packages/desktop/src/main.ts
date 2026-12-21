@@ -96,7 +96,6 @@ import {
   shouldRetryLoad,
   type LoadFailure,
 } from './load-diagnostic';
-import { readHostLink, serverLostText, watchServerLink } from './server-watch';
 import {
   ensureHostAnswering,
   hostProcess,
@@ -292,7 +291,6 @@ export interface DesktopEvent {
     | 'meeting:detection-unsupported'
     | 'meeting:prompt-shown'
     | 'meeting:auto-ended'
-    | 'server-watch:error'
     | 'host-watchdog:state'
     | 'host-watchdog:error'
     | 'notification:sound-error';
@@ -705,41 +703,6 @@ function showTrayPopover(): void {
   trayPopover.focus();
   sendPopoverVisibility(true);
 }
-
-/** spec/12 § Server lost: surface a host that has been without its server for a minute. */
-function startServerLostWatch(): void {
-  const patchHome = join(app.getPath('home'), '.patch');
-  let lastError = '';
-  watchServerLink({
-    // Only a Mac that runs a host has a link to watch.
-    read: async () => {
-      if (!localHostStatus(app.getPath('home')).installed) {
-        return { online: true, offlineSince: null };
-      }
-      return readHostLink(patchHome);
-    },
-    onLost: (sinceMs) => {
-      const text = serverLostText(sinceMs);
-      tray?.setToolTip(`Patch: server unreachable`);
-      if (!serverLostNotified) {
-        serverLostNotified = true;
-        if (!notificationsMaster().isOff()) {
-          new Notification({ title: 'Patch server unreachable', body: text }).show();
-        }
-      }
-    },
-    onRestored: () => {
-      serverLostNotified = false;
-      tray?.setToolTip('Patch');
-    },
-    onError: (e) => {
-      if (e.message === lastError) return;
-      lastError = e.message;
-      logDesktopEvent({ type: 'server-watch:error', payload: { message: e.message } });
-    },
-  });
-}
-let serverLostNotified = false;
 
 /** Tell the windows whether this Mac's host answers; restarting it is the person's click. */
 function startHostWatchdog(): void {
@@ -2535,7 +2498,6 @@ export function bootstrap(): void {
     }
     registerIpc();
     startMeetingDetection();
-    startServerLostWatch();
     startHostWatchdog();
     registerSystemIpc();
     startUpdater({

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
+import { api as sharedApi } from '@patch/client';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, act, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -347,21 +348,15 @@ describe('Composer', () => {
     expect(onSend).toHaveBeenCalledWith('hello', {});
   });
 
-  it('blocks sending while offline for a brand-new, not-yet-spawned chat', () => {
-    // spec/12 § Host-offline UX — spawning a new chat can't validate its
-    // folder without a live link, so unlike an existing chat it's refused up
-    // front rather than queued.
+  it('sends a brand-new chat while offline: the chat is held on the device and starts when the link is back', () => {
     const onSend = vi.fn();
     usePresenceStore.getState().setConnection('reconnecting');
     render(<Composer chatId="new" hostId="d1" onSend={onSend} />);
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    expect(input.disabled).toBe(false);
     fireEvent.change(input, { target: { value: 'hello' } });
-    const send = screen.getByTestId('send-btn') as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
+    expect((screen.getByTestId('send-btn') as HTMLButtonElement).disabled).toBe(false);
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(onSend).not.toHaveBeenCalled();
-    expect(input.value).toBe('hello');
+    expect(onSend).toHaveBeenCalledWith('hello', {});
   });
 
   it('disables sending when Claude is disconnected, and says why', () => {
@@ -784,7 +779,7 @@ describe('Composer', () => {
     }
 
     it('lists jobs, filters as you type, and runs the picked one without sending', async () => {
-      vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
+      vi.spyOn(sharedApi, 'listJobs').mockResolvedValue({ jobs });
       const run = vi.spyOn(api, 'runJob').mockResolvedValue({ status: 'sent', fireId: 'f' });
       const onSend = vi.fn();
       render(<Composer chatId="c1" hostId="d1" onSend={onSend} />);
@@ -802,14 +797,14 @@ describe('Composer', () => {
     });
 
     it('says so when the job list cannot be read', async () => {
-      vi.spyOn(api, 'listJobs').mockRejectedValue(new Error('boom'));
+      vi.spyOn(sharedApi, 'listJobs').mockRejectedValue(new Error('boom'));
       const input = mount();
       fireEvent.change(input, { target: { value: '#' } });
       expect(await screen.findByTestId('composer-job-error')).toHaveTextContent('boom');
     });
 
     it('surfaces a failed run', async () => {
-      vi.spyOn(api, 'listJobs').mockResolvedValue({ jobs });
+      vi.spyOn(sharedApi, 'listJobs').mockResolvedValue({ jobs });
       vi.spyOn(api, 'runJob').mockRejectedValue(new Error('nope'));
       const input = mount();
       fireEvent.change(input, { target: { value: '#' } });
@@ -2757,6 +2752,14 @@ describe('Composer', () => {
       const callIcon = call.querySelector('svg')!;
       expect(callIcon.getAttribute('width')).toBe(attachIcon.getAttribute('width'));
       expect(callIcon.getAttribute('height')).toBe(attachIcon.getAttribute('height'));
+    });
+
+    it('is off, with a calm reason, while the link is down — on a new chat too', () => {
+      usePresenceStore.getState().setConnection('reconnecting');
+      render(<Composer chatId="new" hostId="d1" onSend={() => {}} />);
+      const call = screen.getByTestId('call-btn') as HTMLButtonElement;
+      expect(call.disabled).toBe(true);
+      expect(call.title).toBe('Calls need a connection');
     });
 
     it('starts a call on this chat directly when the chat already exists', async () => {

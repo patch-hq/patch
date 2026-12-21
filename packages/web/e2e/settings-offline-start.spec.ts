@@ -23,17 +23,17 @@ async function start(page: Page, kept: boolean): Promise<void> {
   );
 }
 
-test('a start with no server opens on the settings it kept, and says the refresh failed', async ({
+test('a start with no server opens on the settings it kept, and says nothing about the refresh', async ({
   page,
 }) => {
   await start(page, true);
   await page.route(
     (url) => url.pathname.startsWith('/api/'),
-    (route) => route.fulfill({ status: 503, json: { error: 'offline' } }),
+    (route) => route.abort('connectionrefused'),
   );
   await page.goto('/app/');
   await expect(page.getByTestId('app-shell')).toBeVisible();
-  await expect(page.getByTestId('error-toasts')).toContainText('Couldn’t load settings');
+  await expect(page.getByTestId('toast')).toHaveCount(0);
 });
 
 test('a first start with no server stops at the gate, and carries on after Retry', async ({

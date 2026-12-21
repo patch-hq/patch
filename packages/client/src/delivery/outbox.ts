@@ -12,11 +12,16 @@ import {
 } from '@patch/outbox';
 import { ApiError } from '../rest/request.js';
 import { changeKinds, type ChangeName } from '../changes/kinds.js';
+import { changeLanded } from '../changes/landed.js';
 import { errorCopy, isTransientChatError, type WireEvent } from '@patch/wire';
 import { useChatStore } from '../chat/store.js';
 import type { ChatEventEntry } from '../chat/types.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
+
+/** A chat the server has never heard of or no longer holds: the change has nothing left to apply to. */
+const goneOnNotFound = (entry: { name: string }): boolean =>
+  entry.name.startsWith('chat.') && entry.name !== 'chat.spawn';
 
 export const outbox = new Outbox({
   storage: {
@@ -49,8 +54,14 @@ export const outbox = new Outbox({
       | undefined;
     if (!kind) throw new Error(`unknown change ${entry.name}`);
     try {
-      await kind.send(entry.body, signal);
+      const answer = await kind.send(entry.body, signal);
+      changeLanded.emit({ name: entry.name, body: entry.body, answer, gone: false });
     } catch (e) {
+      if (e instanceof ApiError && e.status === 404 && goneOnNotFound(entry)) {
+        useChatStore.getState().removeChat(entry.lane);
+        changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
+        return;
+      }
       throw e instanceof ApiError ? new Error(e.detail ?? e.message) : e;
     }
   },

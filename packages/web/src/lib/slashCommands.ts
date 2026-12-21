@@ -5,6 +5,7 @@ import {
   modelSupportsEffort,
   type ErrorTitle,
 } from '@patch/wire';
+import { jobsCopy } from '@patch/client';
 import { api } from '../api/rest.js';
 import {
   type ChatRow,
@@ -107,7 +108,7 @@ const COMMANDS: SlashCommand[] = [
       const query = p.query;
       void (async () => {
         try {
-          const { jobs } = (await api.listJobs()) as { jobs: { id: string; name: string }[] };
+          const jobs = jobsCopy().use.getState().value?.jobs as { id: string; name: string }[];
           const m = matchJob(jobs, query);
           if (m.kind === 'none') toast(errorCopy.title('notFoundMatch'), query);
           else if (m.kind === 'many')

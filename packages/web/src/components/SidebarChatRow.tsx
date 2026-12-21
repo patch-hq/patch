@@ -1,11 +1,11 @@
 // One chat row of the sidebar: its status, title, hover tools and right-click menu.
 
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import {
   archiveLosesGoal,
   isSnoozed,
-  useChatStore,
   type ChatRow,
   isAskOutstanding,
   pressAskDone,
@@ -20,7 +20,8 @@ import { refDragSource } from './useTabDrag.js';
 import { focusedChatId } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { renameChat, deleteChat, pinChat } from './chatActions.js';
+import { renameChat, deleteChat } from './chatActions.js';
+import { pinChat, setArchived, unsnoozeChat } from '../lib/chatChanges.js';
 import { bulkContextItems } from './SidebarSelection.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import type { DragEvent, JSX, MouseEvent as ReactMouseEvent } from 'react';
@@ -50,7 +51,6 @@ import {
   rowBack,
   snoozeStateLine,
   deriveBadge,
-  archiveCancelledNote,
   isUnread,
   stripMarkdown,
 } from '@patch/wire';
@@ -61,7 +61,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
-import { api, ApiError } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
 import { Link } from 'react-router-dom';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -169,7 +169,7 @@ export const ChatRowView = memo(function ChatRowView({
   // The row's management actions. Each is a plain no-argument function so the
   // hover tool and the right-click menu item run exactly the same code — the
   // two affordances can never drift apart into two behaviours.
-  function runLifecycle(verb: 'restore' | 'unsnooze' | 'show', run: () => Promise<unknown>): void {
+  function runLifecycle(verb: 'restore' | 'show', run: () => Promise<unknown>): void {
     void run().catch((err) => {
       useUiStore.getState().pushError(errorCopy.failed(verb), { detail: err as Error });
     });
@@ -179,22 +179,7 @@ export const ChatRowView = memo(function ChatRowView({
     const next = !archived; // archived rows un-archive; active rows archive.
     if (next && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
     if (next) leaveChats([row.chatId]);
-    void api
-      .archiveChat(row.chatId, next)
-      .then((res) => {
-        const note = next ? archiveCancelledNote(res.cancelled) : null;
-        if (note) useUiStore.getState().pushOk('Archived', note);
-      })
-      .catch((err) => {
-        // A 404 means the server holds no such chat: the row is a ghost drawn
-        // from a stray event (e.g. a chat.error for an id that never existed).
-        // It would stay in the sidebar forever; drop it.
-        if (err instanceof ApiError && err.status === 404) {
-          useChatStore.getState().retractChat(row.chatId);
-          return;
-        }
-        useUiStore.getState().pushError(errorCopy.failed('archive'), { detail: err as Error });
-      });
+    setArchived(row.chatId, next);
   }
 
   function handleArchive(e: ReactMouseEvent): void {
@@ -230,7 +215,7 @@ export const ChatRowView = memo(function ChatRowView({
 
   // spec/04 § Snooze: bring a snoozed chat back now.
   function applyUnsnooze(): void {
-    runLifecycle('unsnooze', () => api.snoozeChat(row.chatId, null));
+    unsnoozeChat(row.chatId);
   }
 
   function handleUnsnooze(e: ReactMouseEvent): void {
@@ -670,6 +655,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         )}
       </a>
+      <NotSentChanges lane={row.chatId} />
       {/* Rendered as the row's sibling, not its child: a portal still bubbles
           its events through the React tree, so a menu item inside the <a>
           would reach the row's click handler and navigate into the chat. */}

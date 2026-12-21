@@ -1,6 +1,7 @@
 // The job editor tab: /jobs/new and /jobs/:id. One form, no wizard; the draft
 // it edits lives in the draft store so the prompt tab can edit the same one.
 
+import { NotSentChanges } from '../../../chat/timeline/DeliveryStatus.js';
 import { useRef, useState, type JSX } from 'react';
 import { formatDateTime } from '../../../lib/formatDateTime.js';
 import { useSaveHotkey } from '../../../components/EditorRail.js';
@@ -96,6 +97,7 @@ function Editor({
 
   return (
     <main className="je" data-testid="job-editor">
+      <NotSentChanges lane={jobId} />
       <form
         ref={formRef}
         onSubmit={(e) => {

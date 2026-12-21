@@ -5,9 +5,10 @@
 // its tooltip; the expand control at the top restores the full sidebar. While a
 // batch runs the rail shows only the batch item (spec/14 § Batch mode).
 
+import { useChatList } from '../lib/chatRows.js';
 import { useMemo, type JSX } from 'react';
 import { ChevronRight, Compass, Layers } from 'lucide-react';
-import { type ChatRow, useChatList, useBatchView, useExperimental } from '@patch/client';
+import { type ChatRow, useBatchView, useExperimental } from '@patch/client';
 import { focusedChatId } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
