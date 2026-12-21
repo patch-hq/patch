@@ -54,7 +54,7 @@ function ManagerHomeRows({ folder }: { folder: string }): React.ReactElement {
       const { message } = await api.managerHomeDraft(hostId);
       setPending({ hostId, message });
     } catch (e) {
-      reportFailure('Prepare the move', e);
+      reportFailure('move Manager', e);
     } finally {
       setBusy(false);
     }
@@ -68,7 +68,7 @@ function ManagerHomeRows({ folder }: { folder: string }): React.ReactElement {
       setCurrent(pending.hostId);
       setPending(null);
     } catch (e) {
-      reportFailure('Move', e);
+      reportFailure('move', e);
     } finally {
       setBusy(false);
     }

@@ -2,6 +2,7 @@
 // marker, a save that never overwrites a file changed on disk, and a back that
 // asks before dropping edits.
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -147,7 +148,7 @@ describe('Host file editor', () => {
     const r = await open();
     type(r, 'my edit');
     await pressSave(r);
-    expect(__getLastAlert()).toMatchObject({
+    expect(lastFailure()).toMatchObject({
       title: 'Save failed',
       message: 'host_offline: d1 is offline',
     });

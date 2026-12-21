@@ -61,7 +61,7 @@ export function ScreensSection(): React.ReactElement {
                         void api
                           .revoke(d.surfaceId)
                           .then(() => usePreferencesStore.getState().load())
-                          .catch((e: Error) => reportFailure('Revoke', e));
+                          .catch((e: Error) => reportFailure('revoke', e));
                       }}
                     />
                   }

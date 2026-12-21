@@ -1,8 +1,9 @@
 // toggleReach (spec/09 § Reaching the user): the account-wide `reach`, flipped from the Manager's ⋯ menu.
 
+import { lastFailure } from './helpers/errorTitle';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { api } from '../src/api/rest';
-import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { __clearLastAlert } from './stubs/react-native';
 import { seedSettings, settingsFixture } from './testUtils/settingsFixtures';
 import { toggleReach } from '../src/lib/reach';
 import { mockClientApi } from './testUtils/mockClientApi';
@@ -31,6 +32,6 @@ describe('toggleReach', () => {
     vi.mocked(api.setPreferences).mockRejectedValue(new Error('HTTP 503'));
     seedSettings();
     await toggleReach();
-    expect(__getLastAlert()).toMatchObject({ title: 'Settings failed', message: 'HTTP 503' });
+    expect(lastFailure()).toMatchObject({ title: 'Save settings failed', message: 'HTTP 503' });
   });
 });

@@ -8,13 +8,13 @@ import { api } from '../api/rest';
 import { reportFailure } from './dialogs';
 
 /** Load once on mount, alert on failure. */
-function useLoaded<T>(load: () => Promise<T>, failed: string, empty: T): T {
+function useLoaded<T>(load: () => Promise<T>, empty: T): T {
   const [value, setValue] = React.useState(empty);
   React.useEffect(() => {
     let live = true;
     load()
       .then((v) => live && setValue(v))
-      .catch((e: Error) => live && reportFailure(failed, e));
+      .catch((e: Error) => live && reportFailure('load', e));
     return () => {
       live = false;
     };
@@ -53,16 +53,8 @@ export function useJobLookups(
   skillScope: { hostId: string; folder: string },
   modelHostId: string | null,
 ) {
-  const jobs = useLoaded(
-    async () => (await api.listJobs()).jobs as Job[],
-    'Failed to load jobs',
-    NO_JOBS,
-  );
-  const addresses = useLoaded(
-    async () => (await api.listAddresses()).addresses,
-    'Failed to load addresses',
-    NO_ADDRESSES,
-  );
+  const jobs = useLoaded(async () => (await api.listJobs()).jobs as Job[], NO_JOBS);
+  const addresses = useLoaded(async () => (await api.listAddresses()).addresses, NO_ADDRESSES);
   const { hostId, folder } = skillScope;
   const skills = useAsked(
     folder === '' || hostId === '' ? null : `${hostId}\n${folder}`,

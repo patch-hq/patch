@@ -19,7 +19,7 @@ export function SheetHeader({
         testID={testID}
         accessibilityRole="header"
         numberOfLines={1}
-        style={{ ...typography.title, fontSize: 18, color: colors.ink, flex: 1 }}
+        style={{ ...typography.title, color: colors.ink, flex: 1 }}
       >
         {title}
       </Text>

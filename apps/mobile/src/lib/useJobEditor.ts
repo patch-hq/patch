@@ -72,7 +72,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
         setDraft(loaded);
         setFresh(loaded);
       })
-      .catch((e: Error) => reportFailure('Load job', e))
+      .catch((e: Error) => reportFailure('load', e))
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
@@ -96,7 +96,7 @@ export function useJobEditor(id: string | undefined): JobEditor {
       await saveJob(api, draft);
       return true;
     } catch (e) {
-      reportFailure(isNew ? 'Create' : 'Save', e);
+      reportFailure(isNew ? 'create' : 'save', e);
       return false;
     }
   };

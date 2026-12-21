@@ -90,7 +90,7 @@ function byBackgroundColor(bg: string) {
     i.type === 'Pressable' &&
     (i.props['style'] as { backgroundColor?: string } | undefined)?.backgroundColor === bg;
 }
-const isBackdrop = byBackgroundColor(colors.shade);
+const isBackdrop = byTestId('chat-long-press-sheet-scrim');
 const isSheetContainer = byBackgroundColor(colors.paperRaised);
 
 /**
@@ -124,8 +124,8 @@ beforeEach(() => {
 // The sheet's open row lives in a module-level store, so a test that opens it
 // closes it again (via its own backdrop) rather than leak an open sheet into
 // the next test.
-function closeSheet(r: ReturnType<typeof renderRN>, shade: string): void {
-  findHost(r.root, byBackgroundColor(shade)).props['onPress']();
+function closeSheet(r: ReturnType<typeof renderRN>): void {
+  findHost(r.root, isBackdrop).props['onPress']();
 }
 
 afterEach(() => {
@@ -163,7 +163,7 @@ describe('ChatLongPressSheet — item order', () => {
       'Send voice note',
       'Delete chat',
     ]);
-    closeSheet(r, colors.shade);
+    closeSheet(r);
   });
 
   it('keeps the order when every toggle reads its undo', () => {
@@ -179,7 +179,7 @@ describe('ChatLongPressSheet — item order', () => {
       'Send voice note',
       'Delete chat',
     ]);
-    closeSheet(r, colors.shade);
+    closeSheet(r);
   });
 });
 
@@ -190,17 +190,15 @@ describe('ChatLongPressSheet — dark mode', () => {
     showChatLongPressSheet(row({ chatId: 'c1', name: 'Night chat' }));
     update(r, <ChatLongPressSheet />);
     expect(() => findHost(r.root, byBackgroundColor(darkColors.paperRaised))).not.toThrow();
-    expect(() => findHost(r.root, byBackgroundColor(darkColors.shade))).not.toThrow();
     const title = findHost(r.root, (i) => i.type === 'Text' && i.children[0] === 'Night chat');
     expect((title.props['style'] as { color: string }).color).toBe(darkColors.ink);
-    closeSheet(r, darkColors.shade);
+    closeSheet(r);
   });
 });
 
 describe('ChatLongPressSheet — closed state', () => {
-  it('renders an invisible Modal (no content) until a row is shown', () => {
+  it('renders nothing until a row is shown', () => {
     const r = renderRN(<ChatLongPressSheet />);
-    // Modal stub renders nothing while `visible` is false.
     expect(r.toJSON()).toBeNull();
   });
 });

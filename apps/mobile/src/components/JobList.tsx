@@ -66,7 +66,7 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
         saveCachedJobs(r.jobs);
         setJobs(normalise(r.jobs as Array<Record<string, unknown>>));
       })
-      .catch((e: Error) => reportFailure('Load jobs', e))
+      .catch((e: Error) => reportFailure('load', e))
       .finally(() => setLoading(false));
   }, []);
 
@@ -80,7 +80,7 @@ export function JobList({ onOpen }: { onOpen: (jobId?: string) => void }): React
     setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: on } : j)));
     const p = on ? api.enableJob(job.id) : api.disableJob(job.id);
     void p.catch((e: Error) => {
-      reportFailure('Toggle', e);
+      reportFailure('toggle', e);
       setJobs((curr) => curr.map((j) => (j.id === job.id ? { ...j, enabled: !on } : j)));
     });
   };

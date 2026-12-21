@@ -17,7 +17,7 @@ async function copy(value: string): Promise<void> {
   try {
     await Clipboard.setStringAsync(value);
   } catch (error) {
-    reportFailure('Copy', error);
+    reportFailure('copy', error);
   }
 }
 

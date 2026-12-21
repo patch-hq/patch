@@ -220,7 +220,7 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
         label="Update"
         onPress={() =>
           onlineBehind.forEach(
-            (h) => void sendToHost(h.hostId, { type: 'host.update', hostId: h.hostId }, 'Update'),
+            (h) => void sendToHost(h.hostId, { type: 'host.update', hostId: h.hostId }, 'update'),
           )
         }
       />

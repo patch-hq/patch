@@ -2,11 +2,12 @@
 
 process.env.TZ = 'UTC';
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { formatReadAt, formatReset } from '../src/lib/usage';
 import { agoLabel, hostLabel, sendToHost } from '../src/components/settings/hostSend';
-import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
+import { __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts } from './testUtils/settingsFixtures';
 
 const send = vi.fn();
@@ -46,14 +47,12 @@ describe('sendToHost', () => {
   it('refuses when this phone has no server link, naming the link', () => {
     usePresenceStore.setState({ connection: 'offline' });
     expect(sendToHost('d1', { type: 'host.update', hostId: 'd1' }, 'Update')).toBe(false);
-    expect(__getLastAlert()?.message).toMatch(/no link to the server \(offline\)/);
+    expect(lastFailure()?.message).toMatch(/no link to the server \(offline\)/);
   });
 
   it('refuses an unknown host and names it by id', () => {
     expect(sendToHost('ghost', { type: 'host.update', hostId: 'ghost' }, 'Update')).toBe(false);
-    expect(__getLastAlert()?.message).toBe(
-      'ghost is offline (last seen never), so nothing was sent.',
-    );
+    expect(lastFailure()?.message).toBe('ghost is offline (last seen never), so nothing was sent.');
     expect(hostLabel('ghost')).toBe('ghost');
     expect(hostLabel('d1')).toBe('laptop');
   });

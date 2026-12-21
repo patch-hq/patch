@@ -183,6 +183,7 @@ export function CallStrip(): React.ReactElement | null {
       <View
         style={{
           flexDirection: 'row',
+          flexWrap: 'wrap',
           alignItems: 'center',
           gap: 8,
           minHeight: 52,
@@ -196,7 +197,7 @@ export function CallStrip(): React.ReactElement | null {
           <Text
             testID="call-title"
             numberOfLines={1}
-            style={{ ...textStyle, flex: 1, minWidth: 0, color: colors.ink2 }}
+            style={{ ...textStyle, flex: 1, minWidth: 96, color: colors.ink2 }}
           >
             {title}
           </Text>
@@ -206,7 +207,7 @@ export function CallStrip(): React.ReactElement | null {
             onPress={() => router.navigate(callChatHref(session.chatId))}
             accessibilityRole="link"
             accessibilityLabel={`Go to ${title}`}
-            style={{ flex: 1, minWidth: 0 }}
+            style={{ flex: 1, minWidth: 96 }}
           >
             <Text numberOfLines={1} style={{ ...textStyle, color: colors.ink }}>
               {title}
@@ -252,7 +253,7 @@ export function CallStrip(): React.ReactElement | null {
             {view.word}
           </Text>
         )}
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginLeft: 'auto' }}>
           {failed ? (
             <Round
               testID="call-retry"

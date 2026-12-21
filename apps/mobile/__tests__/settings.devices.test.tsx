@@ -5,6 +5,7 @@
 // the push-registration count. Plus the Voice devices rows Settings → Voice calls
 // shows, and adding one.
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePreferencesStore } from '@patch/client';
 import type { LinkedDevice } from '@patch/client';
 import React from 'react';
@@ -29,7 +30,7 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { __getLastAlert, __clearLastAlert, __setColorScheme } from './stubs/react-native';
+import { __clearLastAlert, __setColorScheme } from './stubs/react-native';
 import { parsePairingUri } from '@patch/wire';
 import { setRoute } from '../src/config';
 import { seedSettings, settingsFixture, putSettings } from './testUtils/settingsFixtures';
@@ -258,10 +259,9 @@ describe('Linked devices', () => {
       findHost(r.root, byTestId('device-revoke-desk')).props.onPress();
       await flush();
     });
-    expect(__getLastAlert()).toEqual({
+    expect(lastFailure()).toEqual({
       title: 'Revoke failed',
       message: 'HTTP 403',
-      buttons: undefined,
     });
     expect(api.settings).not.toHaveBeenCalled();
     expect(findHost(r.root, byTestId('device-desk'))).toBeTruthy();

@@ -52,7 +52,7 @@ function IssueRow({ host, issue }: { host: HostPresence; issue: HostIssue }): Re
   const { fix } = issue;
   const run = (): void => {
     if (fix?.kind === 'update') {
-      sendToHost(host.hostId, { type: 'host.update', hostId: host.hostId }, 'Update');
+      sendToHost(host.hostId, { type: 'host.update', hostId: host.hostId }, 'update');
     } else if (fix?.kind === 'install-backend') {
       sendToHost(
         host.hostId,
@@ -62,7 +62,7 @@ function IssueRow({ host, issue }: { host: HostPresence; issue: HostIssue }): Re
           backendId: fix.backendId,
           reinstall: true,
         },
-        'Install',
+        'install',
       );
     }
   };
@@ -92,12 +92,12 @@ function NameRow({ host, name }: { host: HostPresence; name: string }): React.Re
   const commit = (): void => {
     const next = draft.trim();
     if (next.length === 0) {
-      reportFailure('Rename', 'A host name cannot be empty.');
+      reportFailure('rename', 'A host name cannot be empty.');
       setDraft(name);
       return;
     }
     if (next === name) return;
-    if (!sendToHost(hostId, { type: 'host.rename', hostId, hostName: next }, 'Rename')) {
+    if (!sendToHost(hostId, { type: 'host.rename', hostId, hostName: next }, 'rename')) {
       setDraft(name);
     }
   };
@@ -166,7 +166,7 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
                         void sendToHost(
                           hostId,
                           { type: 'host.component_remove', hostId, componentId: c.id },
-                          'Remove',
+                          'remove',
                         ),
                     })
                   }
@@ -180,7 +180,7 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
                     void sendToHost(
                       hostId,
                       { type: 'host.component_install', hostId, componentId: c.id },
-                      'Install',
+                      'install',
                     )
                   }
                 />
@@ -245,7 +245,7 @@ function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
         e instanceof ApiError && e.status === 404
           ? `${name} is not on this account any more.`
           : (e as Error).message;
-      reportFailure('Remove', message);
+      reportFailure('remove', message);
       setBusy(false);
     }
   };
@@ -258,7 +258,7 @@ function RemoveHost({ host }: { host: HostPresence }): React.ReactElement {
       try {
         home = (await api.managerHome()).hostId;
       } catch (e) {
-        reportFailure('Remove', e);
+        reportFailure('remove', e);
         return;
       }
       if (home === host.hostId) {

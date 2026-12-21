@@ -120,7 +120,7 @@ export function AccountDevice(): React.ReactElement {
   const deactivate = async (): Promise<void> => {
     const failure = await deactivateThisDevice();
     router.replace('/pair');
-    if (failure !== null) reportFailure('Revoke', failure);
+    if (failure !== null) reportFailure('revoke', failure);
   };
 
   return (

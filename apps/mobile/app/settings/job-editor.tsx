@@ -105,7 +105,7 @@ export default function JobEditor(): React.ReactElement {
       const result = await api.runJob(draft.base?.id ?? '');
       inform('Run now', `Status: ${result.status}`);
     } catch (e) {
-      reportFailure('Run now', e);
+      reportFailure('run', e);
     } finally {
       setRunning(false);
     }
@@ -141,7 +141,7 @@ export default function JobEditor(): React.ReactElement {
         void api
           .deleteJob(draft.base?.id ?? '')
           .then(() => router.back())
-          .catch((e: Error) => reportFailure('Delete', e));
+          .catch((e: Error) => reportFailure('delete', e));
       },
     });
   };

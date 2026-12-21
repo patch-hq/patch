@@ -7,6 +7,7 @@
 // addressed to that one host and refused up front, naming it, when it cannot
 // hear it.
 
+import { lastFailure } from './helpers/errorTitle';
 import { usePresenceStore, type HostPresence } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -447,7 +448,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       await actAsync(() => input().props.onChangeText('  '));
       expect(findHost(r.root, byTestId('host-h1-rename-save')).props.disabled).toBe(true);
       await actAsync(() => input().props.onSubmitEditing());
-      expect(__getLastAlert()).toMatchObject({
+      expect(lastFailure()).toMatchObject({
         title: 'Rename failed',
         message: 'A host name cannot be empty.',
       });
@@ -536,7 +537,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
         findHost(r.root, byTestId('host-h1-component-kokoro-install')).props.onPress(),
       );
       expect(wsMock.send).not.toHaveBeenCalled();
-      expect(__getLastAlert()?.title).toBe('Install failed');
+      expect(lastFailure()?.title).toBe('Install failed');
     });
 
     it('Remove asks first; Cancel sends nothing, Remove sends host.component_remove', async () => {
@@ -648,7 +649,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       expect(usePresenceStore.getState().hosts.h1).toBeUndefined();
       // Only that host.
       expect(usePresenceStore.getState().hosts.h2).toBeDefined();
-      expect(__getLastAlert()?.title).not.toBe('Remove failed');
+      expect(lastFailure()?.title).not.toBe('Remove failed');
     });
 
     it('shows Removing… and cannot be pressed twice while the request is out', async () => {
@@ -678,7 +679,7 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
-      expect(__getLastAlert()).toMatchObject({
+      expect(lastFailure()).toMatchObject({
         title: 'Remove failed',
         message: 'laptop is not on this account any more.',
       });
@@ -695,13 +696,13 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
-      expect(__getLastAlert()).toMatchObject({ title: 'Remove failed', message: 'HTTP 500: boom' });
+      expect(lastFailure()).toMatchObject({ title: 'Remove failed', message: 'HTTP 500: boom' });
       expect(usePresenceStore.getState().hosts.h1).toBeDefined();
       vi.mocked(api.removeHost).mockRejectedValue(new Error('Network request failed'));
       await askToRemove(r);
       await pressAlertButton('Remove');
       await flush();
-      expect(__getLastAlert()?.message).toBe('Network request failed');
+      expect(lastFailure()?.message).toBe('Network request failed');
     });
 
     // spec/06 § Changing home: the Manager never moves by itself.

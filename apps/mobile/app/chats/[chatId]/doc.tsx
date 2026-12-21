@@ -155,7 +155,7 @@ export default function ChatDoc(): React.ReactElement {
         setLoaded({ path: loaded.path, saved: draft });
         setNotice('Host offline — will save when it reconnects');
       } catch (e) {
-        reportFailure('Save', e);
+        reportFailure('save', e);
       } finally {
         setSaving(false);
       }
@@ -186,7 +186,7 @@ export default function ChatDoc(): React.ReactElement {
       // A save is a new version: show the history it just made.
       setView(await api.getDoc(chatId, loaded.path));
     } catch (e) {
-      reportFailure('Save', e);
+      reportFailure('save', e);
     } finally {
       setSaving(false);
     }
@@ -209,7 +209,7 @@ export default function ChatDoc(): React.ReactElement {
         }
       } catch (e) {
         if (isHostOffline(e)) setNotice('Host offline');
-        else reportFailure('Action', e);
+        else reportFailure('run', e);
       }
     })();
   };
@@ -273,7 +273,7 @@ export default function ChatDoc(): React.ReactElement {
       setExportWarnings(out.warnings);
     } catch (e) {
       if (isHostOffline(e)) setNotice('Host offline');
-      else reportFailure('Export', e);
+      else reportFailure('export', e);
     }
   };
 

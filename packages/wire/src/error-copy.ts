@@ -108,6 +108,10 @@ const FAILED_VERBS = [
   'sign out',
   'change screen control',
   'open System Settings',
+  'export',
+  'load',
+  'toggle',
+  'save settings',
 ] as const;
 
 export type FailedVerb = (typeof FAILED_VERBS)[number];

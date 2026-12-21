@@ -1,8 +1,10 @@
 // The app's system dialogs: one wording for a failure, one shape for a destructive question.
 
+import { lastFailure } from './helpers/errorTitle';
 import { describe, it, expect, vi } from 'vitest';
 import { confirm, confirmDestructive, inform, reportFailure } from '../src/lib/dialogs';
 import { __getLastAlert } from './stubs/react-native';
+import { lastFailure } from './helpers/errorTitle';
 
 const __pressAlertButton = (text: string): void =>
   __getLastAlert()
@@ -10,14 +12,17 @@ const __pressAlertButton = (text: string): void =>
     ?.onPress?.();
 
 describe('reportFailure', () => {
-  it('names what failed and shows the error message', () => {
+  it('raises a "<Verb> failed" toast carrying the error message', () => {
     reportFailure('revoke', new Error('nope'));
-    expect(__getLastAlert()).toMatchObject({ title: 'Revoke failed', message: 'nope' });
+    expect(lastFailure()).toEqual({ title: 'Revoke failed', message: 'nope' });
   });
 
   it('takes a plain string as the message', () => {
-    reportFailure('Rename', 'A host name cannot be empty.');
-    expect(__getLastAlert()).toMatchObject({ message: 'A host name cannot be empty.' });
+    reportFailure('rename', 'A host name cannot be empty.');
+    expect(lastFailure()).toEqual({
+      title: 'Rename failed',
+      message: 'A host name cannot be empty.',
+    });
   });
 });
 
