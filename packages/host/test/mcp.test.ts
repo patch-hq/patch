@@ -53,53 +53,52 @@ describe('udsRequest — raw UDS transport edge cases', () => {
 describe('runPatchToolsServerStdio', () => {
   const savedEnv: Record<string, string | undefined> = {
     PATCH_CHAT_ID: process.env['PATCH_CHAT_ID'],
-    PATCH_DAEMON_SOCKET: process.env['PATCH_DAEMON_SOCKET'],
-    PATCH_DAEMON_LOCAL_KEY: process.env['PATCH_DAEMON_LOCAL_KEY'],
+    PATCH_HOST_SOCKET: process.env['PATCH_HOST_SOCKET'],
+    PATCH_HOST_LOCAL_KEY: process.env['PATCH_HOST_LOCAL_KEY'],
   };
 
   beforeEach(() => {
     // The host always sets this for the children it starts; the individual
     // cases below override it to assert the missing-var failures.
-    process.env['PATCH_DAEMON_LOCAL_KEY'] = LOCAL_KEY;
+    process.env['PATCH_HOST_LOCAL_KEY'] = LOCAL_KEY;
   });
   afterEach(() => {
-    if (savedEnv['PATCH_DAEMON_LOCAL_KEY'] === undefined)
-      delete process.env['PATCH_DAEMON_LOCAL_KEY'];
-    else process.env['PATCH_DAEMON_LOCAL_KEY'] = savedEnv['PATCH_DAEMON_LOCAL_KEY'];
+    if (savedEnv['PATCH_HOST_LOCAL_KEY'] === undefined) delete process.env['PATCH_HOST_LOCAL_KEY'];
+    else process.env['PATCH_HOST_LOCAL_KEY'] = savedEnv['PATCH_HOST_LOCAL_KEY'];
   });
 
   // A child with no key was not started by a host, and every call it made
   // would be refused. Failing here puts the reason where it is legible.
-  it('throws when PATCH_DAEMON_LOCAL_KEY is missing (NO FALLBACK)', async () => {
+  it('throws when PATCH_HOST_LOCAL_KEY is missing (NO FALLBACK)', async () => {
     process.env['PATCH_CHAT_ID'] = 'some-chat';
-    process.env['PATCH_DAEMON_SOCKET'] = '/tmp/does-not-matter.sock';
-    delete process.env['PATCH_DAEMON_LOCAL_KEY'];
-    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_DAEMON_LOCAL_KEY/);
+    process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
+    delete process.env['PATCH_HOST_LOCAL_KEY'];
+    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_LOCAL_KEY/);
   });
 
   it('throws when PATCH_CHAT_ID is missing (NO FALLBACK)', async () => {
     delete process.env['PATCH_CHAT_ID'];
-    process.env['PATCH_DAEMON_SOCKET'] = '/tmp/does-not-matter.sock';
+    process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
     try {
       await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_CHAT_ID/);
     } finally {
       if (savedEnv['PATCH_CHAT_ID'] === undefined) delete process.env['PATCH_CHAT_ID'];
       else process.env['PATCH_CHAT_ID'] = savedEnv['PATCH_CHAT_ID'];
-      if (savedEnv['PATCH_DAEMON_SOCKET'] === undefined) delete process.env['PATCH_DAEMON_SOCKET'];
-      else process.env['PATCH_DAEMON_SOCKET'] = savedEnv['PATCH_DAEMON_SOCKET'];
+      if (savedEnv['PATCH_HOST_SOCKET'] === undefined) delete process.env['PATCH_HOST_SOCKET'];
+      else process.env['PATCH_HOST_SOCKET'] = savedEnv['PATCH_HOST_SOCKET'];
     }
   });
 
   it('throws when the host socket env is missing (NO FALLBACK)', async () => {
     process.env['PATCH_CHAT_ID'] = 'some-chat';
-    delete process.env['PATCH_DAEMON_SOCKET'];
+    delete process.env['PATCH_HOST_SOCKET'];
     try {
       await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_SOCKET/);
     } finally {
       if (savedEnv['PATCH_CHAT_ID'] === undefined) delete process.env['PATCH_CHAT_ID'];
       else process.env['PATCH_CHAT_ID'] = savedEnv['PATCH_CHAT_ID'];
-      if (savedEnv['PATCH_DAEMON_SOCKET'] === undefined) delete process.env['PATCH_DAEMON_SOCKET'];
-      else process.env['PATCH_DAEMON_SOCKET'] = savedEnv['PATCH_DAEMON_SOCKET'];
+      if (savedEnv['PATCH_HOST_SOCKET'] === undefined) delete process.env['PATCH_HOST_SOCKET'];
+      else process.env['PATCH_HOST_SOCKET'] = savedEnv['PATCH_HOST_SOCKET'];
     }
   });
 
@@ -129,7 +128,7 @@ describe('runPatchToolsServerStdio', () => {
       res.end(req.url === '/internal/browser/tabs' ? '{"tabs":[]}' : '{}');
     });
     await new Promise<void>((resolve) => host.listen(socketPath, resolve));
-    process.env['PATCH_DAEMON_SOCKET'] = socketPath;
+    process.env['PATCH_HOST_SOCKET'] = socketPath;
     try {
       await runPatchToolsServerStdio();
       expect(startSpy).toHaveBeenCalledTimes(1);
@@ -141,8 +140,8 @@ describe('runPatchToolsServerStdio', () => {
       closeSpy.mockRestore();
       if (savedEnv['PATCH_CHAT_ID'] === undefined) delete process.env['PATCH_CHAT_ID'];
       else process.env['PATCH_CHAT_ID'] = savedEnv['PATCH_CHAT_ID'];
-      if (savedEnv['PATCH_DAEMON_SOCKET'] === undefined) delete process.env['PATCH_DAEMON_SOCKET'];
-      else process.env['PATCH_DAEMON_SOCKET'] = savedEnv['PATCH_DAEMON_SOCKET'];
+      if (savedEnv['PATCH_HOST_SOCKET'] === undefined) delete process.env['PATCH_HOST_SOCKET'];
+      else process.env['PATCH_HOST_SOCKET'] = savedEnv['PATCH_HOST_SOCKET'];
     }
   });
 });

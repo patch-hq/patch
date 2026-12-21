@@ -7,7 +7,7 @@ import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useViewPositionStore } from '../stores/viewPositionStore.js';
-import { LAYOUT_KEY, LAYOUT_KEY_V2, LAYOUT_KEY_V3, loadLayout, saveLayout } from './persist.js';
+import { loadLayout, saveLayout } from './persist.js';
 import { LayoutCorruptError } from './read.js';
 import { APP_BASE, startUrlOutput } from './url.js';
 
@@ -70,12 +70,7 @@ export function bootLayout(loc: Pick<Location, 'pathname' | 'search'> = location
   const { pathname, searchParams } = new URL(path, 'http://patch.local');
   if (isBarePath(pathname)) return () => {};
   const tabWindow = searchParams.get('tabWindow') === '1';
-  const migrating =
-    !tabWindow &&
-    !localStorage.getItem(LAYOUT_KEY) &&
-    (!!localStorage.getItem(LAYOUT_KEY_V3) || !!localStorage.getItem(LAYOUT_KEY_V2));
   useLayoutStore.getState().load(tabWindow ? emptyLayout() : readSaved());
-  if (migrating) saveLayout(localStorage, useLayoutStore.getState());
   if (pathname !== '/') {
     // The address is a choice: the other surfaces' launch snapshot (spec/05 § Handover) is for a launch without one.
     useViewPositionStore.setState({ launchTarget: true });

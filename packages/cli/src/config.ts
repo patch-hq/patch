@@ -1,8 +1,8 @@
 // CLI configuration loader.
 //
 // Reads ~/.patch/config.json (server URL, default folder, voice prefs) and
-// falls back to the host's machine.json serverUrl, and allows env overrides via PATCH_SERVER_URL / PATCH_DAEMON_SOCKET /
-// PATCH_DAEMON_LOCAL_KEY. NO FALLBACKS: a malformed config crashes loud.
+// falls back to the host's machine.json serverUrl, and allows env overrides via PATCH_SERVER_URL / PATCH_HOST_SOCKET /
+// PATCH_HOST_LOCAL_KEY. NO FALLBACKS: a malformed config crashes loud.
 
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -119,7 +119,7 @@ export function loadConfig(): ResolvedConfig {
 
   // Host socket auto-detection: env override > default path if it exists
   // and is reachable as a socket.
-  const envSocket = process.env.PATCH_HOST_SOCKET ?? process.env.PATCH_DAEMON_SOCKET;
+  const envSocket = process.env.PATCH_HOST_SOCKET;
   let hostSocket: string | null = null;
   if (envSocket && envSocket.length > 0) {
     hostSocket = envSocket;
@@ -139,7 +139,7 @@ export function loadConfig(): ResolvedConfig {
   // first only because the host puts it in the environment of the children it
   // starts, which is the same value — it is not a way to configure the key,
   // and nothing but the host may set it (spec/02 § Control IPC).
-  const envLocalKey = process.env.PATCH_DAEMON_LOCAL_KEY;
+  const envLocalKey = process.env.PATCH_HOST_LOCAL_KEY;
   let daemonLocalKey: string | null =
     envLocalKey !== undefined && envLocalKey.length > 0 ? envLocalKey : null;
   if (daemonLocalKey === null) {

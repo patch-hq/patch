@@ -180,7 +180,7 @@ async function bootStack(work: string): Promise<Stack> {
       PATCH_HOME: patchHome,
       PATCH_SERVER_WS_URL: `ws://127.0.0.1:${SERVER_PORT}/ws`,
       PATCH_SERVER_URL: `http://127.0.0.1:${SERVER_PORT}`,
-      PATCH_DAEMON_LOCAL_KEY: 'e2e-local-key',
+      PATCH_HOST_LOCAL_KEY: 'e2e-local-key',
       PATCH_DAEMON_HEALTHZ_PORT: String(HEALTHZ_PORT),
       PATCH_DAEMON_AUDIO_PORT: String(AUDIO_PORT),
       SDK_BACKEND: 'real',

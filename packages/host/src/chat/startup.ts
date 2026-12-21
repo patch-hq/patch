@@ -314,13 +314,12 @@ export class Startup {
     // RESUME and must carry a sessionId (F1).
     for (const m of metas) this.hydratedFromDisk.add(m.chatId);
     for (const m of metas) this.stampMissingPermissionMode(m.chatId);
-    // Seq resumes above everything any store remembers (spec/02-host.md § Sequence durability); opening the log repairs a torn last record and closes a turn the previous process never ended.
+    // Seq resumes above the meta mirror and the log; opening the log repairs a torn last record and closes a turn the previous process never ended.
     const repaired: Array<{ chatId: string; droppedBytes: number }> = [];
     for (const m of metas) {
       const state = this.host.chatState.get(m.chatId);
       if (!state) continue;
-      const persisted = this.host.metaStore.readSeq(m.chatId);
-      const floor = Math.max(state.nextSeq, persisted ?? 0);
+      const floor = state.nextSeq;
       try {
         // A turn the log holds open is left for restart resume: one whose runner
         // survived is carried on, any other is closed there as interrupted.

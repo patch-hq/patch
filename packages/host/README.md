@@ -7,7 +7,7 @@ surfaces:
 
 | Surface             | Bind                                                                                                | Auth                                                                           | Used by                      |
 | ------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------- |
-| Loopback HTTP (UDS) | `~/.patch/daemon.sock`                                                                              | `Bearer <PATCH_DAEMON_LOCAL_KEY>` (same-host CLI)                              | `patch list` / `patch stop`  |
+| Loopback HTTP (UDS) | `~/.patch/host.sock`                                                                                | `Bearer <PATCH_HOST_LOCAL_KEY>` (same-host CLI)                                | `patch list` / `patch stop`  |
 | Healthz (TCP)       | `:3001/healthz`                                                                                     | none — public to the local network only                                        | docker compose healthcheck   |
 | Audio WSS (TCP)     | `ws://127.0.0.1:3003/audio/<sessionId>`, loopback only; the server reaches it through the host link | one-shot voice token (account-key signature, 5-min expiry, JTI replay-guarded) | the host's own tunnel bridge |
 
@@ -252,7 +252,7 @@ the action layer).
 
 ```
 ~/.patch/
-  daemon.sock              # UDS for control HTTP
+  host.sock              # UDS for control HTTP
   daemon.key               # signed host credential, mode 0600
   chats/
     <chatId>/
@@ -266,19 +266,19 @@ the action layer).
 
 ## Environment
 
-| Var                         | Required                    | Purpose                                                                                                                      |
-| --------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `PATCH_DAEMON_LOCAL_KEY`    | yes                         | Bearer for the UDS HTTP `/chats*` endpoints.                                                                                 |
-| `PATCH_DAEMON_SOCKET`       | no (`~/.patch/daemon.sock`) | UDS path.                                                                                                                    |
-| `PATCH_HOME`                | no (`~/.patch`)             | Override host-local state root (test hook).                                                                                  |
-| `PATCH_DAEMON_HEALTHZ_PORT` | no (off)                    | TCP /healthz port; unset opens no TCP port (socket only). Docker sets it.                                                    |
-| `PATCH_DAEMON_HEALTHZ_HOST` | no (`127.0.0.1`)            | TCP /healthz host.                                                                                                           |
-| `PATCH_DAEMON_WS_PORT`      | no (`3002`)                 | TCP server-daemon WS port.                                                                                                   |
-| `PATCH_DAEMON_WS_HOST`      | no (`0.0.0.0`)              | TCP server-daemon WS host.                                                                                                   |
-| `SDK_BACKEND`               | **yes** (no default)        | `mock` (unit tests / normal build rounds) or `real` (dev + integration round). No silent default — boot fails loud if unset. |
-| `CLAUDE_CREDENTIALS_PATH`   | no                          | Override path to the Claude OAuth credentials file (`~/.claude/.credentials.json`; test/headless hook).                      |
-| `CLAUDE_CODE_OAUTH_TOKEN`   | no                          | Explicit OAuth token (headless/CI); takes precedence over the file/Keychain.                                                 |
-| `LOG_LEVEL`                 | no (`info`)                 | pino log level.                                                                                                              |
+| Var                         | Required                  | Purpose                                                                                                                      |
+| --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `PATCH_HOST_LOCAL_KEY`      | yes                       | Bearer for the UDS HTTP `/chats*` endpoints.                                                                                 |
+| `PATCH_HOST_SOCKET`         | no (`~/.patch/host.sock`) | UDS path.                                                                                                                    |
+| `PATCH_HOME`                | no (`~/.patch`)           | Override host-local state root (test hook).                                                                                  |
+| `PATCH_DAEMON_HEALTHZ_PORT` | no (off)                  | TCP /healthz port; unset opens no TCP port (socket only). Docker sets it.                                                    |
+| `PATCH_DAEMON_HEALTHZ_HOST` | no (`127.0.0.1`)          | TCP /healthz host.                                                                                                           |
+| `PATCH_DAEMON_WS_PORT`      | no (`3002`)               | TCP server-daemon WS port.                                                                                                   |
+| `PATCH_DAEMON_WS_HOST`      | no (`0.0.0.0`)            | TCP server-daemon WS host.                                                                                                   |
+| `SDK_BACKEND`               | **yes** (no default)      | `mock` (unit tests / normal build rounds) or `real` (dev + integration round). No silent default — boot fails loud if unset. |
+| `CLAUDE_CREDENTIALS_PATH`   | no                        | Override path to the Claude OAuth credentials file (`~/.claude/.credentials.json`; test/headless hook).                      |
+| `CLAUDE_CODE_OAUTH_TOKEN`   | no                        | Explicit OAuth token (headless/CI); takes precedence over the file/Keychain.                                                 |
+| `LOG_LEVEL`                 | no (`info`)               | pino log level.                                                                                                              |
 
 ## Claude OAuth
 
@@ -305,7 +305,7 @@ auth (per spec/02 "Daemon, MCP child, and `claude` query all run as the
 same user on the same host").
 
 The bin entry is `dist/bin/patch-tools-server.js`. The SDK launches it
-with `PATCH_CHAT_ID` and `PATCH_DAEMON_SOCKET` baked into env so the
+with `PATCH_CHAT_ID` and `PATCH_HOST_SOCKET` baked into env so the
 child knows its identity at boot — no header parsing per spec.
 
 `node patch-tools-server.js --probe` lists registered tools and exits

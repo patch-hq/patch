@@ -188,11 +188,8 @@ export const LogRecordBody = z.discriminatedUnion('k', [
       records: z.number().int().nonnegative(),
     })
     .strict(),
-  /**
-   * First record of every log. Seqs below `legacyUpTo` were emitted before the
-   * log existed and live only in the harness transcript.
-   */
-  z.object({ k: z.literal('log.start'), legacyUpTo: z.number().int().nonnegative() }).strict(),
+  /** First record of every log. Not strict: records already on disk carry a `legacyUpTo` that is ignored. */
+  z.object({ k: z.literal('log.start') }),
 ]);
 export type LogRecordBody = z.infer<typeof LogRecordBody>;
 

@@ -624,7 +624,7 @@ async function bootMain(
   const savedEnv: Record<string, string | undefined> = {};
   const env: Record<string, string | undefined> = {
     PATCH_HOME: home,
-    PATCH_DAEMON_SOCKET: join(home, 'daemon.sock'),
+    PATCH_HOST_SOCKET: join(home, 'host.sock'),
     PATCH_DAEMON_HEALTHZ_PORT: String(healthzPort),
     PATCH_DAEMON_HEALTHZ_HOST: '127.0.0.1',
     PATCH_SERVER_WS_URL: fakeServer.url,
@@ -2021,7 +2021,7 @@ describe('src/index.ts main() — full host boot', () => {
     process.chdir(hostCwd);
     setEnv({
       PATCH_HOME: home,
-      PATCH_DAEMON_SOCKET: join(home, 'daemon.sock'),
+      PATCH_HOST_SOCKET: join(home, 'host.sock'),
       PATCH_DAEMON_HEALTHZ_PORT: String(healthzPort),
       PATCH_DAEMON_HEALTHZ_HOST: '127.0.0.1',
       PATCH_SERVER_WS_URL: fakeServer.url,
@@ -2046,7 +2046,7 @@ describe('src/index.ts main() — full host boot', () => {
       // fresh home and a fresh port.
       setEnv({
         PATCH_HOME: secondHome,
-        PATCH_DAEMON_SOCKET: join(secondHome, 'daemon.sock'),
+        PATCH_HOST_SOCKET: join(secondHome, 'host.sock'),
         PATCH_DAEMON_HEALTHZ_PORT: String(await freePort()),
       });
       const payload = Buffer.from(JSON.stringify({ notSub: 'x' }), 'utf8').toString('base64url');
@@ -2069,7 +2069,7 @@ describe('src/index.ts main() — full host boot', () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-dupe-home-'));
     const hostCwd = mkdtempSync(join(tmpdir(), 'patch-dupe-cwd-'));
     const fakeServer = await startFakeServer();
-    const socketPath = join(home, 'daemon.sock');
+    const socketPath = join(home, 'host.sock');
     const holder = createServer();
     await new Promise<void>((r) => holder.listen(0, '127.0.0.1', () => r()));
     const healthzPort = (holder.address() as AddressInfo).port;
@@ -2079,7 +2079,7 @@ describe('src/index.ts main() — full host boot', () => {
     const previousCwd = process.cwd();
     const env: Record<string, string> = {
       PATCH_HOME: home,
-      PATCH_DAEMON_SOCKET: socketPath,
+      PATCH_HOST_SOCKET: socketPath,
       PATCH_DAEMON_HEALTHZ_PORT: String(healthzPort),
       PATCH_DAEMON_HEALTHZ_HOST: '127.0.0.1',
       PATCH_SERVER_WS_URL: fakeServer.url,
@@ -2558,8 +2558,8 @@ describe('src/index.ts main() — full host boot', () => {
     // Case 1: the socket's parent directory doesn't exist yet (a fresh
     // PATCH_HOME nested under a dir that hasn't been created).
     const home = mkdtempSync(join(tmpdir(), 'patch-sockdir-home-'));
-    const nestedSocketPath = join(home, 'nested', 'sub', 'daemon.sock');
-    const bootNested = await bootMain({ PATCH_DAEMON_SOCKET: nestedSocketPath });
+    const nestedSocketPath = join(home, 'nested', 'sub', 'host.sock');
+    const bootNested = await bootMain({ PATCH_HOST_SOCKET: nestedSocketPath });
     expect(existsSync(nestedSocketPath)).toBe(true);
     await bootNested.cleanup();
 
@@ -2574,7 +2574,7 @@ describe('src/index.ts main() — full host boot', () => {
     const staleServer = createServer();
     await new Promise<void>((resolve) => staleServer.listen(socketPath, () => resolve()));
     expect(existsSync(socketPath)).toBe(true);
-    const bootStale = await bootMain({ PATCH_DAEMON_SOCKET: socketPath });
+    const bootStale = await bootMain({ PATCH_HOST_SOCKET: socketPath });
     await bootStale.cleanup();
     await new Promise<void>((resolve) => staleServer.close(() => resolve()));
 
@@ -2582,7 +2582,7 @@ describe('src/index.ts main() — full host boot', () => {
     // boot refuses to silently delete an unrelated file and throws loudly.
     const regularFilePath = join(home, 'not-a-socket');
     writeFileSync(regularFilePath, 'just a regular file');
-    await expect(bootMain({ PATCH_DAEMON_SOCKET: regularFilePath })).rejects.toThrow(
+    await expect(bootMain({ PATCH_HOST_SOCKET: regularFilePath })).rejects.toThrow(
       /Refusing to remove non-socket file/,
     );
 

@@ -42,7 +42,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     logger: silent,
   });
   const jobs = new MemoryJobsStore();
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let app: any;
@@ -692,7 +692,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
     logger: silent,
   });
   const jobs = new MemoryJobsStore();
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
 
   const calls: unknown[] = [];
   const sessionCalls: unknown[] = [];
@@ -862,7 +862,7 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
     emit: () => undefined,
     logger: silent,
   });
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
   const calls: unknown[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let app: any;
@@ -945,7 +945,7 @@ describe('timer tools — full MCP round-trip through the shared timers request'
     emit: () => undefined,
     logger: silent,
   });
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
   const asked: unknown[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let app: any;
@@ -1032,7 +1032,7 @@ describe('screen tools — full MCP round-trip through the shared screens reques
     emit: () => undefined,
     logger: silent,
   });
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
   const asked: unknown[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let app: any;

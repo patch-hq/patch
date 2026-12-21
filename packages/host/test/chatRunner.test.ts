@@ -1385,7 +1385,7 @@ describe('Host ChatRunner', () => {
       mcpServer: {
         command: '/usr/bin/node',
         args: ['/tmp/mcp.js'],
-        env: { PATCH_DAEMON_SOCKET: '/tmp/sock' },
+        env: { PATCH_HOST_SOCKET: '/tmp/sock' },
       },
     });
     sdk.enqueue([{ type: 'result', sessionId: 'sess-A' }]);
@@ -1393,7 +1393,7 @@ describe('Host ChatRunner', () => {
     await new Promise((r) => setTimeout(r, 20));
     const opts = sdk.lastOptions();
     expect(opts?.mcpServer?.env).toMatchObject({
-      PATCH_DAEMON_SOCKET: '/tmp/sock',
+      PATCH_HOST_SOCKET: '/tmp/sock',
       PATCH_CHAT_ID: chatId,
     });
   });
@@ -3413,7 +3413,7 @@ describe('Host ChatRunner', () => {
       const logDir = join(home, 'chats', chatId);
       mkdirSync(logDir, { recursive: true });
       const records = [
-        { v: 1, seq: 0, at: 1, branchId, rec: { k: 'log.start', legacyUpTo: 0 } },
+        { v: 1, seq: 0, at: 1, branchId, rec: { k: 'log.start' } },
         // Not a chat.message at all -> the `ev.type !== 'chat.message'` continue.
         {
           v: 1,

@@ -47,7 +47,7 @@ describe('patch_job_create / patch_job_update carry a cron timezone', () => {
     logger: silent,
   });
   const jobs = new MemoryJobsStore();
-  const socketPath = join(home, 'daemon.sock');
+  const socketPath = join(home, 'host.sock');
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let app: any;

@@ -94,7 +94,7 @@ The last tab row of the top-right group ends with a New group button (a split-vi
 
 Below 768px, where the sidebar is a drawer, the card drops its margin, border and rounding and fills the window edge to edge, and New group is not drawn. There is one group, so the swap rule (§ Opening things) is the only visible change.
 
-The whole tree — groups, sizes, workspaces with their tabs, the focused group, the Back/Forward list — persists per user in `localStorage` (`patch.layout.v4`). Older payloads (v3, v2) are converted on first load: each group's active tab picks its subject, a group with no free subject merges into the one that owns it, and per-tab histories are not carried, so Back starts empty. The saved layout is re-derivable, so a payload that cannot be read or breaks the model's invariants is logged with its raw value, reported once as an error saying the saved tab layout was reset, and the app starts with one new-chat group. A detached tab window (§ New windows) starts with one group holding only what it was opened for and persists nothing.
+The whole tree — groups, sizes, workspaces with their tabs, the focused group, the Back/Forward list — persists per user in `localStorage` (`patch.layout.v4`). The saved layout is re-derivable, so a payload that cannot be read or breaks the model's invariants is logged with its raw value, reported once as an error saying the saved tab layout was reset, and the app starts with one new-chat group. A detached tab window (§ New windows) starts with one group holding only what it was opened for and persists nothing.
 
 ## Panes and tabs
 

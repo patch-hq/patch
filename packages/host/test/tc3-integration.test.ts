@@ -55,7 +55,7 @@ async function startHost(): Promise<HostStack> {
   const home = mkTmp('tc3d-home-');
   const cwd = mkTmp('tc3d-cwd-');
   const sockDir = mkTmp('tc3d-sock-');
-  const socketPath = join(sockDir, 'daemon.sock');
+  const socketPath = join(sockDir, 'host.sock');
 
   const upstream: WireEvent[] = [];
   const capturedPrompts: string[] = [];
@@ -187,7 +187,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     const home = mkTmp('tc3d-home-');
     const cwd = mkTmp('tc3d-cwd-');
     const sockDir = mkTmp('tc3d-sock-');
-    const socketPath = join(sockDir, 'daemon.sock');
+    const socketPath = join(sockDir, 'host.sock');
     const metaStore = createMetaStore(home);
     const capturedPrompts: string[] = [];
     const upstream: WireEvent[] = [];

@@ -34,7 +34,7 @@ describe('control HTTP', () => {
 
   it('UDS socket is chmod 0600 after listen', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'patch-uds-mode-'));
-    const sock = join(dir, 'daemon.sock');
+    const sock = join(dir, 'host.sock');
     const app = await buildControl(testControlDeps());
     try {
       await app.listen({ path: sock });

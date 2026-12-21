@@ -337,7 +337,7 @@ describe('G1-15: attach path renders the existing wire stream (real PatchWsClien
     client.sendInput({ chatId, message: '[[tool]] first turn', localId: 'H1' });
     await settled(1);
     const before = readLog();
-    expect(before[0]!.rec).toEqual({ k: 'log.start', legacyUpTo: 0 });
+    expect(before[0]!.rec).toEqual({ k: 'log.start' });
     expect(before.map((r) => r.rec.k)).toEqual([
       'log.start',
       'turn.start',

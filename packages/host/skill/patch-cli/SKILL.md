@@ -15,7 +15,7 @@ to (`spec/17-cli.md` § Skill).
 1. **Always pass `--json`.** Human-readable output is for humans; it is not a
    stable contract. Every command accepts `--json` and emits one JSON document.
 2. **The default host is this host.** A command with no `--host` acts on the
-   host running here, over its local Unix socket at `~/.patch/daemon.sock`.
+   host running here, over its local Unix socket at `~/.patch/host.sock`.
    Naming another host with `--host` routes through the server instead.
 3. **`<id>` takes a unique prefix.** Chat and job ids are ULIDs; any unambiguous
    prefix works.

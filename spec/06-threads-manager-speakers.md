@@ -55,7 +55,7 @@ another folder instead, § Manager prompt and folder):
 
 These are absolute paths on the home host, resolved from that user's `HOME` and
 nothing else. They sit beside the host's other host-local state (`~/.patch/chats/`,
-`~/.patch/daemon.sock` — `02-host.md` § Stack), so the host needs no notion of
+`~/.patch/host.sock` — `02-host.md` § Stack), so the host needs no notion of
 a startup directory, a base directory or a configured root to find them, and an
 OS-managed service that starts at boot lands on the same path every time.
 
@@ -81,8 +81,6 @@ touching general project conversations; the Manager's role itself is the Manager
 prompt.
 
 What sits in the folder is the thread's own working state: its `CLAUDE.md`, and whatever the agent writes while it runs.
-
-A host that ran the Speakers thread may still have `threads/speakers` in its state directory. At start the host removes it if everything in it is empty, and leaves it, saying so in its log, if the user wrote anything there.
 
 ### Changing home
 

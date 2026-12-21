@@ -147,7 +147,7 @@ describe('ChatLog', () => {
 
     const recs = lines(home, 'c1');
     expect(recs.map((r) => r.rec.k)).toEqual(['log.start', 'event', 'event', 'turn.end']);
-    expect(recs[0]!.rec).toEqual({ k: 'log.start', legacyUpTo: 0 });
+    expect(recs[0]!.rec).toEqual({ k: 'log.start' });
     expect(recs[3]!.seq).toBe(1); // a non-event record carries the high-water seq
 
     const again = makeLog(home);
@@ -155,17 +155,6 @@ describe('ChatLog', () => {
       msg('c1', 0, 'hello', 'user'),
       msg('c1', 1, 'hi there'),
     ]);
-    expect(again.legacyUpTo('c1')).toBe(0);
-  });
-
-  it('starts an existing chat at its current seq: earlier seqs are legacy', () => {
-    const home = tmp('chatlog-legacy-');
-    const log = makeLog(home);
-    log.hydrate('old', 42);
-    expect(log.allocate('old', 42, 'old-b0')).toBe(42);
-    log.closeAll();
-    expect(lines(home, 'old')[0]!.rec).toEqual({ k: 'log.start', legacyUpTo: 42 });
-    expect(makeLog(home).legacyUpTo('old')).toBe(42);
   });
 
   it('repairs a log truncated mid-line: the torn record is cut, everything before it kept', () => {

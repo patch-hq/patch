@@ -1,4 +1,4 @@
-// `patch auth *` — sign-in by approval, bootstrap and revoke.
+// `patch auth *` — sign-in by approval and bootstrap.
 //
 // `login` asks the server for a sign-in request (no bearer needed, so it works
 // with an expired credential), a signed-in surface approves it and shows a
@@ -8,7 +8,7 @@ import { Command } from 'commander';
 import { createInterface } from 'node:readline/promises';
 import { signInByApproval } from '../signin.js';
 import type { CommonOpts } from './_common.js';
-import { emitJson, emitText, getTransport, run } from './_common.js';
+import { emitJson, emitText, run } from './_common.js';
 import { credentialFilePath, identityFilePath, loadConfig } from '../config.js';
 import { ensureConfigDir, loadOrCreateIdentity, writeCredential, writeIdentity } from '../auth.js';
 import { RestClient } from '../transport/rest.js';
@@ -173,19 +173,6 @@ export function registerAuthCommands(program: Command): void {
           emitText(
             `bootstrapped accountId=${out.accountId} surfaceId=${out.surfaceId} server=${serverUrl}`,
           );
-      });
-    });
-
-  auth
-    .command('revoke <id>')
-    .description('Revoke a paired surface (alias of `surfaces revoke`)')
-    .option('--json', 'JSON output')
-    .action(async (id: string, opts: CommonOpts) => {
-      await run(opts, async () => {
-        const t = getTransport({ ...opts, remote: true });
-        const res = await t.post<{ ok: true }>('/api/auth/revoke', { id });
-        if (opts.json) emitJson(res);
-        else emitText('revoked');
       });
     });
 }

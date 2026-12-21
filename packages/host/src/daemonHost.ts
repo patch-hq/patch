@@ -136,9 +136,8 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       args: mcpBin.args,
       env: {
         PATCH_HOST_SOCKET: config.socketPath,
-        PATCH_DAEMON_SOCKET: config.socketPath,
-        PATCH_DAEMON_LOCAL_KEY: localKey,
-        PATCH_DAEMON_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
+        PATCH_HOST_LOCAL_KEY: localKey,
+        PATCH_HOST_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
       },
     },
     preprocessInput: (req) => {

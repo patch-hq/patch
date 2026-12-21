@@ -188,9 +188,7 @@ that has the fire recorded as unanswered first; the result it reports when it
 returns, interrupted included, is then recorded against the same fire and shown in
 place of the unanswered row (`08-triggers-and-jobs.md` § Logs).
 
-A host owes a chat at most one parked turn, kept in its meta (`pendingTurn`, written
-to disk as a one-entry `pendingTurns` list so a build rolled back by
-self-update still reads it): the turn a credit or connection park holds. Everything
+A host owes a chat at most one parked turn, kept in its meta (`pendingTurn`): the turn a credit or connection park holds. Everything
 else the chat owes the agent is in the branch ledger (§ Chat sessions), which names
 each message by its id; the runner's `turn.json` names the process, and a restart
 reattaches by the ledger, never by matching ids across the two. The host's duplicate
@@ -1358,7 +1356,7 @@ last-used model.
 
 - Node (pinned runtime, shipped with the host artifact), TypeScript, single process.
 - Drives each provider through its adapter (§ Provider adapters), each chat's session in its own runner process (§ Host restarts).
-- Local storage, all of it resolved from the host user's `HOME` so it is the same on every start — with two deliberate test-only overrides, `PATCH_HOME` and `PATCH_DAEMON_SOCKET`, which exist so several hosts can run on one box for the multi-host test rig (`18-tech-stack.md` § Testing). An ordinary install sets neither, and nothing in the product writes them: `~/.patch/` (config, credentials, socket) + `~/.patch/chats/<chat-id>/` (per-chat state: `meta.json`, `wake.json` and the `seq` counter) + `~/.patch/outbox/` (§ Host outbox) + `~/.patch/turns/` and `~/.patch/job-runs/` (§ Host restarts) + `~/.patch/threads/{manager,speakers}/` on the Manager host (each special thread's working folder — `06-threads-manager-speakers.md` § Where special threads run). Each provider's own session files stay where the provider keeps them (§ Provider adapters); they are not the record.
+- Local storage, all of it resolved from the host user's `HOME` so it is the same on every start — with two deliberate test-only overrides, `PATCH_HOME` and `PATCH_HOST_SOCKET`, which exist so several hosts can run on one box for the multi-host test rig (`18-tech-stack.md` § Testing). An ordinary install sets neither, and nothing in the product writes them: `~/.patch/` (config, credentials, socket) + `~/.patch/chats/<chat-id>/` (per-chat state: `meta.json` and `wake.json`) + `~/.patch/outbox/` (§ Host outbox) + `~/.patch/turns/` and `~/.patch/job-runs/` (§ Host restarts) + `~/.patch/threads/{manager,speakers}/` on the Manager host (each special thread's working folder — `06-threads-manager-speakers.md` § Where special threads run). Each provider's own session files stay where the provider keeps them (§ Provider adapters); they are not the record.
 - Connects to server via WebSocket. Reconnects with exponential backoff; durable events wait in the outbox during a disconnect (§ Host outbox). See `12-error-and-offline.md`.
 
 ## CLI
@@ -1378,8 +1376,6 @@ Modelled on `happy host`.
 ## Session ID capture
 
 The SDK emits a `result` message containing `session_id` on every query. Host captures it from the message stream and persists to `meta.json`.
-
-`meta.json` keeps a chat's session under the field names older builds read (`claudeSessionId`, `claudeSessionAccountId`, and a queued fork turn's `fork.resumeAtUuid`), while the host's code calls them `sessionId`, `sessionAccountId` and `fork.throughNativeId`. A host rolled back to its previous build by self-update parses meta strictly, so a renamed field on disk would make the chat unreadable to it. Reading accepts either name, the new one first. Disk switches to the new names once the minimum supported host version is past the build that introduced them.
 
 If a chat does `/clear` or `/compact` mid-session, the SDK rotates `session_id` in the next `result` message; host updates `meta.json` accordingly.
 
@@ -1537,15 +1533,15 @@ mcpServers: {
     args: [patchToolsServerPath],
     env: {
       PATCH_CHAT_ID: chatId,
-      PATCH_DAEMON_SOCKET: '~/.patch/daemon.sock'
+      PATCH_HOST_SOCKET: '~/.patch/host.sock'
     }
   }
 }
 ```
 
-The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_DAEMON_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
+The SDK launches that script as a child process for the duration of the query. The MCP child reads `PATCH_CHAT_ID` from env on startup and tags every tool call with it. To execute side effects (look up other chats, fan out a notification, modify a job), it talks back to the host over `PATCH_HOST_SOCKET` — a Unix domain socket the host owns. The host holds all state; the MCP child is a thin wire.
 
-Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_DAEMON_LOCAL_KEY` alongside `PATCH_CHAT_ID` and presents it as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
+Auth is the same for every caller of the socket (§ Control IPC): the MCP child is given `PATCH_HOST_LOCAL_KEY` alongside `PATCH_CHAT_ID` and presents it as a `Bearer` on each call. Host, MCP child and the agent's query all run as the same user on the same host, so the key is defence in depth over the `0600` socket rather than a trust boundary in itself. The host still identifies the child by the env it set, not by the key.
 
 Identity is plumbing, not call-time. Each query gets a fresh MCP child with `PATCH_CHAT_ID` baked into env. The chat agent doesn't pass its own ID, the model doesn't echo it, no header parsing — the MCP child knows which chat it is from the moment it boots.
 
@@ -1570,7 +1566,7 @@ Merge order into a chat's `mcpServers`: `patch`, then Claude Code's own discover
 
 ## Control IPC (local CLI ↔ host)
 
-`patch <subcommand>` invoked on the host itself (e.g. while SSH'd in) talks to the running host over a Unix domain socket at `~/.patch/daemon.sock` (HTTP framing over the socket), not via the public WebSocket. The socket path is fixed under `~/.patch`, so the local CLI finds it without a port-discovery file. The socket is created mode `0600` (owner-only).
+`patch <subcommand>` invoked on the host itself (e.g. while SSH'd in) talks to the running host over a Unix domain socket at `~/.patch/host.sock` (HTTP framing over the socket), not via the public WebSocket. The socket path is fixed under `~/.patch`, so the local CLI finds it without a port-discovery file. The socket is created mode `0600` (owner-only).
 
 | Endpoint                         | Verb | Purpose                                                                        |
 | -------------------------------- | ---- | ------------------------------------------------------------------------------ |
@@ -1605,7 +1601,7 @@ revoking one.
 
 Requests carry a `Bearer` local key — a defence-in-depth measure over the OS-level same-host/same-user trust the `0600` socket already provides (cheap to add, closes the case where another local process can reach the socket). When the CLI runs on a different host, it goes via the WebSocket server, not this IPC.
 
-The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. It passes the current value as `PATCH_DAEMON_LOCAL_KEY` in the environment of the children it starts, and every other caller on that host — the CLI a person runs there — reads the file, which the fixed path under `~/.patch` makes findable without discovery.
+The host is the only party that mints that key: it generates one on first start and keeps it at `~/.patch/local.key` (mode `0600`, beside the socket), rotating it on each start. It passes the current value as `PATCH_HOST_LOCAL_KEY` in the environment of the children it starts, and every other caller on that host — the CLI a person runs there — reads the file, which the fixed path under `~/.patch` makes findable without discovery.
 
 ## Terminal sessions
 

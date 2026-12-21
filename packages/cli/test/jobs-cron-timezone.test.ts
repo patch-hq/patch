@@ -75,8 +75,8 @@ function withCapture<T>(
         PATCH_HOME: dir,
         PATCH_SERVER_URL: `http://127.0.0.1:${addr.port}`,
       };
-      delete env['PATCH_DAEMON_SOCKET'];
-      delete env['PATCH_DAEMON_LOCAL_KEY'];
+      delete env['PATCH_HOST_SOCKET'];
+      delete env['PATCH_HOST_LOCAL_KEY'];
       const done = (cb: () => void): void => {
         server.close(() => {
           rmSync(dir, { recursive: true, force: true });

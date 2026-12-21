@@ -60,8 +60,8 @@ function withBodyCapturingServer<T>(
         PATCH_HOME: dir,
         PATCH_SERVER_URL: url,
       };
-      delete env['PATCH_DAEMON_SOCKET'];
-      delete env['PATCH_DAEMON_LOCAL_KEY'];
+      delete env['PATCH_HOST_SOCKET'];
+      delete env['PATCH_HOST_LOCAL_KEY'];
       Promise.resolve(fn(env, captured))
         .then((r) =>
           server.close(() => (rmSync(dir, { recursive: true, force: true }), resolve(r))),

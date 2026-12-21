@@ -559,16 +559,6 @@ export interface MetaStore {
   observeWrites?(fn: (meta: ChatMeta) => void): void;
   /** Atomic increment helper: reads, runs `mut`, writes back. Caller must serialise. */
   update(chatId: string, mut: (m: ChatMeta) => ChatMeta): ChatMeta;
-  /**
-   * Atomically persist the per-chat monotonic sequence to
-   * `~/.patch/chats/<chatId>/seq` (spec/02-host.md "Sequence durability").
-   * Written after every emit; `readSeq` recovers it on restart. This is the
-   * canonical seq location named by the spec; meta.json mirrors it as
-   * `nextSeq` for the single-read hydrate path.
-   */
-  writeSeq(chatId: string, nextSeq: number): void;
-  /** Read the persisted seq counter; undefined if the file is absent. */
-  readSeq(chatId: string): number | undefined;
 }
 
 /** A zod failure names each offending field; anything else, its message. */
@@ -598,32 +588,6 @@ export function createMetaStore(patchHome: string): MetaStore {
 
   function pathFor(chatId: string): string {
     return join(root, chatId, 'meta.json');
-  }
-
-  function seqPathFor(chatId: string): string {
-    return join(root, chatId, 'seq');
-  }
-
-  function writeSeq(chatId: string, nextSeq: number): void {
-    if (!Number.isInteger(nextSeq) || nextSeq < 0) {
-      throw new Error(`writeSeq: invalid nextSeq ${nextSeq} for ${chatId}`);
-    }
-    writeFileAtomicSync(seqPathFor(chatId), String(nextSeq), 0o600);
-  }
-
-  function readSeq(chatId: string): number | undefined {
-    let raw: string;
-    try {
-      raw = readFileSync(seqPathFor(chatId), 'utf8');
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-      throw err;
-    }
-    const n = Number(raw.trim());
-    if (!Number.isInteger(n) || n < 0) {
-      throw new Error(`readSeq: corrupt seq file for ${chatId}: ${JSON.stringify(raw)}`);
-    }
-    return n;
   }
 
   /**
@@ -665,87 +629,44 @@ export function createMetaStore(patchHome: string): MetaStore {
   }
 
   /**
-   * Field names meta keeps ON DISK under the names older builds read, while the
-   * code uses the provider-neutral ones (spec/02 § Provider adapters):
-   * `claudeSessionId` ↔ `sessionId`, `claudeSessionAccountId` ↔
-   * `sessionAccountId`, and a queued fork turn's `fork.resumeAtUuid` ↔
-   * `fork.throughNativeId`.
-   *
-   * Why the old names stay on disk: self-update rolls a host back to the
-   * previous build when the new one fails probation, and that build parses meta
-   * strictly, so a new name on disk would make the chat unreadable to it.
-   * Reading takes either name, the new one first, so a later build that writes
-   * the new names is read fine. Disk switches to the new names once the
-   * minimum supported host version is past this build.
+   * Names the reader still accepts from files written before meta used the
+   * provider-neutral ones: `claudeSessionId` → `sessionId`, `claudeSessionAccountId`
+   * → `sessionAccountId`, a queued fork turn's `resumeAtUuid` → `throughNativeId`, and the
+   * one-entry `pendingTurns` list → `pendingTurn`. The writer only ever writes the new names.
    */
-  const DISK_NAMES: ReadonlyArray<readonly [code: string, disk: string]> = [
+  const OLD_NAMES: ReadonlyArray<readonly [current: string, old: string]> = [
     ['sessionId', 'claudeSessionId'],
     ['sessionAccountId', 'claudeSessionAccountId'],
   ];
-  const FORK_DISK_NAMES = ['throughNativeId', 'resumeAtUuid'] as const;
+  const OLD_FORK_NAMES = ['throughNativeId', 'resumeAtUuid'] as const;
 
-  /** `obj` with each key named by `code` (new first) or `disk`, under `code`. */
-  function toCodeNames(
+  /** `obj` with each key named by `current` (first) or `old`, under `current`. */
+  function toCurrentNames(
     obj: Record<string, unknown>,
     names: ReadonlyArray<readonly [string, string]>,
   ): Record<string, unknown> {
     const out = { ...obj };
-    for (const [code, disk] of names) {
-      if (!(disk in out)) continue;
-      if (!(code in out)) out[code] = out[disk];
-      delete out[disk];
+    for (const [current, old] of names) {
+      if (!(old in out)) continue;
+      if (!(current in out)) out[current] = out[old];
+      delete out[old];
     }
     return out;
   }
 
-  /** `obj` with each key named by `code` moved to `disk`. */
-  function toDiskNames(
-    obj: Record<string, unknown>,
-    names: ReadonlyArray<readonly [string, string]>,
-  ): Record<string, unknown> {
-    const out = { ...obj };
-    for (const [code, disk] of names) {
-      if (!(code in out)) continue;
-      out[disk] = out[code];
-      delete out[code];
-    }
-    return out;
-  }
-
-  function mapFork(
-    turn: unknown,
-    fn: (fork: Record<string, unknown>) => Record<string, unknown>,
-  ): unknown {
-    const fork = (turn as { fork?: Record<string, unknown> } | null)?.fork;
-    return fork ? { ...(turn as Record<string, unknown>), fork: fn(fork) } : turn;
-  }
-
-  /**
-   * On disk the owed turn stays a one-entry `pendingTurns` list, the shape older
-   * builds read. Read: the first entry is the turn, any further ones are
-   * `strayTurns` for the host to hand to the server's queue.
-   */
   function renameLegacyKeys(meta: Record<string, unknown>): Record<string, unknown> {
-    const { pendingTurns, ...rest } = toCodeNames(meta, DISK_NAMES);
+    const { pendingTurns, ...rest } = toCurrentNames(meta, OLD_NAMES);
     if (!Array.isArray(pendingTurns)) return rest;
-    const [turn, ...stray] = pendingTurns.map((t: unknown) =>
-      mapFork(t, (f) => toCodeNames(f, [FORK_DISK_NAMES])),
-    );
+    const [turn, ...stray] = pendingTurns.map((t: unknown) => {
+      const fork = (t as { fork?: Record<string, unknown> } | null)?.fork;
+      return fork
+        ? { ...(t as Record<string, unknown>), fork: toCurrentNames(fork, [OLD_FORK_NAMES]) }
+        : t;
+    });
     return {
       ...rest,
       ...(turn !== undefined ? { pendingTurn: turn } : {}),
       ...(stray.length > 0 ? { strayTurns: stray } : {}),
-    };
-  }
-
-  /** What `write` puts on disk: the names older builds read (`DISK_NAMES`). */
-  function forDisk(meta: ChatMeta): Record<string, unknown> {
-    const { pendingTurn, strayTurns: _stray, ...rest } = meta;
-    return {
-      ...toDiskNames(rest as Record<string, unknown>, DISK_NAMES),
-      ...(pendingTurn
-        ? { pendingTurns: [mapFork(pendingTurn, (f) => toDiskNames(f, [FORK_DISK_NAMES]))] }
-        : {}),
     };
   }
 
@@ -812,7 +733,8 @@ export function createMetaStore(patchHome: string): MetaStore {
 
   function write(given: NewChatMeta): void {
     const meta = withRootBranch(given);
-    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(forDisk(meta), null, 2), 0o600);
+    const { strayTurns: _handedOn, ...onDisk } = meta;
+    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(onDisk, null, 2), 0o600);
     writeObserver?.(meta);
   }
 
@@ -875,5 +797,5 @@ export function createMetaStore(patchHome: string): MetaStore {
 
   ensureRoot();
 
-  return { pathFor, read, write, observeWrites, list, ids, unreadable, update, writeSeq, readSeq };
+  return { pathFor, read, write, observeWrites, list, ids, unreadable, update };
 }

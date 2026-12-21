@@ -367,12 +367,6 @@
       "path": "/clean"
     }
   ],
-  "host list": [
-    {
-      "method": "GET",
-      "path": "/internal/chats?scope=all&callerChatId=01BX5ZZKBKACTAV9WEVGEMMVRY"
-    }
-  ],
   "accounts list": [
     {
       "method": "GET",
