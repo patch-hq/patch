@@ -335,3 +335,62 @@ describe('a side branch that waits', () => {
     );
   });
 });
+
+describe('a pin changed while the turn waits on credit', () => {
+  const spent = {
+    kind: 'limit',
+    source: 'refusal',
+    reason: 'limit',
+    until: NOW + 3_600_000,
+  } as const;
+
+  /** A chat pinned to a1, which is spent; a2 has credit; a3 is spent too. */
+  async function pinnedAndWaiting() {
+    const w = world({ accounts: ['a1', 'a2', 'a3'] });
+    const t = w.start();
+    t.ledger.mark('a1', spent);
+    t.ledger.mark('a3', spent);
+    const chatId = await t.daemon.spawner.spawn({
+      folder: w.folder,
+      model: MODEL_A,
+      preferredAccountId: 'a1',
+    });
+    await t.daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(waits(t.daemon, chatId)).toBe('limit'));
+    expect(lastOwed(t.events, chatId)).toMatchObject({ accountId: 'a1' });
+    return { w, ...t, chatId };
+  }
+
+  /** The owed fact of every host.chat_facts for the chat stated after `from`. */
+  const owedSince = (events: WireEvent[], chatId: string, from: number) =>
+    events
+      .slice(from)
+      .flatMap((e) => (e.type === 'host.chat_facts' ? e.chats : []))
+      .filter((c) => c.chatId === chatId)
+      .map((c) => c.owed);
+
+  it.each([
+    ['a pin to an account with credit', 'a2'],
+    ['no pin at all', null],
+  ])('%s releases the turn: the next facts say nothing is owed', async (_name, pin) => {
+    const { w, daemon, events, chatId } = await pinnedAndWaiting();
+    const from = events.length;
+    daemon.settings.setPreferredAccount(chatId, pin);
+    await vi.waitFor(() => expect(w.runs).toHaveLength(1));
+    const owed = owedSince(events, chatId, from);
+    expect(owed[0]).toBeNull();
+    await vi.waitFor(() => expect(daemon.sessionTurns.owes(chatId)).toBe(false));
+  });
+
+  it('a pin to another spent account keeps the turn owed, naming the new account', async () => {
+    const { w, daemon, events, chatId } = await pinnedAndWaiting();
+    const from = events.length;
+    daemon.settings.setPreferredAccount(chatId, 'a3');
+    await vi.waitFor(() =>
+      expect(owedSince(events, chatId, from).at(-1)).toMatchObject({ accountId: 'a3' }),
+    );
+    expect(owedSince(events, chatId, from).every((o) => o !== null)).toBe(true);
+    expect(w.runs).toHaveLength(0);
+    expect(waits(daemon, chatId)).toBe('limit');
+  });
+});
