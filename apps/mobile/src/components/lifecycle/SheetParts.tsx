@@ -1,9 +1,10 @@
 // The pieces the lifecycle screen's sheets share: a title row with Done, and a
 // row that can be ticked.
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { Check } from 'lucide-react-native';
 import { radii, space, typography, useTheme } from '../../lib/theme';
+import { SheetHeader } from '../ui/SheetHeader';
 
 export function SheetTitle({
   title,
@@ -14,18 +15,20 @@ export function SheetTitle({
 }): React.ReactElement {
   const colors = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <Text style={{ ...typography.title, color: colors.ink, flex: 1 }}>{title}</Text>
-      <Pressable
-        testID="sheet-done"
-        accessibilityRole="button"
-        hitSlop={8}
-        onPress={onDone}
-        style={{ padding: space.xs }}
-      >
-        <Text style={{ ...typography.label, color: colors.leaf }}>Done</Text>
-      </Pressable>
-    </View>
+    <SheetHeader
+      title={title}
+      action={
+        <Pressable
+          testID="sheet-done"
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onDone}
+          style={{ padding: space.xs }}
+        >
+          <Text style={{ ...typography.label, color: colors.leaf }}>Done</Text>
+        </Pressable>
+      }
+    />
   );
 }
 

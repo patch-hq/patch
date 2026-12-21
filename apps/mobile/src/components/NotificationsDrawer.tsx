@@ -1,13 +1,12 @@
 // NotificationsDrawer — the history of what agents sent (spec/09 § bell,
 // spec/15 § Notifications drawer). A bottom sheet opened from the bell in the
 // Chats header: newest first, unread entries visibly distinct, tapping one
-// marks it read and opens its source chat. Pads past the system navigation bar
-// once (`insets.bottom`) — portfolio CLAUDE.md § Android nav bar.
+// marks it read and opens its source chat.
 
 import { useNotificationsStore } from '@patch/client';
 import React from 'react';
 import { Bell } from 'lucide-react-native';
-import { Pressable, ScrollView, Text } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { create } from 'zustand';
 import { useRosterRows } from '../stores/rosterIndex';
@@ -54,7 +53,7 @@ function DrawerBody(): React.ReactElement {
   const now = Date.now();
 
   return (
-    <Sheet testID="notifications-drawer" onClose={close} scroll={false}>
+    <Sheet testID="notifications-drawer" onClose={close}>
       <SheetHeader
         title="Notifications"
         action={
@@ -80,7 +79,7 @@ function DrawerBody(): React.ReactElement {
       ) : items.length === 0 ? (
         <EmptyState testID="notifications-empty" icon={Bell} title="Nothing yet." />
       ) : (
-        <ScrollView contentContainerStyle={{ gap: space.sm }}>
+        <View style={{ gap: space.sm }}>
           {items.map((n) => {
             const unreadRow = n.readAt === null;
             const chat = n.chatId !== undefined ? chats[n.chatId] : undefined;
@@ -131,7 +130,7 @@ function DrawerBody(): React.ReactElement {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </View>
       )}
     </Sheet>
   );

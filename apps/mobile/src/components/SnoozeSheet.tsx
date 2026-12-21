@@ -5,7 +5,7 @@
 // the same sheet.
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { ChevronLeft, Settings } from 'lucide-react-native';
 import { useRouter, type Href } from 'expo-router';
 import { create } from 'zustand';
@@ -16,6 +16,7 @@ import { chatsInProject, snooze } from '../lib/snoozeApply';
 import { deriveChatTitle } from '../lib/labels';
 import { space, typography, useTheme } from '../lib/theme';
 import { Sheet } from './ui/Sheet';
+import { SheetHeader } from './ui/SheetHeader';
 import { SnoozeCustomStep } from './SnoozeCustomStep';
 import { SnoozeGoalStep } from './SnoozeGoalStep';
 import { SnoozeList } from './SnoozeList';
@@ -79,44 +80,43 @@ function SheetBody({ target }: { target: SnoozeSheetTarget }): React.ReactElemen
 
   return (
     <Sheet testID="snooze-sheet" onClose={close}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
-        <View style={{ flex: 1 }}>
-          {step === 'list' ? null : (
-            <Pressable
-              testID="snooze-sheet-back"
-              accessibilityRole="button"
-              onPress={toList}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}
-            >
-              <ChevronLeft size={16} color={colors.ink3} />
-              <Text style={{ ...typography.secondary, color: colors.ink3 }}>Snooze</Text>
-            </Pressable>
-          )}
-          <Text testID="snooze-sheet-title" style={{ ...typography.title, color: colors.ink }}>
-            {TITLES[step]}
-          </Text>
-          <Text
-            testID="snooze-sheet-subtitle"
-            numberOfLines={1}
-            style={{ ...typography.meta, color: colors.ink3 }}
-          >
-            {isProject ? `${name} · ${count(targets.length, 'chat')}` : name}
-          </Text>
-        </View>
+      {step === 'list' ? null : (
         <Pressable
-          testID="snooze-sheet-settings"
+          testID="snooze-sheet-back"
           accessibilityRole="button"
-          accessibilityLabel="Snooze settings"
-          hitSlop={8}
-          onPress={() => {
-            close();
-            router.push('/settings/chats' as Href);
-          }}
-          style={{ padding: space.xs }}
+          onPress={toList}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}
         >
-          <Settings size={20} color={colors.ink3} />
+          <ChevronLeft size={16} color={colors.ink3} />
+          <Text style={{ ...typography.secondary, color: colors.ink3 }}>Snooze</Text>
         </Pressable>
-      </View>
+      )}
+      <SheetHeader
+        testID="snooze-sheet-title"
+        title={TITLES[step]}
+        action={
+          <Pressable
+            testID="snooze-sheet-settings"
+            accessibilityRole="button"
+            accessibilityLabel="Snooze settings"
+            hitSlop={8}
+            onPress={() => {
+              close();
+              router.push('/settings/chats' as Href);
+            }}
+            style={{ padding: space.xs }}
+          >
+            <Settings size={20} color={colors.ink3} />
+          </Pressable>
+        }
+      />
+      <Text
+        testID="snooze-sheet-subtitle"
+        numberOfLines={1}
+        style={{ ...typography.meta, color: colors.ink3 }}
+      >
+        {isProject ? `${name} · ${count(targets.length, 'chat')}` : name}
+      </Text>
       {step === 'list' ? (
         <SnoozeList
           row={single}

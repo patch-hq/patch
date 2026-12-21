@@ -23,6 +23,11 @@ describe('placeAtEdge', () => {
 describe('placeBeside', () => {
   const a = { x: 300, y: 100, width: 40, height: 30 };
 
+  it('auto aligns to the edge on the control’s side of the window, so the card grows inward', () => {
+    expect(placeBeside(win, { ...a, x: 20 }, 'auto', Infinity).left).toBe(20);
+    expect(placeBeside(win, a, 'auto', Infinity).right).toBe(400 - 340);
+  });
+
   it('drops below the control, right-aligned with it', () => {
     const p = placeBeside(win, a, 'right', Infinity);
     expect(p.top).toBe(100 + 30 + 8);

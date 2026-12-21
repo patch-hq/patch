@@ -134,7 +134,11 @@ describe('Move to task', () => {
     const r = renderRN(<TaskSheets />);
     showTaskSheet({ kind: 'move-chat', chatId: 'c2' });
     findHost(r.root, byTestId('move-task-new')).props['onPress']();
-    findHost(r.root, byTestId('move-task-new-in-home')).props['onPress']();
+    expect(
+      findHost(r.root, byTestId('move-task-new-in-home')).props['accessibilityState'],
+    ).toMatchObject({
+      disabled: true,
+    });
     expect(ops()).toEqual([]);
     close(r);
   });

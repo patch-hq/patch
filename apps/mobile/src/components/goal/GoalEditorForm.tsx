@@ -15,6 +15,7 @@ import {
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { GoalCard } from './GoalCard';
 import { GoalOptions } from './GoalOptions';
+import { SheetHeader } from '../ui/SheetHeader';
 
 interface FormProps {
   source: GoalSetInput | GoalSetView | null;
@@ -52,11 +53,7 @@ function LoadedForm({
   const advanced = goalEditorIsAdvanced(state);
   return (
     <View style={{ gap: space.md }}>
-      {heading ? (
-        <Text style={{ ...typography.title, color: colors.ink }}>
-          {advanced ? 'Goals' : 'Goal'}
-        </Text>
-      ) : null}
+      {heading ? <SheetHeader title={advanced ? 'Goals' : 'Goal'} /> : null}
       {state.goals.map((goal, i) => (
         <GoalCard
           key={goal.id}

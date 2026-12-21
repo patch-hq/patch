@@ -1,7 +1,7 @@
 // A sheet rising from the bottom of the screen over a scrim; tapping the scrim closes it. It owns
 // the padding past the system navigation bar, once: portfolio CLAUDE.md § Android nav bar.
 import React from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { radii, space, useTheme } from '../../lib/theme';
 import { Overlay } from './Overlay';
@@ -12,6 +12,7 @@ export function Sheet({
   onClose,
   visible = true,
   scroll = true,
+  scrollRef,
   fill = false,
   floating,
   children,
@@ -23,6 +24,8 @@ export function Sheet({
   visible?: boolean;
   /** Wrap the body in a ScrollView. Off for a body that scrolls itself (a list). */
   scroll?: boolean;
+  /** The body's ScrollView, for a sheet that scrolls to a section when it opens. */
+  scrollRef?: React.Ref<ScrollViewInstance>;
   /** Take the full sheet height (a list picker), not just its content's. */
   fill?: boolean;
   /** Drawn over the scrim beside the sheet (a toast): the sheet's own window would hide it elsewhere. */
@@ -67,7 +70,12 @@ export function Sheet({
           }}
         />
         {scroll ? (
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.md }}>
+          <ScrollView
+            ref={scrollRef}
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+            contentContainerStyle={{ gap: space.md }}
+          >
             {children}
           </ScrollView>
         ) : (

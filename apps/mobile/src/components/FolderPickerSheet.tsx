@@ -7,15 +7,7 @@
 
 import React from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import {
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Folder,
-  FolderPlus,
-  Search,
-} from 'lucide-react-native';
+import { Check, ChevronDown, ChevronLeft, Folder, FolderPlus, Search } from 'lucide-react-native';
 import {
   completePath,
   filterPathEntries,
@@ -28,7 +20,10 @@ import {
 import { api, ApiError } from '../api/rest';
 import { filterRows, type FolderRecent } from '../lib/folderPicker';
 import { radii, space, typography, useTheme } from '../lib/theme';
+import { PressableRow } from './ui/PressableRow';
 import { Sheet } from './ui/Sheet';
+import { SheetActions, SheetButton } from './ui/SheetActions';
+import { SheetHeader } from './ui/SheetHeader';
 import { Spinner } from './ui/Spinner';
 import { EmptyState } from './EmptyState';
 
@@ -170,40 +165,27 @@ export function FolderPickerSheet({
   const suggestions = split && listing ? filterPathEntries(listing.entries, split.partial) : [];
   // The directory being browsed, in the host's own spelling once it has answered.
   const browsedDir = browsing ? (!loading && listing?.dir ? listing.dir : browseDir) : null;
-
-  const rowStyle = ({ pressed }: { pressed: boolean }) => ({
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    gap: space.md,
-    minHeight: 56,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.md,
-    borderRadius: radii.md,
-    backgroundColor: pressed ? colors.accentTint : 'transparent',
-  });
-  const name = { ...typography.rowTitle, color: colors.ink };
-  const sub = { ...typography.meta, color: colors.ink3 };
-  const action = { ...typography.rowTitle, color: colors.leaf };
   const errorText = { ...typography.secondary, color: colors.red, padding: space.lg };
-
-  const iconButton = {
-    width: 44,
-    height: 44,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-  };
+  const folderRow = (e: Entry, testID: string, onPress: () => void): React.ReactElement => (
+    <PressableRow
+      key={e.path}
+      testID={testID}
+      icon={Folder}
+      label={e.name}
+      chevron
+      onPress={onPress}
+    />
+  );
+  const listState = loading ? (
+    <Spinner color={colors.leaf} style={{ margin: space.lg }} size={24} />
+  ) : error ? (
+    <Text testID="folder-sheet-error" style={errorText}>
+      {error}
+    </Text>
+  ) : null;
 
   const header = browsing ? (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: space.xs,
-        paddingBottom: space.sm,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.divider,
-      }}
-    >
+    <>
       <Pressable
         testID="folder-sheet-browse-back"
         accessibilityLabel={browsedDir ? 'Up a level' : 'Back to projects'}
@@ -212,82 +194,67 @@ export function FolderPickerSheet({
           if (browsedDir) setBrowseDir(listing?.dir === browsedDir ? listing.parent : null);
           else setBrowseDir(undefined);
         }}
-        style={iconButton}
+        style={{ alignSelf: 'flex-start', padding: space.xs }}
       >
         <ChevronLeft size={22} color={colors.ink2} />
       </Pressable>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        {browsedDir ? (
-          <>
-            <Text
-              testID="folder-sheet-breadcrumb"
-              numberOfLines={1}
-              style={{ ...typography.title, color: colors.ink }}
+      <SheetHeader
+        testID="folder-sheet-breadcrumb"
+        title={browsedDir ? folderName(browsedDir) : 'Browse'}
+        action={
+          browsedDir ? (
+            <Pressable
+              testID="folder-sheet-new-folder"
+              accessibilityLabel="New folder"
+              onPress={() => setNewFolder(newFolder === null ? '' : null)}
+              style={{ padding: space.xs }}
             >
-              {folderName(browsedDir)}
-            </Text>
-            <Text numberOfLines={1} style={sub}>
-              {shortHomePath(browsedDir)}
-            </Text>
-          </>
-        ) : (
-          <Text style={{ ...typography.title, color: colors.ink }}>Browse</Text>
-        )}
-      </View>
+              <FolderPlus size={20} color={colors.ink2} />
+            </Pressable>
+          ) : undefined
+        }
+      />
       {browsedDir ? (
-        <Pressable
-          testID="folder-sheet-new-folder"
-          accessibilityLabel="New folder"
-          onPress={() => setNewFolder(newFolder === null ? '' : null)}
-          style={iconButton}
-        >
-          <FolderPlus size={20} color={colors.ink2} />
-        </Pressable>
+        <Text numberOfLines={1} style={{ ...typography.meta, color: colors.ink3 }}>
+          {shortHomePath(browsedDir)}
+        </Text>
       ) : null}
-    </View>
+    </>
   ) : (
     <>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingHorizontal: space.lg,
-          paddingBottom: space.md,
-        }}
-      >
-        <Text style={{ ...typography.title, color: colors.ink }}>Project</Text>
-        {hosts.length > 1 ? (
-          <Pressable
-            testID="folder-sheet-host"
-            accessibilityLabel="Host"
-            onPress={() => setHostMenu(!hostMenu)}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: space.xs,
-              paddingHorizontal: space.md,
-              paddingVertical: space.xs + 2,
-              borderRadius: radii.pill,
-              borderWidth: 1,
-              borderColor: colors.divider,
-            }}
-          >
-            <Text style={{ ...typography.label, color: colors.ink2 }}>
-              {hostName ?? 'Choose host'}
-            </Text>
-            <ChevronDown size={16} color={colors.ink3} />
-          </Pressable>
-        ) : null}
-      </View>
+      <SheetHeader
+        title="Project"
+        action={
+          hosts.length > 1 ? (
+            <Pressable
+              testID="folder-sheet-host"
+              accessibilityLabel="Host"
+              onPress={() => setHostMenu(!hostMenu)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: space.xs,
+                paddingHorizontal: space.md,
+                paddingVertical: space.xs + 2,
+                borderRadius: radii.pill,
+                borderWidth: 1,
+                borderColor: colors.divider,
+              }}
+            >
+              <Text style={{ ...typography.label, color: colors.ink2 }}>
+                {hostName ?? 'Choose host'}
+              </Text>
+              <ChevronDown size={16} color={colors.ink3} />
+            </Pressable>
+          ) : undefined
+        }
+      />
       {hostMenu ? null : (
         <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             gap: space.sm,
-            marginHorizontal: space.lg,
-            marginBottom: space.sm,
             paddingHorizontal: space.md,
             height: 48,
             borderRadius: radii.md,
@@ -313,23 +280,18 @@ export function FolderPickerSheet({
   let body: React.ReactNode;
   if (hostMenu) {
     body = hosts.map((h) => (
-      <Pressable
+      <PressableRow
         key={h.hostId}
         testID={`folder-sheet-host-${h.hostId}`}
-        accessibilityState={{ selected: h.hostId === hostId, disabled: !h.online }}
+        label={h.name}
+        {...(h.online ? {} : { detail: 'Offline' })}
+        current={h.hostId === hostId}
         onPress={() => {
           setHostId(h.hostId);
           setHostMenu(false);
           setQuery('');
         }}
-        style={rowStyle}
-      >
-        <View style={{ flex: 1 }}>
-          <Text style={name}>{h.name}</Text>
-          {h.online ? null : <Text style={sub}>Offline</Text>}
-        </View>
-        {h.hostId === hostId ? <Check size={18} color={colors.leaf} /> : null}
-      </Pressable>
+      />
     ));
   } else if (hostId === null) {
     body = (
@@ -342,7 +304,7 @@ export function FolderPickerSheet({
     body = (
       <>
         {newFolder !== null && browsedDir ? (
-          <View style={{ flexDirection: 'row', gap: space.sm, padding: space.sm }}>
+          <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
             <TextInput
               testID="folder-sheet-new-folder-name"
               autoFocus
@@ -362,96 +324,49 @@ export function FolderPickerSheet({
                 backgroundColor: colors.paper,
               }}
             />
-            <Pressable
+            <SheetButton
+              primary
+              label="Create"
               testID="folder-sheet-new-folder-create"
               disabled={creating || !newFolder.trim()}
               onPress={() => void createAt(`${browsedDir.replace(/\/$/, '')}/${newFolder.trim()}`)}
-              style={{
-                justifyContent: 'center',
-                paddingHorizontal: space.lg,
-                borderRadius: radii.md,
-                backgroundColor: colors.accentTint,
-                opacity: creating || !newFolder.trim() ? 0.5 : 1,
-              }}
-            >
-              <Text style={{ ...typography.label, color: colors.leaf }}>Create</Text>
-            </Pressable>
+            />
           </View>
         ) : null}
-        {loading ? (
-          <Spinner color={colors.leaf} style={{ margin: space.lg }} size={24} />
-        ) : error ? (
-          <Text testID="folder-sheet-error" style={errorText}>
-            {error}
-          </Text>
-        ) : entries.length === 0 ? (
-          <EmptyState
-            icon={Folder}
-            title={browsedDir ? 'No subfolders here.' : 'Nothing to browse. Type a path instead.'}
-          />
-        ) : (
-          entries.map((e) => (
-            <Pressable
-              key={e.path}
-              testID={`folder-sheet-browse-entry-${e.name}`}
-              onPress={() => {
+        {listState ??
+          (entries.length === 0 ? (
+            <EmptyState
+              icon={Folder}
+              title={browsedDir ? 'No subfolders here.' : 'Nothing to browse. Type a path instead.'}
+            />
+          ) : (
+            entries.map((e) =>
+              folderRow(e, `folder-sheet-browse-entry-${e.name}`, () => {
                 setNewFolder(null);
                 setBrowseDir(e.path);
-              }}
-              style={rowStyle}
-            >
-              <Folder size={18} color={colors.ink3} />
-              <Text numberOfLines={1} style={{ ...name, flex: 1 }}>
-                {e.name}
-              </Text>
-              <ChevronRight size={18} color={colors.inkFaint} />
-            </Pressable>
-          ))
-        )}
+              }),
+            )
+          ))}
       </>
     );
   } else if (pathMode) {
     body = (
       <>
         {typed ? (
-          <Pressable
+          <PressableRow
             testID={typedMissing ? 'folder-sheet-create' : 'folder-sheet-use-typed'}
+            icon={typedMissing ? FolderPlus : Check}
+            label={`${typedMissing ? 'Create' : 'Use'} ${typed}`}
             disabled={creating}
             onPress={() => (typedMissing ? void createAt(typed) : onPick(hostId, typed))}
-            style={rowStyle}
-          >
-            {typedMissing ? (
-              <FolderPlus size={18} color={colors.leaf} />
-            ) : (
-              <Check size={18} color={colors.leaf} />
-            )}
-            <Text numberOfLines={1} style={{ ...action, flex: 1 }}>
-              {typedMissing ? 'Create' : 'Use'} {typed}
-            </Text>
-          </Pressable>
+          />
         ) : null}
-        {loading ? (
-          <Spinner color={colors.leaf} style={{ margin: space.lg }} size={24} />
-        ) : error ? (
-          <Text testID="folder-sheet-error" style={errorText}>
-            {error}
-          </Text>
-        ) : (
-          suggestions.map((e) => (
-            <Pressable
-              key={e.path}
-              testID={`folder-sheet-suggestion-${e.name}`}
-              onPress={() => setQuery(completePath(split?.dir ?? '/', e.name))}
-              style={rowStyle}
-            >
-              <Folder size={18} color={colors.ink3} />
-              <Text numberOfLines={1} style={{ ...name, flex: 1 }}>
-                {e.name}
-              </Text>
-              <ChevronRight size={18} color={colors.inkFaint} />
-            </Pressable>
-          ))
-        )}
+        {listState ??
+          suggestions.map((e) =>
+            folderRow(e, `folder-sheet-suggestion-${e.name}`, () =>
+              setQuery(completePath(split?.dir ?? '/', e.name)),
+            ),
+          )}
       </>
     );
   } else {
@@ -464,48 +379,25 @@ export function FolderPickerSheet({
             title={query.trim() ? 'No matching projects' : 'No recent projects'}
           />
         ) : (
-          rows.map((r) => {
-            const on = selected?.hostId === r.hostId && selected.folder === r.folder;
-            return (
-              <Pressable
-                key={`${r.hostId}\u0000${r.folder}`}
-                testID={`folder-sheet-row-${r.folder}`}
-                accessibilityState={{ selected: on }}
-                onPress={() => onPick(r.hostId, r.folder)}
-                style={(st) => ({
-                  ...rowStyle(st),
-                  backgroundColor: on || st.pressed ? colors.accentTint : 'transparent',
-                })}
-              >
-                <Folder size={18} color={colors.ink3} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={name}>
-                    {r.name}
-                  </Text>
-                  <Text numberOfLines={1} style={sub}>
-                    {r.shortPath}
-                  </Text>
-                </View>
-                {on ? <Check size={18} color={colors.leaf} /> : null}
-              </Pressable>
-            );
-          })
+          rows.map((r) => (
+            <PressableRow
+              key={`${r.hostId}\u0000${r.folder}`}
+              testID={`folder-sheet-row-${r.folder}`}
+              icon={Folder}
+              label={r.name}
+              detail={r.shortPath}
+              current={selected?.hostId === r.hostId && selected.folder === r.folder}
+              onPress={() => onPick(r.hostId, r.folder)}
+            />
+          ))
         )}
-        <Pressable
+        <PressableRow
           testID="folder-sheet-browse"
+          icon={Search}
+          label="Browse folders…"
+          chevron
           onPress={() => setBrowseDir(null)}
-          style={(s) => ({
-            ...rowStyle(s),
-            marginTop: space.xs,
-            borderTopWidth: 1,
-            borderTopColor: colors.divider,
-            borderRadius: 0,
-          })}
-        >
-          <Search size={18} color={colors.leaf} />
-          <Text style={{ ...action, flex: 1 }}>Browse folders…</Text>
-          <ChevronRight size={18} color={colors.inkFaint} />
-        </Pressable>
+        />
       </>
     );
   }
@@ -514,43 +406,21 @@ export function FolderPickerSheet({
     <Sheet testID="folder-sheet" onClose={onDismiss} visible={visible} scroll={false} fill>
       <View
         testID={browsing ? 'folder-sheet-browser' : undefined}
-        style={{ flex: 1, marginHorizontal: -space.lg }}
+        style={{ flex: 1, gap: space.sm }}
       >
         {header}
-        <ScrollView
-          testID="folder-sheet-list"
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: space.sm, paddingVertical: space.xs }}
-        >
+        <ScrollView testID="folder-sheet-list" keyboardShouldPersistTaps="handled">
           {body}
         </ScrollView>
         {browsing && browsedDir && hostId !== null && !loading ? (
-          <View
-            style={{
-              paddingHorizontal: space.lg,
-              paddingTop: space.md,
-              paddingBottom: space.md,
-              borderTopWidth: 1,
-              borderTopColor: colors.divider,
-            }}
-          >
-            <Pressable
+          <SheetActions>
+            <SheetButton
+              primary
+              label={`Use ${folderName(browsedDir)}`}
               testID="folder-sheet-use-folder"
               onPress={() => onPick(hostId, browsedDir)}
-              style={({ pressed }) => ({
-                height: 50,
-                borderRadius: radii.md,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: colors.leaf,
-                opacity: pressed ? 0.85 : 1,
-              })}
-            >
-              <Text style={{ ...typography.label, fontSize: 16, color: colors.onAccent }}>
-                Use {folderName(browsedDir)}
-              </Text>
-            </Pressable>
-          </View>
+            />
+          </SheetActions>
         ) : null}
       </View>
     </Sheet>

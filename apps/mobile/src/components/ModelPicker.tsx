@@ -26,7 +26,7 @@ import { compactModelLabel } from '../lib/modelLabel';
 import { recentModelPicks } from '../lib/newChatSetup';
 import { useChatStore, useHostModels } from '@patch/client';
 import { AnchoredMenu } from './AnchoredMenu';
-import { usePopoverPlace } from '../lib/popoverPlace';
+import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
 import { Popover, PopoverNote } from './ui/Popover';
 import { PressableRow } from './ui/PressableRow';
@@ -65,9 +65,15 @@ export function ModelPicker({
   recents?: boolean;
 }): React.ReactElement {
   const colors = useTheme();
-  const place = usePopoverPlace().atEdge('bottom', 'full');
-  const [open, setOpen] = React.useState(false);
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const { beside } = usePopoverPlace();
+  const pill = useAnchor();
+  // The full catalogue; the recents menu is the other thing the pill opens, over the same anchor.
+  const [list, setList] = React.useState(!recents);
+  const close = (): void => {
+    pill.close();
+    setList(!recents);
+  };
+  const menuOpen = !list && pill.anchor !== null;
   const compact = variant === 'compact';
   // Latches on the first open, so a compact pill's catalogue — once read —
   // stays for the label and the next open instead of being dropped on close.
@@ -97,6 +103,7 @@ export function ModelPicker({
   return (
     <>
       <Pressable
+        ref={pill.ref}
         testID={testID}
         accessibilityLabel="model"
         accessibilityRole="button"
@@ -104,8 +111,7 @@ export function ModelPicker({
         disabled={disabled}
         onPress={() => {
           setWanted(true);
-          if (recents) setMenuOpen(true);
-          else setOpen(true);
+          pill.open();
         }}
         style={({ pressed }) => ({
           flexDirection: 'row',
@@ -154,6 +160,7 @@ export function ModelPicker({
       {recents ? (
         <AnchoredMenu
           visible={menuOpen}
+          {...(pill.anchor === null ? {} : { anchorTo: pill.anchor })}
           items={[
             ...recentModels.map((m) => ({
               id: m.id,
@@ -164,68 +171,71 @@ export function ModelPicker({
             { id: '', label: 'All models…', testID: 'model-menu-all' },
           ]}
           onSelect={(id) => {
-            if (id === '') setOpen(true);
-            else onSelect(id);
+            if (id !== '') onSelect(id);
+            else {
+              setList(true);
+              pill.open();
+            }
           }}
-          onDismiss={() => setMenuOpen(false)}
-          placement="bottom"
+          onDismiss={close}
         />
       ) : null}
 
-      <Popover
-        testID="model-picker-list"
-        name="ModelPicker"
-        visible={open}
-        onClose={() => setOpen(false)}
-        place={{ ...place, maxHeight: Math.min(360, place.maxHeight) }}
-        dismissLabel="Dismiss model list"
-      >
-        {/* The catalogue's own state stands in the options' place — NO
+      {list && pill.anchor !== null ? (
+        <Popover
+          testID="model-picker-list"
+          name="ModelPicker"
+          onClose={close}
+          place={beside(pill.anchor, 'auto', 360)}
+          dismissLabel="Dismiss model list"
+        >
+          {/* The catalogue's own state stands in the options' place — NO
                 FALLBACK, so a failed read is read out rather than papered over
                 with a list this host may not serve. */}
-        {note !== undefined && catalog.status !== 'error' ? (
-          <PopoverNote testID="model-picker-note">{note}</PopoverNote>
-        ) : null}
-        {catalog.status === 'error' ? (
-          <PopoverNote
-            testID="new-chat-model-error"
-            tone="error"
-          >{`Couldn't load models: ${catalog.error}`}</PopoverNote>
-        ) : null}
-        {catalog.status === 'error' ? (
-          <Pressable
-            testID="new-chat-model-retry"
-            onPress={catalog.reload}
-            accessibilityRole="button"
-            accessibilityLabel="Retry loading models"
-            style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}
-          >
-            <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
-              Retry
-            </Text>
-          </Pressable>
-        ) : catalog.status !== 'ready' ? (
-          <PopoverNote testID="new-chat-model-loading">Loading models…</PopoverNote>
-        ) : catalog.models.length === 0 ? (
-          <PopoverNote testID="new-chat-model-empty">No models on this host.</PopoverNote>
-        ) : (
-          <ScrollView>
-            {catalog.models.map((m) => (
-              <PressableRow
-                popover
-                key={m.id}
-                testID={`new-chat-model-option-${m.id}`}
-                label={m.label}
-                current={m.id === selected}
-                onPress={() => {
-                  setOpen(false);
-                  onSelect(m.id);
-                }}
-              />
-            ))}
-          </ScrollView>
-        )}
-      </Popover>
+          {note !== undefined && catalog.status !== 'error' ? (
+            <PopoverNote testID="model-picker-note">{note}</PopoverNote>
+          ) : null}
+          {catalog.status === 'error' ? (
+            <PopoverNote
+              testID="new-chat-model-error"
+              tone="error"
+            >{`Couldn't load models: ${catalog.error}`}</PopoverNote>
+          ) : null}
+          {catalog.status === 'error' ? (
+            <Pressable
+              testID="new-chat-model-retry"
+              onPress={catalog.reload}
+              accessibilityRole="button"
+              accessibilityLabel="Retry loading models"
+              style={{ paddingHorizontal: space.md, paddingVertical: space.sm }}
+            >
+              <Text style={{ color: colors.ink2, fontFamily: fonts.bodyBold, fontSize: textMin }}>
+                Retry
+              </Text>
+            </Pressable>
+          ) : catalog.status !== 'ready' ? (
+            <PopoverNote testID="new-chat-model-loading">Loading models…</PopoverNote>
+          ) : catalog.models.length === 0 ? (
+            <PopoverNote testID="new-chat-model-empty">No models on this host.</PopoverNote>
+          ) : (
+            <ScrollView>
+              {catalog.models.map((m) => (
+                <PressableRow
+                  popover
+                  key={m.id}
+                  testID={`new-chat-model-option-${m.id}`}
+                  label={m.label}
+                  current={m.id === selected}
+                  onPress={() => {
+                    close();
+                    onSelect(m.id);
+                  }}
+                />
+              ))}
+            </ScrollView>
+          )}
+        </Popover>
+      ) : null}
     </>
   );
 }
