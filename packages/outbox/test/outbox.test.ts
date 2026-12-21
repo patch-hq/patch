@@ -119,7 +119,7 @@ describe('outbox', () => {
     expect(w.sent[0]!.attachments).toEqual([ref('i1')]);
   });
 
-  it('a failed upload does not block later turns and waits for retry', async () => {
+  it('a failed upload holds the turns behind it until it is sent again', async () => {
     const w = world();
     w.state.upload = () => Promise.reject(new Error('boom'));
     const box = w.make();
@@ -128,17 +128,17 @@ describe('outbox', () => {
     const bad = await box.enqueue(turn('c1', 'bad', [file('i1')]));
     await box.enqueue(turn('c1', 'good'));
     await settle();
-    expect(w.sent.map((e) => e.message)).toEqual(['good']);
+    expect(w.sent).toEqual([]);
     expect(box.get('c1', bad)!.failure).toEqual({ stage: 'upload', message: 'boom' });
     expect(changes.filter((c) => c.type === 'failed')).toHaveLength(1);
     expect(phaseOf(box.get('c1', bad)!)).toBe('notSent');
     w.state.upload = (f) => Promise.resolve(ref(f.key));
     box.retry('c1', bad);
     await settle();
-    expect(w.sent.map((e) => e.message)).toEqual(['good']);
+    expect(w.sent.map((e) => e.message)).toEqual(['bad']);
     box.ack('c1', w.sent[0]!.localId);
     await settle();
-    expect(w.sent.map((e) => e.message)).toEqual(['good', 'bad']);
+    expect(w.sent.map((e) => e.message)).toEqual(['bad', 'good']);
   });
 
   it('retry does nothing for a turn that has not failed', async () => {
@@ -218,19 +218,20 @@ describe('outbox', () => {
     expect(w.sent).toHaveLength(2);
   });
 
-  it('a send failure does not block the next turn, and retry resends', async () => {
+  it('a send failure holds the next turn, and sending again resends in order', async () => {
     const w = world({ sendAttempts: 1 });
     const box = w.make();
     const first = await box.enqueue(turn('c1', 'first'));
     await box.enqueue(turn('c1', 'second'));
     await settle();
     box.reconnected();
-    expect(w.sent.map((e) => e.message)).toEqual(['first', 'second']);
+    expect(w.sent.map((e) => e.message)).toEqual(['first']);
+    expect(phaseOf(box.get('c1', first)!)).toBe('notSent');
     box.retry('c1', first);
     await settle();
     box.ack('c1', w.sent[1]!.localId);
     await settle();
-    expect(w.sent.map((e) => e.message)).toEqual(['first', 'second', 'first']);
+    expect(w.sent.map((e) => e.message)).toEqual(['first', 'first', 'second']);
   });
 
   it('a refused chat input retires the turn in flight', async () => {

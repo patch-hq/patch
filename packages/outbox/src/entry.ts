@@ -42,9 +42,11 @@ export interface OutboxTurn {
 
 interface Queued {
   localId: string;
-  /** Orders the lane, and starts the hour: `Date.now() * 1000` plus a counter. */
+  /** Orders the lane, and starts the hour (unless sent again): `Date.now() * 1000` plus a counter. */
   at: number;
   attempts: number;
+  /** When the user sent it again: the hour counts from here instead of from `at`. */
+  sentAgainAt?: number;
   /** Terminal until the user sends it again or discards it; `message` is what to show. */
   failure?: { stage: 'upload' | 'send' | 'blocked'; message: string };
 }
@@ -79,7 +81,8 @@ export const laneOf = (entry: QueueEntry): string =>
   entry.kind === 'turn' ? entry.chatId : entry.lane;
 
 /** When an entry that has not reached the server stops being sent. */
-export const expiresAt = (entry: QueueEntry): number => Math.floor(entry.at / 1000) + HOLD_MS;
+export const expiresAt = (entry: QueueEntry): number =>
+  (entry.sentAgainAt ?? Math.floor(entry.at / 1000)) + HOLD_MS;
 
 /** Not yet handed to the server and past its hour: it is not sent, whatever has not happened to it since. */
 export const isExpired = (entry: QueueEntry, now: number): boolean =>
