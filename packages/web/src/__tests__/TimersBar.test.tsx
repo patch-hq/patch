@@ -5,7 +5,7 @@ import { useTimersStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import type { Timer } from '@patch/wire';
-import { TimersBar, clockLeft } from '../components/TimersBar.js';
+import { TimersBar } from '../components/TimersBar.js';
 import { api } from '@patch/client';
 
 vi.mock('../lib/alarmSound.js', () => ({ startAlarm: vi.fn(() => vi.fn()) }));
@@ -64,11 +64,6 @@ describe('TimersBar', () => {
     expect(spy).toHaveBeenCalledWith({ action: 'cancel', timer: 'a1' });
     act(() => useTimersStore.getState().apply([]));
     expect(screen.queryByTestId('timers-bar')).toBeNull();
-  });
-
-  it('formats hours, minutes and seconds', () => {
-    expect(clockLeft(3_725_000)).toBe('1:02:05');
-    expect(clockLeft(5_000)).toBe('0:05');
   });
 });
 

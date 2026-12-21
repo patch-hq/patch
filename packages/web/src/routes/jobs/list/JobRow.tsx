@@ -5,11 +5,10 @@ import { memo, type JSX, type MouseEvent } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { OpenableLink } from '../../../components/OpenableLink.js';
 import { Toggle } from '../../../components/Toggle.js';
-import { relativeTime } from '../../../lib/relativeTime.js';
 import { useSenderLabel } from '../editor/useAddresses.js';
 import { jobDot } from '../model/status.js';
 import { whatRuns, type ListJob } from './jobsView.js';
-import { shortSchedule } from '@patch/client';
+import { shortSchedule, relativeTime } from '@patch/client';
 
 export interface RowStep {
   number: number;

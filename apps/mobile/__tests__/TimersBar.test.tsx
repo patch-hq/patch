@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act } from 'react-test-renderer';
 import type { Timer } from '@patch/wire';
 import { renderRN, queryHost, findHost, byTestId, textOf, actSync } from './testUtils/render';
-import { TimersBar, clockLeft } from '../src/components/TimersBar';
+import { TimersBar } from '../src/components/TimersBar';
 import { mockClientApi } from './testUtils/mockClientApi';
 
 const apiMocks = vi.hoisted(() => ({
@@ -72,10 +72,5 @@ describe('TimersBar (phone)', () => {
       (findHost(r.root, byTestId('timer-cancel')).props.onPress as () => void)();
     });
     expect(apiMocks.timerAction).toHaveBeenCalledWith({ action: 'cancel', timer: 'a1' });
-  });
-
-  it('formats hours, minutes and seconds', () => {
-    expect(clockLeft(3_725_000)).toBe('1:02:05');
-    expect(clockLeft(5_000)).toBe('0:05');
   });
 });

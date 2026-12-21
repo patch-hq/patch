@@ -3,8 +3,7 @@
 // tested without a browser.
 
 import { groupChats } from '../lib/chatGroups.js';
-import { matchesStateFilter } from '@patch/client';
-import { relativeTime } from '../lib/relativeTime.js';
+import { matchesStateFilter, relativeTime } from '@patch/client';
 import { type ChatEventEntry, type ChatRow } from '@patch/client';
 import { count, stripMarkdown } from '@patch/wire';
 

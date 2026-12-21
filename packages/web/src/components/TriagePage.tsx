@@ -16,13 +16,13 @@ import {
   lastAssistantMessage,
   triageQueue,
   triageReason,
+  relativeTime,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { errorCopy } from '@patch/wire';
 import { openRef } from '../lib/open.js';
 import { loadHandled, saveHandled } from '../lib/triageHandled.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
-import { relativeTime } from '../lib/relativeTime.js';
 import { SIDEBAR_AUTO_COLLAPSE_WIDTH } from '../lib/responsiveShell.js';
 import { useSend } from '../chat/useSend.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
