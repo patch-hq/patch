@@ -29,7 +29,7 @@ export function NumberRow({
   disabled,
 }: RowProps<NumberEntry>): React.ReactElement {
   const value = readValue(entry, settings) as number;
-  const save = (n: number): Promise<boolean> =>
+  const save = (n: number | null): Promise<boolean> =>
     saveSettings(entry.label, writeValue(entry, settings, n));
   const field = useDraftField(String(value), (text) => validateNumber(entry, text), save);
   const subtitle = hintOf(entry, settings);
