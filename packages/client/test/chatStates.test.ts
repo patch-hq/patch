@@ -1,4 +1,3 @@
-import { deriveBadge } from '@patch/wire';
 // Filtering the chat list by state, and the errored badge that made it possible
 // (lib/chatGroups.ts, stores/types.ts).
 //
@@ -9,9 +8,8 @@ import { deriveBadge } from '@patch/wire';
 // and nobody noticed.
 
 import { describe, expect, it } from 'vitest';
-import { type ChatRow } from '@patch/client';
-import { needsAttention } from '../lib/chatGroups.js';
-import { matchesStateFilter } from '@patch/client';
+import { deriveBadge } from '@patch/wire';
+import { type ChatRow, groupByStatus, matchesStateFilter } from '../src/index.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -67,18 +65,6 @@ describe('deriveBadge — a failed chat is not a finished one', () => {
     expect(deriveBadge(row({ chatStatus: { state: 'running', since: 0 } }))).toBe('working');
     expect(deriveBadge(row({ lastSeq: 5, lastMessageSeq: 5, readSeq: 1 }))).toBe('done');
     expect(deriveBadge(row())).toBe('read');
-  });
-});
-
-describe('needsAttention keeps failed chats in the queue', () => {
-  it('a failed chat needs attention', () => {
-    // Adding the errored badge took these OUT of `done`; without the errored
-    // arm they would have silently dropped out of the queue entirely.
-    expect(needsAttention(row({ chatStatus: { state: 'failed', since: 0 } }))).toBe(true);
-  });
-
-  it('a read, finished chat still does not', () => {
-    expect(needsAttention(row())).toBe(false);
   });
 });
 
@@ -236,5 +222,24 @@ describe('deriveBadge — a host state beats the unread dot', () => {
   });
   it('an idle chat with unread output is still done', () => {
     expect(deriveBadge(row(unread))).toBe('done');
+  });
+});
+
+describe('groupByStatus', () => {
+  it('puts each chat in one bucket by state, in the order the rows arrived, and drops empty buckets', () => {
+    const failed = row({ chatId: 'f', chatStatus: { state: 'failed', since: 0 } });
+    const waiting = row({ chatId: 'w', chatStatus: { state: 'waiting_for_user', since: 0 } });
+    const working = row({ chatId: 'k', chatStatus: { state: 'running', since: 0 } });
+    const ready = row({ chatId: 'r', lastSeq: 5, lastMessageSeq: 5, readSeq: 1 });
+    const done = row({ chatId: 'd' });
+    const groups = groupByStatus([done, ready, working, waiting, failed, row({ chatId: 'd2' })]);
+    expect(groups.map((g) => [g.key, g.rows.map((r) => r.chatId)])).toEqual([
+      ['status:failed', ['f']],
+      ['status:waiting', ['w']],
+      ['status:ready', ['r']],
+      ['status:working', ['k']],
+      ['status:done', ['d', 'd2']],
+    ]);
+    expect(groupByStatus([])).toEqual([]);
   });
 });

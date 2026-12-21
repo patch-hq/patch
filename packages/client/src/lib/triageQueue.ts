@@ -63,9 +63,7 @@ export function lastAssistantMessage(timeline: ChatEventEntry[] | undefined): st
   if (!timeline) return null;
   for (let i = timeline.length - 1; i >= 0; i--) {
     const e = timeline[i]!;
-    if (e.kind === 'message' && e.role === 'assistant' && (e.content ?? '') !== '') {
-      return e.content ?? null;
-    }
+    if (e.kind === 'message' && e.role === 'assistant' && e.content) return e.content;
   }
   return null;
 }

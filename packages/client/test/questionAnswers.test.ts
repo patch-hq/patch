@@ -56,4 +56,13 @@ describe('question answers', () => {
     expect(p.picked['Which?']).toEqual(['B']);
     expect(allAnswered([single as unknown as AskQuestion], p)).toBe(true);
   });
+
+  it('a pick can be taken back, and a recorded free-text answer comes back as Other with its comment', () => {
+    const on = togglePick(NO_PICKS, multi.question, 'A', true);
+    expect(togglePick(on, multi.question, 'A', true).picked[multi.question]).toEqual([]);
+    const p = picksFromAnswers({ 'Which all?': 'A, my own words' }, questions);
+    expect(p.picked['Which all?']).toEqual(['A']);
+    expect(p.otherOn['Which all?']).toBe(true);
+    expect(p.otherText['Which all?']).toBe('my own words');
+  });
 });

@@ -49,9 +49,9 @@ export function groupByStatus(rows: readonly ChatRow[]): StatusGroup[] {
           : badge === 'done' || commandsOnlyBackground(row)
             ? 'status:ready'
             : 'status:done';
-    buckets.get(key)?.push(row);
+    buckets.get(key)!.push(row);
   }
-  return STATUS_GROUP_DEFS.map((d) => ({ ...d, rows: buckets.get(d.key) ?? [] })).filter(
+  return STATUS_GROUP_DEFS.map((d) => ({ ...d, rows: buckets.get(d.key)! })).filter(
     (g) => g.rows.length > 0,
   );
 }

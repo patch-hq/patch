@@ -16,7 +16,7 @@
 // October 2026, after which the two agree.)
 
 import { formatDateTime, formatWhen } from './formatDateTime.js';
-import { refusingRateLimitScope, type RateLimitWindow, count } from '@patch/wire';
+import { refusingRateLimitScope, count } from '@patch/wire';
 import {
   SCOPE_LABEL,
   SCOPE_ORDER,

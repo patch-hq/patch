@@ -95,3 +95,10 @@ describe('/loop start flags', () => {
     expect(resolveStartAt('nonsense', now)).toBeNull();
   });
 });
+
+describe('resolveStartAt with a full date', () => {
+  it('takes any date the clock can parse and refuses anything else', () => {
+    expect(resolveStartAt('2026-09-11T10:00:00Z')).toBe('2026-09-11T10:00:00.000Z');
+    expect(resolveStartAt('whenever')).toBeNull();
+  });
+});

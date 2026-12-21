@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   awaitsReply,
   lastAssistantMessage,
@@ -6,8 +6,7 @@ import {
   triageReason,
   type ChatEventEntry,
   type ChatRow,
-} from '@patch/client';
-import { loadHandled, saveHandled } from '../lib/triageHandled.js';
+} from '../src/index.js';
 
 function row(over: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -75,6 +74,10 @@ describe('awaitsReply', () => {
 });
 
 describe('triageQueue', () => {
+  it('breaks a tie on the chat id', () => {
+    const tied = byId(row({ chatId: 'b' }), row({ chatId: 'a' }));
+    expect(triageQueue(tied, {}).map((r) => r.chatId)).toEqual(['a', 'b']);
+  });
   it('orders oldest first so a new arrival lands at the end', () => {
     const q = triageQueue(
       byId(row({ chatId: 'b', lastUpdated: 20 }), row({ chatId: 'a', lastUpdated: 10 })),
@@ -110,6 +113,8 @@ describe('triageQueue — cards already on the page', () => {
     const running = { chatStatus: { state: 'running' as const, since: 0 }, readSeq: 5 };
     expect(triageQueue(byId(row({ chatId: 'a', ...running })), {}, shown)).toEqual([]);
     expect(triageQueue(byId(row({ chatId: 'a' })), { a: 5 }, shown)).toEqual([]);
+    const unknown = row({ chatId: 'a', chatStatus: undefined, readSeq: 5 });
+    expect(triageQueue(byId(unknown), {}, shown)).toHaveLength(1);
     expect(triageQueue(byId(row({ chatId: 'a', hidden: true })), {}, shown)).toEqual([]);
     expect(triageQueue(byId(row({ chatId: 'a', status: 'archived' })), {}, shown)).toEqual([]);
   });
@@ -125,22 +130,6 @@ describe('triageReason', () => {
   });
 });
 
-describe('handled list', () => {
-  it('round-trips through localStorage and forgets chats that are gone', () => {
-    localStorage.clear();
-    saveHandled({ a: 5, gone: 2 }, byId(row({ chatId: 'a' })));
-    expect(loadHandled()).toEqual({ a: 5 });
-  });
-  it('starts over, loudly, when the record is unreadable', () => {
-    localStorage.setItem('patch.triage.handled', '{not json');
-    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(loadHandled()).toEqual({});
-    expect(err).toHaveBeenCalled();
-    expect(localStorage.getItem('patch.triage.handled')).toBeNull();
-    err.mockRestore();
-  });
-});
-
 describe('lastAssistantMessage', () => {
   const m = (role: 'user' | 'assistant', content: string, seq: number): ChatEventEntry =>
     ({ kind: 'message', role, content, seq }) as ChatEventEntry;
@@ -152,5 +141,6 @@ describe('lastAssistantMessage', () => {
   it('is null when nothing has loaded', () => {
     expect(lastAssistantMessage(undefined)).toBeNull();
     expect(lastAssistantMessage([m('user', 'q', 1)])).toBeNull();
+    expect(lastAssistantMessage([m('assistant', '', 1)])).toBeNull();
   });
 });
