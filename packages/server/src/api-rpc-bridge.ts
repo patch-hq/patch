@@ -58,6 +58,9 @@ export function isRelayablePath(path: string): boolean {
   if (bare === '/api/reports/agent') return true;
   if (/^\/api\/chats\/[^/]+\/(archive|hide|move|rename|pin)$/.test(bare)) return true;
   // An agent lists and archives its own chat's artifacts (`patch_artifact_list` / `patch_artifact_archive`).
+  // `patch_manager`: read the Manager's row (is it disabled) and switch it on or off. The Manager only, no other chat.
+  if (bare === '/api/chats/thread_manager' || bare === '/api/chats/thread_manager/disable')
+    return true;
   if (/^\/api\/chats\/[^/]+\/artifacts(\/archive)?$/.test(bare)) return true;
   return ALLOWED_PREFIXES.some((p) => bare === p || bare.startsWith(p + '/'));
 }

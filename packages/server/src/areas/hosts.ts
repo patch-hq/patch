@@ -140,6 +140,11 @@ export function buildHostsArea(
         hostName: h.host?.hostName ?? null,
         online: h.online,
         ...(h.host?.defaultModel !== undefined ? { defaultModel: h.host.defaultModel } : {}),
+        // Additive: what the host runs and whether the server accepts it, for the Manager's `patch_hosts`.
+        ...(h.host
+          ? { hostVersion: h.host.hostVersion, updateAvailable: h.host.updateAvailable }
+          : {}),
+        ...(h.host?.compat ? { compat: h.host.compat.state } : {}),
       })),
     })),
   );
