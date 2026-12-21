@@ -262,7 +262,7 @@ The list is an inbox: badges are read/unread, not done/in-progress. A badge draw
 | Static grey hourglass                         | `paused`        | Paused until a reset; the reset time shows on hover.                                                                                                            |
 | Static grey unplugged glyph                   | `host away`     | Host offline; a refresh glyph (amber) while it is updating and a clock while a message waits for it. The row says it in words (`05-surfaces.md` § Chat status). |
 
-`failed` and `sign-in` rank with `permission` above everything else; `failed` answers the `Failed` filter and `sign-in` answers `Waiting on you`. `host away` ranks with them, above the unread `done` dot: a state the user is waiting out outranks an unread mark. `paused` ranks below `done` with `background`. Both answer the `Working` filter, since the work is held rather than finished.
+`failed` and `sign-in` rank with `permission` above everything else; `failed` answers the `Failed` filter and `sign-in` answers `Waiting on you`. `host away` ranks with them, above the unread `done` dot: a state the user is waiting out outranks an unread mark. Running sub-agents rank above the unread `done` dot too: a chat whose sub-agents are still going has not finished, so it stays out of `Ready` and answers `Working` until they end. `paused` ranks below `done` with `background`. Both answer the `Working` filter, since the work is held rather than finished.
 
 The unread `done` dot is a solid accent (green) dot with a soft `accent-tint` halo. The `read` tick is rendered larger and in the darker `ink-3` so it's legible at sidebar size.
 

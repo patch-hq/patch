@@ -199,6 +199,13 @@ describe('background work and the Ready view', () => {
     expect(matchesStateFilter(r, 'working')).toBe(true);
   });
 
+  it('keeps an unread chat with a sub-agent running out of Ready', () => {
+    const r = row({ runningAgents: 1, lastMessageSeq: 5, readSeq: 1 });
+    expect(matchesStateFilter(r, 'done')).toBe(false);
+    expect(matchesStateFilter(r, 'working')).toBe(true);
+    expect(groupByStatus([r])[0]!.key).toBe('status:working');
+  });
+
   it('treats an unknown agent count as before: Working, not Ready', () => {
     for (const runningAgents of [null, undefined]) {
       const r = row({ backgroundTasks: 1, runningAgents });

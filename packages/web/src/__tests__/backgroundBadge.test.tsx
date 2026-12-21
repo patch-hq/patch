@@ -66,9 +66,9 @@ describe('agents badge', () => {
     expect(deriveBadge(row({ runningAgents: 0 }))).toBe('read');
   });
 
-  it('unread beats agents', () => {
+  it('agents beat unread', () => {
     expect(deriveBadge(row({ runningAgents: 1, lastSeq: 3, lastMessageSeq: 3, readSeq: 1 }))).toBe(
-      'done',
+      'agents',
     );
   });
 
