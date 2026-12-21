@@ -3,6 +3,7 @@ import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
   api,
   configureClient,
+  savePrompts,
   saveSettings,
   usePreferencesStore,
   writeShared,
@@ -72,5 +73,48 @@ describe('writeShared', () => {
   it('applies the committed state', async () => {
     expect(await writeShared('x', async () => committed('hi'))).toBe(true);
     expect(usePreferencesStore.getState().preferences?.addressWord).toBe('hi');
+  });
+});
+
+describe('savePrompts', () => {
+  const withPrompt = (text: string) =>
+    ({
+      preferences: {
+        ...DEFAULT_SHARED_SETTINGS,
+        promptOverrides: { 'agent.system-prompt': { text } },
+      },
+    }) as never;
+
+  it('settles quietly when the server commits the prompt', async () => {
+    setPreferences.mockResolvedValueOnce(withPrompt('hi'));
+    expect(await savePrompts({ 'agent.system-prompt': { text: 'hi' } as never })).toEqual({
+      ok: true,
+    });
+    expect(toasts.errors).toEqual([]);
+  });
+
+  it('returns an invalid_prompt refusal by prompt, without a toast', async () => {
+    setPreferences.mockRejectedValueOnce(
+      Object.assign(new Error('no'), {
+        body: {
+          error: 'invalid_prompt',
+          message: 'A prompt was not saved: agent.system-prompt: Too long; Something else',
+        },
+      }),
+    );
+    const got = await savePrompts({ 'agent.system-prompt': { text: 'x' } as never });
+    expect(got).toEqual({
+      ok: false,
+      byId: new Map([['agent.system-prompt', ['Too long']]]),
+      rest: ['Something else'],
+    });
+    expect(toasts.errors).toEqual([]);
+  });
+
+  it('reports any other failure like every settings write', async () => {
+    setPreferences.mockRejectedValueOnce(new Error('offline'));
+    const got = await savePrompts({ 'agent.system-prompt': { text: 'x' } as never });
+    expect(got).toEqual({ ok: false, byId: new Map(), rest: ['offline'] });
+    expect(toasts.errors).toHaveLength(1);
   });
 });

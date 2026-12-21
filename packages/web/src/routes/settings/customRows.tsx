@@ -3,7 +3,7 @@
 // component and for one the definition does not ask for. `{ group }` marks a
 // component that draws its own card and label.
 
-import type { ComponentType } from 'react';
+import type { ComponentType, JSX } from 'react';
 import type { CustomIdsFor } from '@patch/wire/settings';
 import { AccountDetailsRows, AccountDeviceRow, AccountRemoteRow } from './AccountRows.js';
 import { IssueReportingGroups } from './BugReportsRows.js';

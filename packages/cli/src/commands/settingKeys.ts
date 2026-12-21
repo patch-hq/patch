@@ -45,6 +45,7 @@ const CLI_ONLY: Record<string, CliEntry> = {
   }),
   'dictation-tidy': toggle({ path: 'voiceConfig.dictation.tidy', label: 'Dictation tidy-up' }),
   'voice-match-threshold': number({ path: 'voiceMatchThreshold', label: 'Voice match threshold' }),
+  'call-sound-volume': number({ path: 'callSoundVolume', label: 'Call sound volume', unit: '%' }),
   'direct-call-flux-eager-eot-threshold': number({
     path: 'directCallFluxEagerEotThreshold',
     label: 'Flux eager end of turn',

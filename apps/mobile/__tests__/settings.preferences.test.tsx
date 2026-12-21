@@ -74,7 +74,7 @@ beforeEach(() => {
   vi.mocked(api.setPreferences)
     .mockReset()
     .mockImplementation(async (patch) => ({
-      preferences: { ...settingsFixture().preferences, ...patch },
+      preferences: { ...usePreferencesStore.getState().preferences, ...patch },
     }));
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: CATALOGUE });
   vi.mocked(api.managerHome).mockReset().mockResolvedValue({ hostId: 'home' });
