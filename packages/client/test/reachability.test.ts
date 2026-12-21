@@ -62,4 +62,44 @@ describe('reachability', () => {
     expect(r.kind === 'chain' && r.hosts).toHaveLength(1000);
     expect(probeServer).toHaveBeenCalledOnce();
   });
+
+  it('names a host by what it reports, else what it was registered as, else its id; carries the reasons it gave', async () => {
+    usePresenceStore.setState({
+      hosts: {
+        a: {
+          hostId: 'a',
+          online: false,
+          lastSeenAt: 1,
+          host: null,
+          registeredName: 'Reg',
+          offlineReason: 'asleep',
+          accounts: {},
+          folders: null,
+        } as never,
+        b: {
+          hostId: 'b',
+          online: true,
+          lastSeenAt: 1,
+          host: null,
+          accounts: {},
+          folders: null,
+        } as never,
+      },
+    });
+    const r = await diagnoseReachability(
+      probes({ probeServer: async () => ({ ok: true, detail: 'v1' }) }),
+    );
+    if (r.kind !== 'chain') throw new Error('expected a chain');
+    expect(r.server.state).toEqual({ kind: 'reachable', detail: 'v1' });
+    expect(r.hosts.map((h) => h.label)).toEqual(['Reg', 'b']);
+    expect(r.hosts[0]!.state).toMatchObject({ reason: 'asleep' });
+    const down = await diagnoseReachability(
+      probes({ probeServer: async () => ({ ok: false, reason: 'HTTP 500', fix: 'wait' }) }),
+    );
+    expect(down.kind === 'chain' && down.server.state).toEqual({
+      kind: 'notAnswering',
+      reason: 'HTTP 500',
+      fix: 'wait',
+    });
+  });
 });

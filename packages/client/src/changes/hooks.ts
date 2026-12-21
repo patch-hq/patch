@@ -45,7 +45,7 @@ export interface ChangeView {
 /** What is waiting or not sent in one lane (a chat, a job, a view), oldest first. */
 export function useLaneChanges(lane: string): ChangeView[] {
   const v = useOutboxVersion();
-  const [expired] = useState(0);
+  const stats = useQueueStats();
   return useMemo(() => {
     const now = Date.now();
     return outbox
@@ -53,7 +53,7 @@ export function useLaneChanges(lane: string): ChangeView[] {
       .filter((e) => (e.kind === 'turn' ? e.chatId : e.lane) === lane)
       .sort((a, b) => a.at - b.at)
       .map((entry) => ({ entry, phase: phaseOf(entry, now), reason: notSentReason(entry, now) }));
-  }, [v, lane, expired]);
+  }, [v, lane, stats]);
 }
 
 /** The chat list with the person's changes still in the outbox applied. */

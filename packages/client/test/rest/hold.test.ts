@@ -68,6 +68,9 @@ describe('a request with no answer', () => {
     const done = request('/api/x');
     await new Promise((r) => setTimeout(r, 20));
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    usePresenceStore.getState().setConnection('connecting');
+    await new Promise((r) => setTimeout(r, 5));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     link('connected');
     await expect(done).resolves.toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -78,8 +81,28 @@ describe('a request with no answer', () => {
     link('reconnecting');
     const stop = new AbortController();
     const done = request('/api/x', { signal: stop.signal });
+    await new Promise((r) => setTimeout(r, 10));
     stop.abort(new Error('not sent within an hour'));
     await expect(done).rejects.toThrow('not sent within an hour');
+  });
+
+  it("goes again on the link's return when it carries a signal that never aborts", async () => {
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('Network request failed'))
+      .mockResolvedValueOnce(answer({ ok: true }));
+    link('reconnecting');
+    const done = request('/api/x', { signal: new AbortController().signal });
+    await new Promise((r) => setTimeout(r, 10));
+    link('connected');
+    await expect(done).resolves.toEqual({ ok: true });
+  });
+
+  it('a signal already aborted ends the hold at once', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Network request failed'));
+    link('reconnecting');
+    const stop = new AbortController();
+    stop.abort(new Error('gone'));
+    await expect(request('/api/x', { signal: stop.signal })).rejects.toThrow();
   });
 
   it('is still an error when the server answers with one', async () => {

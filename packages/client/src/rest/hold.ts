@@ -18,13 +18,12 @@ export function isNotReached(e: unknown): boolean {
 /** Resolves when the socket next becomes connected; rejects with the signal's reason if it aborts first. */
 function nextLinkUp(signal: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
-    let unsubscribe = (): void => {};
+    if (signal?.aborted) return reject(signal.reason);
     const onAbort = (): void => {
       unsubscribe();
       reject(signal!.reason);
     };
-    if (signal?.aborted) return reject(signal.reason);
-    unsubscribe = usePresenceStore.subscribe((state, before) => {
+    const unsubscribe = usePresenceStore.subscribe((state, before) => {
       if (state.connection !== 'connected' || before.connection === 'connected') return;
       unsubscribe();
       signal?.removeEventListener('abort', onAbort);
