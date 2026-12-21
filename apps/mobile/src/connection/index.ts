@@ -7,7 +7,9 @@ import {
   registerDraftEvents,
   registerOutage,
   registerPresenceEvents,
+  registerFileEvents,
   registerTaskEvents,
+  restoreNav,
   registerReportEvents,
   registerViewPositionEvents,
 } from '@patch/client';
@@ -27,6 +29,7 @@ import { registerVoiceApp } from './voiceApp';
 /** The phone's connection, with every feature that owns an event registered on it. Patch Voice differs only in what it follows and that it never reads history. */
 export function createMobileConnection(): Connection {
   configureConnection(mobileConnectionPlatform);
+  restoreNav();
   const voice = isVoiceApp();
   const conn = new Connection({
     ledger: new HistoryLedger({ seed: heldSpan }),
@@ -38,6 +41,7 @@ export function createMobileConnection(): Connection {
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
+  registerFileEvents(conn);
   registerTaskEvents(conn);
   registerReportEvents(conn);
   registerViewPositionEvents(conn);

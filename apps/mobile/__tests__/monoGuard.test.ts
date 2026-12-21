@@ -42,8 +42,6 @@ const ALLOWED: Record<string, [number, string]> = {
     1,
     'a log line, previewed exactly as Report a problem will send it',
   ],
-  'app/chats/[chatId]/doc.tsx': [1, 'the document editor text area, which shows the file verbatim'],
-  'src/components/DocToolsPanel.tsx': [1, "a document version's preview in History"],
   'app/hosts/[hostId]/terminal.tsx': [1, 'terminal key buttons (Esc, Tab, ^C)'],
   'src/lib/terminalPage.ts': [1, 'the xterm terminal'],
   'src/components/jobEditor/fields.tsx': [1, 'the gate script and the command script bodies'],

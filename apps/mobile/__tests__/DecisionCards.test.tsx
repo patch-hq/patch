@@ -506,14 +506,11 @@ describe('DecisionRecordCard', () => {
 });
 
 describe('refOpener', () => {
-  it('opens Pads and documents in the app, web links outside, and nothing else', () => {
+  it('opens Pads in the app, web links outside, and nothing else', () => {
     const push = vi.fn();
     refOpener('c1', { label: 'Pad', pad: 'p1' }, push)!();
     expect(push).toHaveBeenLastCalledWith('/pads/p1');
-    refOpener('c1', { label: 'Doc', path: 'notes.md' }, push)!();
-    expect(push).toHaveBeenLastCalledWith(
-      expect.objectContaining({ params: { chatId: 'c1', path: 'notes.md' } }),
-    );
+    expect(refOpener('c1', { label: 'Doc', path: 'notes.md' }, push)).toBeNull();
     expect(refOpener('c1', { label: 'PR', url: 'https://x.test/1' }, push)).not.toBeNull();
     expect(refOpener('c1', { label: 'bad', url: 'javascript:alert(1)' }, push)).toBeNull();
     expect(refOpener('c1', { label: 'img', path: 'a.png' }, push)).toBeNull();

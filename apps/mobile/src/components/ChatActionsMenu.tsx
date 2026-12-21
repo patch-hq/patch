@@ -8,7 +8,7 @@
 // - Read aloud turns read-everything on or off for this device (ticked when on).
 // - New chat opens the type-first new-chat screen already set to THIS chat's
 //   folder on THIS chat's host. Nothing is created until the first send.
-// - Tools, Documents and Threads push their full-screen pages; the Manager's
+// - Tools and Threads push their full-screen pages; the Manager's
 //   menu adds Manager settings.
 // - Set goal… / Add tasks summon the status rows; Loop or wake… opens its sheet.
 // - Disable / Enable and Clear context are the special-thread switches, same
@@ -27,7 +27,6 @@ import { showChatSnoozeSheet } from './ChatLongPressSheet';
 import { unsnoozeChat, toggleArchive } from '../lib/chatRowActions';
 import { CHAT_MENU_ICONS } from './chatMenuIcons';
 import { chatKebabItems, KEBAB_HEADINGS, openNewChatHere } from '../lib/chatActions';
-import { docsRoute } from '../lib/docEditor';
 import { clearContext, toggleDisabled } from '../lib/chatMeta';
 import { toggleReach } from '../lib/reach';
 import { useReadAloud } from '../lib/readAloud';
@@ -141,9 +140,6 @@ export function ChatActionsMenu({
         return;
       case 'tools':
         router.push(chatToolsRoute(chatId));
-        return;
-      case 'documents':
-        router.push(docsRoute(chatId));
         return;
       case 'tasks':
         useUiStore.getState().setTaskAddChatId(chatId);

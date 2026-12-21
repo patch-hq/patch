@@ -669,7 +669,6 @@ describe('chat-detail — kebab menu', () => {
       'Read aloud',
       'New chat',
       'Tools',
-      'Documents',
       'What the agent received',
       'Set goal…',
       'Loop or wake…',
@@ -766,19 +765,6 @@ describe('chat-detail — kebab menu', () => {
     expect(routerMock.back).toHaveBeenCalledTimes(1);
   });
 
-  it('Documents opens the chat-folder document browser', () => {
-    seedChat('c1');
-    __setLocalSearchParams({ chatId: 'c1' });
-    useActiveChatStore.getState().setActiveChat('c1');
-    const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byLabel('More')).props.onPress();
-    tapItem(r.root, 'Documents');
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/chats/[chatId]/docs',
-      params: { chatId: 'c1' },
-    });
-  });
-
   it('an archived chat offers Unarchive, which restores it and stays put', async () => {
     seedChat('c1', { status: 'archived' });
     __setLocalSearchParams({ chatId: 'c1' });
@@ -789,7 +775,6 @@ describe('chat-detail — kebab menu', () => {
       'Read aloud',
       'New chat',
       'Tools',
-      'Documents',
       'What the agent received',
       'Set goal…',
       'Loop or wake…',
@@ -817,7 +802,6 @@ describe('chat-detail — kebab menu', () => {
       'Read aloud',
       'New chat',
       'Tools',
-      'Documents',
       'Manager settings',
       'What the agent received',
       'Set goal…',
