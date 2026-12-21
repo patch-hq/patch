@@ -3,7 +3,14 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReportView } from '@patch/wire';
-import { api, openReportFor, useReportsStore, visibleReports } from '../src/index.js';
+import {
+  api,
+  openReportFor,
+  registerReportEvents,
+  useReportsStore,
+  visibleReports,
+} from '../src/index.js';
+import { harness } from './connection/support.js';
 
 const r = (id: string, chatId: string, createdAt: number): ReportView => ({
   id,
@@ -19,14 +26,23 @@ afterEach(() => {
 });
 
 describe('reports store', () => {
+  it('takes reports.state off the connection, clearing a load error the next one lacks', () => {
+    const h = harness();
+    registerReportEvents(h.conn);
+    const socket = h.greeted();
+    expect(useReportsStore.getState().loaded).toBe(false);
+    socket.receive({ type: 'reports.state', open: [r('a', 'c1', 1)], loadError: 'bad' });
+    expect(useReportsStore.getState()).toMatchObject({ loaded: true, loadError: 'bad' });
+    socket.receive({ type: 'reports.state', open: [] });
+    expect(useReportsStore.getState()).toMatchObject({ open: [], loadError: null });
+  });
+
   it('holds what reports.state says, with its load error', () => {
-    useReportsStore
-      .getState()
-      .apply({
-        type: 'reports.state',
-        open: [r('a', 'c1', 2)],
-        loadError: 'Could not read x.json',
-      });
+    useReportsStore.getState().apply({
+      type: 'reports.state',
+      open: [r('a', 'c1', 2)],
+      loadError: 'Could not read x.json',
+    });
     const s = useReportsStore.getState();
     expect(s.loaded).toBe(true);
     expect(s.open.map((x) => x.id)).toEqual(['a']);

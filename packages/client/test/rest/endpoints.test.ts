@@ -79,6 +79,7 @@ describe('the options an endpoint takes', () => {
     await api.getDelegateHistory('p', 'd');
     await api.chatContext('c', 7);
     await api.chatContext('c');
+    await api.listDoneReports();
     await api.rotateChat('c', { carry: false });
     await api.rotateChat('c');
     await api.snoozeChat('c', 5);

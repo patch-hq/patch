@@ -245,6 +245,7 @@ exports[`the options an endpoint takes > shape what is sent 1`] = `
   "GET /api/chats/p/delegates/d/history",
   "GET /api/chats/c/context?atSeq=7",
   "GET /api/chats/c/context",
+  "GET /api/reports?done=true&limit=30",
   "POST /api/chats/c/rotate {"carry":false}",
   "POST /api/chats/c/rotate",
   "POST /api/chats/c/snooze {"snoozedUntil":5}",
