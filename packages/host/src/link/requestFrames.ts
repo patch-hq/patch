@@ -27,7 +27,6 @@ import {
   handleRecurrenceTranslateRequest,
   handleGoalDraftRequest,
   handleFoldersBrowseRequest,
-  handleChatMoveRequest,
 } from './surfaceRequests.js';
 import {
   handleAttachmentStore,
@@ -168,8 +167,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleGoalDraftRequest(event, daemon, sender, logger),
       'patch.folders.browse.request': (event, sender) =>
         void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
-      'patch.chat_move.request': (event, sender) =>
-        handleChatMoveRequest(event, daemon, sender, logger, selfHostId),
       'patch.host_files.request': (event, sender) =>
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
           onWritten: (absPath) => daemon.files.noteHostFileWritten(absPath),

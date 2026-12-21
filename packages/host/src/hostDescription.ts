@@ -72,7 +72,6 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       sandbox: p.sandbox(),
       permissionModeDefault: p.daemon.permissionMode.default(),
       ...(settings.defaultModel !== undefined ? { defaultModel: settings.defaultModel } : {}),
-      runsManager: settings.runsManager,
       machineId,
       backends: [
         {

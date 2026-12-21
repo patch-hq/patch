@@ -25,7 +25,7 @@ import {
 import { Ledger, ledgerPath, type LedgerEntry } from '../session/ledger.js';
 import { SessionRegistry } from '../session/registry.js';
 import { persistedUserContent } from '../history.js';
-import { inspectTurn, retireTurn } from '../durableTurn.js';
+import { inspectTurn, retireTurn, turnDirFor } from '../durableTurn.js';
 import { RUNNER_PROTOCOL } from '../turnRunner.js';
 import { abandonPendingDecisions } from '../pendingDecisions.js';
 import { chatDirOf } from '../meta.js';
@@ -334,6 +334,15 @@ export class SessionTurns {
   /** Whether any of the chat's ledgers holds a message its agent has not finished with. */
   owes(chatId: string): boolean {
     return this.registry.of(chatId).some((s) => s.session.owes());
+  }
+
+  /** End the chat's agent processes and their runners and drop its sessions: the sessions' own, and any a previous host left on disk with no session yet. */
+  async endRunners(chatId: string): Promise<void> {
+    await this.close(chatId, 'delete');
+    this.registry.forget(chatId);
+    const config = this.host.opts.durableTurns;
+    if (config === undefined) return;
+    for (const name of this.runnerDirs(chatId)) retireTurn(turnDirFor(config, chatId, name));
   }
 
   /** What the chat's runner directories are named, one per branch. */
