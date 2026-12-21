@@ -1,7 +1,7 @@
 // Sizes come from the shared scales (`typography`, `radii`, `space`), which are
 // generated from packages/web/src/styles/tokens/tokens.json along with web's. Raw
 // numbers already in the code are a debt that may only shrink: this fails when one
-// is added, and when one is removed without lowering the number here.
+// is added. Lower the number when you remove some.
 
 import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
