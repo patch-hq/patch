@@ -21,7 +21,7 @@ test('a note row links to the prompt it is', async ({ page }) => {
   await stubSettingsApi(page);
   await page.goto(FURNITURE);
   await page.getByTestId('note-prompt-link').click();
-  await expect(page.getByTestId('settings-prompts-page')).toBeVisible();
+  await expect(page.getByTestId('settings-prompts')).toBeVisible();
   const row = page.getByTestId('prompt-note.goal-reminder');
   await expect(row).toHaveAttribute('aria-current', 'location');
   await expect(row).toBeInViewport();

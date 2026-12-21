@@ -7,7 +7,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { PROMPT_CATALOGUE } from '@patch/wire';
 import { ErrorToasts } from '../components/ErrorToasts.js';
-import { PromptsPage } from '../routes/settings/PromptsPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { RequestedPromptProvider } from '../routes/settings/ui.js';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import {
@@ -233,7 +233,7 @@ describe('Settings → Prompts', () => {
     render(
       <SettingsFrame>
         <RequestedPromptProvider value={target.id}>
-          <PromptsPage />
+          <SettingsPageView pageId="prompts" />
         </RequestedPromptProvider>
         <ErrorToasts />
       </SettingsFrame>,

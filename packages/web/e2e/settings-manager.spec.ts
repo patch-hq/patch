@@ -49,7 +49,7 @@ test.describe('Settings → Manager', () => {
     page,
   }) => {
     const order = await page
-      .locator('[data-testid="settings-manager-page"] .set-group')
+      .locator('[data-testid="settings-manager"] .set-group')
       .evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
     expect(order.slice(0, 6)).toEqual([
       'settings-manager-home',
@@ -120,7 +120,7 @@ test.describe('Settings → Manager', () => {
 
   test('the Manager prompt opens its entry in Prompts', async ({ page }) => {
     await page.getByTestId('prompt-agent.manager-prompt-open').click();
-    await expect(page.getByTestId('settings-prompts-page')).toBeVisible();
+    await expect(page.getByTestId('settings-prompts')).toBeVisible();
     await expect(page.getByTestId('prompt-agent.manager-prompt')).toHaveAttribute(
       'aria-current',
       'location',

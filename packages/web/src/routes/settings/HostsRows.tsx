@@ -43,20 +43,22 @@ export function HostsListRows(): JSX.Element {
 
 export function HostAddRow(): JSX.Element {
   const [adding, setAdding] = useState(false);
-  return adding ? (
-    <AddHost onClose={() => setAdding(false)} />
-  ) : (
-    <Group>
-      <Row title="Add a host" testid="host-add">
-        <button
-          type="button"
-          className="btn btn-primary"
-          data-testid="add-host"
-          onClick={() => setAdding(true)}
-        >
-          Add a host
-        </button>
-      </Row>
-    </Group>
+  return (
+    <>
+      <Group>
+        <Row title="Add a host" testid="host-add">
+          <button
+            type="button"
+            className="btn btn-primary"
+            data-testid="add-host"
+            disabled={adding}
+            onClick={() => setAdding(true)}
+          >
+            Add a host
+          </button>
+        </Row>
+      </Group>
+      {adding ? <AddHost onClose={() => setAdding(false)} /> : null}
+    </>
   );
 }

@@ -95,7 +95,7 @@ function isNewer(candidate: string, running: string): boolean {
   return false;
 }
 
-export const AUTO_ON_HINT = 'Hosts and server update together';
+
 export const DEV_CHANNEL_WARNING =
   'Development builds are unstable and can break things. You get every build as soon as it is made, not just tagged releases.';
 export const UPDATE_ALL_HINT = 'Chats run in their own processes and keep running.';

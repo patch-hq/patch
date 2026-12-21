@@ -152,7 +152,7 @@ export function HooksGroups(): JSX.Element {
     <>
       <Group
         label="Message hooks"
-        testid="settings-hooks"
+        testid="hooks-messages"
         after={
           editing ? null : (
             <div className="set-add-bar start">

@@ -14,7 +14,7 @@ test('the Tools panel links a Patch tool to its entry in Prompts', async ({ page
   await expect(page.getByTestId('tool-prompt-edited-patch_peek')).toHaveCount(0);
   await page.getByTestId('tool-prompt-edit-patch_peek').click();
 
-  await expect(page.getByTestId('settings-prompts-page')).toBeVisible();
+  await expect(page.getByTestId('settings-prompts')).toBeVisible();
   const row = page.getByTestId('prompt-tool.patch_peek');
   await expect(row).toHaveAttribute('aria-current', 'location');
   await expect(row).toBeInViewport();

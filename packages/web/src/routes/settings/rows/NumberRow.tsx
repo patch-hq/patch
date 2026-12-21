@@ -71,7 +71,11 @@ export function NumberRow(state: EntryState<NumberEntry>): JSX.Element {
               if (e.key === 'Enter') draft.commit();
             }}
           />
-          {unit !== null ? <span className="set-unit">{unit}</span> : null}
+          {unit !== null ? (
+            <span className="set-unit" data-testid={`${id}-unit`}>
+              {unit}
+            </span>
+          ) : null}
         </>
       )}
     </Row>

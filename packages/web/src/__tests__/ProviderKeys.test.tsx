@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { SettingsFrame } from './helpers/settingsFrame.js';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ServicesPage } from '../routes/settings/ServicesPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -23,7 +23,7 @@ function renderSection(): void {
   render(
     <QueryClientProvider client={qc}>
       <SettingsFrame initialEntries={['/settings/services']}>
-        <ServicesPage />
+        <SettingsPageView pageId="services" />
         <ErrorToasts />
         <ConfirmModal />
       </SettingsFrame>

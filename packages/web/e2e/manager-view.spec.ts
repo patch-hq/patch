@@ -39,7 +39,7 @@ test.describe('Manager view', () => {
     await expect(gear).toBeVisible();
     await expect(gear).toHaveAttribute('aria-label', 'Manager settings');
     await gear.click();
-    await expect(page.getByTestId('settings-manager-page')).toBeVisible();
+    await expect(page.getByTestId('settings-manager')).toBeVisible();
   });
 
   test('an ordinary chat has no Manager settings gear', async ({ page }) => {

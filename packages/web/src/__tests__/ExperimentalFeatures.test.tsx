@@ -5,7 +5,7 @@ import { usePreferencesStore, requirePreferences } from '@patch/client';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
 import { DEFAULT_SHARED_SETTINGS, EXPERIMENTAL_FEATURES } from '@patch/wire';
-import { visibleSettingsPages } from '../routes/settings/pages.js';
+import { settingsPagesFor } from '@patch/wire/settings';
 import { actionVisible, visibleShortcuts } from '../lib/shortcuts.js';
 import { resetSettingsState, makeFetch, renderSettings, json } from './settingsHarness.js';
 
@@ -24,7 +24,7 @@ describe('Experimental features — settings', () => {
   });
 
   const none = DEFAULT_SHARED_SETTINGS;
-  const ids = (prefs: typeof none): string[] => visibleSettingsPages(prefs).map((p) => p.id);
+  const ids = (prefs: typeof none): string[] => settingsPagesFor('web', prefs).map((p) => p.id);
 
   it('shows each feature page only when that feature is on', () => {
     expect(ids(none)).toContain('experimental');

@@ -17,8 +17,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { useState, type JSX } from 'react';
 import { RequestedHostProvider, SettingsNavProvider } from '../routes/settings/ui.js';
 import { NewChatTab } from './helpers/newChatTab.js';
-import { HostsPage } from '../routes/settings/HostsPage.js';
-import { AgentPage } from '../routes/settings/AgentPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { ErrorToasts } from '../components/ErrorToasts.js';
 import { ConfirmModal } from '../components/ConfirmModal.js';
 import { PromptModal } from '../components/PromptModal.js';
@@ -40,10 +39,10 @@ function PageHost({ first }: { first: Page }): JSX.Element {
     <SettingsNavProvider value={show}>
       {shown === 'hosts' && (
         <RequestedHostProvider value="host-a">
-          <HostsPage />
+          <SettingsPageView pageId="hosts" />
         </RequestedHostProvider>
       )}
-      {shown === 'agent' && <AgentPage />}
+      {shown === 'agent' && <SettingsPageView pageId="agent" />}
       {shown === 'providers' && <div data-testid="usage-page" />}
       {shown === 'manager' && <div data-testid="manager-page" />}
     </SettingsNavProvider>

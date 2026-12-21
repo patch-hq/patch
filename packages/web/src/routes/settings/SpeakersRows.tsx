@@ -20,6 +20,7 @@ import {
   type VoiceProfile,
   type VoiceProfileAccess,
   errorCopy,
+  promptTextById,
 } from '@patch/wire';
 import { VOICE_AGENT_PROVIDER_LABEL, speakersRecognised } from '@patch/wire/audio';
 import { api } from '../../api/rest.js';
@@ -269,7 +270,7 @@ function ProfileCard({
   all: VoiceProfile[];
   update: (id: string, change: (p: VoiceProfile) => VoiceProfile) => Promise<boolean>;
 }): JSX.Element {
-  const guestPrompt = usePreference((p) => p.voiceGuestPrompt);
+  const guestPrompt = usePreference((p) => promptTextById('voice.guest', p.promptOverrides));
   const [recording, setRecording] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);

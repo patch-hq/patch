@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ServerMovePreflight, ServerMoveRecord } from '@patch/wire';
-import { ServerPage } from '../routes/settings/ServerPage.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { SettingsNavProvider } from '../routes/settings/ui.js';
 import { useServerMoveStore } from '../stores/serverMoveStore.js';
 
@@ -90,7 +90,7 @@ function renderPage(): void {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <SettingsNavProvider value={() => {}}>
-        <ServerPage />
+        <SettingsPageView pageId="server" />
       </SettingsNavProvider>
     </QueryClientProvider>,
   );

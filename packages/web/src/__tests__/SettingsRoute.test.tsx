@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import { DEFAULT_MANAGER_PROMPT } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
-import { SETTINGS_PAGES } from '../routes/settings/pages.js';
+import { SETTINGS_PAGES } from '@patch/wire/settings';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
 import {
@@ -25,35 +25,7 @@ import { loadShared } from './sharedHelpers.js';
 import { toastText } from './helpers/errorTitle.js';
 
 /** Each page's own testid, so a test can say which page is showing. */
-const PAGE_TESTID: Record<string, string> = {
-  chats: 'settings-chats',
-  agent: 'settings-agent',
-  mcp: 'settings-mcp',
-  memories: 'settings-memories',
-  prompts: 'settings-prompts-page',
-  manager: 'settings-manager-page',
-  experimental: 'settings-experimental-page',
-  goals: 'settings-goals-page',
-  jobs: 'settings-jobs-page',
-  dictation: 'settings-dictation',
-  meetings: 'settings-meetings',
-  voice: 'settings-voice',
-  hooks: 'settings-hooks-page',
-  computer: 'settings-computer-use',
-  server: 'settings-server',
-  'provider-settings': 'settings-provider-settings',
-  hosts: 'settings-hosts',
-  identity: 'settings-identity',
-  providers: 'settings-providers',
-  services: 'settings-services',
-  notifications: 'settings-notifications',
-  devices: 'settings-devices',
-  shortcuts: 'settings-shortcuts',
-  updates: 'settings-version',
-  account: 'settings-account',
-  bugs: 'settings-bugs',
-  report: 'settings-report',
-};
+const pageTestid = (id: string): string => `settings-${id}`;
 
 const errors = (): string[] => useUiStore.getState().errors.map(toastText);
 
@@ -129,17 +101,11 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     vi.stubGlobal('fetch', makeFetch());
     for (const p of SETTINGS_PAGES) {
       const view = renderSettings(`/settings/${p.id}`);
-      await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[p.id]!)).toBeInTheDocument());
-      // Voice calls, Dictation, Server, Prompts and Report a problem say nothing about themselves: titles and labels only.
-      if (
-        p.id === 'voice' ||
-        p.id === 'dictation' ||
-        p.id === 'server' ||
-        p.id === 'prompts' ||
-        p.id === 'report'
-      ) {
-        expect(screen.queryByTestId('settings-intro')).toBeNull();
+      await waitFor(() => expect(screen.getByTestId(pageTestid(p.id))).toBeInTheDocument());
+      if (p.intro === '') {
+        expect(screen.queryByTestId('settings-intro'), p.id).toBeNull();
       } else {
+        expect(screen.queryByTestId('settings-intro'), p.id).not.toBeNull();
         expect(screen.getByTestId('settings-intro').textContent?.length).toBeGreaterThan(10);
       }
       view.unmount();
@@ -152,7 +118,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     renderSettings('/settings');
     fireEvent.click(await screen.findByTestId('settings-nav-advanced'));
     fireEvent.click(await screen.findByTestId(`settings-nav-${id}`));
-    await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[id]!)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId(pageTestid(id))).toBeInTheDocument());
     expect(screen.getByTestId('settings-route')).toHaveAttribute('data-page', id);
     // The nav marks where you are, and only there.
     expect(screen.getByTestId(`settings-nav-${id}`)).toHaveAttribute('aria-current', 'page');
@@ -251,7 +217,7 @@ describe('Settings shell — one pane tab, pages as internal state', () => {
     vi.stubGlobal('fetch', makeFetch());
     reportHost('d1');
     const { container } = renderSettings(`/settings/${id}`);
-    await waitFor(() => expect(screen.getByTestId(PAGE_TESTID[id]!)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId(pageTestid(id))).toBeInTheDocument());
     expect(container.querySelectorAll('.settings-route .hint')).toHaveLength(0);
   });
 });
@@ -301,7 +267,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
         harnessSkills: 'all',
       });
       const { container } = renderSettings('/settings/provider-settings');
-      await waitFor(() => expect(screen.getByTestId('harness-config')).toBeInTheDocument());
+      await screen.findByTestId('settings-provider-settings');
       for (const id of [
         'harness-claude-md-enabled',
         'harness-skills',
@@ -365,7 +331,9 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
       const input = (await screen.findByTestId(SECONDS)) as HTMLInputElement;
       fireEvent.change(input, { target: { value: '4' } });
       fireEvent.blur(input);
-      await waitFor(() => expect(errors().some((e) => /5–3600/.test(e))).toBe(true));
+      await waitFor(() =>
+        expect(screen.getByTestId(`${SECONDS}-invalid`).textContent).toMatch(/from 5 to 3600/),
+      );
       expect(server.writes).toEqual([]);
       fireEvent.change(screen.getByTestId(SECONDS), { target: { value: '120' } });
       fireEvent.keyDown(screen.getByTestId(SECONDS), { key: 'Enter' });
@@ -399,7 +367,7 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
       const server = preferencesServer(() => ({ ...requirePreferences() }));
       vi.stubGlobal('fetch', makeFetch({}, server.handler));
       renderSettings('/settings/agent');
-      await waitFor(() => expect(screen.getByTestId('settings-transcript')).toBeInTheDocument());
+      await screen.findByTestId('provider-context-verbosity');
       expect(screen.getByTestId('provider-context-verbosity-summary')).toHaveAttribute(
         'aria-pressed',
         'true',
@@ -455,9 +423,9 @@ describe('Settings → Goals (account-wide)', () => {
     const server = preferencesServer(() => ({ ...requirePreferences() }));
     vi.stubGlobal('fetch', makeFetch({}, server.handler));
     renderSettings('/settings/goals');
-    const select = (await screen.findByTestId('goal-stringency')) as HTMLSelectElement;
-    expect(select.value).toBe('2');
-    fireEvent.change(select, { target: { value: '3' } });
+    await screen.findByTestId('goal-stringency');
+    expect(screen.getByTestId('goal-stringency-2')).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByTestId('goal-stringency-3'));
     await waitFor(() => expect(server.writes).toEqual([{ goalStringency: 3 }]));
   });
 
@@ -481,6 +449,7 @@ describe('Settings → Manager (account-wide)', () => {
     fireEvent.click(screen.getByTestId('rotation-enabled'));
     await waitFor(() => expect(server.writes).toHaveLength(2));
     fireEvent.change(screen.getByTestId('rotation-time'), { target: { value: '03:00' } });
+    fireEvent.blur(screen.getByTestId('rotation-time'));
     await waitFor(() => expect(server.writes).toHaveLength(3));
     expect(server.writes).toEqual([
       { managerWake: 'batched' },
@@ -524,28 +493,24 @@ describe('Settings → Manager (account-wide)', () => {
     );
   });
 
-  it('finished chats: Every is only usable when Batched, and writes the interval', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      const server = preferencesServer(() => ({ ...requirePreferences() }));
-      vi.stubGlobal('fetch', makeFetch({}, server.handler));
-      renderSettings('/settings/manager');
-      const slider = (await screen.findByTestId('manager-wake-interval')) as HTMLInputElement;
-      expect(screen.getByTestId('manager-wake-mode-off').getAttribute('aria-pressed')).toBe('true');
-      expect(slider.disabled).toBe(true);
-      fireEvent.click(screen.getByTestId('manager-wake-mode-batched'));
-      await waitFor(() => expect(slider.disabled).toBe(false));
-      fireEvent.change(slider, { target: { value: '3' } });
-      await vi.advanceTimersByTimeAsync(400);
-      await waitFor(() =>
-        expect(server.writes).toEqual([
-          { managerWake: 'batched' },
-          { managerWakeIntervalMinutes: 60 },
-        ]),
-      );
-    } finally {
-      vi.useRealTimers();
-    }
+  it('finished chats: Every is only usable when Batched, and writes the interval on release', async () => {
+    const server = preferencesServer(() => ({ ...requirePreferences() }));
+    vi.stubGlobal('fetch', makeFetch({}, server.handler));
+    renderSettings('/settings/manager');
+    const slider = (await screen.findByTestId('manager-wake-interval')) as HTMLInputElement;
+    expect(screen.getByTestId('manager-wake-mode-off').getAttribute('aria-pressed')).toBe('true');
+    expect(slider.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('manager-wake-mode-batched'));
+    await waitFor(() => expect(slider.disabled).toBe(false));
+    fireEvent.change(slider, { target: { value: '3' } });
+    expect(server.writes).toEqual([{ managerWake: 'batched' }]);
+    fireEvent.keyUp(slider);
+    await waitFor(() =>
+      expect(server.writes).toEqual([
+        { managerWake: 'batched' },
+        { managerWakeIntervalMinutes: 60 },
+      ]),
+    );
   });
 
   it('Context: the window says how many are kept, and This session says what the host reported', async () => {
@@ -559,9 +524,8 @@ describe('Settings → Manager (account-wide)', () => {
       ),
     );
     renderSettings('/settings/manager');
-    expect((await screen.findByTestId('manager-context-window-unit')).textContent).toBe(
-      'messages, keeping the last 40',
-    );
+    expect((await screen.findByTestId('manager-context-window-unit')).textContent).toBe('messages');
+    expect(screen.getByTestId('manager-context-window-row')).toHaveTextContent('Keeps the last 40');
     await waitFor(() =>
       expect(screen.getByTestId('manager-session').textContent).toMatch(
         /34 messages · started today \d\d:\d\d/,

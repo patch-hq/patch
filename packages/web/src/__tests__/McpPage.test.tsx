@@ -8,17 +8,12 @@
 // read from each server, and a page about hosts is drawn only when one has a problem.
 
 import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
+import { spySave } from './helpers/settingsFrame.js';
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import type { McpServerConfig } from '@patch/wire';
-import {
-  envToLines,
-  joinCommandLine,
-  mcpListProblem,
-  parseEnvLines,
-  splitCommandLine,
-} from '../routes/settings/McpPage.js';
-import * as write from '../routes/settings/sharedWrite.js';
+import { envToLines, joinCommandLine, mcpListProblem, parseEnvLines, splitCommandLine } from '../routes/settings/McpGroups.js';
+import { SettingsPageView } from '../routes/settings/SettingsPageView.js';
 import { reportHost } from './presenceHelpers.js';
 import { setActiveWs } from '../api/ws.js';
 import { api } from '../api/rest.js';
@@ -61,12 +56,12 @@ const fill = (testid: string, value: string): void => {
   fireEvent.change(screen.getByTestId(testid), { target: { value } });
 };
 
-let patch: MockInstance<typeof write.patchShared>;
+let patch: ReturnType<typeof spySave>;
 beforeEach(() => {
   resetSettingsState();
   usePresenceStore.getState().setHostOnline('d1', true);
   vi.stubGlobal('fetch', makeFetch());
-  patch = vi.spyOn(write, 'patchShared').mockResolvedValue(true);
+  patch = spySave();
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -107,7 +102,7 @@ describe('Settings → Tools', () => {
     await openPage();
     expect((screen.getByTestId('mcp-server-patch-enabled') as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByTestId('mcp-server-patch-enabled'));
-    expect(patch).toHaveBeenCalledWith('tools', { patchMcpEnabled: false });
+    expect(patch).toHaveBeenCalledWith({ patchMcpEnabled: false });
     act(() => shared({ patchMcpEnabled: false }));
     await waitFor(() =>
       expect((screen.getByTestId('mcp-server-patch-enabled') as HTMLInputElement).checked).toBe(
@@ -120,7 +115,7 @@ describe('Settings → Tools', () => {
     reportServers([PLAYWRIGHT, DEVTOOLS]);
     await openPage();
     fireEvent.click(screen.getByTestId('mcp-server-chrome-devtools-enabled'));
-    expect(patch).toHaveBeenCalledWith('tools', {
+    expect(patch).toHaveBeenCalledWith({
       harnessMcpServers: [PLAYWRIGHT, { ...DEVTOOLS, enabled: true }],
     });
     expect(
@@ -144,7 +139,7 @@ describe('Settings → Tools', () => {
     fill('mcp-editor-command', 'node "/opt/my tools/todoist.js" --port 3');
     fill('mcp-editor-env', 'TOKEN=abc=def\n\n  REGION = eu');
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(patch).toHaveBeenCalledWith('tools', {
+    expect(patch).toHaveBeenCalledWith({
       harnessMcpServers: [
         PLAYWRIGHT,
         {
@@ -217,7 +212,7 @@ describe('Settings → Tools', () => {
     expect(screen.getByTestId('mcp-editor-env')).toHaveValue('DEBUG=1');
     fill('mcp-editor-command', 'npx chrome-devtools-mcp --isolated');
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(patch).toHaveBeenCalledWith('tools', {
+    expect(patch).toHaveBeenCalledWith({
       harnessMcpServers: [PLAYWRIGHT, { ...DEVTOOLS, args: ['chrome-devtools-mcp', '--isolated'] }],
     });
     expect(screen.queryByTestId('mcp-editor')).toBeNull();
@@ -258,7 +253,7 @@ describe('Settings → Tools', () => {
     fireEvent.click(screen.getByTestId('mcp-editor-remove'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await waitFor(() =>
-      expect(patch).toHaveBeenCalledWith('tools', { harnessMcpServers: [DEVTOOLS] }),
+      expect(patch).toHaveBeenCalledWith({ harnessMcpServers: [DEVTOOLS] }),
     );
     await waitFor(() => expect(screen.queryByTestId('mcp-editor')).toBeNull());
   });
@@ -354,8 +349,8 @@ describe('Settings → Tools: tools for the voice', () => {
     fireEvent.click(screen.getByTestId('mcp-server-home-voice'));
     fireEvent.click(screen.getByTestId('mcp-server-home-enabled'));
     expect(patch.mock.calls).toEqual([
-      ['tools', { harnessMcpServers: [{ ...HOME, voice: false }] }],
-      ['tools', { harnessMcpServers: [{ ...HOME, enabled: false }] }],
+      [{ harnessMcpServers: [{ ...HOME, voice: false }] }],
+      [{ harnessMcpServers: [{ ...HOME, enabled: false }] }],
     ]);
   });
 
@@ -369,7 +364,7 @@ describe('Settings → Tools: tools for the voice', () => {
     );
     fireEvent.click(screen.getByTestId('mcp-tool-GetState-voice'));
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
-    expect(patch).toHaveBeenCalledWith('tools', {
+    expect(patch).toHaveBeenCalledWith({
       harnessMcpServers: [{ ...HOME, voiceOff: ['TurnOff', 'GetState'] }],
     });
   });
@@ -396,7 +391,7 @@ describe('Settings → Tools: tools for the voice', () => {
     fireEvent.click(screen.getByTestId('mcp-editor-save'));
     await waitFor(() => expect(saveToken).toHaveBeenCalledWith('http://t.local/mcp', 'ha-123'));
     await waitFor(() =>
-      expect(patch).toHaveBeenCalledWith('tools', {
+      expect(patch).toHaveBeenCalledWith({
         harnessMcpServers: [
           HOME,
           { name: 'todoist', url: 'http://t.local/mcp', enabled: true, voice: true, voiceOff: [] },
@@ -440,7 +435,7 @@ describe('Settings → Tools: tools for the voice', () => {
     await openPage();
     expect((screen.getByTestId('mcp-group-timers-voice') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByTestId('mcp-group-chats-voice'));
-    expect(patch).toHaveBeenCalledWith('tools', { voiceToolGroupsOff: ['timers', 'chats'] });
+    expect(patch).toHaveBeenCalledWith({ voiceToolGroupsOff: ['timers', 'chats'] });
   });
 
   it('a built-in group has an Agent switch that sends the whole off list', async () => {
@@ -448,7 +443,7 @@ describe('Settings → Tools: tools for the voice', () => {
     await openPage();
     expect((screen.getByTestId('mcp-group-timers-agent') as HTMLInputElement).checked).toBe(false);
     fireEvent.click(screen.getByTestId('mcp-group-chats-agent'));
-    expect(patch).toHaveBeenCalledWith('tools', { agentToolGroupsOff: ['timers', 'chats'] });
+    expect(patch).toHaveBeenCalledWith({ agentToolGroupsOff: ['timers', 'chats'] });
     expect(screen.queryByTestId('mcp-group-tasks-voice')).toBeNull();
   });
 });

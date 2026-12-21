@@ -197,6 +197,7 @@ function Switches({
 export function McpBuiltinGroup(): JSX.Element {
   const preferences = usePreference((p) => p);
   const groupsOff = preferences.voiceToolGroupsOff;
+  const agentGroupsOff = preferences.agentToolGroupsOff;
   const screensOn = useExperimental('experimentalScreens');
   return (
     <Group label="Built in" testid="mcp-builtin">
@@ -244,6 +245,7 @@ export function McpServersGroup(): JSX.Element {
   const servers = preferences.harnessMcpServers;
   const tokened = usePreferencesStore((s) => s.shared?.secrets.mcpTokens) ?? [];
   const groupsOff = preferences.voiceToolGroupsOff;
+  const agentGroupsOff = preferences.agentToolGroupsOff;
   const { read } = mcpToolsAcrossHosts(labelled(Object.values(hosts)));
   const screensOn = useExperimental('experimentalScreens');
 

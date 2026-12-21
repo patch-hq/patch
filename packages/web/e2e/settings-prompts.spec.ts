@@ -87,7 +87,7 @@ test('a link from the Goals page lands on the entry', async ({ page }) => {
   await stubSettingsApi(page);
   await page.goto(settingsUrl('goals'));
   await page.getByTestId('prompt-goal.judge.core-open').click();
-  await expect(page.getByTestId('settings-prompts-page')).toBeVisible();
+  await expect(page.getByTestId('settings-prompts')).toBeVisible();
   const row = page.getByTestId('prompt-goal.judge.core');
   await expect(row).toHaveAttribute('aria-current', 'location');
   await expect(row).toBeInViewport();
