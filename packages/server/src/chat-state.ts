@@ -8,7 +8,7 @@
 
 import type { ChatStateEvent, WireEvent } from '@patch/wire';
 import type { StatusLookups } from './chat-facts.js';
-import type { AwayHost, ChatStatusFacts } from './chat-status.js';
+import type { ChatStatusFacts } from './chat-status.js';
 import type { ChatSummary } from '@patch/wire';
 
 export interface ReadMarkLookup {
@@ -61,9 +61,8 @@ export interface ChatState {
   recompute(chatId: string): Promise<void>;
   accountStatesChanged(): void;
   readMarkChanged(chatIds: readonly string[]): void;
-  /** Reads every chat of the host again against where the host is now; resolves to those that changed. */
-  /** Every chat of the host reads its status again; `away` is how the host stood when it changed, for a change that may be undone before it is read. */
-  hostAwayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]>;
+  /** Every chat of the host reads its status again while the host is away, each told as it moves; resolves to those that changed. */
+  hostAwayChanged(hostId: string): Promise<ChatStateEvent[]>;
   /** The chats a host's outage interrupted: a turn in flight or a message held. */
   chatsTouchedByOutage(hostId: string): Promise<string[]>;
   midTurnChatIds(hostId: string): string[];

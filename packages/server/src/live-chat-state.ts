@@ -14,7 +14,7 @@ import {
   type StatusLookups,
   type TurnDetails,
 } from './chat-facts.js';
-import type { AwayHost, ChatStatusFacts } from './chat-status.js';
+import type { ChatStatusFacts } from './chat-status.js';
 import type { ChatSummary } from '@patch/wire';
 import { HostGroup } from './host-group.js';
 import type { Roster } from './roster.js';
@@ -163,21 +163,13 @@ export class LiveChatState implements ChatState {
   private async refresh(
     chatId: string,
     facts: ChatStatusFacts,
-    opts: { tell: boolean; own: boolean; away?: AwayHost | null },
+    opts: { tell: boolean; own: boolean },
   ): Promise<ChatStateEvent | null> {
     const held = this.rows.get(chatId);
     if (!held) return null;
     if (isAtRest(facts)) this.facts.delete(chatId);
     else this.facts.set(chatId, { hostId: held.row.hostId, facts });
-    const look =
-      opts.away === undefined
-        ? this.look
-        : {
-            ...this.look,
-            awayOf: (hostId: string) =>
-              hostId === held.row.hostId ? opts.away! : this.look.awayOf(hostId),
-          };
-    const next = withStatus(held.row, facts, look, this.now(), {
+    const next = withStatus(held.row, facts, this.look, this.now(), {
       own: opts.own,
       logger: this.o.logger,
     });
@@ -213,8 +205,8 @@ export class LiveChatState implements ChatState {
 
   // Host group
 
-  hostAwayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
-    return this.hosts.awayChanged(hostId, away);
+  hostAwayChanged(hostId: string): Promise<ChatStateEvent[]> {
+    return this.hosts.awayChanged(hostId);
   }
 
   chatsTouchedByOutage(hostId: string): Promise<string[]> {

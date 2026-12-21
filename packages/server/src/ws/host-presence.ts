@@ -12,7 +12,6 @@ import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { CallRelay } from './call-relay.js';
 import type { AwayHost } from '../chat-status.js';
-import type { ChatStateRelay } from './chat-state.js';
 import type { ChatHistory } from './history.js';
 import type { HostReports } from './host-reports.js';
 import type { TerminalRoutes } from './terminal-routes.js';
@@ -33,7 +32,6 @@ export interface HostPresenceDeps {
   reports: Pick<HostReports, 'registeredHostIds' | 'noteSeen' | 'nameOf'>;
   terminals: Pick<TerminalRoutes, 'armLossTimer' | 'hostReturned' | 'forgetSearchesOn'>;
   history: Pick<ChatHistory, 'forgetRunningOn'>;
-  chatRelay: Pick<ChatStateRelay, 'broadcast'>;
   calls: Pick<CallRelay, 'hostDown'>;
   /** Timings of a host going away and returning (tests shorten them). */
   hostAway?: Partial<HostAwayTimers>;
@@ -76,7 +74,7 @@ export class HostPresence {
       announce: (hostId, status, reason) => this.announce(hostId, status, reason),
       lost: (hostId) => this.resolveLost(hostId),
       away: (hostId, kind) =>
-        void this.markChatsAway(hostId, kind, this.awayNow(hostId)).catch((err) =>
+        void this.markChatsAway(hostId, kind).catch((err) =>
           deps.logger.error({ err, hostId }, 'host presence: could not mark the host chats away'),
         ),
     });
@@ -183,15 +181,10 @@ export class HostPresence {
   }
 
   /** The chats of an away host read Host restarting or Host offline (spec/12 § Chat status). */
-  private async markChatsAway(
-    hostId: string,
-    kind: HostAwayKind,
-    away: AwayHost | null,
-  ): Promise<void> {
+  private async markChatsAway(hostId: string, kind: HostAwayKind): Promise<void> {
     const { deps } = this;
     if (kind === 'restarting') {
-      for (const event of await deps.chatState.hostAwayChanged(hostId, away))
-        deps.chatRelay.broadcast(event);
+      await deps.chatState.hostAwayChanged(hostId);
       return;
     }
     const midTurn = deps.chatState.midTurnChatIds(hostId);
@@ -199,8 +192,7 @@ export class HostPresence {
     const touched = this.outageChats.get(hostId) ?? new Set<string>();
     this.outageChats.set(hostId, touched);
     for (const chatId of await deps.chatState.chatsTouchedByOutage(hostId)) touched.add(chatId);
-    const changed = await deps.chatState.hostAwayChanged(hostId, away);
-    for (const event of changed) deps.chatRelay.broadcast(event);
+    const changed = await deps.chatState.hostAwayChanged(hostId);
     if (changed.length > 0) {
       deps.logger.warn(
         { hostId, chats: changed.length, midTurn },
