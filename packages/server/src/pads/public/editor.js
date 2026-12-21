@@ -20,6 +20,10 @@
   var narrow = matchMedia('(max-width: 760px)');
 
   var state = { changes: [], batches: [], screens: [], design: null, rev: null };
+  // Every change is held here first; `state` is the server's answer with it applied.
+  var queue = PadQueue.create('pad.queue.' + slug, api, function () {
+    refresh().catch(fail);
+  });
   var screen = null; // the screen the frame is showing; null = somewhere that isn't one
   var tool = 'select';
   var sel = null; // selected element inside the frame
@@ -49,6 +53,7 @@
       t.classList.remove('show');
     }, ms || 2200);
   }
+  // Rejects with `status` set when the server answered, and without it when it did not.
   function api(method, path, body) {
     return fetch(API + path, {
       method: method,
@@ -62,7 +67,10 @@
           return {};
         })
         .then(function (d) {
-          if (!r.ok) throw new Error(d.error || method + ' ' + path + ' → ' + r.status);
+          if (!r.ok)
+            throw Object.assign(new Error(d.error || method + ' ' + path + ' → ' + r.status), {
+              status: r.status,
+            });
           return d;
         });
     });
@@ -1793,7 +1801,8 @@
         };
         c.offset = off;
         ownPending = true;
-        api('PATCH', '/changes/' + c.id, { offset: off })
+        queue
+          .add('patch', { id: c.id, fields: { offset: off } })
           .then(function () {
             return refresh();
           })
@@ -1828,7 +1837,8 @@
         c.text = text;
         body.textContent = text;
         ownPending = true;
-        api('PATCH', '/changes/' + c.id, { text: text })
+        queue
+          .add('patch', { id: c.id, fields: { text: text } })
           .then(function () {
             return refresh();
           })
@@ -2056,9 +2066,30 @@
   }
   document.addEventListener('keydown', onKey, true);
 
+  // ---------- offline ----------
+  // The worker keeps this Pad readable offline; it is asked to fetch the whole
+  // design whenever the design's files are new to this device.
+  if (navigator.serviceWorker) navigator.serviceWorker.register('../../sw.js').catch(fail);
+  function warm() {
+    var url = function (path) {
+      return new URL(path, location.href).href;
+    };
+    var pages = ['', 'api'].concat(
+      state.screens.map(function (s) {
+        return FRAME_SRC + s.path.split('#')[0];
+      }),
+    );
+    navigator.serviceWorker.ready.then(function (reg) {
+      reg.active.postMessage({ warm: pages.map(url) });
+    });
+  }
+  window.addEventListener('online', function () {
+    queue.flush();
+  });
+
   // ---------- server state ----------
   function fail(err) {
-    toast(err.message, 5000);
+    toast(err.status === undefined ? 'Needs a connection' : err.message, 5000);
   }
   // What this page just did is already on screen, so its own refresh must not
   // reload the frame; a change list altered anywhere else must.
@@ -2072,7 +2103,9 @@
     // The size the user was looking at, so the chat's picture is drawn the same.
     change.viewport = { w: layer.clientWidth, h: layer.clientHeight };
     ownPending = true;
-    return api('POST', '/changes', change)
+    change.id = PadQueue.newId();
+    return queue
+      .add('add', { change: change })
       .then(function () {
         return refresh();
       })
@@ -2102,14 +2135,15 @@
     });
   }
   function removeChange(id) {
-    api('DELETE', '/changes/' + id).then(function () {
+    queue.add('remove', { id: id }).then(function () {
       return refresh(true);
     }, fail);
   }
   function refresh(forceReload) {
     return api('GET', '').then(function (d) {
       var prevRev = state.rev;
-      state = d;
+      state = queue.overlay(d);
+      if (d.rev !== prevRev) warm();
       // Every refresh brings a fresh list: keep pointing at the same screen by id.
       if (screen)
         screen =
@@ -2157,6 +2191,7 @@
     duplicate: 'Copy',
     add: 'Add',
   };
+  var HELD = { patch: 'Edit to a change', remove: 'Undo', send: 'Send' };
   function describe(c) {
     var on = c.target.label;
     if (c.kind === 'move') return on + ' moved ' + phrase(c.dx, c.dy);
@@ -2178,7 +2213,8 @@
   // bar flash and the sent-picture thumbnails reload, so skip an unchanged one.
   var panelSig = null;
   function renderPanel() {
-    var sig2 = JSON.stringify([state.screens, state.changes, state.batches, sending]);
+    var held = queue.held();
+    var sig2 = JSON.stringify([state.screens, state.changes, state.batches, sending, held]);
     if (sig2 === panelSig) return;
     panelSig = sig2;
     var pending = state.changes.filter(function (c) {
@@ -2231,6 +2267,25 @@
         removeChange(c.id);
       });
     }
+    var heldList = $('held');
+    heldList.textContent = '';
+    held.forEach(function (e) {
+      var li = el('li', '', heldList);
+      el('span', 'k', li).textContent = 'Not sent';
+      el('span', '', li).textContent =
+        (e.op === 'add' ? describe(e.change) : HELD[e.op]) + ' · ' + e.reason;
+      var again = el('button', '', li);
+      again.textContent = 'Send again';
+      again.addEventListener('click', function () {
+        queue.again(e.n).then(refresh, fail);
+      });
+      var drop = el('button', '', li);
+      drop.textContent = 'Discard';
+      drop.addEventListener('click', function () {
+        queue.discard(e.n);
+        refresh().catch(fail);
+      });
+    });
     var count = $('count');
     count.textContent = pending.length;
     count.classList.toggle('has', pending.length > 0);
@@ -2258,7 +2313,8 @@
         });
       }
       if (b.reply) el('span', 'reply', li).textContent = b.reply;
-      else el('span', 'waiting', li).textContent = 'Waiting for the chat';
+      else
+        el('span', 'waiting', li).textContent = b.queued ? 'Not sent yet' : 'Waiting for the chat';
     });
   }
 
@@ -2267,20 +2323,11 @@
     if (editing) commitText();
     sending = true;
     renderPanel();
-    $('sendErr').hidden = true;
-    api('POST', '/send').then(
-      function () {
-        sending = false;
-        toast('Sent to the chat');
-        return refresh();
-      },
-      function (err) {
-        sending = false;
-        renderPanel();
-        $('sendErr').textContent = err.message;
-        $('sendErr').hidden = false;
-      },
-    );
+    queue.add('send', { batch: PadQueue.newId() }).then(function (landed) {
+      sending = false;
+      if (landed) toast('Sent to the chat');
+      return refresh();
+    }, fail);
   });
 
   function togglePanel(open) {
@@ -2339,15 +2386,18 @@
       toast(err.message, 8000);
     },
   );
-  // A dropped poll is retried; three in a row means the link is really down.
-  var misses = 0;
+  queue.flush();
+  // Having no connection is normal and silent; a poll the server answered with
+  // an error, three in a row, is not.
+  var refused = 0;
   setInterval(function () {
+    queue.flush();
     refresh().then(
       function () {
-        misses = 0;
+        refused = 0;
       },
       function (err) {
-        if (++misses === 3) toast('Lost the connection to Pad: ' + err.message, 6000);
+        if (err.status !== undefined && ++refused === 3) fail(err);
       },
     );
   }, 1500);

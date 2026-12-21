@@ -614,6 +614,12 @@ iframe {
   content: 'Nothing yet';
   color: var(--ui-dim);
 }
+.held:empty::after {
+  content: none;
+}
+.held li .k {
+  width: auto;
+}
 .send {
   background: var(--accent);
   color: var(--on-accent);

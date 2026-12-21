@@ -357,6 +357,71 @@ describe('pads', () => {
     }
   }, 60_000);
 
+  it('a change, an edit, a delete and a Send the device repeats land once', async () => {
+    const { built, hostLink, create } = await makeApp();
+    try {
+      const pad = await create();
+      const api = `${pad.frameUrl}api`;
+      const call = (method: 'POST' | 'PATCH' | 'DELETE', path: string, payload?: object) =>
+        built.app.inject({ method, url: `${api}${path}`, payload });
+      const state = async () =>
+        (await built.app.inject({ method: 'GET', url: api })).json() as {
+          changes: { id: string; dx?: number; status: string }[];
+          batches: { id: string }[];
+        };
+      const move = (id: string, dx: number) => ({
+        id,
+        screen: 'index',
+        kind: 'move',
+        target: SEL,
+        dx,
+        dy: 0,
+      });
+
+      const first = await call('POST', '/changes', move('a1a1a1a1a1a1', 5));
+      expect(first.json().id).toBe('a1a1a1a1a1a1');
+      await call('POST', '/changes', move('a1a1a1a1a1a1', 5));
+      // A second move folds into the first; repeating it neither adds nor moves it again.
+      await call('POST', '/changes', move('b2b2b2b2b2b2', 9));
+      await call('POST', '/changes', move('b2b2b2b2b2b2', 9));
+      expect((await state()).changes).toMatchObject([{ id: 'a1a1a1a1a1a1', dx: 9 }]);
+      // The folded id still names the change it was folded into.
+      expect((await call('PATCH', '/changes/b2b2b2b2b2b2', { dx: 11 })).json().dx).toBe(11);
+
+      expect((await call('POST', '/changes', { ...move('nothex', 1) })).statusCode).toBe(400);
+
+      expect((await call('DELETE', '/changes/a1a1a1a1a1a1')).statusCode).toBe(200);
+      expect((await call('DELETE', '/changes/a1a1a1a1a1a1')).statusCode).toBe(200);
+      expect((await state()).changes).toHaveLength(0);
+
+      await call('POST', '/changes', move('c3c3c3c3c3c3', 2));
+      const batch = { id: 'd4d4d4d4d4d4' };
+      expect((await call('POST', '/send', batch)).statusCode).toBe(200);
+      expect((await call('POST', '/send', batch)).statusCode).toBe(200);
+      expect((await state()).batches.map((b) => b.id)).toEqual(['d4d4d4d4d4d4']);
+      expect(hostLink.sent.filter((s) => s.event.type === 'chat.input')).toHaveLength(1);
+      // A change repeated after it was sent is not made again.
+      await call('POST', '/changes', move('c3c3c3c3c3c3', 2));
+      expect((await state()).changes).toMatchObject([{ id: 'c3c3c3c3c3c3', status: 'sent' }]);
+    } finally {
+      await built.app.close();
+    }
+  }, 60_000);
+
+  it('serves one worker for every Pad, and marks the design revision on its state', async () => {
+    const { built, create } = await makeApp();
+    try {
+      const pad = await create();
+      const sw = await built.app.inject({ method: 'GET', url: '/api/padx/sw.js' });
+      expect(sw.statusCode).toBe(200);
+      expect(sw.headers['content-type']).toContain('javascript');
+      const state = await built.app.inject({ method: 'GET', url: `${pad.frameUrl}api` });
+      expect(state.headers['pad-rev']).toBe(String(state.json().rev));
+    } finally {
+      await built.app.close();
+    }
+  });
+
   it('a Send the host link cannot take is refused and leaves the changes pending', async () => {
     const { built, hostLink, create } = await makeApp();
     try {
