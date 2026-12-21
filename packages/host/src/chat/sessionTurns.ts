@@ -626,7 +626,9 @@ export class SessionTurns {
           chatId,
           trackOf(turns),
           'sdk_error',
-          `The agent process exited (${exit.code ?? exit.signal ?? 'unknown'}) before starting the message.`,
+          `The agent process exited (${exit.code ?? exit.signal ?? 'unknown'}) before starting the message.${
+            exit.detail === undefined ? '' : ` It said: ${exit.detail}`
+          }`,
         );
         this.release(chatId, turns, true);
       },
