@@ -4,2375 +4,2126 @@
 import type { GeneratedToolPrompts } from './tools.js';
 
 export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
-  serverInstructions:
-    'To show a design or UI for the user to react to, use a Pad (patch_pad_create) instead of describing it.',
-  patch: [
+  "serverInstructions": "To show a design or UI for the user to react to, use a Pad (patch_pad_create) instead of describing it.",
+  "patch": [
     {
-      name: 'link_file',
-      description:
-        "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it, without uploading or reading it. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
-      blurb:
-        'Points at a file or folder anywhere on this computer, with buttons to open it or reveal it in the file manager.',
-      signature: 'file_path: string',
-      params: [],
+      "name": "link_file",
+      "description": "Point the USER at a file or folder that already sits on this computer's disk, anywhere on it, without uploading or reading it. In the chat it shows as a card with the file's name and path, and in the desktop app (when the app is running on this same machine) buttons to open the file or reveal it in Finder / the file manager. Use it when the user needs to go and find or work on a file in place — a project folder, a download, a document you edited — rather than view it inline (that is view_file, which only reaches files inside the chat folder and copies them to the screen). file_path must be absolute or start with ~/. Returns { name, absPath, isDirectory, size? }.",
+      "blurb": "Points at a file or folder anywhere on this computer, with buttons to open it or reveal it in the file manager.",
+      "signature": "file_path: string",
+      "params": []
     },
     {
-      name: 'patch_activity',
-      description:
-        "Read the USER'S OWN messages for a window — not agent output, which is already reachable via patch_peek/patch_history. Returns { messages, messagesTruncated, nextMessagesCursor? }. messages are role='user' turns, oldest first (chatId, chatName, hostId, folder, text, ts — ms-epoch, kind?). `kind` is absent when a person actually typed the message (composer, voice, a fork/side message); otherwise it names what the host fired on its own behalf instead: 'job' (a job's fire into an existing chat), 'hook' (an agent-response hook's resubmit), 'goal' (a goal evaluator's not-met resubmit), or 'machine' (a self-wake, a finished-chats delivery to the Manager, a patch_delegate relay, a `patch chats send-to` from the CLI, or the todo list advancing). Filter on `kind` being absent to see only what a person wrote. Read from the server's record. `since`/`until` are ms-epoch and the window is capped server-side (30 days) regardless of what you ask for. If `messagesTruncated` is true, re-call with `nextMessagesCursor` as `messagesCursor` (same since/until) to continue. Pass includeSessions:true to ALSO get the user's chat dwell time: `chatSessions` (chatId, chatName, hostId, folder, start, end, durationMs — ms-epoch) are periods a chat was open on a FOCUSED, VISIBLE surface, with `sessionsTruncated` and `nextSessionsCursor?`; page it with `sessionsCursor` (independent of messagesCursor — a list that was not truncated is re-read from `since`). Without includeSessions the result has no session fields. Read-only.",
-      blurb:
-        'Reads the messages the user themselves sent in a time window, and optionally the chats they had open.',
-      signature:
-        'since: number, until: number, messagesCursor?: number, includeSessions?: boolean, sessionsCursor?: number, limit?: number',
-      params: [
+      "name": "patch_activity",
+      "description": "Read the USER'S OWN messages for a window — not agent output, which is already reachable via patch_peek/patch_history. Returns { messages, messagesTruncated, nextMessagesCursor? }. messages are role='user' turns, oldest first (chatId, chatName, hostId, folder, text, ts — ms-epoch, kind?). `kind` is absent when a person actually typed the message (composer, voice, a fork/side message); otherwise it names what the host fired on its own behalf instead: 'job' (a job's fire into an existing chat), 'hook' (an agent-response hook's resubmit), 'goal' (a goal evaluator's not-met resubmit), or 'machine' (a self-wake, a finished-chats delivery to the Manager, a patch_delegate relay, a `patch chats send-to` from the CLI, or the todo list advancing). Filter on `kind` being absent to see only what a person wrote. Read from the server's record. `since`/`until` are ms-epoch and the window is capped server-side (30 days) regardless of what you ask for. If `messagesTruncated` is true, re-call with `nextMessagesCursor` as `messagesCursor` (same since/until) to continue. Pass includeSessions:true to ALSO get the user's chat dwell time: `chatSessions` (chatId, chatName, hostId, folder, start, end, durationMs — ms-epoch) are periods a chat was open on a FOCUSED, VISIBLE surface, with `sessionsTruncated` and `nextSessionsCursor?`; page it with `sessionsCursor` (independent of messagesCursor — a list that was not truncated is re-read from `since`). Without includeSessions the result has no session fields. Read-only.",
+      "blurb": "Reads the messages the user themselves sent in a time window, and optionally the chats they had open.",
+      "signature": "since: number, until: number, messagesCursor?: number, includeSessions?: boolean, sessionsCursor?: number, limit?: number",
+      "params": [
         {
-          path: 'limit',
-          description: 'Max rows per list per page, up to 500; page on with messagesCursor.',
-        },
-      ],
+          "path": "limit",
+          "description": "Max rows per list per page, up to 500; page on with messagesCursor."
+        }
+      ]
     },
     {
-      name: 'patch_agent',
-      description:
-        'Run a scoped sub-task in a Patch-owned child agent. This is the standard subagent tool: the child is invisible outside this chat, inherits this folder/model by default, and its full result returns directly to this parent rather than through patch_send_to. By default the call waits and returns { id, label, status, reply }. Set background: true to return immediately with { id, label }; Patch keeps the child durable and delivers its final result back into this parent when it settles. Multiple calls may run in parallel. Use patch_spawn for an independent user-visible chat and patch_send_to for an existing independent chat. The child follows the shared account order (failing over when an account is spent), whatever account this chat is on; `account` locks it to one account instead (see patch_list_accounts). A waited result names the account the child ran on. Agents will deliver a final report when complete.',
-      blurb:
-        'Runs a scoped task in a Patch-owned child agent and returns its result directly to this chat.',
-      signature:
-        'prompt: string, title?: string, model?: string, folder?: string, account?: string, disallowedTools?: string[], background?: boolean',
-      params: [
+      "name": "patch_agent",
+      "description": "Run a scoped sub-task in a Patch-owned child agent. This is the standard subagent tool: the child is invisible outside this chat, inherits this folder/model by default, and its full result returns directly to this parent rather than through patch_send_to. By default the call waits and returns { id, label, status, reply }. Set background: true to return immediately with { id, label }; Patch keeps the child durable and delivers its final result back into this parent when it settles. Multiple calls may run in parallel. Use patch_spawn for an independent user-visible chat and patch_send_to for an existing independent chat. The child follows the shared account order (failing over when an account is spent), whatever account this chat is on; `account` locks it to one account instead (see patch_list_accounts). A waited result names the account the child ran on. Agents will deliver a final report when complete.",
+      "blurb": "Runs a scoped task in a Patch-owned child agent and returns its result directly to this chat.",
+      "signature": "prompt: string, title?: string, model?: string, folder?: string, account?: string, disallowedTools?: string[], background?: boolean",
+      "params": [
         {
-          path: 'title',
-          description:
-            'Short name (a few words) shown in the chat for this agent and its result. Always give one.',
+          "path": "title",
+          "description": "Short name (a few words) shown in the chat for this agent and its result. Always give one."
         },
         {
-          path: 'account',
-          description:
-            'Id or label of the stored account to lock the child to (see patch_list_accounts). An account this machine does not hold is refused.',
+          "path": "account",
+          "description": "Id or label of the stored account to lock the child to (see patch_list_accounts). An account this machine does not hold is refused."
         },
         {
-          path: 'disallowedTools',
-          description: 'Tool names the child agent must not be allowed to use.',
-        },
-      ],
+          "path": "disallowedTools",
+          "description": "Tool names the child agent must not be allowed to use."
+        }
+      ]
     },
     {
-      name: 'patch_agent_list',
-      description:
-        'List the child agents THIS chat started with patch_agent: each with its id, label, status (running, done, failed, stopped, paused) and what it is waiting on. Only your own children are listed.',
-      blurb: 'Lists the child agents this chat started, with their status.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_agent_list",
+      "description": "List the child agents THIS chat started with patch_agent: each with its id, label, status (running, done, failed, stopped, paused) and what it is waiting on. Only your own children are listed.",
+      "blurb": "Lists the child agents this chat started, with their status.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_agent_send',
-      description:
-        'Send a message to one of YOUR child agents (the id patch_agent returned), mid-run or after it settled. It is processed as the next turn in that child; with wait: true the call returns its reply, otherwise the reply comes back into this chat when it settles. Refused for an id that is not your own child.',
-      blurb: 'Sends a message to one of this chat’s own child agents, mid-run or after it settled.',
-      signature: 'id: string, message: string, wait?: boolean',
-      params: [
+      "name": "patch_agent_send",
+      "description": "Send a message to one of YOUR child agents (the id patch_agent returned), mid-run or after it settled. It is processed as the next turn in that child; with wait: true the call returns its reply, otherwise the reply comes back into this chat when it settles. Refused for an id that is not your own child.",
+      "blurb": "Sends a message to one of this chat’s own child agents, mid-run or after it settled.",
+      "signature": "id: string, message: string, wait?: boolean",
+      "params": [
         {
-          path: 'id',
-          description: 'The id patch_agent returned.',
-        },
-      ],
+          "path": "id",
+          "description": "The id patch_agent returned."
+        }
+      ]
     },
     {
-      name: 'patch_agent_stop',
-      description:
-        'Stop one of YOUR child agents for good: its running turn ends and so do its wakes, watches and anything it is parked on (a spent account included), so it never resumes later. `stopped: false` means it was not yours or had already settled.',
-      blurb:
-        'Stops one of this chat’s own child agents for good, including anything it is parked on.',
-      signature: 'id: string',
-      params: [
+      "name": "patch_agent_stop",
+      "description": "Stop one of YOUR child agents for good: its running turn ends and so do its wakes, watches and anything it is parked on (a spent account included), so it never resumes later. `stopped: false` means it was not yours or had already settled.",
+      "blurb": "Stops one of this chat’s own child agents for good, including anything it is parked on.",
+      "signature": "id: string",
+      "params": [
         {
-          path: 'id',
-          description: 'The id patch_agent returned.',
-        },
-      ],
+          "path": "id",
+          "description": "The id patch_agent returned."
+        }
+      ]
     },
     {
-      name: 'patch_artifact',
-      description:
-        "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path is relative to the chat folder; HTML only; 2 MB max.",
-      blurb:
-        'Publishes an HTML file from the chat folder as a page you can open — the artifact appears as a card in the chat.',
-      signature: 'path: string, title?: string',
-      params: [],
+      "name": "patch_artifact",
+      "description": "Publish an HTML file from this chat's folder as a page the user can open — Patch's own Artifact tool. Use it whenever the answer is better as a page than as chat text (a report, a dashboard, a table, a rendered result): write the .html file, then publish it. Returns { artifactId, url, title }; the page appears as a card in the chat and opens in Patch's side panel. Republishing the SAME path replaces that page at the same URL, so iterate on one file instead of making new ones. path is relative to the chat folder; HTML only; 2 MB max.",
+      "blurb": "Publishes an HTML file from the chat folder as a page you can open — the artifact appears as a card in the chat.",
+      "signature": "path: string, title?: string",
+      "params": []
     },
     {
-      name: 'patch_artifact_archive',
-      description:
-        "Clear stale artifacts out of this chat's Artifacts list. Pass the artifactIds (from patch_artifact_list or an earlier patch_artifact result). Archiving only hides them from the list — nothing is deleted, cards already in the transcript still open, and republishing the same path brings the page back. restore: true undoes an archive. An unknown id fails the whole call.",
-      blurb:
-        "Clears stale artifacts out of the chat's Artifacts list; republishing a page brings it back.",
-      signature: 'artifactIds: string[], restore?: boolean',
-      params: [],
+      "name": "patch_artifact_archive",
+      "description": "Clear stale artifacts out of this chat's Artifacts list. Pass the artifactIds (from patch_artifact_list or an earlier patch_artifact result). Archiving only hides them from the list — nothing is deleted, cards already in the transcript still open, and republishing the same path brings the page back. restore: true undoes an archive. An unknown id fails the whole call.",
+      "blurb": "Clears stale artifacts out of the chat's Artifacts list; republishing a page brings it back.",
+      "signature": "artifactIds: string[], restore?: boolean",
+      "params": []
     },
     {
-      name: 'patch_artifact_list',
-      description:
-        'List the artifacts this chat has published, newest first, as { artifactId, title, path, updatedAt }. Archived ones are hidden unless archived is true (then ONLY the archived ones are listed). Use it to find stale pages before clearing them with patch_artifact_archive.',
-      blurb: 'Lists the artifacts this chat has published, so stale ones can be found.',
-      signature: 'archived?: boolean',
-      params: [],
+      "name": "patch_artifact_list",
+      "description": "List the artifacts this chat has published, newest first, as { artifactId, title, path, updatedAt }. Archived ones are hidden unless archived is true (then ONLY the archived ones are listed). Use it to find stale pages before clearing them with patch_artifact_archive.",
+      "blurb": "Lists the artifacts this chat has published, so stale ones can be found.",
+      "signature": "archived?: boolean",
+      "params": []
     },
     {
-      name: 'patch_ask_human',
-      description:
-        "Say you are BLOCKED until the user does something themselves, in the world: grant a permission the OS will only take by hand, plug something in, sign a form, take a photo. Not for a decision (ask a question) and not for approving a tool (that already prompts) — this is for work only they can do. It pushes to their phone, pulls this chat out of Hidden (or Archived), and leaves the task ON the chat's row until they act on it — so a hidden job cannot sit blocked where nobody is looking, and a missed notification does not lose the request. Say the task as an instruction they could follow without reading the chat ('grant Screen Recording to Foreman Observer in System Settings'), and put the consequence in `why` ('until then I am judging your day from window titles alone'). If this chat has a goal, the goal goes to needs-you (not judged impossible) until they reply, and `until` schedules a goal-owned wake for when it resumes. Having called it, decide for yourself whether to wait or carry on with what is still possible. If the result says snoozed:true the chat is snoozed: the user is not watching it, and was still pushed. When you can see the action has happened (the user did it, or you checked), call it again with done:true and no task to clear the request: the chat's row stops waiting and, if it is snoozed, it drops back into its snooze.",
-      blurb: 'Says the agent is blocked until the user does something themselves, in the world.',
-      signature: 'task?: string, items?: string[], done?: boolean, why?: string, until?: string',
-      params: [
+      "name": "patch_ask_human",
+      "description": "Say you are BLOCKED until the user does something themselves, in the world: grant a permission the OS will only take by hand, plug something in, sign a form, take a photo. Not for a decision (ask a question) and not for approving a tool (that already prompts) — this is for work only they can do. It pushes to their phone, pulls this chat out of Hidden (or Archived), and leaves the task ON the chat's row until they act on it — so a hidden job cannot sit blocked where nobody is looking, and a missed notification does not lose the request. Say the task as an instruction they could follow without reading the chat ('grant Screen Recording to Foreman Observer in System Settings'), and put the consequence in `why` ('until then I am judging your day from window titles alone'). If this chat has a goal, the goal goes to needs-you (not judged impossible) until they reply, and `until` schedules a goal-owned wake for when it resumes. Having called it, decide for yourself whether to wait or carry on with what is still possible. If the result says snoozed:true the chat is snoozed: the user is not watching it, and was still pushed. When you can see the action has happened (the user did it, or you checked), call it again with done:true and no task to clear the request: the chat's row stops waiting and, if it is snoozed, it drops back into its snooze.",
+      "blurb": "Says the agent is blocked until the user does something themselves, in the world.",
+      "signature": "task?: string, items?: string[], done?: boolean, why?: string, until?: string",
+      "params": [
         {
-          path: 'items',
-          description: 'The separate things the user must do, one line each.',
+          "path": "items",
+          "description": "The separate things the user must do, one line each."
         },
         {
-          path: 'until',
-          description: 'ISO time the blocker clears by itself; an armed goal resumes then.',
-        },
-      ],
+          "path": "until",
+          "description": "ISO time the blocker clears by itself; an armed goal resumes then."
+        }
+      ]
     },
     {
-      name: 'patch_browser_click',
-      description:
-        'Click the element at `ref` (from patch_browser_read) with a real mouse event. Ask the user first before a click that is irreversible — submitting a payment, sending a message, placing an order, deleting something.',
-      blurb: 'Clicks the element at a ref with a real mouse event.',
-      signature: 'tabId: string, ref: string',
-      params: [
+      "name": "patch_browser_click",
+      "description": "Click the element at `ref` (from patch_browser_read) with a real mouse event. Ask the user first before a click that is irreversible — submitting a payment, sending a message, placing an order, deleting something.",
+      "blurb": "Clicks the element at a ref with a real mouse event.",
+      "signature": "tabId: string, ref: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_close',
-      description:
-        'Close a browser tab opened with patch_browser_open. A "logged-out" tab\'s throwaway cookies go with it.',
-      blurb: 'Closes a browser tab.',
-      signature: 'tabId: string',
-      params: [
+      "name": "patch_browser_close",
+      "description": "Close a browser tab opened with patch_browser_open. A \"logged-out\" tab's throwaway cookies go with it.",
+      "blurb": "Closes a browser tab.",
+      "signature": "tabId: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_console',
-      description:
-        "The tab's console messages and uncaught page errors since it opened (last 500): { type, text, url }. `level` filters (log, warning, error, pageerror …), `limit` the newest N (default 100), `clear` empties the buffer.",
-      blurb: "Reads a tab's console messages and page errors.",
-      signature: 'tabId: string, level?: string, limit?: number, clear?: boolean',
-      params: [
+      "name": "patch_browser_console",
+      "description": "The tab's console messages and uncaught page errors since it opened (last 500): { type, text, url }. `level` filters (log, warning, error, pageerror …), `limit` the newest N (default 100), `clear` empties the buffer.",
+      "blurb": "Reads a tab's console messages and page errors.",
+      "signature": "tabId: string, level?: string, limit?: number, clear?: boolean",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_dialog',
-      description:
-        'alert/confirm/prompt/beforeunload boxes never block the tab: an alert (and a beforeunload) is accepted, and a confirm or prompt you did not arm is DECLINED. To answer one yes, call this with `accept: true` (and `promptText` for a prompt) BEFORE the action that opens it; it answers the next one only. With no `accept` it just returns every dialog this tab has shown ({ type, message, handled, auto }) — check it after any action that might have raised one.',
-      blurb: 'Answers the next confirm or prompt, or lists the dialogs a tab has shown.',
-      signature: 'tabId: string, accept?: boolean, promptText?: string',
-      params: [
+      "name": "patch_browser_dialog",
+      "description": "alert/confirm/prompt/beforeunload boxes never block the tab: an alert (and a beforeunload) is accepted, and a confirm or prompt you did not arm is DECLINED. To answer one yes, call this with `accept: true` (and `promptText` for a prompt) BEFORE the action that opens it; it answers the next one only. With no `accept` it just returns every dialog this tab has shown ({ type, message, handled, auto }) — check it after any action that might have raised one.",
+      "blurb": "Answers the next confirm or prompt, or lists the dialogs a tab has shown.",
+      "signature": "tabId: string, accept?: boolean, promptText?: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_downloads',
-      description:
-        'Files the browser downloaded, saved on THIS computer: { filename, path, bytes, state: saving|done|failed }. Give `tabId` for one tab or omit it for all. `waitSeconds` waits for downloads still saving. Open the `path` with your ordinary file tools.',
-      blurb: 'Lists files the browser downloaded, saved on this computer.',
-      signature: 'tabId?: string, waitSeconds?: number',
-      params: [
+      "name": "patch_browser_downloads",
+      "description": "Files the browser downloaded, saved on THIS computer: { filename, path, bytes, state: saving|done|failed }. Give `tabId` for one tab or omit it for all. `waitSeconds` waits for downloads still saving. Open the `path` with your ordinary file tools.",
+      "blurb": "Lists files the browser downloaded, saved on this computer.",
+      "signature": "tabId?: string, waitSeconds?: number",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_eval',
-      description:
-        'Run JavaScript in the page (or in the iframe whose address contains `frameUrl`) and return its JSON value: an expression ("document.title") or a function ("() => localStorage.length"); promises are awaited. Cut at 100000 characters. For debugging and for reading what the page holds that patch_browser_read does not.',
-      blurb: 'Runs JavaScript in the page and returns its value.',
-      signature: 'tabId: string, expression: string, frameUrl?: string',
-      params: [
+      "name": "patch_browser_eval",
+      "description": "Run JavaScript in the page (or in the iframe whose address contains `frameUrl`) and return its JSON value: an expression (\"document.title\") or a function (\"() => localStorage.length\"); promises are awaited. Cut at 100000 characters. For debugging and for reading what the page holds that patch_browser_read does not.",
+      "blurb": "Runs JavaScript in the page and returns its value.",
+      "signature": "tabId: string, expression: string, frameUrl?: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_fill_form',
-      description:
-        'Fill several fields of a form in one call: `fields` is a list of `{ref, value}` from patch_browser_read\'s snapshot. Handles text inputs, checkboxes/radios ("true"/"false") and <select>s. Does NOT submit the form — call patch_browser_click on the submit button after, and ask the user first if submitting is irreversible (a payment, a booking, a message).',
-      blurb: 'Fills several form fields — text, checkboxes, selects — in one call.',
-      signature: 'tabId: string, fields: object[]',
-      params: [
+      "name": "patch_browser_fill_form",
+      "description": "Fill several fields of a form in one call: `fields` is a list of `{ref, value}` from patch_browser_read's snapshot. Handles text inputs, checkboxes/radios (\"true\"/\"false\") and <select>s. Does NOT submit the form — call patch_browser_click on the submit button after, and ask the user first if submitting is irreversible (a payment, a booking, a message).",
+      "blurb": "Fills several form fields — text, checkboxes, selects — in one call.",
+      "signature": "tabId: string, fields: object[]",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_handoff',
-      description:
-        'Hand a browser tab to the user so THEY can do what you must not or cannot: type a password, pass 2FA, solve a captcha, approve an OAuth consent screen. The user sees the tab live in this chat, clicks and types into it, and taps Done; this call blocks until they do (or decline, or `timeoutSeconds` passes, default 600) and returns { outcome: done|cancelled|timeout|tab_closed|callback, url }. What they see and type is NEVER shown to you, and `url` has its query and fragment removed. While the hand-off is open every other patch_browser_* tool refuses that tab. Afterwards call patch_browser_read to see where the page ended up. For an OAuth flow whose redirect is http://localhost:<port>/…, pass that port as `callbackPort` (the process listening on it must already be running on this computer): the redirect is delivered to it for you without you ever seeing the authorization code, and the hand-off ends with outcome `callback`. `reason` is shown to the user — say plainly what they need to do. To let the user LOOK at a page for review (a local app on this headless computer, say) set `share: true`: the call returns at once with { shared, handoffId, url }, the tab stays open to them with no timeout, you keep full use of the tab and see its content as usual, and their feedback arrives as ordinary chat messages. It ends when they close the view or the tab closes; do not combine with `callbackPort` or `timeoutSeconds`.',
-      blurb:
-        'Hands a browser tab to the user to sign in, pass 2FA or approve consent, and waits for them to finish without seeing what they enter.',
-      signature:
-        'tabId: string, reason: string, callbackPort?: number, timeoutSeconds?: number, share?: boolean',
-      params: [
+      "name": "patch_browser_handoff",
+      "description": "Hand a browser tab to the user so THEY can do what you must not or cannot: type a password, pass 2FA, solve a captcha, approve an OAuth consent screen. The user sees the tab live in this chat, clicks and types into it, and taps Done; this call blocks until they do (or decline, or `timeoutSeconds` passes, default 600) and returns { outcome: done|cancelled|timeout|tab_closed|callback, url }. What they see and type is NEVER shown to you, and `url` has its query and fragment removed. While the hand-off is open every other patch_browser_* tool refuses that tab. Afterwards call patch_browser_read to see where the page ended up. For an OAuth flow whose redirect is http://localhost:<port>/…, pass that port as `callbackPort` (the process listening on it must already be running on this computer): the redirect is delivered to it for you without you ever seeing the authorization code, and the hand-off ends with outcome `callback`. `reason` is shown to the user — say plainly what they need to do. To let the user LOOK at a page for review (a local app on this headless computer, say) set `share: true`: the call returns at once with { shared, handoffId, url }, the tab stays open to them with no timeout, you keep full use of the tab and see its content as usual, and their feedback arrives as ordinary chat messages. It ends when they close the view or the tab closes; do not combine with `callbackPort` or `timeoutSeconds`.",
+      "blurb": "Hands a browser tab to the user to sign in, pass 2FA or approve consent, and waits for them to finish without seeing what they enter.",
+      "signature": "tabId: string, reason: string, callbackPort?: number, timeoutSeconds?: number, share?: boolean",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_interact',
-      description:
-        'What a person does besides click and type. Name the element with `ref` (from patch_browser_read) or, for something with no ref such as a paragraph or a drop zone, a CSS `selector`. `action`: hover, scroll_to (scroll it into view), drag (onto `toRef` / `toSelector`, real mouse drag and drop), press (focus it, then press `keys` — names or chords like "Enter", "Control+a"), select_text (`text` selects just that substring, else all of the element), copy / paste (Ctrl/Cmd+C / +V on whatever has focus), clipboard_read, clipboard_write (`text`; the page must be https or localhost). Ask the user first before anything irreversible.',
-      blurb:
-        'Hovers, scrolls to an element, drags, presses keys on an element, selects text, copies, pastes and reads or writes the clipboard.',
-      signature:
-        'tabId: string, action: string, ref?: string, selector?: string, toRef?: string, toSelector?: string, keys?: string[], text?: string',
-      params: [
+      "name": "patch_browser_interact",
+      "description": "What a person does besides click and type. Name the element with `ref` (from patch_browser_read) or, for something with no ref such as a paragraph or a drop zone, a CSS `selector`. `action`: hover, scroll_to (scroll it into view), drag (onto `toRef` / `toSelector`, real mouse drag and drop), press (focus it, then press `keys` — names or chords like \"Enter\", \"Control+a\"), select_text (`text` selects just that substring, else all of the element), copy / paste (Ctrl/Cmd+C / +V on whatever has focus), clipboard_read, clipboard_write (`text`; the page must be https or localhost). Ask the user first before anything irreversible.",
+      "blurb": "Hovers, scrolls to an element, drags, presses keys on an element, selects text, copies, pastes and reads or writes the clipboard.",
+      "signature": "tabId: string, action: string, ref?: string, selector?: string, toRef?: string, toSelector?: string, keys?: string[], text?: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
         },
         {
-          path: 'ref',
-          description: 'A ref from patch_browser_read.',
+          "path": "ref",
+          "description": "A ref from patch_browser_read."
         },
         {
-          path: 'selector',
-          description: 'CSS selector, for an element that has no ref.',
+          "path": "selector",
+          "description": "CSS selector, for an element that has no ref."
         },
         {
-          path: 'toRef',
-          description: 'drag: the element to drop onto.',
+          "path": "toRef",
+          "description": "drag: the element to drop onto."
         },
         {
-          path: 'toSelector',
-          description: 'drag: CSS selector of the drop target.',
+          "path": "toSelector",
+          "description": "drag: CSS selector of the drop target."
         },
         {
-          path: 'keys',
-          description: 'press: key names or chords.',
+          "path": "keys",
+          "description": "press: key names or chords."
         },
         {
-          path: 'text',
-          description: 'select_text: the substring; clipboard_write: the text.',
-        },
-      ],
+          "path": "text",
+          "description": "select_text: the substring; clipboard_write: the text."
+        }
+      ]
     },
     {
-      name: 'patch_browser_key',
-      description:
-        'Press keys into whatever has focus, in order: key names ("Enter", "Tab", "Escape", "ArrowDown", "PageDown", "a") or chords ("Control+a", "Shift+Tab", "Meta+c"). Use after patch_browser_mouse focuses something, or for shortcuts and navigation keys patch_browser_type cannot send. Returns a fresh screenshot of the result. Ask the user first before a key press that is irreversible (Enter on a payment or send).',
-      blurb: 'Presses keys or chords into the focused element and returns a screenshot.',
-      signature: 'tabId: string, keys: string[]',
-      params: [
+      "name": "patch_browser_key",
+      "description": "Press keys into whatever has focus, in order: key names (\"Enter\", \"Tab\", \"Escape\", \"ArrowDown\", \"PageDown\", \"a\") or chords (\"Control+a\", \"Shift+Tab\", \"Meta+c\"). Use after patch_browser_mouse focuses something, or for shortcuts and navigation keys patch_browser_type cannot send. Returns a fresh screenshot of the result. Ask the user first before a key press that is irreversible (Enter on a payment or send).",
+      "blurb": "Presses keys or chords into the focused element and returns a screenshot.",
+      "signature": "tabId: string, keys: string[]",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_mouse',
-      description:
-        'Act at pixel coordinates, the way a person looks at the screen and points: for canvases, maps, custom widgets, drag and drop and wheel scrolling, where patch_browser_read has no ref to give. Coordinates are in the screenshot you were last shown (x right, y down from its top-left). `action`: click, double_click, right_click, move (hover), drag (x,y to toX,toY), scroll (wheel at x,y by scrollX/scrollY pixels, positive = down/right). Returns a fresh screenshot of the result, so you can see what happened without another call. Prefer patch_browser_click with a ref when the element has one. Ask the user first before a click that is irreversible.',
-      blurb: 'Clicks, hovers, drags or scrolls at pixel coordinates and returns a screenshot.',
-      signature:
-        'tabId: string, action: string, x: number, y: number, toX?: number, toY?: number, scrollX?: number, scrollY?: number',
-      params: [
+      "name": "patch_browser_mouse",
+      "description": "Act at pixel coordinates, the way a person looks at the screen and points: for canvases, maps, custom widgets, drag and drop and wheel scrolling, where patch_browser_read has no ref to give. Coordinates are in the screenshot you were last shown (x right, y down from its top-left). `action`: click, double_click, right_click, move (hover), drag (x,y to toX,toY), scroll (wheel at x,y by scrollX/scrollY pixels, positive = down/right). Returns a fresh screenshot of the result, so you can see what happened without another call. Prefer patch_browser_click with a ref when the element has one. Ask the user first before a click that is irreversible.",
+      "blurb": "Clicks, hovers, drags or scrolls at pixel coordinates and returns a screenshot.",
+      "signature": "tabId: string, action: string, x: number, y: number, toX?: number, toY?: number, scrollX?: number, scrollY?: number",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
         },
         {
-          path: 'toX',
-          description: 'drag destination x',
+          "path": "toX",
+          "description": "drag destination x"
         },
         {
-          path: 'toY',
-          description: 'drag destination y',
-        },
-      ],
+          "path": "toY",
+          "description": "drag destination y"
+        }
+      ]
     },
     {
-      name: 'patch_browser_navigate',
-      description:
-        'Move an EXISTING tab: `goto` a url, go `back` or `forward` in its history, or `reload`. Returns { title, url, status? }. patch_browser_open is for a new tab; this keeps the tab, its cookies and its place in the tab list. Call patch_browser_read after.',
-      blurb: 'Moves an existing tab: go to a URL, back, forward or reload.',
-      signature: 'tabId: string, action: string, url?: string',
-      params: [
+      "name": "patch_browser_navigate",
+      "description": "Move an EXISTING tab: `goto` a url, go `back` or `forward` in its history, or `reload`. Returns { title, url, status? }. patch_browser_open is for a new tab; this keeps the tab, its cookies and its place in the tab list. Call patch_browser_read after.",
+      "blurb": "Moves an existing tab: go to a URL, back, forward or reload.",
+      "signature": "tabId: string, action: string, url?: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
         },
         {
-          path: 'action',
-          description: 'goto needs url; the rest move through history or reload.',
+          "path": "action",
+          "description": "goto needs url; the rest move through history or reload."
         },
         {
-          path: 'url',
-          description: 'Required for goto.',
-        },
-      ],
+          "path": "url",
+          "description": "Required for goto."
+        }
+      ]
     },
     {
-      name: 'patch_browser_network',
-      description:
-        "The tab's network requests (last 500): { id, method, url, resourceType, status, mimeType, ms, failure }. `urlContains` filters, `limit` the newest N (default 100), `clear` empties the buffer. Pass `bodyOf` (an id from the list) to get that response's body instead (text up to 100000 chars; binary is only sized).",
-      blurb: "Lists a tab's network requests, or returns one response body.",
-      signature:
-        'tabId: string, urlContains?: string, limit?: number, clear?: boolean, bodyOf?: number',
-      params: [
+      "name": "patch_browser_network",
+      "description": "The tab's network requests (last 500): { id, method, url, resourceType, status, mimeType, ms, failure }. `urlContains` filters, `limit` the newest N (default 100), `clear` empties the buffer. Pass `bodyOf` (an id from the list) to get that response's body instead (text up to 100000 chars; binary is only sized).",
+      "blurb": "Lists a tab's network requests, or returns one response body.",
+      "signature": "tabId: string, urlContains?: string, limit?: number, clear?: boolean, bodyOf?: number",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_open',
-      description:
-        'Open a URL in a REAL browser on this computer (Chrome/Chromium, never headless, a normal fingerprint with no automation flags) and return a tabId for the other patch_browser_* tools. If the page has not finished loading after 30 seconds (a bot check such as "verify you are human"), the tab is kept and the result carries `loading: true` — hand the tab to the user with patch_browser_handoff rather than retrying. `profile` (default "logged-in") picks which cookies it carries: "logged-in" is the ONE persistent profile shared by every chat on this computer, so a site logged into once stays logged in; "logged-out" is a throwaway profile with no cookies, for a task that must run signed out. Fails clearly, with no fallback to another browser, if this computer has no browser component installed. This is the entry point to the browser: the rest of the patch_browser_* tools (read, click, type, navigate, screenshot, …) are switched on for the session by the first successful call here. Use patch_browser_read next to see the page. The user can watch any tab live and take it over at any time: while they drive it your patch_browser_* calls on that tab wait, and when they hand it back the call that waited fails with `user_was_driving` — read the page again before acting, because they may have changed it.',
-      blurb:
-        'Opens a URL in a real browser on this computer and returns a tabId for the other browser tools.',
-      signature: 'url: string, profile?: string',
-      params: [],
+      "name": "patch_browser_open",
+      "description": "Open a URL in a REAL browser on this computer (Chrome/Chromium, never headless, a normal fingerprint with no automation flags) and return a tabId for the other patch_browser_* tools. If the page has not finished loading after 30 seconds (a bot check such as \"verify you are human\"), the tab is kept and the result carries `loading: true` — hand the tab to the user with patch_browser_handoff rather than retrying. `profile` (default \"logged-in\") picks which cookies it carries: \"logged-in\" is the ONE persistent profile shared by every chat on this computer, so a site logged into once stays logged in; \"logged-out\" is a throwaway profile with no cookies, for a task that must run signed out. Fails clearly, with no fallback to another browser, if this computer has no browser component installed. This is the entry point to the browser: the rest of the patch_browser_* tools (read, click, type, navigate, screenshot, …) are switched on for the session by the first successful call here. Use patch_browser_read next to see the page. The user can watch any tab live and take it over at any time: while they drive it your patch_browser_* calls on that tab wait, and when they hand it back the call that waited fails with `user_was_driving` — read the page again before acting, because they may have changed it.",
+      "blurb": "Opens a URL in a real browser on this computer and returns a tabId for the other browser tools.",
+      "signature": "url: string, profile?: string",
+      "params": []
     },
     {
-      name: 'patch_browser_read',
-      description:
-        'Read the tab\'s page. `mode` "snapshot" (default): title, url, and a flat list of every visible interactive element (links, buttons, form fields, headings) across iframes and open shadow DOM, each with a `ref` — pass that ref to patch_browser_click/_type/_fill_form/_select/_upload/_interact. Refs are stable: an element keeps its ref across reads and a ref only stops resolving when the element leaves the page. "text": the page\'s whole visible text (or only the element at `ref`), not cut to a label. "structured": headings, tables (headers + rows), lists, links and the article body as data. "accessibility": the browser\'s accessibility tree. Output over `maxChars` (default 50000) is cut and flagged `truncated`. `notices` tells you once if the tab crashed or its browser closed and was reopened; `fileChooserOpen` means a file chooser is waiting for patch_browser_upload.',
-      blurb:
-        "Reads a tab's page: an element snapshot with stable refs (iframes and shadow DOM included), its full text, structured tables and lists, or the accessibility tree.",
-      signature: 'tabId: string, mode?: string, ref?: string, maxChars?: number',
-      params: [
+      "name": "patch_browser_read",
+      "description": "Read the tab's page. `mode` \"snapshot\" (default): title, url, and a flat list of every visible interactive element (links, buttons, form fields, headings) across iframes and open shadow DOM, each with a `ref` — pass that ref to patch_browser_click/_type/_fill_form/_select/_upload/_interact. Refs are stable: an element keeps its ref across reads and a ref only stops resolving when the element leaves the page. \"text\": the page's whole visible text (or only the element at `ref`), not cut to a label. \"structured\": headings, tables (headers + rows), lists, links and the article body as data. \"accessibility\": the browser's accessibility tree. Output over `maxChars` (default 50000) is cut and flagged `truncated`. `notices` tells you once if the tab crashed or its browser closed and was reopened; `fileChooserOpen` means a file chooser is waiting for patch_browser_upload.",
+      "blurb": "Reads a tab's page: an element snapshot with stable refs (iframes and shadow DOM included), its full text, structured tables and lists, or the accessibility tree.",
+      "signature": "tabId: string, mode?: string, ref?: string, maxChars?: number",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
         },
         {
-          path: 'ref',
-          description: 'Limit "text" or "accessibility" to this element.',
-        },
-      ],
+          "path": "ref",
+          "description": "Limit \"text\" or \"accessibility\" to this element."
+        }
+      ]
     },
     {
-      name: 'patch_browser_screenshot',
-      description:
-        "A PNG screenshot of the tab's viewport, to see what patch_browser_read's text cannot (layout, an image, a captcha/bot check). `ref` shoots just that element; `fullPage` shoots the whole scrollable page.",
-      blurb: "Takes a PNG screenshot of a tab's viewport, the whole page, or one element.",
-      signature: 'tabId: string, ref?: string, fullPage?: boolean',
-      params: [
+      "name": "patch_browser_screenshot",
+      "description": "A PNG screenshot of the tab's viewport, to see what patch_browser_read's text cannot (layout, an image, a captcha/bot check). `ref` shoots just that element; `fullPage` shoots the whole scrollable page.",
+      "blurb": "Takes a PNG screenshot of a tab's viewport, the whole page, or one element.",
+      "signature": "tabId: string, ref?: string, fullPage?: boolean",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_select',
-      description:
-        "Set a <select> at `ref` (from patch_browser_read) to `value` (an option's value or visible text).",
-      blurb: "Sets a <select> at a ref to a given option's value.",
-      signature: 'tabId: string, ref: string, value: string',
-      params: [
+      "name": "patch_browser_select",
+      "description": "Set a <select> at `ref` (from patch_browser_read) to `value` (an option's value or visible text).",
+      "blurb": "Sets a <select> at a ref to a given option's value.",
+      "signature": "tabId: string, ref: string, value: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_state',
-      description:
-        'Cookies and localStorage of the tab\'s browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page\'s own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The "logged-in" profile is shared by every chat on this computer: what you set stays set.',
-      blurb:
-        'Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.',
-      signature:
-        'tabId: string, action: string, domain?: string, path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean',
-      params: [
+      "name": "patch_browser_state",
+      "description": "Cookies and localStorage of the tab's browser profile, e.g. to sign in with a saved session. `action`: get (cookies + localStorage origins, optionally only `domain`; the values ARE returned to you), set (`cookies`, `origins` [{origin, localStorage:[{name,value}]}], and/or `localStorage` {key:value} for the page's own origin), save (write the whole state to `path` on this computer, mode 600 — returns only counts, so secrets stay out of the conversation), load (apply a state file from `path`), clear (`cookies` and/or `localStorage`). The \"logged-in\" profile is shared by every chat on this computer: what you set stays set.",
+      "blurb": "Gets, sets, saves, loads or clears cookies and localStorage, for using a saved sign-in.",
+      "signature": "tabId: string, action: string, domain?: string, path?: string, cookies?: object[] | boolean, origins?: object[], localStorage?: object | boolean",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
         },
         {
-          path: 'path',
-          description: 'save/load: an absolute path on this computer.',
+          "path": "path",
+          "description": "save/load: an absolute path on this computer."
         },
         {
-          path: 'cookies',
-          description:
-            'set: cookie objects (name, value, and domain+path or url); clear: true to clear cookies.',
+          "path": "cookies",
+          "description": "set: cookie objects (name, value, and domain+path or url); clear: true to clear cookies."
         },
         {
-          path: 'localStorage',
-          description: 'set: {key:value} for the current origin; clear: true to clear it.',
-        },
-      ],
+          "path": "localStorage",
+          "description": "set: {key:value} for the current origin; clear: true to clear it."
+        }
+      ]
     },
     {
-      name: 'patch_browser_switch_tab',
-      description:
-        'Bring a tab to the front, as a person clicks its tab. A link that opens a new tab (target=_blank, window.open) appears in patch_browser_tabs on its own, with `openerTabId`; switch to it, or just use its tabId directly.',
-      blurb: 'Brings a tab to the front.',
-      signature: 'tabId: string',
-      params: [
+      "name": "patch_browser_switch_tab",
+      "description": "Bring a tab to the front, as a person clicks its tab. A link that opens a new tab (target=_blank, window.open) appears in patch_browser_tabs on its own, with `openerTabId`; switch to it, or just use its tabId directly.",
+      "blurb": "Brings a tab to the front.",
+      "signature": "tabId: string",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_tabs',
-      description:
-        'List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across every chat. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.',
-      blurb: 'Lists every open browser tab on this computer.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_browser_tabs",
+      "description": "List every open browser tab on this computer — tabId, title, url, profile, and `openerTabId` for a tab a link opened — across every chat. A tab that crashed, or whose browser closed, is reopened for you the next time you use it.",
+      "blurb": "Lists every open browser tab on this computer.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_browser_type',
-      description:
-        'Type `text` into the element at `ref` as real keystrokes, human-paced — not a value set directly. `submit` (default false) presses Enter afterwards. Ask the user first before typing and submitting something irreversible (e.g. sending a message).',
-      blurb: 'Types text into the element at a ref as real, human-paced keystrokes.',
-      signature: 'tabId: string, ref: string, text: string, submit?: boolean',
-      params: [
+      "name": "patch_browser_type",
+      "description": "Type `text` into the element at `ref` as real keystrokes, human-paced — not a value set directly. `submit` (default false) presses Enter afterwards. Ask the user first before typing and submitting something irreversible (e.g. sending a message).",
+      "blurb": "Types text into the element at a ref as real, human-paced keystrokes.",
+      "signature": "tabId: string, ref: string, text: string, submit?: boolean",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_upload',
-      description:
-        'Attach one or more local files (absolute paths on THIS computer). `ref` (from patch_browser_read) may be a file input, or the button that opens a file chooser — it is clicked and the chooser filled. Omit `ref` when a click you already made opened a chooser (patch_browser_read says `fileChooserOpen`).',
-      blurb: 'Attaches local file(s) to a file input or to the file chooser a button opens.',
-      signature: 'tabId: string, ref?: string, filePaths: string[]',
-      params: [
+      "name": "patch_browser_upload",
+      "description": "Attach one or more local files (absolute paths on THIS computer). `ref` (from patch_browser_read) may be a file input, or the button that opens a file chooser — it is clicked and the chooser filled. Omit `ref` when a click you already made opened a chooser (patch_browser_read says `fileChooserOpen`).",
+      "blurb": "Attaches local file(s) to a file input or to the file chooser a button opens.",
+      "signature": "tabId: string, ref?: string, filePaths: string[]",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
         },
         {
-          path: 'filePaths',
-          description: 'Absolute paths of the files to attach, on this computer.',
-        },
-      ],
+          "path": "filePaths",
+          "description": "Absolute paths of the files to attach, on this computer."
+        }
+      ]
     },
     {
-      name: 'patch_browser_viewport',
-      description:
-        'Resize the tab (`width`, `height`), emulate a named device (`device`, e.g. "Pixel 7", "iPhone 14": viewport, pixel ratio, touch and the matching mobile user agent) or put it back (`reset`). Returns the resulting size, user agent and pixel ratio. The user agent is changed ONLY when you ask for a device.',
-      blurb: 'Resizes a tab, emulates a named device, or resets it.',
-      signature: 'tabId: string, width?: number, height?: number, device?: string, reset?: boolean',
-      params: [
+      "name": "patch_browser_viewport",
+      "description": "Resize the tab (`width`, `height`), emulate a named device (`device`, e.g. \"Pixel 7\", \"iPhone 14\": viewport, pixel ratio, touch and the matching mobile user agent) or put it back (`reset`). Returns the resulting size, user agent and pixel ratio. The user agent is changed ONLY when you ask for a device.",
+      "blurb": "Resizes a tab, emulates a named device, or resets it.",
+      "signature": "tabId: string, width?: number, height?: number, device?: string, reset?: boolean",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_browser_wait',
-      description:
-        'Wait for the page instead of guessing: `text` to appear, `textGone` to vanish, a CSS `selector` to reach `state` (default visible), a `ref` to leave the page (or reach `state`), the address to contain `url`, the network to go idle (`networkIdle`), or a plain pause `ms` (max 30000). Several conditions are waited for in turn. Fails clearly after `timeoutMs` (default 30000, max 120000) — a timeout means the thing did not happen, so look at the page rather than retrying blindly.',
-      blurb:
-        'Waits for text, an element, a URL change, idle network or a pause, and fails clearly on timeout.',
-      signature:
-        'tabId: string, text?: string, textGone?: string, selector?: string, state?: string, ref?: string, url?: string, networkIdle?: boolean, ms?: number, timeoutMs?: number',
-      params: [
+      "name": "patch_browser_wait",
+      "description": "Wait for the page instead of guessing: `text` to appear, `textGone` to vanish, a CSS `selector` to reach `state` (default visible), a `ref` to leave the page (or reach `state`), the address to contain `url`, the network to go idle (`networkIdle`), or a plain pause `ms` (max 30000). Several conditions are waited for in turn. Fails clearly after `timeoutMs` (default 30000, max 120000) — a timeout means the thing did not happen, so look at the page rather than retrying blindly.",
+      "blurb": "Waits for text, an element, a URL change, idle network or a pause, and fails clearly on timeout.",
+      "signature": "tabId: string, text?: string, textGone?: string, selector?: string, state?: string, ref?: string, url?: string, networkIdle?: boolean, ms?: number, timeoutMs?: number",
+      "params": [
         {
-          path: 'tabId',
-          description:
-            'The tabId returned by patch_browser_open (or listed by patch_browser_tabs).',
-        },
-      ],
+          "path": "tabId",
+          "description": "The tabId returned by patch_browser_open (or listed by patch_browser_tabs)."
+        }
+      ]
     },
     {
-      name: 'patch_call',
-      description:
-        'Ring the user phone-style (concurrent push + desktop ring; first surface to accept wins). On accept, drops the user into a sustained voice call against the calling chat, which opens with your message as the reason you called. Unanswered after 30s or with every surface offline, it falls back to a push notification carrying the reason text. When the user has turned agent calls off, nothing rings and the result says so (rang: false); you may then offer to turn them on with patch_offer_feature. Declined or unanswered, you are told in a later [call] turn. Use sparingly — a call demands attention. Pass chatId to ring on behalf of another chat; otherwise rings for the calling chat.',
-      blurb:
-        'Rings the user phone-style, dropping them into a voice call against this chat on accept.',
-      signature: 'chatId?: string, message?: string',
-      params: [],
+      "name": "patch_call",
+      "description": "Ring the user phone-style (concurrent push + desktop ring; first surface to accept wins). On accept, drops the user into a sustained voice call against the calling chat, which opens with your message as the reason you called. Unanswered after 30s or with every surface offline, it falls back to a push notification carrying the reason text. When the user has turned agent calls off, nothing rings and the result says so (rang: false); you may then offer to turn them on with patch_offer_feature. Declined or unanswered, you are told in a later [call] turn. Use sparingly — a call demands attention. Pass chatId to ring on behalf of another chat; otherwise rings for the calling chat.",
+      "blurb": "Rings the user phone-style, dropping them into a voice call against this chat on accept.",
+      "signature": "chatId?: string, message?: string",
+      "params": []
     },
     {
-      name: 'patch_cancel_timer',
-      description: 'Cancel a timer or alarm, or stop one that is ringing.',
-      blurb: 'Cancels a timer or alarm, or stops one that is ringing.',
-      signature: 'timer?: string',
-      params: [
+      "name": "patch_cancel_timer",
+      "description": "Cancel a timer or alarm, or stop one that is ringing.",
+      "blurb": "Cancels a timer or alarm, or stops one that is ringing.",
+      "signature": "timer?: string",
+      "params": [
         {
-          path: 'timer',
-          description:
-            'Which timer: its label or id (from patch_list_timers). Empty when there is only one.',
-        },
-      ],
+          "path": "timer",
+          "description": "Which timer: its label or id (from patch_list_timers). Empty when there is only one."
+        }
+      ]
     },
     {
-      name: 'patch_cancel_wake',
-      description:
-        "Cancel this chat's pending self-wake — a one-shot `patch_wake_me` OR a `patch_loop` (stop the loop). No-op if none is pending. Use when the reminder condition is satisfied and you should stop nagging.",
-      blurb: "Cancels this chat's pending self-wake.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_cancel_wake",
+      "description": "Cancel this chat's pending self-wake — a one-shot `patch_wake_me` OR a `patch_loop` (stop the loop). No-op if none is pending. Use when the reminder condition is satisfied and you should stop nagging.",
+      "blurb": "Cancels this chat's pending self-wake.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_capture_screen',
-      description:
-        'Read the screen of the REAL Patch app that the user captured with "Capture this screen" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured: ask the user to run the capture action and call again.',
-      blurb: 'Reads the real Patch screen the user captured, so the agent sees what they see.',
-      signature: 'surface?: string',
-      params: [],
+      "name": "patch_capture_screen",
+      "description": "Read the screen of the REAL Patch app that the user captured with \"Capture this screen\" (web: ⌘⇧K), so you can see what they see instead of guessing. Writes the newest capture into this chat folder under captures/<id>/ — page.html (web: the real screen as one self-contained file — real markup, styles and fonts inlined; open it with Playwright to see it, or start a Pad from it) and/or screen.png (open with Read) — and returns { id, surface, route, viewport, takenAt, dir, files }. Build any Patch design from the captured page, not a lookalike. `surface` picks web or phone; default is the newest of either. Fails with a clear message when nothing has been captured: ask the user to run the capture action and call again.",
+      "blurb": "Reads the real Patch screen the user captured, so the agent sees what they see.",
+      "signature": "surface?: string",
+      "params": []
     },
     {
-      name: 'patch_decide',
-      description:
-        "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open; the result says snoozed:true if the chat is snoozed.",
-      blurb:
-        'Posts up to ten decision or answer cards the user can settle later without blocking the turn.',
-      signature: 'cards: object[]',
-      params: [],
+      "name": "patch_decide",
+      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open; the result says snoozed:true if the chat is snoozed.",
+      "blurb": "Posts up to ten decision or answer cards the user can settle later without blocking the turn.",
+      "signature": "cards: object[]",
+      "params": []
     },
     {
-      name: 'patch_decisions',
-      description:
-        "List this chat's decision cards (newest first) with their status: open, answered, acknowledged, dismissed or withdrawn, and the answer you were sent. Pass withdraw with card ids to take back open cards that no longer apply (the situation changed, you found the answer yourself); the user sees them go.",
-      blurb: 'Lists this chat’s decision cards and how each was settled, or withdraws open ones.',
-      signature: 'withdraw?: string[]',
-      params: [],
+      "name": "patch_decisions",
+      "description": "List this chat's decision cards (newest first) with their status: open, answered, acknowledged, dismissed or withdrawn, and the answer you were sent. Pass withdraw with card ids to take back open cards that no longer apply (the situation changed, you found the answer yourself); the user sees them go.",
+      "blurb": "Lists this chat’s decision cards and how each was settled, or withdraws open ones.",
+      "signature": "withdraw?: string[]",
+      "params": []
     },
     {
-      name: 'patch_dismiss_card',
-      description: 'Take a glance card down, everywhere.',
-      blurb: 'Takes a glance card down everywhere.',
-      signature: 'card?: string',
-      params: [
+      "name": "patch_dismiss_card",
+      "description": "Take a glance card down, everywhere.",
+      "blurb": "Takes a glance card down everywhere.",
+      "signature": "card?: string",
+      "params": [
         {
-          path: 'card',
-          description:
-            'Which card: its id or text (from patch_list_cards). Empty when only one is showing.',
-        },
-      ],
+          "path": "card",
+          "description": "Which card: its id or text (from patch_list_cards). Empty when only one is showing."
+        }
+      ]
     },
     {
-      name: 'patch_doc_comment',
-      description:
-        "Leave a NEW comment thread on a Markdown document, anchored to a passage — available in every mode (it never touches the document's text). Use when you have something to say about a passage that doesn't call for patch_doc_suggest/Edit — a question, a flag, a note. `anchor` should be a short exact quote from the document.",
-      blurb: 'Leaves a new comment thread on a passage of a Markdown document.',
-      signature: 'path: string, anchor: string, text: string',
-      params: [
+      "name": "patch_doc_comment",
+      "description": "Leave a NEW comment thread on a Markdown document, anchored to a passage — available in every mode (it never touches the document's text). Use when you have something to say about a passage that doesn't call for patch_doc_suggest/Edit — a question, a flag, a note. `anchor` should be a short exact quote from the document.",
+      "blurb": "Leaves a new comment thread on a passage of a Markdown document.",
+      "signature": "path: string, anchor: string, text: string",
+      "params": [
         {
-          path: 'path',
-          description: "The document's path, relative to this chat's folder.",
+          "path": "path",
+          "description": "The document's path, relative to this chat's folder."
         },
         {
-          path: 'anchor',
-          description: 'A short exact quote from the document this comment is about.',
-        },
-      ],
+          "path": "anchor",
+          "description": "A short exact quote from the document this comment is about."
+        }
+      ]
     },
     {
-      name: 'patch_doc_convert',
-      description:
-        "Convert a .docx in this chat's folder to the Markdown document editor — the same conversion opening the file in a surface triggers. The original .docx is left untouched; the converted .md lands beside it (same basename). Re-running this on a .docx that hasn't changed since the last conversion is a no-op (reused:true) rather than overwriting any edits made to the .md since. Returns `{mdPath, warnings, reused}` — `warnings` names anything that couldn't convert (tracked changes, embedded objects, multi-column layout), never silently dropped.",
-      blurb: 'Converts a .docx in the chat folder to a Markdown document beside it.',
-      signature: 'path: string',
-      params: [
+      "name": "patch_doc_convert",
+      "description": "Convert a .docx in this chat's folder to the Markdown document editor — the same conversion opening the file in a surface triggers. The original .docx is left untouched; the converted .md lands beside it (same basename). Re-running this on a .docx that hasn't changed since the last conversion is a no-op (reused:true) rather than overwriting any edits made to the .md since. Returns `{mdPath, warnings, reused}` — `warnings` names anything that couldn't convert (tracked changes, embedded objects, multi-column layout), never silently dropped.",
+      "blurb": "Converts a .docx in the chat folder to a Markdown document beside it.",
+      "signature": "path: string",
+      "params": [
         {
-          path: 'path',
-          description: "The .docx file's path, relative to this chat's folder.",
-        },
-      ],
+          "path": "path",
+          "description": "The .docx file's path, relative to this chat's folder."
+        }
+      ]
     },
     {
-      name: 'patch_doc_export',
-      description:
-        "Export a Markdown document this chat's folder holds to .docx, .pdf or .md — the agent-side equivalent of the editor's Download/Save as menu. Writes the exported file beside the .md (same basename, new extension) and returns `{path, warnings}` — `warnings` names anything the export couldn't carry over (e.g. an image it couldn't embed), never silently dropped. The file's bytes are NOT returned here (base64 would waste context on binary); read the result with a file tool if you need to inspect it, or just tell the user it's there.",
-      blurb: 'Exports a Markdown document to .docx, .pdf or .md beside it.',
-      signature: 'path: string, format: string',
-      params: [
+      "name": "patch_doc_export",
+      "description": "Export a Markdown document this chat's folder holds to .docx, .pdf or .md — the agent-side equivalent of the editor's Download/Save as menu. Writes the exported file beside the .md (same basename, new extension) and returns `{path, warnings}` — `warnings` names anything the export couldn't carry over (e.g. an image it couldn't embed), never silently dropped. The file's bytes are NOT returned here (base64 would waste context on binary); read the result with a file tool if you need to inspect it, or just tell the user it's there.",
+      "blurb": "Exports a Markdown document to .docx, .pdf or .md beside it.",
+      "signature": "path: string, format: string",
+      "params": [
         {
-          path: 'path',
-          description: "The .md file's path, relative to this chat's folder.",
+          "path": "path",
+          "description": "The .md file's path, relative to this chat's folder."
         },
         {
-          path: 'format',
-          description: 'Output format; the file is written beside the .md with this extension.',
-        },
-      ],
+          "path": "format",
+          "description": "Output format; the file is written beside the .md with this extension."
+        }
+      ]
     },
     {
-      name: 'patch_doc_reply',
-      description:
-        'Reply inside an EXISTING comment thread on a Markdown document — how you answer a comment the user left, which arrives as a "New comment" note naming the threadId. Available in every mode.',
-      blurb: 'Replies inside an existing comment thread on a Markdown document.',
-      signature: 'path: string, threadId: string, text: string',
-      params: [
+      "name": "patch_doc_reply",
+      "description": "Reply inside an EXISTING comment thread on a Markdown document — how you answer a comment the user left, which arrives as a \"New comment\" note naming the threadId. Available in every mode.",
+      "blurb": "Replies inside an existing comment thread on a Markdown document.",
+      "signature": "path: string, threadId: string, text: string",
+      "params": [
         {
-          path: 'path',
-          description: "The document's path, relative to this chat's folder.",
-        },
-      ],
+          "path": "path",
+          "description": "The document's path, relative to this chat's folder."
+        }
+      ]
     },
     {
-      name: 'patch_doc_suggest',
-      description:
-        "Propose a tracked edit to a Markdown document open in Propose mode — rendered to the user as an accept/reject suggestion, never applied directly. Refused outright if the document is not in Propose mode (use Edit/Write in Change mode; use patch_doc_comment in Comment mode — no text tool reaches the document there). `find` must be an EXACT, CURRENTLY UNIQUE substring of the document, same contract Edit's old_string holds. `replace` is what it becomes if accepted — empty string for a pure deletion.",
-      blurb: 'Proposes a tracked edit to a Markdown document for the user to accept or reject.',
-      signature: 'path: string, find: string, replace: string',
-      params: [
+      "name": "patch_doc_suggest",
+      "description": "Propose a tracked edit to a Markdown document open in Propose mode — rendered to the user as an accept/reject suggestion, never applied directly. Refused outright if the document is not in Propose mode (use Edit/Write in Change mode; use patch_doc_comment in Comment mode — no text tool reaches the document there). `find` must be an EXACT, CURRENTLY UNIQUE substring of the document, same contract Edit's old_string holds. `replace` is what it becomes if accepted — empty string for a pure deletion.",
+      "blurb": "Proposes a tracked edit to a Markdown document for the user to accept or reject.",
+      "signature": "path: string, find: string, replace: string",
+      "params": [
         {
-          path: 'path',
-          description: "The document's path, relative to this chat's folder.",
-        },
-      ],
+          "path": "path",
+          "description": "The document's path, relative to this chat's folder."
+        }
+      ]
     },
     {
-      name: 'patch_end_call',
-      description:
-        'Hang up the open voice call on this chat once the conversation is finished. Pass message to say a short goodbye first. Returns ended:false when no call is open. Never end a call while the user is still mid-thought or has asked for something you have not done.',
-      blurb: 'Hangs up the open voice call on this chat, with an optional spoken goodbye.',
-      signature: 'chatId?: string, message?: string',
-      params: [
+      "name": "patch_end_call",
+      "description": "Hang up the open voice call on this chat once the conversation is finished. Pass message to say a short goodbye first. Returns ended:false when no call is open. Never end a call while the user is still mid-thought or has asked for something you have not done.",
+      "blurb": "Hangs up the open voice call on this chat, with an optional spoken goodbye.",
+      "signature": "chatId?: string, message?: string",
+      "params": [
         {
-          path: 'chatId',
-          description: 'Chat whose call to end; defaults to this chat.',
-        },
-      ],
+          "path": "chatId",
+          "description": "Chat whose call to end; defaults to this chat."
+        }
+      ]
     },
     {
-      name: 'patch_experimental_list',
-      description:
-        'List the features behind Settings → Experimental features, each as { key, label, description, enabled }. They are off until switched on, account-wide. Use it to see whether a feature you built or need (a View, phone control) is on.',
-      blurb: 'Lists the experimental features and whether each is on.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_experimental_list",
+      "description": "List the features behind Settings → Experimental features, each as { key, label, description, enabled }. They are off until switched on, account-wide. Use it to see whether a feature you built or need (a View, phone control) is on.",
+      "blurb": "Lists the experimental features and whether each is on.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_experimental_set',
-      description:
-        'Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.',
-      blurb: 'Turns one experimental feature on or off for you, account-wide.',
-      signature: 'feature: string, enabled: boolean',
-      params: [
+      "name": "patch_experimental_set",
+      "description": "Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.",
+      "blurb": "Turns one experimental feature on or off for you, account-wide.",
+      "signature": "feature: string, enabled: boolean",
+      "params": [
         {
-          path: 'feature',
-          description: 'The feature key from patch_experimental_list, e.g. experimentalViews.',
+          "path": "feature",
+          "description": "The feature key from patch_experimental_list, e.g. experimentalViews."
         },
         {
-          path: 'enabled',
-          description: 'true to turn it on, false to turn it off.',
-        },
-      ],
+          "path": "enabled",
+          "description": "true to turn it on, false to turn it off."
+        }
+      ]
     },
     {
-      name: 'patch_goal_appeal',
-      description:
-        "Dispute the goal judge's mark on one item of THIS chat's current goal. Name the item (its id is in patch_goal_get), say which mark you think is right (done, needs_you or open), argue why, and give evidence the judge can check itself: a step of a skill you are following (for example one that says to stop and confirm with the user), a message from the user, a file, or a tool result. The judge reads the evidence itself and answers your appeal specifically, accepting or rejecting with a reason; you get that reply back. If it accepts, the item takes that mark. If it rejects, carry on, or appeal again with better evidence. Use it when you think the mark is wrong, not to avoid work you can do yourself.",
-      blurb:
-        "Disputes the goal judge's mark on one checklist item, with an argument and evidence the judge checks itself.",
-      signature: 'itemId: string, mark: string, argument: string, evidence: object[]',
-      params: [
+      "name": "patch_goal_appeal",
+      "description": "Dispute the goal judge's mark on one item of THIS chat's current goal. Name the item (its id is in patch_goal_get), say which mark you think is right (done, needs_you or open), argue why, and give evidence the judge can check itself: a step of a skill you are following (for example one that says to stop and confirm with the user), a message from the user, a file, or a tool result. The judge reads the evidence itself and answers your appeal specifically, accepting or rejecting with a reason; you get that reply back. If it accepts, the item takes that mark. If it rejects, carry on, or appeal again with better evidence. Use it when you think the mark is wrong, not to avoid work you can do yourself.",
+      "blurb": "Disputes the goal judge's mark on one checklist item, with an argument and evidence the judge checks itself.",
+      "signature": "itemId: string, mark: string, argument: string, evidence: object[]",
+      "params": [
         {
-          path: 'itemId',
-          description: 'The id of the item whose mark you dispute.',
+          "path": "itemId",
+          "description": "The id of the item whose mark you dispute."
         },
         {
-          path: 'mark',
-          description: 'The mark you say is right.',
+          "path": "mark",
+          "description": "The mark you say is right."
         },
         {
-          path: 'argument',
-          description: 'Why that mark is right and the ruling is not.',
+          "path": "argument",
+          "description": "Why that mark is right and the ruling is not."
         },
         {
-          path: 'evidence[].kind',
-          description: 'What sort of evidence this is.',
+          "path": "evidence[].kind",
+          "description": "What sort of evidence this is."
         },
         {
-          path: 'evidence[].where',
-          description:
-            'Where the judge finds it: the skill and step, the message, the file path, the tool call.',
+          "path": "evidence[].where",
+          "description": "Where the judge finds it: the skill and step, the message, the file path, the tool call."
         },
         {
-          path: 'evidence[].quote',
-          description: 'The exact words, when it is text.',
-        },
-      ],
+          "path": "evidence[].quote",
+          "description": "The exact words, when it is text."
+        }
+      ]
     },
     {
-      name: 'patch_goal_get',
-      description:
-        "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, needs_you, waiting, paused, met, impossible). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
-      blurb: "Reads this chat's active goal + live progress, or its most recently finished one.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_goal_get",
+      "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, needs_you, waiting, paused, met, impossible). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
+      "blurb": "Reads this chat's active goal + live progress, or its most recently finished one.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_goal_set',
-      description:
-        "Set THIS chat's goals — the same mechanism the goal editor and `/goal <condition>` set from the composer. One set per chat; calling this again REPLACES whatever goals were set before. Each goal is text, and a goal with `items` is a checklist whose items are the definition of done; goals run in order, each starting when the one before is met. When the chat has stopped, Patch's own judge marks the current goal's items against the conversation: work left continues with its reason as guidance, and when every item is done the next goal starts. Unlike the composer command, calling this tool does NOT also send the text as a turn — it only arms the judge, since you are already mid-conversation. Visible to the user the whole time, in a row above the chat. `strictness` is how far the judge goes (default: the account setting); `remindEvery` restates the goal to you every N turns or minutes; `checkInEvery` has the judge also say whether the work is on track every N turns or minutes (off track is told to the agent, so it corrects course without the user).",
-      blurb:
-        "Sets this chat's goals in order, each prose or a checklist; Patch's judge marks the current one when the chat stops.",
-      signature:
-        'goals: object[], strictness?: string, remindEvery?: object, checkInEvery?: object',
-      params: [],
+      "name": "patch_goal_set",
+      "description": "Set THIS chat's goals — the same mechanism the goal editor and `/goal <condition>` set from the composer. One set per chat; calling this again REPLACES whatever goals were set before. Each goal is text, and a goal with `items` is a checklist whose items are the definition of done; goals run in order, each starting when the one before is met. When the chat has stopped, Patch's own judge marks the current goal's items against the conversation: work left continues with its reason as guidance, and when every item is done the next goal starts. Unlike the composer command, calling this tool does NOT also send the text as a turn — it only arms the judge, since you are already mid-conversation. Visible to the user the whole time, in a row above the chat. `strictness` is how far the judge goes (default: the account setting); `remindEvery` restates the goal to you every N turns or minutes; `checkInEvery` has the judge also say whether the work is on track every N turns or minutes (off track is told to the agent, so it corrects course without the user).",
+      "blurb": "Sets this chat's goals in order, each prose or a checklist; Patch's judge marks the current one when the chat stops.",
+      "signature": "goals: object[], strictness?: string, remindEvery?: object, checkInEvery?: object",
+      "params": []
     },
     {
-      name: 'patch_history',
-      description:
-        "Paginated read of another chat's record, from the Patch server. Returns { events, pending, nextFromSeq? }: pending is what the chat is waiting on a person for (an open question or permission request), on every page; events are entries with seq >= fromSeq (default 0), oldest first; pass nextFromSeq as fromSeq for the next page. limit defaults to 50; values above the 200 hard cap are clamped to 200 (not rejected). Use after patch_peek when you need older entries. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
-      blurb: "Reads another chat's history, paginated.",
-      signature: 'chatId: string, fromSeq?: number, limit?: number',
-      params: [
+      "name": "patch_history",
+      "description": "Paginated read of another chat's record, from the Patch server. Returns { events, pending, nextFromSeq? }: pending is what the chat is waiting on a person for (an open question or permission request), on every page; events are entries with seq >= fromSeq (default 0), oldest first; pass nextFromSeq as fromSeq for the next page. limit defaults to 50; values above the 200 hard cap are clamped to 200 (not rejected). Use after patch_peek when you need older entries. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
+      "blurb": "Reads another chat's history, paginated.",
+      "signature": "chatId: string, fromSeq?: number, limit?: number",
+      "params": [
         {
-          path: 'chatId',
-          description: "The target chat's id (from patch_list_chats).",
+          "path": "chatId",
+          "description": "The target chat's id (from patch_list_chats)."
         },
         {
-          path: 'fromSeq',
-          description:
-            'Event sequence number to start reading from; omit to start at the beginning of the retained history.',
-        },
-      ],
+          "path": "fromSeq",
+          "description": "Event sequence number to start reading from; omit to start at the beginning of the retained history."
+        }
+      ]
+    },
+    {
+      "name": "patch_host_log",
+      "description": "Read the end of a computer's daemon log, from the Patch server. Pass the chat you are debugging as `chatId` to get the log of the computer it runs on, or pass `host` (name or id prefix) when no chat is involved, such as finding out why a computer is offline. Give exactly one. Returns { hostId, path, lines } with the last `lines` lines (default 200, up to 2000), oldest first. An offline computer cannot be read: the call says so.",
+      "blurb": "Reads the end of a computer's log, for a named computer or the one a chat is on.",
+      "signature": "chatId?: string, host?: string, lines?: number",
+      "params": []
     },
     {
-      name: 'patch_host_log',
-      description:
-        "Read the end of a computer's daemon log, from the Patch server. Pass the chat you are debugging as `chatId` to get the log of the computer it runs on, or pass `host` (name or id prefix) when no chat is involved, such as finding out why a computer is offline. Give exactly one. Returns { hostId, path, lines } with the last `lines` lines (default 200, up to 2000), oldest first. An offline computer cannot be read: the call says so.",
-      blurb: "Reads the end of a computer's log, for a named computer or the one a chat is on.",
-      signature: 'chatId?: string, host?: string, lines?: number',
-      params: [],
+      "name": "patch_hosts",
+      "description": "List every computer registered to the account as { hostId, hostName, online, version?, updateAvailable?, compat? }. `online` is whether it is reachable now; `version` is the Patch build it runs (absent until it has reported since the server started); `updateAvailable` means a newer build is published for it; `compat` is the server's verdict on that version (compatible, too_old or too_new). Use it to see which computers are up and healthy instead of running the patch CLI. To see why one is offline, read its log with patch_host_log.",
+      "blurb": "Lists every computer on the account: whether it is online and what version it runs.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_list_accounts',
-      description:
-        "List the shared Claude and ChatGPT accounts, in the order a chat with no account of its own tries them, with each backend's routing strategy. Each account has an `id` and a `label` — either is accepted as `account` on patch_spawn — and its `state` and, once a host has read it, `usage`: for each window (`session` is the 5-hour pool, `week` the 7-day pool) a `utilization` from 0 to 1 and `resetsAt` in ms-epoch, plus `at` for when it was read. Use it to say how much an account has left. Reordering is a CLI job (`patch accounts order`).",
-      blurb:
-        'Lists the shared Claude and ChatGPT accounts in the order chats try them, with ids, labels, state and remaining usage.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_list_accounts",
+      "description": "List the shared Claude and ChatGPT accounts, in the order a chat with no account of its own tries them, with each backend's routing strategy. Each account has an `id` and a `label` — either is accepted as `account` on patch_spawn — and its `state` and, once a host has read it, `usage`: for each window (`session` is the 5-hour pool, `week` the 7-day pool) a `utilization` from 0 to 1 and `resetsAt` in ms-epoch, plus `at` for when it was read. Use it to say how much an account has left. Reordering is a CLI job (`patch accounts order`).",
+      "blurb": "Lists the shared Claude and ChatGPT accounts in the order chats try them, with ids, labels, state and remaining usage.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_list_cards',
-      description:
-        'The glance cards showing now, with where each is and when it expires. Read-only.',
-      blurb: 'Reads the glance cards showing now.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_list_cards",
+      "description": "The glance cards showing now, with where each is and when it expires. Read-only.",
+      "blurb": "Reads the glance cards showing now.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_list_chats',
-      description:
-        "List all chats the user has. Each entry has chatId, hostId (only to pass to patch_spawn's `host`), name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
-      blurb: 'Lists every chat the user has.',
-      signature: 'scope?: string',
-      params: [],
+      "name": "patch_list_chats",
+      "description": "List all chats the user has. Each entry has chatId, hostId (only to pass to patch_spawn's `host`), name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
+      "blurb": "Lists every chat the user has.",
+      "signature": "scope?: string",
+      "params": []
     },
     {
-      name: 'patch_list_open_chats',
-      description:
-        'List EVERY open chat: not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed; most hidden chats are job chats, so filter with hidden and jobs (both optional, true or false) to see only the chats a person works in. Active chats first, then snoozed, then hidden, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId, name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.',
-      blurb: 'Lists every open chat on the account, newest activity first, a page at a time.',
-      signature: 'offset?: number, limit?: number, hidden?: boolean, jobs?: boolean',
-      params: [
+      "name": "patch_list_open_chats",
+      "description": "List EVERY open chat: not archived and not deleted; hidden and snoozed chats are included and say so in hidden and snoozed; most hidden chats are job chats, so filter with hidden and jobs (both optional, true or false) to see only the chats a person works in. Active chats first, then snoozed, then hidden, newest activity first within each, paged: returns { total, offset, chats, nextOffset? } and nextOffset is absent on the last page; pass it as offset to continue. Each chat has chatId, hostId, name, folder, status, chatStatus, state (active, snoozed or hidden: say it when you name the chat), hidden, snoozed, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Use this, not a guess, before telling the user an open chat does not exist; patch_list_chats with an empty-handed default shows current chats only. Every time in the answer also comes as a <name>Spoken field with the clock time and how long ago: quote those, never work a time out from the epoch number.",
+      "blurb": "Lists every open chat on the account, newest activity first, a page at a time.",
+      "signature": "offset?: number, limit?: number, hidden?: boolean, jobs?: boolean",
+      "params": [
         {
-          path: 'offset',
-          description: 'Where the page starts, default 0.',
+          "path": "offset",
+          "description": "Where the page starts, default 0."
         },
         {
-          path: 'limit',
-          description: 'Chats per page, default 40.',
+          "path": "limit",
+          "description": "Chats per page, default 40."
         },
         {
-          path: 'hidden',
-          description:
-            'true: only hidden chats; false: only chats that are not hidden; omitted: both.',
+          "path": "hidden",
+          "description": "true: only hidden chats; false: only chats that are not hidden; omitted: both."
         },
         {
-          path: 'jobs',
-          description:
-            'true: only chats a job started; false: only chats a person started; omitted: both.',
-        },
-      ],
+          "path": "jobs",
+          "description": "true: only chats a job started; false: only chats a person started; omitted: both."
+        }
+      ]
     },
     {
-      name: 'patch_list_screens',
-      description:
-        "The screens the user has set up: each one's name and id, whether it is online, and the pages it is showing. Read-only.",
-      blurb: 'Reads the screens that are set up, whether each is online and what it shows.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_list_screens",
+      "description": "The screens the user has set up: each one's name and id, whether it is online, and the pages it is showing. Read-only.",
+      "blurb": "Reads the screens that are set up, whether each is online and what it shows.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_list_timers',
-      description:
-        'The timers and alarms that are set, how long each has left, and which are paused or ringing. Read-only.',
-      blurb: 'Reads the timers and alarms that are set and how long each has left.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_list_timers",
+      "description": "The timers and alarms that are set, how long each has left, and which are paused or ringing. Read-only.",
+      "blurb": "Reads the timers and alarms that are set and how long each has left.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_loop',
-      description:
-        'Arm a DURABLE recurring self-wake: Patch delivers `message` back into THIS chat as a new turn every `every`, forever — no need to re-arm it yourself each time (that is `patch_wake_me`; this is for the fixed-cadence case where the interval never changes). Same underlying timer as `patch_wake_me` — one pending wake per chat, arming a loop REPLACES any pending wake_me/loop and vice versa. `every` is a duration ("10m", "1h30m", "90s", or seconds) — by default the first fire is one `every` from now; set `startIn` (duration) or `startAt` (ISO 8601, at most one) to choose when it first fires, then every `every` thereafter. Optional `notAfter` (ISO 8601) stops the loop once a fire would land past it. Re-arming an identical loop (same message and cadence) keeps the existing schedule; a different one replaces it and the result reports what was replaced. Use `patch_wake_status` to check what is pending. Stop the loop with `patch_cancel_wake` — there is no separate stop tool.',
-      blurb: 'Wakes the agent again with a message every fixed interval until cancelled.',
-      signature:
-        'message: string, every: string | number, startIn?: string | number, startAt?: string, notAfter?: string, belongsToGoal: boolean',
-      params: [
+      "name": "patch_loop",
+      "description": "Arm a DURABLE recurring self-wake: Patch delivers `message` back into THIS chat as a new turn every `every`, forever — no need to re-arm it yourself each time (that is `patch_wake_me`; this is for the fixed-cadence case where the interval never changes). Same underlying timer as `patch_wake_me` — one pending wake per chat, arming a loop REPLACES any pending wake_me/loop and vice versa. `every` is a duration (\"10m\", \"1h30m\", \"90s\", or seconds) — by default the first fire is one `every` from now; set `startIn` (duration) or `startAt` (ISO 8601, at most one) to choose when it first fires, then every `every` thereafter. Optional `notAfter` (ISO 8601) stops the loop once a fire would land past it. Re-arming an identical loop (same message and cadence) keeps the existing schedule; a different one replaces it and the result reports what was replaced. Use `patch_wake_status` to check what is pending. Stop the loop with `patch_cancel_wake` — there is no separate stop tool.",
+      "blurb": "Wakes the agent again with a message every fixed interval until cancelled.",
+      "signature": "message: string, every: string | number, startIn?: string | number, startAt?: string, notAfter?: string, belongsToGoal: boolean",
+      "params": [
         {
-          path: 'belongsToGoal',
-          description:
-            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
-        },
-      ],
+          "path": "belongsToGoal",
+          "description": "True if this belongs to the chat's goal, so the goal is not judged while it runs."
+        }
+      ]
     },
     {
-      name: 'patch_meeting_notes',
-      description:
-        'Change the notes of the meeting running in this chat, when the user asks you to. op "add_point" adds a point (title is "<Speaker>: the main thrust", optional bullets, decided); op "edit_point" rewrites a point by topicId (the id in the meeting context); op "add_research" appends researched bullets to a point, with source {name,url}; op "set_summary" rewrites the summary. Any figure must carry the source you read it from: without one the call is refused. The user sees a chip on your reply saying what changed, so say it in a line too. Fails when this chat has no meeting or the point does not exist.',
-      blurb: 'Adds or edits meeting points, research and the summary in this chat.',
-      signature:
-        'op: string, title?: string, topicId?: string, bullets?: string[], decided?: boolean, headline?: string, source?: object',
-      params: [
+      "name": "patch_manager",
+      "description": "Read the Manager’s state: { autoManager, finished: { mode, intervalMinutes, waiting, sending, lastSent, held? } }. `autoManager` is whether the Manager chat is switched on. `finished.mode` is when finished chats are sent to the Manager (off, each, batched) and `intervalMinutes` the batch interval; `waiting` and `sending` count chats queued and in an unconfirmed delivery, `lastSent` is the last confirmed delivery { at (ms-epoch), chats }, and `held` says why queued chats are not going. Pass `autoManager` to turn the Manager on or off for the user, as Settings → Manager does; only do so when asked, and say you did. The call answers with the state after the change and fails if the Manager’s home host does not confirm it.",
+      "blurb": "Reads the Manager’s settings and status, and turns Auto manager on or off.",
+      "signature": "autoManager?: boolean",
+      "params": [
         {
-          path: 'headline',
-          description: 'Replacement summary for set_summary.',
-        },
-      ],
+          "path": "autoManager",
+          "description": "true turns the Manager on, false turns it off. Omit to only read."
+        }
+      ]
+    },
+    {
+      "name": "patch_meeting_notes",
+      "description": "Change the notes of the meeting running in this chat, when the user asks you to. op \"add_point\" adds a point (title is \"<Speaker>: the main thrust\", optional bullets, decided); op \"edit_point\" rewrites a point by topicId (the id in the meeting context); op \"add_research\" appends researched bullets to a point, with source {name,url}; op \"set_summary\" rewrites the summary. Any figure must carry the source you read it from: without one the call is refused. The user sees a chip on your reply saying what changed, so say it in a line too. Fails when this chat has no meeting or the point does not exist.",
+      "blurb": "Adds or edits meeting points, research and the summary in this chat.",
+      "signature": "op: string, title?: string, topicId?: string, bullets?: string[], decided?: boolean, headline?: string, source?: object",
+      "params": [
+        {
+          "path": "headline",
+          "description": "Replacement summary for set_summary."
+        }
+      ]
     },
     {
-      name: 'patch_notify',
-      description:
-        "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed the user is not watching its output, but this is still delivered, and the result says {snoozed:true} — so alert them with this for anything they need to see.",
-      blurb: 'Sends the user a notification they did not ask for, at a chosen importance.',
-      signature:
-        'message: string, importance: string, deepLink?: string, quickReplies?: string[], spoken?: string',
-      params: [],
+      "name": "patch_notify",
+      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed the user is not watching its output, but this is still delivered, and the result says {snoozed:true} — so alert them with this for anything they need to see.",
+      "blurb": "Sends the user a notification they did not ask for, at a chosen importance.",
+      "signature": "message: string, importance: string, deepLink?: string, quickReplies?: string[], spoken?: string",
+      "params": []
     },
     {
-      name: 'patch_offer_feature',
-      description:
-        "Offer to switch on a Patch feature the user has turned off, when you need it for what they asked. It posts a card in this chat — the feature's question, your reason as its context, Turn on / Not now — and does not block. Only the user can switch it on: Turn on does it for the account and your answer arrives as a '[Decision]' turn like any patch_decide card; Not now arrives the same way. Use it when a tool tells you its feature is off (e.g. patch_call returning rang:false because agent calls are off), and only once per need — do not repeat an offer the user said Not now to. reason is one or two sentences on what it would let you do for them now. Returns alreadyOn:true and posts nothing when the feature is on. Features: agentCalls (patch_call can ring the user).",
-      blurb:
-        'Asks the user whether to enable a feature that is off, such as agents calling them, as a card they can accept.',
-      signature: 'feature: string, reason: string',
-      params: [],
+      "name": "patch_offer_feature",
+      "description": "Offer to switch on a Patch feature the user has turned off, when you need it for what they asked. It posts a card in this chat — the feature's question, your reason as its context, Turn on / Not now — and does not block. Only the user can switch it on: Turn on does it for the account and your answer arrives as a '[Decision]' turn like any patch_decide card; Not now arrives the same way. Use it when a tool tells you its feature is off (e.g. patch_call returning rang:false because agent calls are off), and only once per need — do not repeat an offer the user said Not now to. reason is one or two sentences on what it would let you do for them now. Returns alreadyOn:true and posts nothing when the feature is on. Features: agentCalls (patch_call can ring the user).",
+      "blurb": "Asks the user whether to enable a feature that is off, such as agents calling them, as a card they can accept.",
+      "signature": "feature: string, reason: string",
+      "params": []
     },
     {
-      name: 'patch_pad_collect',
-      description:
-        "Collect the user's pending changes on a Pad this chat owns — the same as them pressing Send in the Pad. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.",
-      blurb:
-        'Collects the changes you made on a Pad but have not sent, as if you had pressed Send.',
-      signature: 'padId: string',
-      params: [
+      "name": "patch_pad_collect",
+      "description": "Collect the user's pending changes on a Pad this chat owns — the same as them pressing Send in the Pad. Draws a picture of each change and delivers them to this chat as the usual [Pad] message, which arrives as your next message; act on it, then patch_pad_update and patch_pad_reply as usual. With nothing pending it sends nothing and returns collected: 0. If an earlier batch is still waiting on a reply it stays open and the new one queues behind it — patch_pad_reply answers the oldest first, so reply once per batch. Returns the Pad with { collected, batchId?, message }.",
+      "blurb": "Collects the changes you made on a Pad but have not sent, as if you had pressed Send.",
+      "signature": "padId: string",
+      "params": [
         {
-          path: 'padId',
-          description: 'The Pad id returned by patch_pad_create or patch_pad_list.',
-        },
-      ],
+          "path": "padId",
+          "description": "The Pad id returned by patch_pad_create or patch_pad_list."
+        }
+      ]
     },
     {
-      name: 'patch_pad_create',
-      description:
-        'Start a Pad: a design space the user opens beside this chat and edits directly (select, move, resize, retype, delete, note, draw). Use it whenever you would otherwise describe a design in words, send a screenshot or ask "what do you think of this layout" — the user reacts to the real thing. WORKFLOW: (1) Put the screens in a folder in this chat\'s folder, ideally inside the project (e.g. projects/<app>/design/<name>/), not a temp dir: one .html file per screen (index.html first), or a pad.json `{ "screens": [{ "id", "name", "path" }] }` (path may carry a #fragment); assets load relative to the folder. Screens fill the viewport and are responsive; no fake device frames or title banners. (2) For a change to an existing screen, start from the app\'s REAL markup and styles, not a from-scratch mockup. (3) Check each screen renders (desktop and phone width) before creating. (4) Call this tool; the Pad appears as a card in this chat — there is no link to hand over. (5) The user\'s changes stay pending in the Pad until they are sent; when the user says they have made changes, or patch_pad_list shows some pending, call patch_pad_collect(padId) yourself rather than asking them to press Send. Either way they arrive as a [Pad] message with a picture of each: open every picture before acting, make each change real in the source in the code\'s own idiom, then call patch_pad_update(padId, dir) to publish the revision and patch_pad_reply(padId, text) to close the batch. Fails with "no index.html or pad.json in <dir>" if the folder has neither. `app` files the Pad under that app\'s name (e.g. "Patch"); `device` is how it opens (default desktop). Returns { id, name, screens }, plus `warnings` when a Pad filed under Patch carries no real-app reference (real.css captured from the real app, or a reference/ screenshot); the Pad appears as a card in this chat.',
-      blurb:
-        'Starts a Pad from a folder of screens — a design space you edit directly; your changes come back to the chat.',
-      signature: 'dir: string, name: string, app?: string, device?: string',
-      params: [],
+      "name": "patch_pad_create",
+      "description": "Start a Pad: a design space the user opens beside this chat and edits directly (select, move, resize, retype, delete, note, draw). Use it whenever you would otherwise describe a design in words, send a screenshot or ask \"what do you think of this layout\" — the user reacts to the real thing. WORKFLOW: (1) Put the screens in a folder in this chat's folder, ideally inside the project (e.g. projects/<app>/design/<name>/), not a temp dir: one .html file per screen (index.html first), or a pad.json `{ \"screens\": [{ \"id\", \"name\", \"path\" }] }` (path may carry a #fragment); assets load relative to the folder. Screens fill the viewport and are responsive; no fake device frames or title banners. (2) For a change to an existing screen, start from the app's REAL markup and styles, not a from-scratch mockup. (3) Check each screen renders (desktop and phone width) before creating. (4) Call this tool; the Pad appears as a card in this chat — there is no link to hand over. (5) The user's changes stay pending in the Pad until they are sent; when the user says they have made changes, or patch_pad_list shows some pending, call patch_pad_collect(padId) yourself rather than asking them to press Send. Either way they arrive as a [Pad] message with a picture of each: open every picture before acting, make each change real in the source in the code's own idiom, then call patch_pad_update(padId, dir) to publish the revision and patch_pad_reply(padId, text) to close the batch. Fails with \"no index.html or pad.json in <dir>\" if the folder has neither. `app` files the Pad under that app's name (e.g. \"Patch\"); `device` is how it opens (default desktop). Returns { id, name, screens }, plus `warnings` when a Pad filed under Patch carries no real-app reference (real.css captured from the real app, or a reference/ screenshot); the Pad appears as a card in this chat.",
+      "blurb": "Starts a Pad from a folder of screens — a design space you edit directly; your changes come back to the chat.",
+      "signature": "dir: string, name: string, app?: string, device?: string",
+      "params": []
     },
     {
-      name: 'patch_pad_list',
-      description:
-        'List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones the user made and has not sent: collect them with patch_pad_collect instead of asking the user to press Send.',
-      blurb: 'Lists the Pads this chat owns and whether a batch is waiting on the agent.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_pad_list",
+      "description": "List the Pads this chat owns, with their screens, pending change counts and whether a batch is waiting on you. Pending changes are ones the user made and has not sent: collect them with patch_pad_collect instead of asking the user to press Send.",
+      "blurb": "Lists the Pads this chat owns and whether a batch is waiting on the agent.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_pad_reply',
-      description:
-        'Answer the batch of changes the user sent from a Pad: closes the oldest open batch, marks its changes done and shows your reply under it. Call it once you have acted on a [Pad] message, after patch_pad_update; it fails with "no open batch for this pad" when no [Pad] message is waiting. `text` is one or two lines on what you did.',
-      blurb: 'Answers the batch of changes sent from a Pad and marks them done.',
-      signature: 'padId: string, text: string',
-      params: [
+      "name": "patch_pad_reply",
+      "description": "Answer the batch of changes the user sent from a Pad: closes the oldest open batch, marks its changes done and shows your reply under it. Call it once you have acted on a [Pad] message, after patch_pad_update; it fails with \"no open batch for this pad\" when no [Pad] message is waiting. `text` is one or two lines on what you did.",
+      "blurb": "Answers the batch of changes sent from a Pad and marks them done.",
+      "signature": "padId: string, text: string",
+      "params": [
         {
-          path: 'padId',
-          description: 'The Pad id named in the [Pad] message.',
-        },
-      ],
+          "path": "padId",
+          "description": "The Pad id named in the [Pad] message."
+        }
+      ]
     },
     {
-      name: 'patch_pad_update',
-      description:
-        "Replace the contents of a Pad this chat created with the current files in `dir` — new and changed screens, new assets, removed screens. The user's pending changes stay; an open editor reloads itself. Use it after acting on a [Pad] message (before patch_pad_reply), or to add a screen. Needs a Pad from patch_pad_create; the folder needs index.html or pad.json. Returns { id, name, screens, addedScreens }; the Pad's card in this chat is refreshed.",
-      blurb: "Replaces a Pad's screens with the folder's current files; your pending changes stay.",
-      signature: 'padId: string, dir: string',
-      params: [
+      "name": "patch_pad_update",
+      "description": "Replace the contents of a Pad this chat created with the current files in `dir` — new and changed screens, new assets, removed screens. The user's pending changes stay; an open editor reloads itself. Use it after acting on a [Pad] message (before patch_pad_reply), or to add a screen. Needs a Pad from patch_pad_create; the folder needs index.html or pad.json. Returns { id, name, screens, addedScreens }; the Pad's card in this chat is refreshed.",
+      "blurb": "Replaces a Pad's screens with the folder's current files; your pending changes stay.",
+      "signature": "padId: string, dir: string",
+      "params": [
         {
-          path: 'padId',
-          description: 'The Pad id returned by patch_pad_create.',
-        },
-      ],
+          "path": "padId",
+          "description": "The Pad id returned by patch_pad_create."
+        }
+      ]
     },
     {
-      name: 'patch_peek',
-      description:
-        "Read another chat's status and the latest entries of its record, from the Patch server. Returns { chat_state, events, truncated, pending }: pending is what the chat is waiting on a person for (an open question or permission request); chat_state has chatId, name, folder, chatStatus (the server's status: state such as idle, running, waiting_for_user, host_offline, failed, with any reason), status (lifecycle), pinned, model, lastUpdated, lastMessages (its latest 20 user and assistant messages: role, content, seq, ts), lastMessage (the latest assistant message), lastError and eventCount (how many entries the chat has ever had); events is the latest slice of the record (default 50, up to 200 via limit); truncated:true means older entries exist — call patch_history to paginate. Use to check what a sibling chat is doing without sending a message. Read-only, no summary pass. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
-      blurb:
-        "Reads another chat's status and latest entries from the server, without messaging it (read-only).",
-      signature: 'chatId: string, limit?: number',
-      params: [
+      "name": "patch_peek",
+      "description": "Read another chat's status and the latest entries of its record, from the Patch server. Returns { chat_state, events, truncated, pending }: pending is what the chat is waiting on a person for (an open question or permission request); chat_state has chatId, name, folder, chatStatus (the server's status: state such as idle, running, waiting_for_user, host_offline, failed, with any reason), status (lifecycle), pinned, model, lastUpdated, lastMessages (its latest 20 user and assistant messages: role, content, seq, ts), lastMessage (the latest assistant message), lastError and eventCount (how many entries the chat has ever had); events is the latest slice of the record (default 50, up to 200 via limit); truncated:true means older entries exist — call patch_history to paginate. Use to check what a sibling chat is doing without sending a message. Read-only, no summary pass. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
+      "blurb": "Reads another chat's status and latest entries from the server, without messaging it (read-only).",
+      "signature": "chatId: string, limit?: number",
+      "params": [
         {
-          path: 'chatId',
-          description: "The target chat's id (from patch_list_chats).",
-        },
-      ],
+          "path": "chatId",
+          "description": "The target chat's id (from patch_list_chats)."
+        }
+      ]
     },
     {
-      name: 'patch_phone',
-      description:
-        "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing; 'podcast' with a url opens that podcast or episode link in the app on the phone that handles it; 'install' with apkUrl and label downloads an APK and opens Android's installer (the user still taps Install). Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
-      blurb: 'Controls the linked phone (experimental): media keys, podcast links, APK installs.',
-      signature: 'command: discriminatedunion',
-      params: [],
+      "name": "patch_phone",
+      "description": "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing; 'podcast' with a url opens that podcast or episode link in the app on the phone that handles it; 'install' with apkUrl and label downloads an APK and opens Android's installer (the user still taps Install). Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
+      "blurb": "Controls the linked phone (experimental): media keys, podcast links, APK installs.",
+      "signature": "command: discriminatedunion",
+      "params": []
     },
     {
-      name: 'patch_play_audio',
-      description:
-        "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or an http(s) URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
-      blurb:
-        "Plays an audio file (a path on this computer or a URL) into the user's open voice call, after what the voice is saying.",
-      signature: 'source: string, chatId?: string',
-      params: [
+      "name": "patch_play_audio",
+      "description": "Play an audio file into the user's open voice call, right after whatever the voice is saying, and return once they have heard it (played:false if they spoke over it or no call is open). Use it to let the user compare sounds hands-free: say 'option one' (a spoken line first, then this), play it, then 'option two', play that, and let them answer by voice ('play two again'). source is an absolute file path on this computer or an http(s) URL; any common audio format, up to 2 minutes. Nothing is stored. Not for music or long audio: the call is the user's attention.",
+      "blurb": "Plays an audio file (a path on this computer or a URL) into the user's open voice call, after what the voice is saying.",
+      "signature": "source: string, chatId?: string",
+      "params": [
         {
-          path: 'source',
-          description: 'Absolute path of an audio file on this computer, or an http(s) URL.',
+          "path": "source",
+          "description": "Absolute path of an audio file on this computer, or an http(s) URL."
         },
         {
-          path: 'chatId',
-          description: 'Chat whose call to play into; defaults to this chat.',
-        },
-      ],
+          "path": "chatId",
+          "description": "Chat whose call to play into; defaults to this chat."
+        }
+      ]
     },
     {
-      name: 'patch_remove_from_screen',
-      description:
-        'Take a page off a screen. With nothing left showing, the screen goes back to the clock.',
-      blurb: 'Takes a page off a screen, back to the clock when none is left.',
-      signature: 'screen?: string, page?: string',
-      params: [
+      "name": "patch_remove_from_screen",
+      "description": "Take a page off a screen. With nothing left showing, the screen goes back to the clock.",
+      "blurb": "Takes a page off a screen, back to the clock when none is left.",
+      "signature": "screen?: string, page?: string",
+      "params": [
         {
-          path: 'screen',
-          description:
-            'Which screen: its name or id (from patch_list_screens). Empty when there is only one.',
+          "path": "screen",
+          "description": "Which screen: its name or id (from patch_list_screens). Empty when there is only one."
         },
         {
-          path: 'page',
-          description:
-            'Which page: its id or title (from patch_list_screens). Empty when only one page is showing.',
-        },
-      ],
+          "path": "page",
+          "description": "Which page: its id or title (from patch_list_screens). Empty when only one page is showing."
+        }
+      ]
     },
     {
-      name: 'patch_report',
-      description:
-        "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox and as this chat's Triage card until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
-      blurb:
-        'Hands the user a report to read on its own, brings this chat back into view and notifies them.',
-      signature: 'title: string, body: string',
-      params: [],
+      "name": "patch_report",
+      "description": "Hand the user a finished piece of work to read on its own: the morning email digest, what the overnight bug hunt found, the week's listings. The report is kept apart from this chat's working: it shows in the user's Inbox and as this chat's Triage card until they are done with it, and is drawn as one block at this point in the transcript. The same call brings this chat back into view (out of Hidden/Archived) and sends a notification that opens the report — you do NOT need patch_notify as well. Hold a high bar: the user may have twenty jobs finish overnight and wants the one or two that actually matter; a job that did what it always does and found nothing unusual should report NOTHING and stay hidden. title is the finding itself, one line ('3 emails need a reply today', 'the backup has been failing since Tuesday'), never a description of the run ('email check complete'). body is markdown written to be read with nothing else on screen: what the user needs to know or do, short lists, no account of how you got there, no tool output, no questions (ask with patch_decide). Returns { id }.",
+      "blurb": "Hands the user a report to read on its own, brings this chat back into view and notifies them.",
+      "signature": "title: string, body: string",
+      "params": []
     },
     {
-      name: 'patch_screen_act',
-      description:
-        'Act on a control by its `ref` from patch_screen_look: "press" (a button, checkbox, menu item), "focus", "set_value" (`value` into a field), "show_menu", or "raise" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system\'s own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
-      blurb: 'Presses, focuses, fills or raises a control by its ref.',
-      signature: 'ref: string, action: string, value?: string',
-      params: [
+      "name": "patch_screen_act",
+      "description": "Act on a control by its `ref` from patch_screen_look: \"press\" (a button, checkbox, menu item), \"focus\", \"set_value\" (`value` into a field), \"show_menu\", or \"raise\" (bring its window to the front). Returns the control afterwards. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "blurb": "Presses, focuses, fills or raises a control by its ref.",
+      "signature": "ref: string, action: string, value?: string",
+      "params": [
         {
-          path: 'action',
-          description: 'press, focus, set_value, show_menu or raise',
-        },
-      ],
+          "path": "action",
+          "description": "press, focus, set_value, show_menu or raise"
+        }
+      ]
     },
     {
-      name: 'patch_screen_keys',
-      description:
-        'Press keys into whatever has focus, in order: names ("Enter", "Tab", "Escape", "ArrowDown", "a") or chords ("Meta+c", "Shift+Tab", "Control+l"). Meta is Command on macOS and Super on Linux. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system\'s own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
-      blurb: 'Presses keys or chords into whatever has focus on this computer.',
-      signature: 'keys: string[]',
-      params: [],
+      "name": "patch_screen_keys",
+      "description": "Press keys into whatever has focus, in order: names (\"Enter\", \"Tab\", \"Escape\", \"ArrowDown\", \"a\") or chords (\"Meta+c\", \"Shift+Tab\", \"Control+l\"). Meta is Command on macOS and Super on Linux. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "blurb": "Presses keys or chords into whatever has focus on this computer.",
+      "signature": "keys: string[]",
+      "params": []
     },
     {
-      name: 'patch_screen_look',
-      description:
-        "Read an app's accessibility tree: every window and control with a `ref`, role, name, value, and whether it is enabled or focused; `depth` shows nesting. `app` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past `maxChars` (default 50000) is cut and flagged `truncated`. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
-      blurb: "Reads an app's accessibility tree: its windows and controls, each with a ref.",
-      signature: 'app?: string, maxChars?: number',
-      params: [],
+      "name": "patch_screen_look",
+      "description": "Read an app's accessibility tree: every window and control with a `ref`, role, name, value, and whether it is enabled or focused; `depth` shows nesting. `app` defaults to the app in front. Refs stay stable while the control exists. Works without a display. Password fields read [redacted]. Output past `maxChars` (default 50000) is cut and flagged `truncated`. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "blurb": "Reads an app's accessibility tree: its windows and controls, each with a ref.",
+      "signature": "app?: string, maxChars?: number",
+      "params": []
     },
     {
-      name: 'patch_screen_mouse',
-      description:
-        "Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
-      blurb: 'Clicks, drags or scrolls at a point on the screen and returns a screenshot.',
-      signature:
-        'action: string, x: number, y: number, toX?: number, toY?: number, scrollX?: number, scrollY?: number',
-      params: [
+      "name": "patch_screen_mouse",
+      "description": "Act at coordinates in the last patch_screen_screenshot (x right, y down from its top-left): click, double_click, right_click, move, drag (to toX,toY), scroll (by scrollX/scrollY pixels, positive = down/right). Outside the picture fails. Returns a fresh screenshot. Prefer patch_screen_act when the control has a ref. Ask the user first before anything irreversible: a payment, a sent message, a deletion. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "blurb": "Clicks, drags or scrolls at a point on the screen and returns a screenshot.",
+      "signature": "action: string, x: number, y: number, toX?: number, toY?: number, scrollX?: number, scrollY?: number",
+      "params": [
         {
-          path: 'action',
-          description: 'click, double_click, right_click, move, drag or scroll',
-        },
-      ],
+          "path": "action",
+          "description": "click, double_click, right_click, move, drag or scroll"
+        }
+      ]
     },
     {
-      name: 'patch_screen_open',
-      description:
-        'Open an app by name ("Google Chrome", "Calculator"), a file or folder by absolute `path`, or a `url`, through the system\'s own opener — exactly one of the three. Returns the app in front afterwards. Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system\'s own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
-      blurb: 'Opens an app, file or address on this computer.',
-      signature: 'app?: string, path?: string, url?: string',
-      params: [],
+      "name": "patch_screen_open",
+      "description": "Open an app by name (\"Google Chrome\", \"Calculator\"), a file or folder by absolute `path`, or a `url`, through the system's own opener — exactly one of the three. Returns the app in front afterwards. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "blurb": "Opens an app, file or address on this computer.",
+      "signature": "app?: string, path?: string, url?: string",
+      "params": []
     },
     {
-      name: 'patch_screen_screenshot',
-      description:
-        "A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
-      blurb: "Takes a picture of this computer's screen.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_screen_screenshot",
+      "description": "A picture of the main display, scaled so its longer side is at most 1600 px. Coordinates for patch_screen_mouse are in this picture. Needs a display; use patch_screen_look where you can. Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "blurb": "Takes a picture of this computer's screen.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_screen_status',
-      description:
-        'What screen control can do on this computer right now, without asking anyone: `reach` is "full" (apps, screen, mouse and keyboard), "controls" (apps and keyboard through the accessibility tree, but no display to capture — e.g. a laptop with its lid shut) or "none" (no desktop session). `blocked` names a permission the operating system still needs; `mode` is the user\'s setting; `apps` lists running apps and which is in front. This is the entry point to screen control: the rest of the patch_screen_* tools are switched on for the session by the first call here. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show.',
-      blurb:
-        'Says what screen control can do on this computer right now and which apps are running.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_screen_status",
+      "description": "What screen control can do on this computer right now, without asking anyone: `reach` is \"full\" (apps, screen, mouse and keyboard), \"controls\" (apps and keyboard through the accessibility tree, but no display to capture — e.g. a laptop with its lid shut) or \"none\" (no desktop session). `blocked` names a permission the operating system still needs; `mode` is the user's setting; `apps` lists running apps and which is in front. This is the entry point to screen control: the rest of the patch_screen_* tools are switched on for the session by the first call here. Use the computer the way that disturbs least: commands and files first, then patch_screen_look and patch_screen_act (the accessibility tree — named controls, no pixels), and pixels (patch_screen_screenshot / patch_screen_mouse) only for what the tree does not show.",
+      "blurb": "Says what screen control can do on this computer right now and which apps are running.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_screen_type',
-      description:
-        'Type `text` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act "focus", or a click). Goes through this computer\'s Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system\'s own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.',
-      blurb: 'Types text into whatever has focus on this computer.',
-      signature: 'text: string',
-      params: [],
+      "name": "patch_screen_type",
+      "description": "Type `text` into whatever has focus as real keystrokes. Focus the field first (patch_screen_act \"focus\", or a click). Goes through this computer's Screen control mode: it may ask the user first, or refuse if they have turned it off — do not try to get round a refusal. If the system has not yet allowed Patch, the call shows the system's own prompt and waits up to 10 minutes for someone at the computer to allow it. If a person touches the mouse or keyboard while you act, the call fails with user_was_driving: look again before carrying on.",
+      "blurb": "Types text into whatever has focus on this computer.",
+      "signature": "text: string",
+      "params": []
     },
     {
-      name: 'patch_search_chats',
-      description:
-        'Search every chat on the account through the Patch server. Case-insensitive match on chat name, chat id and message text (message text from 3 characters). Returns { results, truncated, chatsWithoutLog, indexing }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. indexing is present while the server is still building its search index, when message matches are partial. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.',
-      blurb: 'Searches every chat on the account by name, folder, summary and message text.',
-      signature: 'query: string, limit?: number',
-      params: [
+      "name": "patch_search_chats",
+      "description": "Search every chat on the account through the Patch server. Case-insensitive match on chat name, chat id and message text (message text from 3 characters). Returns { results, truncated, chatsWithoutLog, indexing }: results are best first (name matches outrank body matches, then most recent), each with chatId, name, folder, status, matchedIn and up to three message excerpts (seq, role, text). Every chat that is not deleted is searched, hidden, snoozed and archived included; each result says status, hidden and snoozed. chatsWithoutLog counts chats the server holds no message log for — those were matched on metadata only, so a miss is not proof a chat never said it. indexing is present while the server is still building its search index, when message matches are partial. Follow up with patch_history for the full chat. Read-only. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host time zone: quote those, never work a time out from the epoch number.",
+      "blurb": "Searches every chat on the account by name, folder, summary and message text.",
+      "signature": "query: string, limit?: number",
+      "params": [
         {
-          path: 'query',
-          description: 'Text to find in chat names and messages.',
+          "path": "query",
+          "description": "Text to find in chat names and messages."
         },
         {
-          path: 'limit',
-          description: 'Max chats, default 20.',
-        },
-      ],
+          "path": "limit",
+          "description": "Max chats, default 20."
+        }
+      ]
     },
     {
-      name: 'patch_send_back',
-      description:
-        'Only callable from a SIDE BRANCH — a chat you were started as a side thread of another conversation, not a chat started directly. Posts your conclusion back into the parent track as a quiet row carrying a short summary the host generates from what you were asked and what you last said. Refused if you are not running on a side branch, or if this branch already sent back once.',
-      blurb:
-        "Posts a side branch's conclusion back into its parent track as a quiet, summarised row.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_send_back",
+      "description": "Only callable from a SIDE BRANCH — a chat you were started as a side thread of another conversation, not a chat started directly. Posts your conclusion back into the parent track as a quiet row carrying a short summary the host generates from what you were asked and what you last said. Refused if you are not running on a side branch, or if this branch already sent back once.",
+      "blurb": "Posts a side branch's conclusion back into its parent track as a quiet, summarised row.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_send_to',
-      description:
-        "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent is told it is an automatic message from this chat. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
-      blurb:
-        'Delivers a message into another existing chat, labelled as from this chat (agent-to-agent).',
-      signature:
-        'chatId: string, message: string, voicePrefix?: string, localId?: string, confirmArchived?: boolean, goal?: string',
-      params: [
+      "name": "patch_send_to",
+      "description": "Agent-to-agent. Deliver a message as a user-turn into another existing chat — the recipient's agent is told it is an automatic message from this chat. It is never refused for the chat being busy: mid-turn it queues behind the current turn and is delivered in order (the result says `queued: true`; `queued: false` means it started at once). Pass an idempotent localId if you want retries to dedupe. If the target chat is archived the call is refused and nothing is sent: archiving is deliberate and a message would restart the chat, so ask the user first and only then resend with confirmArchived: true.",
+      "blurb": "Delivers a message into another existing chat, labelled as from this chat (agent-to-agent).",
+      "signature": "chatId: string, message: string, voicePrefix?: string, localId?: string, confirmArchived?: boolean, goal?: string",
+      "params": [
         {
-          path: 'chatId',
-          description: "The target chat's id (from patch_list_chats).",
+          "path": "chatId",
+          "description": "The target chat's id (from patch_list_chats)."
         },
         {
-          path: 'voicePrefix',
-          description:
-            'Tag prepended to the delivered turn to mark it as spoken input. Leave unset for ordinary text.',
+          "path": "voicePrefix",
+          "description": "Tag prepended to the delivered turn to mark it as spoken input. Leave unset for ordinary text."
         },
         {
-          path: 'confirmArchived',
-          description: 'Set only after the user has agreed to wake an archived target chat.',
+          "path": "confirmArchived",
+          "description": "Set only after the user has agreed to wake an archived target chat."
         },
         {
-          path: 'goal',
-          description:
-            "Arm a goal on the RECIPIENT chat (replaces any it has), judged by Patch's evaluator when it stops.",
-        },
-      ],
+          "path": "goal",
+          "description": "Arm a goal on the RECIPIENT chat (replaces any it has), judged by Patch's evaluator when it stops."
+        }
+      ]
     },
     {
-      name: 'patch_set_timer',
-      description:
-        'Start a timer ("ten minutes") or set an alarm (a clock time). Patch keeps it, shows it and rings it on the user\'s devices when it is done, whether or not this chat is still running. Give `seconds` for a timer or `at` for an alarm. This is for the user\'s own timers; to be woken yourself use patch_wake_me.',
-      blurb: "Starts a timer or sets an alarm that Patch keeps and rings on the user's devices.",
-      signature: 'seconds?: number, at?: string, label?: string',
-      params: [
+      "name": "patch_set_timer",
+      "description": "Start a timer (\"ten minutes\") or set an alarm (a clock time). Patch keeps it, shows it and rings it on the user's devices when it is done, whether or not this chat is still running. Give `seconds` for a timer or `at` for an alarm. This is for the user's own timers; to be woken yourself use patch_wake_me.",
+      "blurb": "Starts a timer or sets an alarm that Patch keeps and rings on the user's devices.",
+      "signature": "seconds?: number, at?: string, label?: string",
+      "params": [
         {
-          path: 'seconds',
-          description: 'A timer: how long, in seconds.',
+          "path": "seconds",
+          "description": "A timer: how long, in seconds."
         },
         {
-          path: 'at',
-          description:
-            'An alarm: the time with its UTC offset, ISO 8601 (2026-12-01T07:00:00+00:00).',
+          "path": "at",
+          "description": "An alarm: the time with its UTC offset, ISO 8601 (2026-12-01T07:00:00+00:00)."
         },
         {
-          path: 'label',
-          description: 'What it is for ("pasta").',
-        },
-      ],
+          "path": "label",
+          "description": "What it is for (\"pasta\")."
+        }
+      ]
     },
     {
-      name: 'patch_show_card',
-      description:
-        'Leave a small glance card on the user\'s idle screens and in the app, e.g. "Bins out tonight". Use it for a short reminder they should notice in passing, not for anything that needs a page (use patch_show_on_screen). The user taps it to dismiss it, which dismisses it everywhere. Give `until` so it goes by itself when it stops being true. Returns the card id.',
-      blurb:
-        'Leaves a small glance card on idle screens and in the app, until dismissed or expired.',
-      signature: 'text: string, detail?: string, until?: string, screens?: string[]',
-      params: [
+      "name": "patch_show_card",
+      "description": "Leave a small glance card on the user's idle screens and in the app, e.g. \"Bins out tonight\". Use it for a short reminder they should notice in passing, not for anything that needs a page (use patch_show_on_screen). The user taps it to dismiss it, which dismisses it everywhere. Give `until` so it goes by itself when it stops being true. Returns the card id.",
+      "blurb": "Leaves a small glance card on idle screens and in the app, until dismissed or expired.",
+      "signature": "text: string, detail?: string, until?: string, screens?: string[]",
+      "params": [
         {
-          path: 'text',
-          description: 'The note, a few words (120 characters at most).',
+          "path": "text",
+          "description": "The note, a few words (120 characters at most)."
         },
         {
-          path: 'detail',
-          description: 'A short line under it (300 characters at most).',
+          "path": "detail",
+          "description": "A short line under it (300 characters at most)."
         },
         {
-          path: 'until',
-          description:
-            'When it expires, with its UTC offset, ISO 8601 (2026-12-04T22:00:00+00:00). Absent: it stays until dismissed.',
+          "path": "until",
+          "description": "When it expires, with its UTC offset, ISO 8601 (2026-12-04T22:00:00+00:00). Absent: it stays until dismissed."
         },
         {
-          path: 'screens',
-          description:
-            'The screens it is for, by name or id (from patch_list_screens). Absent: every screen.',
-        },
-      ],
+          "path": "screens",
+          "description": "The screens it is for, by name or id (from patch_list_screens). Absent: every screen."
+        }
+      ]
     },
     {
-      name: 'patch_show_on_screen',
-      description:
-        "Put a page on a screen. `html` is a complete HTML page drawn in a plain box (a recipe, a chart, a full-page image: whatever you build); it runs sandboxed and cannot reach Patch. One page fills the screen; more become tabs the user can close. Timers and the clock are Patch's own, drawn over your page: do not draw them. Returns the page id for patch_update_screen and patch_remove_from_screen.",
-      blurb: 'Puts an HTML page on a screen, as a tab or filling the whole screen.',
-      signature: 'screen?: string, title: string, html: string, fullscreen?: boolean',
-      params: [
+      "name": "patch_show_on_screen",
+      "description": "Put a page on a screen. `html` is a complete HTML page drawn in a plain box (a recipe, a chart, a full-page image: whatever you build); it runs sandboxed and cannot reach Patch. One page fills the screen; more become tabs the user can close. Timers and the clock are Patch's own, drawn over your page: do not draw them. Returns the page id for patch_update_screen and patch_remove_from_screen.",
+      "blurb": "Puts an HTML page on a screen, as a tab or filling the whole screen.",
+      "signature": "screen?: string, title: string, html: string, fullscreen?: boolean",
+      "params": [
         {
-          path: 'screen',
-          description:
-            'Which screen: its name or id (from patch_list_screens). Empty when there is only one.',
+          "path": "screen",
+          "description": "Which screen: its name or id (from patch_list_screens). Empty when there is only one."
         },
         {
-          path: 'title',
-          description: "The name on the page's tab (60 characters at most).",
+          "path": "title",
+          "description": "The name on the page's tab (60 characters at most)."
         },
         {
-          path: 'html',
-          description: 'The page, as HTML.',
+          "path": "html",
+          "description": "The page, as HTML."
         },
         {
-          path: 'fullscreen',
-          description:
-            'true draws the page with no frame, filling the screen (an image, a poster).',
-        },
-      ],
+          "path": "fullscreen",
+          "description": "true draws the page with no frame, filling the screen (an image, a poster)."
+        }
+      ]
     },
     {
-      name: 'patch_snooze',
-      description:
-        "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents control chats' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
-      blurb: 'Snoozes or unsnoozes another chat, when you have allowed agents to control chats.',
-      signature: 'chatId: string, until: string',
-      params: [
+      "name": "patch_snooze",
+      "description": "Snooze another chat until a time, or unsnooze it: a snoozed chat keeps running but drops out of the user's lists until then. Only works when the user has turned on the 'Let agents control chats' setting; otherwise it is refused and nothing changes. `until` is an ISO 8601 date-time with its UTC offset (e.g. 2026-12-27T09:00:00+00:00) in the future; null unsnoozes.",
+      "blurb": "Snoozes or unsnoozes another chat, when you have allowed agents to control chats.",
+      "signature": "chatId: string, until: string",
+      "params": [
         {
-          path: 'chatId',
-          description: "The target chat's id (from patch_list_chats).",
+          "path": "chatId",
+          "description": "The target chat's id (from patch_list_chats)."
         },
         {
-          path: 'until',
-          description: 'When the snooze ends, with a UTC offset; null to unsnooze.',
-        },
-      ],
+          "path": "until",
+          "description": "When the snooze ends, with a UTC offset; null to unsnooze."
+        }
+      ]
     },
     {
-      name: 'patch_spawn',
-      description:
-        'Create a brand-new persistent chat in a folder. Returns the new chatId and the hostId of the computer it was created on; a refused spawn (unknown folder, no model catalogue) fails, so a result you get back is a chat that really exists. Use when the user wants a new long-lived, user-visible chat as an artifact — not for work that should finish inside this turn. Folders belong to a computer: `host` is the hostId of the computer whose folder it is (see hostId in patch_list_chats), omitted means this computer. `model` is optional — the computer picks its own last-used model. `account` is optional — the id or label of the stored Claude/ChatGPT account the chat starts on (see patch_list_accounts); omitted, the chat runs on whichever account is first in the shared order. An account that is not available is refused, never ignored.',
-      blurb: 'Creates a brand-new persistent chat in a folder and returns its id.',
-      signature:
-        'folder: string, host?: string, name?: string, prompt?: string, model?: string, account?: string, goal?: string',
-      params: [
+      "name": "patch_spawn",
+      "description": "Create a brand-new persistent chat in a folder. Returns the new chatId and the hostId of the computer it was created on; a refused spawn (unknown folder, no model catalogue) fails, so a result you get back is a chat that really exists. Use when the user wants a new long-lived, user-visible chat as an artifact — not for work that should finish inside this turn. Folders belong to a computer: `host` is the hostId of the computer whose folder it is (see hostId in patch_list_chats), omitted means this computer. `model` is optional — the computer picks its own last-used model. `account` is optional — the id or label of the stored Claude/ChatGPT account the chat starts on (see patch_list_accounts); omitted, the chat runs on whichever account is first in the shared order. An account that is not available is refused, never ignored.",
+      "blurb": "Creates a brand-new persistent chat in a folder and returns its id.",
+      "signature": "folder: string, host?: string, name?: string, prompt?: string, model?: string, account?: string, goal?: string",
+      "params": [
         {
-          path: 'goal',
-          description: "Arm a goal on the NEW chat, judged by Patch's evaluator when it stops.",
-        },
-      ],
+          "path": "goal",
+          "description": "Arm a goal on the NEW chat, judged by Patch's evaluator when it stops."
+        }
+      ]
     },
     {
-      name: 'patch_speak',
-      description:
-        "Say something OUT LOUD on a voice device in the house. A different act from notifying: it fills the room, anyone there hears it, and it is gone — no notification is left behind for later. Use it when the user is in the house and away from screens, and the thing is worth saying to the room. deviceId picks a speaker ('kitchen', 'bedroom'); omit it and Patch picks the one most recently used, or all of them if none was. If no speaker is reachable it falls through to a push.",
-      blurb: 'Says something out loud on a voice device in the house.',
-      signature: 'message: string, deviceId?: string',
-      params: [],
+      "name": "patch_speak",
+      "description": "Say something OUT LOUD on a voice device in the house. A different act from notifying: it fills the room, anyone there hears it, and it is gone — no notification is left behind for later. Use it when the user is in the house and away from screens, and the thing is worth saying to the room. deviceId picks a speaker ('kitchen', 'bedroom'); omit it and Patch picks the one most recently used, or all of them if none was. If no speaker is reachable it falls through to a push.",
+      "blurb": "Says something out loud on a voice device in the house.",
+      "signature": "message: string, deviceId?: string",
+      "params": []
     },
     {
-      name: 'patch_stop',
-      description:
-        'Stop a running chat (aborts the in-flight SDK query). Idempotent: already-idle chats no-op.',
-      blurb: "Stops a chat's in-flight turn.",
-      signature: 'chatId: string',
-      params: [
+      "name": "patch_stop",
+      "description": "Stop a running chat (aborts the in-flight SDK query). Idempotent: already-idle chats no-op.",
+      "blurb": "Stops a chat's in-flight turn.",
+      "signature": "chatId: string",
+      "params": [
         {
-          path: 'chatId',
-          description: "The target chat's id (from patch_list_chats).",
-        },
-      ],
+          "path": "chatId",
+          "description": "The target chat's id (from patch_list_chats)."
+        }
+      ]
     },
     {
-      name: 'patch_subscribe',
-      description:
-        'Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.',
-      blurb: 'Wakes this chat when a webhook or group gets a matching request.',
-      signature: 'webhook?: string, group?: string, filter: string, description: string',
-      params: [
+      "name": "patch_subscribe",
+      "description": "Wake this chat with each matching request. Asks the user to allow it unless this chat has access. Lasts until you unsubscribe.",
+      "blurb": "Wakes this chat when a webhook or group gets a matching request.",
+      "signature": "webhook?: string, group?: string, filter: string, description: string",
+      "params": [
         {
-          path: 'webhook',
-          description: 'Webhook name.',
+          "path": "webhook",
+          "description": "Webhook name."
         },
         {
-          path: 'group',
-          description: 'Group name.',
+          "path": "group",
+          "description": "Group name."
         },
         {
-          path: 'filter',
-          description: 'JSONata over {payload, headers, now}. True means wake.',
+          "path": "filter",
+          "description": "JSONata over {payload, headers, now}. True means wake."
         },
         {
-          path: 'description',
-          description:
-            'One line saying what you are waiting for. Shown on the chat and on each wake.',
-        },
-      ],
+          "path": "description",
+          "description": "One line saying what you are waiting for. Shown on the chat and on each wake."
+        }
+      ]
     },
     {
-      name: 'patch_subscription_update',
-      description: 'Change a subscription.',
-      blurb: "Changes a subscription's filter or description.",
-      signature: 'subscription: string, filter?: string, description?: string',
-      params: [
+      "name": "patch_subscription_update",
+      "description": "Change a subscription.",
+      "blurb": "Changes a subscription's filter or description.",
+      "signature": "subscription: string, filter?: string, description?: string",
+      "params": [
         {
-          path: 'subscription',
-          description: 'Subscription id.',
+          "path": "subscription",
+          "description": "Subscription id."
         },
         {
-          path: 'filter',
-          description: 'New filter.',
+          "path": "filter",
+          "description": "New filter."
         },
         {
-          path: 'description',
-          description: 'New description.',
-        },
-      ],
+          "path": "description",
+          "description": "New description."
+        }
+      ]
     },
     {
-      name: 'patch_subscriptions',
-      description: "List this chat's subscriptions.",
-      blurb: "Lists this chat's subscriptions.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_subscriptions",
+      "description": "List this chat's subscriptions.",
+      "blurb": "Lists this chat's subscriptions.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_switch_call',
-      description:
-        "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which. Both chats get a line saying the call moved. To tell the new chat something as the call arrives (e.g. the user finished a task and wants the manager told), put it in message: it is delivered there as the user's own note and that chat's agent acts on it. With no message that chat's agent is not woken: it only sees a line that the call arrived, with its next turn.",
-      blurb:
-        "Moves the user's open voice call to another chat, by name or id, with an optional note for that chat.",
-      signature: 'chat: string, message?: string, chatId?: string',
-      params: [
+      "name": "patch_switch_call",
+      "description": "Move the user's open voice call to another chat, as the voice agent's own switch chat does, when the user asks for it (e.g. 'open the mockups chat and switch the call there'). The call carries on in that chat exactly as if the user had opened it. Returns moved:false only when no call is open on this chat. Fails with the reason when the name fits no chat or several, or the chat is on another computer: ask the user which. Both chats get a line saying the call moved. To tell the new chat something as the call arrives (e.g. the user finished a task and wants the manager told), put it in message: it is delivered there as the user's own note and that chat's agent acts on it. With no message that chat's agent is not woken: it only sees a line that the call arrived, with its next turn.",
+      "blurb": "Moves the user's open voice call to another chat, by name or id, with an optional note for that chat.",
+      "signature": "chat: string, message?: string, chatId?: string",
+      "params": [
         {
-          path: 'chat',
-          description: 'The chat to move the call to: its name or id.',
+          "path": "chat",
+          "description": "The chat to move the call to: its name or id."
         },
         {
-          path: 'message',
-          description: "Optional note for the chat the call moves to, delivered as the user's own.",
+          "path": "message",
+          "description": "Optional note for the chat the call moves to, delivered as the user's own."
         },
         {
-          path: 'chatId',
-          description: 'Chat whose call to move; defaults to this chat.',
-        },
-      ],
+          "path": "chatId",
+          "description": "Chat whose call to move; defaults to this chat."
+        }
+      ]
     },
     {
-      name: 'patch_tv_control',
-      description:
-        "Control the TV: play, pause, seek (seconds from the start), volume (0 to 100), standby, wake. Play and wake are refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
-      blurb: 'Plays, pauses, seeks, sets the volume, puts the TV on standby or wakes it.',
-      signature: 'tv?: string, command: string, value?: number',
-      params: [
+      "name": "patch_tv_control",
+      "description": "Control the TV: play, pause, seek (seconds from the start), volume (0 to 100), standby, wake. Play and wake are refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
+      "blurb": "Plays, pauses, seeks, sets the volume, puts the TV on standby or wakes it.",
+      "signature": "tv?: string, command: string, value?: number",
+      "params": [
         {
-          path: 'tv',
-          description:
-            'Which TV: its name or id (from patch_list_screens). Empty when there is only one.',
+          "path": "tv",
+          "description": "Which TV: its name or id (from patch_list_screens). Empty when there is only one."
         },
         {
-          path: 'command',
-          description: 'What to do. seek and volume need a value.',
+          "path": "command",
+          "description": "What to do. seek and volume need a value."
         },
         {
-          path: 'value',
-          description: 'Seconds for seek; 0 to 100 for volume.',
-        },
-      ],
+          "path": "value",
+          "description": "Seconds for seek; 0 to 100 for volume."
+        }
+      ]
     },
     {
-      name: 'patch_tv_limits',
-      description:
-        "Read the TV's bedtime, or change it with bedtimeStart and/or bedtimeEnd (HH:MM, the account's time zone). At bedtime the TV goes to standby and a woken TV asks for a PIN.",
-      blurb: "Reads the TV's bedtime, or changes when it starts and ends.",
-      signature: 'bedtimeStart?: string, bedtimeEnd?: string',
-      params: [],
+      "name": "patch_tv_limits",
+      "description": "Read the TV's bedtime, or change it with bedtimeStart and/or bedtimeEnd (HH:MM, the account's time zone). At bedtime the TV goes to standby and a woken TV asks for a PIN.",
+      "blurb": "Reads the TV's bedtime, or changes when it starts and ends.",
+      "signature": "bedtimeStart?: string, bedtimeEnd?: string",
+      "params": []
     },
     {
-      name: 'patch_tv_open',
-      description:
-        "Open an app on the TV by name, or a link (YouTube links open straight to the video). Refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
-      blurb:
-        'Opens an app on the TV by name, or a link, unless it is bedtime and the PIN has not been entered.',
-      signature: 'tv?: string, target: string',
-      params: [
+      "name": "patch_tv_open",
+      "description": "Open an app on the TV by name, or a link (YouTube links open straight to the video). Refused during the TV's bedtime unless the PIN has been entered on the TV that night.",
+      "blurb": "Opens an app on the TV by name, or a link, unless it is bedtime and the PIN has not been entered.",
+      "signature": "tv?: string, target: string",
+      "params": [
         {
-          path: 'tv',
-          description:
-            'Which TV: its name or id (from patch_list_screens). Empty when there is only one.',
+          "path": "tv",
+          "description": "Which TV: its name or id (from patch_list_screens). Empty when there is only one."
         },
         {
-          path: 'target',
-          description: 'An app name, or a link.',
-        },
-      ],
+          "path": "target",
+          "description": "An app name, or a link."
+        }
+      ]
     },
     {
-      name: 'patch_tv_show',
-      description:
-        "Put a note (`note`) or a page (`html`, as patch_show_on_screen) on the TV's screen, filling it. It is a screen page: remove it with patch_remove_from_screen.",
-      blurb: 'Puts a note or an HTML page on the TV screen.',
-      signature: 'tv?: string, title?: string, note?: string, html?: string, fullscreen?: boolean',
-      params: [
+      "name": "patch_tv_show",
+      "description": "Put a note (`note`) or a page (`html`, as patch_show_on_screen) on the TV's screen, filling it. It is a screen page: remove it with patch_remove_from_screen.",
+      "blurb": "Puts a note or an HTML page on the TV screen.",
+      "signature": "tv?: string, title?: string, note?: string, html?: string, fullscreen?: boolean",
+      "params": [
         {
-          path: 'tv',
-          description:
-            'Which TV: its name or id (from patch_list_screens). Empty when there is only one.',
+          "path": "tv",
+          "description": "Which TV: its name or id (from patch_list_screens). Empty when there is only one."
         },
         {
-          path: 'title',
-          description: "The page's tab name.",
+          "path": "title",
+          "description": "The page's tab name."
         },
         {
-          path: 'note',
-          description: 'The words to show, large.',
+          "path": "note",
+          "description": "The words to show, large."
         },
         {
-          path: 'html',
-          description: 'A complete HTML page, instead of a note.',
+          "path": "html",
+          "description": "A complete HTML page, instead of a note."
         },
         {
-          path: 'fullscreen',
-          description: 'Default true on the TV.',
-        },
-      ],
+          "path": "fullscreen",
+          "description": "Default true on the TV."
+        }
+      ]
     },
     {
-      name: 'patch_tv_status',
-      description:
-        'What is on the TV: the app, playing or paused, and the title when known. Read-only.',
-      blurb: 'Reads what is on the TV: the app, playing or paused, and the title when known.',
-      signature: 'tv?: string',
-      params: [
+      "name": "patch_tv_status",
+      "description": "What is on the TV: the app, playing or paused, and the title when known. Read-only.",
+      "blurb": "Reads what is on the TV: the app, playing or paused, and the title when known.",
+      "signature": "tv?: string",
+      "params": [
         {
-          path: 'tv',
-          description:
-            'Which TV: its name or id (from patch_list_screens). Empty when there is only one.',
-        },
-      ],
+          "path": "tv",
+          "description": "Which TV: its name or id (from patch_list_screens). Empty when there is only one."
+        }
+      ]
     },
     {
-      name: 'patch_unsubscribe',
-      description: 'End a subscription. Call it when you no longer need to be woken.',
-      blurb: 'Ends a subscription.',
-      signature: 'subscription: string',
-      params: [
+      "name": "patch_unsubscribe",
+      "description": "End a subscription. Call it when you no longer need to be woken.",
+      "blurb": "Ends a subscription.",
+      "signature": "subscription: string",
+      "params": [
         {
-          path: 'subscription',
-          description: 'Subscription id.',
-        },
-      ],
+          "path": "subscription",
+          "description": "Subscription id."
+        }
+      ]
     },
     {
-      name: 'patch_update_screen',
-      description:
-        'Change a page already on a screen: replace its HTML, rename its tab, or switch full screen. Give at least one change.',
-      blurb: 'Replaces, renames or reframes a page already on a screen.',
-      signature:
-        'screen?: string, page?: string, title?: string, html?: string, fullscreen?: boolean',
-      params: [
+      "name": "patch_update_screen",
+      "description": "Change a page already on a screen: replace its HTML, rename its tab, or switch full screen. Give at least one change.",
+      "blurb": "Replaces, renames or reframes a page already on a screen.",
+      "signature": "screen?: string, page?: string, title?: string, html?: string, fullscreen?: boolean",
+      "params": [
         {
-          path: 'screen',
-          description:
-            'Which screen: its name or id (from patch_list_screens). Empty when there is only one.',
+          "path": "screen",
+          "description": "Which screen: its name or id (from patch_list_screens). Empty when there is only one."
         },
         {
-          path: 'page',
-          description:
-            'Which page: its id or title (from patch_list_screens). Empty when only one page is showing.',
+          "path": "page",
+          "description": "Which page: its id or title (from patch_list_screens). Empty when only one page is showing."
         },
         {
-          path: 'title',
-          description: 'A new tab name.',
+          "path": "title",
+          "description": "A new tab name."
         },
         {
-          path: 'html',
-          description: 'The new page, as HTML.',
+          "path": "html",
+          "description": "The new page, as HTML."
         },
         {
-          path: 'fullscreen',
-          description: 'Draw with no frame (true) or in the box (false).',
-        },
-      ],
+          "path": "fullscreen",
+          "description": "Draw with no frame (true) or in the box (false)."
+        }
+      ]
     },
     {
-      name: 'patch_update_timer',
-      description:
-        'Change a timer: pause it, resume it, add or take off time, set the time left, or rename it. Give at least one change; several at once is fine. A timer that is already ringing cannot be changed: cancel it.',
-      blurb: 'Pauses, resumes, retimes or renames a timer.',
-      signature:
-        'timer?: string, paused?: boolean, addSeconds?: number, setSeconds?: number, label?: string',
-      params: [
+      "name": "patch_update_timer",
+      "description": "Change a timer: pause it, resume it, add or take off time, set the time left, or rename it. Give at least one change; several at once is fine. A timer that is already ringing cannot be changed: cancel it.",
+      "blurb": "Pauses, resumes, retimes or renames a timer.",
+      "signature": "timer?: string, paused?: boolean, addSeconds?: number, setSeconds?: number, label?: string",
+      "params": [
         {
-          path: 'timer',
-          description:
-            'Which timer: its label or id (from patch_list_timers). Empty when there is only one.',
+          "path": "timer",
+          "description": "Which timer: its label or id (from patch_list_timers). Empty when there is only one."
         },
         {
-          path: 'paused',
-          description: 'true pauses it, false resumes it.',
+          "path": "paused",
+          "description": "true pauses it, false resumes it."
         },
         {
-          path: 'addSeconds',
-          description: 'Seconds to add; negative takes time off.',
+          "path": "addSeconds",
+          "description": "Seconds to add; negative takes time off."
         },
         {
-          path: 'setSeconds',
-          description: 'Make this the time left.',
+          "path": "setSeconds",
+          "description": "Make this the time left."
         },
         {
-          path: 'label',
-          description: 'A new name.',
-        },
-      ],
+          "path": "label",
+          "description": "A new name."
+        }
+      ]
     },
     {
-      name: 'patch_view_patch',
-      description:
-        'Change a View with small edits instead of resending it: JSON Patch operations (add, replace, remove) on its data, e.g. [{"op":"replace","path":"/items/2/title","value":"New"},{"op":"add","path":"/items/-","value":{"id":"x","title":"..."}}]. The open View updates in place. Pass baseRev (the rev you last saw) to refuse the edit if the View has moved on. A bad path or data the template cannot draw is refused and nothing changes. Removing an item drops the user\'s mark on it. Returns { id, rev, data, marks }.',
-      blurb: 'Changes a View with small edits (JSON Patch); the open View updates in place.',
-      signature: 'viewId: string, ops: object[], baseRev?: number',
-      params: [
+      "name": "patch_view_patch",
+      "description": "Change a View with small edits instead of resending it: JSON Patch operations (add, replace, remove) on its data, e.g. [{\"op\":\"replace\",\"path\":\"/items/2/title\",\"value\":\"New\"},{\"op\":\"add\",\"path\":\"/items/-\",\"value\":{\"id\":\"x\",\"title\":\"...\"}}]. The open View updates in place. Pass baseRev (the rev you last saw) to refuse the edit if the View has moved on. A bad path or data the template cannot draw is refused and nothing changes. Removing an item drops the user's mark on it. Returns { id, rev, data, marks }.",
+      "blurb": "Changes a View with small edits (JSON Patch); the open View updates in place.",
+      "signature": "viewId: string, ops: object[], baseRev?: number",
+      "params": [
         {
-          path: 'viewId',
-          description: 'The View to change, from patch_view_set or patch_view_read.',
+          "path": "viewId",
+          "description": "The View to change, from patch_view_set or patch_view_read."
         },
         {
-          path: 'ops[].path',
-          description: 'JSON Pointer into the data, e.g. /items/0/title.',
-        },
-      ],
+          "path": "ops[].path",
+          "description": "JSON Pointer into the data, e.g. /items/0/title."
+        }
+      ]
     },
     {
-      name: 'patch_view_read',
-      description:
-        "Read a View of this chat — its data and the user's marks on every item (verdict yes/no and note) — or, without viewId, list this chat's Views. Marks the user has not sent yet are counted as unsent; they only reach you as a [View] message when the user presses Send in the View.",
-      blurb: "Reads a View and your marks on it, or lists this chat's Views.",
-      signature: 'viewId?: string',
-      params: [],
+      "name": "patch_view_read",
+      "description": "Read a View of this chat — its data and the user's marks on every item (verdict yes/no and note) — or, without viewId, list this chat's Views. Marks the user has not sent yet are counted as unsent; they only reach you as a [View] message when the user presses Send in the View.",
+      "blurb": "Reads a View and your marks on it, or lists this chat's Views.",
+      "signature": "viewId?: string",
+      "params": []
     },
     {
-      name: 'patch_view_set',
-      description:
-        'Create a View, or replace one this chat made, with a full copy of its data. A View is a lasting screen the user keeps open beside this chat: a template that draws it plus a data document you change over time. Template "review-list": data is { heading?: string, items: [{ id, title, detail? }] } and the user marks each item yes, no or with a note. Item ids are yours and must stay stable (marks hang off them). Send the whole document here once, then change it with patch_view_patch. Without viewId it creates a View and a card appears in this chat; with viewId it replaces that View. Refused unless Settings → Experimental features → Views is on. Returns { id, rev, data, marks }.',
-      blurb:
-        'Creates a View, or replaces one, with a full copy of its data: a lasting screen you mark yes, no or with a note.',
-      signature: 'title: string, template: string, data: object, viewId?: string',
-      params: [
+      "name": "patch_view_set",
+      "description": "Create a View, or replace one this chat made, with a full copy of its data. A View is a lasting screen the user keeps open beside this chat: a template that draws it plus a data document you change over time. Template \"review-list\": data is { heading?: string, items: [{ id, title, detail? }] } and the user marks each item yes, no or with a note. Item ids are yours and must stay stable (marks hang off them). Send the whole document here once, then change it with patch_view_patch. Without viewId it creates a View and a card appears in this chat; with viewId it replaces that View. Refused unless Settings → Experimental features → Views is on. Returns { id, rev, data, marks }.",
+      "blurb": "Creates a View, or replaces one, with a full copy of its data: a lasting screen you mark yes, no or with a note.",
+      "signature": "title: string, template: string, data: object, viewId?: string",
+      "params": [
         {
-          path: 'title',
-          description: "The View's name.",
+          "path": "title",
+          "description": "The View's name."
         },
         {
-          path: 'template',
-          description: 'Which template draws the data.',
+          "path": "template",
+          "description": "Which template draws the data."
         },
         {
-          path: 'data',
-          description: 'The whole data document.',
+          "path": "data",
+          "description": "The whole data document."
         },
         {
-          path: 'viewId',
-          description: 'An existing View of this chat to replace.',
-        },
-      ],
+          "path": "viewId",
+          "description": "An existing View of this chat to replace."
+        }
+      ]
     },
     {
-      name: 'patch_wake_me',
-      description:
-        'Schedule a DURABLE self-wake: Patch delivers `message` back into THIS chat as a new turn after a delay, then you decide what to do (re-arm for a loop, or stop). You do NOT wait — call this and END your turn; the host owns the timer and survives restarts. Use for a self-rescheduling reminder/check loop (e.g. nag every 10 min until done). Provide exactly one of `in` (relative: "10m", "1h30m", "90s", or seconds) or `at` (absolute ISO 8601 — compute the user\'s local time yourself). Optional `notAfter` (ISO) voids the wake if it would fire past it. Re-calling REPLACES the pending wake (one per chat); the result says what was replaced. Check with `patch_wake_status` instead of re-arming. This is NOT a job (jobs fire an external schedule into a new chat) — a job is for a different or new chat, this is for re-invoking THIS one.',
-      blurb: 'Schedules the agent to be woken later with a message — the durable, self-wake timer.',
-      signature:
-        'message: string, in?: string | number, at?: string, notAfter?: string, belongsToGoal: boolean',
-      params: [
+      "name": "patch_wake_me",
+      "description": "Schedule a DURABLE self-wake: Patch delivers `message` back into THIS chat as a new turn after a delay, then you decide what to do (re-arm for a loop, or stop). You do NOT wait — call this and END your turn; the host owns the timer and survives restarts. Use for a self-rescheduling reminder/check loop (e.g. nag every 10 min until done). Provide exactly one of `in` (relative: \"10m\", \"1h30m\", \"90s\", or seconds) or `at` (absolute ISO 8601 — compute the user's local time yourself). Optional `notAfter` (ISO) voids the wake if it would fire past it. Re-calling REPLACES the pending wake (one per chat); the result says what was replaced. Check with `patch_wake_status` instead of re-arming. This is NOT a job (jobs fire an external schedule into a new chat) — a job is for a different or new chat, this is for re-invoking THIS one.",
+      "blurb": "Schedules the agent to be woken later with a message — the durable, self-wake timer.",
+      "signature": "message: string, in?: string | number, at?: string, notAfter?: string, belongsToGoal: boolean",
+      "params": [
         {
-          path: 'belongsToGoal',
-          description:
-            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
-        },
-      ],
+          "path": "belongsToGoal",
+          "description": "True if this belongs to the chat's goal, so the goal is not judged while it runs."
+        }
+      ]
     },
     {
-      name: 'patch_wake_status',
-      description:
-        "Read this chat's pending self-wake or loop (next fire time, cadence, cutoff) without changing it. `pending` is null if none. Use this to confirm a loop is armed instead of re-calling patch_loop.",
-      blurb: "Reads this chat's pending self-wake or loop without changing it.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_wake_status",
+      "description": "Read this chat's pending self-wake or loop (next fire time, cadence, cutoff) without changing it. `pending` is null if none. Use this to confirm a loop is armed instead of re-calling patch_loop.",
+      "blurb": "Reads this chat's pending self-wake or loop without changing it.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_watch',
-      description:
-        "Run a command as a DURABLE background task this computer owns — the replacement for Bash's `run_in_background` (disabled: see the tool-call denial for why). Spawns `command` as a detached process this computer holds a real pid for, persists it, and returns immediately with `{ taskId }` — it does NOT block this turn. Patch polls it in the background and, once it exits (or, with `wakeOnMatch`, whenever an output line matches), delivers a `[watch]`-prefixed message into THIS chat as a new turn (survives a Patch restart either way — the task keeps running and is re-attached). Use for anything that takes longer than you want to wait: a build, a long test run, a download. Every line the command prints is its progress: the last one shows in the user's task strip, so print short status lines. A `timeoutSec` is required, and every hour you are sent a check-in asking whether it is still working as intended. `cwd` defaults to this chat's own folder.",
-      blurb:
-        'Runs a shell command as a durable background task this computer owns, holds a real pid for, and can kill.',
-      signature:
-        'command: string, description: string, timeoutSec: number, checkInMinutes?: number, wakeOnMatch?: string, rerunOnReboot?: boolean, cwd?: string, belongsToGoal: boolean',
-      params: [
+      "name": "patch_watch",
+      "description": "Run a command as a DURABLE background task this computer owns — the replacement for Bash's `run_in_background` (disabled: see the tool-call denial for why). Spawns `command` as a detached process this computer holds a real pid for, persists it, and returns immediately with `{ taskId }` — it does NOT block this turn. Patch polls it in the background and, once it exits (or, with `wakeOnMatch`, whenever an output line matches), delivers a `[watch]`-prefixed message into THIS chat as a new turn (survives a Patch restart either way — the task keeps running and is re-attached). Use for anything that takes longer than you want to wait: a build, a long test run, a download. Every line the command prints is its progress: the last one shows in the user's task strip, so print short status lines. A `timeoutSec` is required, and every hour you are sent a check-in asking whether it is still working as intended. `cwd` defaults to this chat's own folder.",
+      "blurb": "Runs a shell command as a durable background task this computer owns, holds a real pid for, and can kill.",
+      "signature": "command: string, description: string, timeoutSec: number, checkInMinutes?: number, wakeOnMatch?: string, rerunOnReboot?: boolean, cwd?: string, belongsToGoal: boolean",
+      "params": [
         {
-          path: 'description',
-          description:
-            'Short human label for what this task is, shown in patch_watch_list and the chat.',
+          "path": "description",
+          "description": "Short human label for what this task is, shown in patch_watch_list and the chat."
         },
         {
-          path: 'timeoutSec',
-          description:
-            'REQUIRED maximum run time in seconds. Patch kills the task when it is exceeded. Pick a realistic ceiling, not a huge one.',
+          "path": "timeoutSec",
+          "description": "REQUIRED maximum run time in seconds. Patch kills the task when it is exceeded. Pick a realistic ceiling, not a huge one."
         },
         {
-          path: 'checkInMinutes',
-          description:
-            'How often, in minutes, you are sent a check-in while this runs. Omit for the default (an hour). A long wait warrants a longer interval, e.g. a 10-hour wait every 5 hours.',
+          "path": "checkInMinutes",
+          "description": "How often, in minutes, you are sent a check-in while this runs. Omit for the default (an hour). A long wait warrants a longer interval, e.g. a 10-hour wait every 5 hours."
         },
         {
-          path: 'wakeOnMatch',
-          description:
-            'Regular expression. While the command keeps running, each complete output line matching it wakes this chat with a `[watch]` message carrying the matching lines (batched per few seconds). For a monitor that stays up after an alert, e.g. "^GUARD:". The normal exit message still arrives when it ends. Omit to be woken only on exit.',
+          "path": "wakeOnMatch",
+          "description": "Regular expression. While the command keeps running, each complete output line matching it wakes this chat with a `[watch]` message carrying the matching lines (batched per few seconds). For a monitor that stays up after an alert, e.g. \"^GUARD:\". The normal exit message still arrives when it ends. Omit to be woken only on exit."
         },
         {
-          path: 'rerunOnReboot',
-          description:
-            'Default true: if this computer reboots while this runs, Patch starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe.',
+          "path": "rerunOnReboot",
+          "description": "Default true: if this computer reboots while this runs, Patch starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe."
         },
         {
-          path: 'belongsToGoal',
-          description:
-            "True if this belongs to the chat's goal, so the goal is not judged while it runs.",
-        },
-      ],
+          "path": "belongsToGoal",
+          "description": "True if this belongs to the chat's goal, so the goal is not judged while it runs."
+        }
+      ]
     },
     {
-      name: 'patch_watch_list',
-      description:
-        'List every background task THIS chat has running or recently finished — each with its taskId, description, command, status, startedAt, and endedAt/exitCode where it has ended. Use to check on work started with patch_watch without reading its full output.',
-      blurb: "Lists this chat's background tasks, running and recently finished.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_watch_list",
+      "description": "List every background task THIS chat has running or recently finished — each with its taskId, description, command, status, startedAt, and endedAt/exitCode where it has ended. Use to check on work started with patch_watch without reading its full output.",
+      "blurb": "Lists this chat's background tasks, running and recently finished.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_watch_output',
-      description:
-        "Read a patch_watch task's combined stdout+stderr. Pass `tail` to get only the last N lines of a long-running task instead of the whole thing.",
-      blurb: "Reads a background task's combined stdout+stderr.",
-      signature: 'taskId: string, tail?: number',
-      params: [
+      "name": "patch_watch_output",
+      "description": "Read a patch_watch task's combined stdout+stderr. Pass `tail` to get only the last N lines of a long-running task instead of the whole thing.",
+      "blurb": "Reads a background task's combined stdout+stderr.",
+      "signature": "taskId: string, tail?: number",
+      "params": [
         {
-          path: 'taskId',
-          description: 'The taskId returned by patch_watch.',
-        },
-      ],
+          "path": "taskId",
+          "description": "The taskId returned by patch_watch."
+        }
+      ]
     },
     {
-      name: 'patch_watch_stop',
-      description:
-        'Kill a running patch_watch task outright (its whole process group). Idempotent: stopping an already-ended task returns `stopped: false` rather than erroring.',
-      blurb: 'Kills a running background task outright, its whole process group.',
-      signature: 'taskId: string',
-      params: [
+      "name": "patch_watch_stop",
+      "description": "Kill a running patch_watch task outright (its whole process group). Idempotent: stopping an already-ended task returns `stopped: false` rather than erroring.",
+      "blurb": "Kills a running background task outright, its whole process group.",
+      "signature": "taskId: string",
+      "params": [
         {
-          path: 'taskId',
-          description: 'The taskId returned by patch_watch.',
-        },
-      ],
+          "path": "taskId",
+          "description": "The taskId returned by patch_watch."
+        }
+      ]
     },
     {
-      name: 'patch_watch_webhook',
-      description:
-        'Wake THIS chat when a webhook fires: each matching delivery arrives here as a new turn carrying the payload. You do NOT wait — call this and END your turn. It creates a new hook for this watch (the result gives `hookPath` and a bearer `secret`; the full URL is the server URL plus the path, see `patch hooks list`). `filter` is JSONata over `{ payload, headers, now }`. `until` (ISO 8601) or `for` ("2h", "90m") ends the watch; it also ends when this chat is archived. List with `patch_watch_webhook_list`, end early with `patch_watch_webhook_cancel`. Not for processes or files (that is `patch_watch`) and not for time (that is `patch_wake_me`).',
-      blurb: 'Wakes this chat when a webhook fires, for a limited time, scoped to this chat.',
-      signature: 'filter?: string, message?: string, until?: string, for?: string | number',
-      params: [],
+      "name": "patch_watch_webhook",
+      "description": "Wake THIS chat when a webhook fires: each matching delivery arrives here as a new turn carrying the payload. You do NOT wait — call this and END your turn. It creates a new hook for this watch (the result gives `hookPath` and a bearer `secret`; the full URL is the server URL plus the path, see `patch hooks list`). `filter` is JSONata over `{ payload, headers, now }`. `until` (ISO 8601) or `for` (\"2h\", \"90m\") ends the watch; it also ends when this chat is archived. List with `patch_watch_webhook_list`, end early with `patch_watch_webhook_cancel`. Not for processes or files (that is `patch_watch`) and not for time (that is `patch_wake_me`).",
+      "blurb": "Wakes this chat when a webhook fires, for a limited time, scoped to this chat.",
+      "signature": "filter?: string, message?: string, until?: string, for?: string | number",
+      "params": []
     },
     {
-      name: 'patch_watch_webhook_cancel',
-      description:
-        "End one of this chat's webhook watches by id (from `patch_watch_webhook` or `patch_watch_webhook_list`). A hook created for the watch stops existing with it.",
-      blurb: "Ends one of this chat's webhook watches.",
-      signature: 'id: string',
-      params: [],
+      "name": "patch_watch_webhook_cancel",
+      "description": "End one of this chat's webhook watches by id (from `patch_watch_webhook` or `patch_watch_webhook_list`). A hook created for the watch stops existing with it.",
+      "blurb": "Ends one of this chat's webhook watches.",
+      "signature": "id: string",
+      "params": []
     },
     {
-      name: 'patch_watch_webhook_list',
-      description:
-        "List this chat's webhook watches: id, the hook it listens on, filter and expiry.",
-      blurb: "Lists this chat's webhook watches.",
-      signature: '(no params)',
-      params: [],
+      "name": "patch_watch_webhook_list",
+      "description": "List this chat's webhook watches: id, the hook it listens on, filter and expiry.",
+      "blurb": "Lists this chat's webhook watches.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_webhook_create',
-      description: 'Make a new webhook. Returns the URL and secret.',
-      blurb: 'Makes a new webhook and returns its URL and secret.',
-      signature:
-        'name: string, sender: string, secret?: string, check?: discriminatedunion, handshake?: discriminatedunion, groups?: string[]',
-      params: [
+      "name": "patch_webhook_create",
+      "description": "Make a new webhook. Returns the URL and secret.",
+      "blurb": "Makes a new webhook and returns its URL and secret.",
+      "signature": "name: string, sender: string, secret?: string, check?: discriminatedunion, handshake?: discriminatedunion, groups?: string[]",
+      "params": [
         {
-          path: 'name',
-          description: 'What sends to it, e.g. "Phone".',
+          "path": "name",
+          "description": "What sends to it, e.g. \"Phone\"."
         },
         {
-          path: 'sender',
-          description:
-            'A preset (GitHub, GitLab, Home Assistant, Linear, Notion, Slack, Standard Webhooks, Stripe, Svix, Telegram, Todoist), "bearer", "none" or "other". Sets how requests are checked.',
+          "path": "sender",
+          "description": "A preset (GitHub, GitLab, Home Assistant, Linear, Notion, Slack, Standard Webhooks, Stripe, Svix, Telegram, Todoist), \"bearer\", \"none\" or \"other\". Sets how requests are checked."
         },
         {
-          path: 'secret',
-          description:
-            "The sender's own secret, for senders that make it themselves (Stripe's whsec_…, Linear). Omitted: Patch makes one.",
+          "path": "secret",
+          "description": "The sender's own secret, for senders that make it themselves (Stripe's whsec_…, Linear). Omitted: Patch makes one."
         },
         {
-          path: 'check',
-          description:
-            'Only with sender "other": how a request proves it is genuine. A token in a header, query or body field, or an HMAC signature (header, hash, encoding, signed text, timestamp tolerance).',
+          "path": "check",
+          "description": "Only with sender \"other\": how a request proves it is genuine. A token in a header, query or body field, or an HMAC signature (header, hash, encoding, signed text, timestamp tolerance)."
         },
         {
-          path: 'handshake',
-          description:
-            'Only with sender "other": for senders that verify the receiver first (an echo reply, or saving the secret they offer).',
+          "path": "handshake",
+          "description": "Only with sender \"other\": for senders that verify the receiver first (an echo reply, or saving the secret they offer)."
         },
         {
-          path: 'groups',
-          description: 'Groups to put it in.',
-        },
-      ],
+          "path": "groups",
+          "description": "Groups to put it in."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_delete',
-      description:
-        'Delete a webhook. Its URL stops working and everything listening to it is told.',
-      blurb: 'Deletes a webhook.',
-      signature: 'webhook: string',
-      params: [
+      "name": "patch_webhook_delete",
+      "description": "Delete a webhook. Its URL stops working and everything listening to it is told.",
+      "blurb": "Deletes a webhook.",
+      "signature": "webhook: string",
+      "params": [
         {
-          path: 'webhook',
-          description: 'Webhook name.',
-        },
-      ],
+          "path": "webhook",
+          "description": "Webhook name."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_end_previous_secret',
-      description: 'Stop accepting the old secret now, before its overlap runs out.',
-      blurb: 'Stops accepting the old secret now.',
-      signature: 'webhook: string',
-      params: [
+      "name": "patch_webhook_end_previous_secret",
+      "description": "Stop accepting the old secret now, before its overlap runs out.",
+      "blurb": "Stops accepting the old secret now.",
+      "signature": "webhook: string",
+      "params": [
         {
-          path: 'webhook',
-          description: 'Webhook name.',
-        },
-      ],
+          "path": "webhook",
+          "description": "Webhook name."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_get',
-      description:
-        'One webhook in full: sender, URL, how requests are checked, groups, the last request it turned away and why, and the jobs and chats listening to it.',
-      blurb: 'Shows one webhook in full, with its check and the last request it turned away.',
-      signature: 'webhook: string, show_secret?: boolean',
-      params: [
+      "name": "patch_webhook_get",
+      "description": "One webhook in full: sender, URL, how requests are checked, groups, the last request it turned away and why, and the jobs and chats listening to it.",
+      "blurb": "Shows one webhook in full, with its check and the last request it turned away.",
+      "signature": "webhook: string, show_secret?: boolean",
+      "params": [
         {
-          path: 'webhook',
-          description: 'Webhook name.',
+          "path": "webhook",
+          "description": "Webhook name."
         },
         {
-          path: 'show_secret',
-          description:
-            'Include the secret, and the previous one while it is still accepted. Needs chat access.',
-        },
-      ],
+          "path": "show_secret",
+          "description": "Include the secret, and the previous one while it is still accepted. Needs chat access."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_group_add',
-      description: 'Put webhooks in a group.',
-      blurb: 'Puts webhooks in a group.',
-      signature: 'group: string, webhooks: string[]',
-      params: [
+      "name": "patch_webhook_group_add",
+      "description": "Put webhooks in a group.",
+      "blurb": "Puts webhooks in a group.",
+      "signature": "group: string, webhooks: string[]",
+      "params": [
         {
-          path: 'group',
-          description: 'Group name.',
+          "path": "group",
+          "description": "Group name."
         },
         {
-          path: 'webhooks',
-          description: 'Webhook names.',
-        },
-      ],
+          "path": "webhooks",
+          "description": "Webhook names."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_group_create',
-      description: 'Make a group. A webhook can be in any number of groups.',
-      blurb: 'Makes a group of webhooks.',
-      signature: 'name: string, webhooks?: string[]',
-      params: [
+      "name": "patch_webhook_group_create",
+      "description": "Make a group. A webhook can be in any number of groups.",
+      "blurb": "Makes a group of webhooks.",
+      "signature": "name: string, webhooks?: string[]",
+      "params": [
         {
-          path: 'name',
-          description: 'Group name, e.g. "Personal messages".',
+          "path": "name",
+          "description": "Group name, e.g. \"Personal messages\"."
         },
         {
-          path: 'webhooks',
-          description: 'Webhooks to put in it.',
-        },
-      ],
+          "path": "webhooks",
+          "description": "Webhooks to put in it."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_group_delete',
-      description: 'Delete a group. Its webhooks stay; subscriptions to the group end.',
-      blurb: 'Deletes a group; its webhooks stay.',
-      signature: 'group: string',
-      params: [
+      "name": "patch_webhook_group_delete",
+      "description": "Delete a group. Its webhooks stay; subscriptions to the group end.",
+      "blurb": "Deletes a group; its webhooks stay.",
+      "signature": "group: string",
+      "params": [
         {
-          path: 'group',
-          description: 'Group name.',
-        },
-      ],
+          "path": "group",
+          "description": "Group name."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_group_remove',
-      description: 'Take webhooks out of a group.',
-      blurb: 'Takes webhooks out of a group.',
-      signature: 'group: string, webhooks: string[]',
-      params: [
+      "name": "patch_webhook_group_remove",
+      "description": "Take webhooks out of a group.",
+      "blurb": "Takes webhooks out of a group.",
+      "signature": "group: string, webhooks: string[]",
+      "params": [
         {
-          path: 'group',
-          description: 'Group name.',
+          "path": "group",
+          "description": "Group name."
         },
         {
-          path: 'webhooks',
-          description: 'Webhook names.',
-        },
-      ],
+          "path": "webhooks",
+          "description": "Webhook names."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_group_rename',
-      description: 'Rename a group. Its webhooks and subscriptions stay.',
-      blurb: 'Renames a group.',
-      signature: 'group: string, name: string',
-      params: [
+      "name": "patch_webhook_group_rename",
+      "description": "Rename a group. Its webhooks and subscriptions stay.",
+      "blurb": "Renames a group.",
+      "signature": "group: string, name: string",
+      "params": [
         {
-          path: 'group',
-          description: 'Group name.',
+          "path": "group",
+          "description": "Group name."
         },
         {
-          path: 'name',
-          description: 'New name.',
-        },
-      ],
+          "path": "name",
+          "description": "New name."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_groups',
-      description: 'List the groups and the webhooks in each.',
-      blurb: 'Lists the webhook groups and the webhooks in each.',
-      signature: '(no params)',
-      params: [],
+      "name": "patch_webhook_groups",
+      "description": "List the groups and the webhooks in each.",
+      "blurb": "Lists the webhook groups and the webhooks in each.",
+      "signature": "(no params)",
+      "params": []
     },
     {
-      name: 'patch_webhook_request',
-      description:
-        'One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.',
-      blurb: 'Reads one request in full, with why it was turned away if it was.',
-      signature: 'id: string',
-      params: [
+      "name": "patch_webhook_request",
+      "description": "One request in full: headers, body, when it arrived, whether it was accepted, and if not, why (missing, mismatch, stale, malformed, no secret) with the signature it got and the one it expected.",
+      "blurb": "Reads one request in full, with why it was turned away if it was.",
+      "signature": "id: string",
+      "params": [
         {
-          path: 'id',
-          description: 'Request id.',
-        },
-      ],
+          "path": "id",
+          "description": "Request id."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_requests',
-      description:
-        'Read requests newest first, with the total that match and a cursor for the next page. Bodies are cut short; use patch_webhook_request for one in full.',
-      blurb: 'Reads the requests a webhook or group has received, newest first.',
-      signature:
-        'webhook?: string, group?: string, filter?: string, since?: string, last?: number, limit?: number, cursor?: string',
-      params: [
+      "name": "patch_webhook_requests",
+      "description": "Read requests newest first, with the total that match and a cursor for the next page. Bodies are cut short; use patch_webhook_request for one in full.",
+      "blurb": "Reads the requests a webhook or group has received, newest first.",
+      "signature": "webhook?: string, group?: string, filter?: string, since?: string, last?: number, limit?: number, cursor?: string",
+      "params": [
         {
-          path: 'webhook',
-          description: 'Webhook name.',
+          "path": "webhook",
+          "description": "Webhook name."
         },
         {
-          path: 'group',
-          description: 'Group name: requests from all its webhooks.',
+          "path": "group",
+          "description": "Group name: requests from all its webhooks."
         },
         {
-          path: 'filter',
-          description: 'JSONata over {payload, headers, now}. Only matching requests.',
+          "path": "filter",
+          "description": "JSONata over {payload, headers, now}. Only matching requests."
         },
         {
-          path: 'since',
-          description: 'ISO time. Only requests after it.',
+          "path": "since",
+          "description": "ISO time. Only requests after it."
         },
         {
-          path: 'last',
-          description: 'Just the most recent N. Replaces limit and cursor.',
+          "path": "last",
+          "description": "Just the most recent N. Replaces limit and cursor."
         },
         {
-          path: 'limit',
-          description: 'Page size. Default 20, most 100.',
+          "path": "limit",
+          "description": "Page size. Default 20, most 100."
         },
         {
-          path: 'cursor',
-          description: 'From the previous page.',
-        },
-      ],
+          "path": "cursor",
+          "description": "From the previous page."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_rotate_secret',
-      description: "Replace a webhook's secret with a new one and return it.",
-      blurb: "Replaces a webhook's secret, optionally keeping the old one for a while.",
-      signature: 'webhook: string, keep_old_for?: string',
-      params: [
+      "name": "patch_webhook_rotate_secret",
+      "description": "Replace a webhook's secret with a new one and return it.",
+      "blurb": "Replaces a webhook's secret, optionally keeping the old one for a while.",
+      "signature": "webhook: string, keep_old_for?: string",
+      "params": [
         {
-          path: 'webhook',
-          description: 'Webhook name.',
+          "path": "webhook",
+          "description": "Webhook name."
         },
         {
-          path: 'keep_old_for',
-          description:
-            'How long the old secret still works, so the sender can be updated without losing requests: "none", "1h", "24h" or "7d". Default "none".',
-        },
-      ],
+          "path": "keep_old_for",
+          "description": "How long the old secret still works, so the sender can be updated without losing requests: \"none\", \"1h\", \"24h\" or \"7d\". Default \"none\"."
+        }
+      ]
     },
     {
-      name: 'patch_webhook_update',
-      description: 'Change a webhook. A new check applies from the next request.',
-      blurb: 'Changes a webhook: its name, sender, secret, check or handshake.',
-      signature:
-        'webhook: string, name?: string, sender?: string, secret?: string, check?: discriminatedunion, handshake?: discriminatedunion',
-      params: [
+      "name": "patch_webhook_update",
+      "description": "Change a webhook. A new check applies from the next request.",
+      "blurb": "Changes a webhook: its name, sender, secret, check or handshake.",
+      "signature": "webhook: string, name?: string, sender?: string, secret?: string, check?: discriminatedunion, handshake?: discriminatedunion",
+      "params": [
         {
-          path: 'webhook',
-          description: 'Webhook name.',
+          "path": "webhook",
+          "description": "Webhook name."
         },
         {
-          path: 'name',
-          description: 'New name.',
+          "path": "name",
+          "description": "New name."
         },
         {
-          path: 'sender',
-          description: 'New sender.',
+          "path": "sender",
+          "description": "New sender."
         },
         {
-          path: 'secret',
-          description:
-            "Replace the secret with the sender's own. To make a new one, use patch_webhook_rotate_secret.",
+          "path": "secret",
+          "description": "Replace the secret with the sender's own. To make a new one, use patch_webhook_rotate_secret."
         },
         {
-          path: 'check',
-          description: 'Only with sender "other": the new check.',
+          "path": "check",
+          "description": "Only with sender \"other\": the new check."
         },
         {
-          path: 'handshake',
-          description: 'Only with sender "other": the new handshake, or null to remove it.',
-        },
-      ],
+          "path": "handshake",
+          "description": "Only with sender \"other\": the new handshake, or null to remove it."
+        }
+      ]
     },
     {
-      name: 'patch_webhooks',
-      description: 'List every webhook, with its groups and how many requests it took today.',
-      blurb: 'Lists every webhook, with its groups and requests today.',
-      signature: 'group?: string',
-      params: [
+      "name": "patch_webhooks",
+      "description": "List every webhook, with its groups and how many requests it took today.",
+      "blurb": "Lists every webhook, with its groups and requests today.",
+      "signature": "group?: string",
+      "params": [
         {
-          path: 'group',
-          description: 'Only webhooks in this group.',
-        },
-      ],
+          "path": "group",
+          "description": "Only webhooks in this group."
+        }
+      ]
     },
     {
-      name: 'view_file',
-      description:
-        "Show a file to the USER, inline in the chat. The opposite of Read: Read pulls a file into YOUR context to work on; view_file puts it on the user's screen and returns only a short ack, so the contents never enter your context. Use it whenever you want them to LOOK at something — a screenshot or diagram you made or found, a chart, a rendered HTML page, a PDF, or a document you made for them. Images (.png .jpg .jpeg .gif .webp .svg) render as a picture; .mp4 and .webm videos play inline with controls; .pdf renders in a viewer; audio (.mp3 .wav .m4a .ogg .opus .flac .aac) plays in an inline player; .html renders as a live page; Word/Excel/PowerPoint/OpenDocument, .rtf .epub .csv .tsv .txt .md .json and .zip show as a download card (name, size, download link) — use that to hand over a file you produced instead of telling them a path. Images, PDFs and audio 7 MB max, videos and files 50 MB max, pages 2 MB max. file_path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir). Returns { kind, url, name } — having shown it, do not also Read it back to describe it unless asked; they can see it.",
-      blurb:
-        "Shows an image or HTML file inline in the chat without reading it into the agent's context.",
-      signature: 'file_path: string',
-      params: [],
-    },
+      "name": "view_file",
+      "description": "Show a file to the USER, inline in the chat. The opposite of Read: Read pulls a file into YOUR context to work on; view_file puts it on the user's screen and returns only a short ack, so the contents never enter your context. Use it whenever you want them to LOOK at something — a screenshot or diagram you made or found, a chart, a rendered HTML page, a PDF, or a document you made for them. Images (.png .jpg .jpeg .gif .webp .svg) render as a picture; .mp4 and .webm videos play inline with controls; .pdf renders in a viewer; audio (.mp3 .wav .m4a .ogg .opus .flac .aac) plays in an inline player; .html renders as a live page; Word/Excel/PowerPoint/OpenDocument, .rtf .epub .csv .tsv .txt .md .json and .zip show as a download card (name, size, download link) — use that to hand over a file you produced instead of telling them a path. Images, PDFs and audio 7 MB max, videos and files 50 MB max, pages 2 MB max. file_path may be absolute or relative to the chat folder, but must resolve inside it (or inside the chat's own config dir). Returns { kind, url, name } — having shown it, do not also Read it back to describe it unless asked; they can see it.",
+      "blurb": "Shows an image or HTML file inline in the chat without reading it into the agent's context.",
+      "signature": "file_path: string",
+      "params": []
+    }
   ],
-  voice: [
+  "voice": [
     {
-      name: 'archive_chat',
-      description:
-        'Archive a chat, by its name or id, when the user asks to archive it. It stops anything the chat is running and takes it off the list; a later message to it brings it back. Answers at once. If several chats match it says so: ask the user which.',
-      params: [
+      "name": "archive_chat",
+      "description": "Archive a chat, by its name or id, when the user asks to archive it. It stops anything the chat is running and takes it off the list; a later message to it brings it back. Answers at once. If several chats match it says so: ask the user which.",
+      "params": [
         {
-          path: 'chat',
-          description: "The chat's name (as the user said it) or its id.",
-        },
-      ],
+          "path": "chat",
+          "description": "The chat's name (as the user said it) or its id."
+        }
+      ]
     },
     {
-      name: 'cancel_timer',
-      description:
-        'Cancel a timer or alarm, or stop one that is ringing. Say which by its label or id; empty when there is only one.',
-      params: [
+      "name": "cancel_timer",
+      "description": "Cancel a timer or alarm, or stop one that is ringing. Say which by its label or id; empty when there is only one.",
+      "params": [
         {
-          path: 'timer',
-          description: "The timer's label or id; empty when there is only one.",
-        },
-      ],
+          "path": "timer",
+          "description": "The timer's label or id; empty when there is only one."
+        }
+      ]
     },
     {
-      name: 'chat_status',
-      description:
-        "Where one chat stands now: its status line, goal, open to-dos and the last few messages. Pass the chat's name or id. Answers at once.",
-      params: [
+      "name": "chat_status",
+      "description": "Where one chat stands now: its status line, goal, open to-dos and the last few messages. Pass the chat's name or id. Answers at once.",
+      "params": [
         {
-          path: 'chat',
-          description: "The chat's name (as the user said it, or from find_chats) or its id.",
-        },
-      ],
+          "path": "chat",
+          "description": "The chat's name (as the user said it, or from find_chats) or its id."
+        }
+      ]
     },
     {
-      name: 'check_status',
-      description:
-        "Where the work you passed on stands, read from Patch at once: each request on this call (what was asked; waiting, being worked on or answered; how long ago it was sent) and what the chat's agent is doing now (idle or working, the step it is in and for how long, its last message and how old it is). Call it only when the user asks how something is going or you need to know; answers arrive by themselves.",
-      params: [],
+      "name": "check_status",
+      "description": "Where the work you passed on stands, read from Patch at once: each request on this call (what was asked; waiting, being worked on or answered; how long ago it was sent) and what the chat's agent is doing now (idle or working, the step it is in and for how long, its last message and how old it is). Call it only when the user asks how something is going or you need to know; answers arrive by themselves.",
+      "params": []
     },
     {
-      name: 'dismiss_card',
-      description:
-        'Take a note down from every screen. Say which by its text or id; empty when only one is showing.',
-      params: [
+      "name": "dismiss_card",
+      "description": "Take a note down from every screen. Say which by its text or id; empty when only one is showing.",
+      "params": [
         {
-          path: 'card',
-          description: "The card's text or id; empty when only one.",
-        },
-      ],
+          "path": "card",
+          "description": "The card's text or id; empty when only one."
+        }
+      ]
     },
     {
-      name: 'end_call',
-      description:
-        'Hang up. Use it only when the user says goodbye or asks you to hang up, or, on a call an agent made to the user, once they have answered and anything they asked for has been passed on. Never hang up because the user is quiet: silence is not the end of a call, and the user may be busy or listening. Say a short goodbye first; the call ends once it has been heard.',
-      params: [],
+      "name": "end_call",
+      "description": "Hang up. Use it only when the user says goodbye or asks you to hang up, or, on a call an agent made to the user, once they have answered and anything they asked for has been passed on. Never hang up because the user is quiet: silence is not the end of a call, and the user may be busy or listening. Say a short goodbye first; the call ends once it has been heard.",
+      "params": []
     },
     {
-      name: 'find_chats',
-      description:
-        "Find the user's chats by a few words of a name or folder. Answers at once, grouped under headings: active chats first, then snoozed, hidden and archived, each line saying which it is, whether the chat is working and when it was last active. The default scope is active chats only; when none match but snoozed, hidden or archived ones do, the answer counts them. Use scope all only when the user wants a snoozed, hidden or archived chat; a message to an archived chat brings it back. The Manager chat is found by its name. An empty query lists the open chats, active ones first. Never read an id aloud.",
-      params: [
+      "name": "find_chats",
+      "description": "Find the user's chats by a few words of a name or folder. Answers at once, grouped under headings: active chats first, then snoozed, hidden and archived, each line saying which it is, whether the chat is working and when it was last active. The default scope is active chats only; when none match but snoozed, hidden or archived ones do, the answer counts them. Use scope all only when the user wants a snoozed, hidden or archived chat; a message to an archived chat brings it back. The Manager chat is found by its name. An empty query lists the open chats, active ones first. Never read an id aloud.",
+      "params": [
         {
-          path: 'query',
-          description: 'A few words of the chat name or folder; empty to list the open chats.',
+          "path": "query",
+          "description": "A few words of the chat name or folder; empty to list the open chats."
         },
         {
-          path: 'scope',
-          description:
-            'active (the default, or empty) or all, to include snoozed, hidden and archived chats.',
-        },
-      ],
+          "path": "scope",
+          "description": "active (the default, or empty) or all, to include snoozed, hidden and archived chats."
+        }
+      ]
     },
     {
-      name: 'list_cards',
-      description: 'Read the notes showing on the screens. Answers at once. It changes nothing.',
-      params: [],
+      "name": "list_cards",
+      "description": "Read the notes showing on the screens. Answers at once. It changes nothing.",
+      "params": []
     },
     {
-      name: 'list_open_chats',
-      description:
-        'List the open chats (not archived), active ones first, then snoozed and hidden ones, each line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).',
-      params: [
+      "name": "list_open_chats",
+      "description": "List the open chats (not archived), active ones first, then snoozed and hidden ones, each line saying which it is, newest activity first within each, a page at a time, with whether it is working and when it was last active. The call started with the chats that are not hidden; use this for a fresh list, the next page, or the hidden ones (hidden true) and job chats (jobs true).",
+      "params": [
         {
-          path: 'offset',
-          description: 'Where the page starts; 0 or empty for the first page.',
+          "path": "offset",
+          "description": "Where the page starts; 0 or empty for the first page."
         },
         {
-          path: 'hidden',
-          description:
-            'true for only hidden chats, false for only chats that are not hidden; empty for both.',
+          "path": "hidden",
+          "description": "true for only hidden chats, false for only chats that are not hidden; empty for both."
         },
         {
-          path: 'jobs',
-          description:
-            'true for only chats a job started, false for only chats a person started; empty for both.',
-        },
-      ],
+          "path": "jobs",
+          "description": "true for only chats a job started, false for only chats a person started; empty for both."
+        }
+      ]
     },
     {
-      name: 'list_screens',
-      description:
-        'Read the screens set up in the house: each one, whether it is online and what it shows. Answers at once. It changes nothing.',
-      params: [],
+      "name": "list_screens",
+      "description": "Read the screens set up in the house: each one, whether it is online and what it shows. Answers at once. It changes nothing.",
+      "params": []
     },
     {
-      name: 'list_timers',
-      description:
-        'Read the timers and alarms that are set and how long each has left. Answers at once. Use it for "how are my timers", "how long is left", "what timers do I have". It sets nothing.',
-      params: [],
+      "name": "list_timers",
+      "description": "Read the timers and alarms that are set and how long each has left. Answers at once. Use it for \"how are my timers\", \"how long is left\", \"what timers do I have\". It sets nothing.",
+      "params": []
     },
     {
-      name: 'look_back',
-      description:
-        'Search this chat for earlier messages about something the chat context does not cover. Give a few key words from the question. It returns the matching messages at once; no work is done. Use it before saying you do not know something about earlier in the chat.',
-      params: [
+      "name": "look_back",
+      "description": "Search this chat for earlier messages about something the chat context does not cover. Give a few key words from the question. It returns the matching messages at once; no work is done. Use it before saying you do not know something about earlier in the chat.",
+      "params": [
         {
-          path: 'query',
-          description: 'A few key words to search the chat for.',
-        },
-      ],
+          "path": "query",
+          "description": "A few key words to search the chat for."
+        }
+      ]
     },
     {
-      name: 'pass_to_agent',
-      description:
-        'Pass a request to the chat\'s agent, which has the user\'s files, data and tools and can do real work. Use it for anything you cannot answer from the chat and your own knowledge, and for every action. It answers "received" at once: say in a few words of your own that you have passed it on, then carry on talking and answer anything else the user says. The agent takes it when it is free. Its answer arrives later as a message: relay it as that message instructs. Until that message arrives the request is not done, so never say it is, and never pass the same request on twice.',
-      params: [
+      "name": "pass_to_agent",
+      "description": "Pass a request to the chat's agent, which has the user's files, data and tools and can do real work. Use it for anything you cannot answer from the chat and your own knowledge, and for every action. It answers \"received\" at once: say in a few words of your own that you have passed it on, then carry on talking and answer anything else the user says. The agent takes it when it is free. Its answer arrives later as a message: relay it as that message instructs. Until that message arrives the request is not done, so never say it is, and never pass the same request on twice.",
+      "params": [
         {
-          path: 'request',
-          description:
-            'What the user wants, in plain words, with anything the agent needs to know to do it.',
-        },
-      ],
+          "path": "request",
+          "description": "What the user wants, in plain words, with anything the agent needs to know to do it."
+        }
+      ]
     },
     {
-      name: 'remove_from_screen',
-      description:
-        'Take a page off a screen; with nothing left it goes back to the clock. Say which page by its title or id; empty when only one is showing.',
-      params: [
+      "name": "remove_from_screen",
+      "description": "Take a page off a screen; with nothing left it goes back to the clock. Say which page by its title or id; empty when only one is showing.",
+      "params": [
         {
-          path: 'screen',
-          description: "The screen's name; empty when there is only one.",
+          "path": "screen",
+          "description": "The screen's name; empty when there is only one."
         },
         {
-          path: 'page',
-          description: "The page's title or id; empty when only one is showing.",
-        },
-      ],
+          "path": "page",
+          "description": "The page's title or id; empty when only one is showing."
+        }
+      ]
     },
     {
-      name: 'send_to_chat',
-      description:
-        'Send a message to another chat, by its name or id, to tell or ask it something. Its agent receives it as if the user had typed it and works on it. It always goes: it answers "sent" at once, or "queued behind the current turn" when that chat is busy and will take it next, in order, or "queued: ..." when the chat\'s computer is offline and it will get the message when it is back. Say in a few words of your own that it has gone, then carry on. When that chat has replied, the reply arrives as a message naming the chat: tell the user the gist in a sentence or two, not the whole text. If the reply is only a receipt (the chat saying it has passed the request on, with no answer in it), say nothing. Until a reply arrives the question is not answered, so never say it is. A message to an archived chat brings it back. If the name fits no chat or several, the result says so: ask the user which.',
-      params: [
+      "name": "send_to_chat",
+      "description": "Send a message to another chat, by its name or id, to tell or ask it something. Its agent receives it as if the user had typed it and works on it. It always goes: it answers \"sent\" at once, or \"queued behind the current turn\" when that chat is busy and will take it next, in order, or \"queued: ...\" when the chat's computer is offline and it will get the message when it is back. Say in a few words of your own that it has gone, then carry on. When that chat has replied, the reply arrives as a message naming the chat: tell the user the gist in a sentence or two, not the whole text. If the reply is only a receipt (the chat saying it has passed the request on, with no answer in it), say nothing. Until a reply arrives the question is not answered, so never say it is. A message to an archived chat brings it back. If the name fits no chat or several, the result says so: ask the user which.",
+      "params": [
         {
-          path: 'chat',
-          description: "The chat's name (as the user said it, or from find_chats) or its id.",
+          "path": "chat",
+          "description": "The chat's name (as the user said it, or from find_chats) or its id."
         },
         {
-          path: 'message',
-          description: 'What to tell the chat, written as the user would put it to that chat.',
-        },
-      ],
+          "path": "message",
+          "description": "What to tell the chat, written as the user would put it to that chat."
+        }
+      ]
     },
     {
-      name: 'set_timer',
-      description:
-        'Start a timer ("ten minutes") or set an alarm ("for 7am"). Patch keeps it and rings it when it is done, even after this conversation ends. Give seconds for a timer, or at for an alarm. Never use it to ask how a timer is going: that is list_timers.',
-      params: [
+      "name": "set_timer",
+      "description": "Start a timer (\"ten minutes\") or set an alarm (\"for 7am\"). Patch keeps it and rings it when it is done, even after this conversation ends. Give seconds for a timer, or at for an alarm. Never use it to ask how a timer is going: that is list_timers.",
+      "params": [
         {
-          path: 'seconds',
-          description: 'How long, in whole seconds (ten minutes is 600); empty for an alarm.',
+          "path": "seconds",
+          "description": "How long, in whole seconds (ten minutes is 600); empty for an alarm."
         },
         {
-          path: 'at',
-          description:
-            'For an alarm: the time, in the account time zone, ISO (2026-12-01T07:00:00); empty for a timer.',
+          "path": "at",
+          "description": "For an alarm: the time, in the account time zone, ISO (2026-12-01T07:00:00); empty for a timer."
         },
         {
-          path: 'label',
-          description: 'What it is for ("pasta"); empty if the user did not say.',
-        },
-      ],
+          "path": "label",
+          "description": "What it is for (\"pasta\"); empty if the user did not say."
+        }
+      ]
     },
     {
-      name: 'show_card',
-      description:
-        'Leave a small note on the idle screens, like "Bins out tonight". Answers at once with the card id. The user taps it to dismiss it.',
-      params: [
+      "name": "show_card",
+      "description": "Leave a small note on the idle screens, like \"Bins out tonight\". Answers at once with the card id. The user taps it to dismiss it.",
+      "params": [
         {
-          path: 'text',
-          description: 'The note, a few words.',
+          "path": "text",
+          "description": "The note, a few words."
         },
         {
-          path: 'detail',
-          description: 'A short line under it; otherwise empty.',
+          "path": "detail",
+          "description": "A short line under it; otherwise empty."
         },
         {
-          path: 'until',
-          description:
-            'When it goes by itself, in the account time zone, ISO (2026-12-04T22:00:00); otherwise empty.',
+          "path": "until",
+          "description": "When it goes by itself, in the account time zone, ISO (2026-12-04T22:00:00); otherwise empty."
         },
         {
-          path: 'screens',
-          description: 'The screens it is for, names separated by commas; empty for every screen.',
-        },
-      ],
+          "path": "screens",
+          "description": "The screens it is for, names separated by commas; empty for every screen."
+        }
+      ]
     },
     {
-      name: 'show_on_screen',
-      description:
-        'Put a page on a screen: a recipe, a list, a chart, anything you can write as HTML. Answers at once with the page id. One page fills the screen; more become tabs. Timers and the clock are drawn by Patch, so never put them in the page.',
-      params: [
+      "name": "show_on_screen",
+      "description": "Put a page on a screen: a recipe, a list, a chart, anything you can write as HTML. Answers at once with the page id. One page fills the screen; more become tabs. Timers and the clock are drawn by Patch, so never put them in the page.",
+      "params": [
         {
-          path: 'screen',
-          description: "The screen's name; empty when there is only one.",
+          "path": "screen",
+          "description": "The screen's name; empty when there is only one."
         },
         {
-          path: 'title',
-          description: "The name on the page's tab, a word or two.",
+          "path": "title",
+          "description": "The name on the page's tab, a word or two."
         },
         {
-          path: 'html',
-          description: 'The page, as complete HTML.',
+          "path": "html",
+          "description": "The page, as complete HTML."
         },
         {
-          path: 'fullscreen',
-          description: 'The word "true" to fill the screen with no frame, otherwise empty.',
-        },
-      ],
+          "path": "fullscreen",
+          "description": "The word \"true\" to fill the screen with no frame, otherwise empty."
+        }
+      ]
     },
     {
-      name: 'switch_chat',
-      description:
-        'Move this call to another chat, when the user asks to talk to a different chat. Give the chat as the user named it, or its id. The call carries on there and that chat as it stands arrives as a message; answers still owed from this chat arrive as before, labelled with their chat. If the user wants the new chat told something (for example that a task is done), put it in message, written as the user would say it to that chat. If the name fits no chat or several, the result says so: ask the user which.',
-      params: [
+      "name": "switch_chat",
+      "description": "Move this call to another chat, when the user asks to talk to a different chat. Give the chat as the user named it, or its id. The call carries on there and that chat as it stands arrives as a message; answers still owed from this chat arrive as before, labelled with their chat. If the user wants the new chat told something (for example that a task is done), put it in message, written as the user would say it to that chat. If the name fits no chat or several, the result says so: ask the user which.",
+      "params": [
         {
-          path: 'chat',
-          description: 'The chat to move to, as the user named it, or its id.',
+          "path": "chat",
+          "description": "The chat to move to, as the user named it, or its id."
         },
         {
-          path: 'message',
-          description:
-            'Optional: what to tell the new chat as the call arrives, written as the user would say it to that chat; empty for nothing.',
-        },
-      ],
+          "path": "message",
+          "description": "Optional: what to tell the new chat as the call arrives, written as the user would say it to that chat; empty for nothing."
+        }
+      ]
     },
     {
-      name: 'tv_control',
-      description:
-        'Control the TV: play, pause, seek, volume, standby or wake. At bedtime play and wake are refused until the PIN has been entered on the TV: say the reason it gives.',
-      params: [
+      "name": "tv_control",
+      "description": "Control the TV: play, pause, seek, volume, standby or wake. At bedtime play and wake are refused until the PIN has been entered on the TV: say the reason it gives.",
+      "params": [
         {
-          path: 'tv',
-          description: "The TV's name; empty when there is only one.",
+          "path": "tv",
+          "description": "The TV's name; empty when there is only one."
         },
         {
-          path: 'command',
-          description: 'One of play, pause, seek, volume, standby, wake.',
+          "path": "command",
+          "description": "One of play, pause, seek, volume, standby, wake."
         },
         {
-          path: 'value',
-          description:
-            'For seek, the number of seconds from the start; for volume, 0 to 100; otherwise empty.',
-        },
-      ],
+          "path": "value",
+          "description": "For seek, the number of seconds from the start; for volume, 0 to 100; otherwise empty."
+        }
+      ]
     },
     {
-      name: 'tv_limits',
-      description:
-        "Read the TV's bedtime, or change it. At bedtime the TV goes to standby and asks for a PIN when woken. Give a start and/or an end as HH:MM to change it; empty to just read it.",
-      params: [
+      "name": "tv_limits",
+      "description": "Read the TV's bedtime, or change it. At bedtime the TV goes to standby and asks for a PIN when woken. Give a start and/or an end as HH:MM to change it; empty to just read it.",
+      "params": [
         {
-          path: 'start',
-          description: 'Bedtime start as HH:MM, 24 hour; otherwise empty.',
+          "path": "start",
+          "description": "Bedtime start as HH:MM, 24 hour; otherwise empty."
         },
         {
-          path: 'end',
-          description: 'Bedtime end as HH:MM, 24 hour; otherwise empty.',
-        },
-      ],
+          "path": "end",
+          "description": "Bedtime end as HH:MM, 24 hour; otherwise empty."
+        }
+      ]
     },
     {
-      name: 'tv_open',
-      description:
-        'Open an app on the TV by its name, or a link (a YouTube link opens straight to the video). At bedtime it is refused until the PIN has been entered on the TV: say the reason it gives.',
-      params: [
+      "name": "tv_open",
+      "description": "Open an app on the TV by its name, or a link (a YouTube link opens straight to the video). At bedtime it is refused until the PIN has been entered on the TV: say the reason it gives.",
+      "params": [
         {
-          path: 'tv',
-          description: "The TV's name; empty when there is only one.",
+          "path": "tv",
+          "description": "The TV's name; empty when there is only one."
         },
         {
-          path: 'target',
-          description: 'The app name, or a link.',
-        },
-      ],
+          "path": "target",
+          "description": "The app name, or a link."
+        }
+      ]
     },
     {
-      name: 'tv_show',
-      description:
-        'Put a note on the TV screen, drawn large. Answers at once. Use the screen tools for a full page.',
-      params: [
+      "name": "tv_show",
+      "description": "Put a note on the TV screen, drawn large. Answers at once. Use the screen tools for a full page.",
+      "params": [
         {
-          path: 'tv',
-          description: "The TV's name; empty when there is only one.",
+          "path": "tv",
+          "description": "The TV's name; empty when there is only one."
         },
         {
-          path: 'note',
-          description: 'The words to show.',
+          "path": "note",
+          "description": "The words to show."
         },
         {
-          path: 'title',
-          description: 'A short name for it; otherwise empty.',
-        },
-      ],
+          "path": "title",
+          "description": "A short name for it; otherwise empty."
+        }
+      ]
     },
     {
-      name: 'tv_status',
-      description:
-        'Say what is on the TV: which app, playing or paused, and the title when it is known. Answers at once. It changes nothing.',
-      params: [
+      "name": "tv_status",
+      "description": "Say what is on the TV: which app, playing or paused, and the title when it is known. Answers at once. It changes nothing.",
+      "params": [
         {
-          path: 'tv',
-          description: "The TV's name; empty when there is only one.",
-        },
-      ],
+          "path": "tv",
+          "description": "The TV's name; empty when there is only one."
+        }
+      ]
     },
     {
-      name: 'update_screen',
-      description:
-        'Change a page that is on a screen: new HTML, a new tab name, or full screen on or off. Say which page by its title or id; empty when only one is showing.',
-      params: [
+      "name": "update_screen",
+      "description": "Change a page that is on a screen: new HTML, a new tab name, or full screen on or off. Say which page by its title or id; empty when only one is showing.",
+      "params": [
         {
-          path: 'screen',
-          description: "The screen's name; empty when there is only one.",
+          "path": "screen",
+          "description": "The screen's name; empty when there is only one."
         },
         {
-          path: 'page',
-          description: "The page's title or id; empty when only one is showing.",
+          "path": "page",
+          "description": "The page's title or id; empty when only one is showing."
         },
         {
-          path: 'title',
-          description: 'A new tab name; otherwise empty.',
+          "path": "title",
+          "description": "A new tab name; otherwise empty."
         },
         {
-          path: 'html',
-          description: 'The new page, as complete HTML; otherwise empty.',
+          "path": "html",
+          "description": "The new page, as complete HTML; otherwise empty."
         },
         {
-          path: 'fullscreen',
-          description: 'The word "true" or "false" to change full screen; otherwise empty.',
-        },
-      ],
+          "path": "fullscreen",
+          "description": "The word \"true\" or \"false\" to change full screen; otherwise empty."
+        }
+      ]
     },
     {
-      name: 'update_timer',
-      description:
-        'Change a timer: pause it, resume it, add or take off time, set a new time left, or rename it. Give what to change; more than one at once is fine.',
-      params: [
+      "name": "update_timer",
+      "description": "Change a timer: pause it, resume it, add or take off time, set a new time left, or rename it. Give what to change; more than one at once is fine.",
+      "params": [
         {
-          path: 'timer',
-          description: "The timer's label or id; empty when there is only one.",
+          "path": "timer",
+          "description": "The timer's label or id; empty when there is only one."
         },
         {
-          path: 'add_seconds',
-          description: 'Seconds to add; negative to take off ("two more minutes" is 120).',
+          "path": "add_seconds",
+          "description": "Seconds to add; negative to take off (\"two more minutes\" is 120)."
         },
         {
-          path: 'set_seconds',
-          description: 'Make it this many seconds from now, replacing the time left.',
+          "path": "set_seconds",
+          "description": "Make it this many seconds from now, replacing the time left."
         },
         {
-          path: 'state',
-          description:
-            'The word "pause" to hold it, or "resume" to start it again; otherwise empty.',
+          "path": "state",
+          "description": "The word \"pause\" to hold it, or \"resume\" to start it again; otherwise empty."
         },
         {
-          path: 'rename',
-          description: 'A new name for it; otherwise empty.',
-        },
-      ],
-    },
-  ],
+          "path": "rename",
+          "description": "A new name for it; otherwise empty."
+        }
+      ]
+    }
+  ]
 };
