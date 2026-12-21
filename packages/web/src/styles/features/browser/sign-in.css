@@ -94,34 +94,6 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.signin-card .si-acts {
-  display: flex;
-  gap: 8px;
-  flex: none;
-}
-.si-btn {
-  min-height: 34px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-min);
-  font-weight: 500;
-  cursor: pointer;
-}
-.si-btn:hover {
-  background: var(--bg-soft);
-}
-.si-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-}
-.si-btn.primary:hover {
-  background: var(--accent-strong);
-}
 .claude-signin,
 .chatgpt-signin {
   display: grid;

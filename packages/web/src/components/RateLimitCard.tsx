@@ -3,6 +3,7 @@
 // as the phone's, drawn from `limitCardView`; a chat carries on by itself, so
 // the only buttons are ones that can do something now.
 
+import { CardActions } from './CardActions.js';
 import { useEffect, useState, type JSX } from 'react';
 import {
   accountRows,
@@ -103,23 +104,23 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
           {view.next}
         </p>
         {hasActions ? (
-          <div className="limit-actions">
-            {view.moves.map((m) => (
+          <CardActions>
+            {view.moves.map((m, i) => (
               <button
                 key={m.id}
                 type="button"
-                className="limit-btn"
+                className={`btn btn-lg${i === 0 ? ' btn-primary' : ''}`}
                 data-testid={`rate-limit-account-${m.id}`}
                 onClick={() => moveTo(m.id)}
               >
                 {m.text}
               </button>
             ))}
-            {view.providers.map((p) => (
+            {view.providers.map((p, i) => (
               <button
                 key={p.id}
                 type="button"
-                className="limit-btn"
+                className={`btn btn-lg${view.moves.length === 0 && i === 0 ? ' btn-primary' : ''}`}
                 data-testid={`rate-limit-provider-${p.id}`}
                 onClick={() => moveToProvider(p.id)}
               >
@@ -128,7 +129,7 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
             ))}
             {view.extraUsage ? (
               <a
-                className="limit-btn"
+                className={`btn btn-lg${view.moves.length + view.providers.length === 0 ? ' btn-primary' : ''}`}
                 data-testid="rate-limit-extra-usage"
                 href={EXTRA_USAGE_URLS[providerId] ?? EXTRA_USAGE_URL}
                 target="_blank"
@@ -137,7 +138,7 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
                 Extra usage ↗
               </a>
             ) : null}
-          </div>
+          </CardActions>
         ) : null}
       </div>
     </div>

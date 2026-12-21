@@ -1,5 +1,4 @@
-// The "Continue on another account" / "Change provider" control shared by the usage-limit
-// card and the out-of-usage banner: a button that opens a menu of what the
+// The "Change provider" control on the out-of-usage banner: a button that opens a menu of what the
 // chat can move to, or sits disabled with the reason on hover.
 
 import { useRef, useState, type JSX } from 'react';
@@ -11,7 +10,6 @@ export function LimitMenu({
   kind,
   label,
   control,
-  main = false,
   className,
   onOpen,
   choose,
@@ -19,10 +17,8 @@ export function LimitMenu({
   kind: 'account' | 'provider';
   label: string;
   control: LimitControl & { options: { id: string; label: string }[] };
-  /** Draw as the filled button. */
-  main?: boolean;
-  /** Overrides the card's button styling. */
-  className?: string;
+  /** The trigger button's classes. */
+  className: string;
   onOpen?: () => void;
   choose: (id: string) => void;
 }): JSX.Element {
@@ -34,7 +30,7 @@ export function LimitMenu({
     <div className="limit-menu-wrap" ref={wrapRef}>
       <button
         type="button"
-        className={className ?? (main ? 'limit-btn limit-btn-main' : 'limit-btn')}
+        className={className}
         data-testid={`rate-limit-change-${kind}`}
         data-enabled={control.enabled ? 'true' : 'false'}
         aria-haspopup="menu"

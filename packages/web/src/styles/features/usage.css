@@ -135,48 +135,6 @@
   grid-column: 2 / -1;
 }
 
-/* Out of usage everywhere on this host. A WARNING colour, not an error one:
-   nothing is broken, and it comes back on its own at the time the banner
-   states. Same shape as the disconnected banner above it, because they are the
-   same kind of fact about the same host. */
-.out-of-usage-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--waiting-tint);
-  color: var(--waiting);
-  padding: 8px 16px;
-  font-size: var(--text-min);
-  border-bottom: 1px solid var(--line-soft);
-}
-.out-of-usage-banner .dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--waiting);
-  flex: none;
-}
-.out-of-usage-banner a {
-  color: inherit;
-  text-decoration: underline;
-}
-.out-of-usage-banner .out-of-usage-switch {
-  margin-left: auto;
-  flex: none;
-}
-.out-of-usage-banner .out-of-usage-switch-btn[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.out-of-usage-banner .out-of-usage-switch-btn {
-  background: transparent;
-  color: inherit;
-  border: 1px solid currentColor;
-  border-radius: var(--radius-xs);
-  padding: 2px 10px;
-  font: inherit;
-  cursor: pointer;
-}
 /* --- Usage, where the work happens ---------------------------------------
    A crumb on the New chat header (spec/14 §8 New-chat setup row), and the
    notes on the pause banner. Both exist because the only way to learn an
@@ -251,39 +209,6 @@
 .limit-unsent {
   margin: -6px 0 0;
   color: var(--ink-3);
-}
-.limit-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line-soft);
-}
-.limit-btn {
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--line);
-  background: var(--bg-panel);
-  color: var(--ink);
-  border-radius: var(--radius-pill);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font: inherit;
-  font-size: var(--text-min);
-  text-decoration: none;
-  cursor: pointer;
-}
-.limit-btn-main {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
-}
-.limit-btn[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: not-allowed;
 }
 .limit-menu-wrap {
   position: relative;

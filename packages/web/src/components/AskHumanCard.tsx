@@ -4,6 +4,7 @@
 // inside a collapsed tool row (spec/14 § Main chat panel — Action requests).
 
 import type { JSX } from 'react';
+import { CardActions } from './CardActions.js';
 import { useState } from 'react';
 import { Check, Copy, Hand } from 'lucide-react';
 import { splitActionText } from '@patch/wire';
@@ -87,10 +88,10 @@ export function AskHumanCard({
         ) : null}
       </div>
       {outstanding && chatId ? (
-        <div className="ask-human-actions">
+        <CardActions>
           <button
             type="button"
-            className="ask-human-done"
+            className="btn btn-lg btn-primary"
             data-testid="ask-human-done"
             onClick={() => pressAskDone(chatId)}
           >
@@ -98,13 +99,13 @@ export function AskHumanCard({
           </button>
           <button
             type="button"
-            className="ask-human-done"
+            className="btn btn-lg"
             data-testid="ask-human-reject"
             onClick={() => pressAskReject(chatId)}
           >
             Reject
           </button>
-        </div>
+        </CardActions>
       ) : null}
     </div>
   );
