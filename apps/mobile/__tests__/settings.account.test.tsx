@@ -11,8 +11,8 @@ import { usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  AccountSection,
-  ThisSurfaceSection,
+  AccountDetails,
+  AccountDevice,
   serverHost,
 } from '../src/components/settings/AccountSections';
 import {
@@ -88,7 +88,7 @@ describe('Settings — Account page', () => {
     seedSettings();
     vi.mocked(api.setPreferences).mockResolvedValue({ preferences: {} } as never);
     const r = renderRN(<SettingsPageView pageId="account" />);
-    const toggle = findHost(r.root, byTestId('sync-position'));
+    const toggle = findHost(r.root, byTestId('sync-position-toggle'));
     expect(toggle.props.value).toBe(true);
     await actAsync(async () => {
       toggle.props.onValueChange(false);
@@ -98,11 +98,12 @@ describe('Settings — Account page', () => {
   });
 
   it('is titled Account and composes the account group and This device', () => {
+    seedSettings();
     const r = renderRN(<SettingsPageView pageId="account" />);
     expect(findHost(r.root, byTestId('settings-page-account'))).toBeTruthy();
     expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Account');
-    expect(findHost(r.root, byTestId('settings-account'))).toBeTruthy();
-    expect(findHost(r.root, byTestId('settings-this-surface'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('settings-account-0'))).toBeTruthy();
+    expect(findHost(r.root, byTestId('deactivate-surface'))).toBeTruthy();
     // The old Connection group (server sha via healthz) is gone.
     expect(queryHost(r.root, byTestId('connection-sha'))).toBeNull();
   });
@@ -117,7 +118,7 @@ describe('Settings — Account page', () => {
 describe('Settings — Account', () => {
   it('paints the account and this device instantly from the credential, before /me settles', () => {
     saveCredential(jwt({ sub: 'acct-1', surface_id: 'surf-1', surface_kind: 'mobile', label: '' }));
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     expect(textOf(findHost(r.root, byTestId('account-id')))).toBe('acct-1');
     expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Mobile');
     expect(findAllHost(r.root, byLabel('Loading'))).toHaveLength(0);
@@ -125,14 +126,14 @@ describe('Settings — Account', () => {
 
   it('labels its rows Account, Server and This device', () => {
     saveCredential(jwt({ sub: 'acct-1', surface_id: 'surf-1', surface_kind: 'mobile', label: '' }));
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     const text = textOf(r.root);
     expect(text.indexOf('Account')).toBeLessThan(text.indexOf('Server'));
     expect(text.indexOf('Server')).toBeLessThan(text.indexOf('This device'));
   });
 
   it('names the server this phone talks to, without its scheme', () => {
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     const origin = textOf(findHost(r.root, byTestId('connection-origin')));
     expect(origin).toBe(serverHost(getServerUrl()));
     expect(origin).not.toMatch(/^https?:\/\//);
@@ -141,7 +142,7 @@ describe('Settings — Account', () => {
   it('with no local credential shows a loading affordance until /me answers', async () => {
     let resolve!: (v: Awaited<ReturnType<typeof api.me>>) => void;
     vi.mocked(api.me).mockReturnValue(new Promise((res) => (resolve = res)));
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     // Account and This device both wait; Server never does.
     expect(findAllHost(r.root, byLabel('Loading'))).toHaveLength(2);
     expect(findHost(r.root, byTestId('connection-origin'))).toBeTruthy();
@@ -163,7 +164,7 @@ describe('Settings — Account', () => {
       account: { accountId: 'acct-2', userPublicKey: 'acct-2', createdAt: 1 },
       surface: { surfaceId: 'surf-1', surfaceKind: 'mobile', label: 'Pixel', issuedAt: 2 },
     });
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     await flush();
     expect(textOf(findHost(r.root, byTestId('account-id')))).toBe('acct-2');
     expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Pixel');
@@ -172,7 +173,7 @@ describe('Settings — Account', () => {
   it('a failed /me refresh keeps the seeded identity', async () => {
     saveCredential(jwt({ sub: 'acct-1', surface_id: 'surf-1', surface_kind: 'mobile', label: '' }));
     vi.mocked(api.me).mockRejectedValue(new Error('offline'));
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     await flush();
     expect(textOf(findHost(r.root, byTestId('account-id')))).toBe('acct-1');
     expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Mobile');
@@ -180,7 +181,7 @@ describe('Settings — Account', () => {
 
   it('a failed /me refresh with nothing seeded says Unavailable, never a bare dash', async () => {
     vi.mocked(api.me).mockRejectedValue(new Error('offline'));
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     await flush();
     expect(textOf(findHost(r.root, byTestId('account-id')))).toBe('Unavailable');
     expect(textOf(findHost(r.root, byTestId('account-this-device')))).toBe('Unavailable');
@@ -190,7 +191,7 @@ describe('Settings — Account', () => {
   it('a /me answer after unmount is ignored', async () => {
     let resolve!: (v: Awaited<ReturnType<typeof api.me>>) => void;
     vi.mocked(api.me).mockReturnValue(new Promise((res) => (resolve = res)));
-    const r = renderRN(<AccountSection />);
+    const r = renderRN(<AccountDetails />);
     await actAsync(() => r.unmount());
     await actAsync(async () => {
       resolve({
@@ -205,17 +206,15 @@ describe('Settings — Account', () => {
 
 describe('Settings — This device', () => {
   it('is one row, "Sign this device out", with a Deactivate button', () => {
-    const r = renderRN(<ThisSurfaceSection />);
-    const section = findHost(r.root, byTestId('settings-this-surface'));
-    expect(hasText(section, 'This device')).toBe(true);
-    expect(hasText(section, 'Sign this device out')).toBe(true);
+    const r = renderRN(<AccountDevice />);
+    expect(hasText(r.root, 'Sign this device out')).toBe(true);
     expect(textOf(findHost(r.root, byTestId('deactivate-surface')))).toBe('Deactivate');
     expect(hasText(r.root, 'Log out')).toBe(false);
   });
 
   it('Deactivate is confirmed first; Cancel does nothing at all', () => {
     saveCredential(jwt({ sub: 'a', surface_id: 's-me', surface_kind: 'mobile', label: '' }));
-    const r = renderRN(<ThisSurfaceSection />);
+    const r = renderRN(<AccountDevice />);
     findHost(r.root, byTestId('deactivate-surface')).props.onPress();
     const alert = __getLastAlert()!;
     expect(alert.title).toBe('Sign this device out?');
@@ -231,7 +230,7 @@ describe('Settings — This device', () => {
 
   it('confirming self-revokes on the server, clears the credential and returns to pairing', async () => {
     saveCredential(jwt({ sub: 'a', surface_id: 's-me', surface_kind: 'mobile', label: '' }));
-    const r = renderRN(<ThisSurfaceSection />);
+    const r = renderRN(<AccountDevice />);
     await confirmDeactivate(r.root);
     expect(api.revoke).toHaveBeenCalledWith('s-me');
     expect(loadCredential()).toBeNull();
@@ -242,7 +241,7 @@ describe('Settings — This device', () => {
 
   it('with no credential it revokes the surface id presence knows', async () => {
     usePresenceStore.setState({ surfaceId: 's-presence' });
-    const r = renderRN(<ThisSurfaceSection />);
+    const r = renderRN(<AccountDevice />);
     await confirmDeactivate(r.root);
     expect(api.revoke).toHaveBeenCalledWith('s-presence');
     expect(routerMock.replace).toHaveBeenCalledWith('/pair');
@@ -251,7 +250,7 @@ describe('Settings — This device', () => {
   it('a failed revoke still clears locally, and says the revoke failed', async () => {
     saveCredential(jwt({ sub: 'a', surface_id: 's-me', surface_kind: 'mobile', label: '' }));
     vi.mocked(api.revoke).mockRejectedValue(new Error('HTTP 500'));
-    const r = renderRN(<ThisSurfaceSection />);
+    const r = renderRN(<AccountDevice />);
     await confirmDeactivate(r.root);
     expect(loadCredential()).toBeNull();
     expect(teardown).toHaveBeenCalled();
@@ -264,7 +263,7 @@ describe('Settings — This device', () => {
   });
 
   it('with no known surface id it cannot revoke, and says so', async () => {
-    const r = renderRN(<ThisSurfaceSection />);
+    const r = renderRN(<AccountDevice />);
     await confirmDeactivate(r.root);
     expect(api.revoke).not.toHaveBeenCalled();
     expect(__getLastAlert()).toEqual({
@@ -280,6 +279,7 @@ describe('Settings — This device', () => {
 it('opens recovery without waiting for the account request', async () => {
   const { useUiStore } = await import('../src/stores/uiStore');
   useUiStore.setState({ diagnosticsOpen: false });
+  seedSettings();
   const r = renderRN(<SettingsPageView pageId="account" />);
   findHost(r.root, byTestId('account-connection')).props.onPress();
   expect(useUiStore.getState().diagnosticsOpen).toBe(true);

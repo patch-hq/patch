@@ -17,6 +17,7 @@ import {
 import { api } from '../src/api/rest';
 import { loadCachedServerInfo } from '../src/lib/serverInfoCache';
 import { store, SERVER_INFO_KEY } from '../src/lib/credential';
+import { seedSettings } from './testUtils/settingsFixtures';
 import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/rest', () => {
@@ -48,6 +49,7 @@ async function open(): Promise<ReturnType<typeof renderRN>> {
 
 beforeEach(() => {
   vi.mocked(api.server).mockReset();
+  seedSettings();
   store().remove(SERVER_INFO_KEY);
 });
 
@@ -90,10 +92,9 @@ describe('Settings — Server page', () => {
     expect(queryHost(r.root, byTestId('server-machine'))).toBeNull();
   });
 
-  it('has a Move button that is disabled', async () => {
+  it('has no Move button: moving the server is a web-only row', async () => {
     vi.mocked(api.server).mockResolvedValue(INFO);
     const r = await open();
-    const move = findHost(r.root, byTestId('server-move-button'));
-    expect(move.props.disabled || move.props.accessibilityState?.disabled).toBe(true);
+    expect(queryHost(r.root, byTestId('server-move-button'))).toBeNull();
   });
 });

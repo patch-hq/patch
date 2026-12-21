@@ -3,6 +3,7 @@
 
 import type { WebBotAuthStatus } from '@patch/client';
 import React from 'react';
+import { create } from 'zustand';
 import { Alert, Linking } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { api } from '../../api/rest';
@@ -19,26 +20,32 @@ async function copy(value: string): Promise<void> {
   }
 }
 
-function useIdentityStatus(): {
+interface IdentityState {
   status: WebBotAuthStatus | null;
   error: string | null;
   load: () => void;
-} {
-  const [status, setStatus] = React.useState<WebBotAuthStatus | null>(null);
-  const [error, setError] = React.useState<string | null>(null);
-  const load = React.useCallback(() => {
-    setError(null);
-    void api
-      .webBotAuthStatus()
-      .then(setStatus)
-      .catch((e: Error) => setError(e.message));
-  }, []);
-  React.useEffect(load, [load]);
-  return { status, error, load };
 }
+
+/** One read of the signing status, shared by the status row and the Cloudflare values. */
+const useIdentityStatus = create<IdentityState>((set) => ({
+  status: null,
+  error: null,
+  load: () => {
+    set({ error: null });
+    api.webBotAuthStatus().then(
+      (status) => set({ status }),
+      (e: Error) => set({ error: e.message }),
+    );
+  },
+}));
 
 export function IdentityStatus(): React.ReactElement {
   const { status, error, load } = useIdentityStatus();
+  // Opened again, the row says Checking until this read answers, not the last open's answer.
+  React.useEffect(() => {
+    useIdentityStatus.setState({ status: null });
+    useIdentityStatus.getState().load();
+  }, []);
   return (
     <>
       <Row
@@ -71,7 +78,7 @@ export function IdentityStatus(): React.ReactElement {
 
 /** The values Cloudflare's submission form asks for, each copyable. */
 export function IdentityCloudflare(): React.ReactElement | null {
-  const { status } = useIdentityStatus();
+  const status = useIdentityStatus((s) => s.status);
   if (status?.ready !== true) return null;
   return (
     <WithSettings testID="identity-settings">

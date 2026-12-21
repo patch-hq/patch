@@ -82,7 +82,7 @@ describe('Settings → Goals', () => {
 
   it('shows the default judge and writes the level tapped', async () => {
     const r = mount(<SettingsPageView pageId="goals" />);
-    expect(get(r, 'goal-stringency-summary').props.children).toBe('Review');
+    expect(get(r, 'goal-stringency-2').props.accessibilityState).toMatchObject({ selected: true });
     await actAsync(async () => {
       get(r, 'goal-stringency-3').props.onPress();
       await flush();
@@ -111,7 +111,7 @@ describe('Settings → Goals', () => {
       },
     });
     const r = mount(<SettingsPageView pageId="goals" />);
-    expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('Judge harshly.');
+    expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('Judge harshly.\nAlways.');
     expect(textOf(get(r, 'prompt-goal.judge.guidance-state'))).toBe('Edited');
   });
 });

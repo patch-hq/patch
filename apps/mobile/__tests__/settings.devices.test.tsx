@@ -155,23 +155,26 @@ describe('deviceSubtitle', () => {
 });
 
 describe('Settings — Devices page', () => {
-  it('is titled Devices, with Link a device in the header and Linked below', () => {
+  it('is titled Linked devices, with the list and Link a device in its first card', () => {
     seedSettings({ devices: DEVICES });
     const r = renderRN(<SettingsPageView pageId="devices" />);
-    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Devices');
-    expect(textOf(findHost(r.root, byTestId('link-device')))).toBe('Link a device');
-    expect(findHost(r.root, byTestId('settings-devices'))).toBeTruthy();
+    expect(textOf(findHost(r.root, byTestId('settings-page-title')))).toBe('Linked devices');
+    expect(textOf(findHost(r.root, byTestId('link-device')))).toBe('Link');
+    expect(findHost(r.root, byTestId('settings-devices-0'))).toBeTruthy();
   });
 
   it('shows Screens and TV only while their switch is on', () => {
     const on = seedSettings({ devices: DEVICES });
     expect(
-      findHost(renderRN(<SettingsPageView pageId="devices" />).root, byTestId('settings-screens')),
+      findHost(
+        renderRN(<SettingsPageView pageId="devices" />).root,
+        byTestId('settings-devices-2'),
+      ),
     ).toBeTruthy();
     putSettings({ ...on, preferences: { ...on.preferences, experimentalScreens: false } });
     const r = renderRN(<SettingsPageView pageId="devices" />);
-    expect(queryHost(r.root, byTestId('settings-screens'))).toBeNull();
-    expect(queryHost(r.root, byTestId('settings-tv'))).toBeNull();
+    expect(queryHost(r.root, byTestId('settings-devices-2'))).toBeNull();
+    expect(queryHost(r.root, byTestId('settings-devices-3'))).toBeNull();
   });
 });
 
@@ -205,10 +208,9 @@ describe('Linked devices', () => {
     expect(api.revoke).toHaveBeenCalledWith('gone-2');
   });
 
-  it('is titled Linked and states the push-registration count', () => {
+  it('states the push-registration count', () => {
     seedSettings({ devices: DEVICES, push: { tokenCount: 2 } });
     const r = renderRN(<DevicesList />);
-    expect(hasText(r.root, 'Linked')).toBe(true);
     expect(hasText(r.root, 'Push')).toBe(true);
     expect(textOf(findHost(r.root, byTestId('push-count')))).toBe('2 registered');
   });

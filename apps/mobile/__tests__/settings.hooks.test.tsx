@@ -21,7 +21,7 @@ import { api } from '../src/api/rest';
 import { useUiStore } from '../src/stores/uiStore';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __resetRouterMock } from './stubs/expo-router';
-import { reportHost, resetHosts } from './testUtils/settingsFixtures';
+import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { toastText } from './helpers/errorTitle';
 import { SettingsPageView } from '../src/components/settings/PageView';
@@ -67,7 +67,7 @@ const get = (r: R, id: string) => findHost(r.root, byTestId(id));
 async function mount(): Promise<R> {
   const r = renderRN(<SettingsPageView pageId="hooks" />);
   mounted.push(r);
-  await flush();
+  await actAsync(flush);
   return r;
 }
 const press = async (r: R, id: string) => {
@@ -87,6 +87,7 @@ beforeEach(() => {
   __clearLastAlert();
   useUiStore.setState({ errors: [] });
   resetHosts();
+  seedSettings();
   reportHost('home', { hostName: 'laptop', runsManager: true });
   vi.mocked(api.listHooks)
     .mockReset()
@@ -114,9 +115,9 @@ afterEach(() => {
 });
 
 describe('Settings → Hooks page', () => {
-  it('is a page of its own in Advanced, after Tools (MCP)', () => {
+  it('is a page of its own in Advanced, after Provider settings', () => {
     const ids = SETTINGS_PAGES.map((p) => p.id);
-    expect(ids.indexOf('hooks')).toBe(ids.indexOf('mcp') + 1);
+    expect(ids.indexOf('hooks')).toBe(ids.indexOf('provider-settings') + 1);
     expect(settingsPage('hooks')?.group).toBe('Advanced');
     expect(settingsPage('hooks')?.title).toBe('Hooks');
   });

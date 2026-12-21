@@ -15,7 +15,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { __resetRouterMock } from './stubs/expo-router';
-import { resetHosts } from './testUtils/settingsFixtures';
+import { resetHosts, seedSettings } from './testUtils/settingsFixtures';
 import { SettingsPageView } from '../src/components/settings/PageView';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn() }) }));
@@ -35,6 +35,7 @@ async function mount(): Promise<R> {
 beforeEach(() => {
   __resetRouterMock();
   resetHosts();
+  seedSettings();
 });
 afterEach(() => {
   for (const r of mounted.splice(0)) {

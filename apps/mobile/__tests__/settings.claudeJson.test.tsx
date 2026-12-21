@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import {
   ClaudeSettingsEditor,
-  ClaudeSettingsRow,
+  ClaudeSettingsJson,
 } from '../src/components/settings/ClaudeSettingsSection';
 import { api } from '../src/api/rest';
 import { renderRN, findHost, queryHost, byTestId, textOf, actAsync } from './testUtils/render';
@@ -50,7 +50,7 @@ afterEach(() => {
 describe('settings.json row', () => {
   it('says whether the account customises it, and Edit opens the editor', async () => {
     seed('{"model":"opus"}');
-    const r = render(<ClaudeSettingsRow />);
+    const r = render(<ClaudeSettingsJson />);
     expect(textOf(findHost(r.root, byTestId('claude-json-summary')))).toContain('Customised');
     await actAsync(() => findHost(r.root, byTestId('claude-json-edit')).props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({ pathname: '/settings/claude-json' });
@@ -58,7 +58,7 @@ describe('settings.json row', () => {
 
   it('says defaults for an empty text', () => {
     seed('');
-    const r = render(<ClaudeSettingsRow />);
+    const r = render(<ClaudeSettingsJson />);
     expect(textOf(findHost(r.root, byTestId('claude-json-summary')))).toContain('Using defaults');
   });
 });

@@ -89,9 +89,9 @@ export function NotificationsMaster(): React.ReactElement {
 
 export function NotificationsBlocked(): React.ReactElement | null {
   const granted = useNotificationsGranted();
-  const data = usePreferencesStore((s) =>
-    s.details && s.preferences ? { ...s.details, preferences: s.preferences } : null,
-  );
+  const details = usePreferencesStore((s) => s.details);
+  const preferences = usePreferencesStore((s) => s.preferences);
+  const data = details && preferences ? { ...details, preferences } : null;
   const own = data ? devicesOf(data).find((d) => d.isCurrent) : undefined;
   if (granted !== false || !data || !own || levelOf(data, own.surfaceId) === 'off') return null;
   return (

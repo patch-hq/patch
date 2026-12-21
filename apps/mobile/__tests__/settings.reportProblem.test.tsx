@@ -37,6 +37,7 @@ import {
   renderRN,
   textOf,
 } from './testUtils/render';
+import { seedSettings } from './testUtils/settingsFixtures';
 import { SettingsPageView } from '../src/components/settings/PageView';
 
 const INFO = {
@@ -87,6 +88,7 @@ async function mount(): Promise<R> {
 }
 
 beforeEach(() => {
+  seedSettings();
   (Platform as unknown as { constants: { Release: string } }).constants = { Release: '16' };
   vi.mocked(api.problemReport).mockReset().mockResolvedValue(INFO);
   vi.mocked(api.problemReportLog)

@@ -14,6 +14,7 @@
 
 import { usePresenceStore, type HostPresence, hostNameOf } from '@patch/client';
 import React from 'react';
+import { create } from 'zustand';
 import * as Application from 'expo-application';
 import * as Updates from 'expo-updates';
 import { useUpdates } from 'expo-updates';
@@ -86,6 +87,25 @@ const RELOAD_WAIT_MS = 4000;
  * Last checked and This phone. Hosts, the version report and the exit log
  * are the phone app's: the server refuses them to Patch Voice's credential.
  */
+interface VersionReportState {
+  report: VersionReport | null;
+  error: string | null;
+  read: () => void;
+}
+
+/** The server's version report, read once for every row on the page that needs it. */
+const useVersionReport = create<VersionReportState>((set) => ({
+  report: null,
+  error: null,
+  read: () => {
+    set({ error: null });
+    api.version().then(
+      (report) => set({ report }),
+      (e: Error) => set({ error: e.message }),
+    );
+  },
+}));
+
 export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): React.ReactElement {
   const { isUpdatePending, isChecking, isDownloading, checkError } = useUpdates();
   const [lastChecked, setLastChecked] = React.useState<string | null>(() => getLastCheckedAt());
@@ -95,20 +115,15 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
   const install = useApkInstallStore((s) => s.state);
   const hosts = usePresenceStore((s) => s.hosts);
   const [restartError, setRestartError] = React.useState<string | null>(null);
-  const [report, setReport] = React.useState<VersionReport | null>(null);
-  const [reportError, setReportError] = React.useState<string | null>(null);
+  const { report, error: reportError, read: readReport } = useVersionReport();
 
   const sourceProblem = updateSourceProblem();
 
-  const readReport = React.useCallback(() => {
-    setReportError(null);
-    void api
-      .version()
-      .then(setReport)
-      .catch((e: Error) => setReportError(e.message));
-  }, []);
   React.useEffect(() => {
-    if (!voiceOnly) readReport();
+    if (voiceOnly) return;
+    // A page opened again says Checking until this read answers, never the last open's answer.
+    useVersionReport.setState({ report: null });
+    readReport();
   }, [readReport, voiceOnly]);
 
   const check = React.useCallback(async () => {
@@ -270,16 +285,10 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
 
 /** Whether the server follows development builds, as web's Updates page offers it. */
 export function ReleaseChannel(): React.ReactElement | null {
-  const [channel, setChannel] = React.useState<'stable' | 'dev' | 'off' | null>(null);
+  const channel = useVersionReport((s) => s.report?.release?.channel ?? null);
+  const read = useVersionReport((s) => s.read);
   const [error, setError] = React.useState<string | null>(null);
-  const read = React.useCallback(() => {
-    api.version().then(
-      (r) => setChannel(r.release?.channel ?? null),
-      (e: Error) => setError(e.message),
-    );
-  }, []);
-  React.useEffect(read, [read]);
-  if (channel === null || channel === 'off') return error ? <ErrorLine message={error} /> : null;
+  if (channel === null || channel === 'off') return null;
   return (
     <Row
       title="Include development builds"

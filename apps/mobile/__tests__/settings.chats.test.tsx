@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { ReactTestRenderer } from 'react-test-renderer';
 import { act } from 'react-test-renderer';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
-import { renderRN, findHost, byTestId, actAsync, flush } from './testUtils/render';
+import { renderRN, findHost, byTestId, textOf, actAsync, flush } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { resetHosts, seedSettings, putSettings } from './testUtils/settingsFixtures';
 import { useReadAloud } from '../src/lib/readAloud';
@@ -36,11 +36,11 @@ describe('mobile Settings → Chats', () => {
     mounted.push(r);
     await flush();
     const get = (id: string) => findHost(r.root, byTestId(id));
-    expect(get('auto-job-title').props.value).toBe(true);
-    expect(get('auto-job-toolRunLabels').props.value).toBe(true);
-    expect(get('auto-job-sendBackSummary').props.value).toBe(false);
+    expect(get('auto-job-title-toggle').props.value).toBe(true);
+    expect(get('auto-job-toolRunLabels-toggle').props.value).toBe(true);
+    expect(get('auto-job-sendBackSummary-toggle').props.value).toBe(false);
     await actAsync(async () => {
-      get('auto-job-sendBackSummary').props.onValueChange(true);
+      get('auto-job-sendBackSummary-toggle').props.onValueChange(true);
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({
@@ -56,14 +56,11 @@ describe('mobile Settings → Chats', () => {
     mounted.push(r);
     await flush();
     const get = (id: string) => findHost(r.root, byTestId(id));
-    expect(get('snooze-morning-hour').props.value).toBe('9');
-    expect(get('snooze-evening-hour').props.value).toBe('17');
+    expect(textOf(get('snooze-morning-hour'))).toContain('09:00');
+    expect(textOf(get('snooze-evening-hour'))).toContain('17:00');
+    await actAsync(() => get('snooze-morning-hour').props.onPress());
     await actAsync(async () => {
-      get('snooze-morning-hour').props.onChangeText('7');
-      await flush();
-    });
-    await actAsync(async () => {
-      get('snooze-morning-hour').props.onBlur();
+      get('snooze-morning-hour-option-7').props.onPress();
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ snoozeMorningHour: 7 });
@@ -155,7 +152,7 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
     expect(api.setPreferences).not.toHaveBeenCalled();
   });
 
-  it('cleanup: a day count writes, an invalid one is refused, Never writes 0', async () => {
+  it('cleanup: a day count writes, and switching it off writes 0 (Never)', async () => {
     vi.mocked(api.setPreferences).mockImplementation(async (patch) => ({
       preferences: { ...DEFAULT_SHARED_SETTINGS, ...patch },
     }));
@@ -175,7 +172,7 @@ describe('mobile Settings → Chats — Models for small jobs', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 14 });
     vi.mocked(api.setPreferences).mockClear();
     await actAsync(async () => {
-      get('cleanup-never-toggle').props.onValueChange(true);
+      get('cleanup-period-days-on').props.onValueChange(false);
       await flush();
     });
     expect(api.setPreferences).toHaveBeenCalledWith({ cleanupPeriodDays: 0 });
