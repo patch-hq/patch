@@ -137,20 +137,9 @@
   border-bottom: 1px solid var(--line-soft);
 }
 .fp-icon-btn {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-2);
-  cursor: pointer;
+  --icon-btn-size: 32px;
 }
-.fp-icon-btn:hover {
-  background: var(--bg-soft);
-}
+
 .fp-newform {
   flex: none;
   display: flex;

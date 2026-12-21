@@ -15,26 +15,10 @@
   text-align: center;
 }
 .bv-icon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink-3);
-  cursor: pointer;
+  --icon-btn-size: 30px;
 }
-.bv-icon:hover:not(:disabled) {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
-.bv-icon:disabled {
-  color: var(--line);
-  cursor: default;
-}
+
+
 .bv-chip {
   flex: none;
   display: inline-flex;

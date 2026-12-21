@@ -325,7 +325,7 @@ export function MessageEntry({
       {editable && draft === null ? (
         <button
           type="button"
-          className="msg-edit"
+          className="icon-btn msg-edit"
           data-testid="msg-edit"
           aria-label="edit this message"
           title="Edit"
@@ -339,7 +339,7 @@ export function MessageEntry({
         <div className="track-switcher" data-testid="track-switcher">
           <button
             type="button"
-            className="track-prev"
+            className="icon-btn track-prev"
             data-testid="track-prev"
             aria-label="previous track"
             disabled={tracks.prevBranchId === null}
@@ -352,7 +352,7 @@ export function MessageEntry({
           </span>
           <button
             type="button"
-            className="track-next"
+            className="icon-btn track-next"
             data-testid="track-next"
             aria-label="next track"
             disabled={tracks.nextBranchId === null}
@@ -367,7 +367,7 @@ export function MessageEntry({
         <div className="track-switcher" data-testid="attempt-switcher">
           <button
             type="button"
-            className="track-prev"
+            className="icon-btn track-prev"
             data-testid="attempt-prev"
             aria-label="previous attempt"
             disabled={pager.index === 0}
@@ -380,7 +380,7 @@ export function MessageEntry({
           </span>
           <button
             type="button"
-            className="track-next"
+            className="icon-btn track-next"
             data-testid="attempt-next"
             aria-label="next attempt"
             disabled={pager.index === pager.count - 1}
@@ -468,7 +468,7 @@ export function MessageEntry({
             </button>
             <button
               type="button"
-              className="upload-discard"
+              className="icon-btn upload-discard"
               data-testid="upload-discard"
               aria-label="discard message"
               title="Discard"

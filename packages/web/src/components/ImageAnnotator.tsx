@@ -365,7 +365,7 @@ export function ImageAnnotator({ file, onDone, onCancel }: ImageAnnotatorProps):
         <div className="annotator-actions">
           <button
             type="button"
-            className="annotator-undo"
+            className="icon-btn annotator-undo"
             aria-label="Undo last mark"
             onClick={undo}
             disabled={shapes.length === 0}
@@ -374,7 +374,7 @@ export function ImageAnnotator({ file, onDone, onCancel }: ImageAnnotatorProps):
           </button>
           <button
             type="button"
-            className="annotator-undo"
+            className="icon-btn annotator-undo"
             aria-label="Redo"
             onClick={redo}
             disabled={history.redo.length === 0}

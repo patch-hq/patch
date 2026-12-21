@@ -374,7 +374,7 @@ function HostSearchPanel({
         )}
         <button
           type="button"
-          className="host-search-close"
+          className="icon-btn host-search-close"
           aria-label="close search"
           data-testid="host-search-close"
           onClick={onClose}

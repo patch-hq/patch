@@ -29,7 +29,7 @@ export function ShortcutCheatSheet(): JSX.Element | null {
         <h2>Keyboard shortcuts</h2>
         <button
           type="button"
-          className="cheat-sheet-close"
+          className="icon-btn cheat-sheet-close"
           aria-label="close"
           onClick={() => setOpen(false)}
         >

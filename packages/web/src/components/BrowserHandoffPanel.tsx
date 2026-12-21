@@ -107,7 +107,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
       <span className="browser-bar-sep" aria-hidden />
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Watch"
         title="Watch"
         data-testid="browser-watch"
@@ -117,7 +117,7 @@ export function BrowserHandoffPanel({ chatId }: { chatId: string }): JSX.Element
       </button>
       <button
         type="button"
-        className="bv-icon"
+        className="icon-btn bv-icon"
         aria-label="Dismiss browser"
         title="Dismiss browser"
         data-testid="browser-stop"
@@ -274,7 +274,7 @@ function BrowserMini({
         <span className="browser-mini-gap" />
         <button
           type="button"
-          className="bv-icon"
+          className="icon-btn bv-icon"
           aria-label="Expand browser"
           data-testid="browser-handoff-expand"
           onClick={() => expandBrowser(chatId)}
@@ -283,7 +283,7 @@ function BrowserMini({
         </button>
         <button
           type="button"
-          className="bv-icon"
+          className="icon-btn bv-icon"
           aria-label="Close browser view"
           data-testid="browser-watch-close"
           onClick={onClose}

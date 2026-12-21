@@ -94,7 +94,7 @@ function TriageCard({
         <span className="triage-when">{relativeTime(row.lastUpdated)}</span>
         <button
           type="button"
-          className="triage-icon-btn"
+          className="icon-btn triage-icon-btn"
           data-testid="triage-mark-read"
           aria-label="Mark read"
           title="Mark read"
@@ -108,7 +108,7 @@ function TriageCard({
         </button>
         <button
           type="button"
-          className="triage-icon-btn"
+          className="icon-btn triage-icon-btn"
           data-testid="triage-open"
           aria-label="Open chat"
           title="Open chat"

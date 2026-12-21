@@ -50,7 +50,7 @@ export function BannerDismiss({
   return (
     <button
       type="button"
-      className="banner-x"
+      className="icon-btn banner-x"
       data-testid={testId}
       aria-label={label}
       title={label}

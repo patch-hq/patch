@@ -69,7 +69,7 @@ function SheetBody({ target }: { target: SnoozeTarget }): JSX.Element {
         </div>
         <button
           type="button"
-          className="snooze-cog"
+          className="icon-btn snooze-cog"
           aria-label="Snooze settings"
           title="Snooze settings"
           data-testid="snooze-sheet-settings"

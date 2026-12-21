@@ -94,16 +94,7 @@
   white-space: nowrap;
 }
 .batch-remove-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  color: var(--ink-3);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
+  --icon-btn-size: 22px;
 }
 .batch-remove-btn:hover {
   color: var(--danger);

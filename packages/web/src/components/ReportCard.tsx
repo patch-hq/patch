@@ -50,7 +50,7 @@ export function ReportCard({
         {onOpenChat ? (
           <button
             type="button"
-            className="triage-icon-btn"
+            className="icon-btn triage-icon-btn"
             data-testid="report-open"
             aria-label="Open chat"
             title="Open chat"

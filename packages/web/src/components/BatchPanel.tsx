@@ -132,7 +132,7 @@ export function BatchPanel(): JSX.Element {
           </OpenableLink>
           <button
             type="button"
-            className="batch-remove-btn"
+            className="icon-btn batch-remove-btn"
             data-testid={`batch-remove-${chatId}`}
             aria-label="remove from batch"
             title="Remove from batch"

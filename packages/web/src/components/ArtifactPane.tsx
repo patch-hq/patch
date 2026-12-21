@@ -115,7 +115,7 @@ function ArtifactFrame({
       <div className="artifact-pane-bar" data-testid="artifact-pane-bar">
         <button
           type="button"
-          className="artifact-pane-btn"
+          className="icon-btn artifact-pane-btn"
           aria-label="Reload"
           title="Reload"
           data-testid="artifact-pane-reload"
@@ -129,7 +129,7 @@ function ArtifactFrame({
         </div>
         <button
           type="button"
-          className="artifact-pane-btn"
+          className="icon-btn artifact-pane-btn"
           aria-label="Open in new window"
           title="Open in new window"
           data-testid="artifact-pane-new-window"
@@ -139,7 +139,7 @@ function ArtifactFrame({
         </button>
         <button
           type="button"
-          className="artifact-pane-btn"
+          className="icon-btn artifact-pane-btn"
           aria-label="Open in browser"
           title="Open in browser"
           data-testid="artifact-pane-external"

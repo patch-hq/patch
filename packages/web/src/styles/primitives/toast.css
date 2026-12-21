@@ -82,21 +82,10 @@
   background: var(--bg-soft);
 }
 .toast .t-x {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
   border-radius: var(--radius-md);
-  background: transparent;
   color: var(--ink-faint);
-  cursor: pointer;
 }
-.toast .t-x:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+
 .toast:not(:has(.t-x)) {
   padding-right: 14px;
 }

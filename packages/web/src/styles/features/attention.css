@@ -262,23 +262,7 @@
   margin-right: var(--space-xs);
 }
 /* The card's two actions, and the Inbox card's Open chat: small icon buttons. */
-.triage-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.triage-icon-btn:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+
 .triage-message {
   display: flex;
   flex-direction: column;

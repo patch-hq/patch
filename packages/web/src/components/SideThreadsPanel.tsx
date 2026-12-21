@@ -223,7 +223,7 @@ export function SideThreadsPanel({
                   <button
                     type="button"
                     tabIndex={-1}
-                    className="pane-tab-close"
+                    className="icon-btn pane-tab-close"
                     aria-label="Close New thread tab"
                     title="Close tab"
                     data-testid="stp-tab-close-draft"
@@ -273,7 +273,7 @@ export function SideThreadsPanel({
                 <button
                   type="button"
                   tabIndex={-1}
-                  className="pane-tab-close"
+                  className="icon-btn pane-tab-close"
                   aria-label={`Close ${b.name ?? b.label} tab`}
                   title="Close tab"
                   data-testid={`stp-tab-close-${id}`}
@@ -290,7 +290,7 @@ export function SideThreadsPanel({
           <div className="pane-tab-bar-fill" />
           <button
             type="button"
-            className="stp-panel-close"
+            className="icon-btn stp-panel-close"
             aria-label={floating ? 'Dock Threads panel into chat' : 'Pop out Threads panel'}
             title={floating ? 'Dock into chat' : 'Pop out'}
             data-testid="stp-pop-toggle"
@@ -300,7 +300,7 @@ export function SideThreadsPanel({
           </button>
           <button
             type="button"
-            className="stp-panel-close"
+            className="icon-btn stp-panel-close"
             aria-label="Close Threads panel"
             title="Close"
             data-testid="stp-panel-close"

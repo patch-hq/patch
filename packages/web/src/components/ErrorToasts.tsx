@@ -72,7 +72,7 @@ function Toast({ toast: e }: { toast: ErrorToast }): JSX.Element {
       {e.level === 'ok' ? null : (
         <button
           type="button"
-          className="t-x"
+          className="icon-btn t-x"
           aria-label="Dismiss"
           title="Dismiss"
           onClick={() => dismiss(e.id)}

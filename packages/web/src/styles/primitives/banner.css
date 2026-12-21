@@ -61,20 +61,9 @@
   font-weight: 600;
 }
 .banner-x {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  background: none;
   color: inherit;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
 }
-.banner-x:hover {
-  background: var(--bg-soft);
-}
+
 .overlay-titlebar .banner-shell {
   order: 2;
   border-bottom: 0;

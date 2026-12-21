@@ -263,25 +263,12 @@
   background: var(--ink-3);
 }
 .pane-tab-close {
-  display: grid;
-  place-items: center;
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  background: none;
-  border: 0;
-  border-radius: 50%;
-  color: var(--ink-3);
-  cursor: pointer;
+  --icon-btn-size: 20px;
 }
 .pane-tab:not(.active):not(:hover) .pane-tab-close {
   display: none;
 }
-.pane-tab-close:hover {
-  background: var(--bg-soft);
-  color: var(--ink);
-}
+
 .tab-plus {
   display: grid;
   place-items: center;

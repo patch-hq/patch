@@ -51,17 +51,9 @@
   font-size: var(--text-min);
 }
 .snooze-cog {
-  display: inline-flex;
   padding: var(--space-xs);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-3);
-  cursor: pointer;
 }
-.snooze-cog:hover {
-  color: var(--ink);
-}
+
 .snooze-back {
   display: inline-flex;
   align-items: center;

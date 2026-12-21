@@ -123,6 +123,28 @@ describe('src/styles is one system', () => {
     expect(raw.map(({ file, value }) => `${file}: ${value}`)).toEqual([]);
   });
 
+  // A glyph-only button is `.icon-btn`. Rules that strip a button down to nothing
+  // (no border, no fill, a pointer) are mostly text links, rows and tabs; the
+  // count may only fall, so a new icon button does not grow it.
+  it('does not add more bare-button rules', () => {
+    const BARE_BUTTON_RULES_MAX = 98;
+    const bare = files
+      .flatMap((f) =>
+        [...withoutComments(readStylesheet(f)).matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({
+          selector: (m[1] as string).trim(),
+          body: m[2] as string,
+        })),
+      )
+      .filter(
+        ({ selector, body }) =>
+          !/:(hover|focus|active|disabled|not)/.test(selector) &&
+          /border:\s*(none|0)\b/.test(body) &&
+          /background:\s*(none|transparent)\b/.test(body) &&
+          /cursor:\s*pointer/.test(body),
+      );
+    expect(bare.length).toBeLessThanOrEqual(BARE_BUTTON_RULES_MAX);
+  });
+
   // base/focus.css rings anything tabbable. A control restates it only to inset
   // the ring (a negative offset, where its parent clips it) or because the global
   // rule skips it: a text field, or the track a hidden checkbox draws for.

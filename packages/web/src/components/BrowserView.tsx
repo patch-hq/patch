@@ -698,7 +698,7 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
         <div className="bv-nav">
           <button
             type="button"
-            className="bv-icon"
+            className="icon-btn bv-icon"
             aria-label="Reload"
             data-testid="browser-reload"
             onClick={() => nav('reload')}
@@ -714,7 +714,7 @@ export function BrowserView({ chatId }: { chatId: string }): JSX.Element {
         <DriveAction chatId={chatId} tabId={tabId} state={state} handoffId={handoff?.handoffId} />
         <button
           type="button"
-          className="bv-icon"
+          className="icon-btn bv-icon"
           aria-label="Tabs"
           data-testid="browser-tabs"
           onClick={(e) => tabsMenu.openAt(e)}
