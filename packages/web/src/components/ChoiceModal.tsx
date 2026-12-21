@@ -13,7 +13,7 @@ import {
 } from 'react';
 import { Check, Plus, Search } from 'lucide-react';
 import { useChoiceStore, type ChoiceResult } from '../stores/choiceStore.js';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 
 type Row =
   | { kind: 'option'; id: string; label: string; section?: string; current: boolean }
@@ -26,7 +26,6 @@ export function ChoiceModal(): JSX.Element | null {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
 
   const rows = useMemo((): Row[] => {
     if (!dialog) return [];
@@ -56,7 +55,7 @@ export function ChoiceModal(): JSX.Element | null {
     // Start on the first option that is not the current one: that is the move people make.
     const first = dialog.options.findIndex((o) => o.current !== true);
     setActive(first === -1 ? 0 : first);
-    (inputRef.current ?? cardRef.current)?.focus();
+    inputRef.current?.focus();
   }, [dialog?.id, dialog]);
 
   useEffect(() => {
@@ -77,119 +76,104 @@ export function ChoiceModal(): JSX.Element | null {
   };
 
   const onKeyDown = (e: ReactKeyboardEvent): void => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      resolve(null);
-    } else if (e.key === 'ArrowDown') {
+    if (e.key === 'ArrowDown') {
       e.preventDefault();
       setActive((a) => Math.min(a + 1, rows.length - 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setActive((a) => Math.max(a - 1, 0));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      pick(rows[active]);
     }
   };
 
   return (
-    <ModalOverlay testId="choice-modal-overlay">
-      <div
-        className="modal-backdrop"
-        data-testid="choice-modal-backdrop"
-        onClick={() => resolve(null)}
-      />
-      <div
-        ref={cardRef}
-        className="modal-card choice-modal"
-        data-testid="choice-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label={dialog.title}
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
-        <h2 className="modal-title">{dialog.title}</h2>
-        {dialog.subtitle !== undefined ? (
-          <p className="choice-sub" data-testid="choice-subtitle">
-            {dialog.subtitle}
-          </p>
-        ) : null}
-        {dialog.search !== undefined ? (
-          <label className="choice-search">
-            <Search size={15} aria-hidden />
-            <input
-              ref={inputRef}
-              className="prompt-modal-input"
-              data-testid="choice-search"
-              type="text"
-              value={query}
-              placeholder={dialog.search.placeholder}
-              aria-label={dialog.search.placeholder}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setActive(0);
-              }}
-            />
-          </label>
-        ) : null}
-        <div className="choice-list" role="listbox" aria-label={dialog.title}>
-          {rows.map((row, i) => {
-            const prev = rows[i - 1];
-            const heading =
-              row.kind === 'option' &&
-              row.section !== undefined &&
-              (prev?.kind !== 'option' || prev.section !== row.section) ? (
-                <div className="choice-sec" key={`sec/${row.section}/${i}`} role="presentation">
-                  {row.section}
-                </div>
-              ) : null;
-            const id = row.kind === 'option' ? row.id : row.kind;
-            return [
-              heading,
-              <button
-                key={`row/${id}`}
-                type="button"
-                role="option"
-                aria-selected={i === active}
-                className={`choice-opt${row.kind !== 'option' ? ' choice-create' : ''}${row.kind === 'option' && row.current ? ' is-current' : ''}${i === active ? ' is-active' : ''}`}
-                data-testid={`choice-${id}`}
-                onMouseMove={() => setActive(i)}
-                onClick={() => pick(row)}
-              >
-                {row.kind !== 'option' ? <Plus size={14} aria-hidden /> : null}
-                <span>{row.label}</span>
-                {row.kind === 'option' && row.current ? (
-                  <Check size={14} className="menu-tick" aria-hidden />
-                ) : null}
-              </button>,
-            ];
-          })}
-          {rows.length === 0 ? <div className="choice-none">No matches</div> : null}
-        </div>
-        <div className="modal-actions choice-actions">
-          {(dialog.actions ?? []).map((a) => (
+    <Modal
+      testId="choice-modal"
+      label={dialog.title}
+      className="modal-card choice-modal"
+      onClose={() => resolve(null)}
+      onSubmit={() => pick(rows[active])}
+      onKeyDown={onKeyDown}
+    >
+      <h2 className="modal-title">{dialog.title}</h2>
+      {dialog.subtitle !== undefined ? (
+        <p className="choice-sub" data-testid="choice-subtitle">
+          {dialog.subtitle}
+        </p>
+      ) : null}
+      {dialog.search !== undefined ? (
+        <label className="choice-search">
+          <Search size={15} aria-hidden />
+          <input
+            ref={inputRef}
+            className="prompt-modal-input"
+            data-testid="choice-search"
+            type="text"
+            value={query}
+            placeholder={dialog.search.placeholder}
+            aria-label={dialog.search.placeholder}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
+          />
+        </label>
+      ) : null}
+      <div className="choice-list" role="listbox" aria-label={dialog.title}>
+        {rows.map((row, i) => {
+          const prev = rows[i - 1];
+          const heading =
+            row.kind === 'option' &&
+            row.section !== undefined &&
+            (prev?.kind !== 'option' || prev.section !== row.section) ? (
+              <div className="choice-sec" key={`sec/${row.section}/${i}`} role="presentation">
+                {row.section}
+              </div>
+            ) : null;
+          const id = row.kind === 'option' ? row.id : row.kind;
+          return [
+            heading,
             <button
-              key={a.id}
+              key={`row/${id}`}
               type="button"
-              className="btn btn-lg"
-              data-testid={`choice-action-${a.id}`}
-              onClick={() => resolve({ kind: 'action', id: a.id })}
+              role="option"
+              aria-selected={i === active}
+              className={`choice-opt${row.kind !== 'option' ? ' choice-create' : ''}${row.kind === 'option' && row.current ? ' is-current' : ''}${i === active ? ' is-active' : ''}`}
+              data-testid={`choice-${id}`}
+              onMouseMove={() => setActive(i)}
+              onClick={() => pick(row)}
             >
-              {a.label}
-            </button>
-          ))}
-          <span className="choice-spacer" />
+              {row.kind !== 'option' ? <Plus size={14} aria-hidden /> : null}
+              <span>{row.label}</span>
+              {row.kind === 'option' && row.current ? (
+                <Check size={14} className="menu-tick" aria-hidden />
+              ) : null}
+            </button>,
+          ];
+        })}
+        {rows.length === 0 ? <div className="choice-none">No matches</div> : null}
+      </div>
+      <div className="modal-actions choice-actions">
+        {(dialog.actions ?? []).map((a) => (
           <button
+            key={a.id}
             type="button"
             className="btn btn-lg"
-            data-testid="choice-cancel"
-            onClick={() => resolve(null)}
+            data-testid={`choice-action-${a.id}`}
+            onClick={() => resolve({ kind: 'action', id: a.id })}
           >
-            Cancel
+            {a.label}
           </button>
-        </div>
+        ))}
+        <span className="choice-spacer" />
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="choice-cancel"
+          onClick={() => resolve(null)}
+        >
+          Cancel
+        </button>
       </div>
-    </ModalOverlay>
+    </Modal>
   );
 }

@@ -21,7 +21,7 @@ import { useChatStore } from '@patch/client';
 import { MONACO_THEME } from '../lib/monacoTheme.js';
 import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
-import { ModalOverlay } from './ModalOverlay.js';
+import { Modal } from './Modal.js';
 import { isPlainEnter } from '../lib/submitChord.js';
 
 /**
@@ -844,64 +844,49 @@ export function SaveConflictModal({
   onOverwrite?: () => void;
   onCancel: () => void;
 }): JSX.Element {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent): void {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onCancel();
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
-
   return (
-    <ModalOverlay testId="save-conflict-overlay">
-      <div className="modal-backdrop" data-testid="save-conflict-backdrop" onClick={onCancel} />
-      <div
-        className="modal-card save-conflict-modal"
-        data-testid="save-conflict-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="File changed elsewhere"
-      >
-        <h2 className="modal-title">File changed elsewhere</h2>
-        <p className="modal-message">
-          {path} was changed on disk since you started editing it. Reload to discard your changes
-          and see the latest version, or overwrite it with what you have here.
-        </p>
-        <div className="modal-actions">
+    <Modal
+      testId="save-conflict-modal"
+      label="File changed elsewhere"
+      className="modal-card save-conflict-modal"
+      onClose={onCancel}
+    >
+      <h2 className="modal-title">File changed elsewhere</h2>
+      <p className="modal-message">
+        {path} was changed on disk since you started editing it. Reload to discard your changes and
+        see the latest version, or overwrite it with what you have here.
+      </p>
+      <div className="modal-actions">
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="save-conflict-cancel"
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-lg"
+          data-testid="save-conflict-reload"
+          autoFocus={onOverwrite === undefined}
+          onClick={onReload}
+        >
+          Reload
+        </button>
+        {onOverwrite ? (
           <button
             type="button"
-            className="btn btn-lg"
-            data-testid="save-conflict-cancel"
-            onClick={onCancel}
+            className="btn btn-lg btn-danger"
+            data-testid="save-conflict-overwrite"
+            autoFocus
+            onClick={onOverwrite}
           >
-            Cancel
+            Overwrite
           </button>
-          <button
-            type="button"
-            className="btn btn-lg"
-            data-testid="save-conflict-reload"
-            autoFocus={onOverwrite === undefined}
-            onClick={onReload}
-          >
-            Reload
-          </button>
-          {onOverwrite ? (
-            <button
-              type="button"
-              className="btn btn-lg btn-danger"
-              data-testid="save-conflict-overwrite"
-              autoFocus
-              onClick={onOverwrite}
-            >
-              Overwrite
-            </button>
-          ) : null}
-        </div>
+        ) : null}
       </div>
-    </ModalOverlay>
+    </Modal>
   );
 }
 

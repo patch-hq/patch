@@ -357,7 +357,7 @@ describe('ChatBar — snooze', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
     open();
-    fireEvent.click(screen.getByTestId('snooze-sheet-scrim'));
+    fireEvent.click(screen.getByTestId('snooze-sheet-backdrop'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
     expect(api.snoozeChat).not.toHaveBeenCalled();
   });

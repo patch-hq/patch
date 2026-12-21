@@ -73,30 +73,10 @@
   gap: 10px;
 }
 
-.cheat-sheet-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-dialog);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.cheat-sheet-backdrop {
-  position: absolute;
-  inset: 0;
-  background: var(--scrim);
-}
 .cheat-sheet-card {
-  position: relative;
-  background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: 24px;
   max-width: 720px;
-  width: 90%;
   max-height: 80vh;
   overflow: auto;
-  box-shadow: var(--shadow-lg);
 }
 .cheat-sheet-head {
   display: flex;

@@ -47,10 +47,8 @@ describe('ShortcutCheatSheet', () => {
 
   it('closes when the backdrop is clicked', () => {
     useUiStore.getState().setCheatSheetOpen(true);
-    const { container } = render(<ShortcutCheatSheet />);
-    const backdrop = container.querySelector('.cheat-sheet-backdrop');
-    expect(backdrop).toBeTruthy();
-    fireEvent.click(backdrop!);
+    render(<ShortcutCheatSheet />);
+    fireEvent.click(screen.getByTestId('cheat-sheet-backdrop'));
     expect(useUiStore.getState().cheatSheetOpen).toBe(false);
   });
 
