@@ -1950,6 +1950,36 @@ describe('Sidebar', () => {
     expect(screen.getByTestId('attention-empty')).toBeInTheDocument();
   });
 
+  it('the Ready view keeps the chat in view after a reply sets it working, until another chat opens', () => {
+    window.localStorage.clear();
+    useChatStore
+      .getState()
+      .hydrate([
+        rowFixture({ chatId: 'ready-a', hostId: 'd1', name: 'a', folder: '~/rd' }),
+        rowFixture({ chatId: 'ready-b', hostId: 'd1', name: 'b', folder: '~/rd' }),
+      ]);
+    renderInRouter();
+    fireEvent.click(screen.getByTestId('sidebar-view-trigger'));
+    fireEvent.click(screen.getByTestId('sidebar-view-option-ready'));
+    act(() => attend('ready-a'));
+
+    act(() =>
+      useChatStore.getState().applyEvent({
+        type: 'chat.state',
+        chatId: 'ready-a',
+        chatStatus: { state: 'running', since: 0 },
+        status: 'active',
+        permissionMode: 'bypassPermissions',
+        folder: '~/rd',
+        lastUpdated: Date.now() + 1000,
+      }),
+    );
+    expect(screen.getByTestId('chat-row-ready-a')).toBeInTheDocument();
+
+    act(() => attend('ready-b'));
+    expect(screen.queryByTestId('chat-row-ready-a')).not.toBeInTheDocument();
+  });
+
   it('needs-attention mode hides the other-chats sections (Archived, Deleted)', () => {
     useChatStore
       .getState()
