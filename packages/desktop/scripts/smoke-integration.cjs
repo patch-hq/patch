@@ -145,11 +145,9 @@ app.whenReady().then(async () => {
     });
   }
 
-  // --- 1c. external http(s) links open in the EMBEDDED in-app browser ----
-  // patch/todo.md "In-app browser like Claude": a window.open / target=_blank
-  // external link opens INSIDE Patch (a WebContentsView panel), NOT a separate
-  // OS window and NOT the user's real browser. Detailed behaviour (toolbar,
-  // layout, back/forward, open-in-browser) is covered by smoke-in-app-browser.cjs.
+  // --- 1c. external http(s) links: window.open → the real browser ------
+  // spec/14 § Links and web tabs: a window.open / target=_blank is the browser's own "somewhere
+  // else" gesture. It must reach the user's real browser and never spawn an Electron window.
   try {
     const winsBefore = BrowserWindow.getAllWindows().length;
     await win.webContents.executeJavaScript('window.open("https://example.com/ext-smoke"); true;');
@@ -161,63 +159,41 @@ app.whenReady().then(async () => {
         'an external link spawned a separate OS window',
       ),
     );
-    check('external-link-opens-in-app-browser', () => {
-      const iab = m.getInAppBrowser();
-      assert.ok(iab && iab.isOpen(), 'in-app browser did not open');
-      assert.match(iab.currentUrl(), /example\.com\/ext-smoke/);
-    });
-    check('external-link-not-sent-to-real-browser', () =>
+    check('external-link-opens-the-real-browser', () =>
       assert.ok(
-        !externalOpens.includes('https://example.com/ext-smoke'),
-        `link leaked to the real browser (${JSON.stringify(externalOpens)})`,
+        externalOpens.includes('https://example.com/ext-smoke'),
+        `link did not reach the real browser (${JSON.stringify(externalOpens)})`,
       ),
     );
   } catch (e) {
-    check('external-link-opens-in-app-browser', () => {
+    check('external-link-opens-the-real-browser', () => {
       throw e;
     });
   }
 
-  // --- 1d. plain <a href> click (in-place navigation) opens in-app --------
-  // A plain link click — no target=_blank, no window.open — triggers an
-  // IN-PLACE navigation of the main window's webContents (`will-navigate`),
-  // NOT setWindowOpenHandler. Without a will-navigate guard the whole Patch
-  // SPA navigates away to the external site ("opens in the Patch app"). The
-  // guard must keep the SPA put and open the URL in the in-app browser instead.
+  // --- 1d. an in-place navigation off the app origin is refused ---------
+  // The renderer routes external clicks to a web tab; if one still reached will-navigate the
+  // SPA must stay put and the URL must not leak to the real browser.
   try {
-    const beforeUrl = win.webContents.getURL();
     const beforeOpens = externalOpens.length;
-    // Simulate a same-window navigation the way a clicked <a href> does.
     await win.webContents.executeJavaScript(
       'window.location.assign("https://example.com/inplace-smoke"); true;',
     );
     await delay(400);
-    check('in-app-link-does-not-navigate-spa-away', () =>
+    check('in-place-external-navigation-does-not-navigate-spa-away', () =>
       assert.ok(
         win.webContents.getURL().includes('patch.example.com/app/'),
         `SPA navigated away to ${win.webContents.getURL()}`,
       ),
     );
-    check('in-app-link-opens-in-app-browser', () => {
-      const iab = m.getInAppBrowser();
-      assert.ok(iab && iab.isOpen(), 'in-app browser did not open for in-place nav');
-      assert.match(iab.currentUrl(), /example\.com\/inplace-smoke/);
-    });
-    check('in-app-link-not-sent-to-real-browser', () =>
-      assert.ok(
-        !externalOpens.slice(beforeOpens).includes('https://example.com/inplace-smoke'),
-        `in-place nav leaked to the real browser (${JSON.stringify(externalOpens)})`,
-      ),
+    check('in-place-external-navigation-not-sent-to-real-browser', () =>
+      assert.equal(externalOpens.length, beforeOpens, JSON.stringify(externalOpens)),
     );
-    void beforeUrl;
   } catch (e) {
-    check('in-app-link-opens-in-app-browser', () => {
+    check('in-place-external-navigation-does-not-navigate-spa-away', () => {
       throw e;
     });
   }
-  // Close the in-app browser so its page view doesn't overlay the main window
-  // for the subsequent geometry/visibility checks.
-  m.getInAppBrowser()?.close();
 
   // --- 2. Cmd+W: close hides (not quits), logs window:hidden -------------
   check('main-window-visible-initially', () => assert.ok(win.isVisible()));
@@ -504,12 +480,6 @@ app.whenReady().then(async () => {
       assert.match(url, /\/app\/sidebar-window(\?|$)/, `malformed child window URL: ${url}`);
       assert.doesNotMatch(url, /\/app\/\/sidebar-window/, `double-slash child window URL: ${url}`);
     });
-    check('sidebar-window-does-not-open-the-in-app-browser', () =>
-      assert.ok(
-        !(m.getInAppBrowser()?.isOpen() ?? false),
-        'opening the sidebar window incorrectly opened the in-app browser panel',
-      ),
-    );
     // spec/14 § New windows — it opens at the sidebar width the renderer asked
     // for, not the 900px document width every other child window gets.
     check('sidebar-window-opens-at-the-requested-sidebar-width', () => {

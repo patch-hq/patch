@@ -35,6 +35,7 @@ const samples: Ref[] = [
   { kind: 'view', chatId: 'c1', viewId: 'v 1' },
   { kind: 'lifecycle', section: 'archived' },
   { kind: 'lifecycle', section: 'snoozed', folder: '/p/a', host: 'h1' },
+  { kind: 'web', url: 'https://example.com/a?b=1&c=d#e' },
 ];
 
 describe('URL round trip', () => {

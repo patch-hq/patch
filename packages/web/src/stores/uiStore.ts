@@ -1182,8 +1182,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ sidebarWidth: clamped, sidebarMini: false });
   },
   setThreadsPanelWidth(w) {
-    // Same ceiling convention as the editor rail/web panel (§ Layout, §
-    // Links and the web panel): floored at 360px, capped viewport-relative so
+    // Same ceiling convention as the editor rail (§ Layout): floored at 360px, capped viewport-relative so
     // the chat stays usable beside it.
     /* v8 ignore next -- jsdom always defines `window`; this SSR guard cannot be exercised. */
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1600;

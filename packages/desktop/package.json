@@ -16,7 +16,6 @@
     "e2e:first-run": "playwright test --config scripts/e2e/playwright.config.ts",
     "smoke": "electron scripts/smoke.cjs",
     "smoke:integration": "tsc -b && electron scripts/smoke-integration.cjs",
-    "smoke:iab": "tsc -b && electron scripts/smoke-in-app-browser.cjs",
     "smoke:links": "tsc -b && electron scripts/smoke-link-choice.cjs",
     "smoke:g4": "electron scripts/smoke-g4.cjs",
     "smoke:carry": "tsc -b && electron scripts/smoke-origin-carry.cjs",

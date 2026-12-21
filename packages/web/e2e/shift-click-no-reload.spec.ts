@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 // patch/todo.md — "shift click is refreshing the window" (spec/14 § Links and
-// the web panel). Only a real browser can prove this one: jsdom never performs
+// web tabs). Only a real browser can prove this one: jsdom never performs
 // the browser's own link handling. Unguarded, a shift-click on a router <Link>
 // escapes React Router and Chromium loads the app's URL fresh — a second window
 // here, and in the desktop shell a full reload of the single Patch window. The

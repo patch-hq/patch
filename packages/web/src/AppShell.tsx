@@ -9,7 +9,7 @@
 
 import type { JSX } from 'react';
 import { useSidebarStore } from './stores/sidebarStore.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useInstallPickedProviders } from './lib/useInstallPickedProviders.js';
 import { Routes, Route, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -77,7 +77,7 @@ import { toggleArchive } from './components/chatActions.js';
 import { focusedChatId, focusedRef, focusedWorkspace } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
 import { captureScreenForAgents } from './lib/captureScreen.js';
-import { useShiftClickGuard } from './lib/shiftClickGuard.js';
+import { useLinkClick } from './lib/linkClick.js';
 import { useResponsiveShell } from './lib/responsiveShell.js';
 import { useZenMode } from './lib/zenMode.js';
 import { useSectionCounts } from './lib/sectionCounts.js';
@@ -138,9 +138,8 @@ export function AppShell(): JSX.Element {
   useBatchWatcher();
   // Manager per project/batch (patch/todo.md § Features to add): wake on the
   // interval or when an agent stops, and surface the decisions that need you.
-  // spec/14 § Links and the web panel: a shift-click on an in-app link would
-  // otherwise fall through to the browser and reload the single window.
-  useShiftClickGuard();
+  // spec/14 § Links and web tabs: where a clicked link goes.
+  useLinkClick();
   // spec/09 § `### desktop` — clicking a native toast opens the chat it came
   // from, and the tray's "Version & updates…" opens Settings. Main can only
   // raise the window; the routing has to happen here.
@@ -374,33 +373,6 @@ export function AppShell(): JSX.Element {
   // spec/16 § Timers and alarms — the desktop shell rings a timer natively when
   // its window is hidden; this hands it the timers and takes its Stop back.
   useEffect(() => initDesktopTimers(), []);
-
-  // Electron bridge: the embedded web panel is a SIDE panel (spec/14 § Links
-  // and the web panel). Main docks it to the right edge and tells the renderer
-  // how wide it is; the app pads itself by exactly that width so the chat and
-  // composer stay visible and usable beside it instead of being covered. 0 =
-  // closed → the padding is removed entirely, restoring the full-width app.
-  // The same width drives the floating divider below, so it tracks main's
-  // pushes (a drag it started, a window resize keeping the same share) as well
-  // as a resize this renderer itself just asked for.
-  const [panelWidth, setPanelWidth] = useState(0);
-  useEffect(() => {
-    const bridge = getDesktopBridge();
-    if (!bridge?.onPanelInset) return;
-    const off = bridge.onPanelInset(({ width }) => {
-      document.body.style.paddingRight = width > 0 ? `${width}px` : '';
-      // Native panel draws above the page, so modals must stop at its edge.
-      if (width > 0) document.documentElement.style.setProperty('--panel-inset', `${width}px`);
-      else document.documentElement.style.removeProperty('--panel-inset');
-      setPanelWidth(width);
-    });
-    return () => {
-      off();
-      document.body.style.paddingRight = '';
-      document.documentElement.style.removeProperty('--panel-inset');
-      setPanelWidth(0);
-    };
-  }, []);
 
   // Global voice-overlay keys (spec/07 ## Voice-input modes):
   //   - Esc cancels an in-flight voice note (no send) or ends a call.
@@ -719,23 +691,6 @@ export function AppShell(): JSX.Element {
         <SideThreadsReconciler />
         {zen ? null : <SideThreadsPanel floating />}
       </div>
-      {/* The web panel is a native Electron view outside this DOM (spec/14 §
-          Links and the web panel), so its divider can't be a flex sibling like
-          the sidebar's or the editor rail's — it floats at the boundary of the
-          `paddingRight` inset above, fixed to the window. Dragging it tells
-          main to resize the real views; the resulting `patch:panel-inset`
-          echo (onPanelInset above) is what moves it and the padding together. */}
-      {panelWidth > 0 ? (
-        <ColumnDivider
-          side="right"
-          width={panelWidth}
-          onResize={(next) => getDesktopBridge()?.resizePanel?.(next)}
-          onReset={() => getDesktopBridge()?.resetPanelWidth?.()}
-          testId="panel-divider"
-          className="panel-divider"
-          style={{ right: panelWidth }}
-        />
-      ) : null}
       <IncomingCallBanner
         onAccept={(callId, chatId) => acceptCall(callId, chatId)}
         onDismiss={(callId) => callSurface.decline(callId)}

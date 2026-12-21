@@ -325,7 +325,7 @@ Right-clicking a settled user or assistant message opens a menu at the pointer (
 Archiving or deleting a run of chats one row at a time is the sidebar's most
 tedious chore, so shift-click range-selects rows — the meaning shift already
 has in every file manager and mail client, and the reason a shift-click on an
-in-app link is swallowed rather than navigating (§ Links and the web panel).
+in-app link is swallowed rather than navigating (§ Links and web tabs).
 
 - The anchor is the last row you plainly clicked. An ordinary click navigates
   as it always did AND sets the anchor, clearing any selection.
@@ -578,32 +578,35 @@ helper text — one sentence saying what that tool does, and the only prose in
 the panel (§ Copy — no helper text, Tool descriptions are the one content
 exception).
 
-## Links and the web panel (desktop shell)
+## Links and web tabs
 
-Patch has a browser of its own — the right-docked web panel — and the user
-chooses, link by link, whether a page opens in it or in their real browser.
-Both routes are always one gesture away, and every page in the panel can be
-popped back out, so nothing is ever stuck inside a browser Patch is worse at
-being.
+A page the user clicks through to opens as an ordinary workspace tab (§ Panes and
+tabs), in the group the link was clicked in. It is a plain browser on the user's
+own computer, not something Patch built: its session is the agent browser's
+(`02-host.md` § Browser), so a site signed in to for the agent is signed in here,
+and the page can always be popped out to the real browser.
 
-- A PLAIN click on an external `http(s)` link opens it in the Patch panel.
-  The Patch SPA itself stays put — the panel loads beside it (see the side-panel
-  rules below), so the chat the link came from is still there to go back to.
-- A MODIFIED click — ⌘/Ctrl/Shift — or a link that asks for a window of its own
-  (`target="_blank"`, `window.open`) goes to the user's REAL browser
-  (`shell.openExternal`). These are the browser's own "open this somewhere
-  else" gestures, and somewhere else means the real browser: Patch never spawns
-  a second Electron window for a link. This is also how a same-origin
-  `target="_blank"` (a served attachment, a file link) leaves — the user asked
-  for it outside this window.
-- The right-click link menu carries BOTH routes by name — Open Link in Patch,
-  Open Link in Browser — plus Copy Link Address. Naming them is what makes the
-  choice discoverable; the plain-click default is the first of the two.
-- A same-origin plain click is an ordinary in-app route, not a panel page: the
-  panel is for the web, not for a second copy of Patch.
-- A non-`http(s)` scheme (`file:`, `javascript:`, anything unparseable) is
-  blocked outright on every one of these paths rather than guessed at or
-  followed.
+The renderer owns the click, in one place, so every link in the app behaves alike:
+
+- A PLAIN click on an external `http(s)` link opens a web tab on the desktop
+  shell. A link to a page already open in the workspace focuses that tab rather
+  than opening a second.
+- On the web surface a site cannot be embedded, so the same click opens the real
+  browser in a new browser tab. Patch itself stays where it was.
+- A MODIFIED click — ⌘/Ctrl/Shift/Alt — a middle click, or a link that asks for a
+  window of its own (`target="_blank"`, `window.open`) goes to the user's REAL
+  browser. These are the browser's own "open this somewhere else" gestures, and
+  somewhere else means the real browser: Patch never spawns a second Electron
+  window for a link. This is also how a same-origin `target="_blank"` (a served
+  attachment, a file link) leaves.
+- The right-click link menu on the desktop shell carries BOTH routes by name —
+  Open Link in Patch, Open Link in Browser — plus Copy Link Address. Naming them
+  is what makes the choice discoverable; the plain-click default is the first.
+- A same-origin plain click is an ordinary in-app route, not a web tab.
+- A non-`http(s)` scheme (`file:`, `javascript:`, anything unparseable) is never
+  opened by any of these paths. The shell is the safety net behind the renderer:
+  it refuses any navigation of a Patch window off the app's own origin, so the
+  app can never be navigated away to a site.
 - A SHIFT-click on an IN-APP link is swallowed by the renderer before any of
   this applies. Each Patch window's whole live state (socket, streaming
   messages, drafts, batch, open editor) lives in that page, and the router has
@@ -616,41 +619,22 @@ being.
   A shift-click on an EXTERNAL link is left alone — the rule above already
   keeps it out of this window by handing it to the real browser.
 
-Patch itself also opens the panel, for pages it wants to show you (a
-preview, a page an agent asks to display — never an artifact, § Artifacts), opened programmatically by the
-shell/renderer rather than by a click. A Patch-opened page and a user-clicked
-link share one panel: the second URL navigates the panel that is already there.
+The tab:
 
-The panel is a side panel, not a full-window takeover:
-
-- It docks to the right edge, full height, taking a fraction of the window
-  width (~42% by default, floored at 360px and capped at ~85%, leaving the
-  sidebar and a usable chat column visible), with the Patch UI inset by
-  exactly that width so the chat and composer stay visible and usable beside
-  it.
-- The divider between the Patch UI and the panel is drag-resizable like every
-  other column (§ Layout: "All column dividers are drag-resizable"): dragging
-  it moves the panel's real bounds and the Patch UI's inset live, not just on
-  release, since the panel is a native view rather than a page element the
-  renderer can resize on its own. Double-clicking the divider resets the share
-  back to the ~42% default. The dragged share, not a fixed pixel width,
-  persists across opens and restarts, so a window resize keeps the same share
-  rather than snapping to whatever pixel width the last window happened to
-  produce.
-- A slim toolbar strip sits at the top of the panel: back / forward / reload, the
-  current URL read-only, an open in browser button, and close. Icon buttons
-  with tooltips, no explainer text (§ Copy — no helper text).
-- Open in browser hands the panel's current URL to the real browser and closes
-  the panel — the escape hatch out of the embedded view, and the other half of
-  the choice: a link opened in Patch can still be finished in Chrome.
-- Opening a second URL navigates the existing panel rather than stacking
-  panels; close tears it down and removes the inset. A link followed inside
-  the panel stays in the panel. Only one panel exists at a time: a link clicked
-  in a detached chat or sidebar window (§ New windows) moves the panel to THAT
-  window rather than opening a second one, and the window it left gets its full
-  width back.
-- A page that fails to load shows the browser's own error; nothing
-  silently reroutes to the real browser or to the SPA.
+- Its title and icon are the page's own, live; before the page reports them the
+  tab reads as the site's host. It is restored with the workspace at the URL it
+  was opened at; where the page has since navigated is not kept.
+- A slim address row like an artifact's (§ Artifacts): back, forward and reload,
+  the page's current address (display only), and open in the real browser.
+  Back and forward here step the page itself. Icon buttons with tooltips, no
+  explainer text (§ Copy — no helper text).
+- A link followed inside the page stays in the page. A link that asks for a
+  window of its own (`target="_blank"`, `window.open`) opens another web tab.
+- A page that fails to load shows the browser's own error; nothing silently
+  reroutes to the real browser or to the SPA.
+- The embedded page runs with no Node and no Patch preload, may only be an
+  `http(s)` page, and always uses the shared session; the shell enforces this
+  whatever the renderer asked for.
 
 ## Browser permissions (desktop shell)
 
@@ -687,7 +671,7 @@ chat in the app.
 
 Several actions open an explicit second window, distinct from the single-window
 default above and from the browser's own implicit new-tab gesture (§ Links and
-the web panel): each loads the SPA fresh, with its own socket connection,
+web tabs): each loads the SPA fresh, with its own socket connection,
 independent of the window that opened it — closing one does not close the
 other.
 
@@ -727,7 +711,7 @@ applies only to the docked sidebar's drag handle.
 
 Patch's own version of the Artifact tool: the agent writes an HTML file into the
 chat folder, publishes it, and the page becomes a thing the user can open — in
-the web panel above, or as a plain URL anywhere else. The whole point is that
+a tab, or as a plain URL anywhere else. The whole point is that
 "here is a page I made for you" is a first-class result, not a paragraph of
 markdown or a file path the user has to go and open themselves.
 
@@ -809,14 +793,13 @@ its own chat; the user archives with the ✕ on a row of the opened Artifacts ba
 In the chat. A published artifact appears in the transcript as its own
 card — title, the source filename, and nothing else (§ Copy — no helper
 text). Clicking the card, or an Artifact bar chip, opens the artifact as a tab of the
-chat's workspace (§ Opening things), the same on desktop and web: not the
-native side panel and not a new browser tab. An artifact already open is
+chat's workspace (§ Opening things), the same on desktop and web: not a new
+browser tab. An artifact already open is
 focused, not duplicated. The tab has a slim address row: reload, the
 artifact's title and file, and open in the real browser. The page sits in a
 sandboxed frame; Back and Forward (§ Back and Forward) do not
 step inside it, and the tab reloads itself when the artifact is republished. Plain external links
-keep their § Links and the web panel behaviour. The panel no longer follows the
-chat: no rule ties it to the chat in view for artifacts. Republishing updates
+keep their § Links and web tabs behaviour. Republishing updates
 the existing card's timestamp rather than adding a second one for the same
 `artifactId`. Every artifact the chat has ever published stays reachable above
 the transcript (§ Main chat panel — Artifact bar), so an earlier one does not

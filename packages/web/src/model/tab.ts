@@ -27,3 +27,6 @@ export function setDirty(tab: Tab, dirty: boolean): Tab {
   if (dirty && !('dirtyAware' in KINDS[kind])) throw new Error(`A ${kind} tab cannot be dirty`);
   return { ...tab, dirty };
 }
+
+/** A web tab's page title and icon, as the page last reported them. */
+export const setPage = (tab: Tab, page: NonNullable<Tab['page']>): Tab => ({ ...tab, page });

@@ -56,7 +56,7 @@ test('no link items when the click is not on a link', () => {
 });
 
 test('right-clicking a link names BOTH routes, Patch first, then Copy Link Address', () => {
-  // spec/14 § Links and the web panel: the right-click menu is where the choice
+  // spec/14 § Links and web tabs: the right-click menu is where the choice
   // is discoverable, so both destinations are spelled out. Patch leads because
   // it is what a plain click does.
   const t = buildContextMenuTemplate(
@@ -84,10 +84,10 @@ test('Open Link in Browser routes the URL to the real browser (shell.openExterna
   assert.ok(item?.click, 'Open Link in Browser has no click handler');
   (item!.click as () => void)();
   assert.deepEqual(external, ['https://example.com/x']);
-  assert.deepEqual(panel, [], 'the browser route must not also open the panel');
+  assert.deepEqual(panel, [], 'the browser route must not also open a tab');
 });
 
-test('Open Link in Patch routes the URL to the embedded web panel, not the browser', () => {
+test('Open Link in Patch routes the URL to a web tab, not the browser', () => {
   const external: string[] = [];
   const panel: string[] = [];
   const t = buildContextMenuTemplate(

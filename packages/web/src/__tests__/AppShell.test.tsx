@@ -562,35 +562,6 @@ describe('AppShell', () => {
     useMeetingStore.getState().reset();
   });
 
-  it('desktop bridge: the web panel insets the app so it is a SIDE panel, not an overlay', async () => {
-    // spec/14 § Links and the web panel: the embedded panel docks to the right
-    // edge and the Patch UI is inset by exactly its width, so the chat and
-    // composer stay visible beside it rather than being covered.
-    let insetCb: ((e: { width: number }) => void) | undefined;
-    const unsub = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = {
-      onPanelInset: (cb: (e: { width: number }) => void) => {
-        insetCb = cb;
-        return unsub;
-      },
-    };
-    const { unmount } = await renderShell('/');
-    insetCb!({ width: 504 });
-    await waitFor(() => expect(document.body.style.paddingRight).toBe('504px'));
-    expect(document.documentElement.style.getPropertyValue('--panel-inset')).toBe('504px');
-    // Closing the panel (inset 0) restores the full-width app.
-    insetCb!({ width: 0 });
-    await waitFor(() => expect(document.body.style.paddingRight).toBe(''));
-    expect(document.documentElement.style.getPropertyValue('--panel-inset')).toBe('');
-    unmount();
-    expect(unsub).toHaveBeenCalled();
-  });
-
-  // spec/09 § `### desktop` — the whole point of a desktop toast is that it
-  // takes you to the chat that raised it. Main can only show/focus the window;
-  // it hands the destination back over `patch:navigate` and the SPA routes. The
-  // subscription was missing entirely, so every clicked notification left you
-  // on whatever chat you were already reading.
   it('desktop bridge: a notification click routes the SPA to the chat it came from', async () => {
     let navCb: ((e: { path: string }) => void) | undefined;
     const unsub = vi.fn();
@@ -665,59 +636,6 @@ describe('AppShell', () => {
       ),
     );
     expect(shownPath()).toBe('/chats/chat-a');
-  });
-
-  it('desktop bridge: the panel divider drags live and resets on double-click (spec/14 § Links and the web panel)', async () => {
-    let insetCb: ((e: { width: number }) => void) | undefined;
-    const resizePanel = vi.fn();
-    const resetPanelWidth = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = {
-      onPanelInset: (cb: (e: { width: number }) => void) => {
-        insetCb = cb;
-        return () => {};
-      },
-      resizePanel,
-      resetPanelWidth,
-    };
-    await renderShell('/');
-    // No divider while the panel is closed — there is nothing to resize.
-    expect(screen.queryByTestId('panel-divider')).not.toBeInTheDocument();
-
-    act(() => insetCb!({ width: 504 }));
-    const divider = await screen.findByTestId('panel-divider');
-    expect(divider.style.right).toBe('504px');
-
-    // jsdom has no pointer capture; stub it the same way ColumnDivider.test.tsx does.
-    (divider as unknown as { setPointerCapture: (id: number) => void }).setPointerCapture = vi.fn();
-    (divider as unknown as { releasePointerCapture: (id: number) => void }).releasePointerCapture =
-      vi.fn();
-    fireEvent.pointerDown(divider, { clientX: 500, pointerId: 1 });
-    fireEvent(window, new PointerEvent('pointermove', { clientX: 460 }));
-    // side="right": dragging LEFT (toward the app) widens the panel.
-    expect(resizePanel).toHaveBeenCalledWith(544);
-    fireEvent(window, new PointerEvent('pointerup', { pointerId: 1 }));
-
-    fireEvent.doubleClick(divider);
-    expect(resetPanelWidth).toHaveBeenCalledTimes(1);
-
-    // Closing the panel removes the divider again.
-    act(() => insetCb!({ width: 0 }));
-    await waitFor(() => expect(screen.queryByTestId('panel-divider')).not.toBeInTheDocument());
-  });
-
-  it('desktop bridge: an unmount while the panel is open clears the inset', async () => {
-    let insetCb: ((e: { width: number }) => void) | undefined;
-    (window as unknown as { patch?: unknown }).patch = {
-      onPanelInset: (cb: (e: { width: number }) => void) => {
-        insetCb = cb;
-        return () => {};
-      },
-    };
-    const { unmount } = await renderShell('/');
-    insetCb!({ width: 400 });
-    await waitFor(() => expect(document.body.style.paddingRight).toBe('400px'));
-    unmount();
-    expect(document.body.style.paddingRight).toBe('');
   });
 
   it('desktop bridge: no bridge present (browser) is a no-op, no crash', async () => {
@@ -1707,7 +1625,7 @@ describe('AppShell', () => {
   });
 
   // patch/todo.md — "shift click is refreshing the window" (spec/14 § Links and
-  // the web panel). The router hands a MODIFIED click on an in-app link to the
+  // web tabs). The router hands a MODIFIED click on an in-app link to the
   // browser, which in Patch's single window is a full same-origin page load:
   // the app appears to refresh and everything in flight is lost.
   it('shift-clicking a sidebar chat row neither navigates nor lets the browser reload the window', async () => {
