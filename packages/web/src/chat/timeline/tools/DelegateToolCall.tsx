@@ -136,16 +136,7 @@ export function DelegateToolCall({
           <DelegateControls chatId={chatId} delegateId={ack.id} delegate={live} />
         ) : undefined
       }
-      detail={
-        <button
-          type="button"
-          className="delegate-action"
-          data-testid="agent-open"
-          onClick={() => openRef({ kind: 'chat', chatId: ack.id })}
-        >
-          Open agent chat
-        </button>
-      }
+      onOpen={() => openRef({ kind: 'chat', chatId: ack.id })}
     />
   );
 }

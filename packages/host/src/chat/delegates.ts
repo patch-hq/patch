@@ -272,6 +272,7 @@ export class Delegates {
       await this.host.spawner.spawn({
         chatId,
         folder: opts.folder ?? parent.folder,
+        name: label,
         ...(model !== undefined ? { model } : {}),
         permissionMode: parent.permissionMode,
         ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
@@ -377,20 +378,17 @@ export class Delegates {
     const sub = this.own(parentChatId, id);
     const state = this.host.chatState.get(id);
     if (!sub || !state) return undefined;
-    const { label } = sub;
     this.host.metaStore.update(id, (m) => {
       const { subagent: _s, ...rest } = m;
       return {
         ...rest,
         spawnedByChatId: parentChatId,
-        name: m.name ?? label,
         updatedAt: this.host.now(),
       };
     });
     delete state.subagent;
     this.host.chatState.reindex(id);
     state.spawnedByChatId = parentChatId;
-    state.name = state.name ?? label;
     this.lastActivity.delete(id);
     this.settleWaiters(id, {
       status: 'stopped',

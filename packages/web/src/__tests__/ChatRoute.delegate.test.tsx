@@ -251,21 +251,17 @@ describe('ChatRoute — patch_delegate tool row', () => {
     renderChat();
     expect(screen.getByTestId('tool-source').textContent).toBe('Agents · Running');
     fireEvent.click(screen.getByTestId('tool-call-summary'));
-    fireEvent.click(screen.getByTestId('agent-open'));
     expect(openedChat('sub-1')).toBe(true);
   });
 
-  it('is a collapsible row that opens the agent’s own chat, not a copy of it', () => {
+  it('is a row that opens the agent’s own chat, not a copy of it', () => {
     seed();
     emitDelegateCall('patch_delegate', { id: 'sub-1', label: 'draft the email' });
     renderChat();
-    const toggle = screen.getByTestId('tool-call-summary');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByTestId('agent-open')).toBeNull();
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const row = screen.getByTestId('tool-call-summary');
+    expect(row.hasAttribute('aria-expanded')).toBe(false);
     expect(openedChat('sub-1')).toBe(false);
-    fireEvent.click(screen.getByTestId('agent-open'));
+    fireEvent.click(row);
     expect(openedChat('sub-1')).toBe(true);
   });
 
@@ -376,7 +372,6 @@ describe('ChatRoute — patch_delegate tool row', () => {
       spawn('draft the email');
       update('sub-1', 'draft the email', 'running');
       fireEvent.click(screen.getByTestId('tool-call-summary'));
-      fireEvent.click(screen.getByTestId('agent-open'));
       expect(openedChat('sub-1')).toBe(true);
     });
   });

@@ -34,12 +34,14 @@ const apiMocks = vi.hoisted(() => ({
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
 const { ChatStatus } = await import('../src/components/chat/status/ChatStatus');
+const { useChatStatus } = await import('../src/components/chat/status/useChatStatus');
 
 const NOW = 1_800_000_000_000;
 
 function Harness(): React.ReactElement {
   const row = useChatStore((s) => s.chats['c1']);
-  return <ChatStatus chatId="c1" row={row} onReviewPending={() => {}} />;
+  const status = useChatStatus('c1', row, () => {});
+  return <ChatStatus chatId="c1" status={status} />;
 }
 
 function seed(extra: Record<string, unknown> = {}): void {

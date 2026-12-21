@@ -1,82 +1,134 @@
 import React, { type ReactElement } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { isLiveKind } from '@patch/wire';
+import { Eye, Layers, type LucideIcon } from 'lucide-react-native';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
-import type { StatusChip } from './types';
+import type { StatusItem } from './types';
 
-function Chip({ chip, onPress }: { chip: StatusChip; onPress: () => void }): ReactElement {
+/** The sheet sections a count opens. */
+export const BACKGROUND = 'background';
+export const ARTIFACTS = 'artifact';
+
+const chipStyle = (raised: string) =>
+  ({
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs + 2,
+    minHeight: 36,
+    paddingHorizontal: space.md,
+    borderRadius: radii.radius,
+    backgroundColor: raised,
+  }) as const;
+
+function AboutChip({ item, onPress }: { item: StatusItem; onPress: () => void }): ReactElement {
   const colors = useTheme();
-  const running = isLiveKind(chip.kind);
-  const Icon = chip.icon;
-  const tone = chip.warn ? colors.waiting : running ? colors.leaf : colors.ink2;
+  const Icon = item.icon;
+  const tone = item.warn ? colors.waiting : colors.ink2;
   return (
     <Pressable
-      testID={`status-chip-${chip.id}`}
+      testID={`status-chip-${item.id}`}
       accessibilityRole="button"
-      accessibilityLabel={chip.label}
+      accessibilityLabel={item.summary}
       onPress={onPress}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: space.xs + 2,
-        minHeight: 36,
-        maxWidth: 220,
-        paddingHorizontal: space.md,
-        borderRadius: radii.radius,
-        backgroundColor: running ? colors.accentTint : colors.paperRaised,
-      }}
+      style={[chipStyle(colors.paperRaised), { maxWidth: 220, flexShrink: 1 }]}
     >
-      {Icon ? <Icon size={14} color={chip.kind === 'artifact' ? colors.leaf : tone} /> : null}
+      <Icon size={14} color={tone} />
       <Text numberOfLines={1} style={{ ...typography.meta, flexShrink: 1, color: tone }}>
-        {chip.label}
+        {item.summary}
       </Text>
-      {chip.count !== undefined && !running ? (
+      {item.count !== undefined ? (
         <Text style={{ ...typography.meta, color: colors.ink3, fontVariant: ['tabular-nums'] }}>
-          {chip.count}
+          {item.count}
         </Text>
       ) : null}
     </Pressable>
   );
 }
 
-/** The chat's chips in one row that scrolls; "+N" stays pinned at the end so it is never scrolled away. */
+function CountChip({
+  id,
+  label,
+  icon: Icon,
+  n,
+  onPress,
+}: {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  n: number;
+  onPress: () => void;
+}): ReactElement | null {
+  const colors = useTheme();
+  if (n === 0) return null;
+  return (
+    <Pressable
+      testID={`status-chip-${id}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${n} ${label}`}
+      onPress={onPress}
+      style={chipStyle(colors.paperRaised)}
+    >
+      <Icon size={14} color={colors.ink2} />
+      <Text style={{ ...typography.meta, color: colors.ink2, fontVariant: ['tabular-nums'] }}>
+        {n}
+      </Text>
+    </Pressable>
+  );
+}
+
+/**
+ * One row: the goal, which flexes and truncates; the counts of background work and of artifacts
+ * and pads; then what the chat is about, scrolling when it does not fit.
+ */
 export function StatusStrip({
-  chips,
-  overflow,
+  about,
+  backgroundCount,
+  artifactCount,
   onOpen,
 }: {
-  chips: StatusChip[];
-  overflow: number;
+  about: StatusItem[];
+  backgroundCount: number;
+  artifactCount: number;
   /** Opens the sheet at a section. */
-  onOpen: (kind: string) => void;
+  onOpen: (section: string) => void;
 }): ReactElement {
-  const colors = useTheme();
+  const goal = about[0]?.id === 'goal' ? about[0] : undefined;
+  const rest = goal ? about.slice(1) : about;
   return (
     <View
       testID="status-strip"
-      style={{ flexDirection: 'row', alignItems: 'center', marginBottom: space.sm }}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.sm,
+        paddingHorizontal: space.md,
+        marginBottom: space.sm,
+      }}
     >
+      {goal ? <AboutChip item={goal} onPress={() => onOpen(goal.id)} /> : null}
+      <CountChip
+        id={BACKGROUND}
+        label="running in the background"
+        icon={Eye}
+        n={backgroundCount}
+        onPress={() => onOpen(BACKGROUND)}
+      />
+      <CountChip
+        id={ARTIFACTS}
+        label="artifacts and pads"
+        icon={Layers}
+        n={artifactCount}
+        onPress={() => onOpen(ARTIFACTS)}
+      />
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ gap: space.sm, paddingHorizontal: space.md }}
+        style={{ flexShrink: 1 }}
+        contentContainerStyle={{ gap: space.sm }}
       >
-        {chips.map((chip) => (
-          <Chip key={chip.id} chip={chip} onPress={chip.onPress ?? (() => onOpen(chip.kind))} />
+        {rest.map((item) => (
+          <AboutChip key={item.id} item={item} onPress={() => onOpen(item.id)} />
         ))}
       </ScrollView>
-      {overflow > 0 ? (
-        <Pressable
-          testID="status-overflow"
-          accessibilityRole="button"
-          accessibilityLabel={`${overflow} more artifacts`}
-          onPress={() => onOpen('artifact')}
-          style={{ paddingHorizontal: space.md, minHeight: 36, justifyContent: 'center' }}
-        >
-          <Text style={{ ...typography.meta, color: colors.ink2 }}>+{overflow}</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }

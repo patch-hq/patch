@@ -1,8 +1,8 @@
-// Every artifact the chat has published, newest first; a tap opens exactly what its card would.
+// Every artifact and pad the chat has published, newest first; a tap opens exactly what its card would.
 
 import React, { useState, type ReactElement } from 'react';
 import { Text, TextInput, View } from 'react-native';
-import { LayoutTemplate } from 'lucide-react-native';
+import { LayoutTemplate, PenLine } from 'lucide-react-native';
 import type { ArtifactRef } from '@patch/wire';
 import { radii, space, typography, useTheme } from '../../../lib/theme';
 import { Row } from '../../ui/Row';
@@ -48,16 +48,19 @@ export function ArtifactsSection({
         <Paged
           key={q}
           items={shown}
-          render={(item) => (
-            <Row
-              key={item.artifactId}
-              testID="artifact-list-row"
-              accessibilityLabel={item.title}
-              onPress={() => onOpen(item)}
-              leading={<LayoutTemplate size={18} color={colors.leaf} />}
-              title={item.title}
-            />
-          )}
+          render={(item) => {
+            const Icon = item.ref?.kind === 'pad' ? PenLine : LayoutTemplate;
+            return (
+              <Row
+                key={item.artifactId}
+                testID="artifact-list-row"
+                accessibilityLabel={item.title}
+                onPress={() => onOpen(item)}
+                leading={<Icon size={18} color={colors.leaf} />}
+                title={item.title}
+              />
+            );
+          }}
         />
       )}
     </View>

@@ -56,7 +56,8 @@ describe('chat.artifact cards', () => {
     focusChat(chatId);
     renderChat(chatId);
 
-    for (const chip of screen.getAllByTestId('artifact-chip')) fireEvent.click(chip);
+    fireEvent.click(screen.getByTestId('items-chip'));
+    for (const row of screen.getAllByTestId('artifact-row')) fireEvent.click(row);
 
     const layout = useLayoutStore.getState();
     expect(findTab(layout, { kind: 'view', chatId, viewId: 'v1' })).toBeDefined();
@@ -70,9 +71,10 @@ describe('chat.artifact cards', () => {
     focusChat(chatId);
     renderChat(chatId);
 
-    const chip = screen.getByTestId('artifact-chip');
-    expect(chip).toBeDisabled();
-    expect(chip).toHaveTextContent('Cannot open');
+    fireEvent.click(screen.getByTestId('items-chip'));
+    const row = screen.getByTestId('artifact-row');
+    expect(row).toBeDisabled();
+    expect(row).toHaveTextContent('Cannot open');
     expect(screen.getByTestId('artifact-card')).toBeDisabled();
   });
 });
