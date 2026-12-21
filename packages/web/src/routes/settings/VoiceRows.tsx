@@ -17,7 +17,6 @@ import {
   TTS_VOICE_SETTING,
   TtsBackendId,
   count,
-  type TtsVoiceList,
 } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import { Row } from './ui.js';

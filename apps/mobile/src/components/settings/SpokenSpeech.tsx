@@ -5,7 +5,7 @@
 
 import { usePresenceStore, type AccountPreferences, useTtsVoices } from '@patch/client';
 import React from 'react';
-import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId, type TtsVoiceList } from '@patch/wire';
+import { TTS_BACKEND_LABEL, TTS_VOICE_SETTING, TtsBackendId } from '@patch/wire';
 import { ttsVoiceChoices } from '@patch/wire/audio';
 import { OptionPicker } from '../OptionPicker';
 import { ElevenLabsModelRow } from './VoiceAgentSection';

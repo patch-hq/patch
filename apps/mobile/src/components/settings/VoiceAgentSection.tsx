@@ -21,7 +21,6 @@ import {
   VOICE_AGENT_PROVIDER_LABEL,
   VoiceAgentProvider,
   soundValues,
-  voiceCatalogView,
   elevenLabsModelChoices,
   backendSetupLine,
   toneFor,

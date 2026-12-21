@@ -36,7 +36,6 @@ import {
   replyStartSeq,
   newDirectCallMeter,
   reportDirectCallEnd,
-  reportDirectCallStart,
   startDirectCall as startRuntime,
   createJitterBuffer,
   type DirectCall,

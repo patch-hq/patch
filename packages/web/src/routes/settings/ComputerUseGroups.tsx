@@ -5,7 +5,7 @@
 import type { ComputerUseHost } from '@patch/client';
 import type { JSX } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
+import type { ScreenMode } from '@patch/wire';
 import { api } from '../../api/rest.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Group, Note, Row } from './ui.js';

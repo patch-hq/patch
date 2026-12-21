@@ -15,13 +15,11 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   renderRN,
-  update,
   findHost,
   findAllHost,
   queryHost,
   byTestId,
   actSync,
-  actAsync,
   touchRows,
 } from './testUtils/render';
 import { ChatRowItem } from '../src/components/ChatRow';

@@ -18,7 +18,6 @@ import {
   cloudFluxStream,
   newDirectCallMeter,
   reportDirectCallEnd,
-  reportDirectCallStart,
   startDirectCall as startRuntime,
   type DirectCall,
   type ReadingAt,

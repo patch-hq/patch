@@ -11,7 +11,6 @@ import { bytesToBase64 } from '../lib/base64';
 // assistant reply is spoken as it arrives. The speed is a per-device setting.
 // NO FALLBACK: a host that cannot speak reaches the error toast.
 
-import { speakableText } from '@patch/wire/speakable';
 import { createVideoPlayer, type VideoPlayer } from 'expo-video';
 import * as FileSystem from 'expo-file-system/legacy';
 import { create } from 'zustand';

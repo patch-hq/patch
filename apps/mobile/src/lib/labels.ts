@@ -1,5 +1,3 @@
-import { PERMISSION_MODE_COPY } from '@patch/wire';
-
 // User-facing UI copy constants that carry a specific spec requirement, kept
 // here so their exact wording is a single source of truth and can be guarded
 // by unit tests (e.g. "no (AI)", "no read-mostly").

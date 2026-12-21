@@ -8,7 +8,6 @@
 // turn, so the list reads as a choice rather than a glossary.
 
 import {
-  PERMISSION_MODE_COPY,
   PERMISSION_MODE_ORDER as SHARED_ORDER,
   permissionModesFor,
   type PermissionMode,

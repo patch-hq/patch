@@ -24,7 +24,7 @@ import { renameChat, deleteChat, pinChat } from './chatActions.js';
 import { bulkContextItems } from './SidebarSelection.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import type { DragEvent, JSX, MouseEvent as ReactMouseEvent } from 'react';
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import {
   Pin,
   Archive,
@@ -52,7 +52,6 @@ import {
   deriveBadge,
   archiveCancelledNote,
   isUnread,
-  type DisplayBadge,
   stripMarkdown,
 } from '@patch/wire';
 import { setChatsRead } from '../lib/chatReadMarks.js';

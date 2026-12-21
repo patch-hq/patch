@@ -6,7 +6,6 @@
 // no speech synthesis throws, and the caller surfaces it.
 
 import { create } from 'zustand';
-import { speakableText } from '@patch/wire/speakable';
 import { plainSpeech } from '@patch/client';
 
 const READ_ALL_KEY = 'patch.readAll';

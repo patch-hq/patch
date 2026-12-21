@@ -5,7 +5,7 @@
 import type { ComputerUseHost } from '@patch/client';
 import React from 'react';
 import { Text, View } from 'react-native';
-import type { ScreenMode, ScreenUseStatus } from '@patch/wire';
+import type { ScreenMode } from '@patch/wire';
 import { api } from '../../api/rest';
 import { useUiStore } from '../../stores/uiStore';
 import { radii, space, typography, useTheme } from '../../lib/theme';
