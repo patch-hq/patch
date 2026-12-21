@@ -3,7 +3,7 @@
 // pins how that becomes the flat list the screen draws.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { folderGroupKey, SNOOZE_UNTIL_COMPLETE, SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SNOOZE_UNTIL_COMPLETE, SPECIAL_THREAD_IDS } from '@patch/wire';
 import {
   buildList,
   cardPos,
@@ -94,7 +94,6 @@ describe('Pinned and projects', () => {
       'a1 last',
       '# b',
       'b1 only',
-      'recent',
     ]);
   });
 
@@ -161,7 +160,7 @@ describe('Pinned and projects', () => {
       row({ chatId: 'x', status: 'archived' }),
       row({ chatId: 'd', status: 'deleted' }),
     );
-    expect(outline(list())).toEqual(['# work', 'ok only', 'recent']);
+    expect(outline(list())).toEqual(['# work', 'ok only']);
   });
 });
 
@@ -170,12 +169,12 @@ describe('Snoozed', () => {
 
   it('leaves a project’s snoozed chats out of its card', () => {
     seed(row({ chatId: 'a' }), row({ chatId: 'z', snoozedUntil: later }));
-    expect(outline(list())).toEqual(['# work', 'a only', 'recent']);
+    expect(outline(list())).toEqual(['# work', 'a only']);
   });
 
   it('draws no card for a project whose chats are all snoozed', () => {
     seed(row({ chatId: 'z', snoozedUntil: SNOOZE_UNTIL_COMPLETE }));
-    expect(outline(list())).toEqual(['empty', 'recent']);
+    expect(outline(list())).toEqual(['empty']);
   });
 });
 
@@ -227,7 +226,7 @@ describe('one predicate: search, Unread and state', () => {
     expect(list({ query: 'zzz' })).toEqual([{ kind: 'empty', reason: 'search' }]);
   });
 
-  it('Unread keeps what the predicate holds and offers neither Recent projects nor Drafts', () => {
+  it('Unread keeps what the predicate holds and offers no Drafts', () => {
     const entries = list({ unread: (r) => r.chatId === 'f2', drafts: true });
     expect(outline(entries)).toEqual(['# work', 'f2 only']);
     expect(list({ unread: () => false })).toEqual([{ kind: 'empty', reason: 'unread' }]);
@@ -290,31 +289,14 @@ describe('grouping', () => {
   });
 });
 
-describe('empty and Recent projects', () => {
-  it('no chats at all says so, still offering Recent projects', () => {
-    expect(list()).toEqual([
-      { kind: 'empty', reason: 'chats' },
-      { kind: 'recent', shown: [] },
-    ]);
+describe('empty', () => {
+  it('no chats at all says so', () => {
+    expect(list()).toEqual([{ kind: 'empty', reason: 'chats' }]);
   });
 
   it('only hidden or archived chats is the same nothing', () => {
     seed(row({ chatId: 'h', hidden: true }), row({ chatId: 'x', status: 'archived' }));
-    expect(list()[0]).toEqual({ kind: 'empty', reason: 'chats' });
-  });
-
-  it('Recent projects comes last, told which folders already have a card', () => {
-    seed(row({ chatId: 'a', folder: '/a' }), row({ chatId: 'z', folder: '/z' }));
-    const last = list().at(-1)!;
-    expect(last).toEqual({
-      kind: 'recent',
-      shown: [folderGroupKey('h1', '/a'), folderGroupKey('h1', '/z')],
-    });
-  });
-
-  it('is absent under other groupings', () => {
-    seed(row({ chatId: 'a' }));
-    expect(list({ grouping: { by: 'status' } }).some((e) => e.kind === 'recent')).toBe(false);
+    expect(list()).toEqual([{ kind: 'empty', reason: 'chats' }]);
   });
 });
 

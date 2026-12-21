@@ -1,4 +1,4 @@
-// The Recent folders list's data (spec/04 § Folder roster): every folder holding a
+// The folder roster (spec/04 § Folder roster): every folder holding a
 // non-deleted chat, archived included, so a project whose chats are all archived is
 // still offered. The roster holds only the folders of listed chats, so the server is
 // asked again whenever that set changes — and only then.
