@@ -10,7 +10,6 @@ import {
   connectionDotColor,
   hostsDown,
   hostsDownSummary,
-  offlineBannerText,
   hostControlsDisabled,
   hostControlDisabledReason,
 } from '../src/lib/connection';
@@ -23,40 +22,6 @@ describe('presenceStore defaults', () => {
 
   it("host presence defaults to 'unknown', not offline", () => {
     expect(hostLinkState(usePresenceStore.getState())).toBe('unknown');
-  });
-});
-
-describe('offlineBannerText — no offline flash on load', () => {
-  it('renders nothing before a connection has ever been made', () => {
-    expect(offlineBannerText('connecting', true)).toBeNull();
-  });
-  it('renders nothing while connected', () => {
-    expect(offlineBannerText('connected', true)).toBeNull();
-  });
-  it('banners only once we know we dropped / are offline', () => {
-    expect(offlineBannerText('reconnecting', true)).toBe('Reconnecting…');
-    expect(offlineBannerText('offline', true)).toBe('Offline');
-  });
-  it('says the server is unreachable once the outage has lasted a minute', () => {
-    expect(offlineBannerText('reconnecting', true, true)).toBe('Server unreachable. Retrying');
-    expect(offlineBannerText('offline', true, true)).toBe('Server unreachable. Retrying');
-    expect(offlineBannerText('connected', true, true)).toBeNull();
-  });
-  it('shows Restarting the moment a going-away notice arrives, grace period or not', () => {
-    expect(offlineBannerText('reconnecting', false, false, { version: '1.2.4' })).toBe(
-      'Restarting into 1.2.4',
-    );
-    expect(offlineBannerText('reconnecting', false, false, { version: null })).toBe('Restarting');
-    expect(offlineBannerText('connected', false, false, { version: '1.2.4' })).toBeNull();
-  });
-  it('drops the version when Update automatically is off', () => {
-    expect(offlineBannerText('reconnecting', false, false, { version: '1.2.4' }, false)).toBe(
-      'Restarting',
-    );
-  });
-  it('renders nothing while the outage is still inside its grace period', () => {
-    expect(offlineBannerText('reconnecting', false)).toBeNull();
-    expect(offlineBannerText('offline', false)).toBeNull();
   });
 });
 

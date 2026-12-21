@@ -13,29 +13,12 @@
 // re-taking the window each time would be an overlay the user cannot leave.
 // The banners' Diagnose action is how it comes back.
 
-import { usePresenceStore } from '@patch/client';
+import { diagnosticsBlocking, diagnosticsHeadline, usePresenceStore } from '@patch/client';
 import type { JSX } from 'react';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  runDiagnostics,
-  formatReport,
-  type DiagnosticsReport,
-  type CheckId,
-} from '../lib/diagnostics.js';
+import { runDiagnostics, formatReport, type DiagnosticsReport } from '../lib/diagnostics.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
-
-/** Attempts a never-connected surface gets before the screen takes over. */
-export const BLOCKING_ATTEMPT_THRESHOLD = 2;
-
-/** Headline named after the FIRST failing check — the most upstream cause. */
-const HEADLINES: Record<CheckId, string> = {
-  credential: "This device isn't paired to your patch account",
-  server: "Can't reach the patch server",
-  agent: "Can't reach the agent",
-  websocket: 'The live connection is down',
-  protocol: 'This surface is older than the agent',
-};
 
 /** "Trying again in 12s" while a dial is scheduled, "Trying now…" once it is due; nothing when none is waiting. */
 function RetryCountdown(): JSX.Element | null {
@@ -100,7 +83,7 @@ export function ConnectionDiagnostics({ onDismiss }: { onDismiss?: () => void })
       ? 'Checking the connection…'
       : failed === undefined
         ? 'Everything looks reachable'
-        : HEADLINES[failed.id];
+        : diagnosticsHeadline(failed.id);
 
   return (
     <div className="conn-diagnostics" data-testid="connection-diagnostics" role="alertdialog">
@@ -166,11 +149,10 @@ export function ConnectionDiagnosticsGate(): JSX.Element | null {
 
   // No offline flash on load: the first `connecting` attempt gets the quiet
   // indicator, never this.
-  const blocking =
-    connection !== 'connected' &&
-    !everConnected &&
-    failedAttempts >= BLOCKING_ATTEMPT_THRESHOLD &&
-    !blockingClosed;
+  const blocking = diagnosticsBlocking(
+    { connection, everConnected, failedAttempts },
+    blockingClosed,
+  );
 
   if (!blocking && !open) return null;
 

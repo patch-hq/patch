@@ -1,11 +1,16 @@
-// OfflineBanner — amber 'Reconnecting…' banner shown whenever the WS
-// connection is anything other than 'connected'.
+// OfflineBanner — amber banner for a link that is reconnecting or offline past the
+// disconnect grace; never for the initial 'connecting' state.
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { OfflineBanner } from '../components/OfflineBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { usePresenceStore, usePreferencesStore, requirePreferences } from '@patch/client';
+import {
+  usePresenceStore,
+  usePreferencesStore,
+  requirePreferences,
+  useOutageStore,
+} from '@patch/client';
 
 describe('OfflineBanner', () => {
   beforeEach(() => {
@@ -16,6 +21,7 @@ describe('OfflineBanner', () => {
       lastClose: null,
       restarting: null,
     });
+    useOutageStore.setState({ outageVisible: true, serverLost: false });
   });
 
   it('renders nothing when connected', () => {
@@ -25,28 +31,27 @@ describe('OfflineBanner', () => {
     expect(screen.queryByTestId('offline-banner')).toBeNull();
   });
 
-  it('renders the banner when connecting after a connection was lost', () => {
+  it('renders nothing while connecting, however many attempts have failed', () => {
     usePresenceStore.getState().setConnection('connecting');
-    render(<OfflineBanner />);
-    expect(screen.getByTestId('offline-banner')).toHaveTextContent('Reconnecting…');
+    const { container } = render(<OfflineBanner />);
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it.each(['connecting', 'reconnecting', 'offline'] as const)(
-    'renders nothing until an attempt has failed (%s)',
+  it.each(['reconnecting', 'offline'] as const)(
+    'renders nothing inside the disconnect grace (%s)',
     (state) => {
-      usePresenceStore.setState({ failedAttempts: 0 });
+      useOutageStore.setState({ outageVisible: false });
       usePresenceStore.getState().setConnection(state);
       const { container } = render(<OfflineBanner />);
       expect(container).toBeEmptyDOMElement();
     },
   );
 
-  it('renders the banner with Diagnose once the first connection has failed', () => {
-    usePresenceStore.setState({ everConnected: false, failedAttempts: 1 });
-    usePresenceStore.getState().setConnection('reconnecting');
+  it('says Server unreachable once the outage has outlasted the server-lost threshold', () => {
+    useOutageStore.setState({ serverLost: true });
+    usePresenceStore.getState().setConnection('offline');
     render(<OfflineBanner />);
-    expect(screen.getByTestId('offline-banner')).toHaveTextContent('Reconnecting…');
-    expect(screen.getByTestId('offline-diagnose')).toBeInTheDocument();
+    expect(screen.getByTestId('offline-banner')).toHaveTextContent('Server unreachable. Retrying');
   });
 
   it('renders the banner when reconnecting', () => {
@@ -58,7 +63,7 @@ describe('OfflineBanner', () => {
   it('renders the banner when offline', () => {
     usePresenceStore.getState().setConnection('offline');
     render(<OfflineBanner />);
-    expect(screen.getByTestId('offline-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('offline-banner')).toHaveTextContent('Offline');
   });
 
   // spec/12 § Connection diagnostics screen: 'Reconnecting…' on its own is a
@@ -77,6 +82,7 @@ describe('OfflineBanner', () => {
     usePresenceStore.getState().setRestarting({ version: '1.2.4', at: Date.now() });
     render(<OfflineBanner />);
     expect(screen.getByTestId('offline-banner')).toHaveTextContent('Restarting into 1.2.4');
+    expect(screen.queryByTestId('offline-diagnose')).toBeNull();
   });
 
   it('says plain Restarting, without the version, when Update automatically is off', () => {

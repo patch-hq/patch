@@ -57,34 +57,6 @@ export function hostsDownSummary(hosts: Record<string, HostPresence>): string | 
     .join('\n');
 }
 
-// The amber WS banner. Shown for `reconnecting` (was connected, dropped) and
-// `offline` (a connect attempt has failed) ONLY — never for the initial
-// `connecting` state (NO offline flash on load) and never when connected.
-// And only once the outage is VISIBLE: the link has been down for the
-// disconnect grace while the app was in the foreground. A socket dropped
-// while the app was backgrounded, and the reconnect on opening it again, are
-// the idle phone doing what phones do, not a disconnect (spec/12).
-export function offlineBannerText(
-  conn: ConnectionState,
-  outageVisible: boolean,
-  serverLost = false,
-  restarting: { version: string | null } | null = null,
-  autoUpdate = true,
-): string | null {
-  // A going-away notice is shown the moment it arrives: it is not an outage to
-  // wait out, so it skips the disconnect grace.
-  if (restarting && conn !== 'connected') {
-    return `Restarting${autoUpdate && restarting.version ? ` into ${restarting.version}` : ''}`;
-  }
-  if (!outageVisible) return null;
-  if (serverLost && (conn === 'reconnecting' || conn === 'offline')) {
-    return 'Server unreachable. Retrying';
-  }
-  if (conn === 'reconnecting') return 'Reconnecting…';
-  if (conn === 'offline') return 'Offline';
-  return null;
-}
-
 // Controls that require the host (composer send, voice note/call, new-chat
 // spawn) are disabled unless the WS is connected AND the host is online.
 export function hostControlsDisabled(conn: ConnectionState, daemon: HostLinkState): boolean {

@@ -12,7 +12,15 @@
 //
 // Exported for the test: stage({ repoRoot, desktopDir, buildServer, target }).
 
-const { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } = require('node:fs');
+const {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+} = require('node:fs');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
@@ -31,7 +39,8 @@ const wanted = (name, target = 'darwin-arm64') =>
  * them so it can run anywhere. The app runs on one, so the others are ~90 MB of
  * dead weight. Anything that is not an os-arch build (the wasm fallback) stays.
  */
-const SHARP_PLATFORM = /^(?:@img\+)?sharp-(?:libvips-)?((?:darwin|linux|linuxmusl|win32)-[a-z0-9]+)$/;
+const SHARP_PLATFORM =
+  /^(?:@img\+)?sharp-(?:libvips-)?((?:darwin|linux|linuxmusl|win32)-[a-z0-9]+)$/;
 
 /** Remove the sharp builds for platforms other than `target`; returns how many. */
 function pruneNativeModules(serverDir, target) {
@@ -95,7 +104,9 @@ function stage({ repoRoot, desktopDir, buildServer, target = targetFor() }) {
     throw new Error(`${hostOut} has no install.sh (the host installer build-host.mjs puts there).`);
   }
   if (carried === 0) {
-    throw new Error(`${hostOut} has no ${target} host build; the app would have no host to install.`);
+    throw new Error(
+      `${hostOut} has no ${target} host build; the app would have no host to install.`,
+    );
   }
 
   const release = buildServer(path.join(staged, 'server-build'));
@@ -107,12 +118,17 @@ function stage({ repoRoot, desktopDir, buildServer, target = targetFor() }) {
 
 function buildServerRelease(out) {
   const repoRoot = path.resolve(__dirname, '..', '..', '..');
-  execFileSync('node', [path.join(repoRoot, 'scripts', 'build-server.mjs'), `--out=${out}`, '--no-tarball'], {
-    cwd: repoRoot,
-    stdio: 'inherit',
-  });
+  execFileSync(
+    'node',
+    [path.join(repoRoot, 'scripts', 'build-server.mjs'), `--out=${out}`, '--no-tarball'],
+    {
+      cwd: repoRoot,
+      stdio: 'inherit',
+    },
+  );
   const dirs = readdirSync(out).filter((n) => n.startsWith('patch-server-'));
-  if (dirs.length !== 1) throw new Error(`expected one patch-server-* release in ${out}, found ${dirs.length}`);
+  if (dirs.length !== 1)
+    throw new Error(`expected one patch-server-* release in ${out}, found ${dirs.length}`);
   return path.join(out, dirs[0]);
 }
 

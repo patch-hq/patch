@@ -1,10 +1,9 @@
-// Tests for HostOfflineBanner, OfflineBanner, and ColumnDivider.
+// Tests for HostOfflineBanner and ColumnDivider.
 import { usePresenceStore } from '@patch/client';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup, screen } from '@testing-library/react';
 import { act } from 'react';
 import { HostOfflineBanner } from '../components/HostOfflineBanner.js';
-import { OfflineBanner } from '../components/OfflineBanner.js';
 import { ColumnDivider } from '../components/ColumnDivider.js';
 
 afterEach(() => {
@@ -39,25 +38,6 @@ describe('HostOfflineBanner', () => {
     render(<HostOfflineBanner />);
     expect(screen.getByTestId('daemon-offline-banner')).toBeTruthy();
     expect(screen.getByText(/No host is online/)).toBeTruthy();
-  });
-});
-
-describe('OfflineBanner', () => {
-  it('renders nothing when connected', () => {
-    usePresenceStore.setState({ connection: 'connected' });
-    const { container } = render(<OfflineBanner />);
-    expect(container.firstChild).toBeNull();
-  });
-
-  it('renders reconnecting banner when not connected', () => {
-    usePresenceStore.setState({
-      connection: 'reconnecting',
-      everConnected: true,
-      failedAttempts: 1,
-    });
-    render(<OfflineBanner />);
-    expect(screen.getByTestId('offline-banner')).toBeTruthy();
-    expect(screen.getByText('Reconnecting…')).toBeTruthy();
   });
 });
 
@@ -121,17 +101,5 @@ describe('ColumnDivider', () => {
     render(<ColumnDivider side="left" width={100} onResize={() => {}} />);
     const el = screen.getByRole('separator');
     expect(el.getAttribute('aria-orientation')).toBe('vertical');
-  });
-});
-
-describe('restart banners', () => {
-  it('hides Diagnose while the server is restarting', () => {
-    usePresenceStore.setState({
-      connection: 'reconnecting',
-      everConnected: true,
-      restarting: { version: '1.2.3', at: 1 },
-    });
-    render(<OfflineBanner />);
-    expect(screen.queryByTestId('offline-diagnose')).toBeNull();
   });
 });

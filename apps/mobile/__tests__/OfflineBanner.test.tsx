@@ -8,8 +8,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { renderRN, hasText, findHost, byTestId } from './testUtils/render';
 import { OfflineBanner } from '../src/components/OfflineBanner';
 import { useUiStore } from '../src/stores/uiStore';
-import { useOutageStore } from '../src/stores/outageStore';
-import { usePresenceStore } from '@patch/client';
+import { useOutageStore, usePresenceStore } from '@patch/client';
 
 afterEach(() => {
   usePresenceStore.setState({ connection: 'connecting' });

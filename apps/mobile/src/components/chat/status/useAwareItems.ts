@@ -19,8 +19,7 @@ import {
   providerLabelForModel,
 } from '@patch/wire';
 import { useUiStore } from '../../../stores/uiStore';
-import { type ChatRow, usePreferencesStore } from '@patch/client';
-import { useOfflineBanner } from '../../OfflineBanner';
+import { type ChatRow, useConnectionBanner, usePreferencesStore } from '@patch/client';
 import type { StatusItem } from './types';
 
 function usePermissionItem(row: ChatRow | undefined, onReview: () => void): StatusItem | null {
@@ -41,7 +40,7 @@ function usePermissionItem(row: ChatRow | undefined, onReview: () => void): Stat
 }
 
 function useOfflineItem(): StatusItem | null {
-  const banner = useOfflineBanner();
+  const banner = useConnectionBanner();
   const diagnose = useUiStore((s) => s.setDiagnosticsOpen);
   if (banner === null) return null;
   return {

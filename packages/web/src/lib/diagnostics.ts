@@ -11,14 +11,13 @@
 // 401 = credential rejected). We read the response instead of losing it in an
 // exception.
 
-import { usePresenceStore } from '@patch/client';
+import { type CheckId, usePresenceStore } from '@patch/client';
 import { loadCredential, decodeSurfaceClaims } from './credential.js';
 import { BUILD_INFO } from './buildInfo.js';
 import { wireCompatStats } from '@patch/wire';
 import { serverOrigin, serverUrl } from './serverOrigin.js';
 
 export type CheckStatus = 'pass' | 'fail';
-export type CheckId = 'credential' | 'server' | 'agent' | 'websocket' | 'protocol';
 
 export interface DiagnosticCheck {
   id: CheckId;

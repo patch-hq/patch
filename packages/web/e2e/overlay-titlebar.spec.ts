@@ -266,10 +266,10 @@ const BANNERS: {
         p.noteWsOpen('ws://harness');
         p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
         p.setConnection('reconnecting');
-        // The banner shows once a dial has failed.
+        // The banner shows once the outage has outlasted the grace.
         (
-          window as unknown as { __presenceStore: { setState: (s: unknown) => void } }
-        ).__presenceStore.setState({ failedAttempts: 1 });
+          window as unknown as { __outageStore: { setState: (s: unknown) => void } }
+        ).__outageStore.setState({ outageVisible: true });
       }),
   },
   {
@@ -282,8 +282,8 @@ const BANNERS: {
         // CLOSE_SERVER_RESTARTING (spec/12): the server announced it is going.
         store.setState({
           everConnected: true,
-          failedAttempts: 1,
           connection: 'reconnecting',
+          restarting: { version: null, at: Date.now() },
           lastClose: { code: 4503, reason: 'server restarting', at: Date.now() },
         });
       }),
@@ -360,10 +360,10 @@ test('the top row does not move when a banner appears or goes', async ({ page })
     p.noteWsOpen('ws://harness');
     p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
     p.setConnection('reconnecting');
-    // The banner shows once a dial has failed.
+    // The banner shows once the outage has outlasted the grace.
     (
-      window as unknown as { __presenceStore: { setState: (s: unknown) => void } }
-    ).__presenceStore.setState({ failedAttempts: 1 });
+      window as unknown as { __outageStore: { setState: (s: unknown) => void } }
+    ).__outageStore.setState({ outageVisible: true });
   });
   await expect(page.getByTestId('offline-banner')).toBeVisible();
   const during = (await page.getByTestId('sidebar-collapse').boundingBox())!;

@@ -119,7 +119,8 @@ app.whenReady().then(async () => {
     );
     overlay = r.win;
     steps['voice-overlay-loads'] = { url: r.url };
-    if (!/\/voice-overlay(\?|$)/.test(r.url)) errors.push(`overlay url ${r.url} not /voice-overlay`);
+    if (!/\/voice-overlay(\?|$)/.test(r.url))
+      errors.push(`overlay url ${r.url} not /voice-overlay`);
   } catch (e) {
     steps['voice-overlay-loads'] = false;
     errors.push(`overlay: ${e.message}`);

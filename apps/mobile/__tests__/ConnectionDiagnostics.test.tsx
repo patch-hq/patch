@@ -5,7 +5,7 @@
 // (no data / server down / host down / credential rejected / Settings →
 // Host pointed at the wrong host) nor gives them anything to report.
 
-import { usePresenceStore } from '@patch/client';
+import { configureConnection, usePresenceStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
@@ -31,6 +31,9 @@ import { routerMock } from './stubs/expo-router';
 import { space } from '../src/lib/theme';
 import { __setSafeAreaInsets } from './stubs/safe-area-context';
 import { __lastCopied, __setFail, __resetClipboard } from './stubs/expo-clipboard';
+import { mobileConnectionPlatform } from '../src/connection/platform';
+
+configureConnection(mobileConnectionPlatform);
 
 vi.mock('../src/api/ws', () => ({ getWs: vi.fn() }));
 
