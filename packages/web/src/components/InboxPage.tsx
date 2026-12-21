@@ -3,10 +3,10 @@
 // to the agent so nobody has to open the chat) and reports from jobs. A card
 // stays until it is ticked off; answering a question ticks it.
 
+import { relativeTime } from '@patch/client';
 import type { JSX } from 'react';
 import { Check } from 'lucide-react';
 import { useInboxStore, type InboxCard } from '../stores/inboxStore.js';
-import { relativeTime } from '../lib/relativeTime.js';
 import { Markdown } from './Markdown.js';
 
 function Card({ card }: { card: InboxCard }): JSX.Element {

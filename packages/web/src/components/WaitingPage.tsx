@@ -7,10 +7,15 @@ import type { JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { api } from '../api/rest.js';
-import { useChatRows, useExperimental, formatWakeCountdown, useNow } from '@patch/client';
+import {
+  useChatRows,
+  useExperimental,
+  formatWakeCountdown,
+  useNow,
+  relativeTime,
+} from '@patch/client';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import { deriveWaiting, type WaitingRow } from '../lib/waiting.js';
-import { relativeTime } from '../lib/relativeTime.js';
 import { OpenableButton } from './OpenableLink.js';
 import { DecisionDeck, type DeckEntry } from './DecisionCards.js';
 

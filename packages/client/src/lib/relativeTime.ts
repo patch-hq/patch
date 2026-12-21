@@ -1,7 +1,5 @@
-// One relative-time format, shared by the jobs list and the version panel.
-//
-// Extracted from JobsRoute because the version panel leans on exactly the
-// same property: a column that stays RELATIVE for every row never switches to an
+// The one relative-time format, for every surface. A column that stays RELATIVE for every
+// row never switches to an absolute date partway down, which the version panel relies on: a column that stays RELATIVE for every row never switches to an
 // absolute date partway down, so "deployed 8d ago" sitting next to "started 2h
 // ago" reads as the discrepancy it is. That contrast is the whole diagnostic — an
 // absolute date on one row would bury it.
@@ -14,18 +12,26 @@ export interface RelativeTimeOptions {
   futureLabel?: string;
   /** Injected for deterministic tests. */
   now?: number;
+  /** `ago` reads `5m ago`, `compact` reads `5m` (`now` under a minute) for a row's narrow slot. */
+  style?: 'ago' | 'compact';
 }
+
+const STEPS: readonly (readonly [limit: number, unit: number, suffix: string])[] = [
+  [3_600_000, 60_000, 'm'],
+  [86_400_000, 3_600_000, 'h'],
+  [7 * 86_400_000, 86_400_000, 'd'],
+  [30 * 86_400_000, 7 * 86_400_000, 'w'],
+  [365 * 86_400_000, 30 * 86_400_000, 'mo'],
+  [Infinity, 365 * 86_400_000, 'y'],
+];
 
 export function relativeTime(ms: number, opts: RelativeTimeOptions = {}): string {
   const delta = (opts.now ?? Date.now()) - ms;
   if (delta < 0) return opts.futureLabel ?? 'scheduled';
-  if (delta < 60_000) return 'just now';
-  if (delta < 3_600_000) return `${Math.floor(delta / 60_000)}m ago`;
-  if (delta < 86_400_000) return `${Math.floor(delta / 3_600_000)}h ago`;
-  if (delta < 7 * 86_400_000) return `${Math.floor(delta / 86_400_000)}d ago`;
-  if (delta < 30 * 86_400_000) return `${Math.floor(delta / (7 * 86_400_000))}w ago`;
-  if (delta < 365 * 86_400_000) return `${Math.floor(delta / (30 * 86_400_000))}mo ago`;
-  return `${Math.floor(delta / (365 * 86_400_000))}y ago`;
+  const compact = opts.style === 'compact';
+  if (delta < 60_000) return compact ? 'now' : 'just now';
+  const [, unit, suffix] = STEPS.find(([limit]) => delta < limit)!;
+  return `${Math.floor(delta / unit)}${suffix}${compact ? '' : ' ago'}`;
 }
 
 /**

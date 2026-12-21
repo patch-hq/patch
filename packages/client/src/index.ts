@@ -12,6 +12,8 @@ export * from './lib/questionAnswers.js';
 export * from './lib/slashParsers.js';
 export * from './lib/useQuestionActivity.js';
 export * from './lib/usage.js';
+export * from './lib/relativeTime.js';
+export * from './lib/duration.js';
 export * from './lib/useLinkWait.js';
 export * from './lib/usePendingConfirm.js';
 export * from './stores/modelCatalogStore.js';

@@ -5,7 +5,7 @@
 // obvious at a glance, and an absolute date on one row would bury the contrast.
 
 import { describe, it, expect } from 'vitest';
-import { relativeIso, relativeTime } from '../lib/relativeTime.js';
+import { relativeIso, relativeTime } from '../src/index.js';
 
 const NOW = Date.parse('2026-07-28T12:00:00.000Z');
 const ago = (ms: number): number => NOW - ms;
@@ -62,5 +62,14 @@ describe('relativeIso', () => {
 
   it('treats a future ISO instant as clock skew', () => {
     expect(relativeIso('2026-07-28T12:00:30.000Z', { now: NOW })).toBe('just now');
+  });
+});
+
+describe('relativeTime compact style', () => {
+  it('drops the suffix for a narrow slot', () => {
+    expect(relativeTime(ago(10_000), { now: NOW, style: 'compact' })).toBe('now');
+    expect(relativeTime(ago(5 * 60_000), { now: NOW, style: 'compact' })).toBe('5m');
+    expect(relativeTime(ago(2 * 3_600_000), { now: NOW, style: 'compact' })).toBe('2h');
+    expect(relativeTime(ago(3 * 86_400_000), { now: NOW, style: 'compact' })).toBe('3d');
   });
 });
