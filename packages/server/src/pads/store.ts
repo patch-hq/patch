@@ -49,6 +49,22 @@ export type ChangeKind = (typeof KINDS)[number];
 const FOLDS: ChangeKind[] = ['move', 'resize', 'text'];
 const COLOR = /^#[0-9a-f]{6}$/i;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
+// The id a device chooses for a change or a batch, so sending it twice lands once.
+const DEVICE_ID_RE = /^[0-9a-f]{12}$/;
+
+export function deviceId(input: unknown): string | undefined {
+  if (input === undefined) return undefined;
+  if (typeof input !== 'string' || !DEVICE_ID_RE.test(input))
+    throw new PadError(400, 'id must be 12 hex characters');
+  return input;
+}
+
+/** A change by its own id, or by the id of one that was folded into it. */
+function findChange(pad: PadRecord, id: string): Change | undefined {
+  return pad.changes.find(
+    (c) => c.id === id || (c['absorbed'] as string[] | undefined)?.includes(id),
+  );
+}
 
 export function validId(id: unknown): id is string {
   return typeof id === 'string' && ID_RE.test(id);
@@ -248,6 +264,9 @@ export class PadStore {
   addChange(id: string, input: unknown): Change {
     const pad = this.mustGet(id);
     const change = validateChange(input);
+    const clientId = deviceId((input as Record<string, unknown>)['id']);
+    const known = clientId && findChange(pad, clientId);
+    if (known) return known;
     if (FOLDS.includes(change.kind)) {
       const prior = pad.changes.find(
         (c) =>
@@ -266,13 +285,19 @@ export class PadStore {
           id: prior.id,
           createdAt: prior.createdAt,
           updatedAt: Date.now(),
+          ...(clientId && { absorbed: [...(prior['absorbed'] ?? []), clientId] }),
         });
         this.save(pad);
         this.journal(id, 'update', prior);
         return prior;
       }
     }
-    const full: Change = { ...change, id: newHex(), status: 'pending', createdAt: Date.now() };
+    const full: Change = {
+      ...change,
+      id: clientId ?? newHex(),
+      status: 'pending',
+      createdAt: Date.now(),
+    };
     pad.changes.push(full);
     this.save(pad);
     this.journal(id, 'add', full);
@@ -281,7 +306,7 @@ export class PadStore {
 
   updateChange(id: string, changeId: string, patch: Record<string, unknown>): Change {
     const pad = this.mustGet(id);
-    const c = pad.changes.find((x) => x.id === changeId);
+    const c = findChange(pad, changeId);
     if (!c) throw new PadError(404, `no change "${changeId}"`);
     if (c.status !== 'pending') throw new PadError(409, 'only a pending change can be edited');
     // The same rules `validateChange` applies on the way in: a wrong-typed value
@@ -315,23 +340,23 @@ export class PadStore {
 
   removeChange(id: string, changeId: string): void {
     const pad = this.mustGet(id);
-    const i = pad.changes.findIndex((x) => x.id === changeId);
-    if (i < 0) throw new PadError(404, `no change "${changeId}"`);
-    const target = pad.changes[i] as Change;
+    const target = findChange(pad, changeId);
+    // Already gone: a repeated delete is the same delete.
+    if (!target) return;
     if (target.status !== 'pending')
       throw new PadError(409, 'only a pending change can be removed');
-    pad.changes.splice(i, 1);
+    pad.changes.splice(pad.changes.indexOf(target), 1);
     this.save(pad);
     this.journal(id, 'remove', target);
   }
 
   /** Start a batch of every pending change. Nothing is marked sent until `commitBatch`. */
-  openBatch(id: string): { pad: PadRecord; batch: Batch; pending: Change[] } {
+  openBatch(id: string, batchId = newHex()): { pad: PadRecord; batch: Batch; pending: Change[] } {
     const pad = this.mustGet(id);
     const pending = pad.changes.filter((c) => c.status === 'pending');
     if (pending.length === 0) throw new PadError(400, 'nothing to send');
     const batch: Batch = {
-      id: newHex(),
+      id: batchId,
       sentAt: Date.now(),
       changeIds: pending.map((c) => c.id),
       status: 'sending',

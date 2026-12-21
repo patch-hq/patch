@@ -88,8 +88,8 @@
           <h2>Changes</h2>
           <button class="close" id="panelClose" aria-label="Close">✕</button>
         </div>
+        <ol class="pending held" id="held"></ol>
         <ol class="pending" id="pending"></ol>
-        <p class="err" id="sendErr" hidden></p>
         <button class="send" id="send" disabled>Send</button>
         <h3 class="hist-title" id="histTitle" hidden>Sent</h3>
         <ol class="history" id="history"></ol>
@@ -131,6 +131,7 @@
       </div>
     </div>
     <div class="toast" id="toast"></div>
+    <script src="queue.js"></script>
     <script src="editor.js"></script>
   </body>
 </html>
