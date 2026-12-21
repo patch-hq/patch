@@ -23,7 +23,8 @@ const { WebSocket, WebSocketServer } = createRequire(new URL('../packages/host/'
 );
 
 const claims = { accountId: 'acct', surfaceId: 'surf' };
-const token = `${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
+const header = Buffer.from(JSON.stringify({ alg: 'EdDSA' })).toString('base64url');
+const token = `${header}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.sig`;
 
 test('the session start frame decodes as the host decodes it', () => {
   const frame = sessionStartFrame({ minted: { sessionId: 's1', token }, claims, chatId: 'c1' });

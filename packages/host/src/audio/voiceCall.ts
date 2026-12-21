@@ -231,11 +231,17 @@ export class VoiceCall<A extends EngineAdapter = EngineAdapter> implements Voice
     });
   }
 
-  /** Wait for the provider to confirm its setup (`setupDone`, or `setupFailed`). */
+  /**
+   * Wait for the provider to confirm its setup (`setupDone`, or `setupFailed`). The
+   * provider can refuse before the engine reaches its `await` (while the chat is
+   * read), so the promise is marked handled here; the engine's await still gets the error.
+   */
   awaitSetup(): Promise<void> {
-    return new Promise((resolve, reject) => {
+    const configured = new Promise<void>((resolve, reject) => {
       this.setupWaiter = { resolve, reject };
     });
+    configured.catch(() => undefined);
+    return configured;
   }
 
   setupDone(): void {
