@@ -8,6 +8,7 @@ const question = (requestId: string, seq: number) =>
     chatId: 'c',
     requestId,
     seq,
+    branchId: 'main',
     request: { tool: 'AskUserQuestion', input: {} },
   }) as never;
 const answer = (requestId: string) =>

@@ -4,6 +4,7 @@ import type { ConnectedSurface } from '../areas/connections.js';
 import type { Logger } from 'pino';
 import type { ChatState } from '../chat-state.js';
 import type { RecordStore } from '../record-store.js';
+import { onSurfaceTrack } from '../surface-entry.js';
 import { branchesEventOf } from '../chat-row.js';
 import { pendingRequests } from '../pending-requests.js';
 import type { QueueTracker } from '../queue-tracker.js';
@@ -100,19 +101,19 @@ export class ChatHistory {
    */
   private async send(conn: ConnectedSurface, ask: HistoryAsk): Promise<number> {
     const row = await this.deps.chatState.open(ask.chatId);
-    if (row === undefined) throw new Error(`history asked of unknown chat ${ask.chatId}`);
-    const branchId = ask.branchId ?? row.activeBranchId;
+    // A chat the server holds no row of has no branches to read by.
+    const track = row && { branches: row.branches, branchId: ask.branchId ?? row.activeBranchId };
     const [page, pending] = await Promise.all([
       this.deps.records.page(ask.chatId, {
         ...(ask.after !== undefined ? { after: ask.after } : {}),
         ...(ask.before !== undefined ? { before: ask.before } : {}),
         limit: ask.limit ?? HISTORY_PAGE_DEFAULT,
-        track: { branches: row.branches, branchId },
+        ...(track ? { track } : {}),
       }),
-      pendingRequests(this.deps.records, ask.chatId, row, branchId),
+      pendingRequests(this.deps.records, ask.chatId, row, track?.branchId),
     ]);
     // Before the history, so a surface knows the active branch when it folds the pending requests.
-    conn.socket.send(encode(branchesEventOf(row)));
+    if (row) conn.socket.send(encode(branchesEventOf(row)));
     conn.socket.send(
       encode({
         type: 'chat.history',
@@ -122,7 +123,7 @@ export class ChatHistory {
         entries: page.entries,
         more: page.more,
         through: page.through,
-        pending,
+        pending: row ? pending.map((r) => onSurfaceTrack(r, row.activeBranchId)) : pending,
         queued: this.deps.queueTracker?.snapshot(ask.chatId) ?? [],
         turnEnds: page.turnEnds,
       }),

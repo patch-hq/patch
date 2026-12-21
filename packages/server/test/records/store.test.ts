@@ -144,6 +144,7 @@ describe('RecordStore.page', () => {
         chatId: 'c',
         requestId,
         seq,
+        branchId: 'main',
         request: { tool: 'AskUserQuestion' },
       }) as never;
     const answer = (requestId: string) =>
@@ -170,13 +171,14 @@ describe('RecordStore.page', () => {
     expect(await types({ before: 2, limit: 10 })).toEqual(['chat.message:0']);
   });
 
-  it("fixes an unnamed question's branch when it is written, so a read never looks for it", async () => {
+  it('places a question on the branch it names', async () => {
     const { store } = await openStore();
     const ask = {
       type: 'chat.permission_request',
       chatId: 'c',
       requestId: 'q',
       seq: 2,
+      branchId: 'edit',
       request: { tool: 'AskUserQuestion' },
     };
     await store.append([message('c', 0), message('c', 1, { branchId: 'edit' }), ask as never]);
@@ -302,6 +304,7 @@ describe("replaying a chat's jsonl lines", () => {
         seq: 1,
         request: { tool: 'AskUserQuestion' },
       },
+      branchId: 'main',
     },
     { answer: { type: 'chat.permission_response', chatId: 'c', requestId: 'r' } },
     { reach: 5 },

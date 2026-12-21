@@ -21,8 +21,10 @@ const row = {
   folder: '/work/c1',
   name: null,
   status: 'active',
-  branches: [],
-  activeBranchId: null,
+  branches: [
+    { branchId: 'c1-b0', parentBranchId: null, forkFromSeq: null, label: 'main', createdAt: 0 },
+  ],
+  activeBranchId: 'c1-b0',
   chatStatus: { state: 'idle' },
   statusItems: [],
   goalSet: null,

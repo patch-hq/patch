@@ -72,7 +72,7 @@ describe('watching a chat', () => {
     await vi.waitFor(() => expect(seqs(sent)).toEqual([3]));
     const history_ = sent.find((e) => e.type === 'chat.history') as { entries: unknown[] };
     expect(history_.entries).toHaveLength(3);
-    expect(sent[0]!.type).toBe('chat.history');
+    expect(sent.map((e) => e.type).slice(0, 2)).toEqual(['chat.branches', 'chat.history']);
     expect(history.divert(conn, 'c', live(4))).toBe(false);
   });
 
