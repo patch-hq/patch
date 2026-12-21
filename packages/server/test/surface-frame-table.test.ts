@@ -35,7 +35,6 @@ const ACCEPTED_SURFACE_FRAMES = [
   'chat.permission_response',
   'chat.continue_request',
   'chat.stop_request',
-  'chat.tool_cancel_request',
   'chat.resume_now_request',
   'chat.branch_switch_request',
   'chat.branch_rename_request',

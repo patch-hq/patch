@@ -282,7 +282,7 @@ A chat's status is decided by the server alone, from the facts its host reports,
 
 ## Stopping
 
-`patch chats stop <id>` calls interrupts the turn through the adapter (in-flight tool calls and the model turn). Chat metadata is retained; a later message resumes the chat's provider session automatically. A stop ends the turn for the cause `stopped`, stating `stoppedBy` (`user` for the surface's Stop, `other` for everything else that stops a chat: a manager, an agent, the CLI, a guard, an archive); only a stop by the user holds the chat's goal until the next turn starts and draws a "Stopped" line (`02-host.md` § Turn control). The stopped turn raises no completion notification (`09-notifications.md` § A turn the user stopped).
+`patch chats stop <id>` calls interrupts the turn through the adapter (in-flight tool calls and the model turn). Chat metadata is retained; a later message resumes the chat's provider session automatically. A stop ends the turn for the cause `stopped`, stating `stoppedBy` (`user` for the surface's Stop, `other` for everything else that stops a chat: a manager, an agent, the CLI, a guard, an archive); only a stop by the user holds the chat's goal until the next turn starts and draws a "Stopped" line (`02-host.md` § Turn control). The stopped turn raises no completion notification (`09-notifications.md` § A turn the user stopped). Stop reaches this chat's turn and the tool calls in flight in it, and nothing else: wakes, timers, watches, processes the chat left running, other chats and other agents are untouched, each with its own stop. There is no per-command cancel; Stop is the only way to end a running command.
 
 ## Message queueing
 

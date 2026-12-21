@@ -10,13 +10,11 @@ import {
 import {
   ToolDisclosure,
   boxTime,
-  requestToolCancel,
   toolRowOpen,
   type ToolBoxState,
 } from '../../../components/ToolDisclosure.js';
 import { chatNameOf, isQuestionTool } from '../timelineShared.js';
 import { ToolCall } from './ToolCall.js';
-import { rendererFor } from './toolRenderers.js';
 
 // A run of tool calls and results is one line: the host's AI summary once the run closes, otherwise a count by kind.
 export const ToolGroup = memo(
@@ -70,9 +68,6 @@ export const ToolGroup = memo(
         source={liveCall ? toolCallSummary(liveCall.tool, liveCall.toolArgs, chatNameOf) : sources}
         time={boxTime(calls[0]?.startedAt)}
         {...(runningCall ? { runningSince: { at: runningCall.startedAt, turn: turnSince } } : {})}
-        {...(rendererFor(runningCall?.tool)?.cancellable && runningCall?.callId
-          ? { onCancel: () => requestToolCancel(chatId, runningCall.callId!) }
-          : {})}
         {...(aiError !== undefined ? { failedReason: aiError } : {})}
         attrs={{
           'data-count': calls.length,
