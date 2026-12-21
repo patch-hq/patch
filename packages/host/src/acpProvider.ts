@@ -44,6 +44,8 @@ export function acpProvider(o: {
       return credentialOutcome(
         o.state.chooser.choose({
           scope: `acp:${agent.id}`,
+          model,
+          chosen: turn?.chosenAccountId,
           pin: turn?.preferredAccountId,
           sessionAccount: turn?.sessionAccountId,
           starting: turn !== undefined && turn.check !== true,

@@ -117,7 +117,6 @@ export class TrackRunner {
     return {
       chatId: this.o.chatId,
       ...(this.track !== undefined ? { track: this.track } : {}),
-      provider: this.host.chatState.harnessOf(this.o.chatId) as RunRequest['provider'],
       model: chat.model,
       folder: chat.folder,
       ...(chat.preferredAccountId !== undefined
@@ -175,7 +174,7 @@ export class TrackRunner {
         : wait.reason.kind === 'signedOut'
           ? wait.reason.accountId
           : undefined;
-    if (account !== undefined) this.host.availability.accounts.forgetMarks([account]);
+    if (account !== undefined) this.host.availability.forgetMarks([account]);
     this.kick();
     return true;
   }
@@ -199,7 +198,8 @@ export class TrackRunner {
     this.deaths = 0;
     this.went = undefined;
     const accountId = this.host.accounts.ranOn.get(this.key);
-    if (accountId !== undefined) this.host.availability.accounts.noteWorked({ id: accountId });
+    if (accountId !== undefined)
+      this.host.availability.worked(accountId, this.host.chatState.get(this.o.chatId)?.model);
   }
 
   /** The agent's process went. True when the turn is carried on by a new one, false when it has gone too often. */
@@ -266,14 +266,16 @@ export class TrackRunner {
           });
         },
       },
-      signedOut: (message) => {
+      rejected: (message) => {
         const traits = harnessTraitsForModel(chat?.model);
+        const rejection = traits.credentialRejection!;
         host.events.emit({
           type: 'host.unauthenticated',
           hostId: host.opts.hostId,
           backendId: traits.backendId,
-          reason: traits.credentialRejection?.reason(message) ?? message,
+          reason: rejection.reason(message),
         });
+        return { code: rejection.code, message: rejection.message(host.opts.hostId) };
       },
     });
     if (verdict.kind === 'quiet') return undefined;

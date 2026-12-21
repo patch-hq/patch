@@ -2,7 +2,6 @@ import { AccountChooser, AccountDirectory } from './accounts/accountChoice.js';
 import type { AccountState } from './accounts/accountState.js';
 import { AccountLedger } from './accounts/ledger.js';
 import {
-  AccountAvailability,
   createAvailability,
   HostAvailability,
   ProviderReachability,
@@ -73,7 +72,10 @@ export function withAvailability(
   } as unknown as ProviderAdapter;
   const adapters = { claude: adapter, codex: adapter, acp: adapter } as unknown as ProviderAdapters;
   const availability = createAvailability({
-    accounts: new AccountAvailability(state, adapters, accountService),
+    chooser: state.chooser,
+    directory: state.directory,
+    ledger: state.ledger,
+    accounts: accountService,
     reachability: new ProviderReachability({
       isLinkOnline: () => true,
       reachable: o.reachable ?? (async () => true),

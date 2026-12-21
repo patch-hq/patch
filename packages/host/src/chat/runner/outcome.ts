@@ -41,7 +41,7 @@ export interface JudgeFacts {
   ranOn: string | undefined;
   stopStated: boolean;
   historyFailure: Error | undefined;
-  availability: Pick<Availability, 'accounts' | 'reachability'>;
+  availability: Pick<Availability, 'noteRefusal' | 'reachability'>;
   /** Q1 asked again for this turn. */
   ask(): Promise<RunAnswer>;
   /** The answer the attempt started on. */
@@ -51,8 +51,8 @@ export interface JudgeFacts {
     /** The provider can no longer resume it: the chat has none from here on. */
     forget(): void;
   };
-  /** The credential was refused: Settings is told. */
-  signedOut(message: string): void;
+  /** The credential was refused: Settings is told, and the chat is told in its own words. */
+  rejected(message: string): { code: ChatErrorCode; message: string };
 }
 
 const sameGo = (a: RunAnswer, b: RunAnswer): boolean =>
@@ -90,13 +90,12 @@ export async function judge(err: unknown, f: JudgeFacts): Promise<Verdict> {
   const limit = err instanceof TurnFailedError ? err.limit : undefined;
   if (statedLimitOf(limit) !== undefined || isAccountExhausted(limit)) {
     if (f.ranOn === undefined) return ends('sdk_error');
-    f.availability.accounts.noteRefusal({ id: f.ranOn }, f.model, { limit, message });
+    f.availability.noteRefusal(f.ranOn, f.model, { limit, message });
     return handedOff();
   }
-  if (traits.credentialRejection?.matches(message) && f.ranOn !== undefined) {
-    f.availability.accounts.noteCredentialRejected({ id: f.ranOn }, message);
-    f.signedOut(message);
-    return handedOff();
+  if (traits.credentialRejection?.matches(message)) {
+    const said = f.rejected(message);
+    return { kind: 'ends', code: said.code, message: said.message };
   }
   if (err instanceof PermissionModeDowngradedError) return ends('permission_mode_downgraded');
   if (traits.sessionLost(err)) {

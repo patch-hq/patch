@@ -33,7 +33,6 @@ export type WaitAnswer = Extract<RunAnswer, { kind: 'wait' }>;
 export interface RunRequest {
   chatId: string;
   track?: string;
-  provider: 'claude' | 'codex' | 'acp';
   model: string | undefined;
   /** The chat's working folder. */
   folder: string;

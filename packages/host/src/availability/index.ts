@@ -1,15 +1,17 @@
 // Q1 — "can this model run right now?" — answered from three owners that each learn their own facts:
-// accounts (the host's account ledger and chooser), provider reachability and host state. `canRun`
-// only reads; `onChange` fires when any answer may have changed.
-//
-// The accounts owner here is a stand-in over `accounts/accountChoice.ts` and the ledger, until the
-// availability layer proper lands on top of them. The runner depends only on the shapes below.
+// accounts (the ledger, through the chooser), provider reachability (failures and answers) and the host
+// (wake, folder). `canRun` only reads; `onChange` fires when any answer may have changed.
 
-import { isEndpointModel, type TurnLimit } from '@patch/wire';
-import { waitText } from '../accounts/accountChoice.js';
-import type { AccountState } from '../accounts/accountState.js';
-import { isAccountExhausted, recordRefusal, type RefusalFacts } from '../accounts/refusal.js';
 import { harnessTraitsForModel } from '../harnesses.js';
+import { isEndpointModel } from '@patch/wire';
+import {
+  waitText,
+  type AccountChooser,
+  type AccountDirectory,
+  type Wait,
+} from '../accounts/accountChoice.js';
+import type { AccountLedger } from '../accounts/ledger.js';
+import { isAccountExhausted, recordRefusal, type RefusalFacts } from '../accounts/refusal.js';
 import {
   adapterForModel,
   type AccountService,
@@ -29,179 +31,116 @@ export interface Availability {
   canRun(req: RunRequest): Promise<RunAnswer>;
   /** The credential a turn starts under on the account `canRun` answered `go` with. */
   credentialFor(req: RunRequest, accountId: string | undefined): Promise<CredentialResult>;
-  /** What readings add to a limit wait, read when the wait is shown: utilisation and routing. */
-  limitDetail(model: string | undefined, accountId: string | undefined): Partial<TurnLimit>;
   onChange(listener: () => void): () => void;
-  readonly accounts: AccountAvailability;
+  /** A turn was refused on this account: the one place that is recorded. False when it was already known. */
+  noteRefusal(
+    accountId: string,
+    model: string | undefined,
+    refusal: { limit?: RefusalFacts | undefined; message: string },
+  ): boolean;
+  /** A turn completed on this account and model: whatever stopped them there is lifted. */
+  worked(accountId: string, model: string | undefined): void;
+  /** A person asked to try again: one real attempt is allowed, and a refusal marks it afresh. */
+  forgetMarks(accountIds: readonly string[]): void;
   readonly reachability: ProviderReachability;
 }
 
-/** What the runner tells the accounts owner, and the one place a refusal is recorded. */
-export class AccountAvailability {
-  readonly #rejected = new Map<string, string>();
-  readonly #listeners = new Set<() => void>();
-
-  constructor(
-    private readonly state: AccountState,
-    private readonly adapters: ProviderAdapters,
-    private readonly service: Pick<AccountService, 'limitInfo' | 'routing'>,
-  ) {
-    state.ledger.onChange(() => this.#fire());
-    state.ledger.onLift(() => this.#fire());
-  }
-
-  onChange(listener: () => void): () => void {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  }
-
-  #fire(): void {
-    for (const l of [...this.#listeners]) l();
-  }
-
-  /** The turn was refused on this account: false when the ledger already knew. */
-  noteRefusal(
-    account: { id: string },
-    model: string | undefined,
-    refusal: { limit?: RefusalFacts | undefined; message: string },
-  ): boolean {
-    const provider = adapterForModel(this.adapters, model);
-    const recorded = recordRefusal(
-      this.state.ledger,
-      account.id,
-      refusal.message,
-      refusal.limit,
-      provider.unstatedResetHoldMs,
-    );
-    if (recorded) provider.refused?.(account.id);
-    return recorded;
-  }
-
-  /** The credential was refused: the account waits for a sign-in. */
-  noteCredentialRejected(account: { id: string }, message: string): void {
-    this.#rejected.set(account.id, message);
-    this.#fire();
-  }
-
-  noteSignedIn(accountId: string): void {
-    if (this.#rejected.delete(accountId)) this.#fire();
-  }
-
-  /** A turn completed on the account: what stopped it there is lifted, a spending cap aside. */
-  noteWorked(account: { id: string }): void {
-    this.noteSignedIn(account.id);
-    if (this.state.ledger.get(account.id)?.kind !== 'cap') this.state.ledger.clear(account.id);
-  }
-
-  /** A person asked to try again: one real attempt is allowed, and a refusal marks it afresh. */
-  forgetMarks(accountIds: readonly string[]): void {
-    for (const id of accountIds) {
-      this.#rejected.delete(id);
-      if (this.state.ledger.get(id)?.kind !== 'cap') this.state.ledger.clear(id);
-    }
-  }
-
-  limitDetail(model: string | undefined, accountId: string | undefined): Partial<TurnLimit> {
-    const info = this.service.limitInfo(accountId);
-    const routing = this.service.routing(model);
-    return {
-      ...(info?.utilization !== undefined ? { utilization: info.utilization } : {}),
-      ...(info?.scope !== undefined ? { scope: info.scope } : {}),
-      ...(info?.overageBlocked !== undefined ? { overageBlocked: info.overageBlocked } : {}),
-      ...(routing !== undefined ? { routing } : {}),
-    };
-  }
-
-  /** Which account a request would run on now, or why none can. */
-  answer(req: RunRequest): RunAnswer {
-    if (isEndpointModel(req.model)) return { kind: 'go', accountId: undefined };
-    const scope = adapterForModel(this.adapters, req.model).accountScope(req.model);
-    const held = this.state.directory.held(scope);
-    if (held.length === 0) return { kind: 'go', accountId: undefined };
-    const usable =
-      req.pinnedAccountId !== undefined
-        ? held.filter((a) => a.id === req.pinnedAccountId)
-        : held.filter((a) => a.auto !== false);
-    const rejected = usable.filter((a) => this.#rejected.has(a.id));
-    if (usable.length > 0 && rejected.length === usable.length) {
-      const first = rejected[0]!;
-      return {
-        kind: 'wait',
-        reason: {
-          kind: 'signedOut',
-          backend: scope,
-          text: this.#rejected.get(first.id)!,
-          accountId: first.id,
-        },
-      };
-    }
-    const choice = this.state.chooser.choose({
-      scope,
-      pin: req.pinnedAccountId,
-      sessionAccount: req.preferredAccountId,
-      accepts: (a) => !this.#rejected.has(a.id),
-    });
-    if ('account' in choice) return { kind: 'go', accountId: choice.account.id };
-    if ('waitingOn' in choice) {
-      const w = choice.waitingOn;
-      const text = waitText(w);
-      return {
-        kind: 'wait',
-        reason: {
-          kind: 'limit',
-          text,
-          needsPerson: w.kind === 'out',
-          capped: w.kind === 'cap',
-          limit: {
-            accountId: w.accountId,
-            accountLabel: w.label,
-            scope: 'unknown',
-            ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
-            message: text,
-          },
-        },
-        ...(w.resetsAt !== undefined ? { until: w.resetsAt } : {}),
-      };
-    }
-    const { kind, reason } = choice.refused;
-    if (kind === 'absent') {
-      return { kind: 'never', error: { code: 'account_not_found', message: reason } };
-    }
-    return { kind: 'wait', reason: { kind: 'signedOut', backend: scope, text: reason } };
-  }
-}
-
 export function createAvailability(o: {
-  accounts: AccountAvailability;
+  chooser: AccountChooser;
+  directory: Pick<AccountDirectory, 'held'>;
+  ledger: AccountLedger;
+  adapters: ProviderAdapters;
+  accounts: Pick<AccountService, 'limitInfo' | 'routing'>;
   reachability: ProviderReachability;
   host: HostAvailability;
-  adapters: ProviderAdapters;
 }): Availability {
+  const adapter = (model: string | undefined) => adapterForModel(o.adapters, model);
+
+  /** What a chat waiting on credit is shown: the account, its window and reset, the provider's words. */
+  const limitWait = (w: Wait, model: string | undefined): RunAnswer => {
+    const info = o.accounts.limitInfo(w.accountId);
+    const routing = o.accounts.routing(model);
+    const text = waitText(w);
+    return {
+      kind: 'wait',
+      reason: {
+        kind: 'limit',
+        text,
+        needsPerson: w.kind === 'out',
+        capped: w.kind === 'cap',
+        limit: {
+          accountId: w.accountId,
+          accountLabel: w.label,
+          scope: w.kind === 'cap' ? 'monthly_spending_cap' : (info?.scope ?? 'unknown'),
+          ...(info?.utilization !== undefined ? { utilization: info.utilization } : {}),
+          ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt } : {}),
+          ...(info?.overageBlocked ? { overageBlocked: true } : {}),
+          ...(info?.overageReason !== undefined ? { overageReason: info.overageReason } : {}),
+          ...(routing !== undefined ? { routing } : {}),
+          message: o.ledger.blocking(w.accountId, model)?.reason ?? text,
+        },
+      },
+      ...(w.resetsAt !== undefined ? { until: w.resetsAt } : {}),
+    };
+  };
+
   return {
-    accounts: o.accounts,
     reachability: o.reachability,
+    noteRefusal(accountId, model, refusal) {
+      const provider = adapter(model);
+      const recorded = recordRefusal(
+        o.ledger,
+        accountId,
+        refusal.message,
+        refusal.limit,
+        provider.unstatedResetHoldMs,
+        model,
+      );
+      if (recorded) provider.refused?.(accountId);
+      return recorded;
+    },
+    worked: (accountId, model) => void o.ledger.worked(accountId, model),
+    forgetMarks: (accountIds) => void o.ledger.forgetMarks(accountIds),
     credentialFor: (req, accountId) =>
-      adapterForModel(o.adapters, req.model).resolveCredential(req.model, {
+      adapter(req.model).resolveCredential(req.model, {
         chatId: req.chatId,
-        ...(accountId !== undefined ? { preferredAccountId: accountId } : {}),
-        ...(req.preferredAccountId !== undefined
-          ? { sessionAccountId: req.preferredAccountId }
-          : {}),
+        ...(accountId !== undefined ? { chosenAccountId: accountId } : {}),
       }),
-    limitDetail: (model, accountId) => o.accounts.limitDetail(model, accountId),
     async canRun(req) {
       const host = await o.host.answer(req.folder);
       if (host) return host;
-      const origin = harnessTraitsForModel(req.model).apiOrigin;
-      const reach = o.reachability.answer(origin);
+      const reach = o.reachability.answer(harnessTraitsForModel(req.model).apiOrigin);
       if (reach) return reach;
-      return o.accounts.answer(req);
+      if (isEndpointModel(req.model)) return { kind: 'go', accountId: undefined };
+      const provider = adapter(req.model);
+      const scope = provider.accountScope(req.model);
+      if (o.directory.held(scope).length === 0) {
+        const text = provider.noAccounts?.(req.model);
+        return text === undefined
+          ? { kind: 'go', accountId: undefined }
+          : { kind: 'wait', reason: { kind: 'signedOut', backend: scope, text } };
+      }
+      const choice = o.chooser.choose({
+        scope,
+        model: req.model,
+        pin: req.pinnedAccountId,
+        sessionAccount: req.preferredAccountId,
+      });
+      if ('account' in choice) return { kind: 'go', accountId: choice.account.id };
+      if ('waitingOn' in choice) return limitWait(choice.waitingOn, req.model);
+      const { kind, reason } = choice.refused;
+      if (kind === 'absent')
+        return { kind: 'never', error: { code: 'account_not_found', message: reason } };
+      return {
+        kind: 'wait',
+        reason: { kind: 'signedOut', backend: scope, text: reason },
+      };
     },
     onChange(listener) {
       const offs = [
-        o.accounts.onChange(listener),
         o.reachability.onChange(listener),
         o.host.onChange(listener),
+        o.ledger.onChange(listener),
       ];
       return () => offs.forEach((off) => off());
     },

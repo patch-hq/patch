@@ -1,35 +1,36 @@
+import { providerReachable } from '../providerReach.js';
+import type { AccountService, ProviderAdapters } from '../providerAdapters.js';
 import type { AccountState } from '../accounts/accountState.js';
+import type { DarkWake } from '../darkWake.js';
+import { checkChatFolderAccess } from '../folderAccess.js';
 import {
-  AccountAvailability,
   createAvailability,
   HostAvailability,
   ProviderReachability,
 } from '../availability/index.js';
-import type { DarkWake } from '../darkWake.js';
-import { checkChatFolderAccess } from '../folderAccess.js';
-import type { AccountService, ProviderAdapters } from '../providerAdapters.js';
-import { providerReachable } from '../providerReach.js';
 
 /** Q1 over this host's three owners: accounts, provider reachability, host state. */
 export function assembleAvailability(d: {
   state: AccountState;
-  accountService: Pick<AccountService, 'limitInfo' | 'routing'>;
   adapters: ProviderAdapters;
+  accountService: Pick<AccountService, 'limitInfo' | 'routing'>;
   darkWake: DarkWake;
   isLinkOnline: () => boolean;
   realProviders: boolean;
 }) {
   return createAvailability({
-    accounts: new AccountAvailability(d.state, d.adapters, d.accountService),
+    chooser: d.state.chooser,
+    directory: d.state.directory,
+    ledger: d.state.ledger,
+    adapters: d.adapters,
+    accounts: d.accountService,
     reachability: new ProviderReachability({
       isLinkOnline: d.isLinkOnline,
       reachable: d.realProviders ? providerReachable : async () => true,
     }),
     host: new HostAvailability({
       darkWake: d.darkWake,
-      folderAdvice: (folder) =>
-        process.platform === 'darwin' ? checkChatFolderAccess(folder) : Promise.resolve(null),
+      folderAdvice: (folder) => checkChatFolderAccess(folder),
     }),
-    adapters: d.adapters,
   });
 }

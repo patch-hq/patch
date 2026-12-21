@@ -9,7 +9,7 @@ import {
 } from '@patch/auth';
 import type { ClaudeUsageReading } from '@patch/auth';
 import {
-  refusingRateLimitScope,
+  rateLimitWindowBlocks,
   type HostAccountEvent,
   type SettingsSnapshotEvent,
   type SharedSecrets,
@@ -273,18 +273,32 @@ export class ClaudeAccounts {
 
   /** A reading is the account's own word on credit: blocked marks it, credit lifts what it is later than. */
   #reading(accountId: string, reading: ClaudeUsageReading): void {
-    if (!reading.blocked) {
-      this.ledger.creditSeen(accountId, reading.at);
-      return;
+    // The probe measures the two windows and Anthropic's overall verdict; the model-credit pool is not among them.
+    let overall = reading.blocked;
+    for (const pool of ['session', 'week'] as const) {
+      const window = reading.windows[pool];
+      if (!rateLimitWindowBlocks(pool, window, reading.at)) {
+        this.ledger.creditSeen(accountId, reading.at, [pool]);
+        continue;
+      }
+      overall = false;
+      this.ledger.mark(accountId, {
+        kind: 'limit',
+        source: 'reading',
+        pool,
+        reason: `a usage reading shows the ${pool} window at its limit`,
+        ...(window?.resetsAt !== undefined ? { until: window.resetsAt } : {}),
+      });
     }
-    const scope = refusingRateLimitScope(reading.windows);
-    const until = scope !== undefined ? reading.windows[scope]?.resetsAt : undefined;
-    this.ledger.mark(accountId, {
-      kind: 'limit',
-      source: 'reading',
-      reason: 'a usage reading shows the account at a limit',
-      ...(until !== undefined ? { until } : {}),
-    });
+    if (overall) {
+      this.ledger.mark(accountId, {
+        kind: 'limit',
+        source: 'reading',
+        reason: 'a usage reading shows the account blocked',
+      });
+    } else {
+      this.ledger.creditSeen(accountId, reading.at, ['unscoped']);
+    }
   }
 
   // ---- credit coming back
