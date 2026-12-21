@@ -5,7 +5,6 @@ import type { JSX } from 'react';
 import {
   Archive,
   CircleAlert,
-  Folder,
   Globe,
   MoreHorizontal,
   PackageOpen,
@@ -101,13 +100,6 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
             onOpenVoiceSettings={() => openPath('/settings/voice')}
           />
         </span>
-        {filesOn ? (
-          <ToolButton
-            tabRef={{ kind: 'files', chatId }}
-            label="Files"
-            icon={<Folder size={16} aria-hidden />}
-          />
-        ) : null}
         {filesOn || terminalOn ? (
           <ToolButton
             tabRef={{ kind: 'browser', chatId }}

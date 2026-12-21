@@ -10,12 +10,12 @@ import { LayoutCorruptError } from '../layout/read.js';
 import { focusedSubject, tabsOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout } from '../model/types.js';
-import { chat, file, group, layout, split, ws } from './layoutFixtures.js';
+import { chat, view, group, layout, split, ws } from './layoutFixtures.js';
 
 beforeEach(() => localStorage.clear());
 
 const sample = (): Layout => {
-  const a = ws('wa', [chat('a'), file('a', '/x')], 1);
+  const a = ws('wa', [chat('a'), view('a', '/x')], 1);
   const withState = {
     ...a,
     tabs: a.tabs.map((t, i) => (i === 1 ? { ...t, dirty: true, pendingSeq: 3 } : t)),
@@ -25,7 +25,7 @@ const sample = (): Layout => {
     'g2',
     withState,
     ws('wc', [chat('c')]),
-    ws('wp', [chat('p'), file('p', '/y')]),
+    ws('wp', [chat('p'), view('p', '/y')]),
   );
 };
 

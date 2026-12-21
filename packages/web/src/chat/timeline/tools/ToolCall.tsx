@@ -72,7 +72,6 @@ export function ToolCall({
     const newStr = typeof args.new_string === 'string' ? args.new_string : '';
     return (
       <EditToolCall
-        chatId={chatId}
         filePath={filePath}
         oldStr={oldStr}
         newStr={newStr}

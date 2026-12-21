@@ -7,7 +7,7 @@ import { useLayoutStore } from '../stores/layoutStore.js';
 import type { Group, Layout, Node, Ref, Split, Workspace } from '../model/types.js';
 
 export const chat = (chatId: string): Ref => ({ kind: 'chat', chatId });
-export const file = (chatId: string, path: string): Ref => ({ kind: 'file', chatId, path });
+export const view = (chatId: string, viewId: string): Ref => ({ kind: 'view', chatId, viewId });
 export const jobs: Ref = { kind: 'jobs' };
 
 /** A group showing the workspace `workspaceId` (its own id by default). */

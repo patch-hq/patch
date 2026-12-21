@@ -191,13 +191,7 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
   );
 }
 
-function RefChip({
-  chatId,
-  r,
-}: {
-  chatId: string;
-  r: NonNullable<DecisionView['refs']>[number];
-}): JSX.Element {
+function RefChip({ r }: { r: NonNullable<DecisionView['refs']>[number] }): JSX.Element {
   if (r.url !== undefined && !isWebLink(r.url)) {
     return (
       <span className="dc-ref" data-testid="decision-ref">
@@ -234,15 +228,10 @@ function RefChip({
     );
   }
   return (
-    <OpenableLink
-      className="dc-ref"
-      data-testid="decision-ref"
-      opens={{ kind: 'file', chatId, path: r.path ?? '' }}
-      intent="add"
-    >
+    <span className="dc-ref" data-testid="decision-ref">
       <FileText size={14} aria-hidden />
       {r.label}
-    </OpenableLink>
+    </span>
   );
 }
 
@@ -578,7 +567,7 @@ function DecisionCard({
             {card.refs
               .filter((r) => r.pad === undefined)
               .map((r, i) => (
-                <RefChip key={`${r.label}-${i}`} chatId={chatId} r={r} />
+                <RefChip key={`${r.label}-${i}`} r={r} />
               ))}
           </div>
         ) : null}

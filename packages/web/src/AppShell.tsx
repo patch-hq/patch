@@ -58,7 +58,6 @@ import { SpeechSetupModal } from './components/SpeechSetupModal.js';
 import { FeatureSetupModal } from './components/FeatureSetupModal.js';
 import { PromptModal } from './components/PromptModal.js';
 import { TooltipHost } from './components/TooltipHost.js';
-import { openMostRecentEditDiff, relativeToChatFolder } from './lib/openDiff.js';
 import { useLeaveWhenArchivedElsewhere } from './lib/leaveChats.js';
 import { ViewPositionSync } from './components/ViewPositionSync.js';
 import { WelcomeRoute } from './routes/WelcomeRoute.js';
@@ -462,43 +461,6 @@ export function AppShell(): JSX.Element {
         const row = focusedChat ? useChatStore.getState().chats[focusedChat] : undefined;
         if (row) void toggleArchive(row);
       },
-      onFilePicker: () => {
-        if (!experimentalOn('experimentalFiles')) return;
-        // Group 20 fix DX-8: single-press ⌘P opens the picker directly — it
-        // reads whichever chat's `files-recursive` index is cached, which
-        // needs a Files tab open for this chat at least once; open it now,
-        // not just the picker. With no chat focused it is the host-wide ⌘P
-        // instead (spec/14 § File browser — open without a chat).
-        openRef(focusedChat ? { kind: 'files', chatId: focusedChat } : { kind: 'hostFiles' });
-        useUiStore.getState().setFilePickerOpen(true);
-      },
-      onDiffViewer: () => {
-        if (!experimentalOn('experimentalEditor')) return;
-        // ⌘' — G3-1: open the diff editor on the chat's MOST RECENT agent edit.
-        if (!focusedChat) {
-          pushError(errorCopy.title('noChatFocused'));
-          return;
-        }
-        void openMostRecentEditDiff(focusedChat)
-          .then((opened) => {
-            if (opened) return;
-            const diff = useUiStore.getState().pendingDiffByChat[focusedChat];
-            if (diff) {
-              const folder = useChatStore.getState().chats[focusedChat]?.folder ?? '';
-              openRef(
-                {
-                  kind: 'file',
-                  chatId: focusedChat,
-                  path: relativeToChatFolder(folder, diff.filePath),
-                },
-                'add',
-              );
-              return;
-            }
-            pushError(errorCopy.title('noRecentDiff'));
-          })
-          .catch((err) => pushError(errorCopy.title('editorFailed'), { detail: err as Error }));
-      },
       onVoiceHoldStart: (at) => {
         // The dictate chord dictates into the composer on screen, exactly like
         // its mic button (lib/composerMic.ts): the new-chat screen's composer is
@@ -563,12 +525,6 @@ export function AppShell(): JSX.Element {
         const cur = useUiStore.getState().cheatSheetOpen;
         setCheatSheetOpen(!cur);
       },
-      onToggleEditor: () => {
-        if (!experimentalOn('experimentalEditor')) return;
-        // ⌥E — toggles the active chat's Files tab: open or focus it, or close it
-        // if it is already the focused tab.
-        if (focusedChat) toggleRef({ kind: 'files', chatId: focusedChat });
-      },
       onCaptureScreen: () => {
         const ui = useUiStore.getState();
         captureScreenForAgents(window.location.pathname)
@@ -584,13 +540,6 @@ export function AppShell(): JSX.Element {
         // elsewhere.
         const chatId = focusedChatId(useLayoutStore.getState());
         if (chatId !== null) toggleRef({ kind: 'terminal', chatId });
-      },
-      onFileBrowser: () => {
-        if (!experimentalOn('experimentalFiles')) return;
-        // ⌘⇧' — G3-8: toggle the per-chat file browser, or open the host-wide
-        // one when no chat is focused (spec/14 § File browser — open without a chat).
-        if (focusedChat) toggleRef({ kind: 'files', chatId: focusedChat });
-        else openRef({ kind: 'hostFiles' });
       },
       onCloseTab: () => {
         const layout = useLayoutStore.getState();

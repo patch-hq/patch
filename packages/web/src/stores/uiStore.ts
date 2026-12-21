@@ -36,7 +36,6 @@ import {
   type Overrides,
 } from '../lib/keymap.js';
 import { loadDictateChord, saveDictateChord, type DictateChord } from '../lib/dictateChord.js';
-import { useLayoutStore } from './layoutStore.js';
 
 // Column widths persist per-user across reloads (spec/14 ## Layout: "State
 // persists per-user"). localStorage is the surface-local store. NO FALLBACK
@@ -256,32 +255,6 @@ export interface PendingDiff {
   original: string;
   modified: string;
   description?: string;
-}
-
-/**
- * G3 (spec/14-design-web.md § Diff editor): a diff editor opened from an
- * agent edit. Unlike `PendingDiff` (which is tied to a `chat.permission_request`
- * and answered with `chat.permission_response`), a `FileDiff` represents an
- * already-applied agent edit that the user can tweak and re-commit to disk via
- * a `file.write` wire event. It carries the whole "change set" — every file in
- * the same edit — so the fullscreen takeover can navigate between files.
- */
-export interface FileDiffEntry {
-  /** Path relative to the chat folder. */
-  path: string;
-  /** Left side of the unified diff — the original (e.g. on-disk before edit, or HEAD). */
-  original: string;
-  /** Right side — the agent's edited content (the editable side). */
-  modified: string;
-}
-
-export interface FileDiff {
-  /** Owning chat — saves emit `file.write` for this chat. */
-  chatId: string;
-  /** All files in the same edit, for the change-set rail. */
-  changeSet: FileDiffEntry[];
-  /** Index into `changeSet` currently shown. */
-  activeIndex: number;
 }
 
 /**
@@ -829,12 +802,6 @@ interface UiState {
    */
   pendingDiffByChat: Record<string, PendingDiff>;
   /**
-   * G3: the file diff currently shown in the diff editor (opened from an
-   * agent edit / file-browser meta strip). Saved via `file.write`. Null when
-   * the rail is in browse mode or no edit is selected.
-   */
-  fileDiff: FileDiff | null;
-  /**
    * Where each chat's file tree was left (spec/14 § File browser) — tree
    * position only now (expanded dirs, filter, last-active dir); the open
    * file and its draft moved to `FileEditorTab`'s own per-tab state.
@@ -947,16 +914,6 @@ interface UiState {
    */
   clearPendingDiffForChat(chatId: string, requestId: string): void;
   /**
-   * G3: open the diff editor on a change set (agent edit / meta-strip link).
-   * Also opens each file in the change set as its own tab (spec/14 § Panes
-   * and tabs — "one tab per file").
-   */
-  openFileDiff(d: FileDiff): void;
-  /** G3: navigate the change-set rail to a different file in the same edit. */
-  setFileDiffIndex(i: number): void;
-  /** G3: clear the file diff (e.g. after save or close). */
-  clearFileDiff(): void;
-  /**
    * Record where a chat's file browser is now. Merges into that chat's entry,
    * marks it most-recently-used and persists the bounded map.
    */
@@ -1057,7 +1014,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   browseTreeCollapsed: loadBool(BROWSE_TREE_COLLAPSED_KEY),
   runningListShowEnded: loadBool(RUNNING_LIST_SHOW_ENDED_KEY),
   pendingDiffByChat: {},
-  fileDiff: null,
   browseByChat: loadBrowseState(),
   lastFileChanged: {},
   filePickerOpen: false,
@@ -1232,31 +1188,6 @@ export const useUiStore = create<UiState>((set, get) => ({
     const next = { ...get().pendingDiffByChat };
     delete next[chatId];
     set({ pendingDiffByChat: next });
-  },
-  openFileDiff(d) {
-    set({
-      fileDiff: { ...d, activeIndex: Math.max(0, Math.min(d.activeIndex, d.changeSet.length - 1)) },
-    });
-    // One tab per file in the change set, each as a new tab so a second file
-    // does not replace the first. The clicked file opens LAST so it is the one
-    // left focused.
-    const clampedIndex = Math.max(0, Math.min(d.activeIndex, d.changeSet.length - 1));
-    const ordered = d.changeSet.filter((_, i) => i !== clampedIndex);
-    const clicked = d.changeSet[clampedIndex];
-    if (clicked) ordered.push(clicked);
-    for (const entry of ordered) {
-      const layout = useLayoutStore.getState();
-      layout.place({ kind: 'file', chatId: d.chatId, path: entry.path }, 'add');
-    }
-  },
-  setFileDiffIndex(i) {
-    const cur = get().fileDiff;
-    if (!cur) return;
-    const clamped = Math.max(0, Math.min(i, cur.changeSet.length - 1));
-    set({ fileDiff: { ...cur, activeIndex: clamped } });
-  },
-  clearFileDiff() {
-    set({ fileDiff: null });
   },
   setBrowseState(chatId, patch) {
     const cur = get().browseByChat[chatId] ?? EMPTY_BROWSE_STATE;

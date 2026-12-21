@@ -39,8 +39,8 @@ describe('openLink', () => {
   });
 
   it('adds anything else to the group, so the page being read stays', () => {
-    openLink('/chats/a/file?path=x.ts');
-    expect(groupRefs()).toEqual([[chat('a'), { kind: 'file', chatId: 'a', path: 'x.ts' }]]);
+    openLink('/chats/a/terminal');
+    expect(groupRefs()).toEqual([[chat('a'), { kind: 'terminal', chatId: 'a' }]]);
     expect(groupsOf(store().root)).toHaveLength(1);
   });
 });

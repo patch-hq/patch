@@ -17,7 +17,7 @@ import { useSelectionStore } from '../stores/selectionStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedChatId } from '../model/select.js';
 import { api } from '../api/rest.js';
-import { chat, file, group, groupRefs, layout, single, split, ws } from './layoutFixtures.js';
+import { chat, view, group, groupRefs, layout, single, split, ws } from './layoutFixtures.js';
 
 vi.mock('../lib/voiceController.js', () => ({
   startVoiceCall: vi.fn(async () => {}),
@@ -72,7 +72,9 @@ const store = () => useLayoutStore.getState();
 /** What is open, as `chatId` or `kind:path`, in reading order. */
 const open = (): string[] =>
   groupRefs().flatMap((refs) =>
-    refs.map((r) => (r.kind === 'chat' ? r.chatId : r.kind === 'file' ? `file:${r.path}` : r.kind)),
+    refs.map((r) =>
+      r.kind === 'chat' ? r.chatId : r.kind === 'view' ? `view:${r.viewId}` : r.kind,
+    ),
   );
 
 /** r1, r2 and r3 each in a group of their own, r2 focused. */
@@ -154,13 +156,13 @@ describe('putting the open chat away moves on', () => {
       layout(
         split('s', 'row', group('g1'), group('g2')),
         'g1',
-        ws('g1', [chat('r1'), file('r1', 'a.ts')]),
-        ws('g2', [chat('r2'), file('r2', 'b.ts')]),
+        ws('g1', [chat('r1'), view('r1', 'a.ts')]),
+        ws('g2', [chat('r2'), view('r2', 'b.ts')]),
       ),
     );
     mount(<ChatBar row={row({ chatId: 'r1', lastUpdated: 300 })} />);
     fireEvent.click(screen.getByTestId('action-archive'));
-    expect(open()).toEqual(['r2', 'file:b.ts']);
+    expect(open()).toEqual(['r2', 'view:b.ts']);
   });
 
   it('archiving the only chat opens the new-chat screen', () => {

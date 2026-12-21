@@ -3,8 +3,6 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useUiStore } from '../stores/uiStore.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
-import { findTab } from '../model/select.js';
 import { testTitle } from './helpers/errorTitle.js';
 
 describe('uiStore toasts', () => {
@@ -201,11 +199,10 @@ describe('uiStore sidebarCollapsed initial state (§ New windows)', () => {
   });
 });
 
-describe('uiStore pending diffs + file diffs', () => {
+describe('uiStore pending diffs', () => {
   beforeEach(() => {
     useUiStore.setState({
       pendingDiffByChat: {},
-      fileDiff: null,
     });
   });
 
@@ -243,49 +240,6 @@ describe('uiStore pending diffs + file diffs', () => {
     useUiStore.getState().clearPendingDiffForChat('chat-a', 'r1');
     expect(useUiStore.getState().pendingDiffByChat['chat-a']).toBeUndefined();
     expect(useUiStore.getState().pendingDiffByChat['chat-b']).toEqual(diffB);
-  });
-
-  const changeSet = [
-    { path: 'a.ts', original: 'a', modified: 'a2' },
-    { path: 'b.ts', original: 'b', modified: 'b2' },
-  ];
-
-  it('openFileDiff clamps the active index into range and opens a tab per file in the change set', () => {
-    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
-    useUiStore.getState().openFileDiff({ chatId: 'chat-a', changeSet, activeIndex: 99 });
-    const fd = useUiStore.getState().fileDiff;
-    expect(fd?.activeIndex).toBe(1);
-    expect(
-      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'a.ts' }),
-    ).toBeDefined();
-    expect(
-      findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'chat-a', path: 'b.ts' }),
-    ).toBeDefined();
-  });
-
-  it('openFileDiff clamps a negative index up to 0', () => {
-    useUiStore.getState().openFileDiff({ chatId: 'chat-a', changeSet, activeIndex: -5 });
-    expect(useUiStore.getState().fileDiff?.activeIndex).toBe(0);
-  });
-
-  it('setFileDiffIndex is a no-op when there is no current file diff', () => {
-    useUiStore.getState().clearFileDiff();
-    useUiStore.getState().setFileDiffIndex(1);
-    expect(useUiStore.getState().fileDiff).toBeNull();
-  });
-
-  it('setFileDiffIndex clamps within the change set range', () => {
-    useUiStore.getState().openFileDiff({ chatId: 'chat-a', changeSet, activeIndex: 0 });
-    useUiStore.getState().setFileDiffIndex(5);
-    expect(useUiStore.getState().fileDiff?.activeIndex).toBe(1);
-    useUiStore.getState().setFileDiffIndex(-5);
-    expect(useUiStore.getState().fileDiff?.activeIndex).toBe(0);
-  });
-
-  it('clearFileDiff clears the file diff', () => {
-    useUiStore.getState().openFileDiff({ chatId: 'chat-a', changeSet, activeIndex: 0 });
-    useUiStore.getState().clearFileDiff();
-    expect(useUiStore.getState().fileDiff).toBeNull();
   });
 });
 

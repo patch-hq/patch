@@ -52,7 +52,7 @@ import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { openRef } from '../lib/open.js';
-import { findTab, focusedTab, focusedWorkspace } from '../model/select.js';
+import { focusedTab, focusedWorkspace } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
@@ -260,31 +260,6 @@ describe('/chats/new', () => {
   // The new-chat header exposes Editor only (Call lives in the composer, same
   // as a live chat). A new chat has no session yet, so a click must CREATE
   // the chat in the chosen folder first, then run the action (create-then-act).
-  it('header Editor action spawns the chat, navigates, and opens the file browser', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ chatId: 'c-act', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab />
-      </QueryClientProvider>,
-    );
-    // Choose a folder, then click the Editor action.
-    openFolderPicker();
-    typeFolderPath('~/x');
-    expect(screen.getByTestId('call-btn')).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('new-chat-action-editor'));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled()); // chat was created before acting
-    await waitFor(() =>
-      expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-act' })).toBeDefined(),
-    );
-  });
 
   // Per-chat model picker (spec/13): the chosen model is forwarded on the
   // POST /api/chats spawn.
@@ -320,27 +295,6 @@ describe('/chats/new', () => {
     const body = JSON.parse(String((createCall![1] as RequestInit).body));
     expect(body.model).toBe('claude-sonnet-5');
     expect(body.folder).toBe('~/x');
-  });
-
-  // Guard: acting with no folder yet must open the picker, not create a chat.
-  it('header action with no folder opens the picker instead of creating', () => {
-    const fetchMock = vi.fn(
-      async (_url: string | URL, _init?: RequestInit) => new Response('{}', { status: 200 }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab />
-      </QueryClientProvider>,
-    );
-    fireEvent.click(screen.getByTestId('new-chat-action-editor'));
-    // Picker opened; no chat-create POST fired.
-    expect(screen.getByTestId('folder-popup')).toBeInTheDocument();
-    const createCalls = fetchMock.mock.calls.filter(
-      (c) => String(c[0]).includes('/api/chats') && c[1]?.method === 'POST',
-    );
-    expect(createCalls).toHaveLength(0);
   });
 
   // E6: the sidebar Recent folders shortcut opens `/chats/new?folder=<path>`.

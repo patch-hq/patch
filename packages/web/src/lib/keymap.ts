@@ -44,13 +44,9 @@ export type ActionId =
   | 'jumpUnread'
   | 'toggleArchived'
   | 'archiveCurrent'
-  | 'filePicker'
   | 'searchChats'
-  | 'diffViewer'
-  | 'fileBrowser'
   | 'toggleTerminal'
   | 'captureScreen'
-  | 'toggleEditor'
   | 'globalVoice'
   | 'prevTab'
   | 'nextTab'
@@ -117,16 +113,12 @@ export const ACTIONS: ActionDef[] = [
   def('jumpUnread', 'Jump to oldest unread chat', '⌘J'),
   def('archiveCurrent', 'Archive current chat', '⌘⌥A'),
   def('toggleArchived', 'Toggle archived view', '⌘⇧A'),
-  def('fileBrowser', 'Open file browser', "⌘⇧'"),
-  def('diffViewer', 'Open diff for last edit', "⌘'"),
-  def('toggleEditor', 'Toggle editor rail', '⌥E'),
   def('toggleTerminal', 'Toggle terminal', '⌃`'),
   def('captureScreen', 'Capture this screen for agents', '⌘⇧K'),
   def('closeTab', 'Close tab', '⌘W'),
   def('prevTab', 'Previous tab', '⌘⌥←'),
   def('nextTab', 'Next tab', '⌘⌥→'),
   def('splitPane', 'Split pane', '⌘\\'),
-  def('filePicker', 'File picker (project-wide)', '⌘P'),
   def('searchChats', 'Search all chats', '⌘⇧F'),
   def('globalVoice', 'Voice note to Manager', '⌃Space'),
 ];
@@ -243,6 +235,14 @@ function isChord(v: unknown): v is Chord {
   );
 }
 
+/** Actions that no longer exist: a chord saved for one is dropped, not an error. */
+const RETIRED_ACTIONS: ReadonlySet<string> = new Set([
+  'filePicker',
+  'diffViewer',
+  'fileBrowser',
+  'toggleEditor',
+]);
+
 export function loadOverrides(): Overrides {
   /* v8 ignore next -- jsdom always defines localStorage. */
   if (typeof localStorage === 'undefined') return {};
@@ -256,6 +256,7 @@ export function loadOverrides(): Overrides {
   }
   const out: Overrides = {};
   for (const [id, chord] of Object.entries(parsed)) {
+    if (RETIRED_ACTIONS.has(id)) continue;
     if (!BY_ID.has(id as ActionId) || !isChord(chord)) {
       throw new Error(`${STORAGE_KEY} has an invalid entry "${id}": ${raw}`);
     }

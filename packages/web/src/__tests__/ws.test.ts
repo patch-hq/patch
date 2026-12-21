@@ -29,7 +29,6 @@ import { CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON } from '@patch/wire';
 import { useUiStore } from '../stores/uiStore.js';
 import { useWebUpdateStore } from '../stores/webUpdateStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
-import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { remoteCallsOf, useVoiceStore } from '../stores/voiceStore.js';
 import { saveCredential, clearCredential } from '../lib/credential.js';
 import { noteSignInStarted } from '../lib/signInConfirm.js';
@@ -1453,64 +1452,6 @@ describe('Connection dispatch — agent browser live view and hand-off', () => {
     fake.receive({ type: 'patch.browser_view.status', chatId: 'c1', active: false, tabs: [] });
     expect(useBrowserViewStore.getState().views['c1']).toBeUndefined();
     expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-});
-
-describe('Connection dispatch — host search frames (spec/14 § File browser — search in files)', () => {
-  it('routes result/done frames into hostSearchStore', async () => {
-    useHostSearchStore.getState().reset();
-    useHostSearchStore.getState().start('s1', 'h1', '/proj', 'needle');
-    const { fake } = await connectAndOpen();
-    fake.receive({
-      type: 'patch.host_search.result',
-      searchId: 's1',
-      matches: [{ path: 'a.ts', line: 1, column: 1, preview: 'needle here' }],
-    });
-    fake.receive({ type: 'patch.host_search.done', searchId: 's1', ok: true });
-    expect(useHostSearchStore.getState().matches).toHaveLength(1);
-    expect(useHostSearchStore.getState().status).toBe('done');
-    // Not a toast channel, not a chat-timeline event.
-    expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-});
-
-describe('Connection dispatch — patch.file_changed (spec/14 § File browser — live updates)', () => {
-  it('records the push into uiStore, keyed by chatId, and never reaches chatStore', async () => {
-    useUiStore.setState({ lastFileChanged: {} });
-    const before = useChatStore.getState().chats;
-    const { fake } = await connectAndOpen();
-
-    fake.receive({ type: 'patch.file_changed', chatId: 'c1', path: 'src/a.ts' });
-
-    expect(useUiStore.getState().lastFileChanged['c1']).toMatchObject({ path: 'src/a.ts' });
-    // Not a chat-timeline event — chatStore's chats map is untouched.
-    expect(useChatStore.getState().chats).toBe(before);
-    expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-
-  it('a second push for the SAME path still advances the record (distinct seq)', async () => {
-    useUiStore.setState({ lastFileChanged: {} });
-    const { fake } = await connectAndOpen();
-
-    fake.receive({ type: 'patch.file_changed', chatId: 'c1', path: 'src/a.ts' });
-    const first = useUiStore.getState().lastFileChanged['c1'];
-    fake.receive({ type: 'patch.file_changed', chatId: 'c1', path: 'src/a.ts' });
-    const second = useUiStore.getState().lastFileChanged['c1'];
-
-    expect(first).toBeDefined();
-    expect(second).toBeDefined();
-    expect(second?.seq).toBeGreaterThan(first!.seq);
-  });
-
-  it('keeps two chats independent', async () => {
-    useUiStore.setState({ lastFileChanged: {} });
-    const { fake } = await connectAndOpen();
-
-    fake.receive({ type: 'patch.file_changed', chatId: 'c1', path: 'a.ts' });
-    fake.receive({ type: 'patch.file_changed', chatId: 'c2', path: 'b.ts' });
-
-    expect(useUiStore.getState().lastFileChanged['c1']).toMatchObject({ path: 'a.ts' });
-    expect(useUiStore.getState().lastFileChanged['c2']).toMatchObject({ path: 'b.ts' });
   });
 });
 

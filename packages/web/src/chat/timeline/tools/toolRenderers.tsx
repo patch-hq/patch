@@ -126,7 +126,7 @@ function MonitorCard({ entry, args }: ToolCardProps): JSX.Element {
 /** Its own component: the skills query must not run for every other tool call in the transcript. */
 function SkillCard({ chatId, args, summary, time }: ToolCardProps): JSX.Element {
   const skillName = typeof args['skill'] === 'string' ? args['skill'] : '';
-  const { target, description, open } = useSkillTarget(chatId, skillName);
+  const { target, description } = useSkillTarget(chatId, skillName);
   return (
     <ToolDisclosure
       testid="tool-call"
@@ -137,17 +137,7 @@ function SkillCard({ chatId, args, summary, time }: ToolCardProps): JSX.Element 
       time={time}
       attrs={{ 'data-skill': 'true' }}
       detail={
-        target && !('reason' in target) ? (
-          <button
-            type="button"
-            className="tool-call-skill-link link-btn"
-            data-testid="tool-call-skill-link"
-            title={description || undefined}
-            onClick={open}
-          >
-            Open SKILL.md
-          </button>
-        ) : target && 'reason' in target ? (
+        target && 'reason' in target ? (
           <span className="tool-call-skill-reason" data-testid="tool-call-skill-unavailable">
             {target.reason}
           </span>

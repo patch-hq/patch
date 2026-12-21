@@ -7,7 +7,7 @@ import { focusedSubject, focusedChatId, tabsOf, visibleChatIds } from '../model/
 import { refKey } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
 import { emptyLayout, homeOf, topRightGroup } from '../model/workspace.js';
-import { chat, file, group, layout, split, ws } from './layoutFixtures.js';
+import { chat, view, group, layout, split, ws } from './layoutFixtures.js';
 
 const sample = (kind: Kind): Ref =>
   ({
@@ -29,7 +29,7 @@ describe('homeOf', () => {
   });
 
   it('tools and files belong to their chat, job pages to Jobs, pad pages to Pads', () => {
-    expect(homeOf(file('c', '/x'))).toEqual(chat('c'));
+    expect(homeOf(view('c', '/x'))).toEqual(chat('c'));
     expect(homeOf({ kind: 'jobRuns', jobId: 'j' })).toEqual({ kind: 'jobs' });
     expect(homeOf({ kind: 'newPad' })).toEqual({ kind: 'pads' });
     expect(homeOf({ kind: 'settings', page: 'x' })).toEqual({ kind: 'settings', page: 'x' });
@@ -45,7 +45,7 @@ describe('topRightGroup', () => {
 
 describe('subjects and selection', () => {
   it('the focused chat is the subject’s, whatever tab is showing', () => {
-    const l = layout(group('g', 'w'), 'g', ws('w', [chat('a'), file('a', '/x')], 1));
+    const l = layout(group('g', 'w'), 'g', ws('w', [chat('a'), view('a', '/x')], 1));
     expect(focusedChatId(l)).toBe('a');
     expect(visibleChatIds(l)).toEqual(['a']);
   });
@@ -72,7 +72,7 @@ describe('reachability', () => {
 
   it('a workspace the user built up stays parked after Back can no longer reach it', () => {
     let l = layout(group('g', 'w'), 'g', ws('w', [chat('keep')]));
-    l = commit(place(l, file('keep', '/x'), 'add'), true);
+    l = commit(place(l, view('keep', '/x'), 'add'), true);
     for (let i = 0; i < 80; i++) l = commit(place(l, chat(`n${i}`), 'open'), true);
     expect(Object.values(l.workspaces).some((w) => w.tabs.length === 2)).toBe(true);
   });
@@ -91,9 +91,9 @@ describe('closing', () => {
     layout(
       split('s', 'row', group('g1', 'w1'), group('g2', 'w2')),
       'g1',
-      ws('w1', [chat('a'), file('a', '/x'), file('a', '/y')]),
+      ws('w1', [chat('a'), view('a', '/x'), view('a', '/y')]),
       ws('w2', [chat('c')]),
-      ws('wp', [chat('p'), file('p', '/z')]),
+      ws('wp', [chat('p'), view('p', '/z')]),
     );
 
   it('closing a plain tab activates its neighbour', () => {
@@ -143,7 +143,7 @@ describe('moving', () => {
     layout(
       split('s', 'row', group('g1', 'w1'), group('g2', 'w2')),
       'g1',
-      ws('w1', [chat('a'), file('a', '/x'), file('a', '/y')]),
+      ws('w1', [chat('a'), view('a', '/x'), view('a', '/y')]),
       ws('w2', [chat('c')]),
     );
 
@@ -161,7 +161,7 @@ describe('moving', () => {
 
   it('dropped on an edge, becomes a new group whose subject is the tab', () => {
     const out = moveTab(two(), 'w1-t1', { groupId: 'g1', edge: 'bottom' });
-    expect(focusedSubject(out)).toEqual(file('a', '/x'));
+    expect(focusedSubject(out)).toEqual(view('a', '/x'));
     expect(tabsOf(out).filter((t) => t.id === 'w1-t1')).toHaveLength(1);
     expect(groupsOf(out.root)).toHaveLength(3);
   });

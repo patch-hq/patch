@@ -1,9 +1,8 @@
-// Owns the per-surface streams of what the user opened on a host: its terminal, file search, file edits, and how this window shows the agent's browser.
+// Owns the per-surface streams of what the user opened on a host: its terminal, and how this window shows the agent's browser.
 
 import { browserClosed, browserHandoffRaised, hostLost, type Connection } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { useBrowserViewStore } from '../stores/browserViewStore.js';
-import { useHostSearchStore } from '../stores/hostSearchStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 
@@ -28,14 +27,6 @@ export function registerHostToolEvents(conn: Connection): void {
     'patch.terminal.error',
   ] as const)
     conn.own(type, (event) => terminal().ingest(event));
-
-  conn.own('patch.host_search.result', (event) => useHostSearchStore.getState().ingest(event));
-  conn.own('patch.host_search.done', (event) => useHostSearchStore.getState().ingest(event));
-
-  // A file in this chat's folder landed a write on disk; the browse panel invalidates its own caches.
-  conn.own('patch.file_changed', (event) =>
-    useUiStore.getState().recordFileChanged(event.chatId, event.path),
-  );
 
   // The agent asking for the user opens the preview by itself; the user's own choice stands after.
   conn.listen(browserHandoffRaised, (chatId) => {

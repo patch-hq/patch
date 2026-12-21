@@ -7,6 +7,8 @@ import {
   registerDraftEvents,
   registerOutage,
   registerPresenceEvents,
+  registerFileEvents,
+  restoreNav,
   registerTaskEvents,
   registerReportEvents,
   registerViewPositionEvents,
@@ -25,6 +27,7 @@ import { webConnectionPlatform } from './platform.js';
 /** The web surface's connection, with every feature that owns an event registered on it. */
 export function createWebConnection(): Connection {
   configureConnection(webConnectionPlatform);
+  restoreNav();
   const conn = new Connection({ ledger: new HistoryLedger(), readsHistory: true });
   registerPresenceEvents(conn);
   registerPresenceEffects(conn);
@@ -32,6 +35,7 @@ export function createWebConnection(): Connection {
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
+  registerFileEvents(conn);
   registerTaskEvents(conn);
   registerReportEvents(conn);
   registerViewPositionEvents(conn);

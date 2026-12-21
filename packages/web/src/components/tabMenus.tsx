@@ -55,7 +55,6 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
         ...(terminalOn
           ? [entry('new-terminal', 'Terminal', { kind: 'terminal', chatId }, here)]
           : []),
-        ...(filesOn ? [entry('new-files', 'Files', { kind: 'files', chatId }, here)] : []),
         entry('new-browser', 'Browser', { kind: 'browser', chatId }, here),
       );
       const seen = new Set<string>();

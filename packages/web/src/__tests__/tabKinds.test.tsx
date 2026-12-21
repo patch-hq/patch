@@ -9,9 +9,6 @@ const samples: Ref[] = [
   { kind: 'newChat', draft: 'd1', folder: '/a b', host: 'h', model: 'm' },
   { kind: 'terminal', chatId: 'c1' },
   { kind: 'browser', chatId: 'c1' },
-  { kind: 'file', chatId: 'c1', path: '/repo/src/a b.ts' },
-  { kind: 'files', chatId: 'c1' },
-  { kind: 'hostFiles' },
   { kind: 'jobs' },
   { kind: 'job', jobId: 'j1' },
   { kind: 'job', jobId: 'new' },
@@ -110,7 +107,7 @@ describe('field lists drive the ref', () => {
     [{ kind: 'bogus' }, false],
     [{ kind: 'newChat' }, true],
     [{ kind: 'newChat', draft: 3 }, false],
-    [{ kind: 'file', chatId: 'c' }, false],
+    [{ kind: 'terminal' }, false],
     [null, false],
     ['chat', false],
   ])('isRef(%j) is %s', (v, ok) => {
@@ -123,8 +120,6 @@ describe('titles', () => {
   it.each([
     [{ kind: 'chat', chatId: 'c' }, 'Fix bug'],
     [{ kind: 'terminal', chatId: 'c' }, 'Terminal · Fix bug'],
-    [{ kind: 'files', chatId: 'c' }, 'Files · Fix bug'],
-    [{ kind: 'file', chatId: 'c', path: '/a/b.ts' }, 'b.ts'],
     [{ kind: 'job', jobId: 'new' }, 'New job'],
     [{ kind: 'job', jobId: 'j' }, 'Job'],
     [{ kind: 'lifecycle', section: 'archived' }, 'Archived'],

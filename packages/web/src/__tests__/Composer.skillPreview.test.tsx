@@ -12,8 +12,6 @@ import { reportAccount } from './presenceHelpers.js';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
-import { findTab } from '../model/select.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
 import { api } from '../api/rest.js';
 
 /** The composer always sits inside the app's router (its model control can open a new chat). */
@@ -146,7 +144,7 @@ describe('Composer — skill list and chip preview', () => {
     expect(panel.textContent).toContain('user-invocable');
   });
 
-  it('a skill with no frontmatter at all shows nothing in its chip preview beyond its name and Edit link', async () => {
+  it('a skill with no frontmatter at all shows nothing in its chip preview beyond its name', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue({
       skills: ['plain'],
       paths: { plain: '/proj/.claude/skills/plain/SKILL.md' },
@@ -156,10 +154,10 @@ describe('Composer — skill list and chip preview', () => {
     expect(screen.queryByTestId('composer-skill-preview-desc')).toBeNull();
     expect(screen.queryByTestId('composer-skill-preview-fields')).toBeNull();
     expect(panel.textContent).toContain('plain');
-    expect(screen.getByTestId('composer-skill-preview-edit')).toBeInTheDocument();
+    expect(screen.queryByTestId('composer-skill-preview-edit')).toBeNull();
   });
 
-  it('a built-in command gets a one-line description and no Edit link or fields', async () => {
+  it('a built-in command gets a one-line description and no fields', async () => {
     vi.spyOn(api, 'skills').mockResolvedValue({ skills: [] });
     renderComposer();
     const input = screen.getByTestId('composer-input') as HTMLTextAreaElement;
@@ -179,29 +177,6 @@ describe('Composer — skill list and chip preview', () => {
     fireEvent.change(input, { target: { value: '/go' } });
     const option = await screen.findByTestId('composer-skill-option-goal');
     expect(option.querySelector('.composer-skill-desc')?.textContent).toBeTruthy();
-  });
-
-  it('the Edit link opens the skill file through the chat on its folder', async () => {
-    vi.spyOn(api, 'skills').mockResolvedValue({
-      skills: ['plant'],
-      paths: { plant: '/proj/.claude/skills/plant/SKILL.md' },
-      descriptions: { plant: 'Sow what is in season.' },
-    });
-    renderComposer();
-    await hoverChip('plant');
-
-    const edit = await screen.findByTestId('composer-skill-preview-edit');
-    edit.click();
-
-    await waitFor(() => {
-      expect(
-        findTab(useLayoutStore.getState(), {
-          kind: 'file',
-          chatId: 'c1',
-          path: '.claude/skills/plant/SKILL.md',
-        }),
-      ).toBeDefined();
-    });
   });
 
   it('older host answering with only descriptions (no frontmatter field) still shows the description', async () => {

@@ -3,7 +3,6 @@
 import { lazy, type ComponentType, type JSX } from 'react';
 import {
   Archive,
-  Files,
   FileText,
   FolderTree,
   History,
@@ -171,44 +170,6 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
     Content: content(
       () => import('../components/BrowserView.js').then((m) => m.BrowserView),
       (Browser, { ref }) => <Browser chatId={ref.chatId} />,
-    ),
-  },
-  file: {
-    title: (r) => r.path.slice(r.path.lastIndexOf('/') + 1),
-    icon: Files,
-    path: (r) => `/chats/${enc(r.chatId)}/file${query({ path: r.path })}`,
-    parse: (url) => {
-      const chatId = chatSub('file')(url);
-      const path = url.searchParams.get('path');
-      return chatId && path ? { kind: 'file', chatId, path } : null;
-    },
-    Content: content(
-      () => import('../components/FileEditorTab.js').then((m) => m.FileEditorTab),
-      (Editor, { ref, tab, focused, ws }) => (
-        <Editor chatId={ref.chatId} path={ref.path} tabId={tab.id} focused={focused} ws={ws} />
-      ),
-    ),
-  },
-  files: {
-    title: (r, ctx) => `Files · ${chatTitle(r.chatId, ctx)}`,
-    icon: Files,
-    path: (r) => `/chats/${enc(r.chatId)}/files`,
-    parse: (url) => {
-      const chatId = chatSub('files')(url);
-      return chatId ? { kind: 'files', chatId } : null;
-    },
-    Content: content(
-      () => import('../components/FilesPage.js').then((m) => m.FilesPage),
-      (Files, { ref }) => <Files chatId={ref.chatId} />,
-    ),
-  },
-  hostFiles: {
-    title: () => 'Files',
-    icon: Files,
-    ...simple('hostFiles', '/files'),
-    Content: content(
-      () => import('../components/HostFilesPage.js').then((m) => m.HostFilesPage),
-      (Page, { ws }) => <Page ws={ws} />,
     ),
   },
   jobs: {

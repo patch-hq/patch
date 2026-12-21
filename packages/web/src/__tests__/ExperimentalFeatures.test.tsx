@@ -45,8 +45,6 @@ describe('Experimental features — settings', () => {
       visibleShortcuts(prefs).flatMap((r) => r.ids ?? []);
     for (const [id, key] of [
       ['jumpManager', 'experimentalManager'],
-      ['fileBrowser', 'experimentalFiles'],
-      ['toggleEditor', 'experimentalEditor'],
       ['toggleTerminal', 'experimentalTerminal'],
     ] as const) {
       expect(actions(none)).not.toContain(id);
