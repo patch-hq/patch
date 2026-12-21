@@ -13,7 +13,7 @@ import {
   useChatJobTicks,
   useNow,
 } from '@patch/client';
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import { CalendarClock } from 'lucide-react';
 
 /** Ask for fresh times a moment after the soonest fire, so the next tick replaces a spent one. */
