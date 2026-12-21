@@ -4,14 +4,13 @@
 
 import { usePresenceStore, usePreference } from '@patch/client';
 import React, { useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert } from 'react-native';
 import { updateNotice } from '@patch/wire';
 import { api } from '../api/rest';
 import { sendToHost } from './settings/hostSend';
-import { radii, space, typography, useTheme } from '../lib/theme';
+import { Banner } from './ui/Banner';
 
 export function NeedsUpdateBanner(): React.ReactElement | null {
-  const colors = useTheme();
   const hosts = usePresenceStore((s) => s.hosts);
   const autoUpdate = usePreference((p) => p.autoUpdateHosts !== false);
   const [busy, setBusy] = useState(false);
@@ -33,34 +32,16 @@ export function NeedsUpdateBanner(): React.ReactElement | null {
     }
   };
   return (
-    <View
+    <Banner
       testID="needs-update"
-      accessibilityRole="alert"
-      style={{
-        backgroundColor: colors.accentTint,
-        borderColor: colors.leaf,
-        borderWidth: 1,
-        padding: space.sm,
-        borderRadius: radii.md,
-        margin: space.sm,
-        gap: space.sm,
+      tone="accent"
+      lines={notice.lines}
+      action={{
+        label: busy ? 'Updating…' : 'Try again',
+        testID: 'needs-update-button',
+        disabled: busy,
+        onPress: press,
       }}
-    >
-      {notice.lines.map((line) => (
-        <Text key={line} style={{ color: colors.leafSoft, ...typography.meta }}>
-          {line}
-        </Text>
-      ))}
-      <Pressable
-        testID="needs-update-button"
-        accessibilityRole="button"
-        disabled={busy}
-        onPress={press}
-      >
-        <Text style={{ color: colors.leafSoft, ...typography.meta }}>
-          {busy ? 'Updating…' : 'Try again'}
-        </Text>
-      </Pressable>
-    </View>
+    />
   );
 }

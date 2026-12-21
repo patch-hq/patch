@@ -5,12 +5,11 @@
 // app does not flash it. Per spec/15 § Offline / error states.
 
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
 import { useOutageStore } from '../stores/outageStore';
 import { useUiStore } from '../stores/uiStore';
 import { usePresenceStore, usePreference } from '@patch/client';
 import { offlineBannerText } from '../lib/connection';
-import { radii, space, typography, useTheme } from '../lib/theme';
+import { Banner } from './ui/Banner';
 
 /** The reconnecting banner's text, or null while the link is fine (also read by the chat's status lines). */
 export function useOfflineBanner(): { label: string; restarting: boolean } | null {
@@ -25,59 +24,25 @@ export function useOfflineBanner(): { label: string; restarting: boolean } | nul
 }
 
 export function OfflineBanner(): React.ReactElement | null {
-  const colors = useTheme();
   const setDiagnosticsOpen = useUiStore((s) => s.setDiagnosticsOpen);
   const banner = useOfflineBanner();
   if (banner === null) return null;
-  const { label, restarting } = banner;
   return (
-    <View
+    <Banner
       testID="offline-banner"
-      style={{
-        backgroundColor: colors.waitingTint,
-        borderColor: colors.waiting,
-        borderWidth: 1,
-        paddingHorizontal: space.md,
-        paddingVertical: space.xs,
-        borderRadius: radii.md,
-        marginHorizontal: space.sm,
-        marginTop: space.sm,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-      }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        <View
-          testID="offline-dot"
-          style={{
-            width: 8,
-            height: 8,
-            borderRadius: 4,
-            backgroundColor: colors.waiting,
-            marginRight: space.sm,
-          }}
-        />
-        <Text style={{ color: colors.waiting, ...typography.meta }}>{label}</Text>
-      </View>
-      {restarting ? null : (
-        <>
-          {/* spec/12 § Connection diagnostics screen: 'Reconnecting…' on its own is
-          a dead end — the banner must open the diagnostics screen. */}
-          <Pressable
-            testID="offline-diagnose"
-            accessibilityRole="button"
-            accessibilityLabel="Diagnose the connection"
-            onPress={() => setDiagnosticsOpen(true)}
-          >
-            <Text
-              style={{ color: colors.waiting, ...typography.meta, textDecorationLine: 'underline' }}
-            >
-              Diagnose
-            </Text>
-          </Pressable>
-        </>
-      )}
-    </View>
+      tone="waiting"
+      dot
+      lines={[banner.label]}
+      // spec/12 § Connection diagnostics screen: 'Reconnecting…' on its own is a dead end.
+      {...(banner.restarting
+        ? {}
+        : {
+            action: {
+              label: 'Diagnose',
+              testID: 'offline-diagnose',
+              onPress: () => setDiagnosticsOpen(true),
+            },
+          })}
+    />
   );
 }
