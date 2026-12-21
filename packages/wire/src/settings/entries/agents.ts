@@ -124,6 +124,7 @@ export const AGENT_ENTRIES = {
 
   'prompts-editor': custom({ label: 'Prompts' }),
 
+  'manager-auto': custom({ label: 'Auto manager' }),
   'manager-home': custom({ label: 'Home' }),
   'prompt:agent.manager-prompt': prompt({ promptId: 'agent.manager-prompt', title: 'Prompt' }),
   'prompt:voice.manager.prompt': prompt({ promptId: 'voice.manager.prompt', title: 'Call prompt' }),

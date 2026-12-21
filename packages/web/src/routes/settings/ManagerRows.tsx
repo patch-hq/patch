@@ -5,9 +5,10 @@ import type { JSX } from 'react';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SPECIAL_THREAD_IDS, finishedStatusLine, count, errorCopy } from '@patch/wire';
-import { hostNameOf, useChatRow, usePresenceStore } from '@patch/client';
+import { hostNameOf, useChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { api, ApiError } from '../../api/rest.js';
 import { MoveChatModal } from '../../components/MoveChatModal.js';
+import { Toggle } from '../../components/Toggle.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { Row } from './ui.js';
 
@@ -21,6 +22,35 @@ export function serverSays(e: unknown): string {
     if (typeof m === 'string' && m !== '') return m;
   }
   return (e as Error).message;
+}
+
+/** Auto manager is the Manager's `disabled` flag turned the other way round (spec/06 § Auto manager). */
+export function ManagerAutoRow(): JSX.Element {
+  const row = useChatRow(SPECIAL_THREAD_IDS.manager);
+  const patchRow = useChatStore((s) => s.patchRow);
+  const pushError = useUiStore((s) => s.pushError);
+
+  async function setAuto(next: boolean): Promise<void> {
+    patchRow(SPECIAL_THREAD_IDS.manager, { disabled: !next });
+    try {
+      await api.disableChat(SPECIAL_THREAD_IDS.manager, !next);
+    } catch (err) {
+      patchRow(SPECIAL_THREAD_IDS.manager, { disabled: next });
+      pushError(errorCopy.failed('update'), { detail: err as Error });
+    }
+  }
+
+  return (
+    <Row title="Auto manager" testid="manager-auto-row">
+      <Toggle
+        checked={row !== undefined && !row.disabled}
+        onChange={(next) => void setAuto(next)}
+        ariaLabel="Auto manager"
+        testid="manager-auto"
+        disabled={!row}
+      />
+    </Row>
+  );
 }
 
 /** Home → the host and folder the Manager chat lives in; Move is the ordinary chat move. */

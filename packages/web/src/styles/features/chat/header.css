@@ -578,30 +578,3 @@
   font-weight: 600;
   cursor: pointer;
 }
-/* Manager chat top bar: Auto manager toggle + collapsible options panel. */
-.manager-bar {
-  border-bottom: 1px solid var(--line-soft);
-}
-.manager-bar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px var(--space-lg);
-  font-size: var(--text-min);
-}
-.manager-bar-options {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  background: none;
-  border: 0;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  padding: var(--space-xs) 0;
-}
-.manager-bar-panel {
-  max-height: 50vh;
-  overflow-y: auto;
-  padding: 0 var(--space-lg) var(--space-md);
-}

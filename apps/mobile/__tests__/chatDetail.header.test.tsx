@@ -842,16 +842,14 @@ describe('chat-detail — kebab menu', () => {
     ]);
   });
 
-  it('Auto manager switch on the Manager chat turns it off through the same route as web', async () => {
+  it('the Manager has a settings cog in its top row, and no bar above the transcript', () => {
     seedChat(SPECIAL_THREAD_IDS.manager);
     __setLocalSearchParams({ chatId: SPECIAL_THREAD_IDS.manager });
     useActiveChatStore.getState().setActiveChat(SPECIAL_THREAD_IDS.manager);
     const r = renderRN(<ChatDetailScreen />);
-    findHost(r.root, byTestId('manager-auto')).props.onValueChange(false);
-    await Promise.resolve();
-    expect(apiMocks.disableChat).toHaveBeenCalledWith(SPECIAL_THREAD_IDS.manager, true);
-    expect(useChatStore.getState().chats[SPECIAL_THREAD_IDS.manager]!.disabled).toBe(true);
-    expect(findHost(r.root, byTestId('manager-auto')).props.value).toBe(false);
+    expect(queryHost(r.root, byTestId('manager-auto'))).toBeNull();
+    findHost(r.root, byTestId('manager-settings')).props.onPress();
+    expect(routerMock.push).toHaveBeenCalledWith('/settings/manager');
   });
 
   it('Clear context on Manager calls rotateChat through the same route as web', async () => {
