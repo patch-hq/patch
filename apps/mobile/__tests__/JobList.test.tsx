@@ -5,7 +5,6 @@
 // exactly when the listJobs promise resolves, letting us also pin the
 // "Loading…" state itself, not just the settled result.
 
-import { lastFailure } from './helpers/errorTitle';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {

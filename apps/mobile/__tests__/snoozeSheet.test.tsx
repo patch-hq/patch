@@ -83,8 +83,6 @@ const rec = (over: Partial<SnoozeRecord> = {}): SnoozeRecord => ({
 });
 
 beforeEach(() => {
-  vi.spyOn(api, 'snoozeChat').mockImplementation(snoozeChatSpy as never);
-  vi.spyOn(api, 'setGoal').mockImplementation(setGoalSpy as never);
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   __clearAllMmkv();
@@ -101,7 +99,7 @@ beforeEach(() => {
   });
   __resetRouterMock();
   resetOutbox();
-  mockClientApi({ snoozeChat: snoozeChatSpy });
+  mockClientApi({ snoozeChat: snoozeChatSpy, setGoal: setGoalSpy });
   snoozeChatSpy.mockClear();
   draftGoalSpy.mockReset();
   setGoalSpy.mockClear();

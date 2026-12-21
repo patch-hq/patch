@@ -3,7 +3,6 @@
 // out (Deactivate).
 
 import React from 'react';
-import { Alert } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { api } from '../../api/rest';
 import { routeLabel } from '../../config';

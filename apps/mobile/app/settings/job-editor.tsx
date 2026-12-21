@@ -22,7 +22,6 @@ import { IdentityFields } from '../../src/components/jobEditor/IdentityFields';
 import { SectionTitle } from '../../src/components/jobEditor/fields';
 import { TriggerFields } from '../../src/components/jobEditor/TriggerFields';
 import { confirmDestructive, inform, reportFailure } from '../../src/lib/dialogs';
-import { Spinner } from '../../src/components/ui/Spinner';
 
 function Button({
   label,

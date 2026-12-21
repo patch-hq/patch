@@ -27,12 +27,13 @@ import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
 import { padCopy, submitChange, useChatStore, useLaneChanges, useLinkDown } from '@patch/client';
 import { NotLoaded } from '../../src/components/NotLoaded';
+import { hasOpenedPad, markPadOpened } from '../../src/lib/padOpened';
 import { useUiStore } from '../../src/stores/uiStore';
 import { useGoBack } from '../../src/lib/goBack';
 import { QuickMessageBox } from '../../src/components/QuickMessageBox';
 import { padBadge, padLinkTarget } from '../../src/lib/pads';
 import { space, textMin, typography, useTheme } from '../../src/lib/theme';
-import { errorCopy, type PadView } from '@patch/wire';
+import { errorCopy } from '@patch/wire';
 import { confirmDestructive } from '../../src/lib/dialogs';
 
 export const PAD_POLL_MS = 5000;
@@ -189,7 +190,7 @@ export default function PadScreen(): React.ReactElement {
           The Pad editor needs a direct connection to the server; this phone reaches it through a
           relay.
         </Text>
-      ) : frameError !== null && linkDown ? (
+      ) : linkDown && (frameError !== null || !hasOpenedPad(padId)) ? (
         <NotLoaded />
       ) : frameError !== null ? (
         <Text testID="pad-frame-error" style={{ color: colors.red, padding: space.md }}>
@@ -216,6 +217,7 @@ export default function PadScreen(): React.ReactElement {
               useUiStore.getState().pushError(errorCopy.failed('share'), { detail: err as Error });
             }
           }}
+          onLoad={() => markPadOpened(padId)}
           onError={(e) => setFrameError(e.nativeEvent.description)}
           onHttpError={(e) =>
             setFrameError(`HTTP ${e.nativeEvent.statusCode} from ${e.nativeEvent.url}`)

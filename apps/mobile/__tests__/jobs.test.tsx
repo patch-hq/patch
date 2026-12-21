@@ -6,7 +6,6 @@
 // Re-fetches on focus (useFocusEffect fires once on mount under the
 // expo-router stub).
 
-import { lastFailure } from './helpers/errorTitle';
 import {} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -22,7 +21,7 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
-import { __clearLastAlert } from './stubs/react-native';
+import { __clearLastAlert, __getLastAlert } from './stubs/react-native';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';

@@ -217,7 +217,7 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     expect(hasText(r.root, 'no-name-chat')).toBe(true);
   });
 
-  it('an active chat offers "Archive chat"; pressing closes the sheet and archives', () => {
+  it('an active chat offers "Archive chat"; pressing closes the sheet and archives', async () => {
     const r = renderRN(<ChatLongPressSheet />);
     showChatLongPressSheet(row({ chatId: 'c1', status: 'active' }));
     update(r, <ChatLongPressSheet />);

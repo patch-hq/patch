@@ -8,6 +8,7 @@ import { clearDeviceCopies, usePresenceStore } from '@patch/client';
 import { api } from '../api/rest';
 import { teardown } from './bootstrap';
 import { clearCredential, decodeSurfaceClaims } from './credential';
+import { forgetOpenedPads } from './padOpened';
 
 /** Revoke this device and forget the credential; resolves to the revoke's failure, or null. */
 export async function deactivateThisDevice(): Promise<string | null> {
@@ -25,6 +26,7 @@ export async function deactivateThisDevice(): Promise<string | null> {
   }
   clearCredential();
   clearDeviceCopies();
+  forgetOpenedPads();
   teardown();
   return failure;
 }

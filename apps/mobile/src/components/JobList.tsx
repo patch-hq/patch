@@ -7,7 +7,6 @@
 
 import React from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
 import { Clock } from 'lucide-react-native';
 import { NotLoaded } from './NotLoaded';
 import { useJobs } from '../lib/useJobs';
@@ -16,7 +15,6 @@ import { EMPTY_STATES } from '../lib/emptyStates';
 import { triggerLabel } from '../lib/jobDescribe';
 import { submitChange } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../lib/theme';
-import { reportFailure } from '../lib/dialogs';
 
 interface JobShape {
   id: string;

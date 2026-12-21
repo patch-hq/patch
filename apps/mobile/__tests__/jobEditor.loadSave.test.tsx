@@ -161,12 +161,12 @@ describe('JobEditor — create vs edit mode', () => {
     const d = deferred<unknown>();
     storedJob.mockReturnValue(d.promise);
     const r = renderRN(<JobEditor />);
-    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(1);
+    expect(hasText(r.root, 'Loading…')).toBe(true);
     await actAsync(async () => {
       d.resolve(baseJob);
       await flush();
     });
-    expect(findAllHost(r.root, byTestId('spinner')).length).toBe(0);
+    expect(hasText(r.root, 'Loading…')).toBe(false);
     expect(hasText(r.root, 'Edit job')).toBe(true);
     expect(findHost(r.root, byTestId('job-name')).props.value).toBe('Nightly digest');
     // Delete icon present only in edit mode.

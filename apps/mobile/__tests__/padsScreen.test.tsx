@@ -27,6 +27,7 @@ import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/e
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { __clearAllMmkv, TEST_SERVER_URL } from './stubs/mmkv';
 import { toastText } from './helpers/errorTitle';
+import { hasOpenedPad, markPadOpened } from '../src/lib/padOpened';
 
 vi.mock('../src/api/rest', () => ({ api: { deletePad: vi.fn() } }));
 const padApi = { listPads: vi.fn(), getPad: vi.fn(), patchPad: vi.fn() };
@@ -165,6 +166,8 @@ describe('Pad screen', () => {
     expect(get(r, 'pad-webview').props['source'].uri).toBe(`${TEST_SERVER_URL}/api/padx/p1/sig/`);
     expect(hasText(get(r, 'pad-screen'), 'Design chat')).toBe(true);
     expect(hasText(get(r, 'pad-screen'), '2 changes')).toBe(true);
+    await act(async () => get(r, 'pad-webview').props['onLoad']());
+    expect(hasOpenedPad('p1')).toBe(true);
   });
 
   it('over a relay it says the editor needs a direct connection, with no frame', async () => {
@@ -192,7 +195,17 @@ describe('Pad screen', () => {
     expect(queryHost(r.root, byTestId('pad-webview'))).toBeNull();
   });
 
+  it('says it opens when back online, without loading the page, for a Pad never opened on this device', async () => {
+    usePresenceStore.setState({ connection: 'offline' });
+    const r = await mount(<PadScreen />);
+    expect(queryHost(r.root, byTestId('pad-webview'))).toBeNull();
+    expect(hasText(get(r, 'not-loaded'), "Opens when you're back online")).toBe(true);
+    await act(async () => usePresenceStore.setState({ connection: 'connected' }));
+    expect(get(r, 'pad-webview')).toBeTruthy();
+  });
+
   it('says it opens when back online, not an error, when the page fails to load with the link down', async () => {
+    markPadOpened('p1');
     usePresenceStore.setState({ connection: 'offline' });
     const r = await mount(<PadScreen />);
     await act(async () => {

@@ -5,7 +5,6 @@ import {
   registerBrowserEvents,
   registerDelivery,
   registerDraftEvents,
-  registerOutage,
   registerPresenceEvents,
   registerTaskEvents,
   registerReportEvents,

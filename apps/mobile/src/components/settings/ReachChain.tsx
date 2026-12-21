@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Spinner } from '../ui/Spinner';
 import * as Clipboard from 'expo-clipboard';
 import { useLinkDown, type NodeState, type Reachability } from '@patch/client';
 import { mobileBuildInfo } from '../../lib/buildInfo';
@@ -81,7 +82,7 @@ export function ReachChain(): React.ReactElement {
   }
   return (
     <View style={{ gap: space.sm }}>
-      {result === null ? <ActivityIndicator color={colors.ink3} /> : null}
+      {result === null ? <Spinner color={colors.ink3} /> : null}
       {result?.kind === 'chain'
         ? [result.phone, result.server, ...result.hosts].map((n) => (
             <Node key={n.id} label={n.label} state={n.state} />
