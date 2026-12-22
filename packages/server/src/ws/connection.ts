@@ -27,7 +27,7 @@ import {
   CLOSE_PRE_SIGN_IN_OVERFLOW,
   HANDSHAKE_DEADLINE_MS,
   PRE_SIGN_IN_FRAMES,
-  type Caller,
+  type Peer,
 } from '../edge/index.js';
 
 const SURFACE_PING_INTERVAL_MS = 15_000;
@@ -123,7 +123,7 @@ export function onConnect(
   deps: ConnectionDeps,
   socket: WebSocket,
   reqId: string,
-  caller: Caller,
+  peer: Peer,
 ): void {
   const log = deps.logger.child({ reqId });
   log.info({}, 'ws connect');
@@ -213,7 +213,7 @@ export function onConnect(
             pending.length = 0;
             return;
           }
-          unseeAddress = deps.networks.seen(caller);
+          unseeAddress = deps.networks.seen(peer);
           allowFrames(socket, conn === HOST_CONN ? 'host' : 'surface');
           if (conn === HOST_CONN) {
             state = 'daemon';

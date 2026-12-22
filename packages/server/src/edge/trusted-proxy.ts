@@ -5,7 +5,7 @@
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TRUSTED_PROXIES, type TrustedProxy } from './caller.js';
+import { TRUSTED_PROXIES, type TrustedProxy } from './peer.js';
 
 const SETTING_FILE = 'trusted-proxy';
 /** Written by the installer when it puts Caddy in front of the server. */

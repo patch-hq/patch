@@ -251,7 +251,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         if (!address) {
           // Nothing is written for an unknown id: an anonymous caller must not grow the data dir.
           deps.logger.warn(
-            { addressId, ip: req.caller.address },
+            { addressId, ip: req.peer.address },
             'webhook: refused, no such address',
           );
           return reply.code(404).send({ error: 'address not found' });

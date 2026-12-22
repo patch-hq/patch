@@ -1,4 +1,4 @@
-// Who the network caller is (src/edge/caller.ts): a forwarding header is the
+// Who the network caller is (src/edge/peer.ts): a forwarding header is the
 // caller's own words unless a proxy on this machine wrote the one header the
 // setting names, and only this server's relay tunnel can say "relayed".
 
@@ -8,67 +8,67 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from '../src/http/create-server.js';
-import { callerIsHere, callerOf, RELAY_MARKER, type TrustedProxy } from '../src/edge/index.js';
+import { peerIsHere, peerOf, RELAY_MARKER, type TrustedProxy } from '../src/edge/index.js';
 import { loadTrustedProxy } from '../src/edge/trusted-proxy.js';
 import { DeviceNetworks } from '../src/device-networks.js';
 
 const FORGED = { 'cf-connecting-ip': '198.51.100.9', 'x-forwarded-for': '192.0.2.99' };
 
-describe('callerOf', () => {
+describe('peerOf', () => {
   it('ignores forged forwarding headers from a loopback peer when no proxy is trusted', () => {
-    const caller = callerOf('127.0.0.1', FORGED, 'none');
-    expect(caller).toEqual({ address: '127.0.0.1', via: 'proxy' });
-    expect(callerIsHere(caller)).toBe(false);
+    const peer = peerOf('127.0.0.1', FORGED, 'none');
+    expect(peer).toEqual({ address: '127.0.0.1', kind: 'proxy' });
+    expect(peerIsHere(peer)).toBe(false);
   });
 
   it('believes only the header the setting names, and only its last hop', () => {
-    expect(callerOf('::1', FORGED, 'cf-connecting-ip').address).toBe('198.51.100.9');
+    expect(peerOf('::1', FORGED, 'cf-connecting-ip').address).toBe('198.51.100.9');
     expect(
-      callerOf(
+      peerOf(
         undefined,
         { ...FORGED, 'x-forwarded-for': '203.0.113.1, 192.0.2.7' },
         'x-forwarded-for',
       ),
-    ).toEqual({ address: '192.0.2.7', via: 'proxy' });
+    ).toEqual({ address: '192.0.2.7', kind: 'proxy' });
     // A proxy that did not write the named header names no one.
-    expect(callerOf(undefined, { 'cf-connecting-ip': '198.51.100.9' }, 'x-forwarded-for')).toEqual({
+    expect(peerOf(undefined, { 'cf-connecting-ip': '198.51.100.9' }, 'x-forwarded-for')).toEqual({
       address: 'unix',
-      via: 'proxy',
+      kind: 'proxy',
     });
   });
 
   it('reads nothing from a peer that is not on this machine', () => {
     for (const setting of ['none', 'x-forwarded-for', 'cf-connecting-ip'] as TrustedProxy[]) {
       expect(
-        callerOf('203.0.113.5', { ...FORGED, [RELAY_MARKER.name]: RELAY_MARKER.value }, setting),
-      ).toEqual({ address: '203.0.113.5', via: 'direct' });
+        peerOf('203.0.113.5', { ...FORGED, [RELAY_MARKER.name]: RELAY_MARKER.value }, setting),
+      ).toEqual({ address: '203.0.113.5', kind: 'direct' });
     }
   });
 
   it('a relayed request with forged forwarding headers is the relay, whatever is trusted', () => {
     const headers = { ...FORGED, [RELAY_MARKER.name]: RELAY_MARKER.value };
-    expect(callerOf('127.0.0.1', headers, 'cf-connecting-ip')).toEqual({
+    expect(peerOf('127.0.0.1', headers, 'cf-connecting-ip')).toEqual({
       address: 'relay',
-      via: 'relay',
+      kind: 'relay',
     });
-    expect(callerIsHere(callerOf('127.0.0.1', headers, 'none'))).toBe(false);
+    expect(peerIsHere(peerOf('127.0.0.1', headers, 'none'))).toBe(false);
   });
 
   it('a marker that is not this process’s is not the relay', () => {
     const forged = { [RELAY_MARKER.name]: 'x'.repeat(RELAY_MARKER.value.length) };
-    expect(callerOf('127.0.0.1', forged, 'none')).toEqual({ address: '127.0.0.1', via: 'direct' });
+    expect(peerOf('127.0.0.1', forged, 'none')).toEqual({ address: '127.0.0.1', kind: 'direct' });
   });
 
   it('a loopback peer with no proxy in between is here', () => {
-    expect(callerIsHere(callerOf('127.0.0.1', {}, 'x-forwarded-for'))).toBe(true);
-    expect(callerIsHere(callerOf(undefined, {}, 'none'))).toBe(false);
+    expect(peerIsHere(peerOf('127.0.0.1', {}, 'x-forwarded-for'))).toBe(true);
+    expect(peerIsHere(peerOf(undefined, {}, 'none'))).toBe(false);
   });
 });
 
 describe('a relayed caller and the account’s networks', () => {
   it('is never on the same network, even as another relayed device', async () => {
     const networks = new DeviceNetworks(async () => ({ country: 'Peru' }));
-    const relayed = callerOf('127.0.0.1', { [RELAY_MARKER.name]: RELAY_MARKER.value }, 'none');
+    const relayed = peerOf('127.0.0.1', { [RELAY_MARKER.name]: RELAY_MARKER.value }, 'none');
     networks.seen(relayed);
     expect(await networks.judge(relayed)).toEqual({
       relation: 'unknown',
@@ -90,7 +90,7 @@ describe('the edge on a server', () => {
       ...(trustedProxy ? { edge: { trustedProxy } } : {}),
     }));
     app.get('/who', { config: { rateLimit: { max: 2, timeWindow: '1 minute' } } }, (req) => ({
-      caller: req.caller,
+      peer: req.peer,
       marker: req.headers[RELAY_MARKER.name] ?? null,
     }));
     return app;
@@ -118,7 +118,7 @@ describe('the edge on a server', () => {
         remoteAddress: '127.0.0.1',
         headers: { 'x-forwarded-for': `192.0.2.${i}` },
       });
-      expect(res.json().caller).toEqual({ address: `192.0.2.${i}`, via: 'proxy' });
+      expect(res.json().peer).toEqual({ address: `192.0.2.${i}`, kind: 'proxy' });
     }
   });
 
@@ -129,7 +129,7 @@ describe('the edge on a server', () => {
       remoteAddress: '203.0.113.5',
       headers: { [RELAY_MARKER.name]: RELAY_MARKER.value },
     });
-    expect(res.json()).toEqual({ caller: { address: '203.0.113.5', via: 'direct' }, marker: null });
+    expect(res.json()).toEqual({ peer: { address: '203.0.113.5', kind: 'direct' }, marker: null });
   });
 
   it('all relayed callers share one key, so limits still bind them', async () => {

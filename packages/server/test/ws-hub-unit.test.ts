@@ -178,7 +178,7 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       'message',
       Buffer.from(encode({ type: 'surface.heartbeat' } satisfies WireEvent)),
     );
-    expect(await pieces.networks.judge({ address: '203.0.113.50', via: 'direct' })).toMatchObject({
+    expect(await pieces.networks.judge({ address: '203.0.113.50', kind: 'direct' })).toMatchObject({
       relation: 'unknown',
     });
 
@@ -199,11 +199,11 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       ),
     );
     await new Promise((r) => setTimeout(r, 20));
-    expect(await pieces.networks.judge({ address: '198.51.100.1', via: 'direct' })).toEqual({
+    expect(await pieces.networks.judge({ address: '198.51.100.1', kind: 'direct' })).toEqual({
       relation: 'same-network',
     });
     fs.emit('close', 1000, Buffer.from(''));
-    expect(await pieces.networks.judge({ address: '198.51.100.1', via: 'direct' })).toMatchObject({
+    expect(await pieces.networks.judge({ address: '198.51.100.1', kind: 'direct' })).toMatchObject({
       relation: 'unknown',
     });
   });

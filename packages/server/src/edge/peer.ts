@@ -1,5 +1,5 @@
 // Who is on the other end of a request or socket, decided once and before
-// authentication. Nothing else in the server reads a peer address or a
+// authentication. Nothing else in the server reads a remote address or a
 // forwarding header.
 
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -10,15 +10,15 @@ import { isIP } from 'node:net';
 export const TRUSTED_PROXIES = ['none', 'x-forwarded-for', 'cf-connecting-ip'] as const;
 export type TrustedProxy = (typeof TRUSTED_PROXIES)[number];
 
-export interface Caller {
+export interface Peer {
   /**
    * What limits are counted against. An IP address when one is known; `relay`
    * for everything the relay tunnel carries (the tunnel hides the device's
-   * address), and `unix` for a Unix-socket peer that named no one.
+   * address), and `unix` for a Unix-socket remote that named no one.
    */
   address: string;
-  /** `direct`: the peer itself. `proxy`: a proxy on this machine spoke for it. `relay`: it came through the relay tunnel. */
-  via: 'direct' | 'proxy' | 'relay';
+  /** `direct`: the remote itself. `proxy`: a proxy on this machine spoke for it. `relay`: it came through the relay tunnel. */
+  kind: 'direct' | 'proxy' | 'relay';
 }
 
 /**
@@ -60,30 +60,31 @@ function forwardedAddress(headers: IncomingHttpHeaders, header: string): string 
 }
 
 /**
- * `peer` is the socket's remote address, undefined for a Unix socket. Only a
- * peer on this machine can be a proxy or the relay tunnel; from anyone else
+ * `remote` is the socket's remote address, undefined for a Unix socket. Only a
+ * remote on this machine can be a proxy or the relay tunnel; from anyone else
  * every forwarding header and the relay marker are the caller's own words and
  * are not read.
  */
-export function callerOf(
-  peer: string | undefined,
+export function peerOf(
+  remote: string | undefined,
   headers: IncomingHttpHeaders,
   trustedProxy: TrustedProxy,
-): Caller {
-  if (peer !== undefined && !isLoopbackAddress(peer)) return { address: peer, via: 'direct' };
+): Peer {
+  if (remote !== undefined && !isLoopbackAddress(remote))
+    return { address: remote, kind: 'direct' };
   const marker = headers[RELAY_MARKER.name];
   if (typeof marker === 'string' && sameSecret(marker, RELAY_MARKER.value)) {
-    return { address: 'relay', via: 'relay' };
+    return { address: 'relay', kind: 'relay' };
   }
-  const local = peer ?? 'unix';
+  const local = remote ?? 'unix';
   if (!FORWARDING_HEADERS.some((h) => headers[h] !== undefined)) {
-    return { address: local, via: 'direct' };
+    return { address: local, kind: 'direct' };
   }
   const named = trustedProxy === 'none' ? undefined : forwardedAddress(headers, trustedProxy);
-  return { address: named ?? local, via: 'proxy' };
+  return { address: named ?? local, kind: 'proxy' };
 }
 
 /** The caller is a program on the server's own machine, so `localhost` there is this server. */
-export function callerIsHere(caller: Caller): boolean {
-  return caller.via === 'direct' && isLoopbackAddress(caller.address);
+export function peerIsHere(peer: Peer): boolean {
+  return peer.kind === 'direct' && isLoopbackAddress(peer.address);
 }

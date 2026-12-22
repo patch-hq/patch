@@ -52,11 +52,11 @@ export function ingressRateLimit(deps: IngressRateLimitDeps): {
   return {
     max: INGRESS_RATE_LIMIT_MAX,
     timeWindow: INGRESS_RATE_LIMIT_WINDOW,
-    keyGenerator: (req) => `${addressIdOf(req)}|${req.caller.address}`,
+    keyGenerator: (req) => `${addressIdOf(req)}|${req.peer.address}`,
     errorResponseBuilder: (req, context) => {
       const reason = `rate limited: more than ${INGRESS_RATE_LIMIT_MAX} inbound hits per ${INGRESS_RATE_LIMIT_WINDOW}, retry in ${context.after}`;
       deps.logger.warn(
-        { addressId: addressIdOf(req).slice(0, 64), ip: req.caller.address },
+        { addressId: addressIdOf(req).slice(0, 64), ip: req.peer.address },
         'webhook ingress: rate limited',
       );
       // @fastify/rate-limit THROWS whatever this returns (index.js:333), so it

@@ -43,10 +43,10 @@ export function connectSocket(hub: WsHub, socket: unknown, reqId: string, addres
     get: (_path: string, _opts: unknown, handler: (s: unknown, req: unknown) => void) =>
       handler(socket, {
         id: reqId,
-        caller:
+        peer:
           address === undefined
-            ? { address: '127.0.0.1', via: 'direct' }
-            : { address, via: 'proxy' },
+            ? { address: '127.0.0.1', kind: 'direct' }
+            : { address, kind: 'proxy' },
       }),
   } as never);
 }

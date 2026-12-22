@@ -5,7 +5,7 @@
 
 import { isIP } from 'node:net';
 import type { SignInJudgement } from '@patch/wire';
-import type { Caller } from './edge/index.js';
+import type { Peer } from './edge/index.js';
 import { isPrivateAddress, type GeoResult } from './ip-geo.js';
 
 /** Countries remembered per address; a free lookup service must not be asked again for each request. */
@@ -22,8 +22,8 @@ export class DeviceNetworks {
    * closed. A caller with no address of its own (relayed, or behind a proxy that
    * names no one) is somewhere this server cannot see, so it is not recorded.
    */
-  seen(caller: Caller): () => void {
-    const address = caller.address;
+  seen(peer: Peer): () => void {
+    const address = peer.address;
     if (isIP(address) === 0) return () => undefined;
     this.live.set(address, (this.live.get(address) ?? 0) + 1);
     let released = false;
@@ -37,13 +37,13 @@ export class DeviceNetworks {
   }
 
   /** How `caller` relates to where the account's devices are. */
-  async judge(caller: Caller): Promise<SignInJudgement> {
-    const ip = caller.address;
+  async judge(peer: Peer): Promise<SignInJudgement> {
+    const ip = peer.address;
     if (isIP(ip) === 0) {
       return {
         relation: 'unknown',
         note:
-          caller.via === 'relay'
+          peer.kind === 'relay'
             ? 'Connected through the relay, so there is no network address to compare'
             : 'Connected through a proxy that did not say where from',
       };

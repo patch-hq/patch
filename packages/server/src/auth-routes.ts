@@ -819,10 +819,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
-      const ip = req.caller.address;
+      const ip = req.peer.address;
       const context: SignInContext = {
         requestedAt: now(),
-        ...(await deps.networks.judge(req.caller)),
+        ...(await deps.networks.judge(req.peer)),
       };
       let created;
       let superseded: string[];
