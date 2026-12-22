@@ -92,7 +92,11 @@ async function pullFile(o: PullOptions, e: ServerMoveManifestEntry, attempt = 1)
     const fill = (): void => {
       while (inflight.length < ahead && next < e.size) {
         const length = Math.min(SERVER_MOVE_CHUNK_BYTES, e.size - next);
-        inflight.push(fetchChunk(o, e.path, next, length));
+        const chunk = fetchChunk(o, e.path, next, length);
+        // A chunk behind the one being awaited can fail first; the failure is reported when its turn
+        // comes (or by the one that failed ahead of it), so this branch only keeps it from going unhandled.
+        chunk.catch(() => undefined);
+        inflight.push(chunk);
         next += length;
       }
     };
@@ -106,8 +110,9 @@ async function pullFile(o: PullOptions, e: ServerMoveManifestEntry, attempt = 1)
     }
     await fh.sync();
   } finally {
-    // The chunks still on their way are not wanted once one has failed; their own failures are not news.
-    for (const pending of inflight) pending.catch(() => undefined);
+    // Chunks still on their way are not wanted once one has failed. Wait for them to land so none
+    // outlives this call, then close; the failure that stopped the file is the one that is reported.
+    await Promise.allSettled(inflight);
     await fh.close();
   }
   if (hash.digest('hex') !== e.sha256) {

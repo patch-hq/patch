@@ -177,6 +177,38 @@ describe('pulling the frozen folder', () => {
     await expect(pull(src, { call })).rejects.toThrow(/asked for 7 bytes/);
   });
 
+  it('leaves no unhandled rejection when chunks behind the awaited one fail first', async () => {
+    const src = new FakeSource();
+    src.add('big.bin', Buffer.alloc(SERVER_MOVE_CHUNK_BYTES * 4, 7));
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const unhandled: unknown[] = [];
+    const onUnhandled = (err: unknown): number => unhandled.push(err);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const call: ServerCall = async (path, init) => {
+        const url = new URL(path, 'http://x');
+        if (url.pathname.endsWith('/file')) {
+          if (url.searchParams.get('offset') === '0') {
+            await held;
+            throw new Error('the move was cancelled');
+          }
+          return new Response('no', { status: 500 });
+        }
+        return src.call(path, init);
+      };
+      const done = pullData({ call, moveId: 'm', partialDir: partial, concurrency: 1 });
+      const outcome = expect(done).rejects.toThrow('the move was cancelled');
+      await new Promise((r) => setTimeout(r, 50));
+      release();
+      await outcome;
+      await new Promise((r) => setTimeout(r, 50));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
   it('stops on the first failure without leaving workers running', async () => {
     const src = new FakeSource();
     for (let i = 0; i < 200; i++) src.add(`f${i}`, `c${i}`);
