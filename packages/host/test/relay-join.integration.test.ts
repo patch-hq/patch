@@ -2,7 +2,7 @@
 // § Host registration): the installer's requests and the host's own, through a
 // real relay and the real encrypted session, to a stand-in for the server.
 
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, type Server } from 'node:http';
@@ -15,9 +15,6 @@ import { relayFetch } from '../src/installer/join.js';
 import { redeemPairingCode } from '../src/installer/pairing.js';
 import { startRelayBridgeFromEnv } from '../src/relayBridge.js';
 import { loadOrCreateHostIdentity } from '../src/identity.js';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 let relay: RelayServerHandle;
 let target: Server;

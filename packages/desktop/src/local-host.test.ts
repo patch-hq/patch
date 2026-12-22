@@ -90,6 +90,7 @@ function fakeSpawn(exitCode: number, printed: string) {
 test('runs the published installer with the code as environment, not as shell text', async () => {
   const { impl, calls } = fakeSpawn(0, 'service started');
   const res = await installLocalHost({
+    bridgeHeaders: () => ({}),
     serverUrl: 'https://s',
     code: CODE,
     home: '/Users/t',
@@ -106,6 +107,7 @@ test('runs the published installer with the code as environment, not as shell te
 test("a failed install says so, with the installer's own words", async () => {
   const { impl } = fakeSpawn(75, 'the pairing code could not be submitted');
   const res = await installLocalHost({
+    bridgeHeaders: () => ({}),
     serverUrl: 'https://s',
     code: CODE,
     home: '/h',
@@ -118,6 +120,7 @@ test("a failed install says so, with the installer's own words", async () => {
 
 test('an installer that cannot be downloaded is a failed install', async () => {
   const res = await installLocalHost({
+    bridgeHeaders: () => ({}),
     serverUrl: 'http://127.0.0.1:9',
     code: CODE,
     home: mkdtempSync(join(tmpdir(), 'patch-home-')),
@@ -129,6 +132,7 @@ test('an installer that cannot be downloaded is a failed install', async () => {
 test('refuses something that is not a pairing code without running anything', async () => {
   const { impl, calls } = fakeSpawn(0, '');
   const res = await installLocalHost({
+    bridgeHeaders: () => ({}),
     serverUrl: 'https://s',
     code: 'x;y',
     home: '/h',
@@ -140,6 +144,7 @@ test('refuses something that is not a pairing code without running anything', as
 test('the name the person chose travels to the installer as environment', async () => {
   const { impl, calls } = fakeSpawn(0, '');
   await installLocalHost({
+    bridgeHeaders: () => ({}),
     serverUrl: 'https://s',
     code: CODE,
     home: '/h',

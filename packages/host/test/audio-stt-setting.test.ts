@@ -102,7 +102,7 @@ describe('audio server — speech to text setting on a host-speech conversation'
     resolve: ReturnType<typeof createSpeechToTextResolver>,
     voiceKeys: Partial<VoiceKeys> = {},
     local: { kokoro: boolean } = { kokoro: true },
-  ): Promise<number> {
+  ): Promise<string> {
     const handle = await startAudioServer(
       audioServerOptions(keys.publicKey, {
         makeTimeline: () => ({

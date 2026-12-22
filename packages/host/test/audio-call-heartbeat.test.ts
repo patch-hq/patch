@@ -32,7 +32,7 @@ afterEach(async () => {
   server = undefined;
 });
 
-async function start(): Promise<{ port: number; logs: Array<Record<string, unknown>> }> {
+async function start(): Promise<{ port: string; logs: Array<Record<string, unknown>> }> {
   const logs: Array<Record<string, unknown>> = [];
   const logger = pino(
     { level: 'info' },

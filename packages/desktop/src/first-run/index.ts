@@ -11,6 +11,8 @@ import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './conne
 
 export { welcomeUrl };
 export { machineName } from '@patch/wire/machine-name';
+export { bridgeHeaders } from '@patch/wire/bridge-key';
+export { keyBridgeRequests } from './bridge-key-requests.js';
 export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
 import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';

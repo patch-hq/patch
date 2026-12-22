@@ -7,7 +7,6 @@
 // lifetime. Nothing here talks to the host afterwards; once it is running it
 // is a host like any other, and Settings → Hosts shows it from the server.
 
-import { bridgeHeaders } from '@patch/wire/bridge-key';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -101,6 +100,8 @@ export function serverOrigin(spaUrl: string): string {
  * straight into `sh`, a failed download still exits 0 as an empty script.
  */
 export function installLocalHost(opts: {
+  /** The headers the app's own relay bridge wants (first-run bundle). */
+  bridgeHeaders: (url: string, patchHome: string) => Record<string, string>;
   serverUrl: string;
   code: string;
   home: string;
@@ -114,7 +115,7 @@ export function installLocalHost(opts: {
   const run = opts.spawnImpl ?? spawn;
   // Over a relay the server address is this app's own bridge, which wants its key. curl reads it
   // from a config file, so it is never an argument.
-  const key = bridgeHeaders(opts.serverUrl, join(opts.home, '.patch'));
+  const key = opts.bridgeHeaders(opts.serverUrl, join(opts.home, '.patch'));
   let curlHome: string | undefined;
   if (Object.keys(key).length > 0) {
     curlHome = mkdtempSync(join(tmpdir(), 'patch-install-'));

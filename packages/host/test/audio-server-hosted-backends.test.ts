@@ -1705,7 +1705,7 @@ describe('audio server — hosted backends on every app surface', () => {
       });
     });
 
-    const heard = async (s: { port: number }) => {
+    const heard = async (s: { port: string }) => {
       const surface = await openSurface(s.port, 'l-call', 'voice-call', 'call');
       await until(() =>
         expect(surface.events).toContainEqual(

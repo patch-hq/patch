@@ -11,6 +11,7 @@ import pino from 'pino';
 import { statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { connect as netConnect } from 'node:net';
+import { request as httpRequest } from 'node:http';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
@@ -1120,14 +1121,21 @@ describe('audio WSS server', () => {
   });
 
   test('an unmatched HTTP path/method 404s', async () => {
-    const res = await fetch(`http://127.0.0.1:${server.port}/not-a-real-path`);
-    expect(res.status).toBe(404);
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      httpRequest({ socketPath: server.port, path: '/not-a-real-path' }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      })
+        .on('error', reject)
+        .end();
+    });
+    expect(status).toBe(404);
   });
 
   // --- device-control-upgrade mounting --------------------------------------
 
   test('a /device/control upgrade 404s: devices connect to the server, not to a host', async () => {
-    const socket = netConnect(server.port, '127.0.0.1');
+    const socket = netConnect(server.port);
     await new Promise<void>((resolve, reject) => {
       socket.once('connect', () => resolve());
       socket.once('error', reject);
@@ -1153,7 +1161,7 @@ describe('audio WSS server', () => {
   });
 
   test('an upgrade to a path outside /audio/ and /device/control 404s', async () => {
-    const socket = netConnect(server.port, '127.0.0.1');
+    const socket = netConnect(server.port);
     await new Promise<void>((resolve, reject) => {
       socket.once('connect', () => resolve());
       socket.once('error', reject);
@@ -1179,7 +1187,7 @@ describe('audio WSS server', () => {
   });
 
   test('an upgrade to a bare /audio/ (empty sessionId) gets 400 Bad Request', async () => {
-    const socket = netConnect(server.port, '127.0.0.1');
+    const socket = netConnect(server.port);
     await new Promise<void>((resolve, reject) => {
       socket.once('connect', () => resolve());
       socket.once('error', reject);

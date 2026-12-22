@@ -86,7 +86,6 @@ import { parseSavedPlacement, resolvePlacement, type DisplayInfo } from './windo
 import { decideTrayClick } from './tray-toggle';
 import { TrayCalls, parseTrayCall, trayCallMenuItems, trayTitle, trayToolTip } from './tray-call';
 import { configurePermissions } from './permissions';
-import { keyBridgeRequests } from './bridge-key-requests';
 import { askNotificationPermissionOnce } from './notificationPrompt';
 import {
   MOUNT_DEADLINE_MS,
@@ -1999,6 +1998,7 @@ function registerSystemIpc(): void {
   });
   ipc.handle('patch:local-host:install', 'app', (_e, payload: { code?: unknown; name?: unknown }) =>
     installLocalHost({
+      bridgeHeaders: (url, dir) => loadFirstRun().bridgeHeaders(url, dir),
       serverUrl: serverOrigin(upstreamUrl()),
       code: typeof payload?.code === 'string' ? payload.code : '',
       name:
@@ -2169,7 +2169,13 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       deviceId: machineId(),
       ui,
       installHost: (origin, code, name) =>
-        installLocalHost({ serverUrl: origin, code, name, home: app.getPath('home') }),
+        installLocalHost({
+          bridgeHeaders: (url, dir) => loadFirstRun().bridgeHeaders(url, dir),
+          serverUrl: origin,
+          code,
+          name,
+          home: app.getPath('home'),
+        }),
       // Where sudo works the installer runs the host as a system job and leaves
       // no LaunchAgent plist, so the plist alone would send setup to pair it a
       // second time (a 409). An identity on disk is not proof either: it is
@@ -2449,7 +2455,7 @@ export function bootstrap(): void {
     configurePermissions(session.defaultSession, SERVER_URL);
     // 'electron-updater' is the session the updater downloads in.
     for (const ses of [session.defaultSession, session.fromPartition('electron-updater')]) {
-      keyBridgeRequests(ses, join(app.getPath('home'), '.patch'));
+      loadFirstRun().keyBridgeRequests(ses, join(app.getPath('home'), '.patch'));
     }
     // A page holding unsaved edits vetoes its own unload with `beforeunload`, and
     // Electron honours the veto silently, so app.quit() never completes and an
