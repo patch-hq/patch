@@ -40,7 +40,6 @@ import {
   chatStatusLabel,
   errorCopy,
   formatWakeAt,
-  goalFraction,
   goalSetOpen,
   rowBack,
   deriveBadge,
@@ -482,8 +481,9 @@ export const ChatRowView = memo(function ChatRowView({
                   ? `Goal: ${goalSet.goals[Math.min(goalSet.current, goalSet.goals.length - 1)]!.title}`
                   : undefined
               }
-              data-position={goalSet ? goalFraction(goalSet) : undefined}
-            />
+            >
+              <Target size={12} aria-label={goalMet ? 'goal met' : 'working toward a goal'} />
+            </span>
           </span>
         ) : (
           <span className="name">{title}</span>
