@@ -17,6 +17,7 @@ import { api } from '../api/rest.js';
 import { openRefInNewWindow } from '../lib/newWindow.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 import { ArtifactFind, isFindChord } from './ArtifactFind.js';
+import { ArtifactShare } from './ArtifactShare.js';
 
 /** Last scroll position per artifact: the pane unmounts when its tab is left, and the page
  * would otherwise reload at the top. */
@@ -127,6 +128,7 @@ function ArtifactFrame({
           <span className="artifact-pane-title">{entry?.artifactTitle ?? 'Artifact'}</span>
           <span className="artifact-pane-file">{entry?.artifactPath ?? ''}</span>
         </div>
+        <ArtifactShare chatId={chatId} artifactId={artifactId} />
         <button
           type="button"
           className="icon-btn artifact-pane-btn"
@@ -143,7 +145,7 @@ function ArtifactFrame({
           aria-label="Open in browser"
           title="Open in browser"
           data-testid="artifact-pane-external"
-          onClick={() => window.open(href, '_blank', 'noopener')}
+          onClick={() => window.open(new URL(pathname, absolute).href, '_blank', 'noopener')}
         >
           <ExternalLink size={14} aria-hidden />
         </button>

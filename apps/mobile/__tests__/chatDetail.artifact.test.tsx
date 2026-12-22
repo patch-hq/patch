@@ -12,6 +12,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   renderRN,
   actSync,
+  actAsync,
   findHost,
   findAllHost,
   queryHost,
@@ -24,6 +25,7 @@ import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-
 import { TEST_SERVER_URL as DEFAULT_SERVER_URL } from './stubs/mmkv';
 import { __resetArtifactViewer } from '../src/components/ArtifactViewer';
 import { routerMock, __setLocalSearchParams } from './stubs/expo-router';
+import { __lastCopied, __resetClipboard } from './stubs/expo-clipboard';
 
 vi.mock('../src/api/rest', () => ({
   api: {
@@ -31,6 +33,10 @@ vi.mock('../src/api/rest', () => ({
     pinChat: vi.fn(),
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
+    getArtifactShare: vi.fn(async () => ({ url: null })),
+    setArtifactShare: vi.fn(async (_c: string, _a: string, shared: boolean) => ({
+      url: shared ? '/api/chats/c1/artifact/a1?share=abc' : null,
+    })),
   },
 }));
 vi.mock('../src/api/ws', () => ({
@@ -114,6 +120,58 @@ describe('Artifact card', () => {
 
     actSync(() => findHost(r.root, byTestId('artifact-viewer-open-browser')).props.onPress());
     expect(__getLinkingOpenedUrls()).toEqual([`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`]);
+  });
+
+  it('a published artifact opens in the browser at the address that needs sign-in', () => {
+    useChatStore.getState().applyEvent({
+      ...artifactEvent('a1', 'Bristol bus times', 1),
+      url: '/api/chats/c1/artifact/a1?sig=s',
+      ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    const webview = findHost(r.root, byTestId('artifact-viewer-webview'));
+    expect(webview.props.source.uri).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?sig=s`);
+    actSync(() => findHost(r.root, byTestId('artifact-viewer-open-browser')).props.onPress());
+    expect(__getLinkingOpenedUrls()).toEqual([`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1`]);
+  });
+
+  it('share: off by default; on shows a link to copy, off takes it away', async () => {
+    __resetClipboard();
+    const { api } = await import('../src/api/rest');
+    useChatStore.getState().applyEvent({
+      ...artifactEvent('a1', 'Bristol bus times', 1),
+      ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+    });
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    expect(queryHost(r.root, byTestId('artifact-share-panel'))).toBeNull();
+    await actAsync(() => findHost(r.root, byTestId('artifact-viewer-share')).props.onPress());
+    expect(findHost(r.root, byTestId('artifact-share-toggle')).props.value).toBe(false);
+    expect(queryHost(r.root, byTestId('artifact-share-url'))).toBeNull();
+
+    await actAsync(() =>
+      findHost(r.root, byTestId('artifact-share-toggle')).props.onValueChange(true),
+    );
+    expect(api.setArtifactShare).toHaveBeenCalledWith('c1', 'a1', true);
+    expect(textOf(findHost(r.root, byTestId('artifact-share-url')))).toBe(
+      `${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?share=abc`,
+    );
+    await actAsync(() => findHost(r.root, byTestId('artifact-share-copy')).props.onPress());
+    expect(__lastCopied()).toBe(`${DEFAULT_SERVER_URL}/api/chats/c1/artifact/a1?share=abc`);
+    expect(hasText(findHost(r.root, byTestId('artifact-share-copy')), 'Copied')).toBe(true);
+
+    await actAsync(() =>
+      findHost(r.root, byTestId('artifact-share-toggle')).props.onValueChange(false),
+    );
+    expect(queryHost(r.root, byTestId('artifact-share-url'))).toBeNull();
+  });
+
+  it('a served file that is not a published artifact offers no share', () => {
+    useChatStore.getState().applyEvent(artifactEvent('a1', 'Bristol bus times', 1));
+    const r = renderRN(<ChatDetailScreen />);
+    actSync(() => findHost(r.root, byTestId('artifact-card')).props.onPress());
+    expect(queryHost(r.root, byTestId('artifact-viewer-share'))).toBeNull();
   });
 
   it('shows a spinner while the page loads and an error if the load fails', () => {

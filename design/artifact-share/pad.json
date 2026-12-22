@@ -1,0 +1,7 @@
+{"screens":[
+{"id":"private","name":"Private (default)","path":"1-private.html"},
+{"id":"open","name":"Share opened","path":"2-share-open.html"},
+{"id":"shared","name":"Anyone with the link","path":"3-shared.html"},
+{"id":"copied","name":"Link copied","path":"4-copied.html"},
+{"id":"shared-closed","name":"Shared, menu closed","path":"5-shared-closed.html"}
+]}

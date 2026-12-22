@@ -8,21 +8,15 @@
 //      from. The host only stamps the chat card AFTER this reply, so a
 //      failure here never produces a URL that 404s.
 //   2. `GET /api/chats/:chatId/artifact/:artifactId` — serves the stored page.
-//      Not public: it needs a surface bearer, or a signed link (`?sig=`). The
-//      page has to load in a webview/iframe/<img> that cannot attach a bearer
-//      header, so the URL handed back at publish carries an HMAC signature
-//      (server secret, never guessable from the ids). `POST .../share` mints a
-//      separate EXPIRING signed link for handing to someone else, and
-//      `DELETE .../share` revokes every share link for that artifact. Served with `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` so
+//      Who may open it is `artifact-links.ts`'s call. Served with `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` so
 //      agent-authored script runs in an OPAQUE origin and can never read the
 //      SPA's stored credential or call the API as the user.
 //   3. Per-artifact key-value storage. An opaque origin makes `localStorage`
 //      throw, so the served page gets a shim (`storageShim`) that replaces
 //      `localStorage` with a synchronous in-page map, hydrated from the state
 //      the server inlines at serve time and written back through
-//      `PUT .../storage` (same `?sig=` the page was opened with).
+//      `PUT .../storage` (same query the page was opened with).
 
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   createReadStream,
   existsSync,
@@ -36,7 +30,7 @@ import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
-import { verifySurfaceCredential } from '@patch/auth';
+import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-links.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
@@ -70,26 +64,6 @@ export interface ArtifactRoutesDeps {
   registry: Registry;
   /** Root artifacts are written under: `<dir>/<chatId>/<artifactId>.html`. */
   artifactsDir: string;
-}
-
-const DEFAULT_SHARE_TTL_S = 7 * 24 * 3600;
-const MIN_SHARE_TTL_S = 60;
-const MAX_SHARE_TTL_S = 30 * 24 * 3600;
-
-/** The signing secret outlives restarts (links in transcripts must keep working)
- * and is created once. A malformed file is a loud failure: regenerating it
- * would silently kill every link already issued. */
-export function loadLinkSecret(artifactsDir: string): Buffer {
-  mkdirSync(artifactsDir, { recursive: true });
-  const file = join(artifactsDir, '.link-secret');
-  if (!existsSync(file)) {
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, randomBytes(32).toString('hex'), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, file);
-  }
-  const secret = Buffer.from(readFileSync(file, 'utf8').trim(), 'hex');
-  if (secret.length !== 32) throw new Error(`artifact link secret ${file} is malformed`);
-  return secret;
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
@@ -136,70 +110,7 @@ function safeChatId(chatId: string): boolean {
 }
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
-  const secret = loadLinkSecret(deps.artifactsDir);
-  const sign = (...parts: (string | number)[]): string =>
-    createHmac('sha256', secret).update(parts.join('|')).digest('hex');
-  const same = (a: string, b: string): boolean => {
-    // Lengths in BYTES: `timingSafeEqual` throws on unequal buffers, and 64
-    // multi-byte characters are 64 long but not 64 bytes.
-    const x = Buffer.from(a);
-    const y = Buffer.from(b);
-    return x.length === y.length && timingSafeEqual(x, y);
-  };
-  const appSig = (chatId: string, artifactId: string): string => sign('app', chatId, artifactId);
-  const epochFile = (chatId: string, artifactId: string): string =>
-    join(deps.artifactsDir, chatId, `${artifactId}.share-epoch`);
-  // A share link is signed over the epoch; revoking writes a new one. An epoch
-  // that cannot be read refuses every share link (a 500) rather than reading
-  // as 0, which brought back every link revoked since. Revoking again mends it.
-  const readEpoch = (chatId: string, artifactId: string): number => {
-    const f = epochFile(chatId, artifactId);
-    if (!existsSync(f)) return 0;
-    const text = readFileSync(f, 'utf8').trim();
-    if (!/^\d+$/.test(text)) {
-      throw new Error(`artifact share epoch is unreadable (${f}); revoke shares to reset it`);
-    }
-    return Number(text);
-  };
-  const shareSig = (chatId: string, artifactId: string, exp: number): string =>
-    sign('share', chatId, artifactId, exp, readEpoch(chatId, artifactId));
-  const artifactUrl = (chatId: string, artifactId: string): string =>
-    `/api/chats/${chatId}/artifact/${artifactId}?sig=${appSig(chatId, artifactId)}`;
-
-  async function hasBearer(req: FastifyRequest): Promise<boolean | 'invalid'> {
-    const header = req.headers.authorization;
-    if (!header) return false;
-    const account = deps.registry.getAccount();
-    if (!account || !header.startsWith('Bearer ')) return 'invalid';
-    try {
-      const claims = await verifySurfaceCredential(header.slice('Bearer '.length).trim(), {
-        userPublicKey: account.userPublicKey,
-      });
-      return deps.registry.isRevoked(claims.surface_id) ? 'invalid' : true;
-    } catch {
-      return 'invalid';
-    }
-  }
-
-  /** Bearer, app-signed link, or unexpired share link. */
-  async function authorised(
-    req: FastifyRequest<{ Querystring: { sig?: string; exp?: string } }>,
-    chatId: string,
-    artifactId: string,
-  ): Promise<boolean> {
-    const bearer = await hasBearer(req);
-    if (bearer === true) return true;
-    if (bearer !== false) return false;
-    const { sig, exp } = req.query;
-    if (typeof sig !== 'string') return false;
-    if (exp === undefined) return same(sig, appSig(chatId, artifactId));
-    const expMs = Number(exp);
-    return (
-      Number.isInteger(expMs) &&
-      expMs > Date.now() &&
-      same(sig, shareSig(chatId, artifactId, expMs))
-    );
-  }
+  const links = createArtifactLinks(deps.artifactsDir, deps.registry);
 
   const storageFile = (chatId: string, artifactId: string): string =>
     join(deps.artifactsDir, chatId, `${artifactId}.storage.json`);
@@ -213,6 +124,11 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const artifactExists = (chatId: string, artifactId: string): boolean =>
     existsSync(join(deps.artifactsDir, chatId, `${artifactId}.html`)) ||
     existsSync(join(deps.artifactsDir, chatId, `${artifactId}.meta.json`));
+  links.registerRoutes(
+    app,
+    (chatId, artifactId) =>
+      safeChatId(chatId) && ID_RE.test(artifactId) && artifactExists(chatId, artifactId),
+  );
 
   const unsub = deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
     if (event.type !== 'patch.artifact.publish_request') return;
@@ -297,72 +213,26 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       type: 'patch.artifact.publish_response',
       requestId,
       ok: true,
-      url: artifactUrl(chatId, artifactId),
+      url: links.appUrl(chatId, artifactId),
     });
   });
-
-  app.post<{
-    Params: { chatId: string; artifactId: string };
-    Body: { ttlSeconds?: number } | undefined;
-  }>('/api/chats/:chatId/artifact/:artifactId/share', async (req, reply) => {
-    if ((await hasBearer(req)) !== true) return reply.code(401).send({ error: 'unauthenticated' });
-    const { chatId, artifactId } = req.params;
-    if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
-      return reply.code(404).send({ error: 'artifact not found' });
-    }
-    const ttl = req.body?.ttlSeconds ?? DEFAULT_SHARE_TTL_S;
-    if (!Number.isInteger(ttl) || ttl < MIN_SHARE_TTL_S || ttl > MAX_SHARE_TTL_S) {
-      return reply.code(400).send({
-        error: `ttlSeconds must be an integer between ${MIN_SHARE_TTL_S} and ${MAX_SHARE_TTL_S}`,
-      });
-    }
-    const exp = Date.now() + ttl * 1000;
-    return reply.code(200).send({
-      url: `/api/chats/${chatId}/artifact/${artifactId}?exp=${exp}&sig=${shareSig(chatId, artifactId, exp)}`,
-      expiresAt: exp,
-    });
-  });
-
-  app.delete<{ Params: { chatId: string; artifactId: string } }>(
-    '/api/chats/:chatId/artifact/:artifactId/share',
-    async (req, reply) => {
-      if ((await hasBearer(req)) !== true) {
-        return reply.code(401).send({ error: 'unauthenticated' });
-      }
-      const { chatId, artifactId } = req.params;
-      if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
-        return reply.code(404).send({ error: 'artifact not found' });
-      }
-      // A fresh value, not old + 1, so a revoke works even when the old epoch
-      // is unreadable; written aside and renamed, so a crash cannot tear it.
-      const f = epochFile(chatId, artifactId);
-      let epoch = Date.now();
-      if (existsSync(f)) {
-        const prev = Number(readFileSync(f, 'utf8').trim());
-        if (Number.isInteger(prev) && prev >= epoch) epoch = prev + 1;
-      }
-      writeFileSync(`${f}.tmp`, String(epoch));
-      renameSync(`${f}.tmp`, f);
-      return reply.code(204).send();
-    },
-  );
 
   app.get<{
     Params: { chatId: string; artifactId: string };
-    Querystring: { sig?: string; exp?: string; w?: string };
+    Querystring: LinkQuery & { w?: string };
   }>('/api/chats/:chatId/artifact/:artifactId', { logLevel: 'warn' }, async (req, reply) => {
     const { chatId, artifactId } = req.params;
     if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await authorised(req, chatId, artifactId))) {
+    if (!(await links.authorised(req, chatId, artifactId))) {
       if (wantsHtml(req.headers.accept)) {
         return reply
           .code(401)
           .header('content-type', 'text/html; charset=utf-8')
           .header('content-security-policy', SIGNIN_PAGE_CSP)
           .header('cache-control', 'no-store')
-          .send(signInPage(`/api/chats/${chatId}/artifact/${artifactId}/share`));
+          .send(signInPage(`${artifactPath(chatId, artifactId)}/view`));
       }
       return reply.code(401).send({ error: 'unauthenticated' });
     }
@@ -466,7 +336,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
   const storagePath = '/api/chats/:chatId/artifact/:artifactId/storage';
   type StorageReq = FastifyRequest<{
     Params: { chatId: string; artifactId: string };
-    Querystring: { sig?: string; exp?: string };
+    Querystring: LinkQuery;
   }>;
   app.options(storagePath, { logLevel: 'warn' }, async (_req, reply) => {
     storageCors(reply);
@@ -478,7 +348,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await authorised(req, chatId, artifactId))) {
+    if (!(await links.authorised(req, chatId, artifactId))) {
       return reply.code(401).send({ error: 'unauthenticated' });
     }
     return reply.code(200).send(readStorage(chatId, artifactId));
@@ -497,7 +367,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      if (!(await authorised(req, chatId, artifactId))) {
+      if (!(await links.authorised(req, chatId, artifactId))) {
         return reply.code(401).send({ error: 'unauthenticated' });
       }
       const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);

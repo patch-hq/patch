@@ -8,6 +8,9 @@ export interface ChatContextAnswer {
   captures: { seq: number; hash: string; capturedAt: number }[];
 }
 
+const artifactSharePath = (chatId: string, artifactId: string): string =>
+  `/api/chats/${encodeURIComponent(chatId)}/artifact/${encodeURIComponent(artifactId)}/share`;
+
 export const chatContentApi = {
   archiveChatArtifacts: (chatId: string, artifactIds: string[], archived = true) =>
     request<{ ok: true }>(`/api/chats/${encodeURIComponent(chatId)}/artifacts/archive`, {
@@ -29,6 +32,13 @@ export const chatContentApi = {
     request<{ artifactId: string; title: string; path: string; url: string }>(
       `/api/chats/${encodeURIComponent(chatId)}/artifacts/${encodeURIComponent(artifactId)}`,
     ),
+  /** The artifact's "anyone with the link" link, or null while only signed-in viewers can open it. */
+  getArtifactShare: (chatId: string, artifactId: string) =>
+    request<{ url: string | null }>(artifactSharePath(chatId, artifactId)),
+  setArtifactShare: (chatId: string, artifactId: string, shared: boolean) =>
+    request<{ url: string | null }>(artifactSharePath(chatId, artifactId), {
+      method: shared ? 'PUT' : 'DELETE',
+    }),
   // spec/14 § Side threads panel — pulls a side thread's own track (a side
   // branch's content is not broadcast live, spec/04 § Parallel branches).
   getChatHistory: (chatId: string, opts: { branchId: string }) =>

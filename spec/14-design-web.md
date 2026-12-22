@@ -765,13 +765,23 @@ every link to it), a JSON object of strings capped at 512 KB; a failed save is
 logged to the console and fires a `storage-error` event on `window`, never
 swallowed. `GET` on the same path returns the state.
 
-Sharing. The in-app link is for the signed-in user's own surfaces; to give
-someone else access, an authenticated surface calls
-`POST /api/chats/:chatId/artifact/:artifactId/share { ttlSeconds? }` (default
-7 days, 60 s to 30 days) and gets back `{ url, expiresAt }`: a link signed over
-its expiry, so extending it by hand invalidates it. `DELETE` on the same path
-revokes every share link already issued for that artifact (the in-app link is
-unaffected); links minted afterwards work again.
+Sharing. An artifact needs sign-in by default. The in-app link (`?sig=`) stays on
+the chat card for the signed-in user's own surfaces; everything that leaves the
+app gets the bare address instead: the `patch_artifact` tool hands the agent
+`/api/chats/:chatId/artifact/:artifactId` with no query, and the tab's open in
+the real browser opens that too. A browser that opens the bare address gets the
+sign-in page, which, holding Patch's credential, calls
+`POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
+returns: signed over a seven-day expiry, so extending it by hand invalidates it.
+To give anyone else access, the tab's address row has a Share control: one
+switch, Anyone with the link. On, it shows a link (`?share=<token>`, an
+unguessable token stored beside the artifact) with Copy, and the control is
+drawn in the accent; off, the token is deleted and the link stops working. On
+again keeps the link already handed out while it is on; after an off it is a new
+one. `GET`/`PUT`/`DELETE /api/chats/:chatId/artifact/:artifactId/share` read,
+turn on and turn off sharing, each answering `{ url }` (`null` when off), and
+need a surface bearer. An unreadable token refuses the link with a 500, never
+opens it; turning sharing off mends it.
 
 A published page stays current on its own: when the file it was published from
 changes on disk (the agent's Edit or Write, or a save from the editor), the host

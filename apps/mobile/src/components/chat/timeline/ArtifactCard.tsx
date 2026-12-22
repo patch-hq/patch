@@ -6,7 +6,7 @@ import { apiUrl } from '../../../config';
 import { space, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
-import { openArtifactTarget } from '../../../lib/pads';
+import { artifactKey, openArtifactTarget } from '../../../lib/pads';
 import { openArtifactViewer } from '../../ArtifactViewer';
 
 /** An artifact the agent made: its title and source file; a tap opens the in-app viewer. */
@@ -27,6 +27,7 @@ export function ArtifactCard({ entry }: { entry: ChatEventEntry }): React.ReactE
             entry.artifactTitle ?? '',
             { pushRoute: (r) => router.push(r as Href), viewer: openArtifactViewer },
             apiUrl,
+            artifactKey(entry.artifactRef),
           )
         }
       />

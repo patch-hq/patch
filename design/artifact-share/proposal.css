@@ -1,0 +1,10 @@
+
+.artifact-share-btn.shared { color: var(--accent-strong); }
+.artifact-pane-bar { position: relative; }
+.artifact-share-pop { position: absolute; top: 34px; right: 8px; z-index: 20; width: 340px; padding: 14px 16px; background: var(--bg-elevated); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; gap: 12px; }
+.artifact-share-pop h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink); }
+.artifact-share-link { display: flex; gap: 8px; }
+.artifact-share-link input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-soft); color: var(--ink-2); }
+.artifact-share-link button { font: inherit; font-size: 14px; padding: 0 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-elevated); color: var(--ink); cursor: pointer; }
+.error-toasts, .tooltip, [role="tooltip"] { display: none !important; }
+@media (max-width: 760px) { .sb, .sidebar-backdrop, .set-nav { display: none !important; } .artifact-share-pop { left: 8px; right: 8px; width: auto; } }

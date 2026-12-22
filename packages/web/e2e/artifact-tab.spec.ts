@@ -72,3 +72,63 @@ test('a second click on the card focuses the open artifact rather than opening a
   await expect(tabs(page)).toHaveCount(2);
   await expect(page.getByTestId('artifact-pane')).toHaveCount(1);
 });
+
+test('share: off by default; on shows a link anyone can open, off takes it away', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  let shared: string | null = null;
+  const calls: string[] = [];
+  await page.route('**/api/chats/chat_artifact/artifact/art001/share', (route) => {
+    const method = route.request().method();
+    calls.push(method);
+    if (method === 'PUT') shared = '/api/chats/chat_artifact/artifact/art001?share=abc';
+    if (method === 'DELETE') shared = null;
+    return route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ url: shared }),
+    });
+  });
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.goto(HARNESS);
+  await page.getByTestId('artifact-card').click();
+
+  await page.getByTestId('artifact-pane-share').click();
+  const toggle = page.getByTestId('artifact-share-toggle');
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByTestId('artifact-share-url')).toHaveCount(0);
+
+  await toggle.click({ force: true });
+  await expect(toggle).toBeChecked();
+  const url = page.getByTestId('artifact-share-url');
+  await expect(url).toHaveValue(/\/api\/chats\/chat_artifact\/artifact\/art001\?share=abc$/);
+  await expect(page.getByTestId('artifact-pane-share')).toHaveClass(/shared/);
+  await page.getByTestId('artifact-share-copy').click();
+  await expect(page.getByTestId('artifact-share-copy')).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\?share=abc$/);
+
+  await toggle.click({ force: true });
+  await expect(toggle).not.toBeChecked();
+  await expect(page.getByTestId('artifact-share-url')).toHaveCount(0);
+  await expect(page.getByTestId('artifact-pane-share')).not.toHaveClass(/shared/);
+  expect(calls).toEqual(['GET', 'PUT', 'DELETE']);
+
+  await page.mouse.click(5, 790);
+  await expect(page.getByTestId('artifact-share-menu')).toHaveCount(0);
+});
+
+test('open in browser opens the address that needs sign-in, not the in-app link', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await page.goto(HARNESS);
+  await page.getByTestId('artifact-card').click();
+  const popup = context.waitForEvent('page');
+  await page.getByTestId('artifact-pane-external').click();
+  const opened = await popup;
+  await opened.waitForURL(/artifact\/art001/);
+  expect(new URL(opened.url()).pathname).toBe('/api/chats/chat_artifact/artifact/art001');
+  expect(new URL(opened.url()).search).toBe('');
+});

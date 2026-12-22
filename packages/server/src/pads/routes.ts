@@ -42,7 +42,7 @@ import { PatchPadRequestEvent, type PadView, type WireEvent } from '@patch/wire'
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { loadLinkSecret } from '../artifacts.js';
+import { loadLinkSecret } from '../artifact-links.js';
 import { batchMessage, type PicturePlan } from './format.js';
 import { renderChangePictures, renderThumbnails } from './pictures.js';
 import { ScreensError, screensFor, type Screen } from './screens.js';

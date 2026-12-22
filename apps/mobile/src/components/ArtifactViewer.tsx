@@ -9,7 +9,7 @@
 // chat-detail screen (the same store + Host split as MessageActions.tsx, so
 // both triggers share one modal instance).
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Linking,
@@ -23,15 +23,17 @@ import { QuickMessageBox } from './QuickMessageBox';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView } from 'react-native-webview';
 import { PINCH_ZOOM_JS } from '../lib/pinchZoom';
-import { ExternalLink, X } from 'lucide-react-native';
+import { ExternalLink, Share2, X } from 'lucide-react-native';
+import { ArtifactSharePanel } from './ArtifactSharePanel';
+import type { ArtifactKey } from '../lib/pads';
 import { space, typography, useTheme } from '../lib/theme';
 import { isRelayed, useLocalUri } from '../lib/servedFile';
-import { useArtifactViewerStore } from '../stores/artifactViewerStore';
+import { artifactAddress, useArtifactViewerStore } from '../stores/artifactViewerStore';
 import { Spinner } from './ui/Spinner';
 
 /** Open the full-screen artifact viewer for the artifact served at `url`. */
-export function openArtifactViewer(url: string, title: string): void {
-  useArtifactViewerStore.getState().open(url, title);
+export function openArtifactViewer(url: string, title: string, key?: ArtifactKey): void {
+  useArtifactViewerStore.getState().open(url, title, key);
 }
 
 /**
@@ -57,7 +59,16 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
   const close = useArtifactViewerStore((s) => s.close);
   const rev = useArtifactViewerStore((s) => s.rev);
   const { uri: shown, error } = useLocalUri(artifact?.url ?? null, rev);
+  const [sharing, setSharing] = useState(false);
+  const [shared, setShared] = useState(false);
+  const key = artifact?.key;
+  useEffect(() => {
+    setSharing(false);
+    setShared(false);
+  }, [key?.chatId, key?.artifactId]);
   if (artifact === null) return null;
+  // A published artifact opens outside the app at the address that needs sign-in.
+  const browserUrl = key ? artifactAddress(artifact.url) : artifact.url;
 
   return (
     <Modal testID="artifact-viewer" visible animationType="slide" onRequestClose={close}>
@@ -89,10 +100,23 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
           >
             {artifact.title}
           </Text>
+          {key ? (
+            <Pressable
+              testID="artifact-viewer-share"
+              onPress={() => setSharing((v) => !v)}
+              accessibilityRole="button"
+              accessibilityLabel="Share"
+              accessibilityState={{ expanded: sharing }}
+              hitSlop={space.sm}
+              style={{ padding: space.sm }}
+            >
+              <Share2 size={20} color={shared ? colors.leaf : colors.ink} />
+            </Pressable>
+          ) : null}
           {isRelayed() ? null : (
             <Pressable
               testID="artifact-viewer-open-browser"
-              onPress={() => void Linking.openURL(artifact.url)}
+              onPress={() => void Linking.openURL(browserUrl)}
               accessibilityRole="button"
               accessibilityLabel="Open in browser"
               hitSlop={space.sm}
@@ -112,6 +136,7 @@ export function ArtifactViewerHost({ chatId }: { chatId: string }): React.ReactE
             <X size={22} color={colors.ink} />
           </Pressable>
         </View>
+        {key && sharing ? <ArtifactSharePanel artifact={key} onShared={setShared} /> : null}
         <ArtifactBody key={`${artifact.url}#${rev}`} shown={shown} error={error} rev={rev} />
         <QuickMessageBox chatId={chatId} />
       </KeyboardAvoidingView>
