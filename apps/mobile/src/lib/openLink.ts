@@ -1,0 +1,40 @@
+// Carries out what the link router decided (src/lib/linkRouter.ts). A refusal
+// is shown, never dropped.
+
+import * as Linking from 'expo-linking';
+import { router, type Href } from 'expo-router';
+import { errorCopy } from '@patch/wire';
+import { routeLink, type LinkDecision } from './linkRouter';
+import { confirmPairing } from './pairConfirm';
+import { useUiStore } from '../stores/uiStore';
+
+/** Everything a decision can be except a screen, which each caller opens through its own navigator. */
+export function carryOut(decision: Exclude<LinkDecision, { kind: 'screen' }>): void {
+  switch (decision.kind) {
+    case 'browser':
+      void Linking.openURL(decision.url);
+      return;
+    case 'pair':
+      confirmPairing(decision.link, decision.server);
+      return;
+    case 'refused':
+      useUiStore.getState().pushError(errorCopy.title('couldntOpen'), { detail: decision.reason });
+  }
+}
+
+/** Open a link someone tapped. */
+export function openLink(href: string): void {
+  const decision = routeLink(href);
+  if (decision.kind === 'screen') router.navigate(decision.route as Href);
+  else carryOut(decision);
+}
+
+/**
+ * Open the link a push's own text names (spec/09 § `### push`). That link may
+ * be another app's URI, which the OS opens; one of Patch's own is routed like
+ * any other link.
+ */
+export function openPushLink(url: string): void {
+  if (/^patch:/i.test(url)) openLink(url);
+  else void Linking.openURL(url);
+}

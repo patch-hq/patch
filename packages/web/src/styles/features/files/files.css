@@ -323,21 +323,10 @@
     box-shadow: 0 0 0 7px transparent;
   }
 }
-/* Opens under its row as wide as the sidebar, over the tree; never wider (a wider panel scrolls the sidebar sideways). */
 .fx-menu {
-  position: absolute;
-  z-index: var(--z-dropdown);
-  left: 8px;
-  right: 8px;
-  top: 100%;
-  max-height: 70vh;
-  overflow-y: auto;
+  width: 280px;
+  max-width: calc(100vw - 16px);
   box-sizing: border-box;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  box-shadow: var(--shadow-lg);
-  padding: 6px;
 }
 .fx-menu-sec {
   padding: var(--space-sm) 10px 3px;
@@ -576,10 +565,10 @@
   max-height: 100%;
   object-fit: contain;
 }
-.fx-preview iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
+.fx-preview-save {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
 }
 .fx-error {
   padding: var(--space-xl);

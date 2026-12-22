@@ -23,20 +23,8 @@
   font-size: var(--text-min);
   color: var(--ink-3);
 }
-.cq-menu {
-  position: relative;
-}
 .cq-popup {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  z-index: var(--z-dropdown);
   min-width: 240px;
-  padding: var(--space-xs);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
 }
 .cq-item {
   display: flex;

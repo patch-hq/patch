@@ -25,7 +25,7 @@ export class HeldRows {
 
   constructor(
     private readonly roster: Roster,
-    private readonly logger: Pick<Logger, 'error'>,
+    private readonly logger: Pick<Logger, 'warn' | 'error'>,
     /** Whether a chat is in use for a reason other than being recent. */
     private readonly inUse: (chatId: string) => boolean,
   ) {}
@@ -103,7 +103,9 @@ export class HeldRows {
   async settled(): Promise<void> {
     while (this.inflight.size > 0) await Promise.all([...this.inflight]);
     if (this.dropped > 0) {
-      this.logger.error(
+      // A warning, not an error: the stop was deliberate and the hosts send their state again on reconnect,
+      // so this is not a bug in Patch (an error line is filed as one).
+      this.logger.warn(
         { writes: this.dropped },
         'chat-state: writes that came after the server began stopping were dropped',
       );

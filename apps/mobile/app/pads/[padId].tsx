@@ -4,9 +4,10 @@
 // WebView. The header around it is Patch's: the Pad's name (tap to rename), the
 // app and chat it belongs to, a way to that chat, and Delete (confirmed).
 //
-// The editor is a live page that reaches into the design's document, so it
-// needs a direct route to the server; over a relay there is no origin for the
-// WebView to load, and the screen says so rather than showing a blank frame.
+// The editor is a live page holding the design in a sandboxed frame it talks to
+// by messages, so it needs a direct route to the server; over a relay there is
+// no origin for the WebView to load, and the screen says so rather than
+// showing a blank frame.
 
 import React from 'react';
 import {
