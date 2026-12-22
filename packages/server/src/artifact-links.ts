@@ -18,7 +18,7 @@ import type { Registry } from './registry.js';
 
 const VIEW_TTL_MS = 7 * 24 * 3600 * 1000;
 const SHARE_TTL_MS = 30 * 24 * 3600 * 1000;
-/** A share made before links expired: the stored token was the whole link. */
+/** A `.share` file that holds a bare token: the `?share=<token>` form of share link. */
 const OLD_SHARE_RE = /^[0-9a-f]{64}$/;
 
 export type LinkQuery = { sig?: string; link?: string; share?: string };
@@ -33,7 +33,7 @@ interface ShareState {
   rev: number;
   /** When the share link stops; null while the artifact is not shared. */
   exp: number | null;
-  /** The token of a share made before links expired. */
+  /** Set when the file holds a bare token. */
   oldToken?: string;
 }
 
@@ -67,7 +67,7 @@ export interface ArtifactLinks {
     chatId: string,
     artifactId: string,
   ): Promise<ArtifactAccess>;
-  /** Where a share address made before links expired now lives, if this request holds one. */
+  /** The `?link=` a `?share=<token>` address stands for, if this request holds the stored token. */
   movedShare(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,

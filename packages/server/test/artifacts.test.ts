@@ -733,7 +733,7 @@ describe('artifacts', () => {
       }
     });
 
-    it('no longer opens a view link of the kind made before links had one form', async () => {
+    it('does not open an `?exp=&sig=` address', async () => {
       const { built, hostLink } = await makeApp();
       try {
         await publish(hostLink, publishRequest());
@@ -860,13 +860,15 @@ describe('artifacts', () => {
         const shared = await built.app.inject({ method: 'GET', url });
         expect(shared.body).toContain('var url=null;');
         const own = await built.app.inject({ method: 'GET', url: published.url! });
-        expect(own.body).toContain('var url="/api/chats/c1/artifact/a1/storage";');
+        expect(own.body).toContain(
+          'var url="/api/chats/c1/artifact/a1/storage";if(url!==null)url+=location.search;',
+        );
       } finally {
         await built.app.close();
       }
     });
 
-    it('sends a share address made before links expired on to its new one', async () => {
+    it('redirects a `?share=<token>` address to its link', async () => {
       const { built, hostLink, user } = await makeApp();
       try {
         await publish(hostLink, publishRequest());

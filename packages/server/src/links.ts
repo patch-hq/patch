@@ -53,6 +53,9 @@ export function createLinks(secret: Buffer): Links {
       const want = mac({ resource, scope, expiresAt, rev: madeUnder });
       const got = Buffer.from(m[4]!, 'base64url');
       if (got.length !== want.length || !timingSafeEqual(got, want)) return { refused: 'invalid' };
+      // One spelling per link: `007` and `7` parse alike.
+      if (this.mint({ resource, scope, expiresAt, rev: madeUnder }) !== token)
+        return { refused: 'invalid' };
       if (madeUnder !== rev) return { refused: 'revoked' };
       if (expiresAt <= nowMs) return { refused: 'expired' };
       return { scope };

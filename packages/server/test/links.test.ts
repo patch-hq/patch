@@ -42,6 +42,12 @@ describe('links', () => {
     }
   });
 
+  it('accepts one spelling of a link only', () => {
+    const [scope, exp, rev, mac] = links.mint(grant).split('.') as [string, string, string, string];
+    const padded = [scope, `0${exp}`, rev, mac].join('.');
+    expect(links.check(padded, 'pad|p1', 3, NOW)).toEqual({ refused: 'invalid' });
+  });
+
   it('refuses anything that is not a link, and a link from another secret', () => {
     for (const junk of [
       '',
