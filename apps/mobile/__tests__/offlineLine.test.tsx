@@ -25,7 +25,12 @@ beforeEach(() => {
   seedSettings();
   resetOutbox();
   mockClientApi({ pinChat: () => new Promise(() => {}) });
-  usePresenceStore.setState({ connection: 'connected', restarting: null, hasInternet: true });
+  usePresenceStore.setState({
+    connection: 'connected',
+    restarting: null,
+    hasInternet: true,
+    dialFailed: false,
+  });
 });
 
 describe('OfflineLine', () => {
@@ -41,14 +46,20 @@ describe('OfflineLine', () => {
     expect(queryHost(r.root, byTestId('offline-waiting'))).toBeNull();
   });
 
-  it('says it cannot reach Patch when the phone has internet but the link is down', () => {
-    usePresenceStore.setState({ connection: 'offline' });
+  it('says nothing while a redial is in flight and none has failed', () => {
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    const r = renderRN(<OfflineLine />);
+    expect(queryHost(r.root, byTestId('offline-line'))).toBeNull();
+  });
+
+  it('says it cannot reach Patch when the phone has internet but the dial failed', () => {
+    usePresenceStore.setState({ connection: 'offline', dialFailed: true });
     const r = renderRN(<OfflineLine />);
     expect(hasText(findHost(r.root, byTestId('offline-line')), 'Can’t reach Patch')).toBe(true);
   });
 
   it('opens the connection page from Can’t reach Patch, and from nothing else', () => {
-    usePresenceStore.setState({ connection: 'offline' });
+    usePresenceStore.setState({ connection: 'offline', dialFailed: true });
     const press = (r: ReturnType<typeof renderRN>): void =>
       findHost(r.root, byTestId('offline-line')).props['onPress']?.();
     const reach = renderRN(<OfflineLine />);
@@ -70,7 +81,7 @@ describe('OfflineLine', () => {
   });
 
   it('counts what is held', async () => {
-    usePresenceStore.setState({ connection: 'offline' });
+    usePresenceStore.setState({ connection: 'offline', dialFailed: true });
     const r = renderRN(<OfflineLine />);
     await actAsync(async () => {
       await submitChange('chat.pin', { chatId: 'a', pinned: true });

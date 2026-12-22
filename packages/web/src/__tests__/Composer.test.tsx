@@ -323,7 +323,7 @@ describe('Composer', () => {
 
   it('swaps the placeholder for connection state while offline', () => {
     // State, not instruction — the one permitted placeholder change.
-    usePresenceStore.getState().setConnection('reconnecting');
+    usePresenceStore.setState({ connection: 'reconnecting', dialFailed: true });
     render(<Composer chatId="c1" hostId="d1" onSend={() => {}} />);
     expect((screen.getByTestId('composer-input') as HTMLTextAreaElement).placeholder).toBe(
       'Can’t reach Patch',
