@@ -133,7 +133,7 @@ describe('chatStore — first paint comes from the cache, not the network', () =
 
   // Timelines are deliberately NOT cached — a transcript is always loaded live,
   // so there is no stale-transcript failure mode.
-  it('caches roster rows only, never message timelines', async () => {
+  it('caches roster rows with their preview, never message timelines', async () => {
     const { useChatStore } = await freshChatStore();
     useChatStore.getState().hydrate([row('c1')]);
     useChatStore.getState().show('c1');
@@ -149,10 +149,12 @@ describe('chatStore — first paint comes from the cache, not the network', () =
     (await import('../src/lib/chatListCache')).flushChatListSave();
     const { store, CHAT_LIST_KEY } = await import('../src/lib/credential');
     const raw = store().getString(CHAT_LIST_KEY)!;
-    expect(raw).not.toContain('a secret transcript line');
+    // The one-line preview is kept, so a cold start paints it; the transcript itself never is.
+    expect(JSON.parse(raw)[0].lastReply).toBe('a secret transcript line');
+    expect(raw).not.toContain('"timelines"');
 
     const { useChatStore: restarted } = await restart();
-    expect(restarted.getState().chats['c1']).toBeTruthy();
+    expect(restarted.getState().chats['c1']!.lastReply).toBe('a secret transcript line');
     expect(restarted.getState().timelines).toEqual({});
   });
 });

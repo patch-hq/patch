@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearDeviceCopies, configureClient, deviceCopy } from '../src/index.js';
+import {
+  clearDeviceCopies,
+  configureClient,
+  deviceCopy,
+  hostNameOf,
+  hostsCopy,
+  restoreHostsFromCopy,
+  usePresenceStore,
+} from '../src/index.js';
 import { memory, platformBase } from './memory.js';
 
 beforeEach(() => {
@@ -46,5 +54,16 @@ describe('a device copy', () => {
     expect(deviceCopy('bad', async () => 1).use.getState().value).toBeUndefined();
     expect(error).toHaveBeenCalled();
     expect(memory.has('copy/bad')).toBe(false);
+  });
+});
+
+describe('host names on a cold start', () => {
+  it('are restored from the device copy before the server greets', () => {
+    hostsCopy().set([
+      { hostId: 'h1', online: true, lastSeenAt: 1, accounts: [], registeredName: 'Studio' },
+    ] as never);
+    usePresenceStore.getState().setHosts([]);
+    restoreHostsFromCopy();
+    expect(hostNameOf(usePresenceStore.getState().hosts['h1'], 'h1')).toBe('Studio');
   });
 });

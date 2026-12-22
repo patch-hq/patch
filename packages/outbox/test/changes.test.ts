@@ -6,7 +6,9 @@ import {
   Outbox,
   notSentReason,
   phaseOf,
+  statsOf,
   type ChangeEntry,
+  type QueueEntry,
   type OutboxPorts,
 } from '../src/index.js';
 
@@ -230,5 +232,47 @@ describe('changes', () => {
     }
     expect(box.list()).toEqual([]);
     expect(w.store.size).toBe(0);
+  });
+});
+
+describe('what is waiting is counted by what the person did', () => {
+  const at = Date.now() * 1000;
+  const change = (name: string, lane: string, n: number): ChangeEntry => ({
+    kind: 'change',
+    name,
+    lane,
+    body: {},
+    localId: `${name}-${n}`,
+    at: at + n,
+    attempts: 0,
+  });
+  const turnIn = (chatId: string, n: number): QueueEntry => ({
+    kind: 'turn',
+    chatId,
+    text: 't',
+    files: [],
+    disabledTools: [],
+    localId: `t-${n}`,
+    at: at + n,
+    attempts: 0,
+    promoted: true,
+  });
+
+  it('counts a new chat and its first turn once', () => {
+    const stats = statsOf([change('chat.spawn', 'n1', 1), turnIn('n1', 2)], Date.now());
+    expect(stats.waiting).toBe(1);
+  });
+
+  it('counts a turn for a chat that already exists, and other changes, on their own', () => {
+    const stats = statsOf(
+      [
+        change('chat.spawn', 'n1', 1),
+        turnIn('n1', 2),
+        turnIn('c2', 3),
+        change('chat.pin', 'c2', 4),
+      ],
+      Date.now(),
+    );
+    expect(stats.waiting).toBe(3);
   });
 });

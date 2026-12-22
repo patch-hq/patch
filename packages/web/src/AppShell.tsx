@@ -92,9 +92,8 @@ import {
   requirePreferences,
   useBatchWatcher,
   chatFoldersCopy,
-  hostsCopy,
+  restoreHostsFromCopy,
   useLink,
-  usePresenceStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
@@ -244,8 +243,7 @@ export function AppShell(): JSX.Element {
 
   // Hosts read as last known until the server greets this device.
   useEffect(() => {
-    const known = hostsCopy().use.getState().value;
-    if (known) usePresenceStore.getState().setHosts(known);
+    restoreHostsFromCopy();
   }, []);
 
   // Open the WS once.

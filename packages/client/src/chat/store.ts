@@ -101,12 +101,11 @@ export function isLocalIdSettled(chatId: string, localId: string): boolean {
   return sent !== undefined && sent.localId === undefined;
 }
 
-/** A row as the device copy keeps it: what the roster says, not what is waiting on this session, and no transcript text. */
+/** A row as the device copy keeps it: what the roster says, with the one-line preview, not what is waiting on this session. */
 function forDevice({
   pendingPermissions: _p,
   openCallIds: _o,
   awaitingState: _a,
-  lastReply: _r,
   ...row
 }: ChatRow) {
   return { ...row, pendingPermissions: [] };
@@ -122,7 +121,8 @@ function paintsAtStart(prev: ChatRow | undefined, next: ChatRow | null): boolean
   return (
     Boolean(prev.hidden) !== Boolean(next.hidden) ||
     (prev.snoozedUntil ?? null) !== (next.snoozedUntil ?? null) ||
-    Boolean(prev.snoozeShown) !== Boolean(next.snoozeShown)
+    Boolean(prev.snoozeShown) !== Boolean(next.snoozeShown) ||
+    (prev.lastReply ?? null) !== (next.lastReply ?? null)
   );
 }
 

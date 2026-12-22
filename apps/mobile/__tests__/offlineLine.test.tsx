@@ -107,8 +107,14 @@ describe('NotLoaded', () => {
     expect(hasText(findHost(r.root, byTestId('not-loaded')), 'Loading…')).toBe(true);
   });
 
-  it('says it opens when back online while the link is down', () => {
-    usePresenceStore.setState({ connection: 'offline' });
+  it('says it is loading, not offline, while the link is down but the device has internet', () => {
+    usePresenceStore.setState({ connection: 'offline', hasInternet: true });
+    const r = renderRN(<NotLoaded />);
+    expect(hasText(findHost(r.root, byTestId('not-loaded')), 'Loading…')).toBe(true);
+  });
+
+  it('says it opens when back online while the device has no internet', () => {
+    usePresenceStore.setState({ connection: 'offline', hasInternet: false });
     const r = renderRN(<NotLoaded />);
     expect(hasText(findHost(r.root, byTestId('not-loaded')), "Opens when you're back online")).toBe(
       true,

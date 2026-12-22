@@ -21,6 +21,8 @@ import {
   usePendingConfirm,
   hostAccount,
   usePresenceStore,
+  hostDefaultModel,
+  useLaneChanges,
   draftLinkedChat,
   linkedChatError,
   permissionModeLabel,
@@ -68,7 +70,15 @@ export function useChatSettings({
   setup: NewChatSetup | undefined;
 }) {
   const router = useRouter();
-  const chatModel = setup ? setup.model : (row?.model ?? null);
+  // A chat still waiting to be created on the server has no model yet when none was picked: it
+  // reads the host's default, the model the new-chat screen showed and the host will start it on.
+  const spawning = useLaneChanges(chatId).some(
+    ({ entry }) => entry.kind === 'change' && entry.name === 'chat.spawn',
+  );
+  const spawnHostModel = usePresenceStore((s) =>
+    spawning && row ? hostDefaultModel(s.hosts, row.hostId) : null,
+  );
+  const chatModel = setup ? setup.model : (row?.model ?? spawnHostModel);
   const permissionMode = setup ? (setup.mode ?? undefined) : row?.permissionMode;
 
   const pendingModel = usePendingConfirm<string | null>({
