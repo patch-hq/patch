@@ -176,7 +176,7 @@ export function PairingScreen({
     step.kind === 'waiting' || step.kind === 'code' || step.kind === 'token' ? (
       <button
         type="button"
-        className="si-x"
+        className="icon-btn si-x"
         aria-label="Cancel"
         data-testid="signin-cancel"
         onClick={() => {
