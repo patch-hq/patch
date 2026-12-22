@@ -1,6 +1,7 @@
 import pino from 'pino';
 import { vi } from 'vitest';
 import type { WireEvent } from '@patch/wire';
+import { createActivityReader } from '../../src/activity.js';
 import { registerCrossHostBridge } from '../../src/cross-host.js';
 import type { Store } from '../../src/store.js';
 import type { HostLink } from '../../src/host-link.js';
@@ -29,7 +30,7 @@ export function bridge(
     store: deps.store,
     records: deps.store.records,
     chatState: { open: (chatId: string) => deps.store.roster.get(chatId) },
-    activity: { query: async () => ({ messages: [], messagesTruncated: false }) },
+    activity: createActivityReader({ records: deps.store.records, roster: deps.store.roster }),
     agentsControlChats: () => agentsControlChats,
   } as never);
   return {

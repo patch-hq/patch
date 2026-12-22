@@ -3,6 +3,10 @@
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
+import { HOST_CALLER_ID, agentsControlChatsOff } from '@patch/wire';
+import { mayReach } from '../chat/confinement.js';
+import type { Daemon } from '../chatRunner.js';
+import type { ChatState } from '../chatState.js';
 import { refuse } from './errors.js';
 
 export type ControlCaller = { kind: 'host' } | { kind: 'chat'; chatId: string };
@@ -13,9 +17,6 @@ declare module 'fastify' {
     caller?: ControlCaller;
   }
 }
-
-/** What a host caller is called where a chat id names who asked: a relay's source, a rate-limit key. */
-export const HOST_CALLER_ID = 'cli';
 
 const PREFIX = 'chat.';
 
@@ -70,4 +71,38 @@ export function callerChat(req: FastifyRequest): string {
 export function callerId(req: FastifyRequest): string {
   const caller = callerOf(req);
   return caller.kind === 'chat' ? caller.chatId : HOST_CALLER_ID;
+}
+
+type Reached = Pick<Daemon, 'chatState' | 'opts' | 'listAll'>;
+
+/**
+ * `targetChatId`, on a route this host serves without the server's reach gate. A person's own
+ * terminal reaches any chat; a chat reaches what `mayReach` gives it, and is refused the rest
+ * before the route says whether the target exists.
+ */
+export function reaching(req: FastifyRequest, targetChatId: string, daemon: Reached): string {
+  const caller = callerOf(req);
+  if (
+    caller.kind === 'chat' &&
+    !mayReach(caller.chatId, targetChatId, daemon.chatState, daemon.opts.agentsControlChats())
+  ) {
+    throw refuse(
+      403,
+      'agents_control_chats_off',
+      agentsControlChatsOff(
+        `${req.method} ${req.routeOptions.url} on chat ${targetChatId}, which this chat did not start and which did not start it,`,
+      ),
+    );
+  }
+  return targetChatId;
+}
+
+/** This host's chats as a listing shows them to the caller: all of them, or the ones a chat may reach. */
+export function listedChats(req: FastifyRequest, daemon: Reached): ChatState[] {
+  const all = daemon.listAll();
+  const caller = callerOf(req);
+  if (caller.kind === 'host') return all;
+  const rows = new Map(all.map((c) => [c.chatId, c]));
+  const switchOn = daemon.opts.agentsControlChats();
+  return all.filter((c) => mayReach(caller.chatId, c.chatId, rows, switchOn));
 }

@@ -5,12 +5,13 @@ import { describe, expect, it } from 'vitest';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { StartRefused } from '../src/chat/confinement.js';
+import type { SdkPermissionMode } from '../src/chatState.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
-async function setup(agentsControlChats: boolean) {
+async function setup(agentsControlChats: boolean, permissionMode: SdkPermissionMode = 'plan') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'patch-start-')));
   const folder = join(root, 'own');
   const beneath = join(folder, 'pkg');
@@ -30,7 +31,7 @@ async function setup(agentsControlChats: boolean) {
     discoverMcpServers: () => [],
     agentsControlChats: () => agentsControlChats,
   });
-  const parentChatId = await daemon.spawner.spawn({ folder, permissionMode: 'plan' });
+  const parentChatId = await daemon.spawner.spawn({ folder, permissionMode });
   return { daemon, metaStore, parentChatId, folder, beneath, outside };
 }
 
@@ -81,7 +82,7 @@ describe('a sub-agent starts under its parent', () => {
 
 describe('a watch starts under its chat', () => {
   it("runs in the chat's folder or beneath it, and outside it only with the switch", async () => {
-    const off = await setup(false);
+    const off = await setup(false, 'default');
     const { daemon, parentChatId: chatId } = off;
     expect(daemon.watches.start(chatId, watch).cwd).toBe(off.folder);
     expect(daemon.watches.start(chatId, { ...watch, cwd: 'pkg' }).cwd).toBe(off.beneath);
@@ -90,7 +91,7 @@ describe('a watch starts under its chat', () => {
     );
     expect(daemon.watches.list(chatId)).toHaveLength(2);
 
-    const on = await setup(true);
+    const on = await setup(true, 'default');
     expect(on.daemon.watches.start(on.parentChatId, { ...watch, cwd: on.outside }).cwd).toBe(
       on.outside,
     );
@@ -99,5 +100,13 @@ describe('a watch starts under its chat', () => {
         d.daemon.watches.stop(d.parentChatId, rec.taskId);
       }
     }
+  });
+
+  it('does not start for a chat in plan mode', async () => {
+    const { daemon, parentChatId } = await setup(true);
+    expect(() => daemon.watches.start(parentChatId, watch)).toThrow(
+      expect.objectContaining({ code: 'start_exceeds_parent' }),
+    );
+    expect(daemon.watches.list(parentChatId)).toEqual([]);
   });
 });

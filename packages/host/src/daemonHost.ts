@@ -69,6 +69,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     hostName: () => settings.hostName,
     defaultModel: () => settings.defaultModel,
     agentDefaultModel: () => settings.agentDefaultModel,
+    agentsControlChats: () => settings.agentsControlChats,
     folderAccount: (folder, model) =>
       folderAccountFor(
         settings.folderAccounts,

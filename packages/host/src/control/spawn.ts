@@ -1,12 +1,14 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { resolveAccountRef } from '../accountsClient.js';
 import type { SpawnChatOptions } from '../sendOptions.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { spawn, type SpawnBody } from '@patch/wire/control';
 import { RemoteRelayError } from '../remote-relay.js';
+import { startUnder } from '../chat/confinement.js';
+import type { Daemon } from '../chatRunner.js';
 import { callerId, callerOf } from './caller.js';
-import { RemoteSpawnError, refuse } from './errors.js';
+import { RemoteSpawnError, chatFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 type SpawnInput = z.infer<typeof SpawnBody>;
@@ -21,6 +23,38 @@ export function spawnAccount(
     return resolveAccountRef(account, heldAccounts(model));
   } catch (err) {
     throw refuse(400, 'account_not_found', err);
+  }
+}
+
+/**
+ * What the caller changes about the spawn it asks for on `hostId`: nothing from a person's own
+ * terminal, and from a chat the folder and mode it may start under, and that it started it.
+ */
+export function spawnStart(
+  daemon: Pick<Daemon, 'chatState' | 'delegates' | 'opts' | 'hostId'>,
+  req: FastifyRequest,
+  body: Pick<SpawnInput, 'folder' | 'permissionMode' | 'hidden'>,
+  hostId: string = daemon.hostId,
+): Pick<SpawnChatOptions, 'folder' | 'permissionMode' | 'spawnedByChatId'> | Record<string, never> {
+  const caller = callerOf(req);
+  if (caller.kind === 'host') return {};
+  if (daemon.delegates.isDelegate(caller.chatId)) {
+    throw refuse(
+      403,
+      'forbidden',
+      'An agent cannot start agents or chats; only a chat the user is in can.',
+    );
+  }
+  try {
+    const { folder, permissionMode } = startUnder(
+      'patch_spawn',
+      daemon.chatState.require(caller.chatId),
+      { ...body, onAnotherHost: hostId !== daemon.hostId },
+      daemon.opts.agentsControlChats(),
+    );
+    return { folder, permissionMode, spawnedByChatId: caller.chatId };
+  } catch (err) {
+    throw chatFailure(err);
   }
 }
 
@@ -54,19 +88,12 @@ const SPAWN_REFUSAL_STATUS: Record<string, number> = {
 export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: SpawnDeps): void {
   const { daemon } = deps;
   kit.route(app, spawn, async ({ body: input, req }) => {
-    const { host, folder, model, prompt, name, hidden, goal } = input;
-    const caller = callerOf(req);
-    if (caller.kind === 'chat' && daemon.delegates.isDelegate(caller.chatId)) {
-      throw refuse(
-        403,
-        'forbidden',
-        'An agent cannot start agents or chats; only a chat the user is in can.',
-      );
-    }
+    const { host, model, prompt, name, hidden, goal } = input;
+    const hostId = host ?? daemon.hostId;
+    const { folder, permissionMode } = { ...input, ...spawnStart(daemon, req, input, hostId) };
     const sourceChatId = callerId(req);
     kit.limit(`spawn:${sourceChatId}`);
     const preferredAccountId = spawnAccount(deps.heldAccounts, input);
-    const hostId = host ?? daemon.hostId;
     try {
       const created = await deps.spawnViaServer({
         host: hostId,
@@ -75,7 +102,7 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
         ...(model !== undefined ? { model } : {}),
         ...(prompt !== undefined ? { prompt } : {}),
         ...(name !== undefined ? { name } : {}),
-        ...(input.permissionMode !== undefined ? { permissionMode: input.permissionMode } : {}),
+        ...(permissionMode !== undefined ? { permissionMode } : {}),
         ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
         ...(hidden === true ? { hidden } : {}),
         ...(goal !== undefined ? { goal } : {}),

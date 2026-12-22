@@ -11,7 +11,7 @@ import {
   report,
 } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
-import { callerChat } from './caller.js';
+import { callerChat, reaching } from './caller.js';
 import { Refusal, linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
@@ -160,7 +160,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
 
   kit.route(app, placeCall, async ({ body: { chatId, message }, req }) => {
     const callerChatId = callerChat(req);
-    const targetChatId = chatId ?? callerChatId;
+    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
     limit(`call:${callerChatId}`);
     chatOrRefuse(targetChatId);
     if (!deps.agentsCanCall()) {
@@ -188,7 +188,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
 
   kit.route(app, endCall, async ({ body: { chatId, message }, req }) => {
     const callerChatId = callerChat(req);
-    const targetChatId = chatId ?? callerChatId;
+    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
     return {
       ok: true,
       ended: await deps.endOpenCall(targetChatId, message),
@@ -197,6 +197,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
 
   kit.route(app, playCallAudio, async ({ body: { chatId, source }, req }) => {
     const callerChatId = callerChat(req);
+    const targetChatId = reaching(req, chatId ?? callerChatId, daemon);
     limit(`play-audio:${callerChatId}`);
     const pcm = await loadClip(source).catch((err: Error) => {
       throw refuse(
@@ -205,7 +206,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
         err instanceof ClipSourceError ? err.message : `could not read ${source}: ${err.message}`,
       );
     });
-    const outcome = await deps.playCallClip(chatId ?? callerChatId, pcm).catch((err: Error) => {
+    const outcome = await deps.playCallClip(targetChatId, pcm).catch((err: Error) => {
       throw refuse(409, 'audio_refused', err.message);
     });
     return {
@@ -220,7 +221,11 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
 
   kit.route(app, switchCall, async ({ body: { chatId, chat, message }, req }) => {
     const callerChatId = callerChat(req);
-    const moved = await deps.switchOpenCall(chatId ?? callerChatId, chat, message);
+    const moved = await deps.switchOpenCall(
+      reaching(req, chatId ?? callerChatId, daemon),
+      chat,
+      message,
+    );
     if (!moved.open) return { ok: true, moved: false };
     if (!moved.outcome.ok) throw refuse(409, 'switch_refused', moved.outcome.message);
     return { ok: true, moved: true, chatId: moved.outcome.chatId, name: moved.outcome.name };

@@ -262,24 +262,19 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       if (fromHostId === null) return;
       const caller = fromHostId;
       void gate
-        .confined(event.sourceChatId)
-        .then((confined) =>
-          confined
-            ? { error: switchOff('patch_activity'), messages: [], messagesTruncated: false }
-            : activity.query({
-                since: event.since,
-                until: event.until,
-                ...(event.messagesCursor !== undefined
-                  ? { messagesCursor: event.messagesCursor }
-                  : {}),
-                ...(event.includeSessions !== undefined
-                  ? { includeSessions: event.includeSessions }
-                  : {}),
-                ...(event.sessionsCursor !== undefined
-                  ? { sessionsCursor: event.sessionsCursor }
-                  : {}),
-                ...(event.limit !== undefined ? { limit: event.limit } : {}),
-              }),
+        .sees(event.sourceChatId)
+        .then((sees) =>
+          activity.query({
+            since: event.since,
+            until: event.until,
+            sees,
+            ...(event.messagesCursor !== undefined ? { messagesCursor: event.messagesCursor } : {}),
+            ...(event.includeSessions !== undefined
+              ? { includeSessions: event.includeSessions }
+              : {}),
+            ...(event.sessionsCursor !== undefined ? { sessionsCursor: event.sessionsCursor } : {}),
+            ...(event.limit !== undefined ? { limit: event.limit } : {}),
+          }),
         )
         .then((result) => {
           hostLink.sendTo(caller, BRIDGE_SURFACE_ID, {

@@ -15,7 +15,6 @@ import type {
 } from '@patch/wire';
 import type { LinkPort } from './linkPort.js';
 import { rows, type FrameTable } from './link/router.js';
-import { RemoteRelayError } from './remote-relay.js';
 
 export type AccountChat = PatchListChatsResponseEvent['chats'][number];
 
@@ -186,7 +185,7 @@ export function createServerAsk(deps: ServerAskDeps) {
       return answer.result;
     },
 
-    async activity(
+    activity(
       sourceChatId: string,
       since: number,
       until: number,
@@ -195,7 +194,7 @@ export function createServerAsk(deps: ServerAskDeps) {
       includeSessions?: boolean,
       sessionsCursor?: number,
     ): Promise<PatchActivityResponseEvent> {
-      const answer = await ask<PatchActivityResponseEvent>({
+      return ask<PatchActivityResponseEvent>({
         response: 'patch.activity.response',
         key: sourceChatId,
         offline: 'patch_activity: the server link is offline; cannot read activity',
@@ -212,8 +211,6 @@ export function createServerAsk(deps: ServerAskDeps) {
           ...(limit !== undefined ? { limit } : {}),
         },
       });
-      if (answer.error) throw new RemoteRelayError(answer.error.code, answer.error.message);
-      return answer;
     },
 
     timers: (req: TimerRequest): Promise<string> =>

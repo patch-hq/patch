@@ -179,6 +179,7 @@ export class Daemon implements ChatContext {
       now: options.now ?? (() => Date.now()),
       generateChatId: options.generateChatId ?? (() => ulid()),
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
+      agentsControlChats: options.agentsControlChats ?? (() => false),
       sharedMcp:
         options.sharedMcp ?? (options.sdkBackendKind === 'real' ? new SharedMcpPool() : undefined),
       // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PERMISSION_MODES_BY_CONFINEMENT,
   StartRefused,
+  mayReach,
   startUnder,
   type StartingChat,
 } from '../src/chat/confinement.js';
@@ -75,6 +76,29 @@ describe('startUnder: permission mode', () => {
   it('fails on a starting chat that carries no mode', () => {
     expect(() => startUnder('patch_agent', chat({ permissionMode: undefined }), {}, false)).toThrow(
       'carries no permission mode',
+    );
+  });
+});
+
+describe('startUnder: a watch', () => {
+  it('is refused to a chat in plan mode, which runs no command', () => {
+    const refused = refusal(() =>
+      startUnder('patch_watch', chat({ permissionMode: 'plan' }), {}, true),
+    );
+    expect(refused).toMatchObject({ status: 403, code: 'start_exceeds_parent' });
+    expect(refused.message).toContain("'plan'");
+  });
+
+  it.each(['default', 'acceptEdits', 'auto', 'bypassPermissions'] as SdkPermissionMode[])(
+    'starts for a chat in %s',
+    (permissionMode) => {
+      expect(startUnder('patch_watch', chat({ permissionMode }), {}, false).folder).toBe(own);
+    },
+  );
+
+  it.each(['patch_spawn', 'patch_agent'] as const)('%s still starts from plan', (action) => {
+    expect(startUnder(action, chat({ permissionMode: 'plan' }), {}, false).permissionMode).toBe(
+      'plan',
     );
   });
 });
@@ -177,5 +201,49 @@ describe('startUnder: hidden', () => {
 
   it('grants a start that is not hidden', () => {
     expect(startUnder('patch_spawn', chat(), { hidden: false }, false).folder).toBe(own);
+  });
+});
+
+describe('mayReach', () => {
+  const chats = new Map(
+    [
+      { chatId: 'parent' },
+      { chatId: 'me', spawnedByChatId: 'parent' },
+      { chatId: 'child', spawnedByChatId: 'me' },
+      { chatId: 'sub', subagent: { parentChatId: 'me', label: 's' } },
+      { chatId: 'grandchild', spawnedByChatId: 'child' },
+      { chatId: 'stranger' },
+    ].map((c) => [c.chatId, c]),
+  );
+  const reach = (from: string, to: string, switchOn = false): boolean =>
+    mayReach(from, to, chats, switchOn);
+
+  it('reaches itself, what it started and what started it, one step each way', () => {
+    for (const to of ['me', 'parent', 'child', 'sub']) expect(reach('me', to)).toBe(true);
+    expect(reach('sub', 'me')).toBe(true);
+  });
+
+  it('reaches no other chat: a stranger, a sibling, a grandchild, or one this host does not hold', () => {
+    for (const [from, to] of [
+      ['me', 'stranger'],
+      ['child', 'sub'],
+      ['me', 'grandchild'],
+      ['parent', 'child'],
+      ['me', 'elsewhere'],
+      ['elsewhere', 'me'],
+    ] as const) {
+      expect(reach(from, to)).toBe(false);
+    }
+  });
+
+  it('reaches any chat once the switch is on', () => {
+    expect(reach('me', 'stranger', true)).toBe(true);
+    expect(reach('me', 'elsewhere', true)).toBe(true);
+  });
+
+  it('reads the two chats named and no others', () => {
+    const read: string[] = [];
+    mayReach('me', 'stranger', { get: (id) => (read.push(id), chats.get(id)) }, false);
+    expect(read.sort()).toEqual(['me', 'stranger']);
   });
 });

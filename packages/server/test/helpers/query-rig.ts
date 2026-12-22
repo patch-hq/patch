@@ -37,7 +37,12 @@ export async function queryRig(
     `INSERT INTO events (chat_id, seq, branch, type, ts, fmt, body) VALUES (?, ?, 'main', 'chat.message', ?, 1, ?)`,
   );
   said.forEach(({ chatId, role = 'user', content }, i) => {
-    message.run(chatId, i + 1, 5000 + i, JSON.stringify({ type: 'chat.message', role, content }));
+    message.run(
+      chatId,
+      i + 1,
+      5000 + i,
+      JSON.stringify({ type: 'chat.message', chatId, role, content, createdAt: 5000 + i }),
+    );
   });
   seed.close();
   const db = await Database.open({

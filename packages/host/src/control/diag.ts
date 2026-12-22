@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Daemon } from '../chatRunner.js';
+import { reaching } from './caller.js';
 import { parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -35,12 +36,12 @@ export function registerDiag(app: FastifyInstance, _kit: RouteKit, deps: DiagDep
   // send-to is rate-limited). Drop the link first so events buffer, then read /link to see the cap.
   app.post('/internal/diag/flood-buffer', async (req) => {
     const { chatId, count } = parse(FloodBufferBody, req.body);
-    return { bufferSize: serverLink.floodBuffer(chatId, count) };
+    return { bufferSize: serverLink.floodBuffer(reaching(req, chatId, daemon), count) };
   });
 
   // The resume argument handed to the SDK on the chat's latest query, so restart-resume can be observed.
   app.get<{ Params: { id: string } }>('/internal/diag/resume/:id', async (req) => {
-    const diag = daemon.lastQuery.get(req.params.id);
+    const diag = daemon.lastQuery.get(reaching(req, req.params.id, daemon));
     if (!diag) throw refuse(404, 'no_query_run', 'no query has run for this chat');
     return { resumeSessionId: diag.resumeSessionId ?? null, at: diag.at };
   });

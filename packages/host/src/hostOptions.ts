@@ -112,8 +112,8 @@ export interface HostOptions {
    */
   agentDefaultModel?: () => string | undefined;
   /**
-   * The account's `agentsControlChats` switch: whether a chat may start work outside its own
-   * folder. Not wired or not yet pushed is off.
+   * The account's `agentsControlChats` switch: whether a chat may reach chats outside its lineage
+   * and start work outside its own folder. A host built without it holds every chat to both.
    */
   agentsControlChats?: () => boolean;
   /** The account the user set for `folder` that can run `model`, if any (spec/10 § Folder accounts). */

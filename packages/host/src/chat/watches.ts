@@ -42,7 +42,7 @@ export class ChatWatches {
       'patch_watch',
       host.chatState.require(chatId),
       { folder: opts.cwd },
-      host.opts.agentsControlChats?.() ?? false,
+      host.opts.agentsControlChats(),
     );
     const rec = host.watch.start({ ...opts, chatId, cwd });
     host.logger.info({ chatId, taskId: rec.taskId }, 'watch: started');

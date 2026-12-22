@@ -120,6 +120,7 @@ const spec: SessionSpec = {
   settingSources: undefined,
   effort: undefined,
   agent: 'fake',
+  controlContract: 2,
 };
 
 function newSeen() {

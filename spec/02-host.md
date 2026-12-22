@@ -162,6 +162,13 @@ one's. A directory still on disk when a runner is started is what a crash left: 
 log is kept in `turn-failures/` and it is cleared. An install never prunes a version
 folder a live runner started from.
 
+A process's tools server speaks the control-socket contract of the build that started it
+(§ Control IPC), and the host writes that contract's number in the directory's `turn.json`
+when it starts the process; a directory with none is contract 1. It is part of what the
+process was started with (§ Chat sessions), so a reattached process whose contract is not
+the host's finishes the turn it is in and is replaced before its next message. Until then
+its Patch tool calls are refused.
+
 A Codex chat is no different. Its `codex app-server` process (one per chat, § Chat sessions) runs
 under the same runner and the same host class, which records app-server's JSON-RPC lines in both
 directions. The thread id is read back from that record, so a reattached process neither

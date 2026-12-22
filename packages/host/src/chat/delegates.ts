@@ -281,7 +281,7 @@ export class Delegates {
       'patch_agent',
       parent,
       { folder: opts.folder, disallowedTools: opts.disallowedTools },
-      this.host.opts.agentsControlChats?.() ?? false,
+      this.host.opts.agentsControlChats(),
     );
     const label = opts.title?.trim() || (makePreviewSnippet(opts.prompt) ?? 'subagent');
     // Allocated here so the waiter is registered before the first turn can settle.

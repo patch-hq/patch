@@ -26,14 +26,19 @@ const row = (chatId: string, over: Partial<ChatSummary> = {}): ChatSummary =>
     ...over,
   } as Partial<ChatSummary>);
 
+const CHATS = ['parent', 'me', 'child', 'sub', 'stranger'];
+
 const world = () =>
-  queryRig([
-    row('parent'),
-    row('me', { parentChatId: 'parent' }),
-    row('child', { parentChatId: 'me' }),
-    row('sub', { subagentOf: 'me' }),
-    row('stranger'),
-  ]);
+  queryRig(
+    [
+      row('parent'),
+      row('me', { parentChatId: 'parent' }),
+      row('child', { parentChatId: 'me' }),
+      row('sub', { subagentOf: 'me' }),
+      row('stranger'),
+    ],
+    CHATS.map((chatId) => ({ chatId, content: `said in ${chatId}` })),
+  );
 
 /** One world for a test, and a fresh bridge over it for each ask. */
 function asker() {
@@ -136,19 +141,24 @@ describe('listing and searching with the account switch off', () => {
 });
 
 describe('patch_activity with the account switch off', () => {
-  const activity = (sourceChatId: string, switchOn = false) =>
-    ask({ type: 'patch.activity.request', sourceChatId, since: 0, until: 1 }, switchOn);
+  const activity = async (sourceChatId: string, switchOn = false) => {
+    const answer = await ask(
+      { type: 'patch.activity.request', sourceChatId, since: 0, until: 10_000 },
+      switchOn,
+    );
+    return (answer.messages as { chatId: string }[]).map((m) => m.chatId).sort();
+  };
+  const everyone = ['child', 'me', 'parent', 'stranger', 'sub'];
 
-  it('is refused to a chat, naming the switch', async () => {
-    expect(await activity('me')).toMatchObject({
-      messages: [],
-      error: refused('patch_activity').error,
-    });
+  it('shows a chat what was said in itself and its lineage, and everything to the others', async () => {
+    expect(await activity('me')).toEqual(['child', 'me', 'parent', 'sub']);
+    expect(await activity('stranger')).toEqual(['stranger']);
+    expect(await activity('cli')).toEqual(everyone);
+    expect(await activity('me', true)).toEqual(everyone);
   });
 
-  it('is answered to a host’s own command line, and to a chat once the switch is on', async () => {
-    expect(await activity('cli')).not.toHaveProperty('error');
-    expect(await activity('me', true)).not.toHaveProperty('error');
+  it('shows a chat the server holds no row for nothing', async () => {
+    expect(await activity('unheard-of')).toEqual([]);
   });
 });
 

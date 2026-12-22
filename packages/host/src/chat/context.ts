@@ -52,10 +52,8 @@ import type { TurnRun } from './turnRun.js';
 import type { VoiceBridge } from './voiceBridge.js';
 
 /** The host's options with the ones it defaults filled in. */
-export type ChatOpts = Required<
-  Pick<HostOptions, 'now' | 'generateChatId' | 'discoverMcpServers'>
-> &
-  Omit<HostOptions, 'now' | 'generateChatId' | 'discoverMcpServers'>;
+type Defaulted = 'now' | 'generateChatId' | 'discoverMcpServers' | 'agentsControlChats';
+export type ChatOpts = Required<Pick<HostOptions, Defaulted>> & Omit<HostOptions, Defaulted>;
 
 /**
  * Everything the chat modules share, held by the Daemon and filled in as each is built. A module

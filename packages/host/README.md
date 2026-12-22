@@ -320,7 +320,7 @@ without contacting the host — used by the docker compose smoke check.
 | `patch_history`     | `GET  /internal/history/:id?fromSeq&limit` | Paginated history. `limit` defaults 50, max 200.                       |
 | `patch_list_chats`  | `GET /internal/chats?scope=archived        | all`                                                                   | Chat listing matching server REST `/api/chats` filter rules. |
 | `patch_stop`        | `POST /internal/stop/:id`                  | Stop a chat (aborts the SDK query). Idempotent.                        |
-| `patch_snooze`      | `POST /internal/snooze/:id`                | Snooze or unsnooze a chat; needs the Let agents control chats setting. |
+| `patch_snooze`      | `POST /internal/snooze/:id`                | Snooze or unsnooze a chat; needs the Let agents reach other chats, folders and computers setting. |
 | `patch_job_list`    | `GET  /internal/jobs`                      | List user jobs.                                                        |
 | `patch_job_create`  | `POST /internal/jobs`                      | Create a job (cron/webhook/todoist + spawn/message).                   |
 | `patch_job_update`  | `PATCH /internal/jobs/:id`                 | Partial update.                                                        |

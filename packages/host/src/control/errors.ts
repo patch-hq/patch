@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance, FastifyReply } from 'fastify';
 import type { z } from 'zod';
+import { StartRefused } from '../chat/confinement.js';
 import { ChatNotFoundError } from '../chat/errors.js';
 import { AccountsRpcError } from '../accountsClient.js';
 import { RemoteRelayError } from '../remote-relay.js';
@@ -53,8 +54,9 @@ export function linkFailure(err: unknown, otherStatus: number, timeoutStatus = 5
   return refuse(status, code, err);
 }
 
-/** A request about one of this host's chats that failed: no such chat is a 404, anything else the caller's input. */
+/** A request about one of this host's chats that failed: a refused start says so itself, no such chat is a 404, anything else the caller's input. */
 export function chatFailure(err: unknown): Refusal {
+  if (err instanceof StartRefused) return refuse(err.status, err.code, err);
   return err instanceof ChatNotFoundError
     ? refuse(404, 'chat_not_found', err)
     : refuse(400, 'invalid_input', err);

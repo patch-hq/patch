@@ -24,6 +24,16 @@ export const PERMISSION_MODES_BY_CONFINEMENT: readonly SdkPermissionMode[] = [
 
 export type StartAction = 'patch_spawn' | 'patch_agent' | 'patch_watch';
 
+/**
+ * The most confined mode a chat can hold and still start each. A watch is a shell command run
+ * unasked, and a chat in `plan` runs none.
+ */
+const MOST_CONFINED_STARTER: Record<StartAction, SdkPermissionMode> = {
+  patch_spawn: 'plan',
+  patch_agent: 'plan',
+  patch_watch: 'default',
+};
+
 /** A start the rule refuses, answered as a 403 carrying `code`. */
 export class StartRefused extends Error {
   readonly status = 403;
@@ -96,8 +106,14 @@ function modeUnder(
 ): SdkPermissionMode {
   const held = parent.permissionMode;
   if (held === undefined) throw new Error(`chat ${parent.chatId} carries no permission mode`);
-  if (requested === undefined) return held;
   const rank = (mode: SdkPermissionMode): number => PERMISSION_MODES_BY_CONFINEMENT.indexOf(mode);
+  if (rank(held) < rank(MOST_CONFINED_STARTER[action])) {
+    throw new StartRefused(
+      'start_exceeds_parent',
+      `${action}: this chat is in '${held}' mode, which does not run it. Nothing an agent does changes that.`,
+    );
+  }
+  if (requested === undefined) return held;
   if (rank(requested) > rank(held)) {
     throw new StartRefused(
       'start_exceeds_parent',
@@ -140,4 +156,28 @@ function canonical(folder: string): string {
   } catch {
     throw new FolderNotFoundError(folder);
   }
+}
+
+type Started = Pick<ChatState, 'chatId' | 'spawnedByChatId' | 'subagent'>;
+
+const startedBy = (chat: Started | undefined): string | undefined =>
+  chat?.spawnedByChatId ?? chat?.subagent?.parentChatId;
+
+/**
+ * Whether a chat reaches another on this host: itself, a chat it started, the chat that started
+ * it, or any chat once `agentsControlChats` is on. The server's `reach-gate.ts` holds the same
+ * rule for what is relayed through it.
+ */
+export function mayReach(
+  callerChatId: string,
+  targetChatId: string,
+  chatState: { get(chatId: string): Started | undefined },
+  agentsControlChats: boolean,
+): boolean {
+  return (
+    agentsControlChats ||
+    callerChatId === targetChatId ||
+    startedBy(chatState.get(targetChatId)) === callerChatId ||
+    startedBy(chatState.get(callerChatId)) === targetChatId
+  );
 }

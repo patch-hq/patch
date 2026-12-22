@@ -7580,8 +7580,6 @@ export const PatchActivityResponseEvent = z
   .object({
     type: z.literal('patch.activity.response'),
     sourceChatId: z.string().min(1),
-    /** Set when the server refused the read; the lists are then empty. */
-    error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
     messages: z.array(ActivityMessage),
     messagesTruncated: z.boolean(),
     nextMessagesCursor: z.number().int().nonnegative().optional(),
