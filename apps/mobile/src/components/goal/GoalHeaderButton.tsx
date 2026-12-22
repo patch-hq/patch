@@ -4,9 +4,12 @@ import { goalFraction } from '@patch/wire';
 import type { ChatRow } from '@patch/client';
 import { fonts, radii, space, textMin, useTheme } from '../../lib/theme';
 import { GoalSheet } from './GoalSheet';
-import { GoalStateChip, goalChipOf } from './goalChip';
+import { goalChipOf } from './goalChip';
 
-/** The chat header's goal: where the set is and, only when it is not simply working, its state. Opens the goal sheet. */
+/**
+ * The chat header's goal: a small mark and where the set is. The header is narrow, so the chat's title keeps
+ * its room and the state is said in the goal sheet, the timeline and the needs-you strip, not here.
+ */
 export function GoalHeaderButton({ row }: { row: ChatRow | undefined }): React.ReactElement | null {
   const colors = useTheme();
   const [open, setOpen] = React.useState(false);
@@ -18,12 +21,12 @@ export function GoalHeaderButton({ row }: { row: ChatRow | undefined }): React.R
       <Pressable
         testID="goal-chip"
         accessibilityRole="button"
-        accessibilityLabel={`Goal ${goalFraction(set)}`}
+        accessibilityLabel={`Goal ${goalFraction(set)}${chip ? `, ${chip.label}` : ''}`}
         onPress={() => setOpen(true)}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: space.sm,
+          gap: space.xs,
           flexShrink: 0,
           marginRight: space.xs,
           paddingHorizontal: space.sm,
@@ -54,7 +57,6 @@ export function GoalHeaderButton({ row }: { row: ChatRow | undefined }): React.R
             {goalFraction(set)}
           </Text>
         ) : null}
-        {chip ? <GoalStateChip chip={chip} /> : null}
       </Pressable>
       {open ? <GoalSheet row={row} set={set} onClose={() => setOpen(false)} /> : null}
     </>
