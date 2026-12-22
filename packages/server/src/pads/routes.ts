@@ -56,7 +56,6 @@ import {
   PadStore,
   slugify,
   SHARE_TTL_MS,
-  validId,
   deviceId,
   type Batch,
   type Device,
