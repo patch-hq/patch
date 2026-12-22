@@ -29,7 +29,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { useRouter } from 'expo-router';
 import { homeRoute, isVoiceApp, unpairedRoute } from '../src/lib/appVariant';
 import { pairWithCode } from '../src/lib/pairing';
-import { parsePairingUri, signedOutReason } from '@patch/wire';
+import { parsePairingUri, signedOutTitle } from '@patch/wire';
 import { fixed, fonts, radii, space, textMin, useTheme } from '../src/lib/theme';
 import { reportFailure } from '../src/lib/dialogs';
 
@@ -85,16 +85,15 @@ export default function Pair(): React.ReactElement {
   };
 
   // The server REFUSED the credential this device held (spec/10 § Surface).
-  // Arriving at pairing with no explanation reads as the app losing its place;
-  // saying what happened makes "link this device again" an instruction rather
-  // than a guess.
-  const why = authRejected ? signedOutReason(authRejected, 'phone') : null;
+  // Arriving at pairing with no explanation reads as the app losing its place,
+  // so it says why, in a short title (`signedOutTitle`), never a sentence.
+  const why = authRejected ? signedOutTitle(authRejected, 'phone') : null;
   const signedOut = why ? (
     <Text
       testID="pair-signed-out"
       style={{ color: colors.waiting, fontFamily: fonts.bodyBold, marginBottom: space.sm }}
     >
-      Signed out. {why} Scan a new code to link it again.
+      {why}
     </Text>
   ) : null;
 

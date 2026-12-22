@@ -1694,22 +1694,42 @@ In-session reminders use `patch_wake_me` (see `08-triggers-and-jobs.md`); patch 
 
 ## Pairing screen
 
-Shown when there's no stored surface credential. On mount it asks the server to
-sign in (`10-auth.md` § Sign-in by approval) and shows a six-digit code field:
-every signed-in surface pops up Allow / Deny, and Allow shows the code to type
-here. A denied or lapsed request says so and offers Ask again; wrong codes are
-reported inline.
+Shown when there's no stored surface credential. Every step is one centred
+column: a title that says where things stand, then one kind of content, and an
+× in the title row to go back where there is a step to leave. No wordmark, no
+helper text.
 
-Under "Use a credential token instead" is the paste route, for the very first
-sign-in of an account that has no signed-in device (`patch auth bootstrap`): a
-JWT starting with `eyJ…`, validated for shape before anything is stored (3-part,
-with a `surface_id` claim; the signature is the server's job). It opens
-by itself when the server has no account to ask. A short pairing code is
-rejected with an inline error. A malformed value in storage is self-healed:
-it's dropped and the sign-in screen returns.
+- First step. The title is why the device was signed out (`10-auth.md` §
+  Renewal, Signed out, in words), or `Sign in` when it never was. Under it two
+  rows in one style: `Approve from another device` and `Paste a token`. Nothing
+  is asked until a row is pressed, so a stray tab cannot raise a prompt on every
+  device.
+- Approve from another device asks the server (`10-auth.md` § Sign-in by
+  approval) and is titled `Tap Allow on another device`, with a spinner beside
+  the ×. Once the request reads `approved` it becomes `Enter the code`: six boxes
+  (the same code boxes the approving device shows, `CodeCells`), signing in on
+  the sixth digit with no button. A refused code turns the boxes red and the
+  title to `Wrong code`; the next digit starts a new code. A denied, lapsed or
+  locked request comes back to the first step with the title saying so
+  (`Sign-in denied`, `Request timed out`, `Too many wrong codes`); a server that
+  cannot be reached is `Couldn't reach Patch`, and its message is logged.
+- Paste a token is for the very first sign-in of an account that has no
+  signed-in device (`patch auth bootstrap`), and is where asking lands when the
+  server has no account. Titled `Paste a token`, with the box. A well-formed
+  JWT (3-part, with a `surface_id` claim; the signature is the server's job)
+  signs in as soon as it is in the box. Something pasted, or sent with ⌘↵, that
+  is not one changes the title to `Not a credential token`. A malformed value in
+  storage is self-healed: it's dropped and the sign-in screen returns.
 
-On a signed-in surface (web, desktop, phone) the prompt is a small card at the
-top: "Approve a Patch sign-in from <device>?" with Deny and Allow, then the code with Done.
+On a signed-in surface (web, desktop, phone) the prompt is the app's own dialog
+(the shared `Modal` on web, `Dialog` on the phone), drawn from one flow in
+`@patch/client` (`useSignInStore`): the title `<device> wants to sign in` with
+Deny and Allow, Allow leading; a request from a country none of the account's
+devices are in is titled `Sign-in from <country>` in the danger colour, with
+Deny leading. Allow shows `Code for <device>` and the code in the six boxes,
+with an × that withdraws the approval. When the device signs in the dialog says
+`<device> is signed in` with a tick and closes by itself after two seconds;
+when the request is denied elsewhere, superseded or runs out, the code closes.
 
 ## Offline / error states
 

@@ -41,6 +41,11 @@ export function localAdminTokenMatches(expected: string, presented: unknown): bo
 }
 
 /** A stable surface id per label, so re-issuing renews one device instead of adding another. */
+/** Whether a surface id is a local credential's (`localSurfaceId`). */
+export function isLocalSurfaceId(surfaceId: string): boolean {
+  return surfaceId.startsWith('local-');
+}
+
 export function localSurfaceId(label: string): string {
   const slug = label
     .toLowerCase()

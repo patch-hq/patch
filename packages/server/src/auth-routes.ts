@@ -842,7 +842,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         }
         throw e;
       }
-      for (const id of superseded) deps.broadcast?.({ type: 'signin.resolved', id });
+      for (const id of superseded)
+        deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'superseded' });
       deps.logger.info(
         {
           ...SIGNIN_LOG_FIELDS(created.id),
@@ -861,7 +862,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         deps
           .pushSignInRequest({
             id: created.id,
-            title: signInPrompt(created.label, context, now()).title,
+            title: signInPrompt(created.label, context).title,
           })
           .catch((err: unknown) => {
             deps.logger.warn({ err: (err as Error).message }, 'sign-in request: push failed');
@@ -904,7 +905,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const result = signInStore.redeem(id, parsed.data.secret, parsed.data.code, now());
       if (!result.ok) {
         if (result.reason === 'locked') {
-          deps.broadcast?.({ type: 'signin.resolved', id });
+          deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'denied' });
         }
         const status =
           result.reason === 'unknown' ? 404 : result.reason === 'wrong_code' ? 403 : 409;
@@ -932,7 +933,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         issuedAt: Math.floor(now() / 1000),
         deviceId,
       });
-      deps.broadcast?.({ type: 'signin.resolved', id });
+      deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'signed-in' });
       deps.logger.info({ surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'surface signed in by approval');
       return reply.code(200).send({ credential, accountId: account.accountId, surfaceId });
     },
@@ -1015,7 +1016,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         { approvedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) },
         'sign-in approved',
       );
-      deps.broadcast?.({ type: 'signin.resolved', id });
+      deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'approved' });
       return reply.code(200).send({ code: approved.code, label: approved.label });
     }),
   );
@@ -1029,7 +1030,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(404).send({ error: 'no such pending sign-in request' });
       }
       deps.logger.info({ deniedBy: auth.surfaceId, ...SIGNIN_LOG_FIELDS(id) }, 'sign-in denied');
-      deps.broadcast?.({ type: 'signin.resolved', id });
+      deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'denied' });
       return reply.code(200).send({ ok: true });
     }),
   );

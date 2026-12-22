@@ -26,19 +26,18 @@ describe('the pairing screen after a refusal', () => {
     usePresenceStore.getState().setAuthRejected('invalid credential');
     const Pair = (await import('../app/pair')).default;
     const tree = renderRN(<Pair />);
-    expect(hasText(tree.root, 'Signed out')).toBe(true);
-    // The server's own code is turned into words, never printed.
-    expect(hasText(tree.root, 'no longer recognises it')).toBe(true);
+    // The server's own code is turned into a short title, never printed.
+    expect(hasText(tree.root, 'Sign-in not recognised')).toBe(true);
     expect(hasText(tree.root, 'invalid credential')).toBe(false);
   }, 30_000);
 
   it.each([
-    ['surface revoked', 'removed from your linked devices'],
-    ['revoked', 'removed from your linked devices'],
-    ['surface merged into the same device', 'linked again'],
-    ['session expired', 'ran out and could not be renewed'],
-    ['no account', 'reset on your computer'],
-    ['something new', 'Patch refused its sign-in.'],
+    ['surface revoked', 'This phone was removed'],
+    ['revoked', 'This phone was removed'],
+    ['surface merged into the same device', 'Replaced by a newer sign-in'],
+    ['session expired', 'Sign-in expired'],
+    ['no account', 'Patch was reset'],
+    ['something new', 'Signed out'],
   ])('puts %s in words', async (reason, words) => {
     usePresenceStore.getState().setAuthRejected(reason);
     const Pair = (await import('../app/pair')).default;
@@ -54,7 +53,7 @@ describe('the pairing screen after a refusal', () => {
     actSync(() => {
       findHost(tree.root, byTestId('pair-scan')).props.onPress();
     });
-    expect(hasText(tree.root, 'Signed out')).toBe(true);
+    expect(hasText(tree.root, 'Sign-in not recognised')).toBe(true);
   });
 
   it('says nothing when the phone was never linked', async () => {

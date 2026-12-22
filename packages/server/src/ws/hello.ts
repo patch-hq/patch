@@ -124,13 +124,20 @@ export async function authenticate(
       serverClose(socket, CLOSE_CLIENT_TOO_OLD, CLIENT_TOO_OLD_REASON);
       return null;
     }
-    for (const merged of deps.registry.recordDevice(
+    const { merged, newer } = deps.registry.recordDevice(
       claims.surface_id,
       hello.deviceId,
       hello.deviceName,
-    )) {
-      log.info({ surfaceId: claims.surface_id, merged }, 'device listed twice: merged');
-      deps.connections.terminateSurface(merged, 'surface merged into the same device');
+    );
+    for (const id of merged) {
+      log.info({ surfaceId: claims.surface_id, merged: id }, 'device listed twice: merged');
+      deps.connections.terminateSurface(id, 'surface merged into the same device');
+    }
+    if (newer.length > 0) {
+      log.warn(
+        { surfaceId: claims.surface_id, newer },
+        'device listed twice: an older sign-in connected; the newer one is kept',
+      );
     }
   }
 

@@ -220,28 +220,29 @@ export async function ensureDeviceKeyWith(keeper: CredentialKeeper): Promise<boo
 }
 
 /**
- * Why a surface was signed out, in words, for each reason that can end its
- * session: the server's refusals (server ws/hello.ts, a revocation's own
- * reason) and an expired credential that could not be renewed
- * (SESSION_EXPIRED). `device` names it: "phone", "device". Null when it was
- * never signed in, which is no sign-out to explain.
+ * Why a surface was signed out, as the title of the screen it lands on: a short
+ * label, never a sentence, for each reason that can end its session — the
+ * server's refusals (server ws/hello.ts, a revocation's own reason) and an
+ * expired credential that could not be renewed (SESSION_EXPIRED). `device`
+ * names it: "phone", "device". Null when it was never signed in, which is no
+ * sign-out to explain.
  */
-export function signedOutReason(reason: string, device: string): string | null {
+export function signedOutTitle(reason: string, device: string): string | null {
   switch (reason) {
     case 'this device is not linked yet':
       return null;
     case 'surface revoked':
     case 'revoked':
-      return `This ${device} was removed from your linked devices.`;
+      return `This ${device} was removed`;
     case 'surface merged into the same device':
-      return `This ${device} was linked again, which replaced this sign-in.`;
+      return 'Replaced by a newer sign-in';
     case SESSION_EXPIRED:
-      return 'Its sign-in ran out and could not be renewed.';
+      return 'Sign-in expired';
     case 'no account':
-      return 'Patch was reset on your computer.';
+      return 'Patch was reset';
     case 'invalid credential':
-      return 'Patch on your computer no longer recognises it.';
+      return 'Sign-in not recognised';
     default:
-      return 'Patch refused its sign-in.';
+      return 'Signed out';
   }
 }

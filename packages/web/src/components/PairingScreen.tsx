@@ -1,26 +1,42 @@
-// PairingScreen — shown when no credential is stored. The web surface signs in
-// by APPROVAL from a device that is already signed in: when the person clicks
-// "Ask my other devices" it asks (`POST /api/auth/signin/request`), every signed-in surface pops up an Allow /
-// Deny prompt, and Allow shows a six-digit code that is typed here and
-// redeemed for a credential — like signing in to an Apple device.
+// PairingScreen — shown when no credential is stored (spec/14 § Pairing
+// screen). Every step is a title and one kind of content, and the title says
+// where things stand: why this device was signed out, what to do on the other
+// device, or what went wrong.
+//
+// The web surface signs in by APPROVAL from a device that is already signed in
+// (spec/10 § Sign-in by approval): "Approve from another device" asks
+// (`POST /api/auth/signin/request`), every signed-in surface pops up Allow /
+// Deny, and once Allow is pressed this screen asks for the six-digit code that
+// device shows and signs in on the sixth digit.
 //
 // The very first sign-in has no other device to ask, so a credential token (a
-// JWT from `patch auth bootstrap`, or `patch pair` on a linked host) can
-// still be pasted. It is validated for shape (isWellFormedCredential) and
-// persisted to localStorage.
-//
-// The QR flow (`patch-pair://<host>?nonce=…`) is how the MOBILE surface enrols
-// by scanning — see apps/mobile/app/pair.tsx and
-// packages/web/src/components/LinkDeviceQr.tsx.
+// JWT from `patch auth bootstrap`) can still be pasted; it signs in as soon as
+// a well-formed one is in the box.
 
-import type { JSX } from 'react';
+import type { ClipboardEvent, JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { ChevronRight, X } from 'lucide-react';
+import { signedOutTitle } from '@patch/wire';
 import { api, ApiError } from '../api/rest.js';
 import { deviceLabel } from '../lib/deviceLabel.js';
 import { isWellFormedCredential, saveCredential } from '../lib/credential.js';
-import { shortcutLabel } from '../lib/shortcuts.js';
 import { isSubmitChord } from '../lib/submitChord.js';
-import { signedOutReason } from '@patch/wire';
+import { CODE_LENGTH, CodeCells } from './CodeCells.js';
+
+type Step =
+  | { kind: 'choose'; title: string }
+  | { kind: 'asking' }
+  | { kind: 'waiting'; id: string; secret: string }
+  | { kind: 'code'; id: string; secret: string; wrong: boolean }
+  | { kind: 'token'; title: string };
+
+const POLL_MS = 2000;
+
+function errorOf(e: unknown): string | undefined {
+  return e instanceof ApiError && typeof e.body === 'object' && e.body !== null
+    ? (e.body as { error?: string }).error
+    : undefined;
+}
 
 export function PairingScreen({
   onPaired,
@@ -29,223 +45,210 @@ export function PairingScreen({
   onPaired(): void;
   /**
    * Set when the server REJECTED the credential this surface was holding, as
-   * opposed to there never having been one. Without this the screen appears
-   * mid-session with no explanation, which reads as the app losing your work.
+   * opposed to there never having been one: the first title says why.
    */
   rejectedReason?: string;
 }): JSX.Element {
-  const signedOut = rejectedReason !== undefined ? signedOutReason(rejectedReason, 'device') : null;
-  const [jwt, setJwt] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [asked, setAsked] = useState<
-    | { phase: 'idle' }
-    | { phase: 'asking' }
-    | { phase: 'waiting'; id: string; secret: string }
-    | { phase: 'ended'; reason: string }
-    | { phase: 'unavailable'; reason: string }
-  >({ phase: 'idle' });
+  const first =
+    (rejectedReason !== undefined ? signedOutTitle(rejectedReason, 'device') : null) ?? 'Sign in';
+  const [step, setStep] = useState<Step>({ kind: 'choose', title: first });
   const [code, setCode] = useState('');
-  const [codeError, setCodeError] = useState<string | null>(null);
+  const [jwt, setJwt] = useState('');
   const [redeeming, setRedeeming] = useState(false);
-  const [attempt, setAttempt] = useState(0); // 0 = not yet asked; the person's click makes it 1
-  const started = useRef(-1);
+  const asking = useRef(false);
 
-  // Ask once per attempt, never on load: every signed-in device gets a prompt, so
-  // a bot or stray tab must not be able to trigger one. (The guard keeps a
-  // double-mounted effect from filing two.)
-  useEffect(() => {
-    if (attempt === 0) return;
-    if (started.current === attempt) return;
-    started.current = attempt;
-    setAsked({ phase: 'asking' });
+  const choose = (title: string): void => setStep({ kind: 'choose', title });
+
+  // Ask only on the person's click, never on load: every signed-in device gets a
+  // prompt, so a bot or stray tab must not be able to trigger one.
+  function ask(): void {
+    if (asking.current) return;
+    asking.current = true;
+    setStep({ kind: 'asking' });
     setCode('');
-    setCodeError(null);
     api
       .signInRequest(deviceLabel())
-      .then((r) => setAsked({ phase: 'waiting', id: r.id, secret: r.secret }))
-      .catch((e: unknown) =>
-        setAsked({
-          phase: 'unavailable',
-          reason:
-            e instanceof ApiError && e.status === 400
-              ? 'There is no account on this server yet, so there is no device to ask. Use a credential token.'
-              : `Could not ask your other devices: ${(e as Error).message}`,
-        }),
-      );
-  }, [attempt]);
+      .then((r) => setStep({ kind: 'waiting', id: r.id, secret: r.secret }))
+      .catch((e: unknown) => {
+        if (e instanceof ApiError && e.status === 400) {
+          // No account yet, so no device to ask: the very first sign-in uses a token.
+          setStep({ kind: 'token', title: 'Paste a token' });
+          return;
+        }
+        console.error(`Could not ask your other devices: ${(e as Error).message}`);
+        choose('Couldn’t reach Patch');
+      })
+      .finally(() => {
+        asking.current = false;
+      });
+  }
 
-  // Hear that it was denied or lapsed.
-  const waitingId = asked.phase === 'waiting' ? asked.id : null;
-  const waitingSecret = asked.phase === 'waiting' ? asked.secret : null;
+  // Follow the request: Allow moves on to the code, Deny or the time running out
+  // comes back with the title saying so.
+  const followId = step.kind === 'waiting' || step.kind === 'code' ? step.id : null;
+  const followSecret = step.kind === 'waiting' || step.kind === 'code' ? step.secret : null;
   useEffect(() => {
-    if (waitingId === null || waitingSecret === null) return;
+    if (followId === null || followSecret === null) return;
     const t = setInterval(() => {
       api
-        .signInState(waitingId, waitingSecret)
+        .signInState(followId, followSecret)
         .then((r) => {
-          if (r.state === 'denied') setAsked({ phase: 'ended', reason: 'The sign-in was denied.' });
-          else if (r.state === 'expired') {
-            setAsked({ phase: 'ended', reason: 'The request timed out.' });
-          }
+          if (r.state === 'approved') {
+            setStep((s) =>
+              s.kind === 'waiting' && s.id === followId
+                ? { kind: 'code', id: s.id, secret: s.secret, wrong: false }
+                : s,
+            );
+          } else if (r.state === 'denied') choose('Sign-in denied');
+          else if (r.state === 'expired') choose('Request timed out');
         })
-        .catch((e: unknown) =>
-          setAsked({ phase: 'ended', reason: `Lost the request: ${(e as Error).message}` }),
-        );
-    }, 2000);
+        .catch((e: unknown) => {
+          console.error(`Lost the sign-in request: ${(e as Error).message}`);
+          choose('Request timed out');
+        });
+    }, POLL_MS);
     return () => clearInterval(t);
-  }, [waitingId, waitingSecret]);
+  }, [followId, followSecret]);
 
-  async function redeem(): Promise<void> {
-    if (asked.phase !== 'waiting' || code.trim().length === 0) return;
+  async function redeem(id: string, secret: string, typed: string): Promise<void> {
     setRedeeming(true);
-    setCodeError(null);
     try {
-      const r = await api.signInRedeem(asked.id, asked.secret, code.trim());
+      const r = await api.signInRedeem(id, secret, typed);
       saveCredential(r.credential);
       onPaired();
     } catch (e) {
-      const reason =
-        e instanceof ApiError && typeof e.body === 'object' && e.body !== null
-          ? (e.body as { error?: string }).error
-          : undefined;
-      if (reason === 'wrong_code') setCodeError('That code is not right. Try again.');
-      else if (reason === 'not_approved')
-        setCodeError('Allow the sign-in on your other device first.');
-      else if (reason === 'locked' || reason === 'denied') {
-        setAsked({ phase: 'ended', reason: 'Too many wrong codes. Ask again.' });
+      const reason = errorOf(e);
+      if (reason === 'wrong_code') {
+        setStep({ kind: 'code', id, secret, wrong: true });
+      } else if (reason === 'locked' || reason === 'denied') {
+        choose('Too many wrong codes');
       } else if (reason === 'expired' || reason === 'unknown') {
-        setAsked({ phase: 'ended', reason: 'The request timed out.' });
-      } else setCodeError((e as Error).message);
+        choose('Request timed out');
+      } else {
+        console.error(`Could not sign in: ${(e as Error).message}`);
+        choose('Couldn’t reach Patch');
+      }
     } finally {
       setRedeeming(false);
     }
   }
 
-  /** The one sign-in path — Continue's and `⌘↵`'s (spec/14 § Keyboard shortcuts). */
-  function submit(): void {
-    const v = jwt.trim();
-    if (v.length === 0) return;
-    if (!isWellFormedCredential(v)) {
-      setError(
-        'That doesn’t look like a credential token. A token is a long JWT starting with “eyJ”. If you pasted a short pairing code, that’s the wrong value.',
-      );
-      return;
+  function typeCode(value: string): void {
+    if (step.kind !== 'code') return;
+    setCode(value);
+    if (step.wrong && value.length < CODE_LENGTH) {
+      setStep({ ...step, wrong: false });
     }
-    saveCredential(v);
-    onPaired();
+    if (value.length === CODE_LENGTH) void redeem(step.id, step.secret, value);
   }
+
+  /** A well-formed token in the box signs in at once. */
+  function tokenTyped(value: string): void {
+    setJwt(value);
+    const v = value.trim();
+    if (isWellFormedCredential(v)) {
+      saveCredential(v);
+      onPaired();
+    }
+  }
+
+  /** A finished value (pasted, or ⌘↵) that is not a token is named as not one. */
+  function tokenFinished(value: string): void {
+    const v = value.trim();
+    if (v.length > 0 && !isWellFormedCredential(v)) {
+      setStep({ kind: 'token', title: 'Not a credential token' });
+    }
+  }
+
+  const close =
+    step.kind === 'waiting' || step.kind === 'code' || step.kind === 'token' ? (
+      <button
+        type="button"
+        className="si-x"
+        aria-label="Cancel"
+        data-testid="signin-cancel"
+        onClick={() => {
+          setJwt('');
+          choose(first);
+        }}
+      >
+        <X size={20} aria-hidden="true" />
+      </button>
+    ) : null;
+
+  const title =
+    step.kind === 'choose' || step.kind === 'token'
+      ? step.title
+      : step.kind === 'code'
+        ? step.wrong
+          ? 'Wrong code'
+          : 'Enter the code'
+        : 'Tap Allow on another device';
+
   return (
-    <main className="pairing-screen" data-testid="pairing-screen">
+    <main className="pairing-screen" data-testid="pairing-screen" data-step={step.kind}>
       <div className="pairing-window-drag" data-testid="pairing-window-drag" aria-hidden="true" />
-      <h1 className="display">patch</h1>
-      {signedOut !== null ? (
-        <p className="pairing-signed-out" data-testid="pairing-signed-out" role="status">
-          Signed out. {signedOut} Sign in again below.
-        </p>
-      ) : null}
-      {asked.phase === 'idle' ? (
-        <button type="button" data-testid="signin-ask" onClick={() => setAttempt(1)}>
-          Ask my other devices
-        </button>
-      ) : null}
-      {asked.phase === 'asking' ? (
-        <p data-testid="signin-asking">Asking your other devices…</p>
-      ) : null}
-      {asked.phase === 'waiting' ? (
-        <div data-testid="signin-waiting">
-          <p>
-            Allow this sign-in on a device that is already signed in to Patch, then type the code it
-            shows.
-          </p>
-          <input
-            className="pairing-code-input"
-            data-testid="signin-code-input"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            placeholder="000000"
-            value={code}
-            autoFocus
-            onChange={(e) => {
-              setCode(e.target.value.replace(/\D/g, ''));
-              if (codeError !== null) setCodeError(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter') return;
-              e.preventDefault();
-              void redeem();
-            }}
-          />
-          {codeError !== null ? (
-            <p className="pairing-error" data-testid="signin-code-error" role="alert">
-              {codeError}
-            </p>
-          ) : null}
-          <button
-            type="button"
-            data-testid="signin-redeem"
-            disabled={code.length !== 6 || redeeming}
-            onClick={() => void redeem()}
-          >
-            Sign in
-          </button>
+      <div className="si-col">
+        <div className="si-head">
+          <h1 data-testid="pairing-title">
+            {/* "sign-in" never breaks at its hyphen. */}
+            {title.replace(/-/g, '\u2011')}
+          </h1>
+          <div className="si-tools">
+            {step.kind === 'waiting' || step.kind === 'asking' ? (
+              <span className="machine-spin" aria-label="Waiting" />
+            ) : null}
+            {close}
+          </div>
         </div>
-      ) : null}
-      {asked.phase === 'ended' || asked.phase === 'unavailable' ? (
-        <div data-testid="signin-ended">
-          <p className="pairing-error" role="alert">
-            {asked.reason}
-          </p>
-          {asked.phase === 'ended' ? (
+        {step.kind === 'choose' ? (
+          <div className="si-rows">
+            <button type="button" className="si-row" data-testid="signin-ask" onClick={ask}>
+              Approve from another device
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
             <button
               type="button"
-              data-testid="signin-retry"
-              onClick={() => setAttempt((n) => n + 1)}
+              className="si-row"
+              data-testid="signin-token"
+              onClick={() => setStep({ kind: 'token', title: 'Paste a token' })}
             >
-              Ask again
+              Paste a token
+              <ChevronRight size={18} aria-hidden="true" />
             </button>
-          ) : null}
-        </div>
-      ) : null}
-      <details className="pairing-alt" open={asked.phase === 'unavailable'}>
-        <summary>Use a credential token instead</summary>
-        <p>
-          Run <code>patch auth bootstrap</code> (very first sign-in) or <code>patch pair</code> on a
-          linked host. It prints a long <strong>credential token</strong>, a JWT starting with{' '}
-          <code>eyJ…</code>. Paste it below. (Not the short <em>pairing code</em>, which authorises
-          a host, not a sign-in.)
-        </p>
-        <textarea
-          className="pairing-input"
-          data-testid="pairing-input"
-          placeholder="paste credential token (starts with eyJ…)"
-          value={jwt}
-          onChange={(e) => {
-            setJwt(e.target.value);
-            if (error !== null) setError(null);
-          }}
-          onKeyDown={(e) => {
-            if (!isSubmitChord(e)) return;
-            e.preventDefault();
-            submit();
-          }}
-          rows={4}
-        />
-        {error !== null ? (
-          <p className="pairing-error" data-testid="pairing-error" role="alert">
-            {error}
-          </p>
+          </div>
         ) : null}
-        <button
-          type="button"
-          data-testid="pairing-submit"
-          disabled={jwt.trim().length === 0}
-          title={shortcutLabel('⌘↵')}
-          onClick={submit}
-        >
-          Continue
-        </button>
-      </details>
+        {step.kind === 'code' ? (
+          <CodeCells
+            value={code}
+            testId="signin-code-input"
+            label="Sign-in code"
+            bad={step.wrong && code.length === CODE_LENGTH}
+            disabled={redeeming}
+            onChange={typeCode}
+          />
+        ) : null}
+        {step.kind === 'token' ? (
+          <textarea
+            className="pairing-input"
+            data-testid="pairing-input"
+            aria-label="Credential token"
+            placeholder="eyJ…"
+            rows={5}
+            autoFocus
+            value={jwt}
+            onChange={(e) => tokenTyped(e.target.value)}
+            onPaste={(e: ClipboardEvent<HTMLTextAreaElement>) =>
+              tokenFinished(e.clipboardData.getData('text'))
+            }
+            onKeyDown={(e) => {
+              if (!isSubmitChord(e)) return;
+              e.preventDefault();
+              tokenFinished(jwt);
+            }}
+          />
+        ) : null}
+      </div>
     </main>
   );
 }

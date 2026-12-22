@@ -6831,14 +6831,24 @@ export const SigninRequestedEvent = z
   .strict();
 export type SigninRequestedEvent = z.infer<typeof SigninRequestedEvent>;
 
+/** How a sign-in request ended (`signin.resolved`). */
+export const SignInOutcome = z.enum(['approved', 'denied', 'signed-in', 'expired', 'superseded']);
+export type SignInOutcome = z.infer<typeof SignInOutcome>;
+
 /**
  * Server → every signed-in surface: a sign-in request was answered or lapsed,
- * so any prompt still showing for it goes away.
+ * so any prompt still showing for it goes away. `outcome` says how: `approved`
+ * (a code was revealed; the request now waits for it), then `signed-in` once
+ * the new device redeemed it, or `denied` (turned away, withdrawn or too many
+ * wrong codes), `expired` or `superseded` (the device asked again). A surface
+ * showing the code closes it on any outcome after `approved`, saying so on
+ * `signed-in`. Absent from servers older than the field.
  */
 export const SigninResolvedEvent = z
   .object({
     type: z.literal('signin.resolved'),
     id: z.string().min(1),
+    outcome: SignInOutcome.optional(),
   })
   .strict();
 export type SigninResolvedEvent = z.infer<typeof SigninResolvedEvent>;
