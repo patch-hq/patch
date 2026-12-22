@@ -236,6 +236,8 @@ exports[`the options an endpoint takes > shape what is sent 1`] = `
   "POST /api/auth/pair/start",
   "GET /api/chats/c/artifacts?archived=true",
   "GET /api/chats/c/artifacts",
+  "PUT /api/chats/c/artifact/a/share",
+  "DELETE /api/chats/c/artifact/a/share",
   "GET /api/chats/c/context?atSeq=7",
   "GET /api/chats/c/context",
   "GET /api/reports?done=true&limit=30",
