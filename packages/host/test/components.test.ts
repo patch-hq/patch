@@ -165,6 +165,7 @@ function manager(
   const mgr = new ComponentManager({
     root,
     hostId: 'host-test',
+    version: '1.0.0',
     emit: (e) => events.push(e),
     logger,
     onSettled: () => {},
@@ -567,6 +568,7 @@ describe('a voice component builds its runtime as part of installing', () => {
     const mgr = new ComponentManager({
       root,
       hostId: 'host-test',
+      version: '1.0.0',
       emit: (e) => events.push(e),
       logger,
       onSettled: () => {},

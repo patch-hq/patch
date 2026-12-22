@@ -26,6 +26,16 @@ const base = () => ({
 });
 
 describe('stageUpdate', () => {
+  it('refuses a version that is not one before it is used as a folder name', async () => {
+    mkdirSync(join(dir, 'outside'));
+    const res = await stageUpdate({ ...base(), version: '../../outside', fetchImpl: fetch });
+    expect(res).toEqual({
+      staged: false,
+      message: 'staging refused: ../../outside is not a version',
+    });
+    expect(existsSync(join(dir, 'outside'))).toBe(true);
+  });
+
   it('downloads and verifies the build and keeps it without installing', async () => {
     const res = await stageUpdate({
       ...base(),

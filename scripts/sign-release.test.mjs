@@ -125,6 +125,20 @@ test('the signed manifest names every file and verifies as an updater verifies i
   }
 });
 
+test('a rehearsal is really signed, and no updater accepts it', async () => {
+  const r = built();
+  await signRelease({ ...r.args, rehearsal: true });
+  assert.throws(
+    () =>
+      verifyRelease(
+        read(r, 'release.json'),
+        read(r, 'release.json.sig').toString(),
+        r.keys.releasePublic,
+      ),
+    /not signed by the Patch release key/,
+  );
+});
+
 test('one file to a line, so a shell reads a digest without a JSON parser', async () => {
   const r = built();
   await signRelease(r.args);

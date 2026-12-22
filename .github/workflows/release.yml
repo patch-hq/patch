@@ -874,7 +874,8 @@ jobs:
   # public key, and nothing is added to the folder after that.
   #
   # Only main publishes. A rehearsal (the `rehearsal` input, on any branch) does
-  # all of it with the real keys and stops before `gh release create` — how a
+  # all of it with the real keys, signing under a namespace no updater accepts,
+  # and stops before `gh release create` — how a
   # change to the release itself is proved before it merges.
   sign:
     if: >-
@@ -885,18 +886,35 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ env.RELEASE_SHA }}
           persist-credentials: false
+          fetch-depth: 0 # the version is counted here, not taken from a build job
+          filter: blob:none
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/sign-release.mjs
             /release/
+            /package.json
+      # As scripts/version.mjs counts it. A build job runs dependency code, so
+      # the version it reports is only compared with this one, never signed.
+      - name: The version being signed
+        env:
+          BUILT_VERSION: ${{ needs.server.outputs.version }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version.split('.').slice(0, 2).join('.')").$(git rev-list --count HEAD)"
+          if [ "$version" != "$BUILT_VERSION" ]; then
+            echo "the build calls itself $BUILT_VERSION but this commit is $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "NAMESPACE=${{ inputs.rehearsal && 'patch-release-rehearsal' || 'patch-release' }}" >> "$GITHUB_ENV"
       # Each artifact into its own folder, then only the release's own into
       # assets/. Merging every artifact once published the Mac first-run
       # screenshots (`mac-first-run`, kept for reading a failed run) as release files.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: Gather the release files
@@ -915,7 +933,6 @@ jobs:
         env:
           RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
           ARTIFACT_KEY: ${{ secrets.PATCH_ARTIFACT_SIGNING_KEY }}
-          VERSION: ${{ needs.server.outputs.version }}
         run: |
           set -euo pipefail
           # Both or nothing: release.json for every current updater, and the
@@ -932,14 +949,13 @@ jobs:
           unset RELEASE_KEY ARTIFACT_KEY
           PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
           PATCH_ARTIFACT_SIGNING_KEY="$keys/artifact.key" \
-          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$RELEASE_SHA"
+          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$RELEASE_SHA" \
+            ${{ inputs.rehearsal && '--rehearsal' || '' }}
       - name: Verify the signature and every file against the committed key
-        env:
-          VERSION: ${{ needs.server.outputs.version }}
         run: |
           set -euo pipefail
-          awk '{ print "patch-release namespaces=\"patch-release\" " $1 " " $2 }' release/patch-release.pub > "$RUNNER_TEMP/allowed_signers"
-          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I patch-release -n patch-release \
+          awk -v ns="$NAMESPACE" '{ print "patch-release namespaces=\"" ns "\" " $1 " " $2 }' release/patch-release.pub > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I patch-release -n "$NAMESPACE" \
             -s assets/release.json.sig < assets/release.json
           cd assets
           if ! grep -qxF "  \"version\": \"$VERSION\"," release.json; then
@@ -961,7 +977,7 @@ jobs:
               exit 1
             fi
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: ${{ inputs.rehearsal }}
         with:
           name: rehearsal-signed
@@ -974,7 +990,6 @@ jobs:
         if: ${{ !inputs.rehearsal }}
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.server.outputs.version }}
         run: |
           set -euo pipefail
           tag="dev-$VERSION"

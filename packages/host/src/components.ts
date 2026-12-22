@@ -21,6 +21,7 @@
 // host restart cannot silently promote unverified bytes to `installed`.
 
 import { createHash } from 'node:crypto';
+import { ReleaseRefused, compareVersions } from '@patch/auth';
 import { HOST_KOKORO_VOICES } from '@patch/wire/direct-call';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -254,6 +255,8 @@ export interface ComponentManagerOptions {
   serverUrl?: string;
   /** This host's build target (`linux-x64`…); absent when not running from an artifact. */
   target?: string;
+  /** The version this host runs: a release signed as older than it is never a source of components. */
+  version: string;
   emit: (event: WireEvent) => void;
   logger: Logger;
   /** Called when a component settles, so the host self-description is re-sent. */
@@ -602,7 +605,7 @@ export class ComponentManager {
     spec: ComponentSpec,
     control: LiveDownload,
   ): Promise<Record<string, { bytes: number; algo: DigestAlgo; digest: string }>> {
-    const { serverUrl, target, releasePublicKey } = this.opts;
+    const { serverUrl, target, version, releasePublicKey } = this.opts;
     if (target === undefined) {
       throw new Error(
         `${spec.label} comes with the host's release, and this host is not running from one ` +
@@ -617,6 +620,12 @@ export class ComponentManager {
       fetchImpl: this.fetchImpl,
       ...(releasePublicKey ? { releasePublicKey } : {}),
     });
+    const age = compareVersions(manifest.version, version);
+    if (age === null || age < 0) {
+      throw new ReleaseRefused(
+        `release ${manifest.version} is older than this host's ${version}: refusing its ${spec.id} component`,
+      );
+    }
     const file = manifest.hosts.find((h) => h.target === target)?.voice;
     if (file === undefined) {
       throw new Error(`the published release has no ${spec.id} component for ${target}`);

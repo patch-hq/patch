@@ -43,6 +43,10 @@ export async function stageUpdate(
     version: string;
   },
 ): Promise<{ staged: boolean; message: string }> {
+  // The version names a folder under the Patch home, and it arrives from the server.
+  if (compareVersions(opts.version, opts.version) === null) {
+    return { staged: false, message: `staging refused: ${opts.version} is not a version` };
+  }
   if (stagedBuild(opts.patchHome, opts.version)) {
     return { staged: true, message: `${opts.version} is already staged` };
   }

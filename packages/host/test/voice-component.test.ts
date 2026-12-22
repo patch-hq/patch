@@ -144,6 +144,7 @@ describe('ComponentManager: the voice component', () => {
       hostId: 'h',
       serverUrl: 'http://server',
       target: 'linux-x64',
+      version: '1.0.0',
       emit: (e) => events.push(e),
       logger,
       onSettled: () => {},
@@ -185,6 +186,14 @@ describe('ComponentManager: the voice component', () => {
     const dir = join(tmp, 'components', 'voice');
     expect(voiceComponentInstalled(dir)).toBe(false);
     expect(existsSync(join(dir, 'patch-voice-1.0.0-linux-x64.tar.gz'))).toBe(false);
+  });
+
+  it('a validly signed release older than the host is not a source of components', async () => {
+    const { m } = manager({ fetchImpl: release().fetchImpl, version: '1.0.1' });
+    m.install('voice');
+    await wait(m);
+    expect(state(m)?.error).toMatch(/release 1\.0\.0 is older than this host's 1\.0\.1/);
+    expect(voiceComponentInstalled(join(tmp, 'components', 'voice'))).toBe(false);
   });
 
   it('a release signed by the test key is refused when the key trusted is the project’s own, and the older manifest is never asked for', async () => {

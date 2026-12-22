@@ -5,7 +5,7 @@
 // It imports only Node's own modules: the job that holds the signing keys installs no
 // dependencies and runs no other code from the repository.
 //
-//   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234
+//   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234 [--rehearsal]
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
 //   PATCH_ARTIFACT_SIGNING_KEY   path to the key hosts from before release.json verify
@@ -22,6 +22,8 @@ import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const NAMESPACE = 'patch-release';
+/** What a rehearsal signs under: a real signature that no updater accepts. */
+const REHEARSAL_NAMESPACE = 'patch-release-rehearsal';
 const MANIFEST = 'release.json';
 const SIGNATURE = 'release.json.sig';
 /** What every host from before release.json has seen as `signingPublicKey`. */
@@ -50,10 +52,10 @@ const sshPublicKeyBlob = (privateKey) =>
   Buffer.concat([sshString('ssh-ed25519'), sshString(rawPublicKey(privateKey))]);
 
 /** `message` signed as `ssh-keygen -Y sign -n patch-release` would sign it. */
-export function sshSign(message, privateKey) {
+export function sshSign(message, privateKey, namespace = NAMESPACE) {
   const signed = Buffer.concat([
     Buffer.from('SSHSIG'),
-    sshString(NAMESPACE),
+    sshString(namespace),
     sshString(''),
     sshString('sha512'),
     sshString(createHash('sha512').update(message).digest()),
@@ -64,7 +66,7 @@ export function sshSign(message, privateKey) {
     Buffer.from('SSHSIG'),
     version,
     sshString(sshPublicKeyBlob(privateKey)),
-    sshString(NAMESPACE),
+    sshString(namespace),
     sshString(''),
     sshString('sha512'),
     sshString(Buffer.concat([sshString('ssh-ed25519'), sshString(sign(null, signed, privateKey))])),
@@ -176,6 +178,7 @@ export async function signRelease({
   releaseKeyPath,
   artifactKeyPath,
   builtAt,
+  rehearsal = false,
   repoRoot = REPO_ROOT,
   artifactPublicKey = ARTIFACT_PUBLIC_KEY,
 }) {
@@ -213,7 +216,10 @@ export async function signRelease({
   });
   JSON.parse(body);
   writeFileSync(join(dir, MANIFEST), body);
-  writeFileSync(join(dir, SIGNATURE), sshSign(Buffer.from(body), key));
+  writeFileSync(
+    join(dir, SIGNATURE),
+    sshSign(Buffer.from(body), key, rehearsal ? REHEARSAL_NAMESPACE : NAMESPACE),
+  );
   return { files: Object.keys(files).length, hosts: hosts.length };
 }
 
@@ -225,6 +231,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       dir,
       version: arg('--version'),
       gitSha: arg('--git-sha'),
+      rehearsal: rest.includes('--rehearsal'),
       releaseKeyPath: process.env.PATCH_RELEASE_SIGNING_KEY,
       artifactKeyPath: process.env.PATCH_ARTIFACT_SIGNING_KEY,
     });

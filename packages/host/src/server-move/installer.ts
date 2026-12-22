@@ -1,10 +1,11 @@
 // Installing the server on this machine for a move, and starting it. The
-// release comes from the old server's own downloads and is checked against its
-// published checksum before anything runs; the service is written by the
+// release comes from the old server's own downloads and is checked against the
+// signed release manifest before anything runs; the service is written by the
 // release's own installer and started here, so a move never depends on a
 // desktop app being open.
 
 import { createHash } from 'node:crypto';
+import { checkReleaseFile } from '@patch/auth';
 import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +14,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { ServerInstaller } from './mover.js';
 import { freePort } from '../installer/join.js';
+import { fetchRelease } from '../update/manifest.js';
 
 const run = promisify(execFile);
 const LABEL = 'io.github.patch-hq.server';
@@ -23,6 +25,8 @@ export interface InstallerOptions {
   platform?: NodeJS.Platform;
   uid?: number;
   fetchImpl?: typeof fetch;
+  /** The key a test signs its release with; absent ⇒ the project's. */
+  releasePublicKey?: string;
   /** Run a command, with `input` on its stdin; replaced in tests so nothing real is touched. */
   exec?: (cmd: string, args: string[], input?: string) => Promise<void>;
 }
@@ -74,15 +78,19 @@ export function createServerInstaller(o: InstallerOptions): ServerInstaller {
 
   return {
     async prepare({ home }) {
-      const base = `${o.base().replace(/\/+$/, '')}/api/server-release`;
-      const tarball = await download(`${base}/patch-server.tar.gz`);
-      const want = (await download(`${base}/patch-server.tar.gz.sha256`))
-        .toString()
-        .trim()
-        .split(/\s+/)[0];
-      const got = createHash('sha256').update(tarball).digest('hex');
-      if (want !== got)
-        throw new Error(`the server release does not match its checksum (${got} is not ${want})`);
+      const manifest = await fetchRelease({
+        serverUrl: o.base(),
+        fetchImpl,
+        ...(o.releasePublicKey ? { releasePublicKey: o.releasePublicKey } : {}),
+      });
+      const tarball = await download(
+        `${o.base().replace(/\/+$/, '')}/api/server-release/patch-server.tar.gz`,
+      );
+      checkReleaseFile(
+        manifest,
+        'patch-server.tar.gz',
+        createHash('sha256').update(tarball).digest('hex'),
+      );
       const work = await mkdtemp(join(tmpdir(), 'patch-server-move-'));
       try {
         await writeFile(join(work, 'release.tar.gz'), tarball);
