@@ -135,6 +135,9 @@ services:
       # EdDSA-JWT daemonKey. It no longer runs an inbound control server on :3002.
       PATCH_SERVER_WS_URL: ws://server:3000/ws
       PATCH_SERVER_URL: http://server:3000
+      # The stack's own network carries no TLS; a host refuses plain http to
+      # another machine unless its own environment allows it.
+      PATCH_ALLOW_PLAIN_HTTP_SERVER: '1'
     volumes:
       # Shared /data: the host reads the seeded /data/daemon-home/daemon.key
       # (PATCH_HOME) and the /data/pending + /data/jobs the server writes.

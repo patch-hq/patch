@@ -3,13 +3,28 @@
 // as empty.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { AccessStore } from '../src/jobs/webhook/access.js';
+import { SIGNATURE_DETAIL_KEEP, verifyCheck } from '../src/jobs/webhook/check.js';
 import { GroupStore } from '../src/jobs/webhook/groups.js';
-import { REQUEST_BODY_KEEP, REQUEST_LIST_BODY, RequestLog } from '../src/jobs/webhook/requests.js';
+import {
+  REQUEST_BODY_KEEP,
+  REQUEST_HEADER_KEEP,
+  REQUEST_HEADERS_KEEP,
+  REQUEST_LIST_BODY,
+  RequestLog,
+} from '../src/jobs/webhook/requests.js';
 
 const logger = pino({ level: 'silent' });
 const DAY = 86_400_000;
@@ -38,6 +53,86 @@ describe('request log', () => {
     const log = new RequestLog(dir, logger, () => 1_000_000, 30);
     const ids = Array.from({ length: 50 }, () => add(log, 1_000_000).id);
     expect([...ids].sort()).toEqual(ids);
+  });
+
+  it('keeps no body of a rejected request, and bounds its headers', async () => {
+    const log = new RequestLog(dir, logger, () => 1_000_000, 30);
+    const entry = log.append({
+      addressId: 'a1',
+      at: 1_000_000,
+      outcome: 'rejected',
+      rejected: { code: 'mismatch' },
+      method: 'POST',
+      headers: {
+        'x-huge': 'h'.repeat(REQUEST_HEADER_KEEP * 4),
+        ...Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`x-${i}`, 'v'])),
+      },
+      raw: Buffer.from('b'.repeat(200_000)),
+      reached: [],
+    });
+    expect(entry.body).toBe('');
+    expect(entry.bodyTruncated).toBe(true);
+    expect(entry.bodyBytes).toBe(200_000);
+    expect(entry.headers['x-huge']).toHaveLength(REQUEST_HEADER_KEEP);
+    expect(Object.keys(entry.headers)).toHaveLength(REQUEST_HEADERS_KEEP);
+    expect(log.get(entry.id)).toEqual(entry);
+  });
+
+  it('a rejected signature carries the start of what was signed, not the body whole', () => {
+    const check = {
+      type: 'signature',
+      header: 'x-sig',
+      hash: 'sha256',
+      encoding: 'hex',
+    } as Parameters<typeof verifyCheck>[0];
+    const raw = Buffer.from('z'.repeat(1_000_000));
+    const verdict = verifyCheck(
+      check,
+      'secret',
+      {
+        method: 'POST',
+        url: 'http://x/',
+        headers: { 'x-sig': 'f'.repeat(10_000) },
+        query: {},
+        body: '',
+        raw,
+      },
+      0,
+    );
+    if (verdict.ok || !verdict.signature) throw new Error('expected a signature mismatch');
+    expect(verdict.signature.signedText).toHaveLength(SIGNATURE_DETAIL_KEEP);
+    expect(verdict.signature.received).toHaveLength(SIGNATURE_DETAIL_KEEP);
+  });
+
+  it('a flood of rejected requests leaves an address under its bound, newest kept, no bodies', async () => {
+    const bound = 64 * 1024;
+    const log = new RequestLog(dir, logger, () => 0, 30, bound);
+    const bytes = (): number => {
+      const d = join(dir, 'webhook-requests', 'a1');
+      return readdirSync(d).reduce((sum, f) => sum + statSync(join(d, f)).size, 0);
+    };
+    const start = Date.UTC(2026, 5, 1, 23, 59, 0);
+    let last = '';
+    const raw = Buffer.from('x'.repeat(100_000));
+    // Across midnight, so both whole days and the lines of one day are dropped.
+    for (let i = 0; i < 1200; i++) {
+      last = log.append({
+        addressId: 'a1',
+        at: start + i * 100,
+        outcome: 'rejected',
+        rejected: { code: 'missing' },
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        raw,
+        reached: [],
+      }).id;
+      expect(bytes()).toBeLessThanOrEqual(bound);
+    }
+    const page = await log.read([{ id: 'a1', name: 'A' }], { last: 100 });
+    expect(page.requests[0]?.id).toBe(last);
+    expect(page.total).toBeGreaterThan(50);
+    expect(page.total).toBeLessThan(1200);
+    expect(page.requests.every((r) => r.body === '')).toBe(true);
   });
 
   it('sweeps what is older than the retention and keeps the rest, by line', async () => {

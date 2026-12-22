@@ -4754,6 +4754,10 @@ function recordingHandlers(): ShortcutHandlers {
       record('nextTab')();
       useLayoutStore.getState().cycleTab(1);
     },
+    onSelectTab: (index) => {
+      record('selectTab')();
+      useLayoutStore.getState().selectTab(index);
+    },
     onSplitPane: () => {
       record('splitPane')();
       useLayoutStore.getState().split();

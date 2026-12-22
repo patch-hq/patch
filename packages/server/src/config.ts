@@ -10,6 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
+import { loadTrustedProxy, type TrustedProxySetting } from './edge/trusted-proxy.js';
 
 export interface ServerConfig {
   port: number;
@@ -28,6 +29,8 @@ export interface ServerConfig {
    * for a server with a public address of its own.
    */
   relayUrl?: string;
+  /** Which proxy header names the caller (`PATCH_TRUSTED_PROXY`, edge/trusted-proxy.ts). */
+  edge: TrustedProxySetting;
   webhooks?: {
     /** Days a request to a webhook stays in its log (`PATCH_WEBHOOK_REQUEST_RETENTION_DAYS`, default 30). */
     requestRetentionDays: number;
@@ -137,6 +140,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): ServerConfig {
     ...(socketPath ? { socketPath } : {}),
     internalToken: internalTokenFor(dataDir),
     dataDir,
+    edge: loadTrustedProxy(dataDir, { port, ...(socketPath ? { socketPath } : {}) }),
     ...(relayUrl ? { relayUrl } : {}),
   };
 }

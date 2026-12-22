@@ -251,7 +251,7 @@ export interface ComponentManagerOptions {
   root: string;
   hostId: string;
   /** The server that publishes this host's release, for `host-release` components. */
-  serverUrl?: string;
+  serverUrl?: () => string;
   /** This host's build target (`linux-x64`…); absent when not running from an artifact. */
   target?: string;
   emit: (event: WireEvent) => void;
@@ -607,10 +607,10 @@ export class ComponentManager {
           '(a source checkout uses its workspace dependencies).',
       );
     }
-    if (serverUrl === undefined || serverUrl === '') {
+    if (serverUrl === undefined) {
       throw new Error(`${spec.label}: this host has no server URL to download it from`);
     }
-    const base = serverUrl.replace(/\/+$/, '');
+    const base = serverUrl().replace(/\/+$/, '');
     const signal = control.abort.signal;
     const manifestRes = await this.fetchImpl(`${base}/api/host/host-latest.json`, { signal });
     if (!manifestRes.ok) {

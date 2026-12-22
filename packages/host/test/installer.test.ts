@@ -29,9 +29,9 @@ import { readBuildInfo, serviceManagerFor } from '../src/installer/artifact.js';
 import {
   passThroughEnv,
   readMachineSettings,
-  wsUrlFor,
   writeMachineSettings,
 } from '../src/installer/machineSettings.js';
+import { wsAddressOf } from '../src/serverAddress.js';
 import type { InstallerContext } from '../src/installer/types.js';
 import {
   launchdPlist,
@@ -164,7 +164,7 @@ describe('the authority notice (spec/10 § The authority of a turn)', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'https://s', '--code', 'abc'],
       fetchImpl: (async (url: string) =>
         String(url).includes('/register/complete')
           ? new Response('{"ok":true}')
@@ -185,7 +185,7 @@ describe('an artifact for the wrong platform', () => {
       home,
       artifactDir: makeArtifact('darwin-arm64'),
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(65);
@@ -203,7 +203,7 @@ describe('the service unit', () => {
     programPath: '/home/u/.patch/versions/1/host.mjs',
     home: '/home/u',
     uid: 1000,
-    env: { HOME: '/home/u', USER: 'u', PATCH_SERVER_URL: 'http://s' },
+    env: { HOME: '/home/u', USER: 'u', PATCH_SERVER_URL: 'https://s' },
   };
 
   it('systemd: always-restart, start-at-boot, and NO working directory', () => {
@@ -293,7 +293,7 @@ describe('pairing failures are named, not lumped together', () => {
   };
   const redeem = (status: number, body: unknown): ReturnType<typeof redeemPairingCode> =>
     redeemPairingCode({
-      serverUrl: 'http://s',
+      serverUrl: 'https://s',
       code: 'c',
       identity,
       label: 'm',
@@ -323,7 +323,7 @@ describe('pairing failures are named, not lumped together', () => {
 
   it('an unreachable server is reported as unreachable, naming the address', async () => {
     const r = await redeemPairingCode({
-      serverUrl: 'http://unreachable.invalid',
+      serverUrl: 'https://unreachable.invalid',
       code: 'c',
       identity,
       label: 'm',
@@ -332,7 +332,7 @@ describe('pairing failures are named, not lumped together', () => {
       }) as unknown as typeof fetch,
     });
     expect(r).toMatchObject({ ok: false, kind: 'unreachable' });
-    expect((r as { message: string }).message).toContain('http://unreachable.invalid');
+    expect((r as { message: string }).message).toContain('https://unreachable.invalid');
   });
 
   it('names a re-signed TLS connection instead of a bare "fetch failed"', async () => {
@@ -357,7 +357,7 @@ describe('pairing failures are named, not lumped together', () => {
   it('submits the code together with this host’s public key, and mints nothing', async () => {
     let seen: unknown;
     await redeemPairingCode({
-      serverUrl: 'http://s',
+      serverUrl: 'https://s',
       code: 'the-code',
       identity,
       label: 'm',
@@ -385,7 +385,7 @@ describe('a host that cannot reach the server', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'https://s', '--code', 'abc'],
       fetchImpl: (async () => {
         throw new Error('connect ECONNREFUSED');
       }) as unknown as typeof fetch,
@@ -405,7 +405,7 @@ describe('a host that cannot reach the server', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(64);
@@ -424,7 +424,7 @@ describe('a host that is already registered', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
       fetchImpl: (async () => {
         paired = true;
         return new Response('{}', { status: 500 });
@@ -453,7 +453,7 @@ describe('re-running the installer WITH a code on a host already registered', ()
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--code', 'c'],
+      argv: ['--non-interactive', '--server', 'https://s', '--code', 'c'],
       // 409 is the server saying "a host is already registered".
       fetchImpl: (async () =>
         new Response('a host is already registered', {
@@ -481,7 +481,7 @@ describe('an install whose service does not stay up', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--code', 'c'],
+      argv: ['--non-interactive', '--server', 'https://s', '--code', 'c'],
       fetchImpl: (async () =>
         new Response(JSON.stringify({ daemonKey: 'k' }), {
           status: 200,
@@ -510,7 +510,7 @@ describe('what the install puts on the host', () => {
         home,
         artifactDir,
         serviceOps: recordingOps(),
-        argv: ['--non-interactive', '--server', 'http://s'],
+        argv: ['--non-interactive', '--server', 'https://s'],
       }),
     );
     const link = join(home, '.patch/versions/9.9.9/lib/libx.dylib');
@@ -528,7 +528,7 @@ describe('what the install puts on the host', () => {
       home,
       artifactDir,
       serviceOps: recordingOps(),
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     expect((await runInstaller(ctx)).code).toBe(66);
     expect(streams(ctx).err).toMatch(/dangling symlinks/);
@@ -541,7 +541,7 @@ describe('what the install puts on the host', () => {
     const ctx = makeCtx({
       home,
       serviceOps: recordingOps(),
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     await runInstaller(ctx);
     expect(existsSync(join(home, 'My first project'))).toBe(false);
@@ -567,7 +567,7 @@ describe('what the install puts on the host', () => {
         home,
         artifactDir,
         serviceOps: recordingOps(),
-        argv: ['--non-interactive', '--server', 'http://s'],
+        argv: ['--non-interactive', '--server', 'https://s'],
       }),
     );
     expect(readFileSync(join(home, '.patch/current/bin/patch.js'), 'utf8')).toBe('// bundled CLI');
@@ -582,7 +582,7 @@ describe('what the install puts on the host', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     await runInstaller(ctx);
     const installDir = join(home, '.patch', 'versions', '9.9.9');
@@ -609,7 +609,7 @@ describe('what the install puts on the host', () => {
         return { running: true, pid: 1, detail: 'active' };
       },
     };
-    const argv = ['--non-interactive', '--server', 'http://s'];
+    const argv = ['--non-interactive', '--server', 'https://s'];
     await runInstaller(makeCtx({ home, serviceOps: ops, argv }));
     const stable = join(home, '.patch', 'runtime', 'patch-host');
     expect(nodes[0]).toBe(stable);
@@ -641,7 +641,7 @@ describe('what the install puts on the host', () => {
     const runtime = join(home, '.patch', 'runtime');
     mkdirSync(runtime, { recursive: true });
     writeFileSync(join(home, '.patch', 'host.key'), 'an-existing-daemon-key');
-    const argv = ['--non-interactive', '--server', 'http://s'];
+    const argv = ['--non-interactive', '--server', 'https://s'];
     await runInstaller(
       makeCtx({
         home,
@@ -666,7 +666,7 @@ describe('what the install puts on the host', () => {
         makeCtx({
           home,
           serviceOps: recordingOps(),
-          argv: ['--non-interactive', '--server', 'http://s'],
+          argv: ['--non-interactive', '--server', 'https://s'],
         }),
       );
     function withVersions(home: string): string {
@@ -714,7 +714,7 @@ describe('what the install puts on the host', () => {
     const ctx = makeCtx({
       home,
       serviceOps: recordingOps(),
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     await runInstaller(ctx);
     expect(readFileSync(join(skill, 'SKILL.md'), 'utf8')).toContain('patch-cli');
@@ -741,7 +741,7 @@ describe('what the install puts on the host', () => {
       home,
       serviceOps: ops,
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'gk', WHISPER_BACKEND: 'groq' },
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     await runInstaller(first);
     expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
@@ -757,14 +757,14 @@ describe('what the install puts on the host', () => {
     const second = makeCtx({ home, serviceOps: ops, argv: ['--non-interactive'] });
     await runInstaller(second);
     expect(captured['CLAUDE_CODE_OAUTH_TOKEN']).toBe('gk');
-    expect(captured['PATCH_SERVER_URL']).toBe('http://s');
+    expect(captured['PATCH_SERVER_URL']).toBe('https://s');
   });
 });
 
 describe('installer plumbing', () => {
   it('parses flags and falls back to the documented env vars', () => {
-    const a = parseArgs(['--code', 'c', '--server', 'http://s', '--non-interactive'], {});
-    expect(a).toMatchObject({ code: 'c', serverUrl: 'http://s', nonInteractive: true });
+    const a = parseArgs(['--code', 'c', '--server', 'https://s', '--non-interactive'], {});
+    expect(a).toMatchObject({ code: 'c', serverUrl: 'https://s', nonInteractive: true });
     const b = parseArgs([], { PATCH_PAIRING_CODE: 'x' });
     expect(b).toMatchObject({ code: 'x' });
     expect(() => parseArgs(['--code'], {})).toThrow('--code needs a value');
@@ -772,8 +772,8 @@ describe('installer plumbing', () => {
   });
 
   it('derives the host’s WebSocket URL from the server URL', () => {
-    expect(wsUrlFor('https://patch.example.com')).toBe('wss://patch.example.com/ws');
-    expect(wsUrlFor('http://127.0.0.1:3000/')).toBe('ws://127.0.0.1:3000/ws');
+    expect(wsAddressOf('https://patch.example.com')).toBe('wss://patch.example.com/ws');
+    expect(wsAddressOf('http://127.0.0.1:3000/')).toBe('ws://127.0.0.1:3000/ws');
   });
 
   it('knows which service manager a platform has, and refuses the rest', () => {
@@ -802,8 +802,8 @@ describe('installer plumbing', () => {
 
   it('stores host settings 0600 under the user’s own patch home', () => {
     const patchHome = mkTmp('patch-home-');
-    writeMachineSettings(patchHome, { serverUrl: 'http://s', env: { A: 'b' } });
-    expect(readMachineSettings(patchHome)).toEqual({ serverUrl: 'http://s', env: { A: 'b' } });
+    writeMachineSettings(patchHome, { serverUrl: 'https://s', env: { A: 'b' } });
+    expect(readMachineSettings(patchHome)).toEqual({ serverUrl: 'https://s', env: { A: 'b' } });
     expect(statSync(join(patchHome, 'machine.json')).mode & 0o777).toBe(0o600);
     expect(readMachineSettings(mkTmp('patch-empty-'))).toEqual({});
   });
@@ -875,7 +875,7 @@ describe('a host added with only a pairing code', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'https://s', '--code', 'abc'],
       fetchImpl: server.fetchImpl,
     });
     const res = await runInstaller(ctx);
@@ -891,20 +891,20 @@ describe('a host added with only a pairing code', () => {
     const patchHome = join(home, '.patch');
     mkdirSync(patchHome, { recursive: true });
     writeDaemonKey(patchHome, 'old-key');
-    writeMachineSettings(patchHome, { serverUrl: 'http://old', hostName: 'h' });
+    writeMachineSettings(patchHome, { serverUrl: 'https://old', hostName: 'h' });
     const ops = recordingOps();
     const server = pairingServer({ daemonKey: 'k' });
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://new', '--code', 'abc'],
+      argv: ['--non-interactive', '--server', 'https://new', '--code', 'abc'],
       fetchImpl: server.fetchImpl,
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(0);
     expect(server.completes()).toBe(1);
     expect(readDaemonKey(patchHome)).toBe('k');
-    expect(readMachineSettings(patchHome)).toMatchObject({ serverUrl: 'http://new' });
+    expect(readMachineSettings(patchHome)).toMatchObject({ serverUrl: 'https://new' });
   });
 
   it('re-installed with its credential and no code, does not pair again', async () => {
@@ -912,12 +912,12 @@ describe('a host added with only a pairing code', () => {
     const patchHome = join(home, '.patch');
     mkdirSync(patchHome, { recursive: true });
     writeDaemonKey(patchHome, 'key');
-    writeMachineSettings(patchHome, { serverUrl: 'http://s/', hostName: 'h' });
+    writeMachineSettings(patchHome, { serverUrl: 'https://s/', hostName: 'h' });
     const ops = recordingOps();
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(0);
@@ -930,7 +930,7 @@ describe('a host added with only a pairing code', () => {
     const ctx = makeCtx({
       home,
       serviceOps: ops,
-      argv: ['--non-interactive', '--server', 'http://s'],
+      argv: ['--non-interactive', '--server', 'https://s'],
     });
     const res = await runInstaller(ctx);
     expect(res.code).toBe(64);
@@ -956,7 +956,7 @@ describe("a service's PATH", () => {
           home,
           serviceOps: ops,
           env: { PATH: installerPath },
-          argv: ['--non-interactive', '--server', 'http://s'],
+          argv: ['--non-interactive', '--server', 'https://s'],
         }),
       );
       expect(envs[0]?.['PATH']).toBe(servicePath(home));

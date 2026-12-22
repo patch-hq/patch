@@ -252,6 +252,7 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
     host: '127.0.0.1',
     internalToken: 'i'.repeat(32),
     dataDir,
+    edge: {},
     ...(relayOn ? { relayUrl } : {}),
   });
   const old = new ServerSlot(config(oldData, await freePort(), opts.noRelay !== true));
@@ -323,6 +324,7 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
         patchHome: home,
         http: old.base,
         ws: `ws://127.0.0.1:${old.config.port}/ws`,
+        env: {},
         relay: null,
       });
       const name = h.name ?? h.id;
