@@ -530,22 +530,6 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "params": []
     },
     {
-      "name": "patch_experimental_set",
-      "description": "Turn one experimental feature on or off for the user, account-wide, the same as its switch in Settings → Experimental features. Only change a switch the task needs, and tell the user you did. Returns the full list as patch_experimental_list does.",
-      "blurb": "Turns one experimental feature on or off for you, account-wide.",
-      "signature": "feature: string, enabled: boolean",
-      "params": [
-        {
-          "path": "feature",
-          "description": "The feature key from patch_experimental_list, e.g. experimentalViews."
-        },
-        {
-          "path": "enabled",
-          "description": "true to turn it on, false to turn it off."
-        }
-      ]
-    },
-    {
       "name": "patch_goal_get",
       "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
       "blurb": "Reads this chat's active goal + live progress, or its most recently finished one.",

@@ -16,7 +16,7 @@ import { installCrashGuard } from './crashGuard.js';
 import { bundledBuildInfo } from './installPaths.js';
 import { checkLaunchPath } from './launchPath.js';
 import type { loadConfig } from './config.js';
-import { localKeyPath, mintLocalKey } from './localKey.js';
+import { chatTokenSecret, localKeyPath, mintLocalKey } from './localKey.js';
 import { rotateLog, type RotateOptions } from './logRotate.js';
 import { readDaemonKey, registerHost, writeDaemonKey } from './registration.js';
 import { recordShutdown, recordStart } from './runDiag.js';
@@ -212,8 +212,10 @@ export interface HostIdentity {
   accountPublicKey: string;
   /** The EdDSA-JWT this host dials the server with. */
   daemonKey: string;
-  /** Minted fresh on every start; guards the local control socket. */
+  /** Minted fresh on every start; the host caller's bearer on the local control socket. */
   localKey: string;
+  /** What each chat's token is derived from (`control/caller.ts`); the same across restarts, as the chats' processes are. */
+  chatTokenSecret: Buffer;
 }
 
 /** Read `daemon.key`, running the QR pairing flow when there is none, and mint the local control key. */
@@ -250,5 +252,11 @@ export async function pairHost(config: HostConfig, logger: Logger): Promise<Host
   if (typeof payload.daemon_id !== 'string' || payload.daemon_id.length === 0) {
     throw new Error("daemon.key: payload has no `daemon_id` (this host's identity)");
   }
-  return { selfHostId: payload.daemon_id, accountPublicKey: payload.sub, daemonKey, localKey };
+  return {
+    selfHostId: payload.daemon_id,
+    accountPublicKey: payload.sub,
+    daemonKey,
+    localKey,
+    chatTokenSecret: chatTokenSecret(config.patchHome),
+  };
 }

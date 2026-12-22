@@ -1,5 +1,5 @@
-// patch_experimental_* — the host side of the agent's switch for Settings → Experimental features.
-// The switches live in the account's shared settings, so both routes go to the server over the
+// patch_experimental_list — the host side of the agent's read of Settings → Experimental features.
+// The switches live in the account's shared settings, so the route goes to the server over the
 // link. NO FALLBACK: a downed link or a server refusal is a loud error.
 
 import { describe, it, expect } from 'vitest';
@@ -39,32 +39,6 @@ describe('/internal/experimental', () => {
     expect(features.map((f) => f.key)).toEqual(EXPERIMENTAL_FEATURES.map((f) => f.key));
     expect(features.filter((f) => f.enabled).map((f) => f.key)).toEqual(['experimentalViews']);
     expect(calls).toEqual([{ method: 'GET', path: '/api/settings/shared' }]);
-  });
-
-  it('sets one switch and answers with the committed state', async () => {
-    const { app, calls } = await setup(() => settings(['experimentalViews']));
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/experimental',
-      headers: AUTH,
-      payload: { feature: 'experimentalViews', enabled: true },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(calls).toEqual([
-      { method: 'PATCH', path: '/api/settings/shared', body: { experimentalViews: true } },
-    ]);
-  });
-
-  it('refuses a feature that does not exist, without calling the server', async () => {
-    const { app, calls } = await setup(() => settings([]));
-    const res = await app.inject({
-      method: 'POST',
-      url: '/internal/experimental',
-      headers: AUTH,
-      payload: { feature: 'experimentalNope', enabled: true },
-    });
-    expect(res.statusCode).toBe(400);
-    expect(calls).toEqual([]);
   });
 
   it('passes a server refusal on', async () => {

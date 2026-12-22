@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { CHAT_ID_PARAM, definedOnly, flag, type ToolCtx } from './ctx.js';
 
 export function registerChatReads(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_history',
@@ -25,10 +25,9 @@ export function registerChatReads(ctx: ToolCtx): void {
       },
     },
     async ({ chatId, fromSeq, limit }) => {
-      // callerChatId correlates a cross-host relay to this chat.
       return run(contract.history, {
         params: { id: chatId },
-        query: definedOnly({ fromSeq, limit, callerChatId: caller.chatId }),
+        query: definedOnly({ fromSeq, limit }),
       });
     },
   );
@@ -41,8 +40,7 @@ export function registerChatReads(ctx: ToolCtx): void {
         "List all chats the user has. Each entry has chatId, hostId (only to pass to patch_spawn's `host`), name, folder, status (lifecycle), chatStatus (what the chat is doing: idle, running, waiting_for_user, failed, …), pinned, lastUpdated and a one-line preview/statusSummary, and inFlight: what the chat still has pending — wake (a timer or loop that will message it), goal (open goal and its phase), watches and agents (running counts, null when the host does not report them). A chat with anything pending is waiting, not finished: never judge finished from the last message. Read a chat with patch_peek/patch_history; find one by content with patch_search_chats. An archived chat has status 'archived'; hidden and snoozed chats say so in hidden and snoozed. Default lists current chats only (not archived, hidden or snoozed): pass scope='all' to list every chat that is not deleted (do this before telling the user a chat does not exist), or scope='archived' for archived only. A message to an archived chat brings it back. Sorted: pinned first, then most-recent. Every time in the answer (ts, createdAt, lastUpdated, at) also comes as a <name>Spoken field with the clock time and how long ago, in the host's time zone: quote those, never work a time out from the epoch number.",
       inputSchema: { scope: z.enum(['archived', 'all']).optional() },
     },
-    async (args) =>
-      run(contract.listChats, { query: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.listChats, { query: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -84,7 +82,6 @@ export function registerChatReads(ctx: ToolCtx): void {
     async ({ offset, limit, hidden, jobs }) =>
       run(contract.listChats, {
         query: definedOnly({
-          callerChatId: caller.chatId,
           scope: 'open' as const,
           hidden: flag(hidden),
           jobs: flag(jobs),
@@ -107,8 +104,7 @@ export function registerChatReads(ctx: ToolCtx): void {
         limit: z.number().int().positive().max(100).optional().describe('Max chats, default 20.'),
       },
     },
-    async (args) =>
-      run(contract.searchChats, { query: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.searchChats, { query: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -125,8 +121,7 @@ export function registerChatReads(ctx: ToolCtx): void {
         lines: z.number().int().positive().max(2000).optional(),
       },
     },
-    async (args) =>
-      run(contract.hostLog, { query: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.hostLog, { query: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -156,7 +151,6 @@ export function registerChatReads(ctx: ToolCtx): void {
     async ({ since, until, messagesCursor, includeSessions, sessionsCursor, limit }) =>
       run(contract.activity, {
         query: definedOnly({
-          callerChatId: caller.chatId,
           since,
           until,
           messagesCursor,
@@ -175,8 +169,7 @@ export function registerChatReads(ctx: ToolCtx): void {
         'Stop a running chat (aborts the in-flight SDK query). Idempotent: already-idle chats no-op.',
       inputSchema: { chatId: z.string().min(1).describe(CHAT_ID_PARAM) },
     },
-    async ({ chatId }) =>
-      run(contract.stop, { params: { id: chatId }, body: { callerChatId: caller.chatId } }),
+    async ({ chatId }) => run(contract.stop, { params: { id: chatId } }),
   );
 
   server.registerTool(
@@ -199,7 +192,7 @@ export function registerChatReads(ctx: ToolCtx): void {
     async ({ chatId, until }) =>
       run(contract.snooze, {
         params: { id: chatId },
-        body: { until, callerChatId: caller.chatId },
+        body: { until },
       }),
   );
 }

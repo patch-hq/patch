@@ -18,6 +18,7 @@ import {
 } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 import type { HostLink } from './host-link.js';
+import { switchOff, type ReachGate } from './reach-gate.js';
 import type { Registry } from './registry.js';
 
 /** Surface id used for server-originated frames on the host link. */
@@ -31,8 +32,7 @@ export interface ChatActionRelayDeps {
   hostLink: HostLink;
   chatState: Pick<ChatState, 'open'>;
   registry: Registry;
-  /** Whether the account lets an agent act on a chat other than its own (Settings → Agent). */
-  agentsControlChats: () => boolean;
+  gate: ReachGate;
 }
 
 interface Route {
@@ -45,7 +45,7 @@ interface Route {
 type Refusal = { code: ChatErrorCode; message: string };
 
 export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
-  const { logger, hostLink, chatState, registry, agentsControlChats } = deps;
+  const { logger, hostLink, chatState, registry, gate } = deps;
 
   /** requestId → who is waiting. Request ids are minted per tool by each host, with their own prefix. */
   const routes = new Map<string, Route>();
@@ -128,6 +128,8 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       refuse(notFound(event.targetChatId));
       return;
     }
+    if (!(await gate.mayReach(event.sourceChatId, event.targetChatId)))
+      return refuse(switchOff('patch_send_to'));
     // A message wakes an archived chat, which the user does on purpose, so the sender must ask first.
     const targetWasArchived = (await chatState.open(event.targetChatId))?.status === 'archived';
     if (targetWasArchived && event.confirmArchived !== true) {
@@ -173,6 +175,8 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       });
     const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
+    if (!(await gate.mayReach(event.sourceChatId, event.targetChatId)))
+      return deny(switchOff('patch_stop'));
     const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
     if (refusal) return deny(refusal);
     forward(event, fromHostId, ownerId);
@@ -188,26 +192,24 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
         ok: false,
         error,
       });
-    if (!agentsControlChats()) {
-      return deny({
-        code: 'forbidden',
-        message:
-          'the user has not allowed agents to control other chats; ask them to turn on Settings → Agent → Let agents control chats',
-      });
-    }
     const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
+    if (!(await gate.mayReach(event.sourceChatId, event.targetChatId)))
+      return deny(switchOff('patch_snooze'));
     const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
     if (refusal) return deny(refusal);
     forward(event, fromHostId, ownerId);
   };
 
-  const spawn = (event: PatchSpawnEvent, fromHostId: string): void => {
-    const refusal = reach(event.hostId, `computer ${event.hostId}`);
+  const spawn = async (event: PatchSpawnEvent, fromHostId: string): Promise<void> => {
+    const refusal =
+      (event.hostId !== fromHostId && (await gate.confined(event.sourceChatId))
+        ? switchOff('patch_spawn on another computer')
+        : undefined) ?? reach(event.hostId, `computer ${event.hostId}`);
     if (refusal) {
       logger.warn(
-        { from: fromHostId, target: event.hostId },
-        'patch.spawn named a host it cannot reach',
+        { from: fromHostId, target: event.hostId, code: refusal.code },
+        'patch.spawn refused',
       );
       answer(fromHostId, {
         type: 'patch.spawn.response',
@@ -262,8 +264,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       case 'patch.snooze':
         return fromHostId === null ? undefined : snooze(event, fromHostId);
       case 'patch.spawn':
-        if (fromHostId !== null) spawn(event, fromHostId);
-        return;
+        return fromHostId === null ? undefined : spawn(event, fromHostId);
       case 'patch.send_to.response':
       case 'patch.stop.response':
       case 'patch.snooze.response':

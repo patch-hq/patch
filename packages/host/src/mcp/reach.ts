@@ -4,7 +4,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerReach(ctx: ToolCtx): void {
-  const { server, run, call, caller } = ctx;
+  const { server, run, call } = ctx;
 
   server.registerTool(
     'patch_notify',
@@ -24,7 +24,7 @@ export function registerReach(ctx: ToolCtx): void {
     },
     async ({ importance, ...rest }) =>
       run(contract.notify, {
-        body: definedOnly({ ...rest, priority: importance, callerChatId: caller.chatId }),
+        body: definedOnly({ ...rest, priority: importance }),
       }),
   );
 
@@ -38,7 +38,7 @@ export function registerReach(ctx: ToolCtx): void {
         "EXPERIMENTAL. Control the user's linked Android phone from this chat. command.kind 'media' with action play|pause|toggle|next|previous|stop drives whatever music or podcast app is playing; 'podcast' with a url opens that podcast or episode link in the app on the phone that handles it; 'install' with apkUrl and label downloads an APK and opens Android's installer (the user still taps Install). Needs Settings → Experimental features on and the Patch app connected on the phone. Delivery is not confirmed: if the phone is not connected the user is told in their notifications, not you.",
       inputSchema: { command: PhoneCommand },
     },
-    async ({ command }) => run(contract.phone, { body: { callerChatId: caller.chatId, command } }),
+    async ({ command }) => run(contract.phone, { body: { command } }),
   );
 
   server.registerTool(
@@ -54,7 +54,7 @@ export function registerReach(ctx: ToolCtx): void {
     },
     async (args) =>
       run(contract.notify, {
-        body: definedOnly({ channel: 'speakers' as const, ...args, callerChatId: caller.chatId }),
+        body: definedOnly({ channel: 'speakers' as const, ...args }),
       }),
   );
 
@@ -83,14 +83,13 @@ export function registerReach(ctx: ToolCtx): void {
       if (until !== undefined) {
         throw new Error('patch_ask_human: until is no longer supported; use patch_wake_me');
       }
-      const body = { callerChatId: caller.chatId };
       if (done === true) {
         if (task !== undefined || items !== undefined || why !== undefined) {
           throw new Error('patch_ask_human: done:true takes no task, items or why');
         }
-        const { decisions } = await call(contract.decisions, { body });
+        const { decisions } = await call(contract.decisions, { body: {} });
         const open = decisions.filter((d) => d.kind === 'todo' && d.status === 'open');
-        return run(contract.decisions, { body: { ...body, withdraw: open.map((d) => d.id) } });
+        return run(contract.decisions, { body: { withdraw: open.map((d) => d.id) } });
       }
       if (task === undefined) throw new Error('patch_ask_human: task is required');
       const card = {
@@ -99,7 +98,7 @@ export function registerReach(ctx: ToolCtx): void {
         items: items ?? [task],
         ...(why !== undefined ? { context: why } : {}),
       };
-      return run(contract.decide, { body: { ...body, cards: [card] } });
+      return run(contract.decide, { body: { cards: [card] } });
     },
   );
 
@@ -117,7 +116,6 @@ export function registerReach(ctx: ToolCtx): void {
         body: z.string().min(1).max(8000),
       },
     },
-    async ({ title, body }) =>
-      run(contract.report, { body: { title, body, callerChatId: caller.chatId } }),
+    async ({ title, body }) => run(contract.report, { body: { title, body } }),
   );
 }

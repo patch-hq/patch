@@ -111,6 +111,11 @@ export interface HostOptions {
    * child on its parent's model.
    */
   agentDefaultModel?: () => string | undefined;
+  /**
+   * The account's `agentsControlChats` switch: whether a chat may start work outside its own
+   * folder. Not wired or not yet pushed is off.
+   */
+  agentsControlChats?: () => boolean;
   /** The account the user set for `folder` that can run `model`, if any (spec/10 § Folder accounts). */
   folderAccount?: (folder: string, model: string | undefined) => string | undefined;
   /**
@@ -198,6 +203,8 @@ export interface HostOptions {
   logger: Logger;
   /** MCP child the SDK should launch per-query (real backend only). */
   mcpServer?: { command: string; args: string[]; env: Record<string, string> };
+  /** A chat's control-socket token, for its agent process (`control/caller.ts`). */
+  chatToken?: (chatId: string) => string;
   /** Test hook: clock. */
   now?: () => number;
   /** Whether this host's link to the server is up. Absent: no link, so a provider that cannot be reached is no network. */

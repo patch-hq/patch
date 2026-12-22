@@ -686,7 +686,11 @@ export class CodexAccounts {
     void this.refresh();
   }
   /** An app-server of its own for one chat's session, on this account's login. */
-  async processClient(id: string, runner?: CodexRunner): Promise<CodexClient> {
+  async processClient(
+    id: string,
+    runner?: CodexRunner,
+    env: Record<string, string> = {},
+  ): Promise<CodexClient> {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) throw new Error('OpenAI account was disconnected');
     const client = new CodexClient({
@@ -694,6 +698,7 @@ export class CodexAccounts {
       home: account.home,
       credentialStore: account.store,
       externalAuth: await this.externalAuth(account),
+      env,
       onStderr: this.stderrLogger(account.id),
       ...runner,
     });

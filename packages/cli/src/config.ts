@@ -19,7 +19,7 @@ export interface PatchConfig {
 export interface ResolvedConfig {
   serverUrl: string;
   hostSocket: string | null;
-  daemonLocalKey: string | null;
+  hostBearer: string | null;
   defaultFlags: string[];
   defaultFolder: string | null;
   configHome: string;
@@ -134,29 +134,28 @@ export function loadConfig(): ResolvedConfig {
     }
   }
 
-  // The host mints the key and writes it beside the socket; a person running
-  // the CLI on that host READS IT FROM THAT FILE. The env var is honoured
-  // first only because the host puts it in the environment of the children it
-  // starts, which is the same value — it is not a way to configure the key,
-  // and nothing but the host may set it (spec/02 § Control IPC).
-  const envLocalKey = process.env.PATCH_HOST_LOCAL_KEY;
-  let daemonLocalKey: string | null =
-    envLocalKey !== undefined && envLocalKey.length > 0 ? envLocalKey : null;
-  if (daemonLocalKey === null) {
+  // Inside a chat the host has put that chat's token in the environment, and
+  // the CLI calls as the chat. Anywhere else it is a person's terminal: the
+  // host mints `local.key` and writes it beside the socket, and the CLI reads
+  // it from that file (spec/02 § Control IPC). PATCH_HOST_LOCAL_KEY stands in
+  // for the file where a test or a dev rig runs its own host.
+  const envBearer = process.env.PATCH_CHAT_TOKEN || process.env.PATCH_HOST_LOCAL_KEY;
+  let hostBearer: string | null = envBearer ? envBearer : null;
+  if (hostBearer === null) {
     const keyPath = defaultLocalKeyPath();
     if (existsSync(keyPath)) {
       const value = readFileSync(keyPath, 'utf8').trim();
       // An empty file means a rotation is mid-flight or the host is gone.
       // Leaving it null makes the socket call fail with a clear 401 rather
       // than sending an empty bearer that reads as a bug elsewhere.
-      daemonLocalKey = value.length > 0 ? value : null;
+      hostBearer = value.length > 0 ? value : null;
     }
   }
 
   return {
     serverUrl,
     hostSocket,
-    daemonLocalKey,
+    hostBearer,
     defaultFlags: fileConfig.defaultFlags ?? [],
     defaultFolder: fileConfig.defaultFolder ?? null,
     configHome: configHomeDir(),

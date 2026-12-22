@@ -14,7 +14,8 @@ import {
   webhookWatchCancel,
   webhookWatchList,
 } from '@patch/wire/control';
-import { parse, refuse } from './errors.js';
+import { callerChat } from './caller.js';
+import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 export interface JobsDeps {
@@ -76,10 +77,10 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
     job: await jobCall(() => deps.jobs.disable(params.id)),
   }));
   // patch_watch_webhook*: a job that belongs to the calling chat.
-  kit.route(app, webhookWatch, async ({ body }) => {
+  kit.route(app, webhookWatch, async ({ body, req }) => {
     let plan: ReturnType<typeof planWebhookWatch>;
     try {
-      plan = planWebhookWatch(body);
+      plan = planWebhookWatch({ ...body, chatId: callerChat(req) });
     } catch (err) {
       throw refuse(400, 'invalid_input', err);
     }
@@ -95,8 +96,8 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
       ...(expiresAt !== undefined ? { expiresAt: new Date(expiresAt).toISOString() } : {}),
     };
   });
-  kit.route(app, webhookWatchList, async ({ query }) => {
-    const { chatId } = parse(webhookWatchList.query, query);
+  kit.route(app, webhookWatchList, async ({ req }) => {
+    const chatId = callerChat(req);
     const jobs = await jobCall(() => deps.jobs.list());
     return {
       ok: true,
@@ -110,7 +111,8 @@ export function registerJobs(app: FastifyInstance, kit: RouteKit, deps: JobsDeps
         })),
     };
   });
-  kit.route(app, webhookWatchCancel, async ({ body: { chatId, id } }) => {
+  kit.route(app, webhookWatchCancel, async ({ body: { id }, req }) => {
+    const chatId = callerChat(req);
     const job = await jobCall(() => deps.jobs.get(id));
     // Someone else's job is reported as missing, the same as a job that is not there.
     if (!job || job.ownerChatId !== chatId)

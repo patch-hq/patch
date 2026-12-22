@@ -125,6 +125,7 @@ export interface ChatContext {
     model: string | undefined,
     branchId?: string,
   ): SdkRunOptions['mcpServer'];
+  chatTokenFor(chatId: string): string | undefined;
   extraMcpServers(folder: string): Promise<ExtraMcpServer[]>;
   disabledTools(chatId: string, chatOff: string[] | undefined): string[] | undefined;
   durableTurnFor(

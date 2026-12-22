@@ -16,7 +16,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
 import { RemoteSpawnError } from '../src/control/errors.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -62,8 +62,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr', prompt: 'go' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b', prompt: 'go' },
       });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ host: 'host-b', chatId: 'chat-on-b' });
@@ -96,8 +96,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr', model: 'claude-opus-5' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
       expect(res.statusCode).toBe(200);
       expect(calls[0]?.model).toBe('claude-opus-5');
@@ -122,8 +122,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json()).toMatchObject({ error: 'sdk_error', message: 'the link exploded' });
@@ -149,8 +149,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json().message).toBe('relay blew up with a string');
@@ -178,8 +178,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-logged-out', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-logged-out' },
       });
       expect(res.statusCode).toBe(409);
       expect(res.json().error).toBe('no_model_catalogue');
@@ -209,8 +209,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('folder_not_found');
@@ -238,8 +238,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json().message).toContain('host-b');
@@ -265,8 +265,8 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, host: 'host-b', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { folder, host: 'host-b' },
       });
       expect(res.statusCode).toBe(409);
       expect(res.json().error).toBe('host_not_registered');
@@ -288,10 +288,9 @@ describe('/internal/spawn — cross-host', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
+        headers: chatAuth('mgr'),
         payload: {
           folder,
-          callerChatId: 'mgr',
           name: 'Side job',
           goal: 'tests pass',
           hidden: true,

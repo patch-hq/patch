@@ -4,7 +4,7 @@
 // On a host this goes over UDS to the host's `/internal/activity`, which asks the
 // server on the host's behalf (the same path as the `patch_activity` tool) — so a paired host
 // needs no CLI credential. The host wants the calling chat to correlate the server round
-// trip, so UDS needs PATCH_CHAT_ID (set inside every chat). Off-host it is REST with the CLI
+// trip, so UDS needs to be run inside a chat. Off-host it is REST with the CLI
 // credential. Either way the answer spans every host's chat logs; only the server gathers them.
 
 import { Command } from 'commander';
@@ -110,11 +110,10 @@ export function registerActivityCommands(program: Command): void {
               : {}),
             ...(opts.limit !== undefined ? { limit: parseLimit(opts.limit) } : {}),
           };
+          if (t.kind === 'uds') requireCallerChat('patch activity');
           const res = (
             t.kind === 'uds'
-              ? await t.call(activity, {
-                  query: { ...query, callerChatId: requireCallerChat('patch activity') },
-                })
+              ? await t.call(activity, { query })
               : await t.get<ActivityResult>(
                   `/api/activity?${new URLSearchParams(Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])))}`,
                 )

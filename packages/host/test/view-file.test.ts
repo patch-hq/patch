@@ -21,7 +21,7 @@ import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import {
@@ -104,8 +104,8 @@ describe('POST /internal/view_file (view_file)', () => {
         const res = await app.inject({
           method: 'POST',
           url: '/internal/view_file',
-          headers: AUTH,
-          payload: { callerChatId: chatId, file_path: 'shot.png' },
+          headers: chatAuth(chatId),
+          payload: { file_path: 'shot.png' },
         });
         expect(res.statusCode).toBe(200);
         return (res.json() as { url: string }).url;
@@ -127,8 +127,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'shot.png' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'shot.png' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { ok: boolean; kind: string; url: string; name: string };
@@ -168,8 +168,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'invoice.pdf' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'invoice.pdf' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { ok: boolean; kind: string; url: string; name: string };
@@ -204,8 +204,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'clip.mp3' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'clip.mp3' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { kind: string; name: string };
@@ -222,8 +222,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const wav = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'tone.wav' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'tone.wav' },
       });
       expect(wav.statusCode).toBe(200);
       expect(published[1]!.raw!.contentType).toBe('audio/wav');
@@ -241,8 +241,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'clip.mp4' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'clip.mp4' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { kind: string; name: string; size: number };
@@ -270,8 +270,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'huge.mp4' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'huge.mp4' },
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { message: string }).message).toContain('limit');
@@ -288,8 +288,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'huge.pdf' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'huge.pdf' },
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { message: string }).message).toContain('limit');
@@ -306,8 +306,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'plants.html' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'plants.html' },
       });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { kind: string }).kind).toBe('html');
@@ -327,8 +327,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: join(configDir, 'scratch.png') },
+        headers: chatAuth(chatId),
+        payload: { file_path: join(configDir, 'scratch.png') },
       });
       expect(ok.statusCode).toBe(200);
       expect((ok.json() as { name: string }).name).toBe('scratch.png');
@@ -339,8 +339,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const bad = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: join(sibling, 'x.png') },
+        headers: chatAuth(chatId),
+        payload: { file_path: join(sibling, 'x.png') },
       });
       expect(bad.statusCode).toBe(400);
     } finally {
@@ -355,8 +355,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: join(folder, 'abs.png') },
+        headers: chatAuth(chatId),
+        payload: { file_path: join(folder, 'abs.png') },
       });
       expect(res.statusCode).toBe(200);
       expect((res.json() as { name: string }).name).toBe('abs.png');
@@ -369,19 +369,15 @@ describe('POST /internal/view_file (view_file)', () => {
     const { app, chatId, folder } = await setup();
     try {
       writeFileSync(join(folder, 'same.png'), PNG_1X1);
-      const payload = { callerChatId: chatId, file_path: 'same.png' };
-      const a = await app.inject({
-        method: 'POST',
-        url: '/internal/view_file',
-        headers: AUTH,
-        payload,
-      });
-      const b = await app.inject({
-        method: 'POST',
-        url: '/internal/view_file',
-        headers: AUTH,
-        payload,
-      });
+      const view = () =>
+        app.inject({
+          method: 'POST',
+          url: '/internal/view_file',
+          headers: chatAuth(chatId),
+          payload: { file_path: 'same.png' },
+        });
+      const a = await view();
+      const b = await view();
       expect((a.json() as { url: string }).url).toBe((b.json() as { url: string }).url);
     } finally {
       await app.close();
@@ -397,14 +393,14 @@ describe('POST /internal/view_file (view_file)', () => {
       const viewed = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'both.html' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'both.html' },
       });
       const published = await app.inject({
         method: 'POST',
         url: '/internal/artifact',
-        headers: AUTH,
-        payload: { callerChatId: chatId, path: 'both.html' },
+        headers: chatAuth(chatId),
+        payload: { path: 'both.html' },
       });
       expect((viewed.json() as { url: string }).url).not.toBe(
         (published.json() as { url: string }).url,
@@ -420,8 +416,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: '../../etc/passwd.png' },
+        headers: chatAuth(chatId),
+        payload: { file_path: '../../etc/passwd.png' },
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { error: string }).error).toBe('invalid_input');
@@ -439,8 +435,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'Report Q3.docx' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'Report Q3.docx' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { kind: string; name: string; size?: number };
@@ -470,8 +466,8 @@ describe('POST /internal/view_file (view_file)', () => {
         const res = await app.inject({
           method: 'POST',
           url: '/internal/view_file',
-          headers: AUTH,
-          payload: { callerChatId: chatId, file_path: name },
+          headers: chatAuth(chatId),
+          payload: { file_path: name },
         });
         expect(res.statusCode).toBe(200);
         expect((res.json() as { kind: string }).kind).toBe('file');
@@ -495,8 +491,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'spec.md' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'spec.md' },
       });
       expect(res.statusCode).toBe(200);
       const html = published[1]!.html;
@@ -517,8 +513,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'notes.txt' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'notes.txt' },
       });
       const body = res.json() as { url: string; previewUrl?: string; absPath: string };
       expect(body.absPath).toBe(join(folder, 'notes.txt'));
@@ -538,8 +534,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'broken.docx' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'broken.docx' },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { previewUrl?: string; previewError?: string };
@@ -558,8 +554,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'big.docx' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'big.docx' },
       });
       expect(res.statusCode).toBe(400);
       expect(published).toHaveLength(0);
@@ -575,8 +571,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'tool.exe' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'tool.exe' },
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { message: string }).message).toContain('Read');
@@ -592,8 +588,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'nope.png' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'nope.png' },
       });
       expect(res.statusCode).toBe(404);
       expect((res.json() as { error: string }).error).toBe('view_file_not_found');
@@ -609,8 +605,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: 'nope', file_path: 'a.png' },
+        headers: chatAuth('nope'),
+        payload: { file_path: 'a.png' },
       });
       expect(res.statusCode).toBe(404);
       expect((res.json() as { error: string }).error).toBe('chat_not_found');
@@ -628,8 +624,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'map.png' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'map.png' },
       });
       expect(res.statusCode).toBe(200);
       expect(published).toHaveLength(1);
@@ -645,8 +641,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'huge.png' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'huge.png' },
       });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { message: string }).message).toContain('limit');
@@ -663,8 +659,8 @@ describe('POST /internal/view_file (view_file)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/view_file',
-        headers: AUTH,
-        payload: { callerChatId: chatId, file_path: 'x.png' },
+        headers: chatAuth(chatId),
+        payload: { file_path: 'x.png' },
       });
       expect(res.statusCode).toBe(502);
       expect((res.json() as { error: string }).error).toBe('view_file_publish_failed');
@@ -676,16 +672,15 @@ describe('POST /internal/view_file (view_file)', () => {
 });
 
 describe('POST /internal/link_file (link_file)', () => {
-  const post = (app: Awaited<ReturnType<typeof setup>>['app'], payload: unknown) =>
-    app.inject({ method: 'POST', url: '/internal/link_file', headers: AUTH, payload });
+  const post = (app: Awaited<ReturnType<typeof setup>>['app'], caller: string, payload: unknown) =>
+    app.inject({ method: 'POST', url: '/internal/link_file', headers: chatAuth(caller), payload });
 
   it('acks a file outside the chat folder with its absolute path, publishing nothing', async () => {
     const { app, chatId, published } = await setup();
     try {
       const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-elsewhere-'));
       writeFileSync(join(elsewhere, 'plan.xlsx'), 'abc');
-      const res = await post(app, {
-        callerChatId: chatId,
+      const res = await post(app, chatId, {
         file_path: join(elsewhere, 'plan.xlsx'),
       });
       expect(res.statusCode).toBe(200);
@@ -709,7 +704,7 @@ describe('POST /internal/link_file (link_file)', () => {
     try {
       const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-preview-'));
       writeFileSync(join(elsewhere, 'notes.md'), '# hello');
-      const res = await post(app, { callerChatId: chatId, file_path: join(elsewhere, 'notes.md') });
+      const res = await post(app, chatId, { file_path: join(elsewhere, 'notes.md') });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { previewUrl?: string; previewError?: string };
       expect(body.previewError).toBeUndefined();
@@ -725,7 +720,7 @@ describe('POST /internal/link_file (link_file)', () => {
     try {
       const elsewhere = mkdtempSync(join(tmpdir(), 'patch-linkfile-preview-fail-'));
       writeFileSync(join(elsewhere, 'notes.md'), '# hello');
-      const res = await post(app, { callerChatId: chatId, file_path: join(elsewhere, 'notes.md') });
+      const res = await post(app, chatId, { file_path: join(elsewhere, 'notes.md') });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { linked: boolean; previewUrl?: string; previewError?: string };
       expect(body.linked).toBe(true);
@@ -739,7 +734,7 @@ describe('POST /internal/link_file (link_file)', () => {
   it('acks a directory without a size', async () => {
     const { app, chatId, folder } = await setup();
     try {
-      const res = await post(app, { callerChatId: chatId, file_path: folder });
+      const res = await post(app, chatId, { file_path: folder });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { isDirectory: boolean; size?: number };
       expect(body.isDirectory).toBe(true);
@@ -752,7 +747,7 @@ describe('POST /internal/link_file (link_file)', () => {
   it('rejects a relative path loudly', async () => {
     const { app, chatId } = await setup();
     try {
-      const res = await post(app, { callerChatId: chatId, file_path: 'plan.xlsx' });
+      const res = await post(app, chatId, { file_path: 'plan.xlsx' });
       expect(res.statusCode).toBe(400);
       expect((res.json() as { error: string }).error).toBe('invalid_input');
     } finally {
@@ -763,13 +758,12 @@ describe('POST /internal/link_file (link_file)', () => {
   it('404s a path that does not exist, and an unknown chat', async () => {
     const { app, chatId, folder } = await setup();
     try {
-      const missing = await post(app, {
-        callerChatId: chatId,
+      const missing = await post(app, chatId, {
         file_path: join(folder, 'nope.txt'),
       });
       expect(missing.statusCode).toBe(404);
       expect((missing.json() as { error: string }).error).toBe('link_file_not_found');
-      const noChat = await post(app, { callerChatId: 'ghost', file_path: folder });
+      const noChat = await post(app, 'ghost', { file_path: folder });
       expect(noChat.statusCode).toBe(404);
       expect((noChat.json() as { error: string }).error).toBe('chat_not_found');
     } finally {

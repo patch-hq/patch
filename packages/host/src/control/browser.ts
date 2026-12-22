@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Daemon } from '../chatRunner.js';
 import {
   BrowserNotInstalledError,
@@ -13,6 +13,7 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
+import { callerChat } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
   browserClick,
@@ -78,11 +79,15 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   /** One JSON in, one JSON out; every browser failure answers through `browserFailure`. The manager's answer is passed through, so it is asserted to be the route's result. */
   const browserRoute = <D extends RouteDef & { body: object }>(
     entry: D,
-    run: (body: RouteParts<D>['body'], reply: FastifyReply) => Promise<unknown> | unknown,
+    run: (
+      body: RouteParts<D>['body'],
+      req: FastifyRequest,
+      reply: FastifyReply,
+    ) => Promise<unknown> | unknown,
   ): void => {
-    kit.route(app, entry, async ({ body, reply }) => {
+    kit.route(app, entry, async ({ body, req, reply }) => {
       try {
-        const result = await run(body, reply);
+        const result = await run(body, req, reply);
         return {
           ok: true,
           ...(result && typeof result === 'object' ? result : {}),
@@ -93,14 +98,19 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     });
   };
 
-  browserRoute(browserOpen, ({ chatId, url, profile }) =>
-    manager().open({ url, ...(profile ? { profile: profile as BrowserProfile } : {}), chatId }),
+  browserRoute(browserOpen, ({ url, profile }, req) =>
+    manager().open({
+      url,
+      ...(profile ? { profile: profile as BrowserProfile } : {}),
+      chatId: callerChat(req),
+    }),
   );
   browserRoute(browserRead, ({ tabId, ...readOpts }) => manager().read(tabId, readOpts));
   browserRoute(browserClick, (b) => manager().click(b.tabId, b.ref));
 
   // Blocks until the user finishes with the tab.
-  browserRoute(browserHandoff, ({ timeoutSeconds, share, ...rest }, reply) => {
+  browserRoute(browserHandoff, ({ timeoutSeconds, share, ...asked }, req, reply) => {
+    const rest = { ...asked, chatId: callerChat(req) };
     if (share === true) {
       if (rest.callbackPort !== undefined || timeoutSeconds !== undefined) {
         throw refuse(
@@ -125,10 +135,10 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
     });
   });
 
-  browserRoute(browserMouse, ({ chatId, tabId, ...pointer }) =>
-    browser().mouse(chatId, tabId, pointer),
+  browserRoute(browserMouse, ({ tabId, ...pointer }, req) =>
+    browser().mouse(callerChat(req), tabId, pointer),
   );
-  browserRoute(browserKey, (b) => browser().key(b.chatId, b.tabId, b.keys));
+  browserRoute(browserKey, (b, req) => browser().key(callerChat(req), b.tabId, b.keys));
   browserRoute(browserType, ({ tabId, ref, text, submit }) =>
     manager().type(tabId, ref, text, submit !== undefined ? { submit } : undefined),
   );

@@ -5,15 +5,11 @@ import { route } from './route.js';
 const NOTIFY_MESSAGE_MAX = 4096;
 const NOTIFY_QUICK_REPLY_MAX = 40;
 
-// Last in every body, so a missing field is reported in the order the callers have always seen.
-const caller = { callerChatId: z.string().min(1) };
-
 const EndCallBody = z
   .object({
     /** When omitted, the calling chat's call is ended. */
     chatId: z.string().min(1).optional(),
     message: z.string().min(1).optional(),
-    ...caller,
   })
   .strict();
 
@@ -25,7 +21,6 @@ const SwitchCallBody = z
     chatId: z.string().min(1).optional(),
     /** Told to the chat the call arrives in, as the user's own note (spec/07 § Switching a call's chat). */
     message: z.string().min(1).optional(),
-    ...caller,
   })
   .strict();
 
@@ -35,7 +30,6 @@ const PlayAudioBody = z
     source: z.string().min(1),
     /** When omitted, the calling chat's call. */
     chatId: z.string().min(1).optional(),
-    ...caller,
   })
   .strict();
 
@@ -46,11 +40,10 @@ const ReportBody = z
   .object({
     title: z.string().trim().min(1).max(REPORT_TITLE_MAX),
     body: z.string().trim().min(1).max(REPORT_BODY_MAX),
-    ...caller,
   })
   .strict();
 
-const PhoneBody = z.object({ ...caller, command: PhoneCommand }).strict();
+const PhoneBody = z.object({ command: PhoneCommand }).strict();
 
 const NotifyBody = z
   .object({
@@ -72,7 +65,6 @@ const NotifyBody = z
     quickReplies: z.array(z.string().min(1).max(NOTIFY_QUICK_REPLY_MAX)).max(2).optional(),
     /** Short line read aloud with an urgent notification; refused at any other priority. */
     spoken: z.string().min(1).max(200).optional(),
-    ...caller,
   })
   .strict();
 
@@ -83,7 +75,6 @@ const CallBody = z
     message: z.string().min(1).optional(),
     /** Accepted for older callers; voice devices are not rung for calls. */
     deviceId: z.string().min(1).optional(),
-    ...caller,
   })
   .strict();
 

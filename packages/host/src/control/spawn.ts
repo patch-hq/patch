@@ -5,6 +5,7 @@ import type { SpawnChatOptions } from '../sendOptions.js';
 import type { CrossChatDeps } from './crossChat.js';
 import { spawn, type SpawnBody } from '@patch/wire/control';
 import { RemoteRelayError } from '../remote-relay.js';
+import { callerId, callerOf } from './caller.js';
 import { RemoteSpawnError, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -52,22 +53,24 @@ const SPAWN_REFUSAL_STATUS: Record<string, number> = {
 
 export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: SpawnDeps): void {
   const { daemon } = deps;
-  kit.route(app, spawn, async ({ body: input }) => {
-    const { callerChatId, host, folder, model, prompt, name, hidden, goal } = input;
-    if (callerChatId !== undefined && daemon.delegates.isDelegate(callerChatId)) {
+  kit.route(app, spawn, async ({ body: input, req }) => {
+    const { host, folder, model, prompt, name, hidden, goal } = input;
+    const caller = callerOf(req);
+    if (caller.kind === 'chat' && daemon.delegates.isDelegate(caller.chatId)) {
       throw refuse(
         403,
         'forbidden',
         'An agent cannot start agents or chats; only a chat the user is in can.',
       );
     }
-    kit.limit(`spawn:${callerChatId ?? 'anonymous'}`);
+    const sourceChatId = callerId(req);
+    kit.limit(`spawn:${sourceChatId}`);
     const preferredAccountId = spawnAccount(deps.heldAccounts, input);
     const hostId = host ?? daemon.hostId;
     try {
       const created = await deps.spawnViaServer({
         host: hostId,
-        sourceChatId: callerChatId ?? 'cli',
+        sourceChatId,
         folder,
         ...(model !== undefined ? { model } : {}),
         ...(prompt !== undefined ? { prompt } : {}),

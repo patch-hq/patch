@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -54,8 +54,8 @@ describe('thread_manager read from a host that does not run the Manager', () => 
     const s = await setup();
     const res = await s.app.inject({
       method: 'GET',
-      url: '/internal/peek/thread_manager?callerChatId=c1',
-      headers: auth,
+      url: '/internal/peek/thread_manager',
+      headers: chatAuth('c1'),
     });
     expect(res.statusCode).toBe(200);
     expect(s.peekFromServer).toHaveBeenCalledTimes(1);
@@ -66,8 +66,8 @@ describe('thread_manager read from a host that does not run the Manager', () => 
     const s = await setup();
     const res = await s.app.inject({
       method: 'GET',
-      url: '/internal/history/thread_manager?callerChatId=c1',
-      headers: auth,
+      url: '/internal/history/thread_manager',
+      headers: chatAuth('c1'),
     });
     expect(res.statusCode).toBe(200);
     expect(s.historyFromServer).toHaveBeenCalledTimes(1);

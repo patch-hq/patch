@@ -128,7 +128,7 @@ export class CodexClient {
       credentialStore?: 'keyring' | 'ephemeral' | 'existing' | 'file';
       timeoutMs?: number;
       externalAuth?: () => Promise<{ accessToken: string; chatgptAccountId: string }>;
-      /** Added to app-server's environment: a model endpoint's key (`modelEndpoints.ts`). */
+      /** Added to app-server's environment: a model endpoint's key (`modelEndpoints.ts`), the chat's token. */
       env?: Record<string, string>;
       /** Each stderr line, ANSI-stripped and with token-shaped strings redacted. */
       onStderr?: (line: string) => void;

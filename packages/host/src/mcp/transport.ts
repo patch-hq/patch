@@ -6,7 +6,7 @@ interface UdsRequestOptions {
   path: string;
   body?: unknown;
   /** Bearer presented on the socket. */
-  localKey?: string;
+  bearer?: string;
 }
 
 /** A non-2xx answer from the host; carries the status so retry can tell kinds apart. */
@@ -99,7 +99,7 @@ export async function withRetry<T>(
 /** One call of a control route over the socket: the path is built from `input`, the answer is the route's result. */
 export function routeRequest<D extends RouteDef>(
   socketPath: string,
-  localKey: string,
+  bearer: string,
   entry: D,
   input: RouteInput<D>,
 ): Promise<RouteResult<D>> {
@@ -108,7 +108,7 @@ export function routeRequest<D extends RouteDef>(
     method: entry.method,
     path: buildPath(entry, input),
     body,
-    localKey,
+    bearer,
   });
 }
 
@@ -116,7 +116,7 @@ export function routeRequest<D extends RouteDef>(
 export function udsRequest<T>(socketPath: string, opts: UdsRequestOptions): Promise<T> {
   return new Promise((resolve, reject) => {
     const headers: Record<string, string> = { accept: 'application/json' };
-    if (opts.localKey !== undefined) headers['authorization'] = `Bearer ${opts.localKey}`;
+    if (opts.bearer !== undefined) headers['authorization'] = `Bearer ${opts.bearer}`;
     let bodyBuf: Buffer | undefined;
     if (opts.body !== undefined) {
       bodyBuf = Buffer.from(JSON.stringify(opts.body), 'utf8');

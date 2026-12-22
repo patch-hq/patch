@@ -14,7 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { loopbackServer } from './helpers/loopbackServer.js';
 import { MemoryJobsStore, JobNotFoundError, JobsLinkOfflineError } from '../src/jobs-interface.js';
 import type { Job, JobsStore } from '../src/jobs-interface.js';
@@ -752,8 +752,8 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
       const zodRes = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'speakers', callerChatId: 'thread_x' },
+        headers: chatAuth('thread_x'),
+        payload: { channel: 'speakers' },
       });
       expect(zodRes.statusCode).toBe(400);
       const zodBody = zodRes.json() as Record<string, unknown>;
@@ -775,8 +775,8 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
       const notFound = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'speakers', message: 'hi', callerChatId: 'nope' },
+        headers: chatAuth('nope'),
+        payload: { channel: 'speakers', message: 'hi' },
       });
       expect(notFound.statusCode).toBe(404);
       const notFoundBody = notFound.json() as Record<string, unknown>;
@@ -801,15 +801,15 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'desktop', message: 'one', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'desktop', message: 'one' },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'desktop', message: 'two', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'desktop', message: 'two' },
       });
       expect(limited.statusCode).toBe(429);
       expect(limited.headers['retry-after']).toBe('60');
@@ -835,8 +835,8 @@ describe('TC3 control-surface error envelope + rate-limit guidance (/internal/no
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'speakers', message: 'x'.repeat(5000), callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'speakers', message: 'x'.repeat(5000) },
       });
       expect(res.statusCode).toBe(400);
       const body = res.json() as Record<string, unknown>;
@@ -950,15 +950,15 @@ describe('control.ts error handler', () => {
       const first = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'caller' },
+        headers: chatAuth('caller'),
+        payload: { folder },
       });
       expect(first.statusCode).toBe(200);
       const second = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'caller' },
+        headers: chatAuth('caller'),
+        payload: { folder },
       });
       expect(second.statusCode).toBe(502);
       expect(second.json().error).toBe('sdk_error');
@@ -1524,8 +1524,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: targetChatId, message: 'hi', callerChatId },
+        headers: chatAuth(callerChatId),
+        payload: { chatId: targetChatId, message: 'hi' },
       });
       expect(res.statusCode).toBe(200);
       expect(res.json().targetChatName).toBe('Deploys');
@@ -1550,8 +1550,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: 'nope', message: 'hi', callerChatId: 'caller' },
+        headers: chatAuth('caller'),
+        payload: { chatId: 'nope', message: 'hi' },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('chat_not_found');
@@ -1560,7 +1560,7 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
     }
   });
 
-  it('rejects a send-to with no callerChatId (400, not an anonymous reveal)', async () => {
+  it('refuses a send-to from a caller that is not a chat (403, not an anonymous reveal)', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
@@ -1571,8 +1571,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         headers: AUTH,
         payload: { chatId, message: 'no caller', localId: 'l1' },
       });
-      expect(res.statusCode).toBe(400);
-      expect(res.json().error).toBe('invalid_input');
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error).toBe('chat_only');
     } finally {
       await app.close();
     }
@@ -1588,8 +1588,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         app.inject({
           method: 'POST',
           url: '/internal/send-to',
-          headers: AUTH,
-          payload: { chatId, message, callerChatId: 'mgr' },
+          headers: chatAuth('mgr'),
+          payload: { chatId, message },
         });
       expect((await send('do X')).json().duplicate).toBeUndefined();
       expect((await send('do X')).json()).toMatchObject({ ok: true, duplicate: true });
@@ -1617,8 +1617,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         app.inject({
           method: 'POST',
           url: '/internal/send-to',
-          headers: AUTH,
-          payload: { chatId, message: 'do X', callerChatId: 'mgr' },
+          headers: chatAuth('mgr'),
+          payload: { chatId, message: 'do X' },
         });
       const first = send();
       await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
@@ -1646,8 +1646,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
         app.inject({
           method: 'POST',
           url: '/internal/send-to',
-          headers: AUTH,
-          payload: { chatId, message: 'do X', callerChatId: 'mgr' },
+          headers: chatAuth('mgr'),
+          payload: { chatId, message: 'do X' },
         });
       expect((await send()).statusCode).toBe(502);
       const retry = await send();
@@ -1680,8 +1680,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: targetChatId, message: 'delegated result', callerChatId },
+        headers: chatAuth(callerChatId),
+        payload: { chatId: targetChatId, message: 'delegated result' },
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(targetChatId)?.hidden).toBe(true);
@@ -1700,8 +1700,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: targetChatId, message: 'hi', callerChatId },
+        headers: chatAuth(callerChatId),
+        payload: { chatId: targetChatId, message: 'hi' },
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(targetChatId)?.hidden).toBe(true);
@@ -1719,8 +1719,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'hi', voicePrefix: '[voice] ', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { chatId, message: 'hi', voicePrefix: '[voice] ' },
       });
       expect(res.statusCode).toBe(200);
     } finally {
@@ -1739,15 +1739,15 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'one', callerChatId: 'c1' },
+        headers: chatAuth('c1'),
+        payload: { chatId, message: 'one' },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId, message: 'two', callerChatId: 'c1' },
+        headers: chatAuth('c1'),
+        payload: { chatId, message: 'two' },
       });
       expect(limited.statusCode).toBe(429);
     } finally {
@@ -1767,8 +1767,8 @@ describe('C1 Control IPC: POST /internal/send-to', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: 'x', message: 'hi', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { chatId: 'x', message: 'hi' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json().error).toBe('sdk_error');
@@ -1786,8 +1786,8 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const res = await app2.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId: '', message: '' },
+        headers: chatAuth('c1'),
+        payload: { message: '' },
       });
       expect(res.statusCode).toBe(400);
     } finally {
@@ -1802,8 +1802,8 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId: 'nope', message: 'x', in: '10m' },
+        headers: chatAuth('nope'),
+        payload: { message: 'x', in: '10m' },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('chat_not_found');
@@ -1820,8 +1820,8 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const whitespace = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: ' ', in: '10m' },
+        headers: chatAuth(chatId),
+        payload: { message: ' ', in: '10m' },
       });
       expect(whitespace.statusCode).toBe(400);
       expect(whitespace.json().error).toBe('invalid_input');
@@ -1829,9 +1829,8 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const both = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
-          chatId,
           message: 'x',
           in: '10m',
           at: new Date().toISOString(),
@@ -1842,24 +1841,24 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const neither = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'x' },
+        headers: chatAuth(chatId),
+        payload: { message: 'x' },
       });
       expect(neither.statusCode).toBe(400);
 
       const badAt = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'x', at: 'not-a-date' },
+        headers: chatAuth(chatId),
+        payload: { message: 'x', at: 'not-a-date' },
       });
       expect(badAt.statusCode).toBe(400);
 
       const badNotAfter = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'x', in: '10m', notAfter: 'not-a-date' },
+        headers: chatAuth(chatId),
+        payload: { message: 'x', in: '10m', notAfter: 'not-a-date' },
       });
       expect(badNotAfter.statusCode).toBe(400);
     } finally {
@@ -1875,8 +1874,8 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const withIn = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'ping', in: '10m' },
+        headers: chatAuth(chatId),
+        payload: { message: 'ping', in: '10m' },
       });
       expect(withIn.statusCode).toBe(200);
       expect(typeof withIn.json().fireAtSpoken).toBe('string');
@@ -1884,9 +1883,8 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const withAt = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
-          chatId,
           message: 'ping2',
           at: new Date(Date.now() + 60_000).toISOString(),
         },
@@ -1896,9 +1894,8 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const withNotAfter = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
-          chatId,
           message: 'ping3',
           in: '5m',
           notAfter: new Date(Date.now() + 3_600_000).toISOString(),
@@ -1921,15 +1918,15 @@ describe('C1 Control IPC: POST /internal/wake', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'one', in: '1m' },
+        headers: chatAuth(chatId),
+        payload: { message: 'one', in: '1m' },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'two', in: '1m' },
+        headers: chatAuth(chatId),
+        payload: { message: 'two', in: '1m' },
       });
       expect(limited.statusCode).toBe(429);
     } finally {
@@ -1939,22 +1936,6 @@ describe('C1 Control IPC: POST /internal/wake', () => {
 });
 
 describe('C1 Control IPC: POST /internal/wake/cancel', () => {
-  it('400s a zod violation', async () => {
-    const { daemon, jobs } = setup();
-    const app2 = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
-    try {
-      const res = await app2.inject({
-        method: 'POST',
-        url: '/internal/wake/cancel',
-        headers: AUTH,
-        payload: {},
-      });
-      expect(res.statusCode).toBe(400);
-    } finally {
-      await app2.close();
-    }
-  });
-
   it('cancelled:true when a wake existed; cancelled:false otherwise', async () => {
     const { daemon, jobs, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
@@ -1963,22 +1944,22 @@ describe('C1 Control IPC: POST /internal/wake/cancel', () => {
       await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'ping', in: '10m' },
+        headers: chatAuth(chatId),
+        payload: { message: 'ping', in: '10m' },
       });
       const cancelled = await app.inject({
         method: 'POST',
         url: '/internal/wake/cancel',
-        headers: AUTH,
-        payload: { chatId },
+        headers: chatAuth(chatId),
+        payload: {},
       });
       expect(cancelled.json()).toEqual({ ok: true, cancelled: true });
 
       const notCancelled = await app.inject({
         method: 'POST',
         url: '/internal/wake/cancel',
-        headers: AUTH,
-        payload: { chatId },
+        headers: chatAuth(chatId),
+        payload: {},
       });
       expect(notCancelled.json()).toEqual({ ok: true, cancelled: false });
     } finally {
@@ -2014,15 +1995,15 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'c1' },
+        headers: chatAuth('c1'),
+        payload: { folder },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder, callerChatId: 'c1' },
+        headers: chatAuth('c1'),
+        payload: { folder },
       });
       expect(limited.statusCode).toBe(429);
     } finally {
@@ -2037,8 +2018,8 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
-        payload: { folder: '/no/such/xyz-987', callerChatId: 'c' },
+        headers: chatAuth('c'),
+        payload: { folder: '/no/such/xyz-987' },
       });
       expect(res.statusCode).toBe(404);
       expect(res.json().error).toBe('folder_not_found');
@@ -2073,8 +2054,8 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
       expect(def.json()).toEqual({ chats: serverChats });
       await app.inject({
         method: 'GET',
-        url: '/internal/chats?scope=all&callerChatId=c1',
-        headers: AUTH,
+        url: '/internal/chats?scope=all',
+        headers: chatAuth('c1'),
       });
       expect(asked).toEqual([
         ['cli', undefined],
@@ -2117,8 +2098,8 @@ describe('C1 Control IPC: GET /internal/chats — the server’s list', () => {
       for (;;) {
         const res = await app.inject({
           method: 'GET',
-          url: `/internal/chats?scope=open&callerChatId=c1&limit=100&offset=${offset}`,
-          headers: AUTH,
+          url: `/internal/chats?scope=open&limit=100&offset=${offset}`,
+          headers: chatAuth('c1'),
         });
         const page = res.json() as {
           total: number;
@@ -2234,8 +2215,7 @@ describe('C1 Control IPC: POST /internal/stop/:id', () => {
         method: 'POST',
         url: `/internal/stop/${chatId}`,
 
-        headers: AUTH,
-        payload: { callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
       });
       expect(okCaller.statusCode).toBe(200);
       expect(sources.at(-1)).toBe('mgr');
@@ -2320,15 +2300,15 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'one', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'one' },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'two', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'two' },
       });
       expect(limited.statusCode).toBe(429);
     } finally {
@@ -2352,8 +2332,8 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
       await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'plain', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'plain' },
       });
       const plain = upstream.find(
         (e) => e.type === 'notify' && 'message' in e && e.message === 'plain',
@@ -2364,11 +2344,10 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
       await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
           channel: 'push',
           message: 'urgent one',
-          callerChatId: chatId,
           priority: 'urgent',
           deviceId: 'kitchen',
         },
@@ -2399,8 +2378,8 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
       await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'push', message: 'plain', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'push', message: 'plain' },
       });
       const plain = upstream.find(
         (e) => e.type === 'notify' && 'message' in e && e.message === 'plain',
@@ -2410,11 +2389,10 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
       await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
           channel: 'push',
           message: 'build failed, retry?',
-          callerChatId: chatId,
           quickReplies: ['Yes', 'Snooze 10 min'],
         },
       });
@@ -2437,11 +2415,10 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
+        headers: chatAuth(chatId),
         payload: {
           channel: 'push',
           message: 'x',
-          callerChatId: chatId,
           quickReplies: ['a', 'b', 'c'],
         },
       });
@@ -2459,8 +2436,8 @@ describe('C1 Control IPC: POST /internal/notify — remaining branches', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/notify',
-        headers: AUTH,
-        payload: { channel: 'speakers', message: 'ping', callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: { channel: 'speakers', message: 'ping' },
       });
       expect(res.statusCode).toBe(200);
     } finally {
@@ -2477,8 +2454,8 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
       const bad = await app2.inject({
         method: 'POST',
         url: '/internal/end_call',
-        headers: AUTH,
-        payload: {},
+        headers: chatAuth('c1'),
+        payload: { nope: 1 },
       });
       expect(bad.statusCode).toBe(400);
     } finally {
@@ -2504,15 +2481,15 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/end_call',
-        headers: AUTH,
-        payload: { callerChatId: 'c1', message: 'Bye for now' },
+        headers: chatAuth('c1'),
+        payload: { message: 'Bye for now' },
       });
       expect(res.json()).toEqual({ ok: true, ended: true });
       const other = await app.inject({
         method: 'POST',
         url: '/internal/end_call',
-        headers: AUTH,
-        payload: { callerChatId: 'c1', chatId: 'c2' },
+        headers: chatAuth('c1'),
+        payload: { chatId: 'c2' },
       });
       expect(other.json()).toEqual({ ok: true, ended: false });
       expect(calls).toEqual([
@@ -2547,20 +2524,25 @@ describe('C1 Control IPC: POST /internal/switch_call', () => {
       }),
     );
     const post = (payload: object) =>
-      app.inject({ method: 'POST', url: '/internal/switch_call', headers: AUTH, payload });
+      app.inject({
+        method: 'POST',
+        url: '/internal/switch_call',
+        headers: chatAuth('c1'),
+        payload,
+      });
     try {
-      expect((await post({ callerChatId: 'c1' })).statusCode).toBe(400);
-      expect((await post({ callerChatId: 'c1', chat: 'mockups' })).json()).toEqual({
+      expect((await post({})).statusCode).toBe(400);
+      expect((await post({ chat: 'mockups' })).json()).toEqual({
         ok: true,
         moved: true,
         chatId: 'c2',
         name: 'Mockups',
       });
-      expect((await post({ callerChatId: 'c1', chatId: 'c9', chat: 'mockups' })).json()).toEqual({
+      expect((await post({ chatId: 'c9', chat: 'mockups' })).json()).toEqual({
         ok: true,
         moved: false,
       });
-      const refused = await post({ callerChatId: 'c1', chat: 'nowhere' });
+      const refused = await post({ chat: 'nowhere' });
       expect(refused.statusCode).toBe(409);
       expect(refused.json().message).toBe('no such chat');
       expect(asked).toEqual([
@@ -2582,8 +2564,8 @@ describe('C1 Control IPC: POST /internal/call', () => {
       const res = await app2.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: {},
+        headers: chatAuth('c1'),
+        payload: { nope: 1 },
       });
       expect(res.statusCode).toBe(400);
     } finally {
@@ -2598,8 +2580,8 @@ describe('C1 Control IPC: POST /internal/call', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: 'nope' },
+        headers: chatAuth('nope'),
+        payload: {},
       });
       expect(res.statusCode).toBe(404);
     } finally {
@@ -2618,15 +2600,15 @@ describe('C1 Control IPC: POST /internal/call', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: {},
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: {},
       });
       expect(limited.statusCode).toBe(429);
     } finally {
@@ -2650,8 +2632,8 @@ describe('C1 Control IPC: POST /internal/call', () => {
       const noMessage = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: {},
       });
       expect(noMessage.statusCode).toBe(200);
       const evNoMsg = upstream.find((e) => e.type === 'patch.call');
@@ -2661,8 +2643,8 @@ describe('C1 Control IPC: POST /internal/call', () => {
       const withMessage = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId, message: 'pick up' },
+        headers: chatAuth(chatId),
+        payload: { message: 'pick up' },
       });
       expect(withMessage.statusCode).toBe(200);
       expect(upstream.find((e) => e.type === 'patch.call')).toMatchObject({ message: 'pick up' });
@@ -2679,8 +2661,8 @@ describe('C1 Control IPC: POST /internal/call', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/call',
-        headers: AUTH,
-        payload: { callerChatId: chatId },
+        headers: chatAuth(chatId),
+        payload: {},
       });
       expect(res.statusCode).toBe(200);
     } finally {
@@ -3442,8 +3424,8 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
       const res = await app.inject({
         method: 'POST',
         url: '/internal/send-to',
-        headers: AUTH,
-        payload: { chatId: 'x', message: 'hi', callerChatId: 'mgr' },
+        headers: chatAuth('mgr'),
+        payload: { chatId: 'x', message: 'hi' },
       });
       expect(res.statusCode).toBe(502);
       expect(res.json().message).toBe('a plain string failure');
@@ -3466,8 +3448,8 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
       const res = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId: 'x', message: 'hi', in: '1m' },
+        headers: chatAuth('x'),
+        payload: { message: 'hi', in: '1m' },
       });
       expect(res.statusCode).toBe(400);
       expect(res.json().message).toBe('plain wake failure');
@@ -3548,13 +3530,12 @@ describe('POST /internal/spawn — remaining spread branches (name/model/permiss
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: AUTH,
+        headers: chatAuth('c'),
         payload: {
           folder,
           name: 'n',
           model: 'claude-y',
           permissionMode: 'plan',
-          callerChatId: 'c',
         },
       });
       expect(res.statusCode).toBe(200);
@@ -3831,15 +3812,15 @@ describe('C1 Control IPC: a tool server started before protocol 18', () => {
       const wake = await app.inject({
         method: 'POST',
         url: '/internal/wake',
-        headers: AUTH,
-        payload: { chatId, message: 'x', in: '10m', ownedByGoal: true },
+        headers: chatAuth(chatId),
+        payload: { message: 'x', in: '10m', ownedByGoal: true },
       });
       expect(wake.statusCode).toBe(200);
       const watch = await app.inject({
         method: 'POST',
         url: '/internal/watch',
-        headers: AUTH,
-        payload: { chatId, command: 'true', description: 'd', timeoutSec: 5, ownedByGoal: false },
+        headers: chatAuth(chatId),
+        payload: { command: 'true', description: 'd', timeoutSec: 5, ownedByGoal: false },
       });
       expect(watch.statusCode).toBe(200);
       expect(watch.json().taskId).toEqual(expect.any(String));

@@ -122,7 +122,6 @@
   "tool.patch_dismiss_card": "6eaf3be1a31456422162064236265d66d29e889950ca63dd50f6aa8d80c1ad2c",
   "tool.patch_end_call": "cd468561390ad4b6d058b047ea98ba7bc79f385bd801aa0effc966503871ff1e",
   "tool.patch_experimental_list": "d3e40750e915bfd30ca6cf268ac7ef19b938dbd527ea386e972ad6cf6cfff7c1",
-  "tool.patch_experimental_set": "6893f09b8373720368505fcf9f028b71509021c9025171f594735371fa7af089",
   "tool.patch_goal_get": "fbd777ea9132c96ce773f1ba45ee1c0ccb2fc3e96e13c0c60abf9556ffece15d",
   "tool.patch_goal_set": "0d5c653776cbf9201a23091ee09a290f05845387d4b380077df0e4d0fe3c4bd9",
   "tool.patch_history": "bb8b071ed011bc895367a3b745dc6805b16e7dcb9825ae570d01776e459b1643",

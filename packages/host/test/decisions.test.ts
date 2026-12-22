@@ -10,6 +10,7 @@ import { offerSwitch } from '../src/control/decisions.js';
 import { createMetaStore } from '../src/meta.js';
 
 import { AUTH, PNG_1X1, setup } from './helpers/decisionRig.js';
+import { chatAuth } from './helpers/controlDeps.js';
 
 describe('patch_decide', () => {
   it('posts cards, publishes images and carries the open cards on chat.state', async () => {
@@ -214,8 +215,8 @@ describe('settling a decision', () => {
       const res = await t.app.inject({
         method: 'POST',
         url: '/internal/decisions',
-        headers: AUTH,
-        payload: { callerChatId: t.chatId, withdraw: [ids[0], 'nope'] },
+        headers: chatAuth(t.chatId),
+        payload: { withdraw: [ids[0], 'nope'] },
       });
       expect(res.statusCode).toBe(200);
       const body = res.json() as { decisions: { status: string }[]; notOpen: string[] };
@@ -234,9 +235,8 @@ describe('offering a feature that is off (spec/09 § Offering a feature that is 
     t.app.inject({
       method: 'POST',
       url: '/internal/offer_feature',
-      headers: AUTH,
+      headers: chatAuth(t.chatId),
       payload: {
-        callerChatId: t.chatId,
         feature: 'agentCalls',
         reason: 'To tell you when the build is done',
       },

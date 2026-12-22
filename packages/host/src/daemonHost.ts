@@ -18,7 +18,7 @@ import { providerForSessionId } from '@patch/wire';
 import { type SdkBackend } from './sdkBackend.js';
 import type { MeetingManager } from './meeting.js';
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
-import { localKeyPath } from './localKey.js';
+import { chatToken } from './control/caller.js';
 import { ModelCatalog } from './modelCatalog.js';
 import { HostStateStore } from './hostState.js';
 import { createAiJobs } from './aiJobs.js';
@@ -36,7 +36,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   hostId: string;
   config: HostConfig;
   logger: Logger;
-  localKey: string;
+  chatTokenSecret: Buffer;
   settings: HostSettings;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   metaStore: DaemonOptions['metaStore'];
@@ -58,7 +58,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
 }
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
-  const { hostId, config, logger, localKey, settings, hostState, metaStore, accountService } = d;
+  const { hostId, config, logger, settings, hostState, metaStore, accountService } = d;
   const { routedBackend, codexSessions, modelCatalog } = d;
   const { claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
@@ -130,12 +130,9 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     mcpServer: {
       command: mcpBin.command,
       args: mcpBin.args,
-      env: {
-        PATCH_HOST_SOCKET: config.socketPath,
-        PATCH_HOST_LOCAL_KEY: localKey,
-        PATCH_HOST_LOCAL_KEY_FILE: localKeyPath(config.patchHome),
-      },
+      env: { PATCH_HOST_SOCKET: config.socketPath },
     },
+    chatToken: (chatId) => chatToken(d.chatTokenSecret, chatId),
     preprocessInput: (req) => {
       const meetingBlock = d.meetings()?.contextFor(req.chatId);
       if (meetingBlock !== undefined) {

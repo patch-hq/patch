@@ -126,7 +126,10 @@ async function startHost(
   // (spec/02 § Provider keys): no key file, no environment variable.
   const providerKeys = new ProviderKeyStore();
 
-  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger);
+  const { selfHostId, accountPublicKey, daemonKey, localKey, chatTokenSecret } = await pairHost(
+    config,
+    logger,
+  );
   const relayEnv = relayBridgeEnv(process.env);
   const endpoint = await ServerEndpoint.open({
     patchHome: config.patchHome,
@@ -508,7 +511,7 @@ async function startHost(
     hostId: selfHostId,
     config,
     logger,
-    localKey,
+    chatTokenSecret,
     settings,
     hostState: hostStateStore,
     metaStore,
@@ -749,6 +752,7 @@ async function startHost(
     lifecycle,
     settings,
     localKey,
+    chatTokenSecret,
     daemon,
     emit,
     serverLink: link,

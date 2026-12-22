@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { EXPERIMENTAL_FEATURES } from '@patch/wire';
-import { experimentalList, experimentalSet } from '@patch/wire/control';
+import { experimentalList } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
 import { linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
@@ -12,16 +12,16 @@ export interface ExperimentalDeps {
 
 const SETTINGS_PATH = '/api/settings/shared';
 
-/** `patch_experimental_*`: the account-wide Settings → Experimental features switches, read and changed for the user. */
+/** `patch_experimental_list`: the account-wide Settings → Experimental features switches, read for the user. */
 export function registerExperimental(
   app: FastifyInstance,
   kit: RouteKit,
   deps: ExperimentalDeps,
 ): void {
-  const call = async (method: 'GET' | 'PATCH', body?: unknown) => {
+  kit.route(app, experimentalList, async () => {
     let ans;
     try {
-      ans = await deps.serverApi({ method, path: SETTINGS_PATH, ...(body ? { body } : {}) });
+      ans = await deps.serverApi({ method: 'GET', path: SETTINGS_PATH });
     } catch (err) {
       throw linkFailure(err, 502);
     }
@@ -35,10 +35,5 @@ export function registerExperimental(
         enabled: settings[f.key] === true,
       })),
     };
-  };
-
-  kit.route(app, experimentalList, () => call('GET'));
-  kit.route(app, experimentalSet, ({ body: { feature, enabled } }) =>
-    call('PATCH', { [feature]: enabled }),
-  );
+  });
 }

@@ -1,12 +1,13 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ServerApiRpc } from '../accountsClient.js';
 import { ChatNotFoundError, FolderNotFoundError, NoModelCatalogueError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
+import { callerId } from './caller.js';
 import { linkFailure, parseCli, refuse, relayFailure } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
@@ -105,7 +106,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
     const chatId = daemon.chatState.resolve(req.params.id)?.chatId ?? req.params.id;
     try {
       const remote = await deps.peekFromServer({
-        sourceChatId: 'cli',
+        sourceChatId: callerId(req),
         targetChatId: chatId,
         limit: 1,
       });
@@ -129,19 +130,23 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   };
 
   /** `patch stop`: the server routes it to the owning host, so a chat here and a chat elsewhere stop the same way. */
-  const stopThroughServer = async (chatId: string, notFoundCode: string): Promise<void> => {
+  const stopThroughServer = async (
+    req: FastifyRequest,
+    chatId: string,
+    notFoundCode: string,
+  ): Promise<void> => {
     try {
-      await deps.stopViaServer({ sourceChatId: 'cli', targetChatId: chatId });
+      await deps.stopViaServer({ sourceChatId: callerId(req), targetChatId: chatId });
     } catch (err) {
       const failure = relayFailure(err);
       throw failure.status === 404 ? refuse(404, notFoundCode, err) : failure;
     }
   };
 
-  kit.cliRoute(app, chatStop, ({ params }) =>
+  kit.cliRoute(app, chatStop, ({ params, req }) =>
     onChat(async () => {
       // A prefix is expanded against this host's chats; the stop itself goes through the server.
-      await stopThroughServer(chats.find(params.id) ?? params.id, 'not found');
+      await stopThroughServer(req, chats.find(params.id) ?? params.id, 'not found');
       return { ok: true };
     }),
   );
@@ -233,7 +238,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
 
   app.post('/stop-chat', async (req) => {
     const { chatId } = parseCli(ChatIdBody, req.body);
-    await stopThroughServer(chatId, 'chat_not_found');
+    await stopThroughServer(req, chatId, 'chat_not_found');
     return { ok: true };
   });
 

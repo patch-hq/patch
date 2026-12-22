@@ -7,7 +7,10 @@ import type { HostLink } from '../../src/host-link.js';
 import type { Registry } from '../../src/registry.js';
 
 /** The cross-host bridge over `deps`, with a host that asks and a record of what it was answered. */
-export function bridge(deps: { store: Pick<Store, 'roster' | 'search' | 'records'> }) {
+export function bridge(
+  deps: { store: Pick<Store, 'roster' | 'search' | 'records'> },
+  agentsControlChats = true,
+) {
   const sent: Array<{ hostId: string; event: WireEvent }> = [];
   let handler: ((e: WireEvent, from: string | null) => unknown) | undefined;
   const hostLink = {
@@ -26,6 +29,8 @@ export function bridge(deps: { store: Pick<Store, 'roster' | 'search' | 'records
     store: deps.store,
     records: deps.store.records,
     chatState: { open: (chatId: string) => deps.store.roster.get(chatId) },
+    activity: { query: async () => ({ messages: [], messagesTruncated: false }) },
+    agentsControlChats: () => agentsControlChats,
   } as never);
   return {
     sent,

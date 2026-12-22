@@ -348,6 +348,10 @@ export class Daemon implements ChatContext {
     };
   }
 
+  chatTokenFor(chatId: string): string | undefined {
+    return this.opts.chatToken?.(chatId);
+  }
+
   readonly accounts = new AccountRoute();
   readonly delegates: Delegates;
   readonly branches: BranchGraph;

@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerArtifacts(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_artifact',
@@ -19,8 +19,7 @@ export function registerArtifacts(ctx: ToolCtx): void {
         title: z.string().min(1).optional(),
       },
     },
-    async (args) =>
-      run(contract.artifact, { body: definedOnly({ ...args, callerChatId: caller.chatId }) }),
+    async (args) => run(contract.artifact, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -31,8 +30,7 @@ export function registerArtifacts(ctx: ToolCtx): void {
         'List the artifacts this chat has published, newest first, as { artifactId, title, path, updatedAt }. Archived ones are hidden unless archived is true (then ONLY the archived ones are listed). Use it to find stale pages before clearing them with patch_artifact_archive.',
       inputSchema: { archived: z.boolean().optional() },
     },
-    async (args) =>
-      run(contract.artifactList, { body: definedOnly({ callerChatId: caller.chatId, ...args }) }),
+    async (args) => run(contract.artifactList, { body: definedOnly({ ...args }) }),
   );
 
   server.registerTool(
@@ -51,7 +49,7 @@ export function registerArtifacts(ctx: ToolCtx): void {
     },
     async (args) =>
       run(contract.artifactArchive, {
-        body: definedOnly({ ...args, callerChatId: caller.chatId }),
+        body: definedOnly({ ...args }),
       }),
   );
 }

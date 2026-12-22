@@ -1,11 +1,10 @@
 import { z } from 'zod';
 import { route } from './route.js';
 
-// `chatId` is baked from PATCH_CHAT_ID and carried to the tab; a browser tab is not scoped to
-// one chat's folder, so it is not checked against an existing chat.
+// The calling chat is carried to the tab it opens; a browser tab is not scoped to one chat's
+// folder, so it is not checked against an existing chat.
 const BrowserOpenBody = z
   .object({
-    chatId: z.string().min(1),
     url: z.string().min(1),
     profile: z.enum(['logged-in', 'logged-out']).optional(),
   })
@@ -13,7 +12,6 @@ const BrowserOpenBody = z
 
 const BrowserHandoffBody = z
   .object({
-    chatId: z.string().min(1),
     branchId: z.string().min(1).optional(),
     tabId: z.string().min(1),
     reason: z.string().min(1),
@@ -27,7 +25,6 @@ const BrowserTabIdBody = z.object({ tabId: z.string().min(1) }).strict();
 
 const BrowserMouseBody = z
   .object({
-    chatId: z.string().min(1),
     tabId: z.string().min(1),
     action: z.enum(['click', 'double_click', 'right_click', 'move', 'drag', 'scroll']),
     x: z.number().optional(),
@@ -41,7 +38,6 @@ const BrowserMouseBody = z
 
 const BrowserKeyBody = z
   .object({
-    chatId: z.string().min(1),
     tabId: z.string().min(1),
     keys: z.array(z.string().min(1)).min(1),
   })

@@ -25,6 +25,7 @@ export interface ControlDeps {
   lifecycle: Lifecycle;
   settings: HostSettings;
   localKey: ControlSocketDeps['localKey'];
+  chatTokenSecret: ControlSocketDeps['chatTokenSecret'];
   daemon: ControlSocketDeps['daemon'];
   emit: ControlSocketDeps['emitWire'];
   serverLink: ReturnType<typeof createServerLink>;
@@ -70,6 +71,7 @@ export async function assembleControl(d: ControlDeps) {
     }),
     daemon,
     localKey,
+    chatTokenSecret: d.chatTokenSecret,
     jobs,
     webhooks,
     host: localHostControls({

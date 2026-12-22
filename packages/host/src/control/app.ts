@@ -1,10 +1,9 @@
 // Loopback HTTP control plane for the host, on the Unix-domain socket at
-// ~/.patch/host.sock. One bearer key gates the whole socket (spec/02 § Control
-// IPC): the local CLI (`/chats/*`) and the cross-chat tool MCP child (`/internal/*`)
-// reach it the same way, as the same user on the same host.
+// ~/.patch/host.sock. Every route but `/healthz` needs a bearer that says who is
+// calling (spec/02 § Control IPC): `local.key` for the host user's own CLI, a
+// chat's token for that chat's tools and for the CLI run inside it.
 
-import { createHash, timingSafeEqual } from 'node:crypto';
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import type { HealthzResponse } from '@patch/wire';
 import { hostHealthz } from '@patch/wire/control';
 import { processLoopLag } from '@patch/wire/loop-lag';
@@ -15,6 +14,7 @@ import { registerArtifacts } from './artifacts.js';
 import { registerBackground } from './background.js';
 import { registerScreen } from './screen.js';
 import { registerBrowser } from './browser.js';
+import { callerFromBearer } from './caller.js';
 import { registerChats } from './chats.js';
 import { registerCrossChat } from './crossChat.js';
 import type { ControlDeps } from './deps.js';
@@ -62,32 +62,34 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
     }),
   );
 
-  function checkAuth(req: FastifyRequest): { ok: true } | { ok: false; reason: string } {
-    if (!deps.localKey) return { ok: false, reason: 'local-key not configured' };
-    const header = req.headers.authorization;
-    if (!header || !header.startsWith('Bearer ')) {
-      return { ok: false, reason: 'missing bearer' };
-    }
-    const provided = header.slice('Bearer '.length).trim();
-    const a = createHash('sha256').update(provided).digest();
-    const b = createHash('sha256').update(deps.localKey).digest();
-    return timingSafeEqual(a, b) ? { ok: true } : { ok: false, reason: 'bad key' };
-  }
-
   // The whole socket is gated, not just the CLI half: `/internal/*` spawns
   // chats, fires notifications and edits jobs with the host user's authority
   // (spec/10 § The authority of a turn). `/healthz` carries none and is what a
   // service manager probes.
+  app.decorateRequest('caller', undefined);
   app.addHook('onRequest', async (req, reply) => {
     if (req.url === '/healthz' || req.url.startsWith('/healthz?')) return;
-    const auth = checkAuth(req);
-    if (!auth.ok) {
+    const header = req.headers.authorization;
+    const bearer = header?.startsWith('Bearer ')
+      ? header.slice('Bearer '.length).trim()
+      : undefined;
+    const caller =
+      deps.localKey && bearer !== undefined
+        ? callerFromBearer(bearer, { localKey: deps.localKey, secret: deps.chatTokenSecret })
+        : undefined;
+    if (!caller) {
+      const reason = !deps.localKey
+        ? 'local-key not configured'
+        : bearer === undefined
+          ? 'missing bearer'
+          : 'bad key';
       req.log.warn(
-        { url: req.url, method: req.method, reason: auth.reason },
+        { url: req.url, method: req.method, reason },
         'control-ipc: refused unauthenticated call',
       );
-      return reply.code(401).send({ error: auth.reason });
+      return reply.code(401).send({ error: reason });
     }
+    req.caller = caller;
   });
 
   registerChats(app, kit, deps);

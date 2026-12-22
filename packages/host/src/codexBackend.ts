@@ -55,7 +55,14 @@ export function codexMcpServers(
   if (!opts.mcpServer) return undefined;
   const servers: Record<string, RpcObject> = opts.patchMcpOff
     ? {}
-    : { patch: { ...opts.mcpServer, enabled: true } };
+    : {
+        patch: {
+          ...opts.mcpServer,
+          // Codex starts an MCP server with a short list of its own variables; this names one more to pass on.
+          env_vars: ['PATCH_CHAT_TOKEN'],
+          enabled: true,
+        },
+      };
   for (const s of opts.extraMcpServers ?? []) {
     servers[s.name] =
       'url' in s
@@ -145,10 +152,12 @@ export class CodexBackend implements SdkBackend {
       : runner?.durable.attaching
         ? opts.durableTurn?.accountId
         : await this.chosenAccount(opts);
+    const chatEnv: Record<string, string> =
+      opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {};
     const client =
       accountId === undefined
-        ? await this.accounts.endpointProcessClient(endpoint!.env, runner)
-        : await this.accounts.processClient(accountId, runner);
+        ? await this.accounts.endpointProcessClient({ ...endpoint!.env, ...chatEnv }, runner)
+        : await this.accounts.processClient(accountId, runner, chatEnv);
     try {
       const thread = runner?.durable.attaching
         ? { id: runner.recovered!.threadId!, path: runner.recovered!.threadPath }

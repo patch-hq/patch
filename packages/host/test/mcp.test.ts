@@ -8,10 +8,10 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { udsRequest, runPatchToolsServerStdio } from '../src/mcp.js';
+import { testChatToken } from './helpers/controlDeps.js';
 
 // The socket is gated as a whole (spec/02 § Control IPC): the MCP child
 // presents the host's local key as a Bearer on every call.
-const LOCAL_KEY = 'local-secret';
 
 describe('udsRequest — raw UDS transport edge cases', () => {
   it('resolves undefined for a 200 with an empty body', async () => {
@@ -51,55 +51,30 @@ describe('udsRequest — raw UDS transport edge cases', () => {
 });
 
 describe('runPatchToolsServerStdio', () => {
-  const savedEnv: Record<string, string | undefined> = {
-    PATCH_CHAT_ID: process.env['PATCH_CHAT_ID'],
-    PATCH_HOST_SOCKET: process.env['PATCH_HOST_SOCKET'],
-    PATCH_HOST_LOCAL_KEY: process.env['PATCH_HOST_LOCAL_KEY'],
-  };
+  const NAMES = ['PATCH_HOST_SOCKET', 'PATCH_CHAT_TOKEN'] as const;
+  const savedEnv = Object.fromEntries(NAMES.map((n) => [n, process.env[n]]));
 
   beforeEach(() => {
-    // The host always sets this for the children it starts; the individual
-    // cases below override it to assert the missing-var failures.
-    process.env['PATCH_HOST_LOCAL_KEY'] = LOCAL_KEY;
+    process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
+    process.env['PATCH_CHAT_TOKEN'] = testChatToken('some-chat');
   });
   afterEach(() => {
-    if (savedEnv['PATCH_HOST_LOCAL_KEY'] === undefined) delete process.env['PATCH_HOST_LOCAL_KEY'];
-    else process.env['PATCH_HOST_LOCAL_KEY'] = savedEnv['PATCH_HOST_LOCAL_KEY'];
-  });
-
-  // A child with no key was not started by a host, and every call it made
-  // would be refused. Failing here puts the reason where it is legible.
-  it('throws when PATCH_HOST_LOCAL_KEY is missing (NO FALLBACK)', async () => {
-    process.env['PATCH_CHAT_ID'] = 'some-chat';
-    process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
-    delete process.env['PATCH_HOST_LOCAL_KEY'];
-    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_LOCAL_KEY/);
-  });
-
-  it('throws when PATCH_CHAT_ID is missing (NO FALLBACK)', async () => {
-    delete process.env['PATCH_CHAT_ID'];
-    process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
-    try {
-      await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_CHAT_ID/);
-    } finally {
-      if (savedEnv['PATCH_CHAT_ID'] === undefined) delete process.env['PATCH_CHAT_ID'];
-      else process.env['PATCH_CHAT_ID'] = savedEnv['PATCH_CHAT_ID'];
-      if (savedEnv['PATCH_HOST_SOCKET'] === undefined) delete process.env['PATCH_HOST_SOCKET'];
-      else process.env['PATCH_HOST_SOCKET'] = savedEnv['PATCH_HOST_SOCKET'];
+    for (const n of NAMES) {
+      if (savedEnv[n] === undefined) delete process.env[n];
+      else process.env[n] = savedEnv[n];
     }
+  });
+
+  // A child with no token was not started inside a chat's agent, and every
+  // call it made would be refused. Failing here puts the reason where it is legible.
+  it('throws when PATCH_CHAT_TOKEN is missing (NO FALLBACK)', async () => {
+    delete process.env['PATCH_CHAT_TOKEN'];
+    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_CHAT_TOKEN/);
   });
 
   it('throws when the host socket env is missing (NO FALLBACK)', async () => {
-    process.env['PATCH_CHAT_ID'] = 'some-chat';
     delete process.env['PATCH_HOST_SOCKET'];
-    try {
-      await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_SOCKET/);
-    } finally {
-      if (savedEnv['PATCH_CHAT_ID'] === undefined) delete process.env['PATCH_CHAT_ID'];
-      else process.env['PATCH_CHAT_ID'] = savedEnv['PATCH_CHAT_ID'];
-      if (savedEnv['PATCH_HOST_SOCKET'] === undefined) delete process.env['PATCH_HOST_SOCKET'];
-      else process.env['PATCH_HOST_SOCKET'] = savedEnv['PATCH_HOST_SOCKET'];
-    }
+    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_SOCKET/);
   });
 
   it('builds the server and connects a stdio transport when both env vars are set', async () => {
@@ -117,7 +92,6 @@ describe('runPatchToolsServerStdio', () => {
     const closeSpy = vi
       .spyOn(StdioServerTransport.prototype, 'close')
       .mockImplementation(async () => undefined);
-    process.env['PATCH_CHAT_ID'] = 'chat-stdio-test';
     // The server asks the host for the user's tool-description edits as it starts.
     const home = mkdtempSync(join(tmpdir(), 'patch-mcp-stdio-'));
     const socketPath = join(home, 'host.sock');
@@ -138,10 +112,6 @@ describe('runPatchToolsServerStdio', () => {
       rmSync(home, { recursive: true, force: true });
       startSpy.mockRestore();
       closeSpy.mockRestore();
-      if (savedEnv['PATCH_CHAT_ID'] === undefined) delete process.env['PATCH_CHAT_ID'];
-      else process.env['PATCH_CHAT_ID'] = savedEnv['PATCH_CHAT_ID'];
-      if (savedEnv['PATCH_HOST_SOCKET'] === undefined) delete process.env['PATCH_HOST_SOCKET'];
-      else process.env['PATCH_HOST_SOCKET'] = savedEnv['PATCH_HOST_SOCKET'];
     }
   });
 });

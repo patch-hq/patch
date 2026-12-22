@@ -81,9 +81,8 @@ export function registerManageCommands(program: Command): void {
           const t = getTransport(opts);
           const id = await resolveChatId(t, rawId);
           if (t.kind === 'uds') {
-            const res = await t.call(sendTo, {
-              body: { chatId: id, message, callerChatId: requireCallerChat('send') },
-            });
+            requireCallerChat('send');
+            const res = await t.call(sendTo, { body: { chatId: id, message } });
             if (opts.json) emitJson(res);
             else emitText('queued');
           } else {
@@ -119,8 +118,7 @@ export function registerManageCommands(program: Command): void {
             t.kind === 'uds'
               ? await t.call(history, {
                   params: { id },
-                  // callerChatId lets the host relay a chat owned by another host.
-                  query: { ...(from !== undefined ? { fromSeq: from } : {}), callerChatId: 'cli' },
+                  query: from !== undefined ? { fromSeq: from } : {},
                 })
               : await t.get<{ events: unknown[]; nextFromSeq?: number }>(
                   `/api/chats/${encodeURIComponent(id)}/history${from !== undefined ? `?since=${from}` : ''}`,

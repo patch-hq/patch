@@ -39,6 +39,8 @@ import { generateUserKeypair, mintDaemonKey, mintSurfaceCredential } from '@patc
 import { WireTestClient } from '@patch/wire/test-client';
 import { EVENT_SCHEMAS, type WireEvent } from '@patch/wire';
 import { Registry } from '../../src/registry.js';
+import { chatToken } from '../../../host/src/control/caller.js';
+import { chatTokenSecret } from '../../../host/src/localKey.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../../..');
@@ -778,13 +780,14 @@ export class RealStack {
       .map((l) => l.replace(/"hostname":"[^"]*",?/, '').slice(0, 300));
   }
 
-  /** A request to the host's own control socket (what a turn's tools use), as the host's local user. */
+  /** A request to the host's own control socket, as the tools of one chat's turn make it. */
   hostControl<T = unknown>(
+    chatId: string,
     method: string,
     path: string,
     body?: unknown,
   ): Promise<{ status: number; body: T }> {
-    const key = readFileSync(join(this.hostHome, 'local.key'), 'utf8').trim();
+    const key = chatToken(chatTokenSecret(this.hostHome), chatId);
     return new Promise((resolveP, reject) => {
       const req = httpRequest(
         {

@@ -68,7 +68,6 @@ test('archived filter: the host socket takes scope, REST takes archived, junk is
       return { chats: [] };
     },
   } as never;
-  delete process.env['PATCH_CHAT_ID'];
   await listAccountChats(uds, 'only');
   await listAccountChats(uds, 'include');
   await listAccountChats(rest, 'only');

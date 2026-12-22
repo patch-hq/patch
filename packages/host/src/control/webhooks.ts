@@ -3,6 +3,7 @@ import type { PatchWebhooksOp } from '@patch/wire';
 import { WEBHOOK_ROUTES, type webhookList } from '@patch/wire/control';
 import type { Daemon } from '../chatRunner.js';
 import { WebhooksError, type WebhooksClient } from '../webhooksRemote.js';
+import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -37,8 +38,8 @@ export function registerWebhooks(app: FastifyInstance, kit: RouteKit, deps: Webh
     PatchWebhooksOp,
     typeof webhookList,
   ][]) {
-    kit.route(app, def, async ({ body }) => {
-      const { chatId, ...args } = body;
+    kit.route(app, def, async ({ body: args, req }) => {
+      const chatId = callerChat(req);
       let result: unknown;
       try {
         result = await deps.webhooks.call(op, chatId, args);

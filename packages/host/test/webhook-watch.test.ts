@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -41,9 +41,8 @@ describe('webhook watches', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/webhook-watch',
-        headers: AUTH,
+        headers: chatAuth('c1'),
         payload: {
-          chatId: 'c1',
           filter: "payload.from = 'anvesh'",
           for: '2h',
           message: 'Anvesh wrote',
@@ -86,8 +85,8 @@ describe('webhook watches', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/webhook-watch',
-        headers: AUTH,
-        payload: { chatId: 'c1', jobId: 'j_src' },
+        headers: chatAuth('c1'),
+        payload: { jobId: 'j_src' },
       });
       expect(res.statusCode).toBe(400);
     } finally {
@@ -106,8 +105,8 @@ describe('webhook watches', () => {
         const res = await app.inject({
           method: 'POST',
           url: '/internal/webhook-watch',
-          headers: AUTH,
-          payload: { chatId: 'c1', ...payload },
+          headers: chatAuth('c1'),
+          payload: { ...payload },
         });
         expect(res.statusCode).toBe(400);
       }
@@ -124,16 +123,16 @@ describe('webhook watches', () => {
           await app.inject({
             method: 'POST',
             url: '/internal/webhook-watch',
-            headers: AUTH,
-            payload: { chatId },
+            headers: chatAuth(chatId),
+            payload: {},
           })
         ).json() as { id: string };
       const mine = await make('c1');
       const theirs = await make('c2');
       const list = await app.inject({
         method: 'GET',
-        url: '/internal/webhook-watch?chatId=c1',
-        headers: AUTH,
+        url: '/internal/webhook-watch',
+        headers: chatAuth('c1'),
       });
       expect((list.json() as { watches: { id: string }[] }).watches.map((w) => w.id)).toEqual([
         mine.id,
@@ -141,16 +140,16 @@ describe('webhook watches', () => {
       const other = await app.inject({
         method: 'POST',
         url: '/internal/webhook-watch/cancel',
-        headers: AUTH,
-        payload: { chatId: 'c1', id: theirs.id },
+        headers: chatAuth('c1'),
+        payload: { id: theirs.id },
       });
       expect(other.statusCode).toBe(404);
       expect(jobs.get(theirs.id)).not.toBeNull();
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/webhook-watch/cancel',
-        headers: AUTH,
-        payload: { chatId: 'c1', id: mine.id },
+        headers: chatAuth('c1'),
+        payload: { id: mine.id },
       });
       expect(ok.statusCode).toBe(200);
       expect(jobs.get(mine.id)).toBeNull();

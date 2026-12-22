@@ -78,15 +78,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "until"
     ],
     "message": "Expected number, received nan"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -107,20 +98,9 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/delegate": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "delegates": [],
     },
-    "status": 400,
+    "status": 200,
   },
   "GET /internal/diag/link": {
     "body": {
@@ -151,10 +131,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/goal": {
     "body": {
-      "error": "invalid_input",
-      "message": "chatId is required",
+      "error": "chat_not_found",
+      "message": "no chat c1",
     },
-    "status": 400,
+    "status": 404,
   },
   "GET /internal/history/x": {
     "body": {
@@ -209,15 +189,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "query"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -229,10 +200,9 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/watch": {
     "body": {
-      "error": "invalid_input",
-      "message": "chatId is required",
+      "tasks": [],
     },
-    "status": 400,
+    "status": 200,
   },
   "GET /internal/watch/t1": {
     "body": {
@@ -429,15 +399,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "path"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -455,15 +416,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "path"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -501,15 +453,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "tabId"
     ],
     "message": "Required"
@@ -534,15 +477,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "tabId"
@@ -561,11 +495,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -573,20 +508,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "POST /internal/call empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "error": "chat_not_found",
+      "message": "chat not found: c1",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /internal/call junk": {
     "body": {
@@ -600,15 +525,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "chatId"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -635,15 +551,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "cards"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -663,15 +570,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "message": "Required"
   },
   {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
-  {
     "code": "unrecognized_keys",
     "keys": [
       "chatId",
@@ -687,34 +585,15 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "POST /internal/decisions empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "error": "chat_not_found",
+      "message": "chat not found: c1",
     },
-    "status": 400,
+    "status": 404,
   },
   "POST /internal/decisions junk": {
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "unrecognized_keys",
     "keys": [
@@ -738,15 +617,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "prompt"
     ],
     "message": "Required"
@@ -762,15 +632,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "prompt"
@@ -780,11 +641,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -794,15 +656,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "invalid_type",
     "expected": "string",
@@ -832,15 +685,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "id"
@@ -859,11 +703,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -873,15 +718,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "invalid_type",
     "expected": "string",
@@ -902,15 +738,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "id"
@@ -920,11 +747,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -1075,20 +903,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "POST /internal/end_call empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "ended": false,
+      "ok": true,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/end_call junk": {
     "body": {
@@ -1102,15 +920,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "chatId"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -1131,15 +940,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "message": "[
   {
     "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
     "expected": "array",
     "received": "undefined",
     "path": [
@@ -1157,15 +957,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "message": "[
   {
     "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
     "expected": "array",
     "received": "undefined",
     "path": [
@@ -1176,11 +967,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -1474,15 +1266,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "file_path"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -1498,15 +1281,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "received": "undefined",
     "path": [
       "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -1566,15 +1340,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "message"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -1590,15 +1355,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "received": "undefined",
     "path": [
       "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -1628,15 +1384,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "op"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -1652,15 +1399,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "code": "invalid_type",
     "path": [
       "op"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -1713,15 +1451,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "body"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -1746,15 +1475,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "received": "undefined",
     "path": [
       "body"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -1825,15 +1545,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "branchId"
     ],
     "message": "Required"
@@ -1849,15 +1560,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "branchId"
@@ -1867,11 +1569,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -1898,15 +1601,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "message"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -1931,15 +1625,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "received": "undefined",
     "path": [
       "message"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -2026,15 +1711,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "chat"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -2061,15 +1737,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "chatId"
     ],
     "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   },
   {
     "code": "unrecognized_keys",
@@ -2140,15 +1807,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
       "file_path"
     ],
     "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
-    ],
-    "message": "Required"
   }
 ]",
     },
@@ -2164,15 +1822,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "received": "undefined",
     "path": [
       "file_path"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "callerChatId"
     ],
     "message": "Required"
   },
@@ -2199,15 +1848,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
     "expected": "string",
     "received": "undefined",
     "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
       "message"
     ],
     "message": "Required"
@@ -2223,15 +1863,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "message"
@@ -2241,11 +1872,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -2253,103 +1885,36 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "POST /internal/wake/cancel empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "cancelled": false,
+      "ok": true,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/wake/cancel junk": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
+      "cancelled": false,
+      "ok": true,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/wake/status empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "ok": true,
+      "pending": null,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/wake/status junk": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
+      "ok": true,
+      "pending": null,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/watch empty": {
     "body": {
       "error": "invalid_input",
       "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  },
   {
     "code": "invalid_type",
     "expected": "string",
@@ -2388,15 +1953,6 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "invalid_type",
     "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "invalid_type",
-    "expected": "string",
     "received": "undefined",
     "path": [
       "command"
@@ -2424,11 +1980,12 @@ exports[`control route table > a wired host answers every route the same way 1`]
   {
     "code": "unrecognized_keys",
     "keys": [
+      "chatId",
       "path",
       "unknownField"
     ],
     "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
+    "message": "Unrecognized key(s) in object: 'chatId', 'path', 'unknownField'"
   }
 ]",
     },
@@ -2436,46 +1993,17 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "POST /internal/watch/t1/stop empty": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "undefined",
-    "path": [
-      "chatId"
-    ],
-    "message": "Required"
-  }
-]",
+      "ok": true,
+      "stopped": false,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /internal/watch/t1/stop junk": {
     "body": {
-      "error": "invalid_input",
-      "message": "[
-  {
-    "code": "invalid_type",
-    "expected": "string",
-    "received": "number",
-    "path": [
-      "chatId"
-    ],
-    "message": "Expected string, received number"
-  },
-  {
-    "code": "unrecognized_keys",
-    "keys": [
-      "path",
-      "unknownField"
-    ],
-    "path": [],
-    "message": "Unrecognized key(s) in object: 'path', 'unknownField'"
-  }
-]",
+      "ok": true,
+      "stopped": false,
     },
-    "status": 400,
+    "status": 200,
   },
   "POST /server-api empty": {
     "body": {
@@ -2729,11 +2257,11 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"chat_not_found","message":"chat not found: nope"}",
     "status": 404,
   },
-  "13 GET /internal/goal?chatId=<chat>": {
+  "13 GET /internal/goal": {
     "body": "{"ok":true,"goalSet":{"goals":[{"id":"<uuid>","title":"g","instructions":"","items":[],"judgeChatId":null,"complete":false}],"current":0,"startedAt":N,"lastCheck":null,"phase":"working"}}",
     "status": 200,
   },
-  "14 GET /internal/goal?chatId=nope": {
+  "14 GET /internal/goal": {
     "body": "{"error":"chat_not_found","message":"no chat nope"}",
     "status": 404,
   },
@@ -2745,15 +2273,15 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"chat_not_found","message":"chat not found: nope"}",
     "status": 404,
   },
-  "17 GET /internal/watch/t1/output?chatId=<chat>&tail=-1": {
+  "17 GET /internal/watch/t1/output?tail=-1": {
     "body": "{"error":"invalid_input","message":"tail must be a non-negative integer"}",
     "status": 400,
   },
-  "18 GET /internal/watch/t1/output?chatId=<chat>": {
+  "18 GET /internal/watch/t1/output": {
     "body": "{"error":"task_not_found","message":"patch_watch_output: no such task t1"}",
     "status": 404,
   },
-  "19 GET /internal/delegate?chatId=<chat>": {
+  "19 GET /internal/delegate": {
     "body": "{"delegates":[]}",
     "status": 200,
   },
@@ -2797,7 +2325,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"invalid_input","message":"[\\n  {\\n    \\"code\\": \\"invalid_type\\",\\n    \\"expected\\": \\"number\\",\\n    \\"received\\": \\"nan\\",\\n    \\"path\\": [\\n      \\"limit\\"\\n    ],\\n    \\"message\\": \\"Expected number, received nan\\"\\n  }\\n]"}",
     "status": 400,
   },
-  "29 GET /internal/search-chats?callerChatId=<chat>&query=q": {
+  "29 GET /internal/search-chats?query=q": {
     "body": "{"results":[{"chatId":"c"}]}",
     "status": 200,
   },
@@ -2805,7 +2333,7 @@ exports[`control route table > a wired host answers the routes with real handler
     "body": "{"error":"refused","message":"chat <chat> has no branch b"}",
     "status": 409,
   },
-  "30 GET /internal/activity?callerChatId=<chat>": {
+  "30 GET /internal/activity": {
     "body": "{"error":"invalid_input","message":"[\\n  {\\n    \\"code\\": \\"invalid_type\\",\\n    \\"expected\\": \\"number\\",\\n    \\"received\\": \\"nan\\",\\n    \\"path\\": [\\n      \\"since\\"\\n    ],\\n    \\"message\\": \\"Expected number, received nan\\"\\n  },\\n  {\\n    \\"code\\": \\"invalid_type\\",\\n    \\"expected\\": \\"number\\",\\n    \\"received\\": \\"nan\\",\\n    \\"path\\": [\\n      \\"until\\"\\n    ],\\n    \\"message\\": \\"Expected number, received nan\\"\\n  }\\n]"}",
     "status": 400,
   },

@@ -37,6 +37,7 @@ Env overrides:
 | `PATCH_SERVER_URL`     | Server base URL (overrides `config.serverUrl`)  |
 | `PATCH_HOST_SOCKET`    | Force a UDS path (else `~/.patch/host.sock`)    |
 | `PATCH_HOST_LOCAL_KEY` | Bearer key for host UDS endpoints               |
+| `PATCH_CHAT_TOKEN`     | Set by the host inside a chat: call as the chat |
 | `PATCH_HOST_START_CMD` | Command for `patch host start`                  |
 | `PATCH_HOST_STOP_CMD`  | Command for `patch host stop`                   |
 

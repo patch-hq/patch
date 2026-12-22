@@ -16,6 +16,7 @@ import { decide, decisions, offerFeature } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
 import { artifactIdFor, readViewFile, type PublishArtifact } from '../artifacts.js';
 import type { Daemon } from '../chatRunner.js';
+import { callerChat } from './caller.js';
 import { linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -46,7 +47,8 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
     return state;
   };
 
-  kit.route(app, decide, async ({ body: { cards, callerChatId } }) => {
+  kit.route(app, decide, async ({ body: { cards }, req }) => {
+    const callerChatId = callerChat(req);
     limit(`decide:${callerChatId}`);
     const state = chatOrRefuse(callerChatId);
 
@@ -127,7 +129,8 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
     return { ok: true, ids };
   });
 
-  kit.route(app, offerFeature, ({ body: { feature, reason, callerChatId } }) => {
+  kit.route(app, offerFeature, ({ body: { feature, reason }, req }) => {
+    const callerChatId = callerChat(req);
     limit(`offer:${callerChatId}`);
     chatOrRefuse(callerChatId);
     if (featureOn(feature)) return { ok: true, alreadyOn: true };
@@ -147,7 +150,8 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
     return { ok: true, id };
   });
 
-  kit.route(app, decisions, async ({ body: { withdraw, callerChatId } }) => {
+  kit.route(app, decisions, async ({ body: { withdraw }, req }) => {
+    const callerChatId = callerChat(req);
     chatOrRefuse(callerChatId);
     const notOpen = withdraw?.length ? daemon.decisions.withdraw(callerChatId, withdraw) : [];
     const list = daemon.decisions

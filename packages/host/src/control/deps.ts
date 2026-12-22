@@ -20,12 +20,13 @@ export interface AppDeps {
   /** Where routine request lines go instead of the main log. */
   accessLog?: { path: string; logger: import('pino').Logger };
   /**
-   * The bearer key gating EVERY route on this socket except `/healthz`
-   * (spec/02 § Control IPC). Minted by the host on each start and written to
-   * `~/.patch/local.key`; the CLI reads that file and the MCP child is handed
-   * the value in its environment.
+   * The host caller's bearer (spec/02 § Control IPC): minted by the host on each
+   * start and written to `~/.patch/local.key`, where the CLI in a person's
+   * terminal reads it.
    */
   localKey: string;
+  /** What each chat's token is derived from (`caller.ts`). */
+  chatTokenSecret: Buffer;
   /** Test hook for the rate limiter. */
   rateLimiter?: RateLimiter;
 }

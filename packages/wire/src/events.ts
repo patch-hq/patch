@@ -2924,7 +2924,7 @@ export const SharedSettings = z
     /** Getting started steps the person dropped with their own ×. Per account, so a step dropped on one device stays dropped on the rest. `introDismissed` hides the whole card. */
     guideStepsDismissed: z.array(z.string().min(1).max(40)).max(32).default([]),
     // ---- server-acted preferences ----
-    /** Whether an agent may snooze another chat (`patch_snooze`). Off until the person allows it; an agent cannot switch it on. */
+    /** Whether an agent may act beyond its own lineage and folder: reach a chat it did not start and that did not start it, start a chat outside its folder or on another computer, read another computer's log. Off until a person allows it on a surface; an agent cannot switch it on. */
     agentsControlChats: z.boolean().default(false),
     /** Public metadata served at `/agent` for this deployment's Web Bot Auth identity. */
     agentIdentity: z
@@ -7580,6 +7580,8 @@ export const PatchActivityResponseEvent = z
   .object({
     type: z.literal('patch.activity.response'),
     sourceChatId: z.string().min(1),
+    /** Set when the server refused the read; the lists are then empty. */
+    error: z.object({ code: ChatErrorCode, message: z.string() }).strict().optional(),
     messages: z.array(ActivityMessage),
     messagesTruncated: z.boolean(),
     nextMessagesCursor: z.number().int().nonnegative().optional(),

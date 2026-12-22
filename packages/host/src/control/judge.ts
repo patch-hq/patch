@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { judgeRead, judgeSearch, judgeStatus } from '@patch/wire/control';
 import type { Daemon } from '../chatRunner.js';
+import { callerChat } from './caller.js';
 import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -21,18 +22,21 @@ export function registerJudge(app: FastifyInstance, kit: RouteKit, deps: JudgeDe
     return parent;
   };
 
-  kit.route(app, judgeSearch, ({ body }) => ({
-    ok: true,
-    ...daemon.goals.reads.search(body.chatId, judged(body.chatId), body.query),
-  }));
+  kit.route(app, judgeSearch, ({ body, req }) => {
+    const judge = callerChat(req);
+    return { ok: true, ...daemon.goals.reads.search(judge, judged(judge), body.query) };
+  });
 
-  kit.route(app, judgeRead, ({ body }) => ({
-    ok: true,
-    ...daemon.goals.reads.read(body.chatId, judged(body.chatId), body.fromSeq, body.limit),
-  }));
+  kit.route(app, judgeRead, ({ body, req }) => {
+    const judge = callerChat(req);
+    return {
+      ok: true,
+      ...daemon.goals.reads.read(judge, judged(judge), body.fromSeq, body.limit),
+    };
+  });
 
-  kit.route(app, judgeStatus, ({ query }) => ({
+  kit.route(app, judgeStatus, ({ req }) => ({
     ok: true,
-    ...daemon.goals.reads.status(judged(query.chatId)),
+    ...daemon.goals.reads.status(judged(callerChat(req))),
   }));
 }

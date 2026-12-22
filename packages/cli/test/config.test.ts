@@ -62,7 +62,7 @@ test('loadConfig: socket and key defaults when a server URL is set', () => {
     process.env.PATCH_SERVER_URL = 'https://x.example';
     const c = loadConfig();
     assert.equal(c.hostSocket, null);
-    assert.equal(c.daemonLocalKey, null);
+    assert.equal(c.hostBearer, null);
     assert.deepEqual(c.defaultFlags, []);
   });
 });

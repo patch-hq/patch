@@ -3,7 +3,7 @@ import * as contract from '@patch/wire/control';
 import { definedOnly, type ToolCtx } from './ctx.js';
 
 export function registerSpawn(ctx: ToolCtx): void {
-  const { server, run, caller } = ctx;
+  const { server, run } = ctx;
 
   server.registerTool(
     'patch_spawn',
@@ -33,7 +33,6 @@ export function registerSpawn(ctx: ToolCtx): void {
         return await run(contract.spawn, {
           body: definedOnly({
             folder,
-            callerChatId: caller.chatId,
             goal,
             host,
             account,

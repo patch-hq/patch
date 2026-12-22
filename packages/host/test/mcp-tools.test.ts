@@ -13,7 +13,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { Daemon } from '../src/chatRunner.js';
 import { buildControl } from '../src/control/app.js';
-import { testControlDeps } from './helpers/controlDeps.js';
+import { chatToken } from '../src/control/caller.js';
+import { testControlDeps, testChatToken, chatAuth } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
@@ -75,8 +76,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
 
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-1',
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken('caller-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '0.0.0' });
@@ -88,26 +88,21 @@ describe('patch-tools MCP server — full client round-trip', () => {
     await app?.close();
   });
 
-  it('follows a rotated host key when localKey is a function (host restart)', async () => {
-    let current = 'stale-key';
+  it('is refused, and says so, with a token this host did not issue', async () => {
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-1',
-      localKey: () => current,
+      chatToken: chatToken(Buffer.alloc(32, 1), 'caller-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     const c = new Client({ name: 'test', version: '0.0.0' });
     await Promise.all([server.connect(serverT), c.connect(clientT)]);
     try {
-      const stale = (await c.callTool({ name: 'patch_list_chats', arguments: {} })) as {
+      const res = (await c.callTool({ name: 'patch_list_chats', arguments: {} })) as {
         isError?: boolean;
+        content: { text: string }[];
       };
-      expect(stale.isError).toBe(true);
-      current = LOCAL_KEY;
-      const fresh = (await c.callTool({ name: 'patch_list_chats', arguments: {} })) as {
-        isError?: boolean;
-      };
-      expect(fresh.isError).toBeFalsy();
+      expect(res.isError).toBe(true);
+      expect(res.content[0]!.text).toContain('401');
     } finally {
       await c.close();
     }
@@ -190,7 +185,6 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_wake_status',
         'patch_end_call',
         'patch_experimental_list',
-        'patch_experimental_set',
         'patch_hosts',
         'patch_manager',
         'patch_switch_call',
@@ -354,8 +348,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     const id = await daemon.spawner.spawn({ folder });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: id,
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken(id),
     });
     const [ct, st] = InMemoryTransport.createLinkedPair();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -545,8 +538,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     const parentId = await daemon.spawner.spawn({ folder });
     const server4 = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: parentId,
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken(parentId),
     });
     const [ct4, st4] = InMemoryTransport.createLinkedPair();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -575,8 +567,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
     const notifyCallerId = await daemon.spawner.spawn({ folder });
     const server3 = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: notifyCallerId,
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken(notifyCallerId),
     });
     const [ct3, st3] = InMemoryTransport.createLinkedPair();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -725,8 +716,7 @@ describe('patch_activity — full MCP round-trip with a configured getActivity',
 
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-activity-1',
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken('caller-activity-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '0.0.0' });
@@ -858,8 +848,7 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-search-1',
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken('caller-search-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '0.0.0' });
@@ -896,8 +885,8 @@ describe('patch_search_chats — full MCP round-trip with a configured searchAcc
     );
     const r = await bare.inject({
       method: 'GET',
-      url: '/internal/search-chats?callerChatId=c&query=x',
-      headers: { authorization: `Bearer ${LOCAL_KEY}` },
+      url: '/internal/search-chats?query=x',
+      headers: chatAuth('c'),
     });
     expect(r.statusCode).toBe(502);
     expect(r.json().error).toBe('search_unavailable');
@@ -938,8 +927,7 @@ describe('timer tools — full MCP round-trip through the shared timers request'
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-timer-1',
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken('caller-timer-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '0.0.0' });
@@ -1025,8 +1013,7 @@ describe('screen tools — full MCP round-trip through the shared screens reques
     await app.listen({ path: socketPath });
     const server = buildPatchToolsServer({
       hostSocketPath: socketPath,
-      chatId: 'caller-screen-1',
-      localKey: LOCAL_KEY,
+      chatToken: testChatToken('caller-screen-1'),
     });
     const [clientT, serverT] = InMemoryTransport.createLinkedPair();
     client = new Client({ name: 'test', version: '0.0.0' });

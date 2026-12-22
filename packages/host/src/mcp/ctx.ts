@@ -5,12 +5,12 @@ export const CHAT_ID_PARAM = "The target chat's id (from patch_list_chats).";
 
 type TextResult = { content: { type: 'text'; text: string }[] };
 
-/** What every tool file is given: the server to register on, who is calling, and the way to reach the host. */
+/** What every tool file is given: the server to register on and the way to reach the host as its chat. */
 export interface ToolCtx {
   server: McpServer;
-  /** The chat this process serves, and the side branch of its turn (spec/04 § Branching), if any. */
-  caller: { chatId: string; branchId?: string };
-  /** Calls a control route on the host, retrying what is worth retrying. */
+  /** The side branch this chat's turn runs on (spec/04 § Branching), if any. */
+  branchId?: string;
+  /** Calls a control route on the host as this chat, retrying what is worth retrying. */
   call<D extends RouteDef>(entry: D, input: RouteInput<D>): Promise<RouteResult<D>>;
   /** `call`, answered as the tool result: the route's result as JSON text. */
   run<D extends RouteDef>(entry: D, input: RouteInput<D>): Promise<TextResult>;
