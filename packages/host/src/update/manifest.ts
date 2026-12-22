@@ -1,27 +1,32 @@
-// Asking the server whether a newer build is published for this host.
+// Asking the server what release it publishes and whether it is a newer build for this host.
 //
-// The server is the single channel a host gets its host from: the same manifest that feeds
-// a brand-new install feeds every existing host's update, so publishing a build is what
-// makes both see it.
+// The server is the single channel a host gets its host from, and it is not trusted: the
+// release it serves is read only through `verifyRelease`, against the project key this
+// build carries.
 
-import { fetchBounded, UPDATE_STEP_TIMEOUT_MS } from './fetch.js';
+import {
+  RELEASE_MANIFEST,
+  RELEASE_SIGNATURE,
+  ReleaseRefused,
+  checkReleaseIsNewer,
+  verifyRelease,
+  type ReleaseHost,
+  type ReleaseManifest,
+} from '@patch/auth';
+import { bounded, UPDATE_STEP_TIMEOUT_MS } from './fetch.js';
 
-export interface ManifestArtifact {
-  target: string;
-  file: string;
-  bytes: number;
-  sha256: string;
-  sig: string;
-  /** The voice component for this target (components.ts): its own tarball, same project signature. */
-  voice?: { file: string; bytes: number; sha256: string; sig: string };
+export interface ReleaseSource {
+  serverUrl: string;
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  /** The key a release must be signed by. Tests sign with their own; nothing else sets it. */
+  releasePublicKey?: string;
 }
 
-export interface HostManifest {
-  version: string;
-  gitSha: string;
-  builtAt: string;
-  signingPublicKey: string;
-  artifacts: ManifestArtifact[];
+/** A verified release newer than the running build, and this host's build in it. */
+export interface AvailableRelease {
+  manifest: ReleaseManifest;
+  host: ReleaseHost;
 }
 
 export interface UpdateCheck {
@@ -34,25 +39,35 @@ export interface UpdateCheck {
    * usually transient.
    */
   awaitingArtifact?: boolean;
-  /** The manifest, when a build is available: what to download is read from it, not asked for again. */
-  manifest?: HostManifest;
+  /** What to download, when a build is available. */
+  release?: AvailableRelease;
   /** Why no update is available / why the check could not be made. */
   reason: string;
-  /** The check could not be made at all (as against: made, and nothing newer). */
-  failed?: boolean;
+  /**
+   * The check gave no answer about what is published. `unreachable`: the server did not
+   * respond, so nothing is known. `refused`: it responded, and what it serves is not a
+   * release signed by the project key.
+   */
+  failed?: 'unreachable' | 'refused';
 }
 
-/** Compare dotted numeric versions; null when either side is not comparable. */
-export function compareVersions(a: string, b: string): number | null {
-  const pa = /^(\d+)\.(\d+)\.(\d+)/.exec(a);
-  const pb = /^(\d+)\.(\d+)\.(\d+)/.exec(b);
-  if (!pa || !pb) return null;
-  for (let i = 1; i <= 3; i += 1) {
-    const x = Number(pa[i]);
-    const y = Number(pb[i]);
-    if (x !== y) return x - y;
-  }
-  return 0;
+/** The release the server publishes, verified. Throws ReleaseRefused when it serves none that verifies. */
+export async function fetchRelease(source: ReleaseSource): Promise<ReleaseManifest> {
+  const get = async (name: string): Promise<Buffer> => {
+    const url = `${source.serverUrl.replace(/\/+$/, '')}/api/host/${name}`;
+    const res = await bounded(source.timeoutMs ?? UPDATE_STEP_TIMEOUT_MS, url, (signal) =>
+      (source.fetchImpl ?? fetch)(url, { signal }),
+    );
+    if (!res.ok) {
+      throw new ReleaseRefused(
+        `the server did not give ${name} (HTTP ${res.status}), so there is no signed release to install`,
+      );
+    }
+    return Buffer.from(await res.arrayBuffer());
+  };
+  const manifest = await get(RELEASE_MANIFEST);
+  const signature = await get(RELEASE_SIGNATURE);
+  return verifyRelease(manifest, signature.toString('utf8'), source.releasePublicKey);
 }
 
 /**
@@ -60,13 +75,9 @@ export function compareVersions(a: string, b: string): number | null {
  * built artifact has no target to match and no version to compare, so it reports "no
  * update" with that as the stated reason — never a silent false.
  */
-export async function checkForUpdate(opts: {
-  serverUrl: string;
-  currentVersion: string;
-  target: string | undefined;
-  fetchImpl?: typeof fetch;
-  timeoutMs?: number;
-}): Promise<UpdateCheck> {
+export async function checkForUpdate(
+  opts: ReleaseSource & { currentVersion: string; target: string | undefined },
+): Promise<UpdateCheck> {
   if (!opts.target) {
     return {
       available: false,
@@ -74,60 +85,39 @@ export async function checkForUpdate(opts: {
       reason: 'this host is not running from a built artifact, so it has no update target',
     };
   }
-  const f = opts.fetchImpl ?? fetch;
-  let manifest: HostManifest;
+  let manifest: ReleaseManifest;
   try {
-    const res = await fetchBounded(
-      f,
-      `${opts.serverUrl.replace(/\/+$/, '')}/api/host/host-latest.json`,
-      opts.timeoutMs ?? UPDATE_STEP_TIMEOUT_MS,
-    );
-    if (!res.ok) {
-      return {
-        available: false,
-        version: null,
-        failed: true,
-        reason: `the server has published no host manifest (HTTP ${res.status})`,
-      };
-    }
-    manifest = (await res.json()) as HostManifest;
+    manifest = await fetchRelease(opts);
   } catch (err) {
-    return {
-      available: false,
-      version: null,
-      failed: true,
-      reason: `could not reach the update channel: ${(err as Error).message}`,
-    };
+    return err instanceof ReleaseRefused
+      ? { available: false, version: null, failed: 'refused', reason: err.message }
+      : {
+          available: false,
+          version: null,
+          failed: 'unreachable',
+          reason: `could not reach the update channel: ${(err as Error).message}`,
+        };
   }
-  const artifact = manifest.artifacts?.find((a) => a.target === opts.target);
-  if (!artifact) {
-    const newer = compareVersions(manifest.version ?? '', opts.currentVersion);
-    return {
-      available: false,
-      version: manifest.version ?? null,
-      reason: `the published build has no artifact for ${opts.target}`,
-      ...(newer !== null && newer > 0 ? { awaitingArtifact: true } : {}),
-    };
+  const { version } = manifest;
+  try {
+    checkReleaseIsNewer(manifest, opts.currentVersion);
+  } catch (err) {
+    if (!(err instanceof ReleaseRefused)) throw err;
+    return { available: false, version, reason: err.message };
   }
-  const cmp = compareVersions(manifest.version, opts.currentVersion);
-  if (cmp === null) {
+  const host = manifest.hosts.find((h) => h.target === opts.target);
+  if (!host) {
     return {
       available: false,
-      version: manifest.version,
-      reason: `cannot compare published ${manifest.version} with running ${opts.currentVersion}`,
-    };
-  }
-  if (cmp <= 0) {
-    return {
-      available: false,
-      version: manifest.version,
-      reason: `running ${opts.currentVersion}; published ${manifest.version} is not newer`,
+      version,
+      awaitingArtifact: true,
+      reason: `release ${version} has no artifact for ${opts.target}`,
     };
   }
   return {
     available: true,
-    version: manifest.version,
-    manifest,
+    version,
+    release: { manifest, host },
     reason: 'a newer build is published',
   };
 }

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createServerInstaller } from '../src/server-move/installer.js';
+import { TEST_KEY, serving, sha256, signedRelease } from './update/helpers.js';
 
 describe('the server installer keeping the keys of a move', () => {
   it("hands them on stdin to the installed release's own `key import`, against the copy's folder", async () => {
@@ -53,5 +54,51 @@ describe('the server installer keeping the keys of a move', () => {
     await installer.importKeys({ home, dataDir: '/x', keys: { main: 'a2V5' } });
     expect(readFileSync(join(home, 'stdin'), 'utf8')).toBe('{"main":"a2V5"}');
     expect(readFileSync(join(home, 'args'), 'utf8').trim()).toBe('key import --data /x');
+  });
+
+  describe('the release it installs', () => {
+    const tarball = Buffer.from('the server release');
+    const files = (signedAs: Buffer) => ({
+      'patch-server.tar.gz': tarball,
+      ...signedRelease({
+        version: '1.1.10',
+        files: { 'patch-server.tar.gz': { bytes: signedAs.length, sha256: sha256(signedAs) } },
+        hosts: [],
+      }),
+    });
+    const prepare = (served: Record<string, Buffer>, ran: string[], asked: string[] = []) =>
+      createServerInstaller({
+        base: () => 'http://old',
+        fetchImpl: serving(served, asked),
+        releasePublicKey: TEST_KEY.publicKey,
+        exec: async (cmd) => {
+          ran.push(cmd);
+          throw new Error('stop after the check');
+        },
+      }).prepare({ home: mkdtempSync(join(tmpdir(), 'patch-move-home-')) });
+
+    it('unpacks a tarball the signed manifest names', async () => {
+      const ran: string[] = [];
+      await expect(prepare(files(tarball), ran)).rejects.toThrow('stop after the check');
+      expect(ran).toEqual(['tar']);
+    });
+
+    it('runs nothing from a tarball that is not the signed one, and never asks for a checksum file', async () => {
+      const ran: string[] = [];
+      const asked: string[] = [];
+      await expect(prepare(files(Buffer.from('another')), ran, asked)).rejects.toThrow(
+        /patch-server\.tar\.gz does not match release 1\.1\.10/,
+      );
+      expect(ran).toEqual([]);
+      expect(asked).not.toContain('patch-server.tar.gz.sha256');
+    });
+
+    it('runs nothing when the old server has no signed release', async () => {
+      const ran: string[] = [];
+      await expect(prepare({ 'patch-server.tar.gz': tarball }, ran)).rejects.toThrow(
+        /no signed release to install/,
+      );
+      expect(ran).toEqual([]);
+    });
   });
 });

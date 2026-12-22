@@ -1,8 +1,8 @@
 // `patch-server credential --label <name> [--out <file>]` — a surface
 // credential for something on this machine (a scheduled check, an agent driving
 // the web app), issued by the RUNNING server without approval from another
-// device (spec/10 § Local credentials). Reading the data folder's
-// local-admin.token is the proof. Same label again renews the same device.
+// device (spec/10 § Local credentials). Reading the server's local-admin secret
+// out of its sealed store is the proof. Same label again renews the same device.
 //
 // Run through the launcher, which loads server.env, so PORT and the data
 // directory are the running server's own.
@@ -33,10 +33,13 @@ function post(
 ): Promise<{ status: number; json: Record<string, unknown> }> {
   const socketPath = process.env['PATCH_SOCKET'];
   const port = Number(process.env['PORT'] ?? '3970');
+  // A server bound to every address answers on loopback; one bound to a single address only there.
+  const bound = process.env['HOST'];
+  const host = !bound || bound === '0.0.0.0' || bound === '::' ? '127.0.0.1' : bound;
   return new Promise((resolve, reject) => {
     const req = request(
       {
-        ...(socketPath ? { socketPath } : { host: '127.0.0.1', port }),
+        ...(socketPath ? { socketPath } : { host, port }),
         path,
         method: 'POST',
         headers: { 'content-type': 'application/json', [LOCAL_ADMIN_HEADER]: token },

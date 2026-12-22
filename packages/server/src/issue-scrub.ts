@@ -13,6 +13,7 @@ const RULES: [RegExp, string][] = [
   [/\bgh[pousr]_[A-Za-z0-9]{20,}\b/g, '<token>'],
   [/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g, '<token>'],
   [/\bsk-[A-Za-z0-9_-]{16,}\b/g, '<token>'],
+  [/\bAIza[A-Za-z0-9_-]{35}\b/g, '<token>'],
   [/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g, '<token>'],
   [/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, '$1 <token>'],
   [
@@ -26,16 +27,81 @@ const RULES: [RegExp, string][] = [
   // Home directories on each OS: keep the path below the user's folder only.
   [/\/(?:home|Users)\/[^/\s)]+/g, '~'],
   [/[A-Za-z]:\\Users\\[^\\\s)]+/g, '~'],
-  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '<id>'],
-  [/\b[0-9a-f]{24,}\b/gi, '<id>'],
-  [/\b[A-Za-z0-9+/_-]{40,}={0,2}/g, '<id>'],
 ];
 
+/** UUIDs, ULIDs, long hex and long opaque runs. */
+const ID_PATTERNS = [
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,
+  /\b[0-9A-HJKMNP-TV-Z]{26}\b/g,
+  /\b[0-9a-f]{24,}\b/gi,
+  /\b[A-Za-z0-9+/_-]{40,}={0,2}/g,
+];
+
+/** What an id is replaced by; a report passes a pseudonym so one id can be followed across lines. */
+export type IdReplacer = (id: string) => string;
+
 /** The same removals as `scrub`, with every line kept whole (a log line is often longer than an issue line). */
-export function scrubUncut(text: string): string {
+export function scrubUncut(text: string, id: IdReplacer = () => '<id>'): string {
   let out = text;
   for (const [re, to] of RULES) out = out.replace(re, to);
+  for (const re of ID_PATTERNS) out = out.replace(re, id);
   return out;
+}
+
+/** The only keys a string may sit under in a published log line: they say what happened, not what was said. */
+const STRUCTURAL_KEYS = new Set([
+  'time',
+  't',
+  'ts',
+  'level',
+  'msg',
+  'component',
+  'module',
+  'surface',
+  'surfaceKind',
+  'kind',
+  'type',
+  'op',
+  'code',
+  'status',
+  'method',
+  'route',
+  'version',
+  'serverVersion',
+  'model',
+  'backend',
+  'provider',
+  'mode',
+  'channel',
+]);
+const ID_KEY = /^ids?$|Ids?$/;
+
+function stackFrames(stack: string): string {
+  return stack
+    .split('\n')
+    .filter((l) => /^\s*at\s/.test(l))
+    .join('\n');
+}
+
+function scrubField(key: string, value: unknown, id: IdReplacer): unknown {
+  if (Array.isArray(value)) {
+    return value.map((v) => scrubField(key, v, id)).filter((v) => v !== undefined);
+  }
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrubField(k, v, id)]));
+  }
+  if (typeof value !== 'string') return value;
+  if (ID_KEY.test(key)) return id(value);
+  if (key === 'stack') return stackFrames(value);
+  return STRUCTURAL_KEYS.has(key) ? value : undefined;
+}
+
+/**
+ * A parsed log line with every string dropped unless its key is structural:
+ * numbers and booleans pass, ids are replaced whole, a stack keeps its frames.
+ */
+export function scrubFields(line: unknown, id: IdReplacer): unknown {
+  return scrubField('', line, id);
 }
 
 /** Remove identifying and credential-like text; cut each line to a sane length. */

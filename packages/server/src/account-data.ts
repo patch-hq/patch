@@ -36,6 +36,7 @@ export const ACCOUNTS_FILE = 'accounts.json';
  */
 export const SERVER_ENTRIES: ReadonlySet<string> = new Set([
   'registry.json',
+  'server-secrets.json',
   'internal.token',
   'relay.key',
   'release-channel',
@@ -68,7 +69,7 @@ function isServerEntryName(name: string): boolean {
 }
 
 /** Write a small JSON file atomically and durably (temp file, fsync, rename). */
-function writeJsonDurable(path: string, value: unknown): void {
+export function writeJsonDurable(path: string, value: unknown): void {
   const tmp = `${path}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
   const fd = openSync(tmp, 'r');
@@ -107,6 +108,17 @@ function readAccounts(dataDir: string): AccountsFile | null {
     }
   }
   return file;
+}
+
+/** The account's folder as `accounts.json` names it, or null in a data folder that has none yet. */
+export function accountDirOf(dataDir: string): string | null {
+  const folder = readAccounts(dataDir)?.accounts[0]?.folder;
+  return folder === undefined ? null : join(dataDir, ACCOUNTS_DIR, folder);
+}
+
+/** Where the account's artifacts are kept. */
+export function artifactsDirOf(accountDir: string): string {
+  return process.env['PATCH_ARTIFACTS_DIR'] ?? join(accountDir, 'artifacts');
 }
 
 /** The account id the registry holds, if it has one yet. */

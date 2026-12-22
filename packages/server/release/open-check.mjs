@@ -19,8 +19,7 @@
 //
 // NO FALLBACK: an entrance that cannot be reached is a failure, not a skip.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,55 +41,6 @@ export function entrances(env) {
   add(env.PATCH_PUBLIC_URL);
   for (const u of String(env.PATCH_OPEN_CHECK_URLS ?? '').split(',')) add(u);
   return list;
-}
-
-/** How this process reaches the server on its own machine, for minting the credential. Pure. */
-export function localTarget(env) {
-  if (env.PATCH_SOCKET) return { socketPath: env.PATCH_SOCKET };
-  const host = !env.HOST || env.HOST === '0.0.0.0' || env.HOST === '::' ? '127.0.0.1' : env.HOST;
-  return { host, port: Number(env.PORT) };
-}
-
-function mintCredential(target, adminToken) {
-  const body = JSON.stringify({ label: CHECK_LABEL });
-  return new Promise((resolve, reject) => {
-    const req = request(
-      {
-        ...target,
-        path: '/api/auth/local/credential',
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'content-length': Buffer.byteLength(body),
-          'x-patch-local-admin': adminToken,
-        },
-        timeout: 10_000,
-      },
-      (res) => {
-        let s = '';
-        res.on('data', (d) => (s += d));
-        res.on('end', () => {
-          if (res.statusCode !== 200) {
-            return reject(
-              new Error(`credential request answered ${res.statusCode}: ${s.slice(0, 200)}`),
-            );
-          }
-          try {
-            resolve(JSON.parse(s).credential);
-          } catch {
-            reject(
-              new Error(
-                `credential request answered something that is not JSON: ${s.slice(0, 200)}`,
-              ),
-            );
-          }
-        });
-      },
-    );
-    req.on('timeout', () => req.destroy(new Error('credential request timed out')));
-    req.on('error', reject);
-    req.end(body);
-  });
 }
 
 /**
@@ -168,20 +118,20 @@ async function main() {
       'no entrance to load: set PATCH_PUBLIC_URL (and PATCH_OPEN_CHECK_URLS for others) in server.env',
     );
 
-  const tokenFile = join(home, 'data', 'local-admin.token');
-  if (!existsSync(tokenFile)) cannot(`${tokenFile} does not exist`);
+  // The release's own launcher, which opens the server's sealed secrets as the server does.
+  const here = fileURLToPath(new URL('.', import.meta.url));
   let credential;
   try {
-    credential = await mintCredential(
-      localTarget(process.env),
-      readFileSync(tokenFile, 'utf8').trim(),
-    );
+    credential = execFileSync(join(here, 'patch-server'), ['credential', '--label', CHECK_LABEL], {
+      env: { ...process.env, PATCH_SERVER_HOME: home },
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
   } catch (e) {
-    return cannot(`could not sign in locally: ${e.message}`);
+    return cannot(`could not sign in locally: ${String(e.stderr || e.message).trim()}`);
   }
 
   // The server's own dependencies: this file sits beside server/, in the release.
-  const here = fileURLToPath(new URL('.', import.meta.url));
   let chromium;
   try {
     ({ chromium } = await import(

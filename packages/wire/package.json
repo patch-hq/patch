@@ -52,6 +52,11 @@
       "import": "./dist/machine-id.js",
       "default": "./dist/machine-id.js"
     },
+    "./private-dir": {
+      "types": "./dist/private-dir.d.ts",
+      "import": "./dist/private-dir.js",
+      "default": "./dist/private-dir.js"
+    },
     "./hooks": {
       "types": "./dist/hooks.d.ts",
       "import": "./dist/hooks.js",

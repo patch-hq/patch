@@ -20,7 +20,7 @@ export function buildSettingsArea(
   const { log, registry, accountDir, hostLink, connections, presence, chatState } = core;
   const settings = new SharedSettingsService({
     dataDir: accountDir,
-    keyStore: platformKeyStore({ accountDir, keysDir: defaultKeysDir() }),
+    keyStore: platformKeyStore({ accountDir, dataDir: core.serverDir, keysDir: defaultKeysDir() }),
     sendToHost: (hostId, event) => hostLink.sendTo(hostId, SETTINGS_SURFACE, event),
     onlineHostIds: () => hostLink.onlineHostIds(),
     broadcast: (event) => void connections.sendToAll(event),

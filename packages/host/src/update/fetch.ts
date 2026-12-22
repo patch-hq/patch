@@ -1,58 +1,38 @@
-// Getting a published build onto disk and proving it is the project's: bounded network
-// steps, a digest and an Ed25519 signature check, and unpacking into a work folder.
+// Getting a file of a verified release onto disk and proving it is the one the release
+// names: bounded network steps, a streamed sha256 checked against the signed manifest, and
+// unpacking into a work folder.
 //
-// What this module will NOT do: unpack an artifact whose sha256 does not match the
-// manifest, or whose signature does not verify against the manifest's `signingPublicKey`.
+// What this module will NOT do: leave on disk, or unpack, a file whose sha256 is not the
+// one the signed manifest gives for its name.
 
-import { createHash, verify as cryptoVerify, createPublicKey } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, createWriteStream, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
-import type { HostManifest, ManifestArtifact } from './manifest.js';
+import { ReleaseRefused, checkReleaseFile, type ReleaseManifest } from '@patch/auth';
+import type { AvailableRelease } from './manifest.js';
 
 const execFileAsync = promisify(execFile);
 
 /** How long any single network step of an update may take. */
 export const UPDATE_STEP_TIMEOUT_MS = 2 * 60_000;
 
-/** `fetch` that aborts after `ms`; an abort rejects with a message naming the URL. */
-export async function fetchBounded(f: typeof fetch, url: string, ms: number): Promise<Response> {
+/** Run a network step under a signal that aborts after `ms`; an abort rejects with a message naming `what`. */
+export async function bounded<T>(
+  ms: number,
+  what: string,
+  step: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   try {
-    return await f(url, { signal: AbortSignal.timeout(ms) });
+    return await step(AbortSignal.timeout(ms));
   } catch (err) {
     if ((err as Error).name === 'TimeoutError' || (err as Error).name === 'AbortError') {
-      throw new Error(`timed out after ${Math.round(ms / 1000)}s waiting for ${url}`);
+      throw new Error(`timed out after ${Math.round(ms / 1000)}s waiting for ${what}`);
     }
     throw err;
-  }
-}
-
-/**
- * Verify an Ed25519 signature over the artifact's sha256 digest, exactly as
- * `scripts/build-host.mjs` produced it: the signed message is the RAW 32 digest bytes, the
- * signature is base64url, the key is a base64url raw public key. Wrapped into SPKI here
- * because node:crypto has no raw-key verify.
- */
-export function verifyArtifactSignature(opts: {
-  sha256Hex: string;
-  signatureB64Url: string;
-  publicKeyB64Url: string;
-}): boolean {
-  try {
-    const raw = Buffer.from(opts.publicKeyB64Url, 'base64url');
-    if (raw.length !== 32) return false;
-    // SPKI prefix for Ed25519 (RFC 8410).
-    const spki = Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), raw]);
-    const key = createPublicKey({ key: spki, format: 'der', type: 'spki' });
-    return cryptoVerify(
-      null,
-      Buffer.from(opts.sha256Hex, 'hex'),
-      key,
-      Buffer.from(opts.signatureB64Url, 'base64url'),
-    );
-  } catch {
-    return false;
   }
 }
 
@@ -70,62 +50,92 @@ export class FetchError extends Error {
 function classify(err: unknown): FetchError {
   if (err instanceof FetchError) return err;
   const message = (err as Error).message;
+  if (err instanceof ReleaseRefused) return new FetchError('signature', message);
   if (/ENOSPC|No space left/i.test(message)) return new FetchError('disk', message);
   if (/timed out/i.test(message)) return new FetchError('timeout', message);
   return new FetchError('network', message);
 }
 
 /**
- * Download `artifact`, check its digest and signature, and unpack it into `work`. Returns
- * the unpacked build's folder. `onVerify` is told when the download is in and the checks begin.
+ * Stream the release's file `name` into `dir` and return what arrived. Throws ReleaseRefused,
+ * leaving nothing behind, unless its bytes are the ones the signed manifest names.
+ */
+export async function downloadReleaseFile(opts: {
+  serverUrl: string;
+  manifest: ReleaseManifest;
+  name: string;
+  dir: string;
+  signal: AbortSignal;
+  fetchImpl?: typeof fetch;
+  onBytes?: (received: number) => void;
+}): Promise<{ path: string; bytes: number; sha256: string }> {
+  const { manifest, name } = opts;
+  const res = await (opts.fetchImpl ?? fetch)(
+    `${opts.serverUrl.replace(/\/+$/, '')}/api/host/${name}`,
+    { signal: opts.signal, headers: { 'accept-encoding': 'identity' } },
+  );
+  if (!res.ok || res.body === null) {
+    throw new Error(`could not download ${name}: HTTP ${res.status}`);
+  }
+  mkdirSync(opts.dir, { recursive: true });
+  const path = join(opts.dir, name);
+  const hash = createHash('sha256');
+  let bytes = 0;
+  try {
+    await pipeline(
+      Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]),
+      async function* (source: AsyncIterable<Buffer>) {
+        for await (const chunk of source) {
+          hash.update(chunk);
+          bytes += chunk.length;
+          opts.onBytes?.(bytes);
+          yield chunk;
+        }
+      },
+      createWriteStream(path),
+      { signal: opts.signal },
+    );
+    const sha256 = hash.digest('hex');
+    checkReleaseFile(manifest, name, sha256);
+    return { path, bytes, sha256 };
+  } catch (err) {
+    rmSync(path, { force: true });
+    throw err;
+  }
+}
+
+/**
+ * Download this host's build of `release`, check it against the signed manifest, and unpack
+ * it into `work`. Returns the unpacked build's folder. `onVerify` is told when the download
+ * has been checked and unpacking begins.
  */
 export async function fetchBuild(opts: {
   serverUrl: string;
-  manifest: HostManifest;
-  artifact: ManifestArtifact;
+  release: AvailableRelease;
   work: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   onVerify?: () => void;
 }): Promise<string> {
-  const { artifact, manifest, work } = opts;
+  const { work } = opts;
+  const { manifest, host } = opts.release;
   const stepMs = opts.timeoutMs ?? UPDATE_STEP_TIMEOUT_MS;
   try {
-    const res = await fetchBounded(
-      opts.fetchImpl ?? fetch,
-      `${opts.serverUrl.replace(/\/+$/, '')}/api/host/${artifact.file}`,
-      stepMs,
+    const { path: tar } = await bounded(stepMs, host.file, (signal) =>
+      downloadReleaseFile({
+        serverUrl: opts.serverUrl,
+        manifest,
+        name: host.file,
+        dir: work,
+        signal,
+        ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
+      }),
     );
-    if (!res.ok)
-      throw new FetchError('network', `could not download ${artifact.file}: HTTP ${res.status}`);
-    const bytes = Buffer.from(await res.arrayBuffer());
     opts.onVerify?.();
-    const digest = createHash('sha256').update(bytes).digest('hex');
-    if (digest !== artifact.sha256) {
-      throw new FetchError(
-        'signature',
-        `refusing to install ${artifact.file}: sha256 ${digest} does not match the manifest`,
-      );
-    }
-    if (
-      !verifyArtifactSignature({
-        sha256Hex: digest,
-        signatureB64Url: artifact.sig,
-        publicKeyB64Url: manifest.signingPublicKey,
-      })
-    ) {
-      throw new FetchError(
-        'signature',
-        `refusing to install ${artifact.file}: its signature does not verify against the project signing key`,
-      );
-    }
-    mkdirSync(work, { recursive: true });
-    const tar = join(work, artifact.file);
-    writeFileSync(tar, bytes);
     await execFileAsync('tar', ['-xzf', tar, '-C', work], { timeout: stepMs });
     rmSync(tar);
     // The tarball holds one top-level directory named for the build.
-    const extracted = join(work, artifact.file.replace(/\.tar\.gz$/, ''));
+    const extracted = join(work, host.file.replace(/\.tar\.gz$/, ''));
     const installer = join(extracted, 'install');
     if (!existsSync(installer)) {
       throw new FetchError(

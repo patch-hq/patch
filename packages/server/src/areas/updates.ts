@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { authed } from '../http/authed.js';
 import { readChannel, writeChannel } from '../release-channel.js';
 import { readAvailableRelease } from '../release-mirror.js';
-import { isNewer } from '../self-update.js';
+import { compareVersions } from '@patch/auth';
 import { MIN_SURFACE_PROTOCOL, WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { GIT_SHA, SERVER_SHA, VERSION } from '../version.js';
 import { describeWebBundle, type WebBundleManifest } from '../web-bundle.js';
@@ -68,7 +68,7 @@ export function buildUpdatesArea(
   const updateAllDone = setInterval(() => {
     if (!updateControl.updateAllPending()) return;
     const available = readAvailableRelease(downloads.dir)?.version ?? null;
-    if (available && isNewer(available, VERSION)) return;
+    if (available && (compareVersions(available, VERSION) ?? 0) > 0) return;
     const behind = hub
       .hosts()
       .filter((h) => h.online && h.host?.hostVersion && h.host.hostVersion !== VERSION);

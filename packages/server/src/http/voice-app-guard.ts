@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { verifySurfaceCredential } from '@patch/auth';
 import { VOICE_APP_FORBIDDEN, voiceAppMayCall } from '@patch/wire';
+import { routeOf } from '../logging.js';
 import type { Registry } from '../registry.js';
 
 /** The kind a bearer credential claims, read without trusting it; null when it is not a JWT. */
@@ -48,7 +49,7 @@ export function registerVoiceAppGuard(
     const route = req.routeOptions.url;
     if (voiceAppMayCall(req.method, route, req.url)) return;
     req.log.warn(
-      { method: req.method, route: route ?? req.url, surfaceId: claims.surface_id },
+      { method: req.method, route: routeOf(req), surfaceId: claims.surface_id },
       'voice-only app refused',
     );
     return reply.code(403).send(VOICE_APP_FORBIDDEN);

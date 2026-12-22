@@ -82,19 +82,14 @@ describe('open check (browser)', () => {
     mkdirSync(join(rel, 'server/node_modules'), { recursive: true });
     symlinkSync(pw, join(rel, 'server/node_modules/playwright'));
     cpSync(join(__dirname, '../release/open-check.mjs'), join(rel, 'open-check.mjs'));
-    mkdirSync(join(root, 'home/data'), { recursive: true });
-    writeFileSync(join(root, 'home/data/local-admin.token'), 'secret\n');
+    writeFileSync(
+      join(rel, 'patch-server'),
+      '#!/bin/sh\n[ "$1 $2 $3" = "credential --label release-check" ] && echo jwt\n',
+      { mode: 0o755 },
+    );
 
     let mounts = true;
     const { url, port } = await serve((req, res) => {
-      if (req.method === 'POST' && req.url === '/api/auth/local/credential') {
-        if (req.headers['x-patch-local-admin'] !== 'secret') {
-          res.statusCode = 401;
-          return void res.end('no');
-        }
-        res.setHeader('content-type', 'application/json');
-        return void res.end(JSON.stringify({ credential: 'jwt' }));
-      }
       html(
         res,
         page(

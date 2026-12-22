@@ -45,7 +45,6 @@ import { PatchPadRequestEvent, type PadView, type WireEvent } from '@patch/wire'
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { loadLinkSecret } from '../artifact-links.js';
 import { createLinks, LINK_REFUSAL_TEXT, type LinkRefusal, type LinkScope } from '../links.js';
 import { wantsHtml } from '../signin-page.js';
 import { batchMessage, type PicturePlan } from './format.js';
@@ -99,8 +98,8 @@ export interface PadRoutesDeps {
   roster: Roster;
   /** `<dataDir>/pads` — one folder per Pad. */
   padsDir: string;
-  /** Where the link-signing secret lives (shared with artifacts). */
-  secretDir: string;
+  /** The link-signing secret (shared with artifacts). */
+  linkSecret: Buffer;
   idGenerator: () => string;
   /**
    * The server's public address, read when an agent collects a Pad: the
@@ -230,7 +229,7 @@ export interface PadService {
 
 export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): PadService {
   const store = new PadStore(deps.padsDir);
-  const links = createLinks(loadLinkSecret(deps.secretDir));
+  const links = createLinks(deps.linkSecret);
   /** A link's address is the same for a whole window of `ttlMs`, so a surface
    * that asks for a Pad again is given the address it already has open. */
   const windowEnd = (ttlMs: number): number => (Math.floor(Date.now() / ttlMs) + 2) * ttlMs;

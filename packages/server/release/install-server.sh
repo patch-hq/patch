@@ -26,13 +26,15 @@
 #   --no-https           serve plain HTTP on :3970 instead — a LAN or a tunnel
 #   --user-mode          no root: install under ~/.patch-server as your own user
 #                        service, plain HTTP. For trying it out.
-#   --release-url URL    the release tarball (its checksum is at URL.sha256)
+#   --release-url URL    the release tarball (release.json and release.json.sig,
+#                        which it is checked against, are beside it)
 #   --home DIR           where the server lives (default /var/lib/patch-server)
 #   --no-service         lay the release out and stop: no service, no HTTPS, no
 #                        pairing. For a box without systemd.
 #
-# NO FALLBACKS: a checksum that does not match, a port already taken, a
-# certificate that does not arrive — each stops here and says why.
+# NO FALLBACKS: a release the project's key did not sign, a download that is not
+# the file that release names, a port already taken, a certificate that does not
+# arrive — each stops here and says why.
 set -eu
 
 DEFAULT_RELEASE_URL="https://github.com/patch-hq/patch/releases/latest/download/patch-server.tar.gz"
@@ -66,7 +68,7 @@ while [ $# -gt 0 ]; do
     --home=*) HOME_DIR="${1#--home=}"; shift ;;
     --no-service) SERVICE=0; HTTPS=0; shift ;;
     --print-caddyfile) PRINT_CADDYFILE=1; shift ;;
-    -h|--help) if [ -r "$0" ]; then sed -n '2,36p' "$0"; else echo "see the header of install-server.sh"; fi; exit 0 ;;
+    -h|--help) if [ -r "$0" ]; then sed -n '2,38p' "$0"; else echo "see the header of install-server.sh"; fi; exit 0 ;;
     *) die "unknown argument $1 (see --help)" ;;
   esac
 done
@@ -121,7 +123,7 @@ case "${PATCH_INSTALL_UNAME_M:-$(uname -m)}" in
   aarch64|arm64) NODE_ARCH=arm64; CADDY_ARCH=arm64 ;;
   *) die "no Node build for $(uname -m) here" ;;
 esac
-for tool in curl tar sha256sum; do
+for tool in curl tar sha256sum awk; do
   command -v "${tool}" >/dev/null || die "${tool} is needed and is not installed"
 done
 
@@ -158,45 +160,75 @@ if [ "${USER_MODE}" = 0 ]; then
   chown "${SERVER_USER}" "${HOME_DIR}"
 fi
 
-# --- Node ---------------------------------------------------------------------------
+# --- What the release key signed ------------------------------------------------------
+# The project's release key (release/patch-release.pub). Whoever serves the
+# download is not trusted: only what this key signed is installed.
+RELEASE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFPXqZj6Mp10QzST600xNrZ+BvJtkQkVKrQsgnvy68b2"
 
+WORK=$(mktemp -d)
+trap 'rm -rf "${WORK}"' EXIT
+
+fetch() { curl -fsSL "$1" -o "$2" || die "could not download $1"; }
+
+# Fetches release.json and its signature from $1 and stops unless the release
+# key signed it. Everything installed is then checked against that file.
+verified_release() {
+  ssh-keygen -Y 2>&1 </dev/null | grep -q -- '-Y verify' \
+    || die "ssh-keygen from OpenSSH 8.1 or later is needed to check the release signature, and this box does not have it (install openssh-client)"
+  fetch "$1/release.json" "${WORK}/release.json"
+  fetch "$1/release.json.sig" "${WORK}/release.json.sig"
+  printf 'patch-release %s\n' "${RELEASE_KEY}" > "${WORK}/allowed_signers"
+  ssh-keygen -Y verify -f "${WORK}/allowed_signers" -I patch-release -n patch-release \
+    -s "${WORK}/release.json.sig" < "${WORK}/release.json" >/dev/null \
+    || die "release.json from $1 is not signed by the Patch release key; nothing was installed"
+}
+
+# Field $3 of entry $2 in block $1 of the verified release.json, which holds
+# one entry to a line.
+release_field() {
+  awk -v block="\"$1\":" -v entry="    \"$2\": {" -v field="\"$3\":\"" '
+    /^  "/ { inblock = ($1 == block) }
+    inblock && index($0, entry) == 1 {
+      at = index($0, field)
+      if (at) { rest = substr($0, at + length(field)); print substr(rest, 1, index(rest, "\"") - 1) }
+      exit
+    }
+  ' "${WORK}/release.json"
+}
+
+# Downloads $1 to $2 and stops unless it is the file with sha256 $3.
+fetch_exactly() {
+  [ -n "$3" ] || die "the signed release.json does not name $1; nothing was installed"
+  fetch "$1" "$2"
+  GOT=$(sha256sum "$2" | awk '{print $1}')
+  [ "${GOT}" = "$3" ] || die "$1 is not the file the signed release names (${GOT}, expected $3); nothing was installed"
+}
+
+# Downloads the build of someone else's software that the release pins as $1.
+fetch_pinned() {
+  fetch_exactly "$(release_field thirdParty "$1" url)" "$2" "$(release_field thirdParty "$1" sha256)"
+}
+
+say "Checking the release signature"
+verified_release "${RELEASE_URL%/*}"
+
+# --- Node ---------------------------------------------------------------------------
 # node:sqlite, which the search index uses, is unflagged from Node 22.13.
 node_ok() { [ -x "$1" ] && [ "$("$1" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ]; }
-
-provision_node() {
-  say "Installing Node 22 into ${HOME_DIR}/node"
-  BASE="${PATCH_NODE_DIST:-https://nodejs.org/dist/latest-v22.x}"
-  SUMS=$(curl -fsS "${BASE}/SHASUMS256.txt") || die "could not fetch ${BASE}/SHASUMS256.txt"
-  FILE=$(printf '%s\n' "${SUMS}" | awk -v a="linux-${NODE_ARCH}.tar.gz" '$2 ~ a"$" {print $2}')
-  [ -n "${FILE}" ] || die "no linux-${NODE_ARCH} Node build in ${BASE}"
-  WANT=$(printf '%s\n' "${SUMS}" | awk -v f="${FILE}" '$2 == f {print $1}')
-  TMP=$(mktemp -d)
-  curl -fsS "${BASE}/${FILE}" -o "${TMP}/node.tar.gz" || die "could not download ${BASE}/${FILE}"
-  GOT=$(sha256sum "${TMP}/node.tar.gz" | awk '{print $1}')
-  [ "${GOT}" = "${WANT}" ] || die "the Node download does not match its published checksum (${GOT} vs ${WANT})"
-  rm -rf "${HOME_DIR}/node"
-  mkdir -p "${HOME_DIR}/node"
-  tar -xzf "${TMP}/node.tar.gz" -C "${HOME_DIR}/node" --strip-components=1
-  rm -rf "${TMP}"
-}
 
 if node_ok "${HOME_DIR}/node/bin/node" || node_ok "$(command -v node || true)"; then
   :
 else
-  mkdir -p "${HOME_DIR}"
-  provision_node
+  say "Installing Node 22 into ${HOME_DIR}/node"
+  fetch_pinned "node-linux-${NODE_ARCH}" "${WORK}/node.tar.gz"
+  rm -rf "${HOME_DIR}/node"
+  mkdir -p "${HOME_DIR}/node"
+  tar -xzf "${WORK}/node.tar.gz" -C "${HOME_DIR}/node" --strip-components=1
 fi
 
 # --- The release --------------------------------------------------------------------
-
 say "Fetching the Patch server"
-WORK=$(mktemp -d)
-trap 'rm -rf "${WORK}"' EXIT
-curl -fsSL "${RELEASE_URL}" -o "${WORK}/release.tar.gz" || die "could not download ${RELEASE_URL}"
-WANT=$(curl -fsSL "${RELEASE_URL}.sha256" | awk '{print $1}') || die "could not download ${RELEASE_URL}.sha256"
-[ -n "${WANT}" ] || die "${RELEASE_URL}.sha256 is empty"
-GOT=$(sha256sum "${WORK}/release.tar.gz" | awk '{print $1}')
-[ "${GOT}" = "${WANT}" ] || die "the download does not match its published checksum (${GOT} vs ${WANT}) — not installing it"
+fetch_exactly "${RELEASE_URL}" "${WORK}/release.tar.gz" "$(release_field files "${RELEASE_URL##*/}" sha256)"
 tar -xzf "${WORK}/release.tar.gz" -C "${WORK}"
 REL_DIR=$(ls -d "${WORK}"/patch-server-* 2>/dev/null | head -n 1)
 [ -n "${REL_DIR}" ] && [ -x "${REL_DIR}/install" ] || die "the download is not a Patch server release"
@@ -239,9 +271,10 @@ if [ "${HTTPS}" = 1 ]; then
     fi
   done
   if [ ! -x /usr/local/bin/caddy ]; then
-    CADDY_URL="${PATCH_CADDY_URL:-https://caddyserver.com/api/download?os=linux&arch=${CADDY_ARCH}}"
-    curl -fsSL "${CADDY_URL}" -o /usr/local/bin/caddy.new || die "could not download Caddy from ${CADDY_URL}"
-    chmod 755 /usr/local/bin/caddy.new
+    fetch_pinned "caddy-linux-${CADDY_ARCH}" "${WORK}/caddy.tar.gz"
+    mkdir "${WORK}/caddy"
+    tar -xzf "${WORK}/caddy.tar.gz" -C "${WORK}/caddy" caddy
+    install -m 755 "${WORK}/caddy/caddy" /usr/local/bin/caddy.new
     mv /usr/local/bin/caddy.new /usr/local/bin/caddy
   fi
   id caddy >/dev/null 2>&1 || useradd --system --home-dir /var/lib/caddy --create-home --shell /usr/sbin/nologin caddy
