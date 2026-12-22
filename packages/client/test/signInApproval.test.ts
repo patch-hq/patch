@@ -39,10 +39,15 @@ describe('sign-in approval', () => {
   beforeEach(() => s().reset());
   afterEach(() => vi.useRealTimers());
 
-  it('shows the first request still in time, then nothing', () => {
+  it('shows the request still in time, then nothing', () => {
     s().replace([row('old', 5), row('a', 100)], 0);
     expect(approvalView(s(), 10)).toEqual({ kind: 'request', request: row('a', 100) });
     expect(approvalView(s(), 200)).toBeNull();
+  });
+
+  it('shows the newest request ahead of one abandoned earlier', () => {
+    s().replace([row('abandoned', 100), row('new', 160), row('middle', 130)], 0);
+    expect(approvalView(s(), 10)).toEqual({ kind: 'request', request: row('new', 160) });
   });
 
   it('Allow reveals the code until the request runs out', async () => {
