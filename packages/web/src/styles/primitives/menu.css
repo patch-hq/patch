@@ -1,11 +1,11 @@
 /* Menus — a floating list of actions or choices (spec/14 § Row context menu,
    header menu, view and sort pickers, account actions).
 
-   .menu        the floating surface; the feature positions it
+   .menu        the floating surface; Popover or ContextMenu positions it
    .menu-item   one row: icon, label, optional trailing check or chevron
    .menu-section / .menu-sep   a heading or a divider between groups
 
-   A feature adds its own class for position and for anything genuinely its own
+   A feature adds its own class for size and for anything genuinely its own
    (a row with a second line, a check mark), and leaves the surface and the row
    chrome to these. */
 .menu {

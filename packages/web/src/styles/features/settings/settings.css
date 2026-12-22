@@ -358,17 +358,9 @@ button.set-row-open:focus-visible {
    (never pushing them), anchored under its button; the card's own clipping is
    lifted while one is open so the panel can reach past the card's edge. */
 .set-acct-more {
-  position: relative;
   align-self: start;
 }
-.set-card:has(.set-acct-menu) {
-  overflow: visible;
-}
 .set-acct-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 10;
   min-width: 240px;
   max-width: min(320px, calc(100vw - 32px));
 }

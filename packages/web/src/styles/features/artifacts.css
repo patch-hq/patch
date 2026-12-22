@@ -61,20 +61,10 @@
 }
 
 .artifact-share-menu {
-  position: absolute;
-  top: calc(100% + var(--space-xs));
-  right: var(--space-sm);
-  z-index: var(--z-dropdown);
   width: 340px;
   max-width: calc(100vw - 2 * var(--space-sm));
-  display: flex;
-  flex-direction: column;
   gap: var(--space-md);
   padding: var(--space-md) var(--space-lg);
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-lg);
 }
 
 .artifact-share-menu h3 {

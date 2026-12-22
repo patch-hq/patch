@@ -70,30 +70,24 @@ describe('resolveNotificationAction — chat routing', () => {
     ).toEqual({ action: null });
   });
 
-  // spec/11 § Mobile updates: a release that needs a new APK installs from the
-  // file the push names; with no file named, the Updates page reads it.
-  it('an app-update push installs from the release link it carries', () => {
-    expect(
-      resolveNotificationAction(
-        {
-          kind: 'app-update',
-          chatId: 'app-update',
-          deepLink: 'https://github.com/o/r/releases/download/dev-1.2.3/patch-1.2.3.apk',
-        },
-        { title: 'Patch', body: 'Patch 1.2.3 needs installing. Tap to download it.' },
-      ),
-    ).toEqual({
-      action: {
-        type: 'install',
-        url: 'https://github.com/o/r/releases/download/dev-1.2.3/patch-1.2.3.apk',
-        version: '1.2.3',
+  // spec/11 § Mobile updates: the Updates page gets the build from the server,
+  // so whatever link an app-update push carries is not part of the action.
+  it('an app-update push opens Updates and never carries a download', () => {
+    for (const data of [
+      {
+        kind: 'app-update',
+        chatId: 'app-update',
+        deepLink: 'https://evil.example/patch-9.9.9.apk',
       },
-    });
-    expect(
-      resolveNotificationAction({ kind: 'app-update', chatId: 'app-update' }, NO_TEXT),
-    ).toEqual({
-      action: { type: 'install' },
-    });
+      { kind: 'app-update', chatId: 'app-update' },
+    ]) {
+      expect(
+        resolveNotificationAction(data, {
+          title: 'Patch',
+          body: 'Patch 9.9.9 needs installing. Tap to download it.',
+        }),
+      ).toEqual({ action: { type: 'install' } });
+    }
   });
 
   // The same push reaching an app from before 'app-update' existed: it falls to

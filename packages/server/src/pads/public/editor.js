@@ -1,7 +1,8 @@
-// Pad editor. The design runs untouched in an iframe; a transparent layer
-// over it owns the pointer, so editing is always on without the design knowing.
-// Every change goes to the server at once and every device replays the pending
-// ones, so a phone and a laptop looking at the same design see the same thing.
+// Pad editor. The design runs in an opaque origin inside the frame, with its frame half
+// (pad-frame.js) beside it; this page never touches the design's DOM. A transparent layer over
+// the frame owns the pointer and forwards it. The frame half picks, edits, draws the marks and
+// reports each change; every change goes to the server at once and every device replays the
+// pending ones, so a phone and a laptop looking at the same design see the same thing.
 (function () {
   'use strict';
 
@@ -26,24 +27,17 @@
   });
   var screen = null; // the screen the frame is showing; null = somewhere that isn't one
   var tool = 'select';
-  var sel = null; // selected element inside the frame
-  var selGroup = false; // the selection was boxed in as a group of elements, not picked as one
-  var hoverEl = null;
-  var drag = null;
-  var lastTap = null;
-  var editing = null; // { el, before }
+  var selection = null; // the label of what the frame half says is selected
+  var editingText = false; // text is being typed into the design itself
+  var afterEditing = null; // what a press in this page is waiting to do once that text is in
+  var hiddenNote = null; // the note being retyped here: its pin in the frame is hidden
+  var frameAt = null; // where the frame says it is: { file, hash }
+  var scrollbar = 0; // the width of the design's own scrollbar
   var sig = ''; // signature of the change list this frame reflects
   var restoring = null; // scroll positions to put back after a reload
-  var notesDirty = true;
-  var frameReady = false; // the frame has loaded the screen we are on; until then its DOM is not the one the notes belong to
+  var leaving = false; // the frame is on its way to another document: the one it is leaving is told nothing more
 
   // ---------- small helpers ----------
-  function doc() {
-    return frame.contentDocument;
-  }
-  function win() {
-    return frame.contentWindow;
-  }
   function toast(msg, ms) {
     var t = $('toast');
     t.textContent = msg;
@@ -87,181 +81,12 @@
     var r = layer.getBoundingClientRect();
     return { x: (e.clientX - r.left) / view.scale, y: (e.clientY - r.top) / view.scale };
   }
-  function hit(pt) {
-    var d = doc();
-    if (!d) return null;
-    var t = d.elementFromPoint(pt.x, pt.y);
-    if (!t || t === d.documentElement || t === d.body) return null;
-    return t;
-  }
-  // What a tap selects: the thing the eye sees as one object. A bare icon or
-  // label inside a bubble is part of the bubble, so climb to the nearest
-  // ancestor that draws its own box (a fill or a border) rather than leave the
-  // rest of it behind when it is dragged. Double-tap still steps in to the part.
-  function drawsBox(n) {
-    var cs = win().getComputedStyle(n);
-    var bg = cs.backgroundColor;
-    var filled = bg && bg !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(bg);
-    return (
-      filled ||
-      cs.backgroundImage !== 'none' ||
-      parseFloat(cs.borderTopWidth) > 0 ||
-      parseFloat(cs.borderLeftWidth) > 0
-    );
-  }
-  function pick(pt) {
-    var t = hit(pt);
-    if (!t) return t;
-    var d = doc(),
-      vw = d.documentElement.clientWidth,
-      vh = d.documentElement.clientHeight;
-    if (drawsBox(t)) return t;
-    for (
-      var p = t.parentElement;
-      p && p !== d.body && p !== d.documentElement;
-      p = p.parentElement
-    ) {
-      var r = p.getBoundingClientRect();
-      // A page- or pane-sized wrapper (a main area beside a sidebar) isn't an object.
-      if ((r.width >= vw * 0.9 && r.height >= vh * 0.5) || r.width * r.height >= vw * vh * 0.4)
-        break;
-      if (drawsBox(p)) return p;
-    }
-    return t;
-  }
-  function inFrame(node) {
-    return node && doc() && doc().contains(node) && node.isConnected;
-  }
 
-  // ---------- naming elements ----------
-  function selectorFor(node) {
-    var d = doc(),
-      parts = [];
-    var esc =
-      (win().CSS && win().CSS.escape) ||
-      function (s) {
-        return s;
-      };
-    while (node && node.nodeType === 1 && node !== d.documentElement) {
-      if (node.id) {
-        parts.unshift('#' + esc(node.id));
-        return parts.join(' > ');
-      }
-      var i = 1,
-        s = node;
-      while ((s = s.previousElementSibling)) if (s.tagName === node.tagName) i++;
-      parts.unshift(node.tagName.toLowerCase() + ':nth-of-type(' + i + ')');
-      node = node.parentElement;
-    }
-    return 'html > ' + parts.join(' > ');
-  }
-  function labelFor(node) {
-    var tag = node.tagName.toLowerCase();
-    var id = node.getAttribute('data-testid')
-      ? '[' + node.getAttribute('data-testid') + ']'
-      : node.id
-        ? '#' + node.id
-        : typeof node.className === 'string' && node.className.trim()
-          ? '.' + node.className.trim().split(/\s+/)[0]
-          : '';
-    var text = (node.textContent || '').replace(/\s+/g, ' ').trim();
-    return (
-      tag + id + (text ? ' "' + (text.length > 40 ? text.slice(0, 40) + '…' : text) + '"' : '')
-    );
-  }
-  function target(node) {
-    return { selector: selectorFor(node), label: labelFor(node), context: contextFor(node) };
-  }
-  /**
-   * Where the element sits, in the design's own words: the headings of the
-   * sections it is inside, then the row or item it belongs to. A selector
-   * finds it; this says what it is.
-   */
-  function contextFor(node) {
-    var d = doc(),
-      parts = [];
-    var clean = function (t) {
-      t = (t || '').replace(/\s+/g, ' ').trim();
-      return t.length > 60 ? t.slice(0, 60) + '…' : t;
-    };
-    var row = node.closest && node.closest('li, tr, .row, [class*="item"], [class*="card"]');
-    if (row && row !== node && row !== d.body) parts.push('"' + clean(row.textContent) + '"');
-    for (var a = node.parentElement; a && a !== d.body; a = a.parentElement) {
-      var h = a.querySelector(
-        ':scope > h1, :scope > h2, :scope > h3, :scope > h4, :scope > h5, :scope > legend, :scope > .label, :scope > [class*="title"], :scope > [class*="head"] h1, :scope > [class*="head"] h2, :scope > [class*="head"] h3',
-      );
-      if (h && !h.contains(node)) {
-        var t = clean(h.textContent);
-        if (t && parts.indexOf(t) < 0) parts.push(t);
-      }
-    }
-    return parts.reverse().join(' › ').slice(0, 300);
-  }
-  function find(selector) {
-    try {
-      return doc().querySelector(selector);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  // ---------- replaying shared changes onto the frame ----------
   // What's on screen: the changes not yet done that belong to the screen shown.
   function live() {
     return state.changes.filter(function (c) {
       return c.status !== 'done' && screen && c.screen === screen.id;
     });
-  }
-  // Replayed in the order they were made: a duplicate inserts an element, so
-  // every selector recorded after it assumes the copy is already there, and
-  // every one recorded before it assumes it isn't. Copies are rebuilt from
-  // scratch each time for the same reason.
-  var applying = false;
-  function applyPreviews() {
-    var d = doc();
-    if (!d || !d.body || applying) return;
-    applying = true;
-    var selDup = sel && sel.getAttribute && sel.getAttribute('data-pad-dup');
-    Array.prototype.forEach.call(
-      d.querySelectorAll('[data-pad-dup], [data-pad-add]'),
-      function (x) {
-        x.remove();
-      },
-    );
-    live().forEach(function (c) {
-      if (c.kind === 'note' || c.kind === 'draw') return;
-      var n = find(c.target.selector);
-      if (!n) return;
-      if (c.kind === 'add') {
-        var t = d.createElement('div');
-        t.setAttribute('data-pad-add', c.id);
-        t.textContent = c.text;
-        n.appendChild(t);
-        return;
-      }
-      if (c.kind === 'duplicate') {
-        var copy = n.cloneNode(true);
-        copy.removeAttribute('id');
-        copy.setAttribute('data-pad-dup', c.id);
-        n.after(copy);
-        return;
-      }
-      if (c.kind === 'move') {
-        var v = c.dx + 'px ' + c.dy + 'px';
-        if (n.style.translate !== v) n.style.translate = v;
-      } else if (c.kind === 'resize') {
-        setBoxSize(n, c.width, c.height);
-        if (c.fontSize) n.style.fontSize = c.fontSize + 'px';
-      } else if (c.kind === 'text') {
-        if (editing && editing.el === n) return;
-        if (n.textContent !== c.after) n.textContent = c.after;
-      } else if (c.kind === 'delete') {
-        if (n.style.display !== 'none') n.style.display = 'none';
-      }
-    });
-    if (selDup) sel = d.querySelector('[data-pad-dup="' + selDup + '"]');
-    if (observer) observer.takeRecords();
-    applying = false;
   }
   function changeSig(list) {
     return list
@@ -274,63 +99,99 @@
       .join('|');
   }
 
-  // ---------- frame lifecycle ----------
-  function saveScroll() {
-    var d = doc();
-    if (!d) return null;
-    var out = [{ sel: null, top: d.scrollingElement ? d.scrollingElement.scrollTop : 0 }];
-    var all = d.querySelectorAll('body *');
-    for (var i = 0; i < all.length && i < 4000; i++) {
-      if (all[i].scrollTop > 0) out.push({ sel: selectorFor(all[i]), top: all[i].scrollTop });
+  // ---------- the frame ----------
+  var stateSent = null;
+  /**
+   * What the frame half draws from: the tool, this screen's changes not yet done, and the
+   * scale. Sent when it differs from what the frame has; a new document always gets it.
+   */
+  function sendState(fresh) {
+    var s = {
+      tool: tool,
+      changes: live(),
+      hiddenNote: hiddenNote,
+      chord: dictChord,
+      scale: view.scale,
+    };
+    var key = JSON.stringify(s);
+    if (!fresh && (leaving || key === stateSent)) return;
+    stateSent = key;
+    if (fresh && restoring) {
+      s.restore = restoring;
+      restoring = null;
     }
-    return out;
+    link.send('state', s);
   }
-  function screenUrl(s) {
-    var parts = s.path.split('#');
+  function command(name, fields) {
+    link.send('cmd', Object.assign({ name: name }, fields));
+  }
+  function screenUrl(path) {
+    var parts = path.split('#');
     return (
       FRAME_SRC + parts[0] + '?r=' + Date.now() + (parts[1] !== undefined ? '#' + parts[1] : '')
     );
   }
-  // The frame only ever goes where the editor sends it (a screen, a reload). Anything
-  // else that tries to move it is the design's own link, form or script: see openOutside.
-  var editorNav = false;
   function goFrame(url) {
-    editorNav = true;
+    // Offline there is no design to fetch (no worker serves a sandboxed frame), and a frame
+    // that fails that way tells nobody: say so here, and load it when the link is back.
+    if (!navigator.onLine) {
+      leaving = false;
+      showDead();
+      return;
+    }
+    leaving = true;
+    $('dead').hidden = true;
     frame.src = url;
   }
+  /** Load the frame's document again where it is, keeping its scroll positions. */
   function reloadFrame() {
-    restoring = saveScroll();
-    frameReady = false;
-    sel = null;
-    hoverEl = null;
-    if (screen) goFrame(screenUrl(screen));
-    else win().location.reload();
+    if (leaving) return;
+    leaving = true;
+    var go = function () {
+      goFrame(
+        screenUrl(screen ? screen.path : frameAt.file + (frameAt.hash ? '#' + frameAt.hash : '')),
+      );
+    };
+    link.ask('save-scroll').then(function (m) {
+      restoring = m.positions;
+      go();
+    }, go);
+  }
+  function showDead() {
+    var dead = $('dead');
+    dead.textContent = navigator.onLine
+      ? 'This screen did not load'
+      : "Opens when you're back online";
+    dead.hidden = false;
   }
 
   // ---------- screens ----------
   function screenKey() {
     return 'pad.screen.' + slug;
   }
-  /** Which listed screen the frame is on, from its own address. */
+  /** Which listed screen the frame is on, from the address it reports. */
   function matchScreen() {
-    var loc = win().location;
-    var base = new URL(FRAME_SRC, location.href).pathname;
-    var file = decodeURIComponent(loc.pathname.slice(base.length)) || 'index.html';
-    var hash = loc.hash.replace(/^#/, '');
     return (
       state.screens.filter(function (s) {
         var p = s.path.split('#');
-        return (p[0] || 'index.html') === file && (p[1] || '') === hash;
+        return (p[0] || 'index.html') === frameAt.file && (p[1] || '') === frameAt.hash;
       })[0] || null
     );
   }
-  function syncScreen() {
+  function frameMoved(m) {
+    var base = new URL(FRAME_SRC, location.href).pathname;
+    var file = null;
+    try {
+      if (m.path.indexOf(base) === 0)
+        file = decodeURIComponent(m.path.slice(base.length)) || 'index.html';
+    } catch (e) {
+      /* not an address of this Pad's files: no screen */
+    }
+    frameAt = { file: file, hash: m.hash };
     var found = matchScreen();
     if (found !== screen) {
-      if (editing) commitText();
+      if (editingText) command('commit');
       screen = found;
-      sel = null;
-      hoverEl = null;
       if (screen) {
         try {
           localStorage.setItem(screenKey(), screen.id);
@@ -338,27 +199,21 @@
           /* ignore */
         }
       }
-      applyPreviews();
     }
     renderScreens();
-    draw();
+    sendState();
   }
   function setScreen(s) {
     closeScreenSheet();
     if (s === screen) return;
     screen = s;
-    sel = null;
-    hoverEl = null;
-    frameReady = false;
-    notesLayer.style.visibility = 'hidden';
     try {
       localStorage.setItem(screenKey(), s.id);
     } catch (e) {
       /* ignore */
     }
+    goFrame(screenUrl(s.path));
     renderScreens();
-    draw();
-    goFrame(screenUrl(s));
   }
   function pendingOn(s) {
     return state.changes.filter(function (c) {
@@ -395,21 +250,94 @@
     },
     onLayout: function () {
       fitLayer();
-      draw();
+      sendState();
     },
     toast: function (msg) {
       toast(msg, 700);
     },
   });
   view.bindGestures($('stage'));
+  function pendingNote(id) {
+    return state.changes.filter(function (c) {
+      return c.id === id && c.kind === 'note' && c.status === 'pending';
+    })[0];
+  }
+  // Everything the frame half may ask of this page. It can record, move and remove pending
+  // changes and steer what is selected or shown; Send, sharing and deleting are not here.
+  var link = PadFrameLink.connect({
+    frame: frame,
+    view: view,
+    toast: toast,
+    onDocument: function () {
+      leaving = false;
+      selection = null;
+      $('dead').hidden = true;
+      sendState(true);
+    },
+    onDead: function () {
+      leaving = false;
+      showDead();
+    },
+    onRefused: function (where) {
+      leaving = false;
+      toast('This screen tried to go to ' + where + ', so it was put back', 5000);
+      reloadFrame();
+    },
+    on: {
+      location: frameMoved,
+      metrics: function (m) {
+        scrollbar = m.scrollbar;
+        fitLayer();
+      },
+      selection: function (m) {
+        selection = m.label === undefined ? null : m.label;
+      },
+      editing: function (m) {
+        editingText = m.on;
+        layer.classList.toggle('editing', m.on);
+        // The frame half took the keyboard to type into the design; it comes back here after.
+        if (!m.on) frame.blur();
+        if (!m.on && afterEditing) {
+          var then = afterEditing;
+          afterEditing = null;
+          then();
+        }
+      },
+      change: function (m) {
+        var change = m.change;
+        post(change).then(function () {
+          if (change.kind === 'duplicate') command('select-copy', { id: change.id });
+        });
+      },
+      'note-moved': function (m) {
+        var c = pendingNote(m.id);
+        if (c) patchNote(c, { offset: m.offset });
+      },
+      'note-open': function (m) {
+        var c = pendingNote(m.id);
+        if (c) editNote(c, m);
+      },
+      'note-remove': function (m) {
+        if (pendingNote(m.id)) removeChange(m.id);
+      },
+      key: function (m) {
+        onKey({
+          fromFrame: true,
+          key: m.key,
+          code: m.code,
+          metaKey: m.meta,
+          ctrlKey: m.ctrl,
+          altKey: m.alt,
+          shiftKey: m.shift,
+          preventDefault: function () {},
+        });
+      },
+    },
+  });
   // The layer sits over the iframe, so it would swallow the design's own
   // scrollbar: leave that strip uncovered so it can be grabbed and dragged.
   function fitLayer() {
-    var d = doc(),
-      bar = 0;
-    if (d && d.documentElement)
-      bar = Math.max(0, frame.clientWidth - d.documentElement.clientWidth);
-    layer.style.right = bar * view.scale + 'px';
+    layer.style.right = scrollbar * view.scale + 'px';
   }
   function renderScreens() {
     view.layout();
@@ -537,318 +465,11 @@
     var i = state.screens.indexOf(screen);
     if (i >= 0 && i < state.screens.length - 1) setScreen(state.screens[i + 1]);
   });
-  var observer = null;
-  // Every link in a screen leaves the Pad. The design's own navigation (a click, a form
-  // submit, a script setting location) would replace the screen inside the frame and
-  // break the editor until a reload, so it is cancelled and the address opens in a new
-  // window instead: a new tab on the web, the system browser on desktop and Android.
-  // Moving within the page (#fragment) and reloads are left alone.
-  function openOutside(url) {
-    var u;
-    try {
-      u = new URL(url);
-    } catch (e) {
-      toast('Blocked a link that is not an address: ' + url, 4000);
-      return;
-    }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-      toast('Links to ' + u.protocol + ' addresses cannot be opened from a Pad', 4000);
-      return;
-    }
-    if (!navigator.userActivation.isActive) {
-      toast('A screen tried to open ' + u.href + ' without being tapped, so it was blocked', 5000);
-      return;
-    }
-    var a = document.createElement('a');
-    a.href = u.href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.click();
-  }
-  function keepInFrame() {
-    var nav = win().navigation;
-    if (!nav) {
-      toast('This browser cannot keep links inside a Pad from replacing the screen', 8000);
-      return;
-    }
-    nav.addEventListener('navigate', function (e) {
-      if (editorNav || e.hashChange || e.navigationType === 'reload') return;
-      if (!e.cancelable) {
-        toast('A link in this screen could not be stopped from replacing it', 6000);
-        return;
-      }
-      e.preventDefault();
-      openOutside(e.destination.url);
-    });
-  }
-  frame.addEventListener('load', function () {
-    var d = doc();
-    frameReady = true;
-    editorNav = false;
-    notesLayer.style.visibility = '';
-    keepInFrame();
-    PadView.unclip(d);
-    view.bindGestures(d, function (x, y) {
-      var r = frame.getBoundingClientRect();
-      return { x: r.left + x * view.scale, y: r.top + y * view.scale };
-    });
-    fitLayer();
-    applyPreviews();
-    d.addEventListener('scroll', draw, true);
-    win().addEventListener('resize', draw);
-    // Designs that render with JS (tabs, routes) swap DOM under us: replay the
-    // previews onto whatever they draw, and keep notes pinned to their anchors.
-    if (observer) observer.disconnect();
-    var queued = false;
-    observer = new (win().MutationObserver)(function () {
-      if (queued) return;
-      queued = true;
-      requestAnimationFrame(function () {
-        queued = false;
-        applyPreviews();
-        notesDirty = true;
-        PadView.unclip(d);
-        view.layout();
-      });
-    });
-    observer.observe(d.documentElement, { subtree: true, childList: true, characterData: true });
-    // A scrollbar appears or goes when the content's height crosses the pane's.
-    if (win().ResizeObserver) new (win().ResizeObserver)(view.layout).observe(d.body);
-    d.addEventListener('keydown', onKey, true);
-    // A design that routes with the hash changes screen without a load.
-    win().addEventListener('hashchange', syncScreen);
-    notesDirty = true;
-    syncScreen();
-    if (restoring) {
-      restoring.forEach(function (s) {
-        var n = s.sel ? find(s.sel) : d.scrollingElement;
-        if (n) n.scrollTop = s.top;
-      });
-      restoring = null;
-      draw();
-    }
-  });
-
-  // ---------- drawing the layer ----------
-  var hoverBox = el('div', 'hover', layer),
-    selBox = el('div', 'sel', layer),
-    selLabel = el('div', 'sel-label', layer);
-  var handles = ['nw', 'ne', 'sw', 'se'].map(function (pos) {
-    var h = el('div', 'handle', layer);
-    h.dataset.pos = pos;
-    h.addEventListener('pointerdown', function (e) {
-      startResize(e, pos);
-    });
-    return h;
-  });
-  var delBtn = el('button', 'del', layer);
-  delBtn.textContent = '✕';
-  delBtn.title = 'Delete (Del)';
-  delBtn.addEventListener('pointerdown', function (e) {
-    e.stopPropagation();
-  });
-  delBtn.addEventListener('click', function (e) {
-    e.stopPropagation();
-    if (fresh()) return;
-    deleteSelected();
-  });
-  // A tap that selects something makes these buttons appear, and the phone's
-  // delayed click for that same tap then lands on whichever is now under the
-  // finger. Ignore clicks on a button that has only just appeared.
-  var shownFor = null,
-    shownAt = 0,
-    lastPointer = 'mouse';
-  function fresh() {
-    return lastPointer !== 'mouse' && Date.now() - shownAt < 450;
-  }
-  var marquee = el('div', 'marquee', layer);
-  var strokesLayer = el('div', 'strokes', layer);
-  var notesLayer = el('div', 'notes', layer);
-
-  function place(box, r) {
-    box.style.left = r.left + 'px';
-    box.style.top = r.top + 'px';
-    box.style.width = r.width + 'px';
-    box.style.height = r.height + 'px';
-  }
-  function draw() {
-    var showSel = tool === 'select' && sel && inFrame(sel) && !editing;
-    if (sel && !inFrame(sel)) sel = null;
-    hoverBox.style.display =
-      tool === 'select' && hoverEl && hoverEl !== sel && inFrame(hoverEl) && !drag
-        ? 'block'
-        : 'none';
-    if (hoverBox.style.display === 'block') place(hoverBox, hoverEl.getBoundingClientRect());
-    [selBox, selLabel, delBtn].concat(handles).forEach(function (n) {
-      n.style.display = showSel ? 'block' : 'none';
-    });
-    if (showSel) {
-      var r = sel.getBoundingClientRect();
-      place(selBox, r);
-      selLabel.textContent = labelFor(sel);
-      selLabel.style.left = r.left + 'px';
-      selLabel.style.top = Math.max(r.top, 18) + 'px';
-      var pts = {
-        nw: [r.left, r.top],
-        ne: [r.right, r.top],
-        sw: [r.left, r.bottom],
-        se: [r.right, r.bottom],
-      };
-      // Handles sit outside the corners so a small element is never buried under them.
-      var off = handles[0].offsetWidth / 2;
-      handles.forEach(function (h) {
-        var pos = h.dataset.pos,
-          p = pts[pos];
-        h.style.left = p[0] + (pos[1] === 'e' ? off : -off) + 'px';
-        h.style.top = p[1] + (pos[0] === 's' ? off : -off) + 'px';
-      });
-      // Actions sit just outside the selection, never over it, so they are
-      // not under the finger that made the selection.
-      var gap = delBtn.offsetWidth / 2 + 6;
-      var actionsY = r.top - gap >= gap ? r.top - gap : r.bottom + gap;
-      delBtn.style.left = r.right - gap + 6 + 'px';
-      delBtn.style.top = actionsY + 'px';
-      if (shownFor !== sel) {
-        shownFor = sel;
-        shownAt = Date.now();
-      }
-    } else {
-      shownFor = null;
-    }
-    drawNotes();
-  }
-
-  var noteEls = {};
-  function drawNotes() {
-    // Mid-load the frame holds the previous document: positional selectors
-    // would miss (notes vanish) or match the wrong screen (notes jump).
-    if (!frameReady) return;
-    var notes = live().filter(function (c) {
-      return c.kind === 'note';
-    });
-    var keep = {},
-      lostRow = 0;
-    notes.forEach(function (c) {
-      keep[c.id] = true;
-      var n = noteEls[c.id];
-      if (!n) {
-        n = noteEls[c.id] = el('div', 'note', notesLayer);
-        n.dataset.id = c.id;
-        var body = el('span', 'body', n);
-        var x = el('button', 'x', n);
-        x.textContent = '✕';
-        x.title = 'Remove note';
-        x.addEventListener('pointerdown', function (e) {
-          e.stopPropagation();
-        });
-        x.addEventListener('click', function (e) {
-          e.stopPropagation();
-          removeChange(c.id);
-        });
-        n.addEventListener('pointerdown', function (e) {
-          startNoteDrag(e, n);
-        });
-      }
-      n.classList.toggle('sent', c.status === 'sent');
-      n.querySelector('.x').style.display = c.status === 'pending' ? '' : 'none';
-      var b = n.querySelector('.body');
-      if (b.textContent !== c.text && !n.querySelector('textarea')) b.textContent = c.text;
-      var anchor = find(c.target.selector);
-      // An anchor this view can't find (the design was edited, or the note is
-      // for another tab of a JS design) must not make the note vanish: show it
-      // stacked at the top, marked as having lost its place.
-      n.classList.toggle('lost', !anchor);
-      n.title = anchor ? '' : 'The element this note was pinned to is not on this screen';
-      var ar = anchor ? anchor.getBoundingClientRect() : { left: 0, top: 0 };
-      if (!(drag && drag.note === n)) {
-        // Keep the whole note on screen: one pinned near the right edge used to
-        // shrink to a column one word wide.
-        var room = layer.clientWidth - n.offsetWidth - 4;
-        if (anchor) {
-          n.style.left = Math.max(4, Math.min(ar.left + c.offset.x, room)) + 'px';
-          n.style.top = ar.top + c.offset.y + 'px';
-        } else {
-          n.style.left = '4px';
-          n.style.top = 4 + lostRow * 34 + 'px';
-          lostRow++;
-        }
-      }
-    });
-    Object.keys(noteEls).forEach(function (id) {
-      if (!keep[id]) {
-        noteEls[id].remove();
-        delete noteEls[id];
-      }
-    });
-    drawStrokes();
-    notesDirty = false;
-  }
-
-  var strokeEls = {};
-  var SVGNS = 'http://www.w3.org/2000/svg';
-  function strokeSvg(points, color, width) {
-    var minX = Infinity,
-      minY = Infinity,
-      maxX = -Infinity,
-      maxY = -Infinity;
-    points.forEach(function (p) {
-      minX = Math.min(minX, p[0]);
-      minY = Math.min(minY, p[1]);
-      maxX = Math.max(maxX, p[0]);
-      maxY = Math.max(maxY, p[1]);
-    });
-    var pad = width + 2;
-    var svg = document.createElementNS(SVGNS, 'svg');
-    svg.setAttribute('class', 'stroke');
-    svg.setAttribute('width', maxX - minX + pad * 2);
-    svg.setAttribute('height', maxY - minY + pad * 2);
-    var pl = document.createElementNS(SVGNS, 'polyline');
-    pl.setAttribute(
-      'points',
-      points
-        .map(function (p) {
-          return p[0] - minX + pad + ',' + (p[1] - minY + pad);
-        })
-        .join(' '),
-    );
-    pl.setAttribute('stroke', color);
-    pl.setAttribute('stroke-width', width);
-    svg.appendChild(pl);
-    svg._origin = { x: minX - pad, y: minY - pad };
-    return svg;
-  }
-  function drawStrokes() {
-    var keep = {};
-    live()
-      .filter(function (c) {
-        return c.kind === 'draw';
-      })
-      .forEach(function (c) {
-        keep[c.id] = true;
-        var svg = strokeEls[c.id];
-        if (!svg) {
-          svg = strokeEls[c.id] = strokeSvg(c.points, c.color, c.width);
-          strokesLayer.appendChild(svg);
-        }
-        svg.classList.toggle('sent', c.status === 'sent');
-        var anchor = find(c.target.selector);
-        svg.style.display = anchor ? '' : 'none';
-        if (!anchor) return;
-        var ar = anchor.getBoundingClientRect();
-        svg.style.left = ar.left + svg._origin.x + 'px';
-        svg.style.top = ar.top + svg._origin.y + 'px';
-      });
-    Object.keys(strokeEls).forEach(function (id) {
-      if (!keep[id]) {
-        strokeEls[id].remove();
-        delete strokeEls[id];
-      }
-    });
-  }
 
   // ---------- modes and tools ----------
   // View: the design works as itself (taps navigate). Edit: Select or Note.
   var editTool = 'select';
+  var SHAPE_TOOLS = ['rectangle', 'ellipse', 'line', 'arrow'];
   function setMode(m) {
     document.querySelectorAll('[data-mode]').forEach(function (b) {
       b.classList.toggle('on', b.dataset.mode === m);
@@ -859,10 +480,7 @@
     } catch (e) {
       /* private mode */
     }
-    if (m === 'view') {
-      sel = null;
-      setTool('interact');
-    } else setTool(editTool);
+    setTool(m === 'view' ? 'interact' : editTool);
   }
   document.querySelectorAll('[data-mode]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -870,7 +488,6 @@
     });
   });
   function setTool(t) {
-    if (editing) commitText();
     tool = t;
     if (t !== 'interact') editTool = t;
     document.querySelectorAll('[data-tool]').forEach(function (b) {
@@ -879,8 +496,7 @@
     layer.classList.toggle('interact', t === 'interact');
     layer.classList.toggle('text-tool', t === 'text' || t === 'addtext');
     layer.classList.toggle('draw-tool', t === 'draw' || SHAPE_TOOLS.indexOf(t) >= 0);
-    if (t !== 'select') hoverEl = null;
-    draw();
+    sendState();
   }
   document.querySelectorAll('[data-tool]').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -908,211 +524,53 @@
   });
 
   // ---------- pointer on the layer ----------
-  function scrollerFor(node) {
-    var d = doc();
-    while (node && node !== d.body && node !== d.documentElement) {
-      var cs = win().getComputedStyle(node);
-      if (
-        /(auto|scroll)/.test(cs.overflowY + cs.overflowX) &&
-        (node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1)
-      )
-        return node;
-      node = node.parentElement;
-    }
-    return d.scrollingElement || d.documentElement;
+  // The frame half does the picking and dragging; it gets each event as a point in the
+  // design's own pixels (x, y) and in screen pixels (cx, cy), which stay true while the
+  // stage scrolls under a drag.
+  var forwarding = false; // the pointer went down on the design: its moves and release go to the frame
+  function forward(phase, e) {
+    var pt = local(e);
+    link.send('pointer', {
+      phase: phase,
+      x: pt.x,
+      y: pt.y,
+      cx: e.clientX,
+      cy: e.clientY,
+      pointerType: e.pointerType,
+      button: e.button,
+      primary: e.isPrimary,
+      shift: e.shiftKey,
+    });
   }
-  function currentTranslate(node) {
-    var m = /(-?[\d.]+)px\s+(-?[\d.]+)px/.exec(node.style.translate || '');
-    if (m) return { x: +m[1], y: +m[2] };
-    var one = /(-?[\d.]+)px/.exec(node.style.translate || '');
-    return one ? { x: +one[1], y: 0 } : { x: 0, y: 0 };
-  }
-
   layer.addEventListener('pointerdown', function (e) {
-    if (tool === 'interact' || e.button > 0) return;
-    // A second finger is a pinch (see pad-view.js), not an edit.
-    if (e.pointerType === 'touch' && !e.isPrimary) {
-      drag = null;
-      marquee.style.display = 'none';
-      draw();
-      return;
-    }
-    lastPointer = e.pointerType;
-    if (e.target.closest('.note, .handle, .del')) return;
+    if (tool === 'interact' || e.button > 0 || e.target.closest('.note')) return;
     if (!screen) {
       toast('This view isn’t one of the screens. Pick one from the list to edit it.', 3500);
       return;
     }
-    var pt = local(e);
-    if (tool === 'text') {
+    if (tool === 'text' || tool === 'addtext') {
       e.preventDefault();
-      startNote(pt);
+      if (tool === 'text') startNote(local(e), '');
+      else startAddText(local(e));
       return;
     }
-    if (tool === 'addtext') {
-      e.preventDefault();
-      startAddText(pt);
-      return;
-    }
-    if (tool === 'draw') {
-      e.preventDefault();
-      startStroke(e, pt);
-      return;
-    }
-    if (SHAPE_TOOLS.indexOf(tool) >= 0) {
-      e.preventDefault();
-      startStroke(e, pt, tool);
-      return;
-    }
-    var t = pick(pt);
-    // A box-dragged group moves as one; a single element only moves when the pointer is on it, so a neighbour never rides along.
-    var onSel = sel && t && (t === sel || hit(pt) === sel || (selGroup && sel.contains(t)));
-    drag = {
-      mode: onSel ? 'press-sel' : 'press',
-      el: onSel ? sel : t,
-      x0: e.clientX,
-      y0: e.clientY,
-      lx: e.clientX,
-      ly: e.clientY,
-      id: e.pointerId,
-      base: onSel ? currentTranslate(sel) : null,
-      scroller: scrollerFor(t),
-    };
+    if (tool !== 'select') e.preventDefault();
+    forwarding = true;
     layer.setPointerCapture(e.pointerId);
+    forward('down', e);
   });
   layer.addEventListener('pointermove', function (e) {
-    if (tool === 'interact' || (drag && drag.stroke)) return;
-    if (!drag) {
-      if (e.pointerType === 'mouse' && tool === 'select') {
-        hoverEl = pick(local(e));
-        draw();
-      }
-      return;
-    }
-    var dx = (e.clientX - drag.x0) / view.scale,
-      dy = (e.clientY - drag.y0) / view.scale,
-      far = Math.abs(dx) + Math.abs(dy);
-    if (drag.mode === 'press-sel' && far > 4) drag.mode = 'move';
-    if (drag.mode === 'press' && far > 6)
-      drag.mode = e.pointerType === 'mouse' && tool === 'select' ? 'marquee' : 'pan';
-    if (drag.mode === 'marquee') {
-      var a = local({ clientX: drag.x0, clientY: drag.y0 }),
-        b = local(e);
-      place(marquee, {
-        left: Math.min(a.x, b.x),
-        top: Math.min(a.y, b.y),
-        width: Math.abs(a.x - b.x),
-        height: Math.abs(a.y - b.y),
-      });
-      marquee.style.display = 'block';
-      return;
-    }
-    if (drag.mode === 'move') {
-      drag.el.style.translate = drag.base.x + dx + 'px ' + (drag.base.y + dy) + 'px';
-      draw();
-    } else if (drag.mode === 'pan') {
-      view.scrollBy(drag.scroller, drag.lx - e.clientX, drag.ly - e.clientY, 1 / view.scale);
-      drag.lx = e.clientX;
-      drag.ly = e.clientY;
-    }
+    if (tool !== 'interact' && (forwarding || e.pointerType === 'mouse')) forward('move', e);
   });
-  function endPointer(e) {
-    if (!drag || drag.resize || drag.note || drag.stroke) return;
-    var d = drag;
-    drag = null;
-    if (d.mode === 'marquee') {
-      marquee.style.display = 'none';
-      var a = local({ clientX: d.x0, clientY: d.y0 }),
-        b = local(e);
-      var grp = enclosed({
-        l: Math.min(a.x, b.x),
-        t: Math.min(a.y, b.y),
-        r: Math.max(a.x, b.x),
-        b: Math.max(a.y, b.y),
-      });
-      sel = grp || d.el || null;
-      selGroup = !!grp;
-      draw();
-      return;
-    }
-    if (d.mode === 'move') {
-      var dx = (e.clientX - d.x0) / view.scale,
-        dy = (e.clientY - d.y0) / view.scale;
-      post({
-        kind: 'move',
-        target: target(d.el),
-        dx: Math.round(d.base.x + dx),
-        dy: Math.round(d.base.y + dy),
-      });
-    } else if (d.mode === 'press' || d.mode === 'press-sel') {
-      var t = d.el,
-        now = Date.now();
-      if (t && lastTap && lastTap.el === t && now - lastTap.t < 380) {
-        lastTap = null;
-        openAt(t, local(e));
-        return;
-      }
-      lastTap = { el: t, t: now };
-      sel = t || null;
-      selGroup = false;
-      draw();
-    }
-    draw();
-  }
-  // The smallest element containing everything that sits whole inside the box;
-  // never the page itself.
-  function enclosed(box) {
-    var d = doc(),
-      whole = [];
-    Array.prototype.forEach.call(d.body.querySelectorAll('*'), function (n) {
-      var r = n.getBoundingClientRect();
-      if (
-        r.width < 1 ||
-        r.height < 1 ||
-        r.left < box.l ||
-        r.top < box.t ||
-        r.right > box.r ||
-        r.bottom > box.b
-      )
-        return;
-      if (win().getComputedStyle(n).display === 'none') return;
-      whole.push(n);
+  ['up', 'cancel'].forEach(function (phase) {
+    layer.addEventListener('pointer' + phase, function (e) {
+      if (!forwarding || !e.isPrimary) return;
+      forwarding = false;
+      forward(phase, e);
     });
-    if (!whole.length) return null;
-    var top = whole.filter(function (n) {
-      return !whole.some(function (o) {
-        return o !== n && o.contains(n);
-      });
-    });
-    var common = top[0];
-    while (
-      common &&
-      common !== d.body &&
-      !top.every(function (n) {
-        return common.contains(n);
-      })
-    )
-      common = common.parentElement;
-    return common && common !== d.body ? common : null;
-  }
-  layer.addEventListener('pointerup', endPointer);
-  layer.addEventListener('pointercancel', function () {
-    if (drag && drag.stroke) return;
-    drag = null;
-    marquee.style.display = 'none';
-    draw();
-  });
-  layer.addEventListener('pointercancel', function () {
-    if (drag && drag.stroke) return;
-    drag = null;
-    marquee.style.display = 'none';
-    draw();
   });
   layer.addEventListener('pointerleave', function (e) {
-    if (e.pointerType === 'mouse' && !drag) {
-      hoverEl = null;
-      draw();
-    }
+    if (e.pointerType === 'mouse' && !forwarding) forward('leave', e);
   });
   layer.addEventListener(
     'wheel',
@@ -1121,302 +579,11 @@
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) return; // zoom: handled on the stage
       var unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? layer.clientHeight : 1;
-      view.scrollBy(scrollerFor(hit(local(e))), e.deltaX * unit, e.deltaY * unit, 1);
+      var pt = local(e);
+      link.send('wheel', { x: pt.x, y: pt.y, dx: e.deltaX * unit, dy: e.deltaY * unit });
     },
     { passive: false },
   );
-
-  // ---------- draw ----------
-  var PEN = { color: '#e5484d', width: 3 };
-  var SHAPE_TOOLS = ['rectangle', 'ellipse', 'line', 'arrow'];
-  /** The outline of a shape dragged from a to b, as the polyline a stroke is. Shift keeps it square, round or at 45°. */
-  function outline(shape, a, b, constrain) {
-    var dx = b.x - a.x,
-      dy = b.y - a.y;
-    if (constrain) {
-      if (shape === 'line' || shape === 'arrow') {
-        var ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4),
-          len = Math.hypot(dx, dy);
-        dx = Math.cos(ang) * len;
-        dy = Math.sin(ang) * len;
-      } else {
-        var m = Math.max(Math.abs(dx), Math.abs(dy));
-        dx = Math.sign(dx || 1) * m;
-        dy = Math.sign(dy || 1) * m;
-      }
-    }
-    var x2 = a.x + dx,
-      y2 = a.y + dy,
-      pts;
-    if (shape === 'rectangle')
-      pts = [
-        [a.x, a.y],
-        [x2, a.y],
-        [x2, y2],
-        [a.x, y2],
-        [a.x, a.y],
-      ];
-    else if (shape === 'ellipse') {
-      var cx = a.x + dx / 2,
-        cy = a.y + dy / 2;
-      pts = [];
-      for (var i = 0; i <= 48; i++)
-        pts.push([
-          cx + (Math.cos((i / 48) * 2 * Math.PI) * dx) / 2,
-          cy + (Math.sin((i / 48) * 2 * Math.PI) * dy) / 2,
-        ]);
-    } else if (shape === 'line')
-      pts = [
-        [a.x, a.y],
-        [x2, y2],
-      ];
-    else {
-      var th = Math.atan2(dy, dx),
-        h = Math.min(18, Math.hypot(dx, dy) / 2);
-      pts = [
-        [a.x, a.y],
-        [x2, y2],
-        [x2 - h * Math.cos(th - 0.5), y2 - h * Math.sin(th - 0.5)],
-        [x2, y2],
-        [x2 - h * Math.cos(th + 0.5), y2 - h * Math.sin(th + 0.5)],
-      ];
-    }
-    return pts.map(function (p) {
-      return [Math.round(p[0]), Math.round(p[1])];
-    });
-  }
-  function startStroke(e, pt, shape) {
-    var pts = [[Math.round(pt.x), Math.round(pt.y)]];
-    var origin = { x: pt.x, y: pt.y },
-      dragged = false;
-    var wet = document.createElementNS(SVGNS, 'svg');
-    wet.setAttribute('class', 'stroke wet');
-    var pl = document.createElementNS(SVGNS, 'polyline');
-    pl.setAttribute('stroke', PEN.color);
-    pl.setAttribute('stroke-width', PEN.width);
-    wet.appendChild(pl);
-    strokesLayer.appendChild(wet);
-    var paint = function () {
-      pl.setAttribute(
-        'points',
-        pts
-          .map(function (p) {
-            return p.join(',');
-          })
-          .join(' '),
-      );
-    };
-    paint();
-    layer.setPointerCapture(e.pointerId);
-    drag = { stroke: true };
-    var move = function (ev) {
-      var q = local(ev),
-        last = pts[pts.length - 1];
-      if (shape) {
-        if (Math.hypot(q.x - origin.x, q.y - origin.y) >= 6) dragged = true;
-        if (dragged) {
-          pts = outline(shape, origin, q, ev.shiftKey);
-          paint();
-        }
-        return;
-      }
-      if (Math.abs(q.x - last[0]) + Math.abs(q.y - last[1]) < 2 || pts.length >= 1500) return;
-      pts.push([Math.round(q.x), Math.round(q.y)]);
-      paint();
-    };
-    var up = function () {
-      layer.removeEventListener('pointermove', move);
-      layer.removeEventListener('pointerup', up);
-      layer.removeEventListener('pointercancel', up);
-      drag = null;
-      if (pts.length < 2 || (shape && !dragged)) {
-        wet.remove();
-        return;
-      }
-      // Anchor to what the stroke is around, so it scrolls with it.
-      var xs = pts.map(function (p) {
-          return p[0];
-        }),
-        ys = pts.map(function (p) {
-          return p[1];
-        });
-      var mid = {
-        x: (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2,
-        y: (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2,
-      };
-      var anchor = hit(mid) || doc().body,
-        ar = anchor.getBoundingClientRect();
-      var over = [],
-        seen = [];
-      for (var i = 0; i < pts.length; i += Math.max(1, Math.floor(pts.length / 40))) {
-        var n = hit({ x: pts[i][0], y: pts[i][1] });
-        if (n && seen.indexOf(n) < 0 && over.length < 8) {
-          seen.push(n);
-          over.push(labelFor(n));
-        }
-      }
-      post({
-        kind: 'draw',
-        target: target(anchor),
-        color: PEN.color,
-        width: PEN.width,
-        over: over,
-        shape: shape,
-        points: pts.map(function (p) {
-          return [Math.round(p[0] - ar.left), Math.round(p[1] - ar.top)];
-        }),
-      }).then(function () {
-        wet.remove();
-      });
-    };
-    layer.addEventListener('pointermove', move);
-    layer.addEventListener('pointerup', up);
-    layer.addEventListener('pointercancel', up);
-  }
-
-  // ---------- resize ----------
-  // The page's own max/min limits and flex sizing would override width/height, so a resize clears them.
-  function setBoxSize(el, w, h) {
-    var st = el.style;
-    st.maxWidth = st.maxHeight = 'none';
-    st.minWidth = st.minHeight = '0';
-    st.flex = 'none';
-    st.width = w + 'px';
-    st.height = h + 'px';
-  }
-  function startResize(e, pos) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!sel) return;
-    var r = sel.getBoundingClientRect();
-    var fs = parseFloat(win().getComputedStyle(sel).fontSize) || 0;
-    drag = {
-      resize: true,
-      el: sel,
-      pos: pos,
-      x0: e.clientX,
-      y0: e.clientY,
-      w: r.width,
-      h: r.height,
-      fs: ownsText(sel) ? fs : 0,
-    };
-    e.target.setPointerCapture(e.pointerId);
-    var moved = false;
-    var move = function (ev) {
-      // A hand is never still: only a real drag is a resize, so a tap that lands on a handle isn't one.
-      if (!moved && Math.abs(ev.clientX - drag.x0) + Math.abs(ev.clientY - drag.y0) <= 6) return;
-      moved = true;
-      var sx = pos === 'ne' || pos === 'se' ? 1 : -1,
-        sy = pos === 'sw' || pos === 'se' ? 1 : -1;
-      drag.nw = Math.max(4, drag.w + ((ev.clientX - drag.x0) / view.scale) * sx);
-      drag.nh = Math.max(4, drag.h + ((ev.clientY - drag.y0) / view.scale) * sy);
-      setBoxSize(drag.el, Math.round(drag.nw), Math.round(drag.nh));
-      // Text scales with its box.
-      if (drag.fs) {
-        drag.nfs = Math.max(
-          1,
-          Math.round(drag.fs * Math.sqrt((drag.nw / drag.w) * (drag.nh / drag.h)) * 10) / 10,
-        );
-        drag.el.style.fontSize = drag.nfs + 'px';
-      }
-      draw();
-    };
-    var up = function () {
-      e.target.removeEventListener('pointermove', move);
-      e.target.removeEventListener('pointerup', up);
-      var d = drag;
-      drag = null;
-      if (!moved) {
-        // A tap on a handle (small elements are mostly handle) still counts toward a double-tap to edit.
-        var now = Date.now();
-        if (lastTap && lastTap.el === d.el && now - lastTap.t < 380) {
-          lastTap = null;
-          openAt(d.el, null);
-          return;
-        }
-        lastTap = { el: d.el, t: now };
-        draw();
-        return;
-      }
-      if (d.nw)
-        post({
-          kind: 'resize',
-          target: target(d.el),
-          fromWidth: Math.round(d.w),
-          fromHeight: Math.round(d.h),
-          width: Math.round(d.nw),
-          height: Math.round(d.nh),
-          fontSize: d.nfs,
-        });
-      draw();
-    };
-    e.target.addEventListener('pointermove', move);
-    e.target.addEventListener('pointerup', up);
-  }
-
-  // ---------- text ----------
-  // Only an element with text of its own is editable. A container would become
-  // one big editor that selects everything inside it.
-  function ownsText(node) {
-    return Array.prototype.some.call(node.childNodes, function (c) {
-      return c.nodeType === 3 && c.nodeValue.trim();
-    });
-  }
-  // Double-click: edit text the element owns; on a group, step in to the
-  // element under the pointer instead (and edit it if it owns text).
-  function openAt(node, pt) {
-    if (ownsText(node)) {
-      editText(node);
-      return;
-    }
-    var inner = pt ? hit(pt) : null;
-    if (inner && inner !== node && node.contains(inner)) {
-      sel = inner;
-      if (ownsText(inner)) {
-        editText(inner);
-        return;
-      }
-    } else sel = node;
-    draw();
-  }
-  function editText(node) {
-    if (!node) return;
-    sel = node;
-    editing = { el: node, before: node.textContent };
-    layer.classList.add('editing');
-    node.setAttribute('contenteditable', 'plaintext-only');
-    if (node.contentEditable !== 'plaintext-only') node.setAttribute('contenteditable', 'true');
-    node.focus();
-    var range = doc().createRange();
-    range.selectNodeContents(node);
-    var s = win().getSelection();
-    s.removeAllRanges();
-    s.addRange(range);
-    node.addEventListener('blur', commitText, { once: true });
-    draw();
-  }
-  function commitText(cancel) {
-    if (!editing) return;
-    var ed = editing;
-    editing = null;
-    layer.classList.remove('editing');
-    ed.el.removeAttribute('contenteditable');
-    if (cancel === true) ed.el.textContent = ed.before;
-    var after = ed.el.textContent;
-    if (after !== ed.before)
-      post({ kind: 'text', target: target(ed.el), before: ed.before, after: after });
-    draw();
-  }
-
-  // ---------- delete ----------
-  function deleteSelected() {
-    if (!sel) return;
-    var t = target(sel);
-    sel.style.display = 'none';
-    sel = null;
-    draw();
-    post({ kind: 'delete', target: t });
-  }
 
   // ---------- dictation ----------
   // The mic on a note box. Recording and transcription live in Patch's own page
@@ -1502,6 +669,7 @@
     if (e.source !== window.parent || !d) return;
     if (d.type === 'pad:chord') {
       dictChord = { alt: !!d.alt, shift: !!d.shift, code: d.code };
+      sendState();
       return;
     }
     if (d.type === 'pad:dictate-toggle') {
@@ -1566,33 +734,30 @@
   });
 
   // ---------- notes ----------
-  function startNote(pt, text) {
-    var anchor = hit(pt) || doc().body;
-    var ar = anchor.getBoundingClientRect();
+  // Notes and added text are typed in this page, in a box over the design. The frame half
+  // says what the box is on (`locate`) and draws the pin once the note is a change.
+  var notesLayer = el('div', 'notes', layer);
+  /**
+   * A box to type in at `pt` (design pixels). `done(text)` gets the trimmed text when it is
+   * saved (Enter, or leaving the box) and null when it is dropped (Escape, or left empty).
+   */
+  function noteBox(pt, placeholder, value, done) {
     var n = el('div', 'note draft', notesLayer);
     n.style.left = pt.x + 'px';
     n.style.top = pt.y + 'px';
     var ta = el('textarea', 'note-draft', n);
-    ta.placeholder = 'Write a note';
-    if (text) ta.value = text;
+    ta.placeholder = placeholder;
+    ta.value = value;
     addMic(n, ta);
-    var done = false;
+    var ended = false;
     var finish = function (save) {
-      if (done) return;
+      if (ended) return;
       if (save && endWhenWordsLand(ta, finishSaving)) return;
-      done = true;
+      ended = true;
       micOff();
       var text = ta.value.trim();
       n.remove();
-      if (save && text) {
-        post({
-          kind: 'note',
-          target: target(anchor),
-          text: text,
-          offset: { x: Math.round(pt.x - ar.left), y: Math.round(pt.y - ar.top) },
-        });
-      }
-      setTool('select');
+      done(save && text ? text : null);
     };
     var finishSaving = function () {
       finish(true);
@@ -1604,9 +769,7 @@
       }
       if (e.key === 'Escape') finish(false);
     });
-    ta.addEventListener('blur', function () {
-      finish(true);
-    });
+    ta.addEventListener('blur', finishSaving);
     n.addEventListener('pointerdown', function (e) {
       e.stopPropagation();
     });
@@ -1614,99 +777,51 @@
     // and phones only raise the keyboard for a focus made during the gesture.
     ta.focus();
   }
-  function startNoteDrag(e, n) {
-    if (e.target.closest('textarea')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    var c = state.changes.filter(function (x) {
-      return x.id === n.dataset.id;
-    })[0];
-    if (!c) return;
-    var x0 = e.clientX,
-      y0 = e.clientY,
-      l0 = parseFloat(n.style.left),
-      t0 = parseFloat(n.style.top);
-    drag = { note: n };
-    n.setPointerCapture(e.pointerId);
-    var moved = false;
-    var move = function (ev) {
-      if (Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) > 4) moved = true;
-      n.style.left = l0 + (ev.clientX - x0) / view.scale + 'px';
-      n.style.top = t0 + (ev.clientY - y0) / view.scale + 'px';
-    };
-    var up = function (ev) {
-      n.removeEventListener('pointermove', move);
-      n.removeEventListener('pointerup', up);
-      drag = null;
-      if (c.status !== 'pending') {
-        draw();
-        return;
-      }
-      if (moved) {
-        var off = {
-          x: c.offset.x + Math.round((ev.clientX - x0) / view.scale),
-          y: c.offset.y + Math.round((ev.clientY - y0) / view.scale),
-        };
-        c.offset = off;
-        ownPending = true;
-        queue
-          .add('patch', { id: c.id, fields: { offset: off } })
-          .then(function () {
-            return refresh();
-          })
-          .catch(fail);
-      } else {
-        editNote(n, c);
-      }
-    };
-    n.addEventListener('pointermove', move);
-    n.addEventListener('pointerup', up);
+  function startNote(pt, text) {
+    // Asked at the tap, so the note is pinned to what was under it then.
+    var where = link.ask('locate', pt);
+    noteBox(pt, 'Write a note', text, function (typed) {
+      setTool('select');
+      if (typed === null) return;
+      where.then(function (at) {
+        post({
+          kind: 'note',
+          target: at.target,
+          text: typed,
+          offset: { x: Math.round(pt.x - at.left), y: Math.round(pt.y - at.top) },
+        });
+      }, fail);
+    });
   }
-  function editNote(n, c) {
-    var body = n.querySelector('.body');
-    var ta = el('textarea', 'note-draft');
-    ta.value = c.text;
-    body.textContent = '';
-    body.appendChild(ta);
-    addMic(body, ta);
-    ta.addEventListener('pointerdown', function (e) {
-      e.stopPropagation();
+  // Lands as the last child of the element tapped, so tapping a chat area adds a line to it.
+  function startAddText(pt) {
+    var where = link.ask('locate', pt);
+    noteBox(pt, 'Type new text', '', function (typed) {
+      setTool('select');
+      if (typed === null) return;
+      where.then(function (at) {
+        post({ kind: 'add', target: at.target, text: typed });
+      }, fail);
     });
-    var done = false;
-    var finish = function (save) {
-      if (done) return;
-      if (save && endWhenWordsLand(ta, finishSaving)) return;
-      done = true;
-      micOff();
-      var text = ta.value.trim();
-      ta.remove();
-      body.textContent = c.text;
-      if (save && text && text !== c.text) {
-        c.text = text;
-        body.textContent = text;
-        ownPending = true;
-        queue
-          .add('patch', { id: c.id, fields: { text: text } })
-          .then(function () {
-            return refresh();
-          })
-          .catch(fail);
-      }
-    };
-    var finishSaving = function () {
-      finish(true);
-    };
-    ta.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        finish(true);
-      }
-      if (e.key === 'Escape') finish(false);
+  }
+  function patchNote(c, fields) {
+    Object.assign(c, fields);
+    ownPending = true;
+    queue
+      .add('patch', { id: c.id, fields: fields })
+      .then(function () {
+        return refresh();
+      })
+      .catch(fail);
+  }
+  function editNote(c, pt) {
+    hiddenNote = c.id;
+    sendState();
+    noteBox(pt, '', c.text, function (typed) {
+      hiddenNote = null;
+      if (typed !== null && typed !== c.text) patchNote(c, { text: typed });
+      sendState();
     });
-    ta.addEventListener('blur', function () {
-      finish(true);
-    });
-    ta.focus();
   }
 
   // ---------- keyboard ----------
@@ -1740,8 +855,8 @@
     },
     true,
   );
-  // The dictate chord, as the app around this frame has it set (`pad:chord`).
-  // It is the app's, so it never reaches the frame's own shortcuts — ⌘D here
+  // The dictate chord, as the app around this page has it set (`pad:chord`).
+  // It is the app's, so it never reaches the editor's own shortcuts — ⌘D here
   // duplicates the selection, and a chord of ⌘D must not do both.
   var dictChord = null;
   function isDictChord(e) {
@@ -1754,24 +869,12 @@
     );
   }
   function onKey(e) {
-    reportKey(e, 'down');
+    if (!e.fromFrame) reportKey(e, 'down');
     if (isDictChord(e)) {
       e.preventDefault();
       return;
     }
-    var typing = editing || (e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName));
-    if (editing && e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      editing.el.blur();
-      return;
-    }
-    if (editing && e.key === 'Escape') {
-      e.preventDefault();
-      var n = editing.el;
-      commitText(true);
-      n.blur();
-      return;
-    }
+    var typing = e.target && /^(TEXTAREA|INPUT)$/.test(e.target.tagName);
     var mod = e.metaKey || e.ctrlKey,
       k = e.key.toLowerCase();
     if (mod && !e.altKey && (k === '=' || k === '+' || k === '-' || k === '0')) {
@@ -1781,11 +884,19 @@
       return;
     }
     if (typing) return;
+    // Keys that act on the selection go to the frame half, which knows what is selected now.
+    // What this page knows of it arrives a moment later, and only decides whether the
+    // browser's own use of the key (Tab, the arrows, ⌘D) is taken away.
+    var selecting = tool === 'select';
     if (mod && !e.altKey) {
       if (k === 'z' && !e.shiftKey) undo();
       else if ((k === 'z' && e.shiftKey) || k === 'y') redo();
-      else if (k === 'd' && sel && tool === 'select') duplicateSelected();
-      else if (k === 'enter') $('send').click();
+      else if (k === 'd' && selecting) {
+        command('duplicate');
+        if (!selection) return;
+      }
+      // Send is pressed in this page: a key the design's frame reports never sends.
+      else if (k === 'enter' && !e.fromFrame) $('send').click();
       else return;
       e.preventDefault();
       return;
@@ -1795,10 +906,7 @@
     if (k === '?' || (k === '/' && e.shiftKey)) toggleHelp();
     else if (k === 'escape') {
       if (!$('help').hidden) toggleHelp(false);
-      else {
-        sel = null;
-        draw();
-      }
+      else command('deselect');
     } else if (k === 'e') setMode(tool === 'interact' ? 'edit' : 'view');
     else if (k === 'v' && editingOn) setTool('select');
     else if (k === 'n' && editingOn) setTool('text');
@@ -1811,101 +919,14 @@
     else if (k === 'pageup' || k === 'pagedown') {
       var i = state.screens.indexOf(screen) + (k === 'pageup' ? -1 : 1);
       if (state.screens[i]) setScreen(state.screens[i]);
-    } else if (!(sel && tool === 'select')) return;
-    else if (k === 'delete' || k === 'backspace') deleteSelected();
-    else if (k.indexOf('arrow') === 0) nudge(k, e.shiftKey ? 10 : 1);
-    else if (k === 'enter' && e.shiftKey) selectRelative('parent');
-    else if (k === 'enter' && ownsText(sel)) editText(sel);
-    else if (k === 'tab') selectRelative(e.shiftKey ? 'prev' : 'next');
+    } else if (!selecting) return;
+    else if (k === 'delete' || k === 'backspace') command('delete');
+    else if (k.indexOf('arrow') === 0) command('nudge', { key: k, step: e.shiftKey ? 10 : 1 });
+    else if (k === 'enter' && e.shiftKey) command('select', { which: 'parent' });
+    else if (k === 'enter') command('edit');
+    else if (k === 'tab') command('select', { which: e.shiftKey ? 'prev' : 'next' });
     else return;
-    e.preventDefault();
-  }
-
-  // ---------- added text ----------
-  // Lands as the last child of the element tapped, so tapping a chat area adds a line to it.
-  function startAddText(pt) {
-    var anchor = hit(pt) || doc().body;
-    var n = el('div', 'note draft', notesLayer);
-    n.style.left = pt.x + 'px';
-    n.style.top = pt.y + 'px';
-    var ta = el('textarea', 'note-draft', n);
-    ta.placeholder = 'Type new text';
-    addMic(n, ta);
-    var done = false;
-    var finish = function (save) {
-      if (done) return;
-      if (save && endWhenWordsLand(ta, finishSaving)) return;
-      done = true;
-      micOff();
-      var text = ta.value.trim();
-      n.remove();
-      if (save && text) post({ kind: 'add', target: target(anchor), text: text });
-      setTool('select');
-    };
-    var finishSaving = function () {
-      finish(true);
-    };
-    ta.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        finish(true);
-      }
-      if (e.key === 'Escape') finish(false);
-    });
-    ta.addEventListener('blur', function () {
-      finish(true);
-    });
-    n.addEventListener('pointerdown', function (e) {
-      e.stopPropagation();
-    });
-    ta.focus();
-  }
-
-  // ---------- keyboard actions ----------
-  function duplicateSelected() {
-    var src = sel;
-    post({ kind: 'duplicate', target: target(src) }).then(function () {
-      // The copy is the element right after the original once replayed.
-      var copy = src.nextElementSibling;
-      if (copy && copy.getAttribute('data-pad-dup')) {
-        sel = copy;
-        draw();
-      }
-    });
-  }
-  var nudgeTimer = null;
-  function nudge(k, step) {
-    var base = currentTranslate(sel);
-    var dx = base.x + (k === 'arrowleft' ? -step : k === 'arrowright' ? step : 0);
-    var dy = base.y + (k === 'arrowup' ? -step : k === 'arrowdown' ? step : 0);
-    sel.style.translate = dx + 'px ' + dy + 'px';
-    draw();
-    // A run of key presses is one move, saved when the keys go quiet.
-    var node = sel;
-    clearTimeout(nudgeTimer);
-    nudgeTimer = setTimeout(function () {
-      post({ kind: 'move', target: target(node), dx: Math.round(dx), dy: Math.round(dy) });
-    }, 350);
-  }
-  function selectRelative(which) {
-    var d = doc(),
-      n = sel;
-    var visible = function (x) {
-      return x && x.getClientRects().length > 0;
-    };
-    if (which === 'parent') {
-      n = sel.parentElement;
-      if (!n || n === d.body || n === d.documentElement) return;
-    } else {
-      do {
-        n = which === 'next' ? n.nextElementSibling : n.previousElementSibling;
-      } while (n && !visible(n));
-      if (!n) return;
-    }
-    sel = n;
-    var r = n.getBoundingClientRect();
-    if (r.bottom < 0 || r.top > layer.clientHeight) n.scrollIntoView({ block: 'center' });
-    draw();
+    if (selection) e.preventDefault();
   }
 
   function toggleHelp(open) {
@@ -1915,24 +936,13 @@
   document.addEventListener('keydown', onKey, true);
 
   // ---------- offline ----------
-  // The worker keeps this Pad readable offline; it is asked to fetch the whole
-  // design whenever the design's files are new to this device.
+  // The worker keeps this page and the Pad's state readable offline, and the queue holds what
+  // was changed. The design itself is not kept: its frame is sandboxed, which puts it outside
+  // any worker, so offline the stage says so and the frame loads again when the link is back.
   if (navigator.serviceWorker) navigator.serviceWorker.register('../../sw.js').catch(fail);
-  function warm() {
-    var url = function (path) {
-      return new URL(path, location.href).href;
-    };
-    var pages = ['', 'api'].concat(
-      state.screens.map(function (s) {
-        return FRAME_SRC + s.path.split('#')[0];
-      }),
-    );
-    navigator.serviceWorker.ready.then(function (reg) {
-      reg.active.postMessage({ warm: pages.map(url) });
-    });
-  }
   window.addEventListener('online', function () {
     queue.flush();
+    if (!link.alive()) reloadFrame();
   });
 
   // ---------- server state ----------
@@ -1991,7 +1001,6 @@
     return api('GET', '').then(function (d) {
       var prevRev = state.rev;
       state = queue.overlay(d);
-      if (d.rev !== prevRev) warm();
       // Every refresh brings a fresh list: keep pointing at the same screen by id.
       if (screen)
         screen =
@@ -2023,10 +1032,9 @@
       sig = s;
       if ((prevRev !== null && d.rev !== prevRev) || forceReload === true || elsewhere)
         reloadFrame();
-      else applyPreviews();
+      else sendState();
       renderPanel();
       renderScreens();
-      draw();
     });
   }
   var KIND = {
@@ -2167,8 +1175,7 @@
   }
 
   var sending = false;
-  $('send').addEventListener('click', function () {
-    if (editing) commitText();
+  function send() {
     sending = true;
     renderPanel();
     queue.add('send', { batch: PadQueue.newId() }).then(function (landed) {
@@ -2176,6 +1183,13 @@
       if (landed) toast('Sent to the chat');
       return refresh();
     }, fail);
+  }
+  $('send').addEventListener('click', function () {
+    // Text still being typed into the design goes with this Send: the frame half is told to
+    // finish it, and the press waits for it to say the text is in.
+    if (!editingText) return send();
+    afterEditing = send;
+    command('commit');
   });
 
   function togglePanel(open) {
@@ -2226,7 +1240,7 @@
           return s.id === saved;
         })[0] || state.screens[0];
       renderScreens();
-      goFrame(screenUrl(screen));
+      goFrame(screenUrl(screen.path));
     },
     function (err) {
       toast(err.message, 8000);

@@ -59,8 +59,7 @@ export function FilesSidebar(): JSX.Element {
       <div className="fx-exp-host">
         {several ? (
           <MenuButton
-            triggerClassName="fx-host"
-            triggerTestId="host-button"
+            triggerProps={{ className: 'fx-host', 'data-testid': 'host-button' }}
             popup="menu"
             popupClassName="fx-menu"
             trigger={

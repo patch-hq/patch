@@ -22,7 +22,7 @@ import {
 } from './testUtils/render';
 import { useComposerAttachmentStore } from '../src/stores/composerAttachmentStore';
 import { outbox, useChatStore, usePresenceStore } from '@patch/client';
-import { __getLinkingOpenedUrls, __resetLinkingOpenedUrls } from './stubs/react-native';
+import { __getOpenedUrls, __resetOpenedUrls } from './stubs/expo-linking';
 import { __lastCopied, __resetClipboard, __setFail } from './stubs/expo-clipboard';
 import { __resetMessageActions } from '../src/components/MessageActions';
 import { useUiStore } from '../src/stores/uiStore';
@@ -65,7 +65,7 @@ let ChatDetailScreen: React.ComponentType;
 
 beforeEach(async () => {
   vi.clearAllMocks();
-  __resetLinkingOpenedUrls();
+  __resetOpenedUrls();
   useChatStore.getState()._reset();
   useChatStore.getState().show('c1');
   usePresenceStore.getState().setConnection('connected');
@@ -965,10 +965,11 @@ describe('tool call / tool result', () => {
     const r = renderRN(<ChatDetailScreen />);
     const link = findHost(r.root, byTestId('tool-call-deeplink'));
     expect(hasText(r.root, 'citymapper://directions')).toBe(true);
+    // The row shows what the push carried; tapping it in a chat goes through
+    // the link router, which opens web pages and Patch's own screens only.
     link.props.onPress();
-    expect(__getLinkingOpenedUrls()).toEqual([
-      'citymapper://directions?startcoord=51.4,-2.6&endcoord=51.45,-2.58',
-    ]);
+    expect(__getOpenedUrls()).toEqual([]);
+    expect(useUiStore.getState().errors.map((e) => e.message)).toContain('Couldn’t open page');
   });
 
   it('a patch_ask_human call renders a card with a link that opens and a code that copies (spec/15 § Chat detail)', async () => {
@@ -986,7 +987,7 @@ describe('tool call / tool result', () => {
     const r = renderRN(<ChatDetailScreen />);
     findHost(r.root, byTestId('ask-human-card'));
     findHost(r.root, byTestId('ask-human-link')).props.onPress();
-    expect(__getLinkingOpenedUrls()).toEqual(['https://device.example.com/activate']);
+    expect(__getOpenedUrls()).toEqual(['https://device.example.com/activate']);
     await findHost(r.root, byTestId('ask-human-code')).props.onPress();
     expect(__lastCopied()).toBe('ABCD-EFGH');
     expect(

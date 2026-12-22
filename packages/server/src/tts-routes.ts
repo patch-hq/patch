@@ -16,6 +16,7 @@ import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
+import { serveContent } from './http/content.js';
 
 export interface TtsRoutesDeps {
   logger: Logger;
@@ -104,12 +105,11 @@ export function registerTtsRoutes(app: FastifyInstance, deps: TtsRoutesDeps): vo
             .code(code === 'unavailable' ? 503 : 502)
             .send({ error: code, message: result.error?.message ?? 'read aloud failed' });
         }
-        const bytes = Buffer.from(result.data, 'base64');
-        return reply
-          .code(200)
-          .header('content-type', result.mime ?? 'audio/wav')
-          .header('content-length', String(bytes.byteLength))
-          .send(bytes);
+        return serveContent(reply, {
+          body: Buffer.from(result.data, 'base64'),
+          type: result.mime ?? 'audio/wav',
+          cacheControl: 'no-store',
+        });
       },
     ),
   );

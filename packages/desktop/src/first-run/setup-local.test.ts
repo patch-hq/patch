@@ -12,9 +12,12 @@ function deps(over: Partial<LocalDeps> = {}) {
       calls.push(`start:${port}`);
       return { origin: `http://127.0.0.1:${port}`, stop: async () => undefined };
     },
-    call: async (origin, path, body, bearer) => {
+    localSecret: async () => 'local-secret-value',
+    call: async (origin, path, body, auth) => {
+      const bearer = 'bearer' in auth ? auth.bearer : undefined;
       calls.push(`${path}${bearer ? ' (authed)' : ''}`);
       if (path === '/api/auth/account') {
+        assert.deepEqual(auth, { localSecret: 'local-secret-value' });
         assert.equal((body as { clientType: string }).clientType, 'surface-desktop');
         return { status: 200, json: { credential: 'cred.jwt.value' } };
       }
