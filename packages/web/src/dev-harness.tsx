@@ -60,6 +60,9 @@ import {
   outbox,
   useChatStore,
   useOutageStore,
+  useChangesStore,
+  useDirStore,
+  useFilesStore,
   usePresenceStore,
   useBrowserHandoffStore,
   useRemotePositionStore,
@@ -947,6 +950,21 @@ useChatStore.getState().hydrate([
     hostId: 'd1',
     permissionMode: 'auto' as const,
     name: 'view-file-docx-fixture',
+    folder: '/home/tom/projects/portfolio',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+  },
+  // A `link_file` call naming a file on the host's disk — drives the Files e2e
+  // for opening a file from a chat.
+  {
+    chatId: 'chat_link_file',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'link-file-fixture',
     folder: '/home/tom/projects/portfolio',
     chatStatus: { state: 'idle', since: 0 },
     status: 'active',
@@ -2825,6 +2843,38 @@ useChatStore.setState((s) => ({
         at: 1,
       },
     ],
+    chat_link_file: [
+      {
+        seq: 0,
+        kind: 'tool_call',
+        tool: 'link_file',
+        toolArgs: { path: '/home/tom/projects/portfolio/notes.md' },
+        callId: 'call-link-1',
+        at: 0,
+      },
+      {
+        seq: 1,
+        kind: 'tool_result',
+        tool: 'link_file',
+        toolResult: {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                ok: true,
+                kind: 'link',
+                name: 'notes.md',
+                absPath: '/home/tom/projects/portfolio/notes.md',
+                isDirectory: false,
+                size: 40,
+              }),
+            },
+          ],
+        },
+        callId: 'call-link-1',
+        at: 1,
+      },
+    ],
     // spec/14 § Viewing files — a PDF renders in the same sandboxed frame as
     // an HTML page (not the image/lightbox path), with its own expand control.
     chat_view_file_pdf: [
@@ -3281,6 +3331,9 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
 // Exposed so the narrow-layout spec can simulate a MANUAL sidebar
 // collapse/expand (the same call the real ⌘/ toggle makes) to prove the
 // auto-collapse effect doesn't fight it.
+(window as unknown as { __filesStore?: typeof useFilesStore }).__filesStore = useFilesStore;
+(window as unknown as { __changesStore?: typeof useChangesStore }).__changesStore = useChangesStore;
+(window as unknown as { __dirStore?: typeof useDirStore }).__dirStore = useDirStore;
 (window as unknown as { __uiStore?: typeof useUiStore }).__uiStore = useUiStore;
 (window as unknown as { __layoutStore?: typeof useLayoutStore }).__layoutStore = useLayoutStore;
 (window as unknown as { __appTasks?: typeof useAppTasksStore }).__appTasks = useAppTasksStore;

@@ -32,7 +32,7 @@ function PathCrumbs({ hostId, root }: { hostId: string; root: string }): JSX.Ele
       </button>
       {crumbs.map((c, i) => (
         <span key={c.path}>
-          {i > 0 || underHome ? <i>/</i> : null}
+          {i > 0 ? <i>/</i> : null}
           {i === crumbs.length - 1 ? (
             <b data-testid="tree-root">{c.label}</b>
           ) : (
