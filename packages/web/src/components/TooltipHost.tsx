@@ -22,7 +22,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
-import { fitTooltipText, tooltipRepeatsVisibleText } from '../lib/tooltipText.js';
+import { tooltipRepeatsVisibleText } from '../lib/tooltipText.js';
 import {
   computeTooltipPosition,
   pickLineRect,
@@ -39,7 +39,6 @@ const PRESS_ECHO_MS = 1000;
 interface Shown {
   el: HTMLElement;
   text: string;
-  full: boolean;
 }
 
 /** The desktop shell's traffic-light zone (CSS vars on <html>), or none in a browser. */
@@ -152,7 +151,7 @@ export function TooltipHost(): JSX.Element | null {
         // The text is already on screen in full (a toast's detail line): the
         // native bubble is still blanked above, but drawing ours would say it twice.
         if (tooltipRepeatsVisibleText(source, text)) return;
-        setShown({ el: source, text, full: source.hasAttribute('data-tooltip-full') });
+        setShown({ el: source, text });
       }, delay);
     }
 
@@ -294,7 +293,7 @@ export function TooltipHost(): JSX.Element | null {
         visibility: pos ? 'visible' : 'hidden',
       }}
     >
-      {shown.full ? shown.text : fitTooltipText(shown.text)}
+      {shown.text}
     </div>,
     document.body,
   );
