@@ -3821,3 +3821,30 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
     }
   });
 });
+
+describe('C1 Control IPC: a tool server started before protocol 18', () => {
+  it('still arms a wake and starts a watch when it sends ownedByGoal', async () => {
+    const { daemon, jobs, folder } = setup();
+    const chatId = await daemon.spawner.spawn({ folder });
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
+    try {
+      const wake = await app.inject({
+        method: 'POST',
+        url: '/internal/wake',
+        headers: AUTH,
+        payload: { chatId, message: 'x', in: '10m', ownedByGoal: true },
+      });
+      expect(wake.statusCode).toBe(200);
+      const watch = await app.inject({
+        method: 'POST',
+        url: '/internal/watch',
+        headers: AUTH,
+        payload: { chatId, command: 'true', description: 'd', timeoutSec: 5, ownedByGoal: false },
+      });
+      expect(watch.statusCode).toBe(200);
+      expect(watch.json().taskId).toEqual(expect.any(String));
+    } finally {
+      await app.close();
+    }
+  });
+});
