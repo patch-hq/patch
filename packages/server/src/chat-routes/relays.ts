@@ -14,7 +14,7 @@ import {
 import type { ChatSummary } from '@patch/wire';
 import { senderOf } from '../caller/caller.js';
 import { called } from '../http/authed.js';
-import { knownChat } from './shared.js';
+import { chatToChange } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
 
 interface Relay<B> {
@@ -44,7 +44,7 @@ function relay<B = undefined>(app: FastifyInstance, deps: ChatRoutesDeps, spec: 
         }
         body = parsed.data;
       }
-      const row = await knownChat(deps, reply, req.params.id);
+      const row = await chatToChange(deps, req, reply, caller, req.params.id);
       if (!row) return reply;
       const refusal = spec.refuse?.(row, body);
       if (refusal) return reply.code(refusal.status).send(refusal.body);

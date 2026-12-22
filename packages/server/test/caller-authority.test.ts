@@ -2,10 +2,12 @@
 // table, each kind of caller is admitted and refused by it, and a host's
 // requests through its link run as that host.
 
+import { request } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Fastify from 'fastify';
 import { mintSurfaceCredential } from '@patch/auth';
-import { NEEDS_PERSON_ERROR, VOICE_APP_FORBIDDEN, needsPerson } from '@patch/wire';
+import { NEEDS_PERSON_ERROR, VOICE_APP_FORBIDDEN, needsPerson, type WireEvent } from '@patch/wire';
 import {
   accessOf,
   registerCallerAuthority,
@@ -232,6 +234,37 @@ describe('a host through its link', () => {
   });
   afterAll(() => rig.close());
 
+  it("changes its own chats and no other host's, unless it is the Manager's host", async () => {
+    await rig.host('host-c');
+    for (const [chatId, hostId] of [
+      ['on-a', 'host-a'],
+      ['on-b', 'host-b'],
+      ['thread_manager', 'host-c'],
+    ]) {
+      await rig.hostLink.emit(
+        { type: 'chat.spawned', hostId, chatId, folder: '/tmp/chat' } as WireEvent,
+        hostId,
+      );
+    }
+    const changes = [
+      ['archive', { archived: true }],
+      ['hide', { hidden: true }],
+      ['pin', { pinned: true }],
+      ['rename', { name: 'New' }],
+      ['move', { hostId: 'host-a', folder: '/tmp/other' }],
+      ['artifacts/archive', { artifactIds: [], archived: true }],
+    ] as const;
+    for (const [action, body] of changes) {
+      const path = `/api/chats/on-b/${action}`;
+      const refused = await rig.bridge('host-a', 'POST', path, body);
+      expect(refused.status, action).toBe(403);
+      for (const hostId of ['host-b', 'host-c']) {
+        const allowed = await rig.bridge(hostId, 'POST', path, body);
+        expect(allowed.status, `${hostId} ${action}`).not.toBe(403);
+      }
+    }
+  });
+
   it('is refused what needs a person, by the route its path reaches', async () => {
     for (const [method, path, route, body] of [
       ['POST', '/api/settings/%2e%2e/auth/revoke', 'POST /api/auth/revoke', { id: 'host-b' }],
@@ -306,5 +339,33 @@ describe('a host through its link', () => {
       null as unknown as string,
     );
     expect(rig.hostLink.sent.length).toBe(before);
+  });
+});
+
+describe('a request nobody has signed', () => {
+  let rig: Rig;
+  beforeAll(async () => {
+    rig = await callerRig();
+    await rig.app.listen({ port: 0, host: '127.0.0.1' });
+  });
+  afterAll(() => rig.close());
+
+  it('is refused before its body is read', async () => {
+    const { port } = rig.app.server.address() as AddressInfo;
+    // A body far too large to hold, of which not one byte is sent.
+    const req = request({
+      host: '127.0.0.1',
+      port,
+      method: 'POST',
+      path: '/api/pads',
+      headers: { 'content-type': 'application/json', 'content-length': 2 ** 40 },
+    });
+    const status = await new Promise((resolve, reject) => {
+      req.on('response', (res) => resolve(res.statusCode));
+      req.on('error', reject);
+      req.flushHeaders();
+    });
+    req.destroy();
+    expect(status).toBe(401);
   });
 });

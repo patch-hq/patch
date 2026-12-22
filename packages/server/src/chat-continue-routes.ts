@@ -27,6 +27,8 @@ import type { NewChatDraftStore, NewChatDraft } from './new-chat-drafts.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { draftLinkedMessage } from './linked-chat.js';
 import { authed, called } from './http/authed.js';
+import { replyForbidden } from './caller/authority.js';
+import { mayChange } from './chat-routes/shared.js';
 
 export interface ChatContinueRoutesDeps {
   logger: Logger;
@@ -154,7 +156,13 @@ export function registerChatContinueRoutes(
   );
   app.post(
     '/api/chats/:id/move',
-    called<{ Params: { id: string }; Body: Body }>((req, reply) => route(req, reply, true)),
+    called<{ Params: { id: string }; Body: Body }>(async (req, reply, caller) => {
+      const chat = await deps.roster.get(req.params.id);
+      if (chat && !(await mayChange((id) => deps.roster.get(id), caller, chat))) {
+        return replyForbidden(req, reply);
+      }
+      return route(req, reply, true);
+    }),
   );
 
   // The end of a host's start-up inventory. It holds its start-up work until it hears this.
