@@ -16,6 +16,7 @@ interface PermissionAsk {
 }
 
 export type SdkOptionsHost = ChatPart<
+  | 'folderTrust'
   | 'permissions'
   | 'harnessConfig'
   | 'mcpServerFor'
@@ -72,9 +73,11 @@ export async function buildSdkOptions(
   const toolEdits = prompts.editsWithPrefix('tool.', 'tools.');
   const systemPrompt = prompts.text('agent.system-prompt');
   const appended = host.appendedPromptFor(chatId);
+  const settingSources = host.folderTrust.settingSources(state.folder);
   const options: SdkRunOptions = {
     prompt: subject.prompt,
     cwd: state.folder,
+    ...(settingSources !== undefined ? { settingSources } : {}),
     chatId,
     ...(subject.track !== undefined ? { track: subject.track } : {}),
     resumeSessionId: i.resumeId,

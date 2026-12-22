@@ -2,6 +2,7 @@ import type { Logger } from 'pino';
 import type { AppendedPiece } from './appendedPrompt.js';
 import type { WireEvent, AutoJobSettings, HarnessId } from '@patch/wire';
 import type { ChatLog, HistoryWriteError } from '../chatLog.js';
+import type { FolderTrust } from '../folderTrust.js';
 import type { AgentChanges } from '../hostFiles/agentChanges.js';
 import type { ChatAttachments } from '../chatAttachments.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
@@ -67,6 +68,7 @@ export interface ChatContext {
   readonly chatEvents: ChatEvents;
   readonly logger: Logger;
   readonly opts: ChatOpts;
+  readonly folderTrust: FolderTrust;
   now(): number;
   emitState(chatId: string): void;
 

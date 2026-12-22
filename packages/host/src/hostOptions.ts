@@ -9,6 +9,7 @@ import type { Logger } from 'pino';
 import { ChatErrorCode } from '@patch/wire';
 import type { WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
 import { type MetaStore } from './meta.js';
+import type { FolderTrust } from './folderTrust.js';
 import { type BedrockRun } from './providers/claude/env.js';
 import { type SdkBackend } from './sdkBackend.js';
 import { type SessionProbe } from './history.js';
@@ -173,6 +174,8 @@ export interface HostOptions {
    * one, where chats get the plain stdio entries.
    */
   sharedMcp?: SharedMcpPool;
+  /** Which folders' own files a chat loads; absent, only what this patch home already lists. */
+  folderTrust?: FolderTrust;
   /**
    * What the engine asks about accounts, across providers: the credential each
    * turn runs under (the OAuth gate, spec/10-auth.md, run before every SDK

@@ -6,6 +6,7 @@ import type { HostConfig } from './config.js';
 import type { HostSettings } from './hostSettings.js';
 import type { ChatVoice } from './audio/chatVoice.js';
 import type { createChatLookup } from './audio/chatLookup.js';
+import type { FolderTrust } from './folderTrust.js';
 import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
 import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
 import { join } from 'node:path';
@@ -40,6 +41,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   settings: HostSettings;
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   metaStore: DaemonOptions['metaStore'];
+  folderTrust: FolderTrust;
   accountService: DaemonOptions['accountService'];
   availability: DaemonOptions['availability'];
   sleepGuard: DaemonOptions['sleepGuard'];
@@ -83,6 +85,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       ? { permissionModeDefault: hostState.get().permissionModeDefault }
       : {}),
     metaStore,
+    folderTrust: d.folderTrust,
     sdkBackend: routedBackend,
     sdkBackendKind: config.sdkBackend,
     ...(config.sdkBackend === 'real'
@@ -107,7 +110,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       for (const u of unsupportedClaudeMcpEntries(folder)) {
         logger.warn({ server: u.name, reason: u.reason }, 'Claude MCP entry not loaded by Patch');
       }
-      return discoverClaudeMcpServers(folder);
+      return discoverClaudeMcpServers(folder, d.folderTrust.isTrusted(folder));
     },
     sessionProbe: (() => {
       const probes: Record<ProviderId, SessionProbe> = {

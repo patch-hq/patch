@@ -665,6 +665,44 @@ instant. The host-side listing:
   filesystem. Live registry changes still arrive over `folders.updated`
   independently.
 
+## Folder trust
+
+A project folder can carry settings, hooks, skills, instructions and MCP servers
+of its own, some of which run commands. A host loads them only from a trusted
+folder, and asks that one question for every provider.
+
+Trusted folders are:
+
+- a folder listed in `<patchHome>/trusted-folders.json`, and anything beneath
+  one. Paths are compared as real paths, with symlinks and `..` resolved.
+  Anything cloned or created inside a trusted folder is therefore trusted,
+  a fresh clone of someone else's repository included;
+- a git worktree that a listed repository itself lists. The worktree's own
+  `.git` file is never taken as proof;
+- Patch's own scratch folders for chats (`<patchHome>/threads`).
+
+A host with no list writes one from the folders it already uses: those of its
+chats and of its folder registry. The host reads the file when it starts, and a
+file it cannot read stops it with the reason. Trusting and untrusting are host
+operations; no agent tool or control route reaches them. A change applies from a
+chat's next message. Untrusting a folder leaves it trusted while a folder above
+it is listed.
+
+A chat in an untrusted folder runs, without the folder's own files:
+
+- Claude Code loads the user's setting sources only (no project settings, hooks,
+  skills, commands, `CLAUDE.md` or `.mcp.json`), and the folder is not marked
+  trusted in the chat's configuration.
+- Codex marks the folder and every folder above it untrusted (no `.codex/`
+  config, hooks or rules), reads no project `AGENTS.md`, and is given no skill
+  list of its own, the user's included, because it lists a folder's skills
+  whatever the folder's trust.
+- An ACP agent loads a folder's files on its own terms, so it does not start,
+  and the chat says why.
+
+This does not contain an agent. One running unsandboxed as the same user can
+edit the list, as it can edit anything else of that user's.
+
 ## Constraints
 
 - A chat's host and `folder` are fixed for its lifetime; moving starts a new linked chat (§ Moving to another host). For isolation, make a new folder and spawn a chat there.

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
 import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
+import { FolderTrust } from './folderTrust.js';
 import { relayBridgeEnv, startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
@@ -172,6 +173,12 @@ async function startHost(
   /** What a surface can change about this host, persisted so it outlives the process. */
   const hostStateStore = new HostStateStore(config.patchHome, logger);
   const persistedHostState = hostStateStore.get();
+  const metaStore = createMetaStore(config.patchHome);
+  const folderTrust = new FolderTrust(config.patchHome, () => [
+    ...metaStore.list().map((meta) => meta.folder),
+    ...(persistedHostState.folderRoots ?? []),
+    ...(persistedHostState.recentFolders ?? []),
+  ]);
   /** The host's shared settings: host.json, then each snapshot (hostSettings.ts). */
   const settings = createHostSettings(hostStateStore, config.hostName);
   // Every prompt Patch sends reads the user's edits from these settings, at send time.
@@ -186,6 +193,7 @@ async function startHost(
     claudeAccounts,
     state: accountState,
     sdkBackend,
+    folderTrust,
     claudeHome,
     send: port.send,
     publishHost: () => publishHost(),
@@ -255,7 +263,10 @@ async function startHost(
   const mcpApps = new McpApps({
     logger,
     serversFor: (folder) =>
-      mcpAppServers(discoverClaudeMcpServers(folder), settings.harnessMcpServers),
+      mcpAppServers(
+        discoverClaudeMcpServers(folder, folderTrust.isTrusted(folder)),
+        settings.harnessMcpServers,
+      ),
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     connect: mcpAppConnector(logger),
   });
@@ -484,7 +495,6 @@ async function startHost(
   }
 
   // 4. Host (chat_state owner).
-  const metaStore = createMetaStore(config.patchHome);
   // The special threads' folders live under the host user's own ~/.patch, never the working directory.
   const hostCwd = config.patchHome;
 
@@ -518,6 +528,7 @@ async function startHost(
     settings,
     hostState: hostStateStore,
     metaStore,
+    folderTrust,
     accountService,
     sleepGuard,
     darkWake,

@@ -17,7 +17,7 @@
 //      `claude` CLI itself records that a human clicked "yes" on its
 //      trust-this-project prompt; an entry nobody has ever approved on this
 //      host is not one Claude's own process would run either, so Patch
-//      doesn't run it unattended.
+//      doesn't run it unattended. None of the file is read for an untrusted folder.
 //
 // Representable: stdio servers (a `command` to spawn) and Streamable HTTP
 // servers (`type: "http"` + `url`, no headers — a header would be a credential
@@ -117,6 +117,7 @@ function collectServers(mcpServers: unknown): Map<string, McpServerConfig> {
  */
 export function discoverClaudeMcpServers(
   folder: string,
+  trusted: boolean,
   home: string = homedir(),
 ): McpServerConfig[] {
   const merged = new Map<string, McpServerConfig>();
@@ -134,17 +135,17 @@ export function discoverClaudeMcpServers(
   const projectObj = isRecord(project) ? project : undefined;
   for (const [name, server] of collectServers(projectObj?.mcpServers)) merged.set(name, server);
 
-  const trusted = new Set(
+  const approved = new Set(
     Array.isArray(projectObj?.enabledMcpjsonServers)
       ? projectObj.enabledMcpjsonServers.filter((n): n is string => typeof n === 'string')
       : [],
   );
-  if (trusted.size > 0) {
+  if (trusted && approved.size > 0) {
     const mcpJson = readJsonFile(join(folder, '.mcp.json'));
     for (const [name, server] of collectServers(
       isRecord(mcpJson) ? mcpJson.mcpServers : undefined,
     )) {
-      if (trusted.has(name)) merged.set(name, server);
+      if (approved.has(name)) merged.set(name, server);
     }
   }
 

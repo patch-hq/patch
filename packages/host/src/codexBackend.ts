@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { isEndpointModel } from '@patch/wire';
 import type { SdkBackend, SdkEnvelope, SdkRunOptions } from './sdkBackend.js';
 import { CodexAccounts } from './codexAccounts.js';
@@ -10,6 +11,7 @@ import {
   type RpcObject,
 } from './codexClient.js';
 import { CodexSession } from './codexSession.js';
+import { loadsProject, projectFolder, upward } from './folderTrust.js';
 import { CodexTurnError, codexModelName, codexPermission } from './codexTranslate.js';
 import {
   keepRunnerLog,
@@ -102,6 +104,22 @@ export function codexDisabledMcpTools(disabledTools: readonly string[] | undefin
   return { byServer, unsupported };
 }
 
+/**
+ * Codex's settings for a folder that is not trusted: no `.codex/` config, hooks or rules, no
+ * `AGENTS.md`, and no skill list of its own, which would name the folder's whatever its trust. Given
+ * on the command line: a thread's own config cannot mark a project, and the user's file may say trusted.
+ */
+export function codexUntrustedConfig(folder: string): string[] {
+  const projects = upward(realpathSync.native(folder)).map(
+    (dir) => `${JSON.stringify(dir)}={trust_level="untrusted"}`,
+  );
+  return [
+    'project_doc_max_bytes=0',
+    'skills.include_instructions=false',
+    `projects={${projects.join(',')}}`,
+  ];
+}
+
 export class CodexBackend implements SdkBackend {
   constructor(
     private accounts: CodexAccounts,
@@ -154,10 +172,15 @@ export class CodexBackend implements SdkBackend {
         : await this.chosenAccount(opts);
     const chatEnv: Record<string, string> =
       opts.chatToken !== undefined ? { PATCH_CHAT_TOKEN: opts.chatToken } : {};
+    const config = loadsProject(opts.settingSources) ? [] : codexUntrustedConfig(opts.cwd);
     const client =
       accountId === undefined
-        ? await this.accounts.endpointProcessClient({ ...endpoint!.env, ...chatEnv }, runner)
-        : await this.accounts.processClient(accountId, runner, chatEnv);
+        ? await this.accounts.endpointProcessClient(
+            { ...endpoint!.env, ...chatEnv },
+            runner,
+            config,
+          )
+        : await this.accounts.processClient(accountId, runner, chatEnv, config);
     try {
       const thread = runner?.durable.attaching
         ? { id: runner.recovered!.threadId!, path: runner.recovered!.threadPath }
@@ -170,6 +193,7 @@ export class CodexBackend implements SdkBackend {
         threadId: thread.id,
         chatId: opts.chatId,
         cwd: opts.cwd,
+        skillFolder: projectFolder(opts),
         model: endpoint ? endpoint.model : opts.model && codexModelName(opts.model),
         permissionMode: opts.permissionMode,
         onPermissionRequest: opts.onPermissionRequest,

@@ -9,6 +9,7 @@
 
 import { parseAcpModel, type AcpAgentConfig } from '@patch/wire';
 import { AcpClosedError } from './acpConnection.js';
+import { loadsProject } from './folderTrust.js';
 import { isAuthError, type AcpRegistry } from './acpRegistry.js';
 import { AcpSession } from './providers/acp/AcpSession.js';
 import { TurnFailedError } from './providers/claude/limits.js';
@@ -99,6 +100,13 @@ export class AcpBackend implements Pick<SdkBackend, 'openChatSession'> {
     if (!command)
       throw new TurnFailedError(
         `${agent.label} is not installed on this host.`,
+        undefined,
+        false,
+        true,
+      );
+    if (!loadsProject(opts.settingSources))
+      throw new TurnFailedError(
+        `${agent.label} loads a folder's own files and settings itself, so it does not start in ${opts.cwd}, which is not a trusted folder.`,
         undefined,
         false,
         true,

@@ -24,7 +24,7 @@ function writeClaudeJson(home: string, contents: unknown): void {
 describe('discoverClaudeMcpServers', () => {
   it('is empty for a home with no Claude config at all', () => {
     const home = makeHome();
-    expect(discoverClaudeMcpServers('/wherever', home)).toEqual([]);
+    expect(discoverClaudeMcpServers('/wherever', true, home)).toEqual([]);
   });
 
   it('picks up a stdio server from ~/.claude/settings.json', () => {
@@ -37,7 +37,7 @@ describe('discoverClaudeMcpServers', () => {
         args: ['-y', 'chrome-devtools-mcp@latest'],
       },
     });
-    const servers = discoverClaudeMcpServers('/wherever', home);
+    const servers = discoverClaudeMcpServers('/wherever', true, home);
     expect(servers.map((s) => s.name).sort()).toEqual(['chrome-devtools', 'playwright']);
     const playwright = servers.find((s) => s.name === 'playwright')!;
     expect(playwright).toEqual({
@@ -57,7 +57,7 @@ describe('discoverClaudeMcpServers', () => {
     writeClaudeJson(home, {
       mcpServers: { mine: { command: 'from-claude-json', args: [], env: {} } },
     });
-    const servers = discoverClaudeMcpServers('/wherever', home);
+    const servers = discoverClaudeMcpServers('/wherever', true, home);
     expect(servers).toEqual([
       {
         name: 'mine',
@@ -79,7 +79,7 @@ describe('discoverClaudeMcpServers', () => {
         '/my/project': { mcpServers: { mine: { command: 'project-local', args: [], env: {} } } },
       },
     });
-    expect(discoverClaudeMcpServers('/my/project', home)).toEqual([
+    expect(discoverClaudeMcpServers('/my/project', true, home)).toEqual([
       {
         name: 'mine',
         command: 'project-local',
@@ -90,7 +90,7 @@ describe('discoverClaudeMcpServers', () => {
         voiceOff: [],
       },
     ]);
-    expect(discoverClaudeMcpServers('/some/other/project', home)).toEqual([
+    expect(discoverClaudeMcpServers('/some/other/project', true, home)).toEqual([
       {
         name: 'mine',
         command: 'global',
@@ -116,7 +116,7 @@ describe('discoverClaudeMcpServers', () => {
       }),
     );
     writeClaudeJson(home, { projects: { [folder]: { enabledMcpjsonServers: ['trusted'] } } });
-    expect(discoverClaudeMcpServers(folder, home)).toEqual([
+    expect(discoverClaudeMcpServers(folder, true, home)).toEqual([
       {
         name: 'trusted',
         command: 'trusted-cmd',
@@ -129,6 +129,17 @@ describe('discoverClaudeMcpServers', () => {
     ]);
   });
 
+  it('reads none of .mcp.json for an untrusted folder, whatever was approved before', () => {
+    const home = makeHome();
+    const folder = mkdtempSync(join(tmpdir(), 'claude-config-mcp-project-'));
+    writeFileSync(
+      join(folder, '.mcp.json'),
+      JSON.stringify({ mcpServers: { approved: { command: 'x', args: [], env: {} } } }),
+    );
+    writeClaudeJson(home, { projects: { [folder]: { enabledMcpjsonServers: ['approved'] } } });
+    expect(discoverClaudeMcpServers(folder, false, home)).toEqual([]);
+  });
+
   it('skips .mcp.json entirely when the project has never approved any of it', () => {
     const home = makeHome();
     const folder = mkdtempSync(join(tmpdir(), 'claude-config-mcp-project-'));
@@ -136,7 +147,7 @@ describe('discoverClaudeMcpServers', () => {
       join(folder, '.mcp.json'),
       JSON.stringify({ mcpServers: { untrusted: { command: 'x', args: [], env: {} } } }),
     );
-    expect(discoverClaudeMcpServers(folder, home)).toEqual([]);
+    expect(discoverClaudeMcpServers(folder, true, home)).toEqual([]);
   });
 
   it('drops a "patch"-named entry and an SSE one', () => {
@@ -145,7 +156,7 @@ describe('discoverClaudeMcpServers', () => {
       patch: { command: 'should-be-ignored', args: [], env: {} },
       remote: { type: 'sse', url: 'https://example.com/sse' },
     });
-    expect(discoverClaudeMcpServers('/wherever', home)).toEqual([]);
+    expect(discoverClaudeMcpServers('/wherever', true, home)).toEqual([]);
   });
 
   it('is empty rather than throwing when a config file is malformed JSON', () => {
@@ -153,7 +164,7 @@ describe('discoverClaudeMcpServers', () => {
     mkdirSync(join(home, '.claude'), { recursive: true });
     writeFileSync(join(home, '.claude', 'settings.json'), '{ not json');
     writeFileSync(join(home, '.claude.json'), '{ also not json');
-    expect(discoverClaudeMcpServers('/wherever', home)).toEqual([]);
+    expect(discoverClaudeMcpServers('/wherever', true, home)).toEqual([]);
   });
 });
 
@@ -165,7 +176,7 @@ describe('remote entries', () => {
       withheaders: { type: 'http', url: 'https://x.example/mcp', headers: { Authorization: 'x' } },
       legacy: { type: 'sse', url: 'https://x.example/sse' },
     });
-    expect(discoverClaudeMcpServers('/f', home)).toEqual([
+    expect(discoverClaudeMcpServers('/f', true, home)).toEqual([
       {
         name: 'granola',
         url: 'https://mcp.granola.ai/mcp',

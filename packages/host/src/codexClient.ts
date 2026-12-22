@@ -128,6 +128,8 @@ export class CodexClient {
       credentialStore?: 'keyring' | 'ephemeral' | 'existing' | 'file';
       timeoutMs?: number;
       externalAuth?: () => Promise<{ accessToken: string; chatgptAccountId: string }>;
+      /** `key=value` overrides app-server is started with. */
+      config?: string[];
       /** Added to app-server's environment: a model endpoint's key (`modelEndpoints.ts`), the chat's token. */
       env?: Record<string, string>;
       /** Each stderr line, ANSI-stripped and with token-shaped strings redacted. */
@@ -183,6 +185,7 @@ export class CodexClient {
         : this.options.credentialStore === 'existing'
           ? []
           : ['-c', `cli_auth_credentials_store="${this.options.credentialStore ?? 'keyring'}"`]),
+      ...(this.options.config ?? []).flatMap((setting) => ['-c', setting]),
     ];
     const durable = this.options.durable;
     if (durable) {

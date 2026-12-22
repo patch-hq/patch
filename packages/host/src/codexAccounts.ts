@@ -690,6 +690,7 @@ export class CodexAccounts {
     id: string,
     runner?: CodexRunner,
     env: Record<string, string> = {},
+    config: string[] = [],
   ): Promise<CodexClient> {
     const account = this.accounts.find((a) => a.id === id);
     if (!account) throw new Error('OpenAI account was disconnected');
@@ -699,6 +700,7 @@ export class CodexAccounts {
       credentialStore: account.store,
       externalAuth: await this.externalAuth(account),
       env,
+      config,
       onStderr: this.stderrLogger(account.id),
       ...runner,
     });
@@ -719,6 +721,7 @@ export class CodexAccounts {
   async endpointProcessClient(
     env: Record<string, string>,
     runner?: CodexRunner,
+    config: string[] = [],
   ): Promise<CodexClient> {
     const client = new CodexClient({
       executable: this.opts.executable ?? (await this.runtime.ensure()),
@@ -726,6 +729,7 @@ export class CodexAccounts {
       // Nothing to sign in: never touch the OS keyring for it.
       credentialStore: 'ephemeral',
       env,
+      config,
       onStderr: this.stderrLogger('model-endpoint'),
       ...runner,
     });
