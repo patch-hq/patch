@@ -54,6 +54,23 @@ describe('ScreenService', () => {
     expect(out.message).toMatch(/Add one in Settings/);
   });
 
+  it('shows a web app by its address, keeps it over a restart, and lets HTML replace it', () => {
+    const url = 'https://forage.example/map';
+    expect(ask(make(), { action: 'show', title: 'Forage', url: 'http://a.example' }).ok).toBe(
+      false,
+    );
+    expect(ask(make(), { action: 'show', title: 'Forage', url: 'forage' }).ok).toBe(false);
+    expect(ask(make(), { action: 'show', title: 'Forage', url, html: '<p>x</p>' }).ok).toBe(false);
+    expect(ask(make(), { action: 'show', title: 'Forage', url }).ok).toBe(true);
+    const svc = make();
+    expect(svc.state('k1').pages).toMatchObject([{ title: 'Forage', html: '', url }]);
+    expect(ask(svc, { action: 'list' }).message).toContain(url);
+    ask(svc, { action: 'update', title: 'Food' });
+    expect(svc.state('k1').pages[0]!.url).toBe(url);
+    ask(svc, { action: 'update', html: '<p>x</p>' });
+    expect(svc.state('k1').pages[0]!.url).toBeUndefined();
+  });
+
   it('shows a page on the only screen, brings it to the front and tells the screen', () => {
     const svc = make();
     const out = ask(svc, { action: 'show', title: 'Carbonara', html: '<p>hi</p>' });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import * as contract from '@patch/wire/control';
 import type { RouteInput } from '@patch/wire/control';
+import { assertEmbeddable } from '../embeddable.js';
 import { definedOnly, isoToMs, type ToolCtx } from './ctx.js';
 
 export function registerScreens(ctx: ToolCtx): void {
@@ -33,14 +34,18 @@ export function registerScreens(ctx: ToolCtx): void {
       inputSchema: {
         screen: z.string().optional().describe(SCREEN_WHICH),
         title: z.string().describe("The name on the page's tab (60 characters at most)."),
-        html: z.string().describe('The page, as HTML.'),
+        html: z.string().optional().describe('The page, as HTML.'),
+        url: z.string().optional().describe('Or a web app, by its https address.'),
         fullscreen: z
           .boolean()
           .optional()
           .describe('true draws the page with no frame, filling the screen (an image, a poster).'),
       },
     },
-    async (args) => screenCall({ action: 'show', ...args }),
+    async (args) => {
+      if (args.url !== undefined) await assertEmbeddable(args.url);
+      return screenCall({ action: 'show', ...args });
+    },
   );
   server.registerTool(
     'patch_update_screen',

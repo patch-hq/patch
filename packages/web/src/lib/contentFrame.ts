@@ -12,6 +12,22 @@ export function contentSandbox(scripts: boolean): string {
     .join(' ');
 }
 
+/**
+ * A frame for a web app at an address of its own. It keeps its origin, so it has its own storage
+ * and sign-in; it can open no window and take the page around it nowhere. An address on this
+ * page's origin would share the credential, so it is refused.
+ */
+export function createAppFrame(url: string): HTMLIFrameElement {
+  if (new URL(url).origin === location.origin) {
+    throw new Error('Patch itself cannot be opened inside a page.');
+  }
+  const frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals');
+  frame.referrerPolicy = 'no-referrer';
+  frame.src = url;
+  return frame;
+}
+
 /** A sandboxed frame, for a page that is not React. */
 export function createContentFrame(): HTMLIFrameElement {
   const frame = document.createElement('iframe');

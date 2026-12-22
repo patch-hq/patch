@@ -14,6 +14,7 @@ import type { BuildOptions } from '../app.js';
  * screen run in a sandboxed frame (its own opaque origin, so it cannot reach
  * the display's token) that inherits this policy, so unlike the app it lets a
  * page run its own scripts and show images and fetch data from anywhere on https.
+ * A page can also be a web app, framed at its own address.
  */
 export const SCREEN_PAGE_CSP = [
   "default-src 'self'",
@@ -23,7 +24,7 @@ export const SCREEN_PAGE_CSP = [
   'media-src * data: blob:',
   'font-src * data:',
   "connect-src 'self' ws: wss: https:",
-  "frame-src 'self'",
+  "frame-src 'self' https:",
   "base-uri 'self'",
   "form-action 'none'",
   "object-src 'none'",

@@ -17,6 +17,7 @@ import {
   GlanceCard,
   SCREEN_MAX_PAGES,
   SCREEN_PAGE_MAX_CHARS,
+  SCREEN_URL_MAX_CHARS,
   ScreenPage,
   type ScreensRequestEvent,
   spokenTime,
@@ -77,6 +78,8 @@ export interface ScreenState {
 
 const refuse = (message: string): ScreenOutcome => ({ ok: false, message });
 const done = (message: string): ScreenOutcome => ({ ok: true, message });
+
+const isHttps = (url: string): boolean => URL.canParse(url) && new URL(url).protocol === 'https:';
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -201,7 +204,7 @@ export class ScreenService {
       const showing =
         pages.length === 0
           ? 'showing the clock'
-          : `showing ${pages.map((p) => `"${p.title}" (${p.id})`).join(', ')}`;
+          : `showing ${pages.map((p) => `"${p.title}" (${p.id}${p.url === undefined ? '' : `, ${p.url}`})`).join(', ')}`;
       return `${s.label} (${s.id}), ${this.deps.isOnline(s.id) ? 'online' : 'offline'}, ${showing}`;
     });
     const saved = screens.flatMap((s) =>
@@ -222,7 +225,11 @@ export class ScreenService {
     if (title === '') return refuse('Give the page a title: it is the name on its tab.');
     if (title.length > 60) return refuse('The title is too long: 60 characters at most.');
     const html = req.html ?? '';
-    if (html.trim() === '') return refuse('Give the page: the HTML to show.');
+    if (req.url !== undefined) {
+      if (html !== '') return refuse('Give the HTML or the address, not both.');
+      if (!isHttps(req.url)) return refuse('The address must be a full https:// one.');
+      if (req.url.length > SCREEN_URL_MAX_CHARS) return refuse('The address is too long.');
+    } else if (html.trim() === '') return refuse('Give the page: its HTML, or an address.');
     if (html.length > SCREEN_PAGE_MAX_CHARS) {
       return refuse(`The page is too big: ${SCREEN_PAGE_MAX_CHARS} characters at most.`);
     }
@@ -234,6 +241,7 @@ export class ScreenService {
       id: randomBytes(3).toString('hex'),
       title,
       html,
+      ...(req.url !== undefined ? { url: req.url } : {}),
       fullscreen: req.fullscreen ?? false,
     };
     this.pages.set(screen.id, [...list, page]);
@@ -261,8 +269,11 @@ export class ScreenService {
         return refuse(`The page is too big: ${SCREEN_PAGE_MAX_CHARS} characters at most.`);
       }
     }
+    // New HTML takes the place of a web app.
+    const { url, ...rest } = page;
     const next: ScreenPage = {
-      ...page,
+      ...rest,
+      ...(url !== undefined && req.html === undefined ? { url } : {}),
       ...(title !== undefined ? { title } : {}),
       ...(req.html !== undefined ? { html: req.html } : {}),
       ...(req.fullscreen !== undefined ? { fullscreen: req.fullscreen } : {}),

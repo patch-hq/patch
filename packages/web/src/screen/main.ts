@@ -6,7 +6,7 @@
 // chat, and dictates into one. The layouts are the approved tablet design
 // (views.ts); this module decides which one shows and what its buttons do.
 
-import { createContentFrame } from '../lib/contentFrame.js';
+import { createAppFrame, createContentFrame } from '../lib/contentFrame.js';
 import './screen.css';
 import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -477,15 +477,25 @@ function syncPages(active: ScreenPage | null): void {
   }
   for (const p of state.pages) {
     let f = frames.get(p.id);
+    if (f && (p.url !== undefined) !== f.hasAttribute('src')) {
+      // A web app replaced by HTML: a frame's sandbox is fixed when it is made.
+      f.remove();
+      f = undefined;
+    }
     if (!f) {
       // Scripts run, but the page is its own origin: it cannot reach Patch or this screen's token.
-      f = createContentFrame();
+      try {
+        f = p.url === undefined ? createContentFrame() : createAppFrame(p.url);
+      } catch (e) {
+        showStatus((e as Error).message);
+        continue;
+      }
       f.title = p.title;
       boxEl.append(f);
       frames.set(p.id, f);
     }
     f.title = p.title;
-    if (drawnHtml.get(f) !== p.html) {
+    if (p.url === undefined && drawnHtml.get(f) !== p.html) {
       drawnHtml.set(f, p.html);
       f.srcdoc = pageDocument(p.html, pageStates.get(p.id) ?? null);
     }

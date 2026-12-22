@@ -962,7 +962,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_show_on_screen",
       "description": "Put a page on a screen. `html` is a complete HTML page drawn in a plain box (a recipe, a chart, a full-page image: whatever you build); it runs sandboxed and cannot reach Patch. One page fills the screen; more become tabs the user can close. Timers and the clock are Patch's own, drawn over your page: do not draw them. Returns the page id for patch_update_screen and patch_remove_from_screen.",
       "blurb": "Puts an HTML page on a screen, as a tab or filling the whole screen.",
-      "signature": "screen?: string, title: string, html: string, fullscreen?: boolean",
+      "signature": "screen?: string, title: string, html?: string, url?: string, fullscreen?: boolean",
       "params": [
         {
           "path": "screen",
@@ -975,6 +975,10 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         {
           "path": "html",
           "description": "The page, as HTML."
+        },
+        {
+          "path": "url",
+          "description": "Or a web app, by its https address."
         },
         {
           "path": "fullscreen",

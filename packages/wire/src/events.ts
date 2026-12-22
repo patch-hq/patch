@@ -4082,16 +4082,21 @@ export type ChatsMovedEvent = z.infer<typeof ChatsMovedEvent>;
 
 /** The most HTML a page on a screen may hold, in characters. */
 export const SCREEN_PAGE_MAX_CHARS = 1_000_000;
+/** The longest web address a page on a screen may have. */
+export const SCREEN_URL_MAX_CHARS = 2_000;
 /** How many pages one screen shows at once (each is a tab). */
 export const SCREEN_MAX_PAGES = 8;
 
-/** One page on a screen: a box the agent fills with its own HTML. */
+/** One page on a screen: a box the agent fills with its own HTML, or a web app by its address. */
 export const ScreenPage = z
   .object({
     id: z.string().min(1),
     /** The tab's name. */
     title: z.string().min(1).max(60),
+    /** Empty when `url` is given. */
     html: z.string().max(SCREEN_PAGE_MAX_CHARS),
+    /** A web app's https address, shown in place of `html`. */
+    url: z.string().min(1).max(SCREEN_URL_MAX_CHARS).optional(),
     /** True: the page owns the whole screen, with no frame around it. */
     fullscreen: z.boolean(),
   })
@@ -4160,6 +4165,8 @@ export const ScreensRequestEvent = z
     title: z.string().optional(),
     /** `show` / `update`: the page, as HTML. */
     html: z.string().optional(),
+    /** `show`: a web app's https address, in place of `html`. */
+    url: z.string().optional(),
     /** `show` / `update`: draw it with no frame, filling the screen. */
     fullscreen: z.boolean().optional(),
     /** `show_card`: the card's text. */

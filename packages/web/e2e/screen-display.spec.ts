@@ -783,6 +783,43 @@ test('a long chat title stays inside its card, and a list longer than the screen
 const steps = (...names: string[]): string =>
   names.map((n) => `<label><input type="checkbox">${n}</label>`).join('');
 
+test('a web app runs at its own address with its own storage, beside the timers, and cannot leave the box', async ({
+  page,
+}) => {
+  await page.route('https://app.example/**', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body: `<h1 id="h"></h1><a id="out" target="_top" href="https://app.example/gone">out</a>
+        <script>localStorage.n = Number(localStorage.n || 0) + 1; h.textContent = 'Opened ' + localStorage.n;</script>`,
+    }),
+  );
+  const s = await open(page);
+  const app = { ...pageOf('a', 'Forage', ''), url: 'https://app.example/map' };
+  s.screen([app], 'a');
+  s.timers([timerOf('t1', 'Pasta')]);
+  const frame = page.frameLocator('iframe');
+  await expect(frame.locator('#h')).toHaveText('Opened 1');
+  // An unrelated change must not reload it.
+  s.screen([app, pageOf('b', 'Note', '<p>b</p>')], 'a');
+  await expect(page.locator('.tab')).toHaveCount(2);
+  await expect(frame.first().locator('#h')).toHaveText('Opened 1');
+  await frame.first().locator('#out').click();
+  await expect(page.locator('.tchip')).toBeVisible();
+  expect(page.url()).toContain('/app/screen.html');
+  // HTML in its place gets the closed sandbox back.
+  s.screen([pageOf('a', 'Forage', '<p id="p">plain</p>')], 'a');
+  await expect(frame.locator('#p')).toHaveText('plain');
+  expect(await page.locator('iframe').getAttribute('sandbox')).not.toContain('allow-same-origin');
+});
+
+test('Patch itself is never opened as a web app', async ({ page }) => {
+  const s = await open(page);
+  const url = new URL('/app/', page.url()).href;
+  s.screen([{ ...pageOf('a', 'Patch', ''), url }], 'a');
+  await expect(page.locator('.status')).toHaveText(/cannot be opened/);
+  await expect(page.locator('iframe')).toHaveCount(0);
+});
+
 test('a tick on a page is kept with nothing asked of the page, and finds its step again after an update', async ({
   page,
 }) => {
