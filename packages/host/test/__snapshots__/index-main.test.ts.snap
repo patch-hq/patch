@@ -62,7 +62,7 @@ exports[`src/index.ts main() — full host boot > reports a refused token accoun
       "label": "Other",
     },
   ],
-  "activeAccountId": "t1",
+  "activeAccountId": "t2",
   "backendId": "claude-code",
   "connected": true,
   "hostId": "d1",
