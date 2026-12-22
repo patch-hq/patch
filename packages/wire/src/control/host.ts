@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { HostAccountEvent, HostBackend, HostInfoEvent } from '../events.js';
+import {
+  ClaudeMcpEntry,
+  ClaudeMcpOrigin,
+  ClaudeMcpTarget,
+  HostAccountEvent,
+  HostBackend,
+  HostInfoEvent,
+} from '../events.js';
 import type { HealthzResponse } from '../index.js';
 import { route } from './route.js';
 
@@ -46,6 +53,22 @@ export const foldersRemove = route({
   path: '/folders/remove',
   body: PathBody,
   result: FolderSnapshot.extend({ ok: z.boolean() }),
+});
+
+const ClaudeMcpBody = z.object({ name: ClaudeMcpEntry.shape.name, origin: ClaudeMcpOrigin });
+
+export const claudeMcpSave = route({
+  method: 'POST',
+  path: '/claude-mcp/save',
+  body: ClaudeMcpBody.extend({ server: ClaudeMcpTarget }).strict(),
+  result: z.object({ ok: z.boolean() }),
+});
+
+export const claudeMcpRemove = route({
+  method: 'POST',
+  path: '/claude-mcp/remove',
+  body: ClaudeMcpBody.strict(),
+  result: z.object({ ok: z.boolean() }),
 });
 
 export const backends = route({

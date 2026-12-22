@@ -48,7 +48,7 @@ const report = (hostId: string, extra: Record<string, unknown> = {}): HostInfoEv
     questionExpiry: true,
     questionExpirySeconds: 60,
     harnessMemoryEnabled: true,
-    unsupportedMcpEntries: [],
+    claudeMcp: [],
     keepAwakeOnAc: false,
     mcpTools: {},
     voiceUsage: {

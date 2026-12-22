@@ -45,6 +45,8 @@ const ROUTES: Array<[string, string]> = [
   ['GET', '/folders'],
   ['POST', '/folders/add'],
   ['POST', '/folders/remove'],
+  ['POST', '/claude-mcp/save'],
+  ['POST', '/claude-mcp/remove'],
   ['POST', '/server-api'],
   ['GET', '/server-events'],
   ['GET', '/accounts'],
@@ -190,6 +192,7 @@ function wiredDeps(daemon: Daemon) {
     meetingAgentEdit: () => 'edited',
     host: {
       describe: () => ({}) as never,
+      claudeMcp: { save: async () => undefined, remove: async () => undefined },
       folders: {
         snapshot: () => ({ roots: [], recent: [] }),
         add: () => undefined,
