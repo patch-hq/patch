@@ -6,6 +6,8 @@
 import {
   Outbox,
   phaseOf,
+  Refused,
+  TryLater,
   type OutboxChange,
   type OutboxEntry,
   type OutboxTurn,
@@ -18,6 +20,32 @@ import { useChatStore } from '../chat/store.js';
 import type { ChatEventEntry } from '../chat/types.js';
 import { deliveryPlatform, platform } from '../platform.js';
 import { useToolsStore } from '../stores/toolsStore.js';
+
+/** Codes the server uses for "not now": the host or link is away or restarting, so the change is held, not refused. */
+export const TRY_LATER_CODES: readonly string[] = [
+  'daemon_unavailable',
+  'daemon_timeout',
+  'host_offline',
+  'host_timeout',
+  'host_restarting',
+  'device_offline',
+  'device_timeout',
+];
+
+/**
+ * The one rule for what a failed change says. A "not now" is held (`TryLater`); a refusal is the plain
+ * sentence from `errorCopy`, with the server's own code and message kept apart as its detail. The server's
+ * text is never the reason.
+ */
+export function asOutboxFailure(e: unknown, site: 'spawn' | 'host', canHold = true): Error {
+  if (canHold && e instanceof ApiError && TRY_LATER_CODES.includes(e.code))
+    return new TryLater(e.code);
+  const human =
+    e instanceof ApiError
+      ? errorCopy.fromCode({ code: e.code, message: e.detail ?? undefined }, site)
+      : errorCopy.fromCode({ message: (e as Error).message }, site);
+  return new Refused(human.title.text, human.detail);
+}
 
 /** A chat the server has never heard of or no longer holds: the change has nothing left to apply to. */
 const goneOnNotFound = (entry: { name: string }): boolean =>
@@ -37,7 +65,12 @@ export const outbox = new Outbox({
       detail: `${key} is unreadable: ${error.message}`,
     }),
   promote: (entry) => deliveryPlatform().outbox.promote(entry),
-  upload: (entry, file) => deliveryPlatform().outbox.upload(entry, file),
+  upload: (entry, file) =>
+    deliveryPlatform()
+      .outbox.upload(entry, file)
+      .catch((e: unknown) => {
+        throw asOutboxFailure(e, 'host', false);
+      }),
   send: (event, entry) => {
     deliveryPlatform().send(event as WireEvent);
     if (entry.interrupt) {
@@ -62,7 +95,7 @@ export const outbox = new Outbox({
         changeLanded.emit({ name: entry.name, body: entry.body, answer: null, gone: true });
         return;
       }
-      throw e instanceof ApiError ? new Error(e.detail ?? e.message) : e;
+      throw asOutboxFailure(e, entry.name === 'chat.spawn' ? 'spawn' : 'host');
     }
   },
   release: (entry) => deliveryPlatform().outbox.release?.(entry),

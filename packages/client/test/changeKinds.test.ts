@@ -204,21 +204,30 @@ describe('submitChange', () => {
     ]);
   });
 
-  it("shows the server's own words when it refuses, and the error's text for anything else", async () => {
+  it("shows a plain sentence when it refuses, with the server's own words kept as detail", async () => {
     vi.spyOn(api, 'pinChat').mockRejectedValue(
       new ApiError(409, 'conflict', { error: 'conflict', message: 'nope' }),
     );
     const id = await submitChange('chat.pin', { chatId: 'a', pinned: true });
     await settle();
-    expect(outbox.get('a', id)!.failure?.message).toBe('nope');
+    expect(outbox.get('a', id)!.failure).toMatchObject({
+      message: 'Host refused',
+      detail: 'conflict: nope',
+    });
     vi.spyOn(api, 'archiveChat').mockRejectedValue(new ApiError(500, 'internal', null));
     const bare = await submitChange('chat.archive', { chatId: 'd', archived: true });
     await settle();
-    expect(outbox.get('d', bare)!.failure?.message).toBe('internal');
+    expect(outbox.get('d', bare)!.failure).toMatchObject({
+      message: 'Host refused',
+      detail: 'HTTP 500',
+    });
     vi.spyOn(api, 'renameChat').mockRejectedValue(new Error('odd'));
     const other = await submitChange('chat.rename', { chatId: 'c', name: 'x' });
     await settle();
-    expect(outbox.get('c', other)!.failure?.message).toBe('odd');
+    expect(outbox.get('c', other)!.failure).toMatchObject({
+      message: 'Host refused',
+      detail: 'odd',
+    });
   });
 
   it('refuses a change it has no kind for', async () => {
@@ -237,7 +246,7 @@ describe('what a screen reads from the outbox', () => {
     const id = await submit('chat.pin', { chatId: 'a', pinned: true });
     await act(settle);
     expect(stats.current()).toMatchObject({ waiting: 0, notSent: 1 });
-    expect(lane.current().map((c) => [c.phase, c.reason])).toEqual([['notSent', 'no']]);
+    expect(lane.current().map((c) => [c.phase, c.reason])).toEqual([['notSent', 'Host refused']]);
     vi.spyOn(api, 'pinChat').mockResolvedValue({});
     act(() => sendAgain('a', id));
     await act(settle);

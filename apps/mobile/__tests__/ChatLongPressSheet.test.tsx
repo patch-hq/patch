@@ -341,7 +341,7 @@ describe('ChatLongPressSheet — opened via showChatLongPressSheet(row)', () => 
     showChatLongPressSheet(row({ chatId: 'c1' }));
     update(r, <ChatLongPressSheet />);
     menuItem(r.root, 'Hide chat').props['onPress']();
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('nope'));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.detail).toContain('nope'));
     expect(useUiStore.getState().errors).toEqual([]);
   });
 
@@ -439,14 +439,14 @@ describe('pin / archive / delete — refused by the server', () => {
   it("a refused pin stays as a change that was not sent, with the server's reason, and no toast", async () => {
     pinChatSpy.mockRejectedValueOnce(new Error('nope'));
     togglePin(useChatStore.getState().chats['c1']!);
-    await vi.waitFor(() => expect(refusal()).toBe('nope'));
+    await vi.waitFor(() => expect(refusal()).toBe('Host refused'));
     expect(failures()).toEqual([]);
   });
 
   it('a refused archive stays as a change that was not sent', async () => {
     archiveChatSpy.mockRejectedValueOnce(new Error('nope'));
     toggleArchive(useChatStore.getState().chats['c1']!);
-    await vi.waitFor(() => expect(refusal()).toBe('nope'));
+    await vi.waitFor(() => expect(refusal()).toBe('Host refused'));
     expect(failures()).toEqual([]);
   });
 
@@ -454,7 +454,7 @@ describe('pin / archive / delete — refused by the server', () => {
     deleteChatSpy.mockRejectedValueOnce(new Error('nope'));
     deleteChatRow(useChatStore.getState().chats['c1']!);
     expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
-    await vi.waitFor(() => expect(refusal()).toBe('nope'));
+    await vi.waitFor(() => expect(refusal()).toBe('Host refused'));
     expect(useChatStore.getState().chats['c1']?.status).toBe('deleted');
   });
 

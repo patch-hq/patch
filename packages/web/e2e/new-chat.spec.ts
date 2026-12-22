@@ -444,7 +444,7 @@ test.describe('new chat header', () => {
   });
 
   // A refused spawn is a change the server answered with a refusal: it stays
-  // on the chat it belongs to as one "Not sent" line with the host's reason, and
+  // on the chat it belongs to as one "Not sent" line with a plain reason (the host's words under Details), and
   // does not also raise a toast.
   test('a refused spawn shows the reason once, on the chat, with no toast', async ({ page }) => {
     const MESSAGE = 'folder does not exist on the host: /home/tom/projects/portfolio';
@@ -465,7 +465,8 @@ test.describe('new chat header', () => {
     await composer.press('Enter');
 
     await expect(page.getByTestId('delivery-failed')).toHaveCount(1);
-    await expect(page.getByTestId('delivery-failed')).toContainText(`Not sent: ${MESSAGE}`);
+    await expect(page.getByTestId('delivery-failed')).toContainText('Not sent: Folder not found');
+    await expect(page.getByTestId('delivery-details')).toContainText(MESSAGE);
     const line = await page.getByTestId('delivery-failed').boundingBox();
     const row = await page.locator('.sb-row', { hasText: 'New chat' }).boundingBox();
     expect(line!.x).toBeGreaterThanOrEqual(row!.x);

@@ -22,7 +22,7 @@ const refuse = () =>
   vi
     .spyOn(api, 'createChat')
     .mockRejectedValue(
-      new ApiError(400, 'x', { error: 'daemon_unavailable', message: 'host not known' }),
+      new ApiError(400, 'x', { error: 'folder_not_found', message: 'host said no' }),
     );
 const hostSpawned = () =>
   useChatStore

@@ -46,13 +46,20 @@ export function NotSentLine({
   localId: string | undefined;
   what?: string;
 }): JSX.Element {
-  const reason = useLaneChanges(lane).find((c) => c.entry.localId === localId)?.reason;
+  const view = useLaneChanges(lane).find((c) => c.entry.localId === localId);
+  const reason = view?.reason;
   return (
     <div className="delivery-status failed" data-testid="delivery-failed">
       <span>
         {what ? `${what} · ` : ''}
         {reason ? `Not sent: ${reason}` : 'Not sent'}
       </span>
+      {view?.detail ? (
+        <details className="delivery-details" data-testid="delivery-details">
+          <summary>Details</summary>
+          {view.detail}
+        </details>
+      ) : null}
       {localId ? (
         <>
           <button
