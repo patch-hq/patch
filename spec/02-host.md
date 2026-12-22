@@ -1782,6 +1782,7 @@ Both searches run on `rg` (ripgrep), which Patch ships with the host (the `@vsco
 - Both are SESSIONS: the surface mints `searchId`, the host streams `patch.host_search.result` batches and ends with exactly one `patch.host_search.done`; `patch.host_search.cancel` ends one early and the host sends nothing further for it, `done` included. `root` must be absolute and normal, exist and be a directory (`path_invalid`, `not_found`, `not_a_directory`).
 - Content search takes a plain substring, never a regex, case-insensitive unless `caseSensitive` is set. `rg` already honours `.gitignore` and skips binary files. At 500 matches it stops and reports `truncated`.
 - Name search takes a fuzzy query and answers the best 100 paths relative to `root`, best first, with `truncated` when more matched. The list of files under a root comes from one `rg --files --hidden` (`.git` excluded) per index, kept for the surface's name-search session (`indexId`) and used for each following keystroke; it is dropped when the surface closes the index or asks about another root, or when the four-index limit evicts it. It is never kept across sessions: agents also write through a shell, so a long-lived list would go stale unseen. A host keeps at most four indexes, the oldest dropped first.
+- A surface may run a name search and a content search at once, each with its own `searchId`; starting another of the same kind cancels the first.
 - A search's frames are per-surface like a terminal's (`forSurfaceId`, stamped by the hub), never fanned out to every surface.
 
 ### Agent changes

@@ -49,12 +49,22 @@ export async function setPinned(hostId: string, path: string, pinned: boolean): 
   await usePreferencesStore.getState().update({ filePins: { ...all, [hostId]: next } });
 }
 
+/** The folder or file a surface was last showing; the Files tab reopens there. */
+export interface LastShown {
+  hostId: string;
+  path: string;
+  kind: 'dir' | 'file';
+}
+
 interface Nav {
   recents: Record<string, string[]>;
   /** The tree's root on each host. */
   location: Record<string, string>;
   /** The folders open in each host's tree. */
   expanded: Record<string, string[]>;
+  last: LastShown | null;
+  /** The host the Files top level shows. */
+  host: string | null;
 }
 
 interface NavState extends Nav {
@@ -62,23 +72,28 @@ interface NavState extends Nav {
   /** Root the tree at `path` on `hostId`. */
   setLocation(hostId: string, path: string): void;
   setExpanded(hostId: string, paths: string[]): void;
+  /** The screen to reopen; null once the user is back at the top level. */
+  setLast(last: LastShown | null): void;
+  setHost(hostId: string): void;
   _reset(): void;
 }
 
 function readNav(): Nav {
   const raw = platform().storage.getString(NAV_KEY);
-  if (raw === undefined) return { recents: {}, location: {}, expanded: {} };
+  if (raw === undefined) return { recents: {}, location: {}, expanded: {}, last: null, host: null };
   try {
     const nav = JSON.parse(raw) as Partial<Nav>;
     return {
       recents: nav.recents ?? {},
       location: nav.location ?? {},
       expanded: nav.expanded ?? {},
+      last: nav.last ?? null,
+      host: nav.host ?? null,
     };
   } catch (err) {
     console.error('stored file places unreadable, dropped:', (err as Error).message);
     platform().storage.remove(NAV_KEY);
-    return { recents: {}, location: {}, expanded: {} };
+    return { recents: {}, location: {}, expanded: {}, last: null, host: null };
   }
 }
 
@@ -88,6 +103,8 @@ export const useNavStore = create<NavState>((set, get) => ({
   recents: {},
   location: {},
   expanded: {},
+  last: null,
+  host: null,
   noteOpened(hostId, path) {
     const held = get().recents[hostId] ?? [];
     const recents = {
@@ -107,7 +124,15 @@ export const useNavStore = create<NavState>((set, get) => ({
     set({ expanded });
     saveNav({ ...get(), expanded });
   },
-  _reset: () => set({ recents: {}, location: {}, expanded: {} }),
+  setLast(last) {
+    set({ last });
+    saveNav({ ...get(), last });
+  },
+  setHost(host) {
+    set({ host });
+    saveNav({ ...get(), host });
+  },
+  _reset: () => set({ recents: {}, location: {}, expanded: {}, last: null, host: null }),
 }));
 
 /** Load what this device kept of recents and folders; call once the platform is configured. */

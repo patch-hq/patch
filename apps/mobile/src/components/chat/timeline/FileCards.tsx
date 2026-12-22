@@ -1,9 +1,11 @@
 import React from 'react';
+import { useRouter } from 'expo-router';
 import { Image, Linking } from 'react-native';
 import { LinkFileView, ViewFileView } from './helpers';
 import { formatBytes } from '@patch/wire';
 import { apiUrl } from '../../../config';
 import { openArtifactViewer } from '../../ArtifactViewer';
+import { fileRoute, folderRoute } from '../../../lib/filesRoutes';
 import { radii, space } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -58,11 +60,25 @@ export function ViewFileCard({ view }: { view: ViewFileView }): React.ReactEleme
   );
 }
 
-/** The file lives on the host's disk, so on a phone the card is the name and path alone. */
-export function LinkFileCard({ link }: { link: LinkFileView }): React.ReactElement {
+/** The file lives on the host's disk: the card is its name and path, and opens it in Files. */
+export function LinkFileCard({
+  link,
+  hostId,
+}: {
+  link: LinkFileView;
+  hostId: string | undefined;
+}): React.ReactElement {
+  const router = useRouter();
+  const open = (): void => {
+    if (hostId === undefined) return;
+    router.push(
+      link.isDirectory ? folderRoute(hostId, link.absPath) : fileRoute(hostId, link.absPath),
+    );
+  };
   return (
     <Group testID="link-file" style={{ marginBottom: space.sm }}>
       <Row
+        onPress={hostId === undefined ? undefined : open}
         title={link.size !== undefined ? `${link.name} · ${formatBytes(link.size)}` : link.name}
         titleTestID="link-file-name"
         subtitle={link.absPath}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AskHumanCard } from './AskHumanCard';
-import { DeepLinkRow, ToolCodeText, ToolTurnClock } from './toolParts';
+import { DeepLinkRow, OpenFileRow, ToolCodeText, ToolTurnClock } from './toolParts';
+import { editedFile } from '../../../lib/fileLink';
 import { type ChatEventEntry, isTurnOpen, useChatStore } from '@patch/client';
 import { DelegateToolCallItem } from './DelegateToolCallItem';
 import { LinkFileCard, ViewFileCard } from './FileCards';
@@ -37,6 +38,7 @@ export function ToolCallItem({
   /** The same message also went to these chats (a grouped "Sent to" card). */
   sendTargets?: readonly { chatId: string; failed: boolean }[];
 }): React.ReactElement {
+  const hostId = useChatStore((s) => s.chats[chatId]?.hostId) || undefined;
   // Cards for delegate / view_file / link_file / TodoWrite / ask_human / send_to / Skill calls. An invalid
   // ack or args fall through to the ordinary row. Each branch is stable per entry, so the hooks below
   // are never skipped conditionally.
@@ -55,7 +57,7 @@ export function ToolCallItem({
     entry.tool && toolLabel(entry.tool) === 'link_file' && result
       ? linkFilePayload(result.toolResult)
       : null;
-  if (linkFile) return <LinkFileCard link={linkFile} />;
+  if (linkFile) return <LinkFileCard link={linkFile} hostId={hostId} />;
   const todoItems = entry.tool === 'TodoWrite' ? todoCardItems(entry.toolArgs) : null;
   if (todoItems) return <TodoCard items={todoItems} />;
   const askHuman =
@@ -82,6 +84,7 @@ export function ToolCallItem({
     return <SkillToolCallItem chatId={chatId} skill={skillName} entry={entry} result={result} />;
   }
   const diff = diffFromToolCall(entry.tool, entry.toolArgs);
+  const edited = editedFile(entry.tool, entry.toolArgs);
   // A lone call is a run of one: the host narrates it, so it is never a bare static row.
   const ownLabel = useChatStore((s) => {
     const id = entry.callId;
@@ -114,7 +117,13 @@ export function ToolCallItem({
       right={
         inFlight && turnSince !== undefined ? <ToolTurnClock turnSince={turnSince} /> : undefined
       }
-      extra={deepLink ? <DeepLinkRow deepLink={deepLink} /> : undefined}
+      extra={
+        deepLink ? (
+          <DeepLinkRow deepLink={deepLink} />
+        ) : edited && hostId ? (
+          <OpenFileRow hostId={hostId} path={edited.path} at={edited.at} />
+        ) : undefined
+      }
     >
       {diff ? <UnifiedDiff pairs={diff} /> : <ToolCodeText value={entry.toolArgs} />}
       {result ? <ToolResultBody chatId={chatId} value={result.toolResult} /> : null}
