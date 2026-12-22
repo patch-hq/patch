@@ -1,7 +1,7 @@
 // spec/04 § Reminders — a reminder with a cadence is re-injected into the
 // agent's prompt every N turns or N minutes; a plain reminder never is.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,7 +43,10 @@ const MARK = 'Reminder set on this chat by the user';
 
 async function send(daemon: Daemon, chatId: string, n: number) {
   await daemon.intake.sendInput({ chatId, message: `m${n}`, localId: `L${n}`, origin: 'machine' });
-  await tick();
+  await vi.waitFor(() => {
+    expect(daemon.sessionTurns.owes(chatId)).toBe(false);
+    expect(daemon.sessionTurns.isWorking(chatId)).toBe(false);
+  });
 }
 
 describe('periodic reminder injection', () => {
