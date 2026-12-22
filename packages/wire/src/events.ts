@@ -2956,8 +2956,6 @@ export const SharedSettings = z
     experimentalInbox: z.boolean(),
     /** Whether the Triage page is shown; Settings → Experimental features. */
     experimentalTriage: z.boolean().default(false),
-    /** Whether the Waiting page is shown; Settings → Experimental features. */
-    experimentalWaiting: z.boolean().default(false),
     /** Whether the Tasks grouping is shown (spec/04 § Tasks); Settings → Experimental features. */
     experimentalTasks: z.boolean().default(false),
     /** Whether Screens and TV are offered; Settings → Experimental features. */
@@ -3445,7 +3443,6 @@ export const EXPERIMENTAL_FEATURES = [
   },
   { key: 'experimentalInbox', label: 'Inbox', description: 'The Inbox page.' },
   { key: 'experimentalTriage', label: 'Triage', description: 'Every waiting chat on one page.' },
-  { key: 'experimentalWaiting', label: 'Waiting', description: 'What agents are waiting on.' },
   {
     key: 'experimentalTasks',
     label: 'Tasks',
@@ -3478,7 +3475,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalHooks: false,
   experimentalInbox: false,
   experimentalTriage: false,
-  experimentalWaiting: false,
   experimentalTasks: false,
   experimentalScreens: false,
   experimentalViews: false,

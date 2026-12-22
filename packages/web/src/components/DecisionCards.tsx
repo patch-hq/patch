@@ -64,7 +64,7 @@ const isWebLink = (url: string): boolean => /^https?:\/\//i.test(url);
 export interface DeckEntry {
   chatId: string;
   card: DecisionView;
-  /** Named on the card in a deck that spans chats (the Waiting view). */
+  /** Named on the card in a deck that spans chats (the Inbox). */
   chatName?: string;
 }
 

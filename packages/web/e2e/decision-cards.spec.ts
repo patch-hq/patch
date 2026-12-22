@@ -96,10 +96,10 @@ test.describe('decision cards', () => {
     expect(card.x + card.width).toBeLessThanOrEqual(390);
   });
 
-  test('the Waiting page lists open cards with their chat', async ({ page }) => {
+  test('the Inbox lists open cards with their chat', async ({ page }) => {
     await stub(page);
-    await page.goto('/app/dev-harness.html?route=/waiting');
-    const deck = page.getByTestId('waiting-decisions');
+    await page.goto('/app/dev-harness.html?route=/inbox&inbox=demo');
+    const deck = page.getByTestId('inbox-decisions');
     await expect(deck.getByTestId('decision-chat')).toHaveText('christmas shopping');
     await expect(deck.getByTestId('decision-position')).toHaveText('1 of 6');
   });
