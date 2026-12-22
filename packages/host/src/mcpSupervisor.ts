@@ -8,8 +8,13 @@
 
 import type { HookCallbackMatcher } from '@anthropic-ai/claude-agent-sdk';
 
-/** First-start allowance for an MCP server, in ms (Claude Code's default is 30s). */
-export const MCP_START_TIMEOUT_MS = 120_000;
+/**
+ * Longest a chat's first turn waits for its MCP servers (Claude Code holds the
+ * turn until each connects or this passes). A cold start gets its own allowance
+ * in the shared pool (`sharedMcp.ts`); a server that misses this joins later
+ * through the supervisor's reconnect.
+ */
+export const MCP_CONNECT_WAIT_MS = 5_000;
 
 export interface McpStatusSource {
   mcpServerStatus(): Promise<{ name: string; status: string; error?: string }[]>;
