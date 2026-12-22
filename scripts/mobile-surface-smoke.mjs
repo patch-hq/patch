@@ -1145,6 +1145,11 @@ async function drive({ apkPath, sha, link }) {
     say('==> pairing');
     adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', deviceArg(link), PKG);
     await sleep(10000);
+    // The app asks before a link pairs it (spec/15 § Push notifications); the
+    // dialog's title and message hold no capitalised "Pair", so this finds the button.
+    const unconfirmed = await tap(await screen(), 'Pair');
+    if (unconfirmed !== null) throw new Error(`could not confirm pairing: ${unconfirmed}`);
+    await sleep(10000);
     shell(`am force-stop ${PKG}`);
 
     adb('logcat', '-c');

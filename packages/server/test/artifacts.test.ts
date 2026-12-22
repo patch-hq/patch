@@ -22,9 +22,9 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const PAGE = '<!doctype html><html><body><h1>hello artifact</h1></body></html>';
 
-/** The served page minus the injected localStorage shim. */
+/** The served page minus what the server injects: the storage shim and the artifact chrome. */
 const unshimmed = (html: string): string =>
-  html.replace(/<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>/, '');
+  html.replace(/(<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>){2}/, '');
 
 function publishRequest(
   over: Partial<Extract<WireEvent, { type: 'patch.artifact.publish_request' }>> = {},
@@ -858,11 +858,10 @@ describe('artifacts', () => {
         expect(put.json()).toEqual({ error: 'link_read_only' });
         expect((await built.app.inject({ method: 'GET', url: store })).json()).toEqual({});
         const shared = await built.app.inject({ method: 'GET', url });
-        expect(shared.body).toContain('var url=null;');
+        expect(shared.body).toContain('var save=function(){};');
+        expect(shared.body).not.toContain('/storage');
         const own = await built.app.inject({ method: 'GET', url: published.url! });
-        expect(own.body).toContain(
-          'var url="/api/chats/c1/artifact/a1/storage";if(url!==null)url+=location.search;',
-        );
+        expect(own.body).toContain('var url="/api/chats/c1/artifact/a1/storage"+location.search;');
       } finally {
         await built.app.close();
       }

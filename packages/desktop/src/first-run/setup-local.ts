@@ -11,13 +11,15 @@ import type { LocalServer } from './local-server.js';
 export interface LocalDeps {
   freePort(): Promise<number>;
   startServer(opts: { port: number }): Promise<LocalServer>;
-  /** One JSON POST to the local server. */
+  /** One JSON POST to the local server, as a signed-in surface or with the local secret. */
   call(
     origin: string,
     path: string,
     body: unknown,
-    bearer?: string,
+    auth: { bearer: string } | { localSecret: string },
   ): Promise<{ status: number; json: { credential?: string; nonce?: string; error?: string } }>;
+  /** The local server's local-admin secret: the proof that making its account takes. */
+  localSecret(): Promise<string>;
   /** Whether this computer already runs a host that this server knows. */
   hostInstalled(origin: string, credential: string): Promise<boolean>;
   installHost(
@@ -54,12 +56,17 @@ export async function bringUpLocal(
     let saved = existing;
     if (saved === null) {
       d.progress('account');
-      const made = await d.call(server.origin, '/api/auth/account', {
-        clientType: 'surface-desktop',
-        deviceId: d.deviceId,
-        devicePublicKey: generateUserKeypair().publicKey,
-        label: name ?? d.label,
-      });
+      const made = await d.call(
+        server.origin,
+        '/api/auth/account',
+        {
+          clientType: 'surface-desktop',
+          deviceId: d.deviceId,
+          devicePublicKey: generateUserKeypair().publicKey,
+          label: name ?? d.label,
+        },
+        { localSecret: await d.localSecret() },
+      );
       if (made.status === 409) {
         throw new Error(
           'This computer’s Patch server already has an account that this app does not hold the key to. Delete the server folder (Patch → Show server data) to start over.',
@@ -79,7 +86,7 @@ export async function bringUpLocal(
         server.origin,
         '/api/auth/daemon/pair/start',
         {},
-        saved.credential,
+        { bearer: saved.credential },
       );
       if (started.status !== 200 || !started.json.nonce) {
         throw noInstallCodeFailure(

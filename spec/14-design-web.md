@@ -745,12 +745,12 @@ signed link. A plain `<webview>`/`<iframe>`/`<img>` cannot attach a bearer
 header, so the URL the server returns at publish (and which the card carries)
 ends `?sig=<HMAC>` — a signature over (chat, artifact) under a server-held
 secret, so knowing or guessing the ids is not enough. A missing, wrong or
-tampered signature is a 401, never a fallback to open access. It is served
-with `Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` — the page runs in an
-opaque origin, so agent-authored script can neither read the SPA's stored
-credential nor make same-origin API calls with it. Popups are allowed and
-escape the sandbox, so a `target=_blank` link opens a working page; without
-them Chromium blocks every such link silently. Every response — a page or a `raw` image/file — carries that CSP, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer` (the signature is in the URL, so outbound requests must not carry it); the content-type of a `raw` publish is agent-chosen, so it is never served unsandboxed. An unknown id is a 404;
+tampered signature is a 401, never a fallback to open access. A page or a `raw` image/file is served as content
+(`01-server.md` § Serving content): sandboxed into an opaque origin, so
+agent-authored script can neither read the SPA's stored credential nor make
+same-origin API calls with it, while a `target=_blank` link still opens a
+working page. The content-type of a `raw` publish is agent-chosen and goes
+through the same type table as every other content route. An unknown id is a 404;
 nothing is generated on the fly. A card published before signing existed
 carries an unsigned URL and 401s until the file is republished.
 
@@ -901,9 +901,11 @@ The agent keeps working on a Pad. `patch_pad_update` replaces a Pad's files with
 
 Pad cards. Creating, updating or replying stamps a card into the owning chat (a `chat.artifact` whose id is `pad-<padId>`): a picture of the first screen, its name and screen count, its badge, and Open. Updating the same Pad refreshes the one card.
 
-Access. The editor and the Pad's files are served from a URL signed over the Pad's id, because they load in a frame that cannot attach a bearer header; the Pads page, creation, rename and deletion need a surface bearer. The editor reaches into the design's document, so the design runs same-origin with Patch rather than in an opaque origin; Pads are authored by Tom's own agents.
+Access. The editor and the Pad's files are served from a URL signed over the Pad's id, because they load in a frame that cannot attach a bearer header; the Pads page, creation, rename and deletion need a surface bearer. A design is agent-written and never runs in Patch's origin: every file of a Pad is served sandboxed, so the design runs in an opaque origin with no reach into the app's storage, its credential or its API. The server puts a frame half at the top of every design page; it is the only code that touches the design's document. The editor is Patch's own page: it owns the pointer, the keyboard, the note boxes and Send, forwards input to the frame half, and the frame half picks, edits, draws the marks (selection, handles, pins, strokes) and reports each change. They talk by messages alone. The editor takes a message only from its own frame, only of a listed type and shape, with every text and list capped; a frame message can record, move or remove a pending change and steer what is selected or shown, and nothing it says can Send, share or delete. A link or form in a design opens outside the Pad; a design that sends its own frame elsewhere is refused by the browser (the editor's page allows the frame only this server's pages), the editor says so and puts the screen back. Pictures and thumbnails are drawn by a browser that loads the Pad from the server itself and can reach that Pad's files and nothing else.
 
-Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A link share is an unguessable address (`/api/shared/<token>/`) shown with Copy and New link, which issues a fresh token and so revokes the old address. A public share is addressed by the Pad's id (`/api/shared/<id>/`). Either opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design's files are served with a `sandbox` content-security policy so their scripts run in an opaque origin, apart from Patch's. Turning sharing off closes both addresses at once. Setting it needs a surface bearer.
+Offline. The editor opens and keeps the edits it holds; a Pad's design does not render offline, deliberately, because a sandboxed frame is outside the service worker, so the stage says "Opens when you're back online" and the design loads when the connection returns.
+
+Sharing. A Pad is private until shared. A Share control in the pane header sets who can view it: Only me, Anyone with the link, or Public. A link share is an unguessable address (`/api/shared/<token>/`) shown with Copy and New link, which issues a fresh token and so revokes the old address. A public share is addressed by the Pad's id (`/api/shared/<id>/`). Either opens a read-only viewer that needs no Patch credential: the name, a screen switcher and the design, with no changes, notes, batches or Send, and no write route. The design is served as it is to its owner: sandboxed into an opaque origin, with the same frame half, which here only reports links, pinches and whether the page scrolls. Turning sharing off closes both addresses at once. Setting it needs a surface bearer.
 
 Screen capture. The photograph of a screen other than the one on show is taken by loading that route in an off-screen frame of the app with a throwaway layout that persists nothing and marks nothing read, which is why the app may be framed by its own origin.
 
@@ -929,7 +931,7 @@ things are wanted, and conflating them is what made "show me that screenshot"
 cost a context window.
 
 - Images (`.png` `.jpg` `.jpeg` `.gif` `.webp` `.svg`) render as a picture;
-  `.pdf` renders in the browser's own PDF viewer; `.html` renders as a live
+  `.pdf` is a card that opens it in a tab of its own; `.html` renders as a live
   page. Documents and data files (`.doc` `.docx` `.xls` `.xlsx` `.ppt` `.pptx`
   `.odt` `.ods` `.odp` `.rtf` `.epub` `.csv` `.tsv` `.txt` `.md` `.json` `.zip`)
   show as a download card, so an agent hands over a file it made instead of
@@ -956,12 +958,10 @@ it wraps them, is a broken image icon. A PDF is stored and served raw like an
 image, with its own `application/pdf` content-type and no wrapper page (the
 browser's PDF viewer will not start inside a sandboxed frame, so a wrapped PDF
 renders as a grey box). A downloadable file is stored raw with its own
-content-type plus its filename, and served with
-`Content-Disposition: attachment` so following the link saves it under that
-name. An HTML page is instead
+content-type plus its filename, and served as a download under that name
+(`01-server.md` § Serving content decides inline or download by type). An HTML page is instead
 wrapped as a page and stored and served exactly like an artifact (§
-Artifacts) — same store, same signed URL, same
-`Content-Security-Policy: sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox` opaque origin. Either way the
+Artifacts) — same store, same signed URL, same sandboxed opaque origin. Either way the
 `viewId` is namespaced apart from the `artifactId` for the same path, so
 viewing a page never overwrites the artifact card published from it.
 
@@ -970,10 +970,17 @@ the picture or the page, with the filename above it. An image renders as an
 actual `<img>`, click-to-open in the same full-screen lightbox as any other
 inline image (§ Attachments); an HTML page renders in a
 `sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"` iframe (no `allow-same-origin` — the credential is
-unreachable from both sides of the boundary), and a PDF in an iframe with no
-`sandbox` attribute (it is raw PDF bytes, not agent-authored markup, and the
-PDF viewer needs the unsandboxed frame), each with an expand control above it
-instead, since neither is a lightbox candidate. A `file` renders as a one-line
+unreachable from both sides of the boundary), with an expand control above it,
+since it is not a lightbox candidate. A PDF is not shown inline: it is its
+filename and an open control that loads it in a tab of its own (the user's
+browser, from the desktop app), because a browser's PDF viewer does not run in
+a sandboxed frame and nothing is framed without one. Every frame the app shows
+agent- or host-authored content in is the one `SandboxedFrame` component (the
+display page's `createContentFrame` outside React), which always sets that
+sandbox; a caller can only narrow it (a document preview runs no script), and
+lint refuses a raw `<iframe>` or `<webview>` anywhere else in the web app but
+the Pad editor's own page, the off-screen copy of the app a Pad photographs,
+and the desktop's web tabs. A `file` renders as a one-line
 card — filename, size, and a download link — with no frame, because no browser
 previews a Word document. It deliberately does NOT stamp
 a `chat.artifact` card,
@@ -1084,7 +1091,7 @@ The sidebar has a Chats / Files switch at its top (`⌘ E` toggles). Files mode 
 
 ### A file tab
 
-A file opens as a pane tab (`{kind:'file'}` keyed by host and absolute path, not chat; § Panes and tabs). An image or PDF opens as a preview from the raw route instead of the editor. A plain click opens or focuses it under the opening rules; `⌘`-click opens a new tab. The tab holds a clickable path bar (host › folders › file; a folder re-roots the sidebar tree and switches it to Files), the CodeMirror editor, and a status line: Saved / Saving… / the error, the agent note, Ln/Col and language. The editor mounts once per tab. Markdown opens in the same editor with heading and emphasis styling; there is no preview and no prose mode. A file that is not UTF-8 text, or over 8 MiB, says so in place of the editor.
+A file opens as a pane tab (`{kind:'file'}` keyed by host and absolute path, not chat; § Panes and tabs). An image opens as a preview from the raw route instead of the editor, and a PDF as a link that saves it (it is never framed, § Viewing files). A plain click opens or focuses it under the opening rules; `⌘`-click opens a new tab. The tab holds a clickable path bar (host › folders › file; a folder re-roots the sidebar tree and switches it to Files), the CodeMirror editor, and a status line: Saved / Saving… / the error, the agent note, Ln/Col and language. The editor mounts once per tab. Markdown opens in the same editor with heading and emphasis styling; there is no preview and no prose mode. A file that is not UTF-8 text, or over 8 MiB, says so in place of the editor.
 
 - No Save button. An edit saves shortly after typing stops and on blur and tab close, carrying the version it was based on. A failed save says why in the status line and the tab keeps its unsaved mark; nothing is silently dropped or overwritten.
 - If the file changed on disk underneath and there are no local edits, the editor reloads in place keeping the cursor. If both changed, the editor's baseline becomes the disk version: each chunk shows the user's text against the disk's, Undo reverts that chunk to the disk, autosave holds and the status line says the file changed on disk and the differences are shown. It settles on the user's next edit or Undo: the text then is the result, based on the disk version, and autosave resumes.

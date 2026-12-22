@@ -4,6 +4,10 @@
 // Send button delivers the batch into the owning chat, and a second browser
 // looking at the same Pad sees the same pending changes.
 
+// Names the browser gives the functions Playwright runs in the page.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+declare const MutationObserver: any;
+
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -101,11 +105,11 @@ describe('pad editor in a browser', () => {
     await page.mouse.move(box.x - 30, box.y - 10);
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
-    await expect.poll(() => page.locator('.marquee').isVisible()).toBe(true);
+    await expect.poll(() => design.locator('.marquee').isVisible()).toBe(true);
     await page.mouse.move(box.x + box.width + 10, box.y + box.height + 4, { steps: 5 });
     await page.mouse.up();
-    await expect.poll(() => page.locator('.marquee').isVisible()).toBe(false);
-    await expect.poll(() => page.locator('.sel-label').textContent()).toContain('Credit');
+    await expect.poll(() => design.locator('.marquee').isVisible()).toBe(false);
+    await expect.poll(() => design.locator('.sel-label').textContent()).toContain('Credit');
     await page.keyboard.press('Delete');
     await expect.poll(async () => (await pending(frameUrl)).map((c) => c.kind)).toEqual(['delete']);
     await ctx.close();
@@ -150,7 +154,7 @@ describe('pad editor in a browser', () => {
     const box = (await design.locator('#g').boundingBox())!;
     // Padding of the group: selects the group itself.
     await page.mouse.click(box.x + 6, box.y + 6);
-    await expect.poll(() => page.locator('.sel-label').textContent()).toContain('div');
+    await expect.poll(() => design.locator('.sel-label').textContent()).toContain('div');
     const inner = (await design.locator('#gp').boundingBox())!;
     await page.mouse.dblclick(inner.x + 10, inner.y + inner.height / 2);
     await expect.poll(() => design.locator('#gp').getAttribute('contenteditable')).not.toBeNull();
@@ -180,8 +184,8 @@ describe('pad editor in a browser', () => {
     await design.locator('#mp').waitFor();
     const p = (await design.locator('#mp').boundingBox())!;
     await page.mouse.click(p.x + 10, p.y + p.height / 2);
-    await expect.poll(() => page.locator('.sel-label').textContent()).toContain('p');
-    expect(await page.locator('.sel-label').textContent()).not.toContain('main');
+    await expect.poll(() => design.locator('.sel-label').textContent()).toContain('p');
+    expect(await design.locator('.sel-label').textContent()).not.toContain('main');
     await ctx.close();
   });
 
@@ -394,7 +398,7 @@ describe('pad editor in a browser', () => {
     await ctx.close();
   });
 
-  it('shared view: a desktop screen on a phone is scaled to fit and fills the stage height', async () => {
+  it('shared view: a desktop screen on a phone is scaled to fit and is laid out as the editor lays it out', async () => {
     const frameUrl = await newPad();
     const padId = frameUrl.split('/api/padx/')[1]!.split('/')[0];
     const bearer = await mintSurfaceCredential({
@@ -419,12 +423,12 @@ describe('pad editor in a browser', () => {
       412 / 1024,
       5,
     );
-    // The sandboxed design can't be read, so it can't be told from a page: it is never capped.
+    // A design that does not scroll as a page is never taller than it is wide, as in the editor.
     const box = (await page.locator('#wrap').boundingBox())!;
     const stage = await page
       .locator('#wrap')
       .evaluate((w) => w.parentElement!.parentElement!.getBoundingClientRect().height);
-    expect(box.height).toBeGreaterThan(box.width);
+    expect(box.height).toBeLessThanOrEqual(box.width + 1);
     expect(box.height).toBeLessThanOrEqual(stage + 1);
     expect(errors).toEqual([]);
     await ctx.close();
@@ -490,37 +494,22 @@ describe('pad editor in a browser', () => {
       .evaluate((b) => {
         b.style.height = '6000px';
       });
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const d = (document.getElementById('frame') as HTMLIFrameElement).contentDocument;
-          return d?.documentElement.scrollHeight ?? 0;
-        }),
-      )
-      .toBeGreaterThan(5000);
+    const root = page.frameLocator('#frame').locator('html');
+    await expect.poll(() => root.evaluate((h) => h.scrollHeight)).toBeGreaterThan(5000);
     await page.mouse.move(400, 400);
     await page.mouse.wheel(0, 300);
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (document.getElementById('frame') as HTMLIFrameElement).contentDocument!.documentElement
-              .scrollTop,
-        ),
-      )
-      .toBe(300);
-    const { gap, scrollbar } = await page.evaluate(() => {
-      const f = document.getElementById('frame')!.getBoundingClientRect();
-      const l = document.getElementById('layer')!.getBoundingClientRect();
-      const frame = document.getElementById('frame') as HTMLIFrameElement;
-      // The page's scrollbar, as the browser draws it: macOS Chromium uses overlay
-      // scrollbars, which take no width, so there is nothing to leave uncovered.
-      const scrollbar =
-        frame.contentWindow!.innerWidth - frame.contentDocument!.documentElement.clientWidth;
-      return { gap: f.right - l.right, scrollbar };
-    });
-    expect(gap).toBeGreaterThanOrEqual(scrollbar);
-    if (scrollbar > 0) expect(gap).toBeGreaterThan(0);
+    await expect.poll(() => root.evaluate((h) => h.scrollTop)).toBe(300);
+    // The page's scrollbar, as the browser draws it: macOS Chromium uses overlay
+    // scrollbars, which take no width, so there is nothing to leave uncovered.
+    const scrollbar = await root.evaluate((h) => window.innerWidth - h.clientWidth);
+    const gap = () =>
+      page.evaluate(
+        () =>
+          document.getElementById('frame')!.getBoundingClientRect().right -
+          document.getElementById('layer')!.getBoundingClientRect().right,
+      );
+    await expect.poll(gap).toBeGreaterThanOrEqual(scrollbar);
+    if (scrollbar > 0) expect(await gap()).toBeGreaterThan(0);
     await ctx.close();
     await shown.close();
   });
@@ -816,20 +805,21 @@ describe('pad editor in a browser', () => {
     await design
       .locator('#b')
       .evaluate((b) => b.addEventListener('click', () => b.setAttribute('data-hit', '1')));
-    const covered = await page.evaluate(() => {
-      const n = document.querySelector('.note')!.getBoundingClientRect();
-      return { x: n.x + 4, y: n.y + 4 };
+    // The note's pin sits over the button, inside the design's frame: pointer events at that
+    // spot must fall through to the design, and the editor's own layer must be out of the way.
+    await design.locator('.note').waitFor();
+    const under = await design.locator('pad-marks').evaluate((marks) => {
+      const n = marks.shadowRoot!.querySelector('.note')!.getBoundingClientRect();
+      return document.elementFromPoint(n.x + 4, n.y + 4)?.id ?? '';
     });
-    // The note sits over the button: pointer events at that spot must fall through to the design.
-    const top = await page.evaluate(
-      ({ x, y }) => document.elementFromPoint(x, y)?.className ?? '',
-      covered,
-    );
-    expect(top).not.toContain('note');
+    expect(under).toBe('b');
+    const pin = (await design.locator('.note').boundingBox())!;
+    await page.mouse.click(pin.x + 4, pin.y + 4);
+    await expect.poll(() => design.locator('#b').getAttribute('data-hit')).toBe('1');
     await ctx.close();
   }, 30_000);
 
-  it('notes stay visible while the frame reloads, and each is positioned by its own anchor', async () => {
+  it('notes come back where they were when the frame reloads, each positioned by its own anchor', async () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
@@ -847,27 +837,14 @@ describe('pad editor in a browser', () => {
     await addNote('#b', 'second');
     await expect.poll(async () => (await pending(frameUrl)).length).toBe(2);
     const pos = () =>
-      page.evaluate(() =>
-        [...document.querySelectorAll('.note')].map((n) => {
+      design.locator('.note').evaluateAll((notes) =>
+        notes.map((n) => {
           const r = n.getBoundingClientRect();
           return `${n.querySelector('.body')!.textContent}:${Math.round(r.x)},${Math.round(r.y)}:${getComputedStyle(n).display}`;
         }),
       );
     await expect.poll(async () => (await pos()).length).toBe(2);
     const before = await pos();
-    // Watch every frame for a hidden note while another device forces a reload.
-    await page.evaluate(() => {
-      (window as unknown as { hid: number }).hid = 0;
-      const tick = () => {
-        document.querySelectorAll('.note').forEach((n) => {
-          if (getComputedStyle(n).display === 'none') (window as unknown as { hid: number }).hid++;
-        });
-        const c = document.querySelectorAll('.note').length;
-        if (c < 2) (window as unknown as { hid: number }).hid++;
-        requestAnimationFrame(tick);
-      };
-      tick();
-    });
     const other = await (
       await browser.newContext({ viewport: { width: 1280, height: 800 } })
     ).newPage();
@@ -880,8 +857,7 @@ describe('pad editor in a browser', () => {
     await other.keyboard.type('third');
     await other.keyboard.press('Enter');
     await expect.poll(async () => (await pending(frameUrl)).length).toBe(3);
-    await page.waitForTimeout(1500);
-    expect(await page.evaluate(() => (window as unknown as { hid: number }).hid)).toBe(0);
+    await expect.poll(async () => (await pos()).length, { timeout: 8000 }).toBe(3);
     expect((await pos()).slice(0, 2)).toEqual(before);
     await ctx.close();
   }, 30_000);
@@ -900,8 +876,8 @@ describe('pad editor in a browser', () => {
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await pending(frameUrl)).length).toBe(1);
     await design.locator('#b').evaluate((b) => b.remove());
-    await expect.poll(() => page.locator('.note.lost').count()).toBe(1);
-    expect(await page.locator('.note.lost').isVisible()).toBe(true);
+    await expect.poll(() => design.locator('.note.lost').count()).toBe(1);
+    expect(await design.locator('.note.lost').isVisible()).toBe(true);
     await ctx.close();
   }, 30_000);
 
@@ -918,20 +894,21 @@ describe('pad editor in a browser', () => {
     await page.keyboard.type('on home');
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await pending(frameUrl)).length).toBe(1);
+    let drawnOnOther = 0;
+    await page.exposeFunction('noteDrawn', () => drawnOnOther++);
     await page.locator('#screens button:not(.add-screen)').nth(1).click();
-    await expect.poll(() => page.locator('.note').count()).toBe(0);
-    await design.locator('#b').waitFor();
-    // Back to the first screen: in the same task as the click, nothing of it may be drawn yet.
-    const during = await page.evaluate(() => {
-      (document.querySelectorAll('#screens button:not(.add-screen)')[0] as HTMLElement).click();
-      return [...document.querySelectorAll('.note')].filter(
-        (n) =>
-          getComputedStyle(n).display !== 'none' &&
-          getComputedStyle(n.parentElement!).visibility !== 'hidden',
-      ).length;
+    await expect.poll(() => design.locator('title').evaluate((t) => t.textContent)).toBe('Other');
+    await expect.poll(() => design.locator('.note').count()).toBe(0);
+    // Back to the first screen: the document being left must never be handed its note.
+    await design.locator('pad-marks').evaluate((marks) => {
+      new MutationObserver(() => {
+        if (marks.shadowRoot!.querySelector('.note'))
+          (window as unknown as { noteDrawn: () => void }).noteDrawn();
+      }).observe(marks.shadowRoot!, { subtree: true, childList: true });
     });
-    expect(during).toBe(0);
-    await expect.poll(() => page.locator('.note').count()).toBe(1);
+    await page.locator('#screens button:not(.add-screen)').nth(0).click();
+    await expect.poll(() => design.locator('.note').count()).toBe(1);
+    expect(drawnOnOther).toBe(0);
     await ctx.close();
   }, 30_000);
 
@@ -987,7 +964,10 @@ describe('pad editor in a browser', () => {
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('#pending li:not(.screen-head)').count()).toBe(1);
     await page.locator('#send').click();
-    await expect.poll(() => page.locator('#history li').count(), { timeout: 30_000 }).toBe(1);
+    // The batch has landed (while it is on its way the row reads "Not sent yet", and is redrawn when it lands).
+    await expect
+      .poll(() => page.locator('#history li .waiting').textContent(), { timeout: 30_000 })
+      .toBe('Waiting for the chat');
     await page.evaluate(() => {
       (document.querySelector('#history li') as unknown as { mark: number }).mark = 1;
     });

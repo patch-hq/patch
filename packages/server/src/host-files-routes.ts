@@ -25,6 +25,7 @@ import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { authed, type AuthedCaller } from './http/authed.js';
+import { serveContent } from './http/content.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
 export interface HostFilesRoutesDeps {
@@ -219,14 +220,11 @@ export function registerHostFilesRoutes(
       if (type === undefined || res.dataBase64 === undefined) {
         return reply.code(415).send({ error: 'binary', message: `${path} is not an image or PDF` });
       }
-      return reply
-        .code(200)
-        .header('Content-Type', type)
-        .header('X-Content-Type-Options', 'nosniff')
-        .header('Content-Security-Policy', 'sandbox')
-        .header('Cache-Control', 'private, no-cache')
-        .header('ETag', `"${res.version}"`)
-        .send(Buffer.from(res.dataBase64, 'base64'));
+      return serveContent(reply.header('etag', `"${res.version}"`), {
+        body: Buffer.from(res.dataBase64, 'base64'),
+        type,
+        cacheControl: 'private, no-cache',
+      });
     }),
   );
 

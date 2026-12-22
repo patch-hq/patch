@@ -2,6 +2,30 @@
 import tseslint from '@typescript-eslint/eslint-plugin';
 import tsParser from '@typescript-eslint/parser';
 
+// The roster container is committed in place; only a changed row is a new object. Read rows through useChatRows / useChatRow.
+const rosterReads = [
+  {
+    selector:
+      "CallExpression[callee.name='useChatStore'] > ArrowFunctionExpression > MemberExpression.body[property.name='chats']",
+    message:
+      'The roster container is stable; select a row with useChatRow(id) or all rows with useChatRows().',
+  },
+  {
+    selector: "BinaryExpression[operator=/^[!=]==$/] > MemberExpression[property.name='chats']",
+    message: 'The roster container is stable; compare rowsVersion or the rows that moved.',
+  },
+];
+
+// Content an agent or a host wrote never runs in the app's origin, where the credential and the device key are stored.
+const rawFrames = [
+  'JSXOpeningElement[name.name=/^(iframe|webview)$/]',
+  'CallExpression[arguments.0.value=/^(iframe|webview)$/]',
+].map((selector) => ({
+  selector,
+  message:
+    'Frame content with <SandboxedFrame> (or createContentFrame outside React): it is the one sandboxed path for agent- and host-authored content.',
+}));
+
 export default [
   {
     ignores: [
@@ -69,22 +93,23 @@ export default [
   {
     files: ['packages/web/src/**/*.{ts,tsx}', 'apps/mobile/src/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
-    rules: {
-      // The roster container is committed in place; only a changed row is a new object. Read rows through useChatRows / useChatRow.
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            "CallExpression[callee.name='useChatStore'] > ArrowFunctionExpression > MemberExpression.body[property.name='chats']",
-          message:
-            'The roster container is stable; select a row with useChatRow(id) or all rows with useChatRows().',
-        },
-        {
-          selector:
-            "BinaryExpression[operator=/^[!=]==$/] > MemberExpression[property.name='chats']",
-          message: 'The roster container is stable; compare rowsVersion or the rows that moved.',
-        },
-      ],
-    },
+    rules: { 'no-restricted-syntax': ['error', ...rosterReads] },
+  },
+  {
+    files: ['packages/web/src/**/*.{ts,tsx}'],
+    ignores: [
+      '**/__tests__/**',
+      '**/*.test.{ts,tsx}',
+      // The sandboxed path itself.
+      'packages/web/src/components/SandboxedFrame.tsx',
+      'packages/web/src/lib/contentFrame.ts',
+      // Patch's own pad editor page: trusted code that needs its origin for storage and its service worker. The agent's design is sandboxed inside it.
+      'packages/web/src/components/PadPane.tsx',
+      // The app's own route, loaded off-screen to photograph it: it must share the app's origin to be read.
+      'packages/web/src/lib/padCapture.ts',
+      // Electron's <webview> for web pages, never agent files: a separate session the desktop hardens before it attaches (will-attach-webview).
+      'packages/web/src/components/WebPane.tsx',
+    ],
+    rules: { 'no-restricted-syntax': ['error', ...rosterReads, ...rawFrames] },
   },
 ];

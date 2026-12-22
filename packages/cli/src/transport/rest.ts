@@ -18,6 +18,8 @@ export class RestError extends Error {
 export interface RestClientOptions {
   serverUrl: string;
   bearer: string | null;
+  /** The server's local-admin secret, for making its account from its own machine. */
+  localSecret?: string;
   /** For tests — override fetch. */
   fetchFn?: typeof fetch;
 }
@@ -25,17 +27,20 @@ export interface RestClientOptions {
 export class RestClient {
   private readonly base: string;
   private readonly bearer: string | null;
+  private readonly localSecret: string | undefined;
   private readonly fetchFn: typeof fetch;
 
   constructor(opts: RestClientOptions) {
     this.base = opts.serverUrl.replace(/\/$/, '');
     this.bearer = opts.bearer;
+    this.localSecret = opts.localSecret;
     this.fetchFn = opts.fetchFn ?? fetch;
   }
 
   private headers(withBody: boolean): Record<string, string> {
     const h: Record<string, string> = withBody ? { 'content-type': 'application/json' } : {};
     if (this.bearer) h['authorization'] = `Bearer ${this.bearer}`;
+    if (this.localSecret) h['x-patch-local-admin'] = this.localSecret;
     return h;
   }
 
