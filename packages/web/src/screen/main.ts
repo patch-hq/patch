@@ -29,6 +29,7 @@ import { NOTIFICATION_SOUNDS, TIMER_RING_S } from '../lib/notificationSoundSynth
 import { activeCount, callTurns, groupForScreen, threadItems } from './chats.js';
 import {
   alarmView,
+  barView,
   button,
   callView,
   chatView,
@@ -37,15 +38,20 @@ import {
   idleView,
   pageView,
   timerView,
-  type DictationProps,
+  type ChatFoot,
+  type ChatProps,
+  type ChatView,
   type View,
 } from './views.js';
 import { startSession } from './session.js';
 import { reportCallToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
+import { OneWayCall } from './oneWay.js';
+import { pageDocument, savedState } from './pageState.js';
+import { startRecording } from '../lib/voiceRecorder.js';
 import { getActiveWs } from '../api/ws.js';
-import { formatDuration, listedRows, useChatStore } from '@patch/client';
+import { formatDuration, listedRows, useChatStore, type ChatRow } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -101,6 +107,10 @@ const state = {
   /** The server's clock minus this one's, from the last `timers` frame. */
   skewMs: 0,
   nav: { at: 'home' } as Nav,
+  /** The chat last open here: the Chats tab beside a page goes straight back to it. */
+  lastChat: null as string | null,
+  /** A timer opened from the bar, over whatever is showing. */
+  timer: null as string | null,
 };
 
 interface DictationState {
@@ -111,10 +121,13 @@ interface DictationState {
   handle: Dictation | null;
 }
 let dictating: DictationState | null = null;
+/** A one-way call, and the chat it is with. */
+let oneWay: { chatId: string; call: OneWayCall } | null = null;
 
 // --- DOM -----------------------------------------------------------------
 
 const mainEl = el('div');
+const barEl = el('div', 'bar-host');
 /** One sandboxed frame per page lives here for good: moving a frame reloads it. */
 const boxEl = el('div', 'pg');
 const bubblesEl = el('div');
@@ -122,7 +135,7 @@ const dismissFull = button('dismiss-full', '×', () => {
   if (state.active) dismissPage(state.active);
 });
 const statusEl = el('div', 'status');
-document.body.append(mainEl, boxEl, bubblesEl, dismissFull, statusEl);
+document.body.append(mainEl, boxEl, barEl, bubblesEl, dismissFull, statusEl);
 
 // --- messages to the server ------------------------------------------------
 
@@ -203,6 +216,8 @@ function go(nav: Nav): void {
   const wasChat = state.nav.at === 'chat' ? state.nav.chatId : null;
   state.nav = nav;
   const next = nav.at === 'chat' ? nav.chatId : null;
+  if (next !== null) state.lastChat = next;
+  state.timer = null;
   if (wasChat !== next) {
     showChat(next);
     if (next !== null) getActiveWs()?.requestHistory(next);
@@ -214,12 +229,47 @@ function fail(title: ErrorTitle, e: unknown): void {
   useUiStore.getState().pushError(title, { detail: e as Error });
 }
 
+/** Beside a page, the Chats tab goes back to the chat last open; from the clock, to the list. */
+function openChats(): void {
+  const last = state.lastChat;
+  if (state.pages.length > 0 && last !== null && useChatStore.getState().chats[last]) {
+    go({ at: 'chat', chatId: last });
+  } else go({ at: 'chats' });
+}
+
+function endOneWay(): void {
+  oneWay?.call.end();
+  oneWay = null;
+  render();
+}
+
+function beginOneWay(chatId: string): void {
+  if (oneWay || dictating || useVoiceStore.getState().call) return;
+  const call = new OneWayCall({
+    record: () => startRecording(),
+    dictate: (hooks, rec) => startDictation(chatId, hooks, rec),
+    send: (text) => sendDictation(chatId, text),
+    changed: render,
+    ended: (error) => {
+      oneWay = null;
+      if (error) fail(errorCopy.failed('dictation'), error);
+      else showStatus('The one-way call ended: nothing was said for 10 minutes', true);
+      render();
+    },
+  });
+  oneWay = { chatId, call };
+  render();
+}
+
 function call(chatId: string): void {
+  // One microphone, one listener: a call takes over from a one-way call.
+  if (oneWay) endOneWay();
+  if (useChatStore.getState().chats[chatId]) go({ at: 'chat', chatId });
   void startCall(chatId).catch((e: unknown) => fail(errorCopy.title('callNotStarted'), e));
 }
 
 function beginDictation(chatId: string): void {
-  if (dictating) return;
+  if (dictating || oneWay) return;
   const d: DictationState = {
     chatId,
     status: 'starting',
@@ -383,6 +433,35 @@ function syncBubbles(shown: readonly ScreenTimer[], now: number): void {
 // --- pages ---------------------------------------------------------------
 
 const frames = new Map<string, HTMLIFrameElement>();
+/** The HTML each frame was drawn from; it is drawn again only when that changes. */
+const drawnHtml = new WeakMap<HTMLIFrameElement, string>();
+/** What each page last saved, ahead of the server when the line is down. */
+const pageStates = new Map<string, string>();
+/** Pages whose last save has not gone to the server yet. */
+const unsaved = new Set<string>();
+
+function sendStates(): void {
+  if (!native && socket?.readyState !== WebSocket.OPEN) return;
+  for (const pageId of unsaved) {
+    send({ type: 'screen_state', pageId, state: pageStates.get(pageId)! });
+  }
+  unsaved.clear();
+}
+
+window.addEventListener('message', (e: MessageEvent<unknown>) => {
+  // Only a page's own frame may save, and only that page's state.
+  const from = [...frames].find(([, f]) => f.contentWindow === e.source);
+  if (!from) return;
+  try {
+    const saved = savedState(e.data);
+    if (saved === null) return;
+    pageStates.set(from[0], saved);
+    unsaved.add(from[0]);
+    sendStates();
+  } catch (err) {
+    showStatus((err as Error).message);
+  }
+});
 
 /** One sandboxed frame per page, kept alive so a page keeps its own state across tab switches and views. */
 function syncPages(active: ScreenPage | null): void {
@@ -391,6 +470,8 @@ function syncPages(active: ScreenPage | null): void {
     if (!ids.has(id)) {
       f.remove();
       frames.delete(id);
+      pageStates.delete(id);
+      unsaved.delete(id);
     }
   }
   for (const p of state.pages) {
@@ -398,11 +479,14 @@ function syncPages(active: ScreenPage | null): void {
     if (!f) {
       // Scripts run, but the page is its own origin: it cannot reach Patch or this screen's token.
       f = createContentFrame();
-      f.title = p.title;
       boxEl.append(f);
       frames.set(p.id, f);
     }
-    if (f.srcdoc !== p.html) f.srcdoc = p.html;
+    f.title = p.title;
+    if (drawnHtml.get(f) !== p.html) {
+      drawnHtml.set(f, p.html);
+      f.srcdoc = pageDocument(p.html, pageStates.get(p.id) ?? null);
+    }
     f.hidden = p !== active;
   }
 }
@@ -443,9 +527,114 @@ document.addEventListener('pointerdown', () => {
 // --- drawing -----------------------------------------------------------------
 
 let shown: { signature: string; view: View } | null = null;
+let bar: { signature: string; view: View } | null = null;
 
 /** Which layout shows, and what it needs; the signature changes only when the picture does. */
-function choose(now: number): { signature: string; build: () => View } {
+interface Choice {
+  signature: string;
+  build: () => View;
+  /** Bring a view already showing up to date; without it, a new signature draws it again. */
+  sync?: (view: View) => void;
+}
+
+/** The page behind the chats, by name. */
+function pageName(): string | null {
+  return (state.pages.find((p) => p.id === state.active) ?? state.pages.at(-1))?.title ?? null;
+}
+
+function chatFoot(chatId: string): ChatFoot {
+  const d = dictating;
+  if (d?.chatId === chatId) {
+    return {
+      kind: 'dictating',
+      words: d.words,
+      status: d.status,
+      elapsedMs: (n) => n - d.startedAt,
+      cancel: cancelDictation,
+      send: sendDictated,
+    };
+  }
+  const c = useVoiceStore.getState().call;
+  if (c?.chatId === chatId) {
+    const label = c.reconnecting
+      ? 'Reconnecting'
+      : c.paused !== null
+        ? 'Paused'
+        : c.muted
+          ? 'Muted'
+          : c.phase === 'connecting'
+            ? 'Connecting'
+            : 'On a call';
+    return {
+      kind: 'call',
+      label,
+      cost: c.cost,
+      muted: c.muted,
+      words: c.speaker === 'YOU' ? c.transcript : '',
+      elapsedMs: (n) =>
+        callElapsedMs({
+          startedAt: c.startedAt,
+          now: n,
+          pausedAt: c.pausedAt,
+          pausedMs: c.pausedMs,
+        }),
+      mute: toggleCallMute,
+      end: () => endVoiceCall(),
+    };
+  }
+  if (oneWay?.chatId === chatId) {
+    const w = oneWay.call;
+    return {
+      kind: 'one-way',
+      label: w.muted ? 'Muted' : 'Listening',
+      cost: null,
+      muted: w.muted,
+      words: w.words,
+      elapsedMs: (n) => n - w.startedAt,
+      mute: () => w.setMuted(!w.muted),
+      end: endOneWay,
+    };
+  }
+  return {
+    kind: 'idle',
+    call: () => call(chatId),
+    oneWay: () => beginOneWay(chatId),
+    dictate: () => beginDictation(chatId),
+  };
+}
+
+function chatProps(chatId: string, row: ChatRow): ChatProps {
+  return {
+    row,
+    items: threadItems(useChatStore.getState().timelines[chatId] ?? []),
+    status: row.chatStatus?.message ?? null,
+    foot: chatFoot(chatId),
+    page: pageName(),
+    back: () => go({ at: 'chats' }),
+    toPage: () => go({ at: 'home' }),
+    earlier: () => getActiveWs()?.loadEarlier(chatId),
+  };
+}
+
+function timerChoice(t: ScreenTimer, count: number, back?: () => void): Choice {
+  return {
+    signature: JSON.stringify(['timer', t, count, back !== undefined]),
+    build: () =>
+      timerView({
+        timer: t,
+        skewMs: state.skewMs,
+        interactive,
+        count,
+        plus: () => update(t, { addSeconds: 60 }),
+        pause: () => update(t, { paused: t.state !== 'paused' }),
+        cancel: () => stop(t),
+        openChats,
+        ...(back ? { back } : {}),
+      }),
+  };
+}
+
+function choose(now: number): Choice {
   const timers = chooseView(state.pages, state.active, state.timers);
   const clock = (n: number) => clockText(new Date(n));
   const chatRows = listedRows(useChatStore.getState().chats);
@@ -468,7 +657,11 @@ function choose(now: number): { signature: string; build: () => View } {
     };
   }
 
-  if (interactive && voice.call) {
+  const opened = state.timers.find((t) => t.id === state.timer);
+  if (opened) return timerChoice(opened, count, () => ((state.timer = null), render()));
+
+  // A call is shown in its own chat; this is a call with nothing else on the screen.
+  if (interactive && voice.call && state.nav.at === 'home' && state.pages.length === 0) {
     const c = voice.call;
     const entries = useChatStore.getState().timelines[c.chatId] ?? [];
     const row = useChatStore.getState().chats[c.chatId];
@@ -510,6 +703,7 @@ function choose(now: number): { signature: string; build: () => View } {
           chats,
           now,
           home: () => go({ at: 'home' }),
+          homeName: pageName() ?? 'Clock',
           callPatch: () => call(MANAGER_CHAT),
           open: (chatId) => go({ at: 'chat', chatId }),
         }),
@@ -523,27 +717,10 @@ function choose(now: number): { signature: string; build: () => View } {
       state.nav = { at: 'chats' };
       return choose(now);
     }
-    const items = threadItems(useChatStore.getState().timelines[chatId] ?? []);
-    const d = dictating?.chatId === chatId ? dictating : null;
-    const dictation: DictationProps | null = d && {
-      words: d.words,
-      status: d.status,
-      elapsedMs: (n) => n - d.startedAt,
-      cancel: cancelDictation,
-      send: sendDictated,
-    };
     return {
-      signature: JSON.stringify(['chat', row, items, d && [d.status, d.words], theme]),
-      build: () =>
-        chatView({
-          row,
-          items,
-          status: row.chatStatus?.message ?? null,
-          dictation,
-          back: () => go({ at: 'chats' }),
-          call: () => call(chatId),
-          dictate: () => beginDictation(chatId),
-        }),
+      signature: JSON.stringify(['chat', chatId]),
+      build: () => chatView(chatProps(chatId, row)),
+      sync: (view) => (view as ChatView).sync(chatProps(chatId, row)),
     };
   }
 
@@ -573,28 +750,12 @@ function choose(now: number): { signature: string; build: () => View } {
           dismissPage,
           dismissCard,
           callPatch: () => call(MANAGER_CHAT),
-          openChats: () => go({ at: 'chats' }),
+          openChats,
         }),
     };
   }
 
-  if (timers.kind === 'one-timer') {
-    const t = timers.timer;
-    return {
-      signature: JSON.stringify(['timer', t, count, theme]),
-      build: () =>
-        timerView({
-          timer: t,
-          skewMs: state.skewMs,
-          interactive,
-          count,
-          plus: () => update(t, { addSeconds: 60 }),
-          pause: () => update(t, { paused: t.state !== 'paused' }),
-          cancel: () => stop(t),
-          openChats: () => go({ at: 'chats' }),
-        }),
-    };
-  }
+  if (timers.kind === 'one-timer') return timerChoice(timers.timer, count);
 
   return {
     signature: JSON.stringify(['idle', state.cards, count, theme]),
@@ -606,9 +767,37 @@ function choose(now: number): { signature: string; build: () => View } {
         clock,
         dismissCard,
         callPatch: () => call(MANAGER_CHAT),
-        openChats: () => go({ at: 'chats' }),
+        openChats,
       }),
   };
+}
+
+/** The bar, or nothing when there is nothing for it to hold. */
+function syncBar(on: boolean, now: number): void {
+  const timers = on ? [...state.timers].sort((a, b) => a.endsAt - b.endsAt) : [];
+  const talking = useVoiceStore.getState().call?.chatId ?? oneWay?.chatId ?? null;
+  const here = state.nav.at === 'chat' ? state.nav.chatId : null;
+  const away = on && talking !== null && talking !== here ? talking : null;
+  const has = timers.length > 0 || away !== null;
+  document.body.classList.toggle('barred', has);
+  const signature = JSON.stringify([has, timers, away]);
+  if (bar?.signature !== signature) {
+    const view = barView({
+      timers,
+      skewMs: state.skewMs,
+      call: away === null ? null : 'On a call',
+      open: (id) => {
+        state.timer = id;
+        render();
+      },
+      toCall: () => {
+        if (away !== null) go({ at: 'chat', chatId: away });
+      },
+    });
+    barEl.replaceChildren(...(has ? [view.root] : []));
+    bar = { signature, view };
+  }
+  bar.view.tick?.(now);
 }
 
 function render(): void {
@@ -622,15 +811,22 @@ function render(): void {
     const view = next.build();
     mainEl.replaceChildren(view.root);
     shown = { signature: next.signature, view };
-  }
+  } else next.sync?.(shown.view);
   shown.view.tick?.(now);
 
   const onPage = shown.signature.startsWith('["page"');
   boxEl.hidden = !onPage;
   boxEl.className = onPage && page?.fullscreen ? 'pg full' : 'pg';
+  boxEl.classList.toggle('carded', state.cards.length > 0);
+  boxEl.classList.toggle('beside', interactive);
   dismissFull.hidden = !(onPage && page?.fullscreen);
   syncPages(page);
-  const onBubbles = onPage || shown.signature.startsWith('["idle"');
+  // Timers sit in the bar over everything but the clock, the alarm, one timer filling the
+  // screen, and a full-screen page, which has nothing over it but bubbles.
+  const full = onPage && page?.fullscreen === true;
+  const barred = !full && !/^(\["(idle|timer)"|alarm:)/.test(shown.signature);
+  syncBar(barred, now);
+  const onBubbles = full || shown.signature.startsWith('["idle"');
   syncBubbles(onBubbles && 'bubbles' in timers ? timers.bubbles : [], now);
   setRinging(timers.kind === 'alarm');
 }
@@ -639,6 +835,13 @@ function render(): void {
 function applyFrame(frame: DeviceControlOutbound): void {
   switch (frame.type) {
     case 'screen': {
+      for (const [id, saved] of Object.entries(frame.states ?? {})) {
+        if (!pageStates.has(id)) pageStates.set(id, saved);
+      }
+      // A page brought to the front while a chat is open is what was just asked for.
+      if (frame.focus !== null && frame.focus !== state.focus && state.nav.at !== 'home') {
+        if (!dictating) go({ at: 'home' });
+      }
       state.pages = frame.pages;
       state.active = pickActive(frame.pages, frame.focus, state.focus, state.active);
       state.focus = frame.focus;
@@ -668,6 +871,7 @@ function connect(deviceId: string): void {
   ws.addEventListener('open', () => {
     showStatus('');
     send({ type: 'hello', deviceId, fwVersion: __PATCH_VERSION__, muted: false });
+    sendStates();
   });
   ws.addEventListener('message', (m: MessageEvent<string>) => {
     applyFrame(DeviceControlOutbound.parse(JSON.parse(m.data)));

@@ -29,6 +29,10 @@ const StoreFile = z
   })
   .strict();
 
+/** What each page last saved (`patch.save`), by page id. */
+const StatesFile = z.record(z.string(), z.object({ json: z.string(), at: z.number() }).strict());
+type PageStates = z.infer<typeof StatesFile>;
+
 export interface ScreenInfo {
   id: string;
   label: string;
@@ -38,6 +42,11 @@ export interface ScreensDeps {
   logger: Logger;
   /** Where the pages are kept; absent keeps them in memory only (tests). */
   file?: string;
+  /**
+   * Where what pages save is kept: a file of its own, so the pages' file reads
+   * the same on an older server. Absent keeps it in memory only.
+   */
+  statesFile?: string;
   /** The account's time zone, in which a card's expiry is told to an agent. Throws while none is set. */
   timeZone: () => string;
   /** The screens that are set up and not revoked. */
@@ -62,6 +71,8 @@ export interface ScreenState {
   pages: ScreenPage[];
   focus: string | null;
   cards: GlanceCard[];
+  /** What each page last saved, by page id. */
+  states: Record<string, string>;
 }
 
 const refuse = (message: string): ScreenOutcome => ({ ok: false, message });
@@ -75,6 +86,7 @@ export class ScreenService {
   private readonly focus = new Map<string, string>();
   /** Glance cards, oldest first. They belong to the account; each may be aimed at some screens. */
   private cards: GlanceCard[] = [];
+  private pageStates: PageStates = {};
   private expiry: NodeJS.Timeout | undefined;
   private readonly now: () => number;
 
@@ -91,6 +103,7 @@ export class ScreenService {
       this.cards = stored.cards;
       this.dropExpired();
     }
+    this.loadStates();
     this.arm();
   }
 
@@ -123,7 +136,26 @@ export class ScreenService {
       pages: (this.pages.get(screenId) ?? []).map((p) => ({ ...p })),
       focus: this.focus.get(screenId) ?? null,
       cards: this.cardsFor(screenId),
+      states: Object.fromEntries(
+        (this.pages.get(screenId) ?? []).flatMap((p) => {
+          const saved = this.pageStates[p.id];
+          return saved ? [[p.id, saved.json]] : [];
+        }),
+      ),
     };
+  }
+
+  /** A page saved what the user did on it. Not told back to the screen, which already has it. */
+  saveState(screenId: string, pageId: string, json: string): boolean {
+    if (!(this.pages.get(screenId) ?? []).some((p) => p.id === pageId)) return false;
+    try {
+      JSON.parse(json);
+    } catch {
+      return false;
+    }
+    this.pageStates[pageId] = { json, at: this.now() };
+    this.writeStates();
+    return true;
   }
 
   /** The user closed a page on the screen itself. */
@@ -172,7 +204,15 @@ export class ScreenService {
           : `showing ${pages.map((p) => `"${p.title}" (${p.id})`).join(', ')}`;
       return `${s.label} (${s.id}), ${this.deps.isOnline(s.id) ? 'online' : 'offline'}, ${showing}`;
     });
-    return done(`${lines.join('\n')}\nEvery screen takes full pages.`);
+    const saved = screens.flatMap((s) =>
+      (this.pages.get(s.id) ?? []).flatMap((p) => {
+        const st = this.pageStates[p.id];
+        if (!st) return [];
+        const at = spokenTime(st.at, this.now(), this.deps.timeZone());
+        return `"${p.title}" (${p.id}) last saved, ${at}: ${st.json}`;
+      }),
+    );
+    return done([...lines, 'Every screen takes full pages.', ...saved].join('\n'));
   }
 
   private show(req: ScreensRequestEvent): ScreenOutcome {
@@ -403,6 +443,10 @@ export class ScreenService {
   }
 
   private drop(screenId: string, pageId: string): void {
+    if (this.pageStates[pageId]) {
+      delete this.pageStates[pageId];
+      this.writeStates();
+    }
     const rest = (this.pages.get(screenId) ?? []).filter((p) => p.id !== pageId);
     if (rest.length === 0) this.pages.delete(screenId);
     else this.pages.set(screenId, rest);
@@ -425,11 +469,30 @@ export class ScreenService {
     const known = new Set(this.deps.screens().map((s) => s.id));
     const screens: Record<string, { pages: ScreenPage[] }> = {};
     for (const [id, pages] of this.pages) if (known.has(id)) screens[id] = { pages };
-    mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ screens, cards: this.cards }), 'utf8');
-    renameSync(tmp, file);
+    writeAtomic(file, JSON.stringify({ screens, cards: this.cards }));
   }
+
+  /** Ticks on a page are not worth the server: an unreadable file is logged and starts empty. */
+  private loadStates(): void {
+    const file = this.deps.statesFile;
+    if (!file || !existsSync(file)) return;
+    try {
+      this.pageStates = StatesFile.parse(JSON.parse(readFileSync(file, 'utf8')));
+    } catch (err) {
+      this.deps.logger.error({ err, file }, 'screens: what pages saved could not be read; dropped');
+    }
+  }
+
+  private writeStates(): void {
+    if (this.deps.statesFile) writeAtomic(this.deps.statesFile, JSON.stringify(this.pageStates));
+  }
+}
+
+function writeAtomic(file: string, text: string): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+  writeFileSync(tmp, text, 'utf8');
+  renameSync(tmp, file);
 }
 
 const NO_SCREENS = 'No screens are set up. Add one in Settings.';

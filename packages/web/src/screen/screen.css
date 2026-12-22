@@ -1769,3 +1769,179 @@ button:disabled {
 .row .tt {
   overflow-wrap: anywhere;
 }
+/* one chat: large text the reader scrolls, with the talking at its foot */
+.cd {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 2vmin;
+}
+.cd .hd {
+  padding: 3vmin 0 0;
+}
+.cd .hd h1 {
+  font-size: 4.6vmin;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hd .btn.tint {
+  max-width: 42vmin;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+}
+.back {
+  max-width: 42vmin;
+  white-space: nowrap;
+  flex: none;
+}
+.thread {
+  position: relative;
+  min-height: 0;
+}
+.thread .msgs {
+  position: absolute;
+  inset: 0;
+  justify-content: flex-start;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  gap: 3.6vmin;
+  padding: 4vmin 0 2vmin;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 4vmin);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 4vmin);
+}
+/* A short thread sits at the foot; an auto margin, unlike flex-end, still lets a long one scroll. */
+.thread .msgs > :first-child {
+  margin-top: auto;
+}
+.thread .m {
+  flex: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.thread .m.ag {
+  font-size: 5.6vmin;
+  line-height: 1.32;
+}
+.thread .m.me {
+  max-width: 84%;
+  font-size: 4.8vmin;
+}
+.thread .m > * + * {
+  margin-top: 2vmin;
+}
+.b-h {
+  font-weight: 600;
+}
+.b-li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2vmin;
+}
+.b-li > span {
+  color: var(--accent);
+  min-width: 3vmin;
+}
+.b-pre {
+  font-size: 3.4vmin;
+  white-space: pre-wrap;
+}
+.btn.latest {
+  position: absolute;
+  bottom: 2vmin;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 9vmin;
+  min-width: 0;
+  box-shadow: var(--shadow);
+}
+.btn.latest[hidden],
+.dict .w[hidden] {
+  display: none;
+}
+.foot .acts .btn {
+  height: 12vmin;
+  min-width: 0;
+  padding: 0 2vmin;
+}
+.foot .dict {
+  margin-bottom: 2vmin;
+  padding: 2.4vmin 3.4vmin;
+  gap: 1.4vmin;
+}
+.foot .dict .w {
+  font-size: 4.8vmin;
+  max-height: 20vmin;
+  overflow-y: auto;
+}
+.foot .dict .cs {
+  color: var(--ink-3);
+  letter-spacing: 0;
+}
+/* the timers, over everything but the clock */
+.bar-host {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 5;
+}
+.bar-t {
+  display: flex;
+  gap: 1.8vmin;
+  height: 13vmin;
+  padding: 2.4vmin 4.4vmin 0;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.tchip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2vmin;
+  padding: 0 3.4vmin;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.tchip .n {
+  font-size: 3.2vmin;
+  font-weight: 600;
+  max-width: 34vmin;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tchip .tm {
+  font-size: 5.6vmin;
+  font-weight: 400;
+}
+.tchip.paused {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
+}
+.tchip.call {
+  background: var(--bg-elevated);
+  border: 2px solid var(--voice);
+  color: var(--ink);
+}
+.barred .fill {
+  top: 12vmin;
+}
+.barred .pg {
+  top: 31vmin;
+}
+.tm-back {
+  position: absolute;
+  top: 4.4vmin;
+  left: 4.4vmin;
+}
+.cd {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* a page has the room the cards would take, and keeps clear of the Chats tab */
+.pg:not(.full, .carded) {
+  bottom: 4.4vmin;
+}
+.pg.beside:not(.full) {
+  right: 9vmin;
+}

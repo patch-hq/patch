@@ -16,6 +16,7 @@ import {
   type ThreadItem,
 } from './chats.js';
 import { formatDuration, relativeTime, type ChatRow } from '@patch/client';
+import { drawMessage } from './richText.js';
 
 export interface View {
   root: HTMLElement;
@@ -163,6 +164,8 @@ export interface ChatsProps {
   chats: ScreenChats;
   now: number;
   home(): void;
+  /** What `home` goes back to: the clock, or the page that is showing. */
+  homeName: string;
   callPatch(): void;
   open(chatId: string): void;
 }
@@ -170,7 +173,7 @@ export interface ChatsProps {
 export function chatsView(p: ChatsProps): View {
   const root = fill('');
   const hd = el('div', 'hd');
-  hd.append(button('back', 'Clock', p.home), el('h1', undefined, 'Chats'));
+  hd.append(button('back', p.homeName, p.home), el('h1', undefined, 'Chats'));
   hd.append(button('btn quiet', 'Call Patch', p.callPatch));
   const list = el('div', 'lst2 two');
   const { waiting, working, idle } = p.chats;
@@ -238,94 +241,251 @@ export function chatsView(p: ChatsProps): View {
 
 // --- one chat --------------------------------------------------------------
 
-export interface DictationProps {
-  /** What has been heard so far. */
-  words: string;
-  /** Listening, or working on the words after Send. */
-  status: 'starting' | 'listening' | 'transcribing';
-  elapsedMs(now: number): number;
-  cancel(): void;
-  send(): void;
-}
+/** What the foot of a chat holds: how to talk to it, or the talking under way. */
+export type ChatFoot =
+  | { kind: 'idle'; call(): void; oneWay(): void; dictate(): void }
+  | {
+      kind: 'dictating';
+      /** Listening, or working on the words after Send. */
+      status: 'starting' | 'listening' | 'transcribing';
+      words: string;
+      elapsedMs(now: number): number;
+      cancel(): void;
+      send(): void;
+    }
+  | {
+      /** A call (Patch speaks) or a one-way call (it answers in text). */
+      kind: 'call' | 'one-way';
+      label: string;
+      cost: LiveCallCost | null;
+      muted: boolean;
+      words: string;
+      elapsedMs(now: number): number;
+      mute(): void;
+      end(): void;
+    };
 
 export interface ChatProps {
   row: ChatRow;
   items: readonly ThreadItem[];
-  /** The chat's last word on what it is doing, when it has one. */
+  /** What the chat is doing right now, when it is working. */
   status: string | null;
-  dictation: DictationProps | null;
+  foot: ChatFoot;
+  /** The page behind the chat, when one is showing. */
+  page: string | null;
   back(): void;
-  call(): void;
-  dictate(): void;
+  toPage(): void;
+  /** The reader is near the top: load what came before. */
+  earlier(): void;
 }
 
-export function chatView(p: ChatProps): View {
+export interface ChatView extends View {
+  /** Draw what changed, leaving the reader where they were in the thread. */
+  sync(p: ChatProps): void;
+}
+
+/** How close to an end of the thread counts as being there, in px. */
+const NEAR = 60;
+
+export function chatView(first: ChatProps): ChatView {
+  let p = first;
   const root = fill('cd');
   const hd = el('div', 'hd');
-  hd.append(button('back', 'Chats', p.back), el('h1', undefined, chatTitle(p.row)), chip(p.row));
-  root.append(hd);
-  if (p.status !== null) {
-    const prog = el('div', 'card prog');
-    const l = el('div', 'l');
-    l.append(el('span', undefined, p.status));
-    prog.append(l);
-    root.append(prog);
-  } else {
-    root.append(el('div'));
-  }
+  const wrap = el('div', 'thread');
   const msgs = el('div', 'msgs');
-  for (const it of p.items) {
-    if (it.kind === 'me') msgs.append(el('div', 'm me', it.text));
-    else if (it.kind === 'tool') msgs.append(el('div', 'm tool', it.text));
-    else {
-      const m = el('div', 'm ag');
-      if (it.who) m.append(el('div', 's', it.who));
-      m.append(document.createTextNode(it.text));
-      msgs.append(m);
+  const latest = button('btn latest', 'Latest', () => {
+    follow = true;
+    settle();
+  });
+  latest.hidden = true;
+  wrap.append(msgs, latest);
+  const status = el('div', 'm tool now');
+  const foot = el('div', 'foot');
+  root.append(hd, wrap, foot);
+
+  /** Whether the thread keeps to its newest line; scrolling up lets go of it. */
+  let follow = true;
+  const settle = (): void => {
+    if (follow) msgs.scrollTop = msgs.scrollHeight;
+    latest.hidden = follow;
+  };
+  msgs.addEventListener('scroll', () => {
+    follow = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < NEAR;
+    latest.hidden = follow;
+    if (!follow && msgs.scrollTop < msgs.clientHeight) p.earlier();
+  });
+  // Turning the tablet, or the foot growing, resizes the thread under the reader.
+  new ResizeObserver(() => settle()).observe(msgs);
+
+  const drawn = new Map<string, { node: HTMLElement; text: string }>();
+  let firstKey: string | undefined;
+  const drawItems = (): void => {
+    const prepended = firstKey !== undefined && p.items[0]?.key !== firstKey;
+    const fromEnd = msgs.scrollHeight - msgs.scrollTop;
+    const keep = new Set(p.items.map((i) => i.key));
+    for (const [key, d] of drawn) {
+      if (!keep.has(key)) {
+        d.node.remove();
+        drawn.delete(key);
+      }
     }
-  }
-  root.append(msgs);
-  let tick: View['tick'];
-  const d = p.dictation;
-  if (d === null) {
-    const acts = el('div', 'acts');
-    acts.append(
-      button('btn pri', 'Call this chat', p.call),
-      button('btn tint', 'Dictate', p.dictate),
+    let after: Element | null = null;
+    for (const it of p.items) {
+      let d = drawn.get(it.key);
+      if (!d) {
+        const cls = { me: 'm me', agent: 'm ag', tool: 'm tool' }[it.kind];
+        d = { node: el('div', cls), text: '' };
+        drawn.set(it.key, d);
+      }
+      if (d.text !== it.text) {
+        if (it.kind === 'tool') d.node.textContent = it.text;
+        else drawMessage(d.node, it.text);
+        d.text = it.text;
+      }
+      const want: Element | null =
+        after === null ? msgs.firstElementChild : after.nextElementSibling;
+      if (want !== d.node) msgs.insertBefore(d.node, want);
+      after = d.node;
+    }
+    if (p.status === null) status.remove();
+    else {
+      if (status.textContent !== p.status) status.textContent = p.status;
+      if (msgs.lastElementChild !== status) msgs.append(status);
+    }
+    firstKey = p.items[0]?.key;
+    if (prepended && !follow) msgs.scrollTop = msgs.scrollHeight - fromEnd;
+  };
+
+  let headIs = '';
+  const drawHead = (): void => {
+    const is = JSON.stringify([chatTitle(p.row), stateLabel(p.row), p.page]);
+    if (is === headIs) return;
+    headIs = is;
+    hd.replaceChildren(
+      button('back', 'Chats', () => p.back()),
+      el('h1', undefined, chatTitle(p.row)),
+      chip(p.row),
     );
-    root.append(acts);
-  } else {
-    const wrap = el('div');
-    const box = el('div', 'dict');
-    const tp = el('div', 'tp');
-    const wave = el('div', 'wave');
-    for (let i = 0; i < 7; i++) wave.append(el('i'));
-    const num = el('span', 'num');
-    tp.append(
-      wave,
-      document.createTextNode(d.status === 'transcribing' ? 'Transcribing' : 'Listening'),
-      num,
-    );
-    const w = el('div', 'w', d.words);
-    if (d.status !== 'transcribing') w.append(el('span', 'caret'));
-    box.append(tp, w);
-    const acts = el('div', 'acts');
-    acts.style.alignItems = 'center';
-    const cancel = button('btn', 'Cancel', d.cancel);
-    const ring = el('div', 'holdbig');
-    ring.style.flex = 'none';
-    ring.append(el('div', 'ring', 'Dictate'));
-    const send = button('btn pri', 'Send', d.send);
-    if (d.status !== 'listening') send.disabled = true;
-    acts.append(cancel, ring, send);
-    wrap.append(box, acts);
-    root.append(wrap);
-    tick = (now) => {
-      const s = Math.floor(d.elapsedMs(now) / 1000);
-      num.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    };
+    if (p.page !== null) hd.append(button('btn tint', p.page, () => p.toPage()));
+  };
+
+  let footIs = '';
+  let num: HTMLElement | null = null;
+  let words: HTMLElement | null = null;
+  const drawFoot = (): void => {
+    const f = p.foot;
+    const is = JSON.stringify([
+      f.kind,
+      'status' in f && f.status,
+      'muted' in f && [f.muted, f.label, f.cost],
+    ]);
+    if (is !== footIs) {
+      footIs = is;
+      num = el('span', 'num');
+      words = null;
+      const acts = el('div', 'acts');
+      if (f.kind === 'idle') {
+        foot.replaceChildren(acts);
+        acts.append(
+          button('btn pri', 'Call', f.call),
+          button('btn tint', 'One-way call', f.oneWay),
+          button('btn tint', 'Dictate', f.dictate),
+        );
+      } else {
+        const box = el('div', 'dict');
+        const tp = el('div', 'tp');
+        const muted = f.kind !== 'dictating' && f.muted;
+        if (!muted) {
+          const wave = el('div', 'wave');
+          for (let i = 0; i < 7; i++) wave.append(el('i'));
+          tp.append(wave);
+        }
+        tp.append(
+          f.kind === 'dictating'
+            ? f.status === 'transcribing'
+              ? 'Transcribing'
+              : 'Listening'
+            : f.label,
+        );
+        if (f.kind !== 'dictating' && f.cost) tp.append(el('span', 'cs', formatCallCost(f.cost)));
+        tp.append(num);
+        words = el('div', 'w');
+        box.append(tp, words);
+        if (f.kind === 'dictating') {
+          const send = button('btn pri', 'Send', () => f.send());
+          send.disabled = f.status !== 'listening';
+          acts.append(button('btn', 'Cancel', f.cancel), send);
+        } else {
+          acts.append(
+            button('btn', f.muted ? 'Unmute' : 'Mute', f.mute),
+            button('btn end', 'End', f.end),
+          );
+        }
+        foot.replaceChildren(box, acts);
+      }
+    }
+    if (words && 'words' in f) {
+      words.hidden = f.words === '';
+      if (words.textContent !== f.words) {
+        words.textContent = f.words;
+        words.scrollTop = words.scrollHeight;
+      }
+    }
+  };
+
+  const sync = (next: ChatProps): void => {
+    p = next;
+    drawHead();
+    drawItems();
+    drawFoot();
+    settle();
+  };
+  sync(first);
+  return {
+    root,
+    sync,
+    tick(now) {
+      if (num && 'elapsedMs' in p.foot) {
+        num.textContent = formatDuration(p.foot.elapsedMs(now), 'clock');
+      }
+    },
+  };
+}
+
+// --- the bar over everything but the clock -----------------------------------
+
+export interface BarProps {
+  timers: readonly ScreenTimer[];
+  skewMs: number;
+  /** A call under way that the screen is not showing; tapping it goes back to it. */
+  call: string | null;
+  open(timerId: string): void;
+  toCall(): void;
+}
+
+/** The running timers, soonest first. */
+export function barView(p: BarProps): View {
+  const root = el('div', 'bar-t');
+  if (p.call !== null) {
+    const c = button('tchip call', '', p.toCall);
+    c.append(el('span', 'dot live'), el('span', 'n', p.call));
+    root.append(c);
   }
-  return { root, ...(tick ? { tick } : {}) };
+  const chips = p.timers.map((t) => {
+    const b = button(t.state === 'paused' ? 'tchip paused' : 'tchip', '', () => p.open(t.id));
+    const time = el('span', 'tm num');
+    b.append(el('span', 'n', timerName(t)), time);
+    root.append(b);
+    return { t, time };
+  });
+  return {
+    root,
+    tick(now) {
+      for (const { t, time } of chips) {
+        time.textContent = formatDuration(leftMs(t, now, p.skewMs), 'clock');
+      }
+    },
+  };
 }
 
 // --- a page ----------------------------------------------------------------
@@ -386,11 +546,14 @@ export interface TimerProps {
   pause(): void;
   cancel(): void;
   openChats(): void;
+  /** Opened from the bar: how to go back to what was showing. */
+  back?: () => void;
 }
 
 export function timerView(p: TimerProps): View {
   const t = p.timer;
   const root = fill('tm-a');
+  if (p.back) root.append(button('back tm-back', 'Back', p.back));
   root.append(el('div', 'tl', timerName(t)));
   const rg = el('div', 'rg');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -426,7 +589,7 @@ export function timerView(p: TimerProps): View {
   }
   row.append(button('btn quiet', 'Cancel', p.cancel));
   root.append(rg, row);
-  if (p.interactive) root.append(edgeTab(p.count, p.openChats));
+  if (p.interactive && !p.back) root.append(edgeTab(p.count, p.openChats));
   return {
     root,
     tick(now) {
