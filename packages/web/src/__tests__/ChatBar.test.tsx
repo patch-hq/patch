@@ -162,13 +162,23 @@ describe('a chat that needs the user', () => {
   });
 
   it('with an open goal shows one indicator: the goal row says Needs you, and there is no pill', () => {
-    render(<QuietBar row={row({ chatStatus: waiting, goalSet: set('working') })} />);
+    render(
+      <QuietBar
+        row={row({ chatStatus: waiting, goalSet: set('working') })}
+        goal={{ text: 'Ship', warn: false }}
+      />,
+    );
     expect(screen.getByTestId('goal-state')).toHaveTextContent('Needs you');
     expect(screen.queryByTestId('waiting-on-you')).toBeNull();
   });
 
   it('with a complete goal the chip says Complete, so the pill stays', () => {
-    render(<QuietBar row={row({ chatStatus: waiting, goalSet: set('complete') })} />);
+    render(
+      <QuietBar
+        row={row({ chatStatus: waiting, goalSet: set('complete') })}
+        goal={{ text: 'Ship', warn: false }}
+      />,
+    );
     expect(screen.getByTestId('goal-state')).toHaveTextContent('Complete');
     expect(screen.getByTestId('waiting-on-you')).toBeInTheDocument();
   });
