@@ -11,6 +11,7 @@ import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './conne
 
 export { welcomeUrl };
 export { machineName } from '@patch/wire/machine-name';
+import { appCsp, cspHeader } from '@patch/wire/app-csp';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
 import { APP_BUNDLE_ID } from '../app-id.js';
 import { freePort, readLocalSecret, startLocalServer, startLocalService } from './local-server.js';
@@ -19,6 +20,9 @@ import { bringUpLocal } from './setup-local.js';
 import { repointAfterHandover, watchHandover } from './handover.js';
 
 export type { Launch, SetupUi };
+
+/** The Content-Security-Policy of the app's screens when they talk to the server at `server` (an origin). */
+export const appPolicy = (server: string): string => cspHeader(appCsp(server));
 
 export interface FirstRunEnv {
   /** Electron's `userData` directory. */

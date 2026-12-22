@@ -35,6 +35,8 @@ describe('pads', () => {
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
+    // Pictures and thumbnails are drawn by a browser that loads the Pad from the server itself.
+    await built.app.listen({ port: 0, host: '127.0.0.1' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
     const bearer = await mintSurfaceCredential({
