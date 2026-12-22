@@ -124,7 +124,7 @@
 .fx-mode {
   display: flex;
   gap: var(--space-xs);
-  margin: 0 var(--space-md) 10px;
+  margin: 10px var(--space-md) 0;
   padding: 3px;
   border-radius: var(--radius);
   background: var(--bg-soft);
@@ -536,6 +536,7 @@
 
 .fx-exp-slot {
   flex: 1;
+  margin-top: 10px;
   min-height: 0;
   display: flex;
   flex-direction: column;

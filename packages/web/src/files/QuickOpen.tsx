@@ -212,9 +212,14 @@ function Box({
 /** ⌘P: a file name, a line of text, or a typed path, under the explorer's root (spec/14 § Find). */
 export function QuickOpen(): JSX.Element | null {
   const open = useFilesUiStore((s) => s.quickOpen);
+  // Nothing is read for ⌘P until it opens.
+  return open ? <OpenQuickOpen /> : null;
+}
+
+function OpenQuickOpen(): JSX.Element | null {
   const hostId = useExplorerHost();
   const root = useExplorerRoot(hostId);
-  if (!open || !hostId || !root) return null;
+  if (!hostId || !root) return null;
   return createPortal(
     <Box
       hostId={hostId}

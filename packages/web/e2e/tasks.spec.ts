@@ -225,8 +225,9 @@ test.describe('Tasks grouping', () => {
   });
 
   test('dragging a chat row onto a task row moves it there', async ({ page }) => {
-    // Tall enough that the source row and the task row are on screen together.
-    await page.setViewportSize({ width: 1280, height: 1800 });
+    // Tall enough that the source row and the task row are on screen together
+    // (the Chats/Files switch above + New chat takes a row of its own).
+    await page.setViewportSize({ width: 1280, height: 1900 });
     await openTasks(page);
     await page
       .getByTestId('chat-row-chat_furniture')

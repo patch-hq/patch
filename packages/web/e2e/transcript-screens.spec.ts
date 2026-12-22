@@ -65,13 +65,13 @@ for (const [name, size] of SIZES) {
       await page.screenshot({ path: `/tmp/cs-transcript-permission-${name}.png` });
     });
 
-    test('edit card: path left, outlined Open in editor button right', async ({ page }) => {
+    test('edit card: path left, outlined Open file button right', async ({ page }) => {
       await page.goto('/app/dev-harness.html?chat=chat_tools');
       await page.locator('[data-edit="true"] [data-testid="tool-call-summary"]').first().click();
       const head = page.locator('.diff-head').first();
       await expect(head).toBeVisible();
-      const btn = head.getByTestId('tool-call-open-diff');
-      await expect(btn).toHaveText('Open in editor');
+      const btn = head.getByTestId('tool-call-open-file');
+      await expect(btn).toHaveText('Open file');
       await expect(btn.locator('svg')).toBeVisible();
       expect(await btn.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe('1px');
       const p = (await head.locator('.diff-path').boundingBox())!;

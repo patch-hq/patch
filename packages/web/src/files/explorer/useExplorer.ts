@@ -9,6 +9,7 @@ import { useEffect } from 'react';
 import { focusedChatId } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useFilesUiStore } from '../filesUiStore.js';
+import { report } from '../report.js';
 
 /** The host the explorer shows: the one chosen, else the focused chat's, else the first online one. */
 export function useExplorerHost(): string | null {
@@ -26,7 +27,7 @@ export function useExplorerRoot(hostId: string | null): string | null {
   const remembered = useNavStore((s) => (hostId ? s.location[hostId] : undefined));
   const home = usePlacesStore((s) => (hostId ? s.byHost[hostId]?.home : undefined));
   useEffect(() => {
-    if (hostId) void usePlacesStore.getState().load(hostId);
+    if (hostId) report(usePlacesStore.getState().load(hostId));
   }, [hostId]);
   return remembered ?? home ?? null;
 }

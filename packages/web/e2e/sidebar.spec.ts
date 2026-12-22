@@ -244,7 +244,7 @@ test.describe('sidebar', () => {
     expect(lcBox.y).toBeGreaterThanOrEqual(scBox.y + scBox.height - 1);
   });
 
-  test('+ New chat sits at the TOP of the sidebar, under the brand row and above everything else', async ({
+  test('+ New chat sits at the TOP of the sidebar, under the brand row and the Chats/Files switch, above everything else', async ({
     page,
   }) => {
     // patch/todo.md: "new chat should be at the top of the sidebar" — starting a
@@ -255,6 +255,7 @@ test.describe('sidebar', () => {
 
     const sidebar = page.getByTestId('sidebar');
     const brand = sidebar.locator('.sb-brand');
+    const mode = page.getByTestId('sidebar-mode');
     const fab = page.getByTestId('new-chat-fab');
     const view = page.getByTestId('sidebar-view-trigger');
     const scroller = page.getByTestId('sb-scroll');
@@ -263,14 +264,17 @@ test.describe('sidebar', () => {
     await expect(fab).toBeVisible();
 
     const brandBox = (await brand.boundingBox())!;
+    const modeBox = (await mode.boundingBox())!;
     const fabBox = (await fab.boundingBox())!;
     const viewBox = (await view.boundingBox())!;
     const scBox = (await scroller.boundingBox())!;
     const navBox = (await bottomNav.boundingBox())!;
 
-    // Directly under the brand row…
-    expect(fabBox.y).toBeGreaterThanOrEqual(brandBox.y + brandBox.height - 1);
-    expect(fabBox.y - (brandBox.y + brandBox.height)).toBeLessThan(24);
+    // The Chats/Files switch sits directly under the brand row, and New chat directly under it…
+    expect(modeBox.y).toBeGreaterThanOrEqual(brandBox.y + brandBox.height - 1);
+    expect(modeBox.y - (brandBox.y + brandBox.height)).toBeLessThan(24);
+    expect(fabBox.y).toBeGreaterThanOrEqual(modeBox.y + modeBox.height - 1);
+    expect(fabBox.y - (modeBox.y + modeBox.height)).toBeLessThan(24);
     // …and above every other sidebar band.
     expect(fabBox.y).toBeLessThan(viewBox.y);
     expect(fabBox.y).toBeLessThan(scBox.y);
