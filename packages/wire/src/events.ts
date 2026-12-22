@@ -47,10 +47,8 @@ import {
 } from './server-move.js';
 import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
-import { RecoveryLine } from './recovery-line.js';
 import { PermissionMode } from './permission-mode.js';
 import { SystemLine } from './line.js';
-import { WebhookDelivery } from './webhook-delivery.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -70,8 +68,6 @@ import {
   DEFAULT_CALL_COST_WARN_USD,
   DEFAULT_CALL_COST_AUTO_STOP_USD,
 } from './audio.js';
-import { DEFAULT_SWEEP_PROMPT } from './sweep-prompt.js';
-import { DEFAULT_LINK_SUMMARY_PROMPT } from './link-summary-prompt.js';
 import {
   RecentVoice,
   VOICE_MATCH_THRESHOLD,
@@ -227,21 +223,13 @@ export const HarnessId = z.enum(PROVIDERS.map((p) => p.id) as [ProviderId, ...Pr
 export type HarnessId = z.infer<typeof HarnessId>;
 
 /**
- * A harness a chat's record may name: every provider, plus `local`, Patch's
- * own local-model loop. That loop is retired (local models are endpoints
- * inside a harness, `modelEndpoints.ts`), but records it wrote stay readable.
- */
-export const RecordedHarnessId = z.enum([...HarnessId.options, 'local']);
-export type RecordedHarnessId = z.infer<typeof RecordedHarnessId>;
-
-/**
  * Where an entry came from in the provider's own store — a Claude uuid, a Codex
  * item id (spec/01 § Chat record). It is how native edit and rewind find their
  * place; Patch never reads the provider's store through it for display.
  */
 export const NativeRef = z
   .object({
-    harness: RecordedHarnessId,
+    harness: HarnessId,
     sessionId: z.string().min(1),
     id: z.string().min(1),
   })
@@ -387,13 +375,6 @@ export const ChatInFlight = z
 export type ChatInFlight = z.infer<typeof ChatInFlight>;
 
 /**
- * Peers below protocol 14 write and require `seq: -1` on a `chat.error` that is
- * not part of a chat's stream. Read as absent and written back as -1; delete
- * with the protocol minimums that are below 14.
- */
-export const UNREPLAYABLE_SEQ = -1;
-
-/**
  * Discriminator for `chat.error` payloads. The codes are stable and
  * surface-meaningful — surfaces decide whether to offer "fresh start"
  * (claude_session_invalid / claude_session_missing), "log in again"
@@ -415,7 +396,6 @@ export const ChatErrorCode = openEnum([
   'chatgpt_login_required',
   // An ACP agent refused to start a session for want of a sign-in or key.
   'acp_agent_signed_out',
-  'model_retired',
   // Surface `file.write` refused because the chat was not `idle` (the agent
   // may be editing the same files) or escaped the chat folder. See
   // spec/14-design-web.md § Diff editor and spec/03-wire-protocol.md.
@@ -835,38 +815,6 @@ export const MessageCompaction = z
   .strict();
 export type MessageCompaction = z.infer<typeof MessageCompaction>;
 
-/**
- * LEGACY. Records written before notes became their own entries (`chat.note`)
- * carry their `<system-reminder>` blocks here, on the user message. Nothing
- * writes it any more; surfaces still read it so those records keep their
- * disclosure. The original description follows.
- *
- * One injected `<system-reminder>` block a turn actually received, carried
- * out-of-band from `content` rather than inlined into it (spec/02 §
- * System-reminder disclosure). Patch prepends several of these across a
- * chat's life — a daemon-restart notice, a rewritten todo list, a broadcast
- * digest — and used to strip every one of them before persistence/display, so
- * a reply reacting to one read as reacting to nothing. `source` says who
- * injected it: `patch` for the host's own mechanism (today the only kind
- * ever emitted — see spec/02 § System-reminder disclosure); `sdk` remains
- * reserved for a future one-off block genuinely scoped to a single turn's
- * prompt the way Patch's own five are. Claude Code's OWN recurring
- * provider-level context (environment, token counts, and the rest) turned out
- * NOT to fit this shape — it isn't scoped to one turn's prompt, and the same
- * kind recurs constantly within a session — so that got its own event,
- * `ChatProviderContextEvent` below, rather than a `source: 'sdk'` item here.
- * `label` is a short, human-readable name for what the block was (e.g. "Turn
- * interrupted by restart"); `text` is the block's raw inner text, unmodified.
- */
-export const SystemContextItem = z
-  .object({
-    source: z.enum(['patch', 'sdk']),
-    label: z.string().min(1),
-    text: z.string().min(1),
-  })
-  .strict();
-export type SystemContextItem = z.infer<typeof SystemContextItem>;
-
 export const ChatMessageEvent = z
   .object({
     type: z.literal('chat.message'),
@@ -874,17 +822,6 @@ export const ChatMessageEvent = z
     role: MessageRole,
     content: z.string(),
     seq: z.number().int().nonnegative(),
-    /**
-     * LEGACY (see `SystemContextItem`): read-only for records written before
-     * `chat.note`. Every leading `<system-reminder>` block this turn's prompt actually
-     * carried, stripped from `content` at the same point they always were
-     * (spec/02 § System-reminder disclosure), but captured here instead of
-     * discarded. Present only on the user turn that received them, in the
-     * order they appeared. Additive/optional for the same reason as
-     * `compaction`: a host older than the server never sends it, and the
-     * message it does send still validates.
-     */
-    systemContext: z.array(SystemContextItem).min(1).optional(),
     /**
      * Attachments carried by a user turn (spec/14 & spec/15 § Composer). Refs
      * only — surfaces render each inline by fetching
@@ -917,11 +854,10 @@ export const ChatMessageEvent = z
      * What this message is, when it is transcript furniture rather than a person's message or the
      * agent's reply (spec/03 § System lines): one typed fact a surface words with `describeLine`.
      * The fields below it that say the same thing (`compaction`, `permissionModeChange`,
-     * `accountSwitch`, `hostOffline`, `recovery`, `sessionGone`, `handoffLink`, `sessionChange`,
-     * `jobTrigger`, `hookTrigger`, `goalTrigger`, `error`) are what records written before this
-     * field hold, and are still written beside it for builds that predate it. Additive/optional for
-     * the same reason as `compaction`. A `line` this build cannot read (a type added after it) is
-     * dropped on parse, so the message still arrives and a surface draws its `content`.
+     * `accountSwitch`, `hostOffline`, `sessionGone`, `handoffLink`, `sessionChange`, `jobTrigger`,
+     * `hookTrigger`, `goalTrigger`, `error`) are still written beside it. A `line` this build cannot
+     * read (a type added after it) is dropped on parse, so the message still arrives and a surface
+     * draws its `content`.
      */
     line: SystemLine.optional().catch(undefined),
     /**
@@ -1065,12 +1001,6 @@ export const ChatMessageEvent = z
       .strict()
       .optional(),
     /**
-     * Present ONLY on a `system` line written when a turn was recovered.
-     * `content` carries the same words, so a surface that does not know the
-     * field shows the plain line.
-     */
-    recovery: RecoveryLine.optional(),
-    /**
      * Present ONLY on a `system` message that reports a failure the host itself
      * raised (a turn that failed, an unreadable transcript line, a truncated
      * history). It is not the agent speaking, so a surface renders it as an
@@ -1112,7 +1042,7 @@ export const ChatMessageEvent = z
      */
     sessionChange: z
       .object({
-        harness: RecordedHarnessId,
+        harness: HarnessId,
         model: z.string().min(1),
         seededMessages: z.number().int().nonnegative(),
         /**
@@ -1299,11 +1229,9 @@ export type ChatToolResultEvent = z.infer<typeof ChatToolResultEvent>;
  * received — its own `type: "attachment"` transcript entries (environment,
  * model identity, the day's date, an instruction file that changed, the
  * skill/agent/tool listings, a remaining-token count, ...), as distinct from
- * one of Patch's five hand-injected `<system-reminder>` builders
- * (`SystemContextItem` above).
+ * one of Patch's own hand-injected `<system-reminder>` builders.
  *
- * Unlike `SystemContextItem` (attached to the ONE turn whose prompt carried
- * it, one row per occurrence), these recur constantly within a single
+ * These recur constantly within a single
  * session — a token-count reminder or a tool-bookkeeping record can fire
  * hundreds of times — so this is NOT "one row per occurrence". `providerType`
  * is the stable dedup key (Claude Code's own `attachment.type`, e.g.
@@ -1469,8 +1397,8 @@ export const ChatArtifactEvent = z
     url: z.string().min(1),
     /** Source file (chat-folder-relative) the artifact was published from. */
     path: z.string().min(1),
-    /** The tab the card opens. Absent on stored cards that carry none; `artifactRefOf` reads those from `url`. */
-    ref: ArtifactTabRef.optional(),
+    /** The tab the card opens. */
+    ref: ArtifactTabRef,
     updatedAt: z.number().int().nonnegative(),
     seq: z.number().int().nonnegative(),
     ...nativeRefField,
@@ -2619,11 +2547,7 @@ export const ChatErrorEvent = z
       })
       .strict(),
     /** The error's place in the chat's replayable stream; absent for one raised outside any chat's stream. */
-    seq: z
-      .number()
-      .int()
-      .min(UNREPLAYABLE_SEQ)
-      .transform((v) => (v === UNREPLAYABLE_SEQ ? undefined : v)),
+    seq: z.number().int().nonnegative().optional(),
     /**
      * The canonical seq of the persisted `chat.message` (role user) this
      * error terminates, when the host knows it (an in-flight turn always
@@ -2946,33 +2870,14 @@ export const DEFAULT_BACKUP_SETTINGS: BackupSettings = {
   keep: 14,
 };
 
-/** Unread. Removed in the next release once stored settings no longer carry them. */
+/** Stored in settings.json and read by nothing. Optional and never written, so a file that still holds them parses; `settings-strip.mjs` removes them. */
 const UNREAD_SETTINGS = {
-  experimentalFeatures: z.boolean().optional(),
-  sweepEnabled: z.boolean().optional(),
-  sweepIntervalMinutes: z.number().int().nonnegative().optional(),
-  autoResumeRateLimit: z.boolean().optional(),
-  quietHoursStart: TimeOfDay.optional(),
-  quietHoursEnd: TimeOfDay.optional(),
-  managerPrompt: z.string().min(1).optional(),
-  managerVoicePrompt: z.string().min(1).optional(),
-  voiceInstructions: z.string().min(1).optional(),
-  voiceGuestPrompt: z.string().min(1).optional(),
-  voiceRelayHandoffAnswer: z.string().min(1).optional(),
-  voiceRelayChatReply: z.string().min(1).optional(),
-  voiceRelayUnprompted: z.string().min(1).optional(),
-  voiceRelayFailure: z.string().min(1).optional(),
-  voiceDirectCallReply: z.string().min(1).optional(),
-  goalGuidance: z.string().optional(),
-  meetingNowPrompt: z.string().min(1).optional(),
-  meetingNotesPrompt: z.string().min(1).optional(),
-  meetingActionsPrompt: z.string().min(1).optional(),
-  watchCheckInPrompt: z.string().min(1).optional(),
-  questionExpiredPrompt: z.string().min(1).optional(),
-  jobAutonomyPrompt: z.string().min(1).optional(),
-  harnessSystemPrompt: z.string().optional(),
-  harnessToolsPrompt: z.string().nullable().optional(),
-  toolPromptOverrides: z.record(z.string().min(1), z.string().min(1)).optional(),
+  sweepMessagesPerChat: z.number().int().positive().optional(),
+  sweepPrompt: z.string().min(1).optional(),
+  sweepModel: z.string().min(1).optional(),
+  sweepSpeak: z.boolean().optional(),
+  chatNameInterval: z.number().int().nonnegative().optional(),
+  linkSummaryPrompt: z.string().min(1).optional(),
 };
 
 export const SharedSettings = z
@@ -3038,8 +2943,6 @@ export const SharedSettings = z
     managerWake: ManagerWake.default('off'),
     /** The batch interval for `managerWake: 'batched'`, in minutes. */
     managerWakeIntervalMinutes: z.number().int().positive().default(30),
-    /** The absolute folder on the home host the Manager works in; `''` is the default `~/.patch/threads/manager`. */
-    managerFolder: z.string().default(''),
     /** The address Patch Voice reaches this server at (spec/07 § Voice-only app): an https URL, or loopback http for a local stack. `''` is unset, and the pairing code's address is used. */
     voiceAppAddress: z
       .string()
@@ -3047,12 +2950,6 @@ export const SharedSettings = z
       .default(''),
     /** The Manager's own bounded context window (spec/06 § Bounded context): a fresh session after this many messages, carrying half. */
     managerContextWindow: z.number().int().positive(),
-    sweepMessagesPerChat: z.number().int().positive(),
-    sweepPrompt: z.string().min(1),
-    sweepModel: z.string().min(1),
-    sweepSpeak: z.boolean(),
-    /** The instructions the message-link Summarise button runs with; "Reset to default" writes `DEFAULT_LINK_SUMMARY_PROMPT` back. */
-    linkSummaryPrompt: z.string().min(1),
     /** The model the meeting notes pass runs on. */
     meetingAnalysisModel: z.string().min(1),
     /** The model that repairs mis-heard names in transcript lines before analysis. */
@@ -3281,8 +3178,6 @@ export const SharedSettings = z
      * configuration and writes nothing for a setting that is absent.
      */
     providerSettings: z.record(z.string(), z.record(z.string(), z.number())),
-    /** Retired: a chat's title is set once. Still accepted from older clients; ignored. */
-    chatNameInterval: z.number().int().nonnegative(),
     /** Days of inactivity after which a host deletes a chat's log and removes its clean, fully pushed agent worktrees, at startup. Patch's own, separate from Claude Code's setting. 0 means never: nothing is deleted. */
     cleanupPeriodDays: z.number().int().min(0).max(3650),
     /** Which of the AI jobs Patch runs on its own are on (spec/02 § Automatic AI jobs). Written whole. */
@@ -3551,14 +3446,8 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsControlChats: false,
   managerWake: 'off',
   managerWakeIntervalMinutes: 30,
-  managerFolder: '',
   voiceAppAddress: '',
   managerContextWindow: 80,
-  sweepMessagesPerChat: 1,
-  sweepPrompt: DEFAULT_SWEEP_PROMPT,
-  sweepModel: 'claude-sonnet-5',
-  sweepSpeak: false,
-  linkSummaryPrompt: DEFAULT_LINK_SUMMARY_PROMPT,
   meetingAnalysisModel: DEFAULT_MEETING_MODEL,
   meetingCleanupModel: DEFAULT_MEETING_MODEL,
   meetingTranscriptionModel: '',
@@ -3604,7 +3493,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   shareAppVersions: false,
   permissionModeDefault: 'auto',
   providerSettings: {},
-  chatNameInterval: 0,
   cleanupPeriodDays: DEFAULT_CLEANUP_PERIOD_DAYS,
   autoJobs: { ...DEFAULT_AUTO_JOBS },
   snoozeMorningHour: 9,
@@ -4368,8 +4256,6 @@ export const HostInfoEvent = z
      * model on a host with none is an error saying so, never a guess.
      */
     defaultModel: z.string().min(1).optional(),
-    /** Whether the server has this host running the special threads (spec/06). */
-    runsManager: z.boolean(),
     /**
      * A salted hash of the OS's id for the machine this host runs on, so the server
      * can tell which host shares its machine. Absent from a machine whose id cannot
@@ -4460,12 +4346,6 @@ export const HostInfoEvent = z
     /** Which automatic AI jobs this host runs (`SharedSettings.autoJobs`). */
     autoJobs: AutoJobSettings,
     /**
-     * Whether this host will automatically retry a turn that was blocked by a
-     * Claude API usage/rate limit (`host.settings` § autoResumeRateLimit).
-     * Absent means the feature is not active.
-     */
-    autoResumeRateLimit: z.boolean().optional(),
-    /**
      * This host's question-expiry setting (`host.settings`), reported back so
      * the Settings surface shows what the host actually holds rather than
      * what it last sent.
@@ -4476,13 +4356,6 @@ export const HostInfoEvent = z
       .int()
       .min(QUESTION_EXPIRY_SECONDS_MIN)
       .max(QUESTION_EXPIRY_SECONDS_MAX),
-    /**
-     * Per-host Claude harness config (Task 3). When set, overrides the SDK
-     * query's system prompt for every chat on this host. Absent = SDK default.
-     */
-    harnessSystemPrompt: z.string().optional(),
-    /** The host's edit of the patch-tools guidance; absent means the default. */
-    harnessToolsPrompt: z.string().optional(),
     /** The built-in guidance, so a surface can show it without shipping a copy. */
     harnessToolsPromptDefault: z.string().optional(),
     /** Each Patch tool's built-in description, by tool name, so a surface can show what an edit replaces. */
@@ -4790,8 +4663,6 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
       autonomy: z.string().optional(),
       /** The webhook request that fired it, whole. The host shows it to the agent after the message. */
       event: z.record(z.string(), z.unknown()).optional(),
-      /** Sent to a host below protocol 14, which draws the row from it; nothing newer reads it. */
-      webhook: WebhookDelivery.optional(),
     })
     .strict(),
   /**
@@ -5451,7 +5322,7 @@ export type ChatSideRequestEvent = z.infer<typeof ChatSideRequestEvent>;
 
 /**
  * Make `branchId` the chat's active track (spec/04 § Branching). The host
- * repoints `activeBranchId` — and therefore `claudeSessionId` — at that branch
+ * repoints `activeBranchId` — and therefore `sessionId` — at that branch
  * and emits `chat.branches` + `chat.state`; the surface re-replays to render
  * the newly-active track. Refused (`branch_not_found`) for an unknown branch.
  */
@@ -5658,6 +5529,71 @@ export const ViewPositionUpdatedEvent = z
   })
   .strict();
 export type ViewPositionUpdatedEvent = z.infer<typeof ViewPositionUpdatedEvent>;
+
+/** Which chats the list shows: everything, the Unread queue, or one state. */
+export const ListFilter = z.enum(['all', 'unread', 'ready', 'working', 'waiting', 'failed']);
+export type ListFilter = z.infer<typeof ListFilter>;
+
+/** How the list's active chats are grouped. */
+export const ListGrouping = z.enum(['project', 'status', 'tasks']);
+export type ListGrouping = z.infer<typeof ListGrouping>;
+
+/** How chats order within a group (spec/14 § Sidebar ordering). */
+export const ListChatSort = z.enum(['recent', 'created', 'name', 'manual']);
+export type ListChatSort = z.infer<typeof ListChatSort>;
+
+/** How the groups order; `same-as-chats` follows `ListChatSort`. */
+export const ListGroupSort = z.enum(['recent', 'created', 'name', 'manual', 'same-as-chats']);
+export type ListGroupSort = z.infer<typeof ListGroupSort>;
+
+/**
+ * How the chat list is shown, one choice for the whole account so every
+ * surface opens on the same view (spec/05 § List view).
+ */
+export const ListView = z
+  .object({
+    filter: ListFilter,
+    grouping: ListGrouping,
+    chatSort: ListChatSort,
+    groupSort: ListGroupSort,
+  })
+  .strict();
+export type ListView = z.infer<typeof ListView>;
+
+/** A surface's own copy: the last view, and the changes the server has not yet answered with. */
+export const ListViewStored = z.object({ view: ListView, owed: ListView.partial() }).strict();
+export type ListViewStored = z.infer<typeof ListViewStored>;
+
+export const DEFAULT_LIST_VIEW: ListView = {
+  filter: 'all',
+  grouping: 'project',
+  chatSort: 'recent',
+  groupSort: 'same-as-chats',
+};
+
+/** Surface → server: the parts of the list view the user just changed. */
+export const ListViewSetEvent = z
+  .object({
+    type: z.literal('list_view.set'),
+    filter: ListFilter.optional(),
+    grouping: ListGrouping.optional(),
+    chatSort: ListChatSort.optional(),
+    groupSort: ListGroupSort.optional(),
+  })
+  .strict();
+export type ListViewSetEvent = z.infer<typeof ListViewSetEvent>;
+
+/** Server → every surface: the account's list view, on connect and after every change. */
+export const ListViewUpdatedEvent = z
+  .object({
+    type: z.literal('list_view.updated'),
+    filter: ListFilter,
+    grouping: ListGrouping,
+    chatSort: ListChatSort,
+    groupSort: ListGroupSort,
+  })
+  .strict();
+export type ListViewUpdatedEvent = z.infer<typeof ListViewUpdatedEvent>;
 
 /**
  * A not-yet-sent NEW chat (spec/14 § New chat drafts): folder + host + model
@@ -6842,19 +6778,6 @@ export const HostRenameEvent = z
 export type HostRenameEvent = z.infer<typeof HostRenameEvent>;
 
 /**
- * Server → host: this host does (or does not) run the Manager.
- * The server decides, sent as each host attaches and when the Manager moves
- * (spec/06); no surface can send it.
- */
-export const HostSetManagerEvent = z
-  .object({
-    type: z.literal('host.set_manager'),
-    ...hostIdField,
-  })
-  .strict();
-export type HostSetManagerEvent = z.infer<typeof HostSetManagerEvent>;
-
-/**
  * Server → surfaces: this host was removed from the account
  * (`DELETE /api/hosts/:hostId`). Its credential is revoked, so it cannot
  * reconnect without being paired again; a surface drops it from its host list
@@ -6910,27 +6833,6 @@ export const HostSettingsEvent = z
   })
   .strict();
 export type HostSettingsEvent = z.infer<typeof HostSettingsEvent>;
-
-/**
- * Host → server, through the host outbox: what an earlier version of this host
- * kept to itself and the account now shares (spec/01 § Settings, § Memories).
- * The server adds what the account lacks and keeps what it has; a server
- * entry with the same name and a different recipe wins, and this host's is
- * kept beside it, off, named for the host.
- */
-export const HostHandoffEvent = z
-  .object({
-    type: z.literal('host.handoff'),
-    ...hostIdField,
-    /** This host's MCP servers. */
-    harnessMcpServers: McpServerList.optional(),
-    /** The text of this host's `~/.claude/settings.json`. */
-    claudeSettingsJson: z.string().optional(),
-    /** The bearer tokens this host held for its MCP servers, by server URL. */
-    mcpTokens: z.record(z.string().url(), z.string().min(1)).optional(),
-  })
-  .strict();
-export type HostHandoffEvent = z.infer<typeof HostHandoffEvent>;
 
 /** Surface → host: start (or resume) an optional component's download. */
 export const HostComponentInstallEvent = z
@@ -8565,7 +8467,7 @@ export const ChatTurnStartedEvent = z
     seq: z.number().int().min(-1),
     at: z.number().int().nonnegative(),
     branchId: z.string().min(1).optional(),
-    harness: RecordedHarnessId.optional(),
+    harness: HarnessId.optional(),
     /** Null when the chat names no model (the provider's own default ran). */
     model: z.string().min(1).nullable().optional(),
     origin: TurnOrigin.optional(),
@@ -8706,31 +8608,30 @@ export const HostInboxAckEvent = z
 export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
 
 /**
- * Server -> host: the user made this host the Manager's home (spec/06 § Changing
- * home). The host continues each special thread's record from the server's
- * high-water mark under the same chat id: `nextSeqs` names the next seq of every
- * special thread. The host marks the handover in the
- * Manager's transcript naming both hosts, and sends `message` (the summary the
- * user approved; empty when they cleared it) as an ordinary message. `epoch`
- * counts changes, so a host told the same one twice acts on it once.
+ * Server -> host, through the host inbox: where a chat that keeps its id lives now (the Manager,
+ * spec/04 § Moving to another host). Sent to the host it left and to the host it went to. `toHostId`
+ * equal to the receiver's own id means the chat is now its own: it creates the chat, numbers
+ * its entries from `nextSeq` (the server's high-water mark + 1, the one thing the server says
+ * about numbering) and announces it. Any other receiver stops everything running for the chat,
+ * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
+ * host's default. `track` is the chat's branch list and active branch as the server holds them, so the
+ * new host continues on the same branch; absent for a chat the server holds no row for (it starts on
+ * its main branch). Sessions are per host and not carried.
  */
-export const HostManagerHandoverEvent = z
+export const ChatMovedEvent = z
   .object({
-    type: z.literal('host.manager_handover'),
-    hostId: z.string().min(1),
-    epoch: z.number().int().positive(),
-    nextSeqs: z.record(z.string().min(1), z.number().int().nonnegative()),
-    fromHostName: z.string().min(1),
-    toHostName: z.string().min(1),
-    message: z.string(),
-    /**
-     * The Manager folder the move put back to the default, a path on the old
-     * home; the new home says so in the thread. Absent when it was the default.
-     */
-    folderReset: z.string().min(1).optional(),
+    type: z.literal('chat.moved'),
+    chatId: z.string().min(1),
+    toHostId: HostId,
+    nextSeq: z.number().int().nonnegative(),
+    folder: z.string().min(1).optional(),
+    track: z
+      .object({ branches: z.array(ChatBranch).min(1), activeBranchId: z.string().min(1) })
+      .strict()
+      .optional(),
   })
   .strict();
-export type HostManagerHandoverEvent = z.infer<typeof HostManagerHandoverEvent>;
+export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;
 
 /**
  * Server → host: whether the server's queue holds work for the chats named (a
@@ -8782,15 +8683,14 @@ export const PatchSkillsResponseEvent = z
     type: z.literal('patch.skills.response'),
     requestId: z.string().min(1),
     ok: z.boolean(),
-    /** Skill names (the `.claude/skills/<name>` dirs), sorted. */
+    /** Skill names (the `.claude/skills/<name>` dirs), sorted. With `paths`, `descriptions` and `frontmatter`, present whenever `ok`. */
     skills: z.array(z.string()).optional(),
     /**
      * The absolute host-side file defining each skill, keyed by skill name —
      * the `SKILL.md` of a directory-shaped skill, or the flat `<name>.md`. This
      * is what lets a surface link straight to a skill's source (spec/14 § Jobs
      * view) rather than guess which of the two layouts, in which of the two
-     * directories, a given name came from. Optional because a host running an
-    XX
+     * directories, a given name came from.
      */
     paths: z.record(z.string()).optional(),
     /**
@@ -8970,40 +8870,6 @@ export const PatchRecurrenceTranslateResponseEvent = z
 export type PatchRecurrenceTranslateResponseEvent = z.infer<
   typeof PatchRecurrenceTranslateResponseEvent
 >;
-
-// `patch.link_summary.request` is server-originated: it backs
-// `POST /api/link-summary` (spec/14 § Message links — the Summarise button).
-// The server fetches the page and sends its readable text with the account's
-// summary prompt; the host holds the Claude OAuth credential, so only it can
-// run the one-shot call. NO FALLBACK: a failed summary is `ok:false` with a
-// reason, never an empty or invented one.
-
-export const PatchLinkSummaryRequestEvent = z
-  .object({
-    type: z.literal('patch.link_summary.request'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    /** The account's `linkSummaryPrompt` setting. */
-    prompt: z.string().min(1),
-    url: z.string().min(1),
-    /** The page's readable text, already capped by the server. */
-    text: z.string().min(1),
-  })
-  .strict();
-export type PatchLinkSummaryRequestEvent = z.infer<typeof PatchLinkSummaryRequestEvent>;
-
-export const PatchLinkSummaryResponseEvent = z
-  .object({
-    type: z.literal('patch.link_summary.response'),
-    requestId: z.string().min(1),
-    ...hostIdField,
-    ok: z.boolean(),
-    summary: z.string().min(1).optional(),
-    /** Present when `ok:false`. */
-    error: z.string().optional(),
-  })
-  .strict();
-export type PatchLinkSummaryResponseEvent = z.infer<typeof PatchLinkSummaryResponseEvent>;
 
 // `patch.goal_draft.request` is server-originated: it backs
 // `POST /api/chats/:id/goal-draft`, the goal that "Until done" offers a
@@ -9896,116 +9762,6 @@ export const PatchHostSearchDoneEvent = z
   })
   .strict();
 export type PatchHostSearchDoneEvent = z.infer<typeof PatchHostSearchDoneEvent>;
-
-// ---------------------------------------------------------------------------
-// Moving a chat between hosts (spec/04 § Moving a chat to another host)
-//
-// A chat lives on one host, but it is not welded to it. The SERVER drives a
-// move as three round trips, each one `patch.chat_move.request` to one host:
-//
-//   1. `export` on the chat's current host: everything the chat IS on disk —
-//      its `~/.patch/chats/<id>/` directory (history log, meta, native session
-//      mirror), the blobs its log references, the attachments its turns
-//      carried, and the Claude transcript when the mirror has not got it.
-//   2. `import` on the target host, with that bundle and the folder the chat
-//      will run in there. The target writes it, loads the chat, and announces
-//      it (`chat.spawned` + `chat.state`) like any other chat of its own.
-//   3. `retire` on the old host: the chat leaves its memory, and its directory
-//      is kept aside under `~/.patch/moved/` rather than deleted.
-//
-// From `export` until `retire` the old host refuses new turns for the chat, so
-// nothing can land in a copy that is about to stop existing. A move that fails
-// after `export` sends `release`, which lifts that refusal and leaves the chat
-// exactly where it was.
-//
-// NO FALLBACK: any step that fails stops the move where it is, and the chat
-// stays on whichever host still owns it — never two live copies, never none.
-
-/** One file in a move bundle. `path` is namespaced: `chat/<rel>`, `blob/<sha256>`, `attachment/<name>`. */
-export const ChatMoveFile = z
-  .object({
-    path: z.string().min(1),
-    /** The file's bytes, base64. */
-    data: z.string(),
-  })
-  .strict();
-export type ChatMoveFile = z.infer<typeof ChatMoveFile>;
-
-export const ChatMoveBundle = z
-  .object({
-    chatId: z.string().min(1),
-    /** The folder the chat ran in on the host it is leaving. */
-    sourceFolder: z.string().min(1),
-    files: z.array(ChatMoveFile),
-    /** The chat's own entries from its folder's attachment manifest, keyed by id. */
-    attachments: z.record(z.string(), z.unknown()),
-    /** Canonical transcript included by a server-copy takeover. */
-    events: z.array(z.object({ type: z.string().min(1) }).passthrough()).optional(),
-  })
-  .strict();
-export type ChatMoveBundle = z.infer<typeof ChatMoveBundle>;
-
-export const ChatMoveOp = z.enum(['export', 'import', 'retire', 'release', 'refolder']);
-export type ChatMoveOp = z.infer<typeof ChatMoveOp>;
-
-export const PatchChatMoveRequestEvent = z
-  .object({
-    type: z.literal('patch.chat_move.request'),
-    requestId: z.string().min(1),
-    /** The host this step runs on. */
-    ...hostIdField,
-    chatId: z.string().min(1),
-    op: ChatMoveOp,
-    /**
-     * `import` and `refolder`: the absolute folder the chat will run in on this
-     * host. `refolder` is a move within one host: the host does export, retire
-     * and import itself, so the chat keeps its id and its session.
-     */
-    folder: z.string().min(1).optional(),
-    /** `import` only: what `export` produced, or what the server built from its own copy. */
-    bundle: ChatMoveBundle.optional(),
-    /**
-     * `retire` only: this host was never asked to export the chat — another host
-     * took it over from the server's copy. Whatever is running for it here is
-     * stopped, then its directory is set aside.
-     */
-    force: z.boolean().optional(),
-  })
-  .strict();
-export type PatchChatMoveRequestEvent = z.infer<typeof PatchChatMoveRequestEvent>;
-
-export const ChatMoveErrorCode = z.enum([
-  /** The chat is not on this host. */
-  'not_found',
-  /** It is mid-turn, waiting on a permission, or has a wake or watch armed. */
-  'busy',
-  /** A special thread, or a chat whose session is on a harness a move cannot carry. */
-  'unsupported',
-  /** `import`: the target folder is not a directory on this host. */
-  'folder_not_found',
-  /** `import`: this host already has a chat with that id. */
-  'already_exists',
-  /** `export`: the bundle would be too big to send in one frame. */
-  'too_large',
-  'internal',
-]);
-export type ChatMoveErrorCode = z.infer<typeof ChatMoveErrorCode>;
-
-export const PatchChatMoveResponseEvent = z
-  .object({
-    type: z.literal('patch.chat_move.response'),
-    requestId: z.string().min(1),
-    /** Echoes the host that answered. */
-    ...hostIdField,
-    chatId: z.string().min(1),
-    op: ChatMoveOp,
-    ok: z.boolean(),
-    /** `export`: the chat, ready to import. */
-    bundle: ChatMoveBundle.optional(),
-    error: z.object({ code: ChatMoveErrorCode, message: z.string() }).strict().optional(),
-  })
-  .strict();
-export type PatchChatMoveResponseEvent = z.infer<typeof PatchChatMoveResponseEvent>;
 
 // ---------------------------------------------------------------------------
 // Claude on Amazon Bedrock (spec/10 § Backend credentials, § Spending caps)
@@ -11894,6 +11650,8 @@ export const WireEvent = z.discriminatedUnion('type', [
   ComposerDraftAttachmentsListEvent,
   ViewPositionSetEvent,
   ViewPositionUpdatedEvent,
+  ListViewSetEvent,
+  ListViewUpdatedEvent,
   NewChatDraftSetEvent,
   NewChatDraftRemoveEvent,
   NewChatDraftUpdatedEvent,
@@ -11906,12 +11664,10 @@ export const WireEvent = z.discriminatedUnion('type', [
   TasksPlaceEvent,
   // Host controls (spec/03 § Host events)
   HostRenameEvent,
-  HostSetManagerEvent,
   HostRemovedEvent,
   SigninRequestedEvent,
   SigninResolvedEvent,
   HostSettingsEvent,
-  HostHandoffEvent,
   HostMemorySyncEvent,
   HostMemoryUpEvent,
   MemoryChangesEvent,
@@ -12090,7 +11846,7 @@ export const WireEvent = z.discriminatedUnion('type', [
   FeedFollowEvent,
   FeedResetEvent,
   HostReconciledEvent,
-  HostManagerHandoverEvent,
+  ChatMovedEvent,
   ChatQueueHeldEvent,
   PatchSkillsRequestEvent,
   PatchSkillsResponseEvent,
@@ -12100,8 +11856,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBackendsResponseEvent,
   PatchRecurrenceTranslateRequestEvent,
   PatchRecurrenceTranslateResponseEvent,
-  PatchLinkSummaryRequestEvent,
-  PatchLinkSummaryResponseEvent,
   PatchFoldersBrowseRequestEvent,
   PatchFoldersBrowseResponseEvent,
   PatchHostFilesRequestEvent,
@@ -12118,8 +11872,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   PatchBlobResponseEvent,
   PatchTtsRequestEvent,
   PatchTtsResponseEvent,
-  PatchChatMoveRequestEvent,
-  PatchChatMoveResponseEvent,
   PatchAwsProfileCheckRequestEvent,
   PatchAwsProfileCheckResponseEvent,
   HostAccountSpendEvent,
@@ -12267,6 +12019,8 @@ export const EVENT_SCHEMAS = {
   'composer_draft.attachments_list': ComposerDraftAttachmentsListEvent,
   'view_position.set': ViewPositionSetEvent,
   'view_position.updated': ViewPositionUpdatedEvent,
+  'list_view.set': ListViewSetEvent,
+  'list_view.updated': ListViewUpdatedEvent,
   'new_chat_draft.set': NewChatDraftSetEvent,
   'new_chat_draft.remove': NewChatDraftRemoveEvent,
   'new_chat_draft.updated': NewChatDraftUpdatedEvent,
@@ -12278,12 +12032,10 @@ export const EVENT_SCHEMAS = {
   'tasks.op': TasksOpEvent,
   'tasks.place': TasksPlaceEvent,
   'host.rename': HostRenameEvent,
-  'host.set_manager': HostSetManagerEvent,
   'host.removed': HostRemovedEvent,
   'signin.requested': SigninRequestedEvent,
   'signin.resolved': SigninResolvedEvent,
   'host.settings': HostSettingsEvent,
-  'host.handoff': HostHandoffEvent,
   'host.memory_sync': HostMemorySyncEvent,
   'host.memory_up': HostMemoryUpEvent,
   'memory.changes': MemoryChangesEvent,
@@ -12460,7 +12212,7 @@ export const EVENT_SCHEMAS = {
   'feed.follow': FeedFollowEvent,
   'feed.reset': FeedResetEvent,
   'host.reconciled': HostReconciledEvent,
-  'host.manager_handover': HostManagerHandoverEvent,
+  'chat.moved': ChatMovedEvent,
   'chat.queue_held': ChatQueueHeldEvent,
   'patch.skills.request': PatchSkillsRequestEvent,
   'patch.skills.response': PatchSkillsResponseEvent,
@@ -12470,8 +12222,6 @@ export const EVENT_SCHEMAS = {
   'patch.backends.response': PatchBackendsResponseEvent,
   'patch.recurrence.translate.request': PatchRecurrenceTranslateRequestEvent,
   'patch.recurrence.translate.response': PatchRecurrenceTranslateResponseEvent,
-  'patch.link_summary.request': PatchLinkSummaryRequestEvent,
-  'patch.link_summary.response': PatchLinkSummaryResponseEvent,
   'patch.folders.browse.request': PatchFoldersBrowseRequestEvent,
   'patch.folders.browse.response': PatchFoldersBrowseResponseEvent,
   'patch.host_files.request': PatchHostFilesRequestEvent,
@@ -12488,8 +12238,6 @@ export const EVENT_SCHEMAS = {
   'patch.blob.response': PatchBlobResponseEvent,
   'patch.tts.request': PatchTtsRequestEvent,
   'patch.tts.response': PatchTtsResponseEvent,
-  'patch.chat_move.request': PatchChatMoveRequestEvent,
-  'patch.chat_move.response': PatchChatMoveResponseEvent,
   'patch.aws_profile_check.request': PatchAwsProfileCheckRequestEvent,
   'patch.aws_profile_check.response': PatchAwsProfileCheckResponseEvent,
   'host.account_spend': HostAccountSpendEvent,

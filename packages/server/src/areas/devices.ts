@@ -14,6 +14,13 @@ import { TimerService } from '../timers.js';
 import { registerTvRoutes } from '../tv-routes.js';
 import { TvService } from '../tv.js';
 import type { CoreArea } from './core.js';
+import type { PushPayload } from '../notifications/policy.js';
+import {
+  RingingTimers,
+  nativeTimerRingPayload,
+  timerEndedPayload,
+  timerRingPayload,
+} from '../notifications/timer-push.js';
 
 /** How long text for a device announcement waits for the device to join its session. */
 const PENDING_SPEECH_TTL_MS = 5 * 60_000;
@@ -67,23 +74,54 @@ export function buildDevicesArea(
       .map((s) => ({ id: s.surfaceId, label: s.label }));
   const timeZone = (): string => accountZone(settings.current());
 
-  const ringPhones = async (t: Timer): Promise<void> => {
+  // A phone that is put away holds no live connection, so a timer going off
+  // wakes it by push, and a phone that rings it natively is told when it stops
+  // (notifications/timer-push.ts).
+  const phones = () => {
     const account = registry.getAccount();
-    if (!account) return;
-    const tokens = [
-      ...new Set(registry.listPushTokenRecords(account.accountId).map((r) => r.token)),
-    ];
+    return account ? registry.listPushTokenRecords(account.accountId) : [];
+  };
+  const pushTimer = async (
+    tokens: string[],
+    payload: PushPayload,
+    timerId: string,
+    what: string,
+  ): Promise<void> => {
     if (tokens.length === 0) return;
     try {
-      await push.send(tokens, {
-        title: t.kind === 'alarm' ? 'Alarm' : 'Timer',
-        body: t.label !== '' ? `${t.label} is done` : 'Time is up',
-        data: { kind: 'timer', timerId: t.id },
-        urgent: true,
-        sound: 'urgent',
-      });
+      await push.send([...new Set(tokens)], payload);
     } catch (err) {
-      log.error({ err, timerId: t.id }, 'timers: could not push the ring to the phones');
+      log.error({ err, timerId }, `timers: could not push the ${what} to the phones`);
+    }
+  };
+  const ringPhones = async (t: Timer): Promise<void> => {
+    const all = phones();
+    await Promise.all([
+      pushTimer(
+        all.filter((p) => p.ringsTimers === true).map((p) => p.token),
+        nativeTimerRingPayload(t),
+        t.id,
+        'ring',
+      ),
+      pushTimer(
+        all.filter((p) => p.ringsTimers !== true).map((p) => p.token),
+        timerRingPayload(t),
+        t.id,
+        'ring',
+      ),
+    ]);
+  };
+  const ringing = new RingingTimers();
+  const endPhoneRings = (all: readonly Timer[]): void => {
+    for (const id of ringing.update(all)) {
+      void pushTimer(
+        phones()
+          .filter((p) => p.ringsTimers === true)
+          .map((p) => p.token),
+        timerEndedPayload(id),
+        id,
+        'end of the ring',
+      );
     }
   };
   const timers = new TimerService({
@@ -94,8 +132,8 @@ export function buildDevicesArea(
     onChanged: (all) => {
       control.syncTimers(all);
       void connections.sendToAll({ type: 'timers.changed', timers: all });
+      endPhoneRings(all);
     },
-    // A phone that is put away holds no live connection: wake it.
     onRing: (t) => void ringPhones(t),
   });
   registerTimerRoutes(app, { registry, timers });

@@ -2,10 +2,10 @@ import React from 'react';
 import { type ChatRow, hostNameOf, usePresenceStore } from '@patch/client';
 import { ChatActionsMenu } from '../ChatActionsMenu';
 import { ChatCallButton } from './ChatCallButton';
-import { ChevronLeft, Search } from 'lucide-react-native';
+import { ChevronLeft, Search, Settings } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
-import { folderName, isReservedSpecialThread } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, folderName, isReservedSpecialThread } from '@patch/wire';
 import { space, typography, useTheme } from '../../lib/theme';
 import { Dialog } from '../ui/Dialog';
 import { SheetHeader } from '../ui/SheetHeader';
@@ -70,6 +70,17 @@ export function ChatHeader({
             {title}
           </Text>
         </Pressable>
+        {chatId === SPECIAL_THREAD_IDS.manager ? (
+          <Pressable
+            testID="manager-settings"
+            onPress={() => router.push('/settings/manager')}
+            style={{ padding: space.sm }}
+            accessibilityRole="button"
+            accessibilityLabel="Manager settings"
+          >
+            <Settings size={20} color={colors.ink} />
+          </Pressable>
+        ) : null}
         <ChatCallButton chatId={chatId} />
         <Pressable
           testID="chat-find-toggle"

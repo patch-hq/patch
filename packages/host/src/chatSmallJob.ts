@@ -1,6 +1,6 @@
 import { isEndpointModel, providerForModel, type HarnessId } from '@patch/wire';
 import type { Logger } from 'pino';
-import type { RunOnAccountWithCredit } from './accountFailover.js';
+import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 import type { OAuthCheckResult } from './hostOptions.js';
 import type { BedrockRun } from './providers/claude/env.js';
 import type { SdkBackend } from './sdkBackend.js';

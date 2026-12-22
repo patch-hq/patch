@@ -39,7 +39,7 @@ describe('deriveBadge', () => {
   });
 
   it('shows done for an unread idle chat, above the quiet states', () => {
-    const quiet = { runningAgents: 2, backgroundTasks: 1, pendingWake: {} };
+    const quiet = { runningAgents: 0, backgroundTasks: 1, pendingWake: {} };
     expect(deriveBadge({ ...unread, ...quiet, chatStatus: status('idle') })).toBe('done');
     expect(deriveBadge({ ...unread, chatStatus: status('paused') })).toBe('done');
   });
@@ -75,6 +75,10 @@ describe('deriveBadge', () => {
         chatStatus: status('host_offline', { away: 'offline', awaySince: 1, hostName: 'Mac' }),
       }),
     ).toBe('away');
+  });
+
+  it('keeps an unread chat with sub-agents running on agents, not done', () => {
+    expect(deriveBadge({ ...unread, runningAgents: 1, chatStatus: status('idle') })).toBe('agents');
   });
 
   it('shows the quiet states once read, agents above background above monitoring', () => {

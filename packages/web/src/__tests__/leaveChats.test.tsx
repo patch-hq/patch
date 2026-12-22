@@ -1,6 +1,8 @@
+import { api as sharedApi } from '@patch/client';
 // Putting a chat away (archive, snooze, delete), from whichever control did
 // it: the tab you are on moves to the next chat, the others showing it close.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -16,7 +18,6 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedChatId } from '../model/select.js';
-import { api } from '../api/rest.js';
 import { chat, file, group, groupRefs, layout, single, split, ws } from './layoutFixtures.js';
 
 vi.mock('../lib/voiceController.js', () => ({
@@ -105,12 +106,12 @@ describe('putting the open chat away moves on', () => {
     useChatStore.getState().show('gone');
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [], snoozeSheet: null });
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });
-    vi.spyOn(api, 'snoozeChat').mockResolvedValue(undefined as never);
-    vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    vi.spyOn(sharedApi, 'snoozeChat').mockResolvedValue(undefined as never);
+    vi.spyOn(sharedApi, 'archiveChat').mockResolvedValue({ ok: true });
     seedThree();
   });
 

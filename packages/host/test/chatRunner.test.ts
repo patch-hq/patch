@@ -1023,12 +1023,17 @@ describe('Host ChatRunner', () => {
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-folder-real2-')));
     mkdirSync(folder, { recursive: true });
     const projectsRoot = mkdtempSync(join(tmpdir(), 'patch-projects2-'));
-    mkdirSync(join(projectsRoot, encodeFolder(folder)), { recursive: true });
+    const metaStore = createMetaStore(home);
+    const transcript = chatTranscriptPath(
+      dirname(metaStore.pathFor('resumable-chat')),
+      folder,
+      'real-sess-99',
+    );
+    mkdirSync(dirname(transcript), { recursive: true });
     writeFileSync(
-      join(projectsRoot, encodeFolder(folder), 'real-sess-99.jsonl'),
+      transcript,
       JSON.stringify({ type: 'user', message: { role: 'user', content: 'hi' } }) + '\n',
     );
-    const metaStore = createMetaStore(home);
     const events: WireEvent[] = [];
     const sdk = createMockSdkBackend();
     const daemon = new Daemon({
@@ -2310,9 +2315,14 @@ describe('Host ChatRunner', () => {
       });
       const freshChat = await daemon.spawner.spawn({ folder }); // no session id
 
-      mkdirSync(join(projectsRoot, encodeFolder(folder)), { recursive: true });
+      const transcript = chatTranscriptPath(
+        dirname(metaStore.pathFor('resumable-clean')),
+        folder,
+        'sess-resumable',
+      );
+      mkdirSync(dirname(transcript), { recursive: true });
       writeFileSync(
-        join(projectsRoot, encodeFolder(folder), 'sess-resumable.jsonl'),
+        transcript,
         JSON.stringify({ type: 'user', message: { role: 'user', content: 'hi' } }) + '\n',
       );
       metaStore.write({

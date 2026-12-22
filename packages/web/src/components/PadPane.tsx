@@ -8,12 +8,14 @@
 // The editor tells this pane what it holds (`pad:state`) so the Pads list and
 // the sidebar count follow edits at once instead of waiting for their poll.
 
+import { hasOpenedPad, markPadOpened } from '../lib/openedPads.js';
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { MessageSquare, Share2, Trash2 } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { useChatStore } from '@patch/client';
+import { submitChange, useChatStore, useLinkDown } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -29,20 +31,16 @@ import { forwardFrameKey } from '../lib/padFrameKeys.js';
 import { InlineEditText } from './InlineEditText.js';
 import { PadBadge } from './PadsPage.js';
 import { openRef } from '../lib/open.js';
-import { usePadsStore } from '../stores/padsStore.js';
+import { refreshPads, usePad } from '../lib/pads.js';
 import { errorCopy } from '@patch/wire';
 import { registerPadMic } from '../lib/padMic.js';
 import { serverOrigin, serverUrl } from '../lib/serverOrigin.js';
 
 export function PadPane({ padId }: { padId: string }): JSX.Element {
-  const qc = useQueryClient();
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const pushError = useUiStore((s) => s.pushError);
-  const { data: pad, error } = useQuery({
-    queryKey: ['pad', padId],
-    queryFn: () => api.getPad(padId),
-    refetchInterval: 5000,
-  });
+  const { pad, error, refresh: refreshPad } = usePad(padId, 5000);
+  const linkDown = useLinkDown();
   const chatName = useChatStore((s) =>
     pad
       ? s.chats[pad.chatId]?.name === undefined
@@ -56,12 +54,12 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       if (e.source !== frameRef.current?.contentWindow) return;
       const d = e.data as { type?: string; id?: string };
       if (d?.type !== 'pad:state' || d.id !== padId) return;
-      void qc.invalidateQueries({ queryKey: ['pad', padId] });
-      void usePadsStore.getState().refresh();
+      void refreshPad();
+      void refreshPads();
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [padId, qc]);
+  }, [padId, refreshPad]);
 
   // Dictation for the note boxes in the frame (public/editor.js addMic). The
   // frame asks; lib/padDictation records, transcribes and answers with the
@@ -166,7 +164,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
   const share = useMutation({
     mutationFn: (body: { share: 'private' | 'link' | 'public'; rotate?: boolean }) =>
       api.patchPad(padId, body),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['pad', padId] }),
+    onSuccess: () => void refreshPad(),
     onError: (e) => pushError(errorCopy.failed('share'), { detail: e as Error }),
   });
 
@@ -178,14 +176,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
     }
   }
 
-  const rename = useMutation({
-    mutationFn: (name: string) => api.patchPad(padId, { name }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['pad', padId] });
-      void usePadsStore.getState().refresh();
-    },
-    onError: (e) => pushError(errorCopy.failed('rename'), { detail: e as Error }),
-  });
+  const rename = (name: string): void => void submitChange('pad.patch', { id: padId, name });
 
   async function remove(): Promise<void> {
     const ok = await useUiStore.getState().confirm({
@@ -202,13 +193,20 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
       return;
     }
     useLayoutStore.getState().closeWhere((ref) => ref.kind === 'pad' && ref.padId === padId);
-    void usePadsStore.getState().refresh();
+    void refreshPads();
   }
 
-  if (error) {
+  if (pad === undefined && linkDown) {
+    return (
+      <div className="route-error" data-testid="pad-opens-online">
+        Opens when you're back online
+      </div>
+    );
+  }
+  if (pad === undefined && error !== null) {
     return (
       <div className="route-error" data-testid="pad-error">
-        Failed to load this pad: {(error as Error).message}
+        Failed to load this pad: {error}
       </div>
     );
   }
@@ -216,12 +214,13 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
 
   return (
     <main className="pad-pane" data-testid="pad-pane">
+      <NotSentChanges lane={padId} />
       <header className="pad-pane-head">
         <div className="pad-pane-title">
           <h1 className="display">
             <InlineEditText
               value={pad.name}
-              onCommit={(name) => rename.mutate(name)}
+              onCommit={rename}
               className="pad-pane-name"
               editLabel="Rename pad"
               testId="pad-name"
@@ -275,7 +274,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
               className="jobs-control"
               data-testid="pad-share-mode"
               value={pad.share?.mode ?? 'private'}
-              disabled={share.isPending}
+              disabled={share.isPending || linkDown}
               onChange={(e) =>
                 share.mutate({ share: e.target.value as 'private' | 'link' | 'public' })
               }
@@ -308,7 +307,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
                   type="button"
                   className="btn btn-lg"
                   data-testid="pad-share-rotate"
-                  disabled={share.isPending}
+                  disabled={share.isPending || linkDown}
                   onClick={() => share.mutate({ share: 'link', rotate: true })}
                 >
                   New link
@@ -322,6 +321,10 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
         <div className="route-error" data-testid="pad-screens-error">
           This pad's screens could not be read: {pad.screensError}
         </div>
+      ) : linkDown && !hasOpenedPad(padId) ? (
+        <div className="route-error" data-testid="pad-opens-online">
+          Opens when you're back online
+        </div>
       ) : (
         <iframe
           ref={frameRef}
@@ -329,6 +332,9 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
           data-testid="pad-frame"
           aria-label={pad.name}
           src={serverUrl(pad.frameUrl)}
+          onLoad={() => {
+            if (!linkDown) markPadOpened(padId);
+          }}
         />
       )}
     </main>

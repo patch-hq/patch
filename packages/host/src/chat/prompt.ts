@@ -1,6 +1,12 @@
 import { cutAt } from '../textClean.js';
 import type { AttachmentRef, ChatMessageEvent, JobSource } from '@patch/wire';
-import { inboundOf, inboundSource, lineOf, triggerLineOf, type Inbound } from '@patch/wire/rows';
+import {
+  inboundOf,
+  inboundSource,
+  triggerLineOf,
+  userTurnLine,
+  type Inbound,
+} from '@patch/wire/rows';
 import { ATTACHMENT_BLOCK_HEADER, attachmentLine } from '../chatAttachments.js';
 import type { ChatState } from '../chatState.js';
 import { prefixKeepingCommandFirst } from '../leadCommand.js';
@@ -208,15 +214,7 @@ export function inboundOfTurn(req: {
   const content = splitLeadingNotes(req.message).rest;
   const line =
     triggerLineOf(req, content) ??
-    lineOf({
-      type: 'chat.message',
-      chatId: req.chatId,
-      role: 'user',
-      content,
-      seq: 0,
-      origin: 'machine',
-      ...(req.jobTrigger === true ? { jobTrigger: true as const } : {}),
-    });
+    userTurnLine({ content, origin: 'machine', jobTrigger: req.jobTrigger });
   return inboundOf({ kind: 'message', role: 'user', content, ...(line ? { line } : {}) });
 }
 

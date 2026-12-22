@@ -2,7 +2,7 @@
 // tooling, the same on every host — the provider's own knobs, the prompts Patch
 // adds to Claude Code, and Claude Code's settings.json.
 
-import { requirePreferences, saveSettings, usePreference } from '@patch/client';
+import { requirePreferences, saveSettings, usePreference, numberAt } from '@patch/client';
 import type { JSX } from 'react';
 import { useState } from 'react';
 import {
@@ -41,16 +41,6 @@ export function ProviderOwnSettings(): JSX.Element {
       ))}
     </>
   );
-}
-
-/** A dotted path's number in a JSON document, or undefined. */
-function numberAt(doc: unknown, key: string): number | undefined {
-  let at = doc;
-  for (const part of key.split('.')) {
-    if (at === null || typeof at !== 'object') return undefined;
-    at = (at as Record<string, unknown>)[part];
-  }
-  return typeof at === 'number' ? at : undefined;
 }
 
 function ProviderSettingRow({

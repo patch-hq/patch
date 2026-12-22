@@ -51,6 +51,7 @@ function seedChats(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 100,
+      lastActivityAt: 100,
     },
     {
       chatId: 'c-bed',
@@ -64,6 +65,7 @@ function seedChats(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 90,
+      lastActivityAt: 90,
     },
     {
       chatId: 'c-port',
@@ -77,6 +79,7 @@ function seedChats(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 80,
+      lastActivityAt: 80,
     },
   ]);
 }
@@ -303,6 +306,7 @@ describe('MenubarRoute', () => {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 1000 + i,
+      lastActivityAt: 1000 + i,
     }));
     useChatStore.getState().hydrate([
       ...rows,
@@ -318,6 +322,7 @@ describe('MenubarRoute', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 9999,
+        lastActivityAt: 9999,
       },
     ]);
     renderMenubar();
@@ -345,6 +350,7 @@ describe('MenubarRoute', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 500,
+        lastActivityAt: 500,
       },
     ]);
     renderMenubar();
@@ -376,6 +382,7 @@ describe('MenubarRoute', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: now - 1000,
+        lastActivityAt: now - 1000,
       },
       {
         chatId: 'r-min',
@@ -389,6 +396,7 @@ describe('MenubarRoute', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: now - 5 * 60_000,
+        lastActivityAt: now - 5 * 60_000,
       },
       {
         chatId: 'r-hr',
@@ -402,6 +410,7 @@ describe('MenubarRoute', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: now - 5 * 3_600_000,
+        lastActivityAt: now - 5 * 3_600_000,
       },
       {
         chatId: 'r-day',
@@ -415,6 +424,7 @@ describe('MenubarRoute', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: now - 2 * 86_400_000,
+        lastActivityAt: now - 2 * 86_400_000,
       },
     ]);
     renderMenubar();

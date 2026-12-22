@@ -71,7 +71,6 @@ const CLI_ONLY: Record<string, CliEntry> = {
     label: 'Suppress provider-switch warning',
   }),
   'patch-mcp': toggle({ path: 'patchMcpEnabled', label: 'Patch tools server' }),
-  'manager-folder': text({ path: 'managerFolder', label: 'Manager folder' }),
   'voice-app-address': text({ path: 'voiceAppAddress', label: 'Voice app address' }),
   'small-job-models': { kind: 'list', path: 'smallJobModels' },
   ...Object.fromEntries(
@@ -107,20 +106,3 @@ export const CLI_SETTINGS: ReadonlyMap<string, CliEntry> = new Map<string, CliEn
     .map((e): [string, CliEntry] => [NAMES[e.path] ?? kebab(e.path), e]),
   ...Object.entries(CLI_ONLY),
 ]);
-
-/**
- * Names for settings the definition has retired. They keep working until the
- * fields go; deleting this table is the whole of that.
- */
-export const RETIRED_SETTINGS: Record<string, { field: string; kind: 'switch' | 'text' }> = {
-  'auto-resume': { field: 'autoResumeRateLimit', kind: 'switch' },
-  'manager-prompt': { field: 'managerPrompt', kind: 'text' },
-  'manager-voice-prompt': { field: 'managerVoicePrompt', kind: 'text' },
-  'voice-instructions': { field: 'voiceInstructions', kind: 'text' },
-  'voice-relay-handoff-answer': { field: 'voiceRelayHandoffAnswer', kind: 'text' },
-  'voice-direct-call-reply': { field: 'voiceDirectCallReply', kind: 'text' },
-  'voice-relay-chat-reply': { field: 'voiceRelayChatReply', kind: 'text' },
-  'voice-relay-unprompted': { field: 'voiceRelayUnprompted', kind: 'text' },
-  'voice-relay-failure': { field: 'voiceRelayFailure', kind: 'text' },
-  'voice-guest-prompt': { field: 'voiceGuestPrompt', kind: 'text' },
-};

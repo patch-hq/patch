@@ -11,6 +11,7 @@ const row = (chatId: string): ChatRow =>
     status: 'active',
     chatStatus: { state: 'idle', since: 0 },
     lastUpdated: 1,
+    lastActivityAt: 1,
   }) as ChatRow;
 
 const serverRow = (chatId: string) => ({
@@ -25,6 +26,7 @@ const serverRow = (chatId: string) => ({
   pinnedAt: null,
   disabled: false,
   lastUpdated: 2,
+  lastActivityAt: 2,
 });
 
 beforeEach(() => {

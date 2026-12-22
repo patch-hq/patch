@@ -53,7 +53,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ models: [{ id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }] });
   resetHosts();
-  reportHost('home', { hostName: 'laptop', runsManager: true });
+  reportHost('home', { hostName: 'laptop' });
   seedSettings();
   useUiStore.setState({ errors: [] } as never);
 });

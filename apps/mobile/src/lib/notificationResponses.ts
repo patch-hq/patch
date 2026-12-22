@@ -63,9 +63,8 @@ interface PendingRetry {
   /**
    * The push's channel. The Sent / Not sent update replaces the notification,
    * and one posted without a channel lands in Android's fallback channel.
-   * Absent on a retry saved by an older build: those were all message pushes.
    */
-  channelId?: string;
+  channelId: string;
 }
 
 function loadRetryMap(): Record<string, PendingRetry> {
@@ -135,7 +134,9 @@ export async function registerDynamicCategoryIfNeeded(
 const REPRESENTED_KEY = 'represented';
 
 /** The channel a re-presented notification posts to when the push did not name one. */
-const DEFAULT_CHANNEL = 'patch_messages';
+/** The channel an ordinary push is shown on (push.ts creates it; spec/09 § Notification sounds). */
+export const MESSAGES_CHANNEL = 'patch_messages_v2';
+const DEFAULT_CHANNEL = MESSAGES_CHANNEL;
 
 /** A push the app will replace with a copy drawn against the right buttons. */
 export function awaitsRepresentation(data: Record<string, unknown>): boolean {
@@ -229,7 +230,7 @@ async function settle(
   result: NotificationDeliveryResult,
   retry: PendingRetry,
 ): Promise<void> {
-  const channelId = retry.channelId ?? DEFAULT_CHANNEL;
+  const { channelId } = retry;
   const trigger = { channelId };
   if (result === 'sent') {
     clearPendingRetry(identifier);

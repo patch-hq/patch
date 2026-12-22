@@ -2,11 +2,11 @@
 // itself, so there is no Continue to press, and the only buttons are ones that can do something.
 import { describe, it, expect, afterEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import { RateLimitCard } from '../components/RateLimitCard.js';
 import { setActiveWs } from '../api/ws.js';
 import type { OwedLimit } from '@patch/wire';
-import { type ChatRow, useChatStore } from '@patch/client';
+import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 
 function row(over: Partial<ChatRow>): ChatRow {
   useChatStore.getState()._reset();
@@ -23,6 +23,7 @@ function row(over: Partial<ChatRow>): ChatRow {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
     },
@@ -53,5 +54,39 @@ describe('the limit card', () => {
     expect(screen.queryByTestId('rate-limit-countdown')).toBeNull();
     expect(screen.getByTestId('rate-limit-next').textContent).toMatch(/by itself/);
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('a pinned chat offers Automatic and the other account, and its buttons wait for the host after a choice', () => {
+    const sent: unknown[] = [];
+    setActiveWs({ send: (e: unknown) => sent.push(e) } as never);
+    usePreferencesStore.setState({
+      shared: {
+        version: 1,
+        secrets: {
+          claude: ['a', 'b'].map((id) => ({ id, label: id, connected: true })),
+          codex: [],
+          providerKeys: [],
+        },
+        hosts: [],
+      },
+    } as never);
+    render(
+      <MemoryRouter>
+        <RateLimitCard
+          row={row({
+            model: 'claude-sonnet-5',
+            preferredAccountId: 'a',
+            ...limit({ scope: 'week' }),
+          })}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId('rate-limit-headline').textContent).toBe('Weekly limit · a');
+    expect(screen.queryByTestId('rate-limit-account-a')).toBeNull();
+    fireEvent.click(screen.getByTestId('rate-limit-account-auto'));
+    expect(sent).toEqual([
+      { type: 'chat.account_request', chatId: 'c1', preferredAccountId: null },
+    ]);
+    expect(screen.getByTestId('rate-limit-account-b').hasAttribute('disabled')).toBe(true);
   });
 });

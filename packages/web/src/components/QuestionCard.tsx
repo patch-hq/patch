@@ -16,16 +16,14 @@
 //
 // Selections made but not yet sent survive a remount, via
 // `stores/questionDraftStore.ts`. The card is rebuilt far more often than it
-// looks — every chat switch remounts it — and because Send answer is disabled
-// until every question has an answer (spec/14), a card that silently emptied
-// itself could not be submitted at all.
+// looks — every chat switch remounts it — and a card that silently emptied
+// itself would lose answers the user had already given.
 
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   NO_PICKS,
   QUESTION_OTHER_LABEL,
-  allAnswered,
   answersOf,
   picksFromAnswers,
   toggleOther,
@@ -292,7 +290,7 @@ function QuestionForm({
   const requestId = entry.requestId;
   // Selected option labels per question, and the free-text `Other` answer.
   // `otherOn` is separate from the text so an empty `Other` still counts as
-  // chosen-but-unanswered, which is what keeps Submit disabled.
+  // chosen-but-unanswered.
   //
   // SEEDED FROM THE DRAFT STORE, not from empty. This component instance is
   // torn down and rebuilt constantly — switching chats and back, a reload, the
@@ -399,15 +397,15 @@ function QuestionForm({
     options[next]?.focus();
   }
 
-  const complete = allAnswered(questions, picks);
+  const answers = answersOf(questions, picks);
+  const answered = Object.keys(answers).length > 0;
   const toggle = (question: string, label: string, multiSelect: boolean): void =>
     setPicks((prev) => togglePick(prev, question, label, multiSelect));
   const toggleOtherOn = (question: string, multiSelect: boolean): void =>
     setPicks((prev) => toggleOther(prev, question, multiSelect));
 
   function submit(): void {
-    if (!requestId || !complete) return;
-    const answers = answersOf(questions, picks);
+    if (!requestId || !answered) return;
     // Dropped as the answer goes out, not left to the resolution effect above:
     // the send is the moment the draft is spent, and a surface that never sees
     // its own resolution echo must not keep it.
@@ -534,9 +532,9 @@ function QuestionForm({
                   // `⌘↵` is the send key, so it never leaves a stray newline
                   // behind either — prevented whether or not it can send.
                   e.preventDefault();
-                  // `submit()` is guarded on the same `complete` as the Send
+                  // `submit()` is guarded on the same `answered` as the Send
                   // answer button, so the shortcut cannot do what the button is
-                  // disabled from doing: submit a half-answered card.
+                  // disabled from doing: submit a card with no answer at all.
                   submit();
                 }}
               />
@@ -557,7 +555,7 @@ function QuestionForm({
       <Footer
         entry={entry}
         onCancel={onCancel}
-        submit={{ disabled: !complete, onClick: () => submit() }}
+        submit={{ disabled: !answered, onClick: () => submit() }}
       />
     </div>
   );

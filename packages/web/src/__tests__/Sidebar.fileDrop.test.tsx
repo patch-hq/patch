@@ -22,6 +22,7 @@ function chat(chatId: string) {
     pinnedAt: null,
     disabled: false,
     lastUpdated: 1,
+    lastActivityAt: 1,
   };
 }
 

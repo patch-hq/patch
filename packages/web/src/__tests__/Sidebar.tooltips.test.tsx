@@ -6,6 +6,7 @@
 // project" and "Clear selection" beside "unsnooze", "restore", "discard draft".
 // This file pins the resolved case so it can't drift back one control at a time.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
@@ -64,7 +65,7 @@ describe('Sidebar — tooltip copy', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [] });
     useUiStore.getState().setSearchQuery('');
     useUiStore.getState().resolveConfirm(false);

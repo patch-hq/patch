@@ -22,8 +22,8 @@ export const jobsApi = {
       `/api/addresses/${encodeURIComponent(id)}`,
       { method: 'PATCH', body },
     ),
-  deleteJob: (id: string) =>
-    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  deleteJob: (id: string, signal?: AbortSignal) =>
+    request<unknown>(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE', signal }),
   // Webhooks as their own list (spec/08 § Addresses … § Chat access).
   createAddress: (body: import('@patch/wire/jobs').WebhookAddressCreate) =>
     request<{ address: import('@patch/wire/jobs').WebhookAddressView; secret?: string }>(

@@ -237,7 +237,7 @@ export async function addSecondHost(
   patch: Record<string, unknown> = {},
   hostId = 'd2',
 ): Promise<void> {
-  await reportHost(page, { hostName: 'mac', runsManager: false, ...patch }, hostId);
+  await reportHost(page, { hostName: 'mac', ...patch }, hostId);
   await page.evaluate(
     (id) =>
       (window as unknown as { __presenceStore: Store }).__presenceStore

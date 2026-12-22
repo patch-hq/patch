@@ -177,12 +177,6 @@ describe('transcriptCache', () => {
     vi.advanceTimersByTime(1000);
     expect(loadTranscript('drop')).toBeNull();
   });
-
-  it('a prune clears the sync marks an earlier build kept', () => {
-    store().set('patch.transcript.synced.v1', JSON.stringify({ old: 1 }));
-    pruneTranscripts(new Set());
-    expect(store().getString('patch.transcript.synced.v1')).toBeUndefined();
-  });
 });
 
 describe('the tail and the span', () => {

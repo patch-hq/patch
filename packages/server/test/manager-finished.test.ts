@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { SPECIAL_THREAD_IDS, type WireEvent } from '@patch/wire';
+import { HELD_ROWS } from '../src/held-rows.js';
 import type { ChatState } from '../src/chat-state.js';
 import { stateRig } from './helpers/chat-state-rig.js';
 import { createHostFacts } from './support/turn-facts.js';
@@ -52,20 +53,15 @@ describe('ManagerFinishedCollector', () => {
   let hostOnline: boolean;
   let hostTakes: boolean | undefined; // false: the home host has not described itself
   let reported: string[];
-  let told: { message: string; localId: string }[];
 
   function make(over: Partial<ManagerFinishedDeps> = {}): ManagerFinishedCollector {
     return new ManagerFinishedCollector({
       chats,
       settings: () => settings,
-      managerHostId: () => (hostOnline ? 'd1' : undefined),
+      hostOnline: () => hostOnline,
       hostDescribed: () => hostTakes !== false,
       hostName: (id) => (id === 'd1' ? 'Studio Mac' : undefined),
-      deliver: (req) => delivered.push(req),
-      tellManager: (req) => {
-        if (!hostOnline) throw new Error('offline');
-        told.push(req);
-      },
+      deliver: (_host, req) => delivered.push(req),
       reportFailure: (m) => reported.push(m),
       logger,
       now: () => nowMs,
@@ -106,8 +102,15 @@ describe('ManagerFinishedCollector', () => {
     settings = { ...DEFAULT_SETTINGS, managerWake: 'batched', managerWakeIntervalMinutes: 30 };
     nowMs = 1_700_000_000_000;
     reported = [];
-    told = [];
     collector = make();
+    await emit(spawned(SPECIAL_THREAD_IDS.manager));
+  });
+
+  test('the Manager row is read from the roster when many chats have pushed it out of memory', async () => {
+    for (let i = 0; i < HELD_ROWS + 1; i++) await emit(spawned(`filler${i}`));
+    expect(chats.held(SPECIAL_THREAD_IDS.manager)).toBeUndefined();
+    await finish('c1');
+    expect(await collector.sendNow()).toMatchObject({ outcome: 'sent' });
   });
 
   test('off by default', () => {
@@ -265,6 +268,49 @@ describe('ManagerFinishedCollector', () => {
     expect(collector.pendingChats()).toEqual([]);
   });
 
+  test('a chat waiting on the user joins the batch, goal or not', async () => {
+    await emit(spawned('asks'));
+    await emit(state('asks', { activity: 'running', goalSet: goalSet() }));
+    await emit(state('asks', { activity: 'awaiting-permission', goalSet: goalSet() }));
+    expect(collector.pendingChats()).toEqual(['asks']);
+    nowMs += 30 * 60_000;
+    expect(await collector.tick()).toBe(true);
+    expect(ids(0)).toEqual(['asks']);
+  });
+
+  test('a chat waiting on the user is dropped once it is answered and runs again', async () => {
+    await emit(spawned('asks'));
+    await emit(state('asks', { activity: 'running', goalSet: goalSet() }));
+    await emit(state('asks', { activity: 'awaiting-permission', goalSet: goalSet() }));
+    await emit(state('asks', { activity: 'running', goalSet: goalSet() }));
+    expect(collector.pendingChats()).toEqual([]);
+  });
+
+  test('a waiting chat that is snoozed or hidden is still left out', async () => {
+    for (const [id, over] of [
+      ['snoozed', { snoozedUntil: nowMs + 60_000 }],
+      ['hidden', { hidden: true }],
+    ] as const) {
+      await emit(spawned(id));
+      await emit(state(id, { activity: 'running', ...over }));
+      await emit(state(id, { activity: 'awaiting-permission', ...over }));
+    }
+    expect(collector.pendingChats()).toEqual([]);
+  });
+
+  test('a chat already waiting is not said again after a restart or a host blip', async () => {
+    await emit(spawned('asks'));
+    await emit(state('asks', { activity: 'awaiting-permission' }));
+    expect(collector.pendingChats()).toEqual([]);
+    await emit(state('asks', { activity: 'running' }));
+    await emit(state('asks', { activity: 'awaiting-permission' }));
+    await collector.sendNow();
+    await collector.onResult({ runId: 'run-0', delivered: 1 });
+    await emit(state('asks', { chatStatus: { state: 'host_offline', since: 0 } }));
+    await emit(state('asks', { chatStatus: { state: 'waiting_for_user', since: 0 } }));
+    expect(collector.pendingChats()).toEqual([]);
+  });
+
   test('a chat that starts running again before the delivery is dropped', async () => {
     await finish('c1');
     await emit(state('c1', { activity: 'running' }));
@@ -329,7 +375,7 @@ describe('ManagerFinishedCollector', () => {
     collector = make({ path });
     expect(collector.pendingChats()).toEqual(['c1', 'c2']);
     expect(existsSync(`${path}.tmp`)).toBe(false);
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: 3 });
+    expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ version: 4 });
   });
 
   test('an unreadable file is logged and the collector starts empty', async () => {
@@ -430,23 +476,9 @@ describe('ManagerFinishedCollector', () => {
     nowMs += 10 * 60_000;
     expect(await collector.tick()).toBe(true);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({
-      version: 3,
+      version: 4,
       windowStartedAt: null,
     });
-  });
-
-  test('a file from the first release loads: its chats and their clock are kept', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'mf-')), 'manager-finished.json');
-    await emit(spawned('c1'));
-    writeFileSync(
-      path,
-      JSON.stringify({ version: 1, pending: ['c1'], lastDeliveryAt: nowMs - 25 * 60_000 }),
-    );
-    collector = make({ path });
-    expect(collector.pendingChats()).toEqual(['c1']);
-    expect(await collector.tick()).toBe(false);
-    nowMs += 5 * 60_000;
-    expect(await collector.tick()).toBe(true);
   });
 
   test('a home host that has not described itself yet is waited for, silently', async () => {
@@ -473,100 +505,6 @@ describe('ManagerFinishedCollector', () => {
       waiting: 1,
       sending: 0,
       lastSent: { at: nowMs, chats: 2 },
-    });
-  });
-
-  describe('moved on: the user writes to a chat the Manager was told finished', () => {
-    async function tellManagerAbout(chatId: string): Promise<void> {
-      settings = { ...settings, managerWake: 'each', timezone: 'Europe/London' };
-      await finish(chatId, { name: 'WhatsApp bridge' });
-      await collector.onResult({ runId: 'run-0', delivered: 1 });
-    }
-
-    test('the Manager is sent one visible turn naming the chat and when the user wrote', async () => {
-      await tellManagerAbout('c1');
-      nowMs += 12 * 60_000;
-      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
-      expect(told).toEqual([]);
-      await collector.tick();
-      expect(told).toHaveLength(1);
-      expect(told[0]!.message).toContain('Moved on · "WhatsApp bridge"');
-      expect(told[0]!.message).toContain('the user wrote to it at');
-      expect(told[0]!.message).toContain('(chat c1)');
-      await emit(state('c1', { activity: 'idle', lastUserActivity: nowMs + 1 }));
-      await collector.tick();
-      expect(told).toHaveLength(1);
-    });
-
-    test('a chat run again by something other than the user is not news', async () => {
-      await tellManagerAbout('c1');
-      const before = nowMs - 60_000;
-      nowMs += 5 * 60_000;
-      await emit(state('c1', { activity: 'running', lastUserActivity: before }));
-      await collector.tick();
-      expect(told).toEqual([]);
-    });
-
-    test('a host that does not say when the user last wrote sends nothing', async () => {
-      await tellManagerAbout('c1');
-      nowMs += 5 * 60_000;
-      await emit(state('c1', { activity: 'running', lastUpdated: nowMs }));
-      await collector.tick();
-      expect(told).toEqual([]);
-    });
-
-    test('a chat never delivered is not watched', async () => {
-      await emit(spawned('c2'));
-      await emit(state('c2', { activity: 'running', lastUserActivity: nowMs + 1 }));
-      await collector.tick();
-      expect(told).toEqual([]);
-    });
-
-    test('kept while the home host is offline, sent when it is back', async () => {
-      await tellManagerAbout('c1');
-      hostOnline = false;
-      nowMs += 60_000;
-      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
-      await collector.tick();
-      expect(told).toEqual([]);
-      hostOnline = true;
-      await collector.tick();
-      expect(told).toHaveLength(1);
-    });
-
-    test('what the Manager was told survives a restart', async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'mf-told-'));
-      const path = join(dir, 'manager-finished.json');
-      collector = make({ path });
-      await tellManagerAbout('c1');
-      collector = make({ path });
-      nowMs += 60_000;
-      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
-      await collector.tick();
-      expect(told).toHaveLength(1);
-    });
-
-    test('no account time zone: kept and said in the log, the tick does not throw', async () => {
-      await tellManagerAbout('c1');
-      settings = { ...settings, timezone: '' };
-      nowMs += 60_000;
-      await emit(state('c1', { activity: 'running', lastUserActivity: nowMs }));
-      await expect(collector.tick()).resolves.toBeDefined();
-      expect(told).toEqual([]);
-      settings = { ...settings, timezone: 'Europe/London' };
-      await collector.tick();
-      expect(told).toHaveLength(1);
-    });
-
-    test('a version 2 file still loads', async () => {
-      const dir = mkdtempSync(join(tmpdir(), 'mf-v2-'));
-      const path = join(dir, 'manager-finished.json');
-      writeFileSync(
-        path,
-        JSON.stringify({ version: 2, pending: ['c9'], windowStartedAt: nowMs, lastSent: null }),
-      );
-      collector = make({ path });
-      expect(collector.pendingChats()).toEqual(['c9']);
     });
   });
 });

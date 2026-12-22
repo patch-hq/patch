@@ -1,12 +1,13 @@
+import { api as sharedApi } from '@patch/client';
 // spec/04 § Snooze / spec/14 § Chat lifecycle → Snooze: a snoozed chat still
 // OPENS normally (snooze changes only where the chat is listed, not whether it
 // works), with a banner naming its wake time and an Unsnooze control.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import type { MockInstance } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { api } from '../api/rest.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -18,7 +19,6 @@ vi.mock('../api/rest.js', () => ({
     markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
     getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
     getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-    snoozeChat: vi.fn(async () => undefined),
   },
 }));
 
@@ -38,6 +38,7 @@ function seed(snoozedUntil: number | null): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       snoozedUntil,
     },
   ]);
@@ -53,6 +54,8 @@ function renderChat(): ReturnType<typeof render> {
   );
 }
 
+let snooze: MockInstance<(typeof sharedApi)['snoozeChat']>;
+
 describe('ChatRoute — snoozed chat panel', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
@@ -60,9 +63,7 @@ describe('ChatRoute — snoozed chat panel', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
-    vi.mocked(api.snoozeChat)
-      .mockReset()
-      .mockResolvedValue(undefined as never);
+    snooze = vi.spyOn(sharedApi, 'snoozeChat').mockResolvedValue(undefined as never);
     vi.spyOn(Date, 'now').mockReturnValue(NOW);
   });
   afterEach(() => {
@@ -84,16 +85,7 @@ describe('ChatRoute — snoozed chat panel', () => {
     seed(NOW + 3_600_000);
     renderChat();
     fireEvent.click(screen.getByTestId('unsnooze-banner-btn'));
-    await waitFor(() => expect(api.snoozeChat).toHaveBeenCalledWith('c1', null));
-  });
-
-  it('a failed unsnooze toasts', async () => {
-    vi.mocked(api.snoozeChat).mockRejectedValue(new Error('nope') as never);
-    seed(NOW + 3_600_000);
-    renderChat();
-    fireEvent.click(screen.getByTestId('unsnooze-banner-btn'));
-    await waitFor(() => expect(useUiStore.getState().errors.length).toBe(1));
-    expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBe(NOW + 3_600_000);
+    await waitFor(() => expect(snooze.mock.lastCall?.slice(0, 2)).toEqual(['c1', null]));
   });
 
   it('a chat whose snooze has lapsed shows no banner', () => {

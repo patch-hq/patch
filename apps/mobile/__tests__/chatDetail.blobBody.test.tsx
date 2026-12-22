@@ -125,7 +125,7 @@ describe('a blob-backed tool result', () => {
       'fetch',
       vi.fn().mockResolvedValue({
         ok: false,
-        status: 503,
+        status: 500,
         text: async () => '',
         headers: new Headers(),
       }),

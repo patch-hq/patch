@@ -60,7 +60,6 @@ test('host_offline: one banner naming the host, the row says it, the icon beats 
   await expect(banner).toContainText('is offline');
   await expect(banner).toContainText('Last seen 16:41');
   await expect(page.getByTestId('row-status-thread_manager')).toHaveCount(0); // special row keeps its look
-  await expect(page.getByTestId('daemon-offline-banner')).toHaveCount(0); // presence says online
 });
 
 test('host_restarting: updating banner', async ({ page }) => {

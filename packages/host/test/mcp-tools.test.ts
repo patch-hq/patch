@@ -192,6 +192,8 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_end_call',
         'patch_experimental_list',
         'patch_experimental_set',
+        'patch_hosts',
+        'patch_manager',
         'patch_switch_call',
         'patch_play_audio',
         'patch_doc_convert',

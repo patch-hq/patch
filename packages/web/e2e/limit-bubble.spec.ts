@@ -63,6 +63,7 @@ async function park(
         },
         folder: row.folder,
         lastUpdated: Date.now(),
+        lastActivityAt: Date.now(),
         permissionMode: 'bypassPermissions',
       });
     },
@@ -83,7 +84,9 @@ test.describe('the limit bubble', () => {
     });
 
     const bubble = page.getByTestId('rate-limit-bar');
-    await expect(page.getByTestId('rate-limit-headline')).toHaveText('Session limit · Default');
+    await expect(page.getByTestId('rate-limit-headline')).toHaveText(
+      'Session limit · every account',
+    );
     // The headline that started this. It must not come back.
     await expect(bubble).not.toContainText(/extra usage limit/i);
   });

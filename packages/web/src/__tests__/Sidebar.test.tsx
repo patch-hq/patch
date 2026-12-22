@@ -1,3 +1,5 @@
+import { useChatIndexError } from '../lib/chatIndex.js';
+import { useListViewStore } from '@patch/client';
 import { serverRead } from '@patch/client/testing';
 import { focusChat } from './helpers/focusChat.js';
 import { useSidebarStore } from '../stores/sidebarStore.js';
@@ -76,6 +78,7 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
     pinnedAt: null,
     disabled: false,
     lastUpdated: Date.now(),
+    lastActivityAt: Date.now(),
     lastUserActivity: Date.now(),
     jobId: null,
     model: null,
@@ -88,8 +91,9 @@ function rowFixture(overrides: Partial<ChatRow> = {}): RowFixture {
   // onto `lastUserActivity` by default keeps every recency-ordered fixture
   // sorting the way it always did; a test about the two diverging sets
   // `lastUserActivity` explicitly, which wins over the mirror.
-  if (overrides.lastUpdated !== undefined && overrides.lastUserActivity === undefined) {
-    merged.lastUserActivity = overrides.lastUpdated;
+  if (overrides.lastUpdated !== undefined) {
+    if (overrides.lastUserActivity === undefined) merged.lastUserActivity = overrides.lastUpdated;
+    if (overrides.lastActivityAt === undefined) merged.lastActivityAt = overrides.lastUpdated;
   }
   return merged;
 }
@@ -157,7 +161,7 @@ describe('Sidebar', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.setState({ hostOnline: true });
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ toolsPanelChatId: null });
     useUiStore.getState().setSearchQuery('');
     useUiStore.setState({ errors: [] });
@@ -358,6 +362,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -384,6 +389,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -408,6 +414,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         goalSet: goalSetOf('Ship the release by Friday'),
       },
       {
@@ -422,6 +429,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -443,6 +451,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         goalSet: goalSetOf('Ship it'),
       },
     ]);
@@ -464,6 +473,7 @@ describe('Sidebar', () => {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 1,
+      lastActivityAt: 1,
     };
     useChatStore.getState().hydrate([
       { ...base, chatId: 'c-work', name: 'a', goalSet: goalSetOf('Ship it') },
@@ -491,6 +501,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -502,6 +513,9 @@ describe('Sidebar', () => {
     expect(call.textContent?.trim()).toBe('');
     expect(mic.closest('.sb-manager')).toContainElement(call);
     expect(screen.queryByTestId('row-handsfree')).toBeNull();
+    act(() => usePresenceStore.getState().setConnection('reconnecting'));
+    expect(call).toBeDisabled();
+    expect(call.getAttribute('title')).toBe('Calls need a connection');
   });
 
   // Plain chat rows get no Call control — calls on an ordinary chat happen by
@@ -529,6 +543,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
       rowFixture({ chatId: 'other-chat', folder: '/home/tom/projects/foo' }),
     ]);
@@ -568,6 +583,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -618,6 +634,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -639,6 +656,7 @@ describe('Sidebar', () => {
         pinnedAt: 100,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
       {
         chatId: 'r1',
@@ -652,6 +670,7 @@ describe('Sidebar', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -770,12 +789,14 @@ describe('Sidebar', () => {
         chatId: 'idle2',
         folder: '~/wk',
         lastUpdated: 300,
+        lastActivityAt: 300,
         chatStatus: { state: 'idle', since: 0 },
       }),
       rowFixture({
         chatId: 'work2',
         folder: '~/wk',
         lastUpdated: 1,
+        lastActivityAt: 1,
         chatStatus: { state: 'running', since: 0 },
       }),
     ]);
@@ -795,12 +816,14 @@ describe('Sidebar', () => {
         chatId: 'idle1',
         folder: '~/proj',
         lastUpdated: 300,
+        lastActivityAt: 300,
         chatStatus: { state: 'idle', since: 0 },
       }),
       rowFixture({
         chatId: 'work1',
         folder: '~/proj',
         lastUpdated: 1,
+        lastActivityAt: 1,
         chatStatus: { state: 'running', since: 0 },
       }),
     ]);
@@ -1024,33 +1047,6 @@ describe('Sidebar', () => {
     expect(nav.querySelector('a[href="/app/settings"]')).toBeTruthy();
   });
 
-  it('archive button archives an active chat and toasts on API failure', async () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'arch1', folder: '~/proj' })]);
-    vi.spyOn(api, 'archiveChat').mockRejectedValueOnce(new Error('offline'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archive-btn-arch1'));
-    await waitFor(() => {
-      expect(api.archiveChat).toHaveBeenCalled();
-    });
-    await waitFor(() => {
-      expect(useUiStore.getState().errors[0]?.message).toContain('Archive failed');
-    });
-    expect(useChatStore.getState().chats['arch1']?.status).toBe('active');
-  });
-
-  it('archive of a ghost row the server does not know (404) drops the row instead of reverting', async () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'ghost1', folder: '~/proj' })]);
-    vi.spyOn(api, 'archiveChat').mockRejectedValueOnce(
-      new ApiError(404, 'chat not found: ghost1', { error: 'chat not found: ghost1' }),
-    );
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('archive-btn-ghost1'));
-    await waitFor(() => {
-      expect(useChatStore.getState().chats['ghost1']).toBeUndefined();
-    });
-    expect(useUiStore.getState().errors).toHaveLength(0);
-  });
-
   it('archive-project archives every chat in the folder (after confirming the custom modal)', async () => {
     useChatStore
       .getState()
@@ -1058,7 +1054,7 @@ describe('Sidebar', () => {
         rowFixture({ chatId: 'p1', folder: '/home/tom/projects/portfolio', lastUpdated: 2 }),
         rowFixture({ chatId: 'p2', folder: '/home/tom/projects/portfolio', lastUpdated: 1 }),
       ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     const confirmSpy = vi.spyOn(window, 'confirm');
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/portfolio'));
@@ -1067,32 +1063,10 @@ describe('Sidebar', () => {
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     // Each chat fires the REST archive; the server shows the result.
     await vi.waitFor(() => {
-      expect(archiveSpy).toHaveBeenCalledWith('p1', true);
+      expect(archiveSpy).toHaveBeenCalledWith('p1', true, expect.anything());
     });
-    expect(archiveSpy).toHaveBeenCalledWith('p2', true);
+    expect(archiveSpy).toHaveBeenCalledWith('p2', true, expect.anything());
     confirmSpy.mockRestore();
-  });
-
-  it('archiving a project says what it cancelled, not that it failed', async () => {
-    useChatStore
-      .getState()
-      .hydrate([rowFixture({ chatId: 'w1', folder: '/home/tom/projects/portfolio' })]);
-    vi.spyOn(api, 'archiveChat').mockResolvedValue({
-      ok: true,
-      cancelled: { turn: false, wake: null, goal: null, watches: 1, agents: 0 },
-    });
-    useUiStore.setState({ errors: [] });
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/portfolio'));
-    fireEvent.click(await screen.findByTestId('confirm-ok'));
-    await vi.waitFor(() => {
-      expect(useUiStore.getState().errors).toHaveLength(1);
-    });
-    expect(useUiStore.getState().errors[0]).toMatchObject({
-      level: 'ok',
-      message: 'Archived',
-      detail: 'Cancelled 1 running watch.',
-    });
   });
 
   it('a folder header + button starts a new chat preselected to that folder', () => {
@@ -1115,7 +1089,7 @@ describe('Sidebar', () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'q1', folder: '/home/tom/projects/keep' })]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/keep'));
     fireEvent.click(await screen.findByTestId('confirm-cancel'));
@@ -1149,12 +1123,14 @@ describe('Sidebar', () => {
         pinnedAt: 5,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       }),
       rowFixture({
         chatId: 'a3',
         folder: '/home/tom/projects/all',
         snoozedUntil: Date.now() + 60_000,
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
     ]);
     // The server knows of chats this window never loaded.
@@ -1187,23 +1163,25 @@ describe('Sidebar', () => {
         pinnedAt: 5,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       }),
       rowFixture({
         chatId: 'b3',
         folder: '/home/tom/projects/narrow',
         snoozedUntil: Date.now() + 60_000,
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
     ]);
-    const archiveSpy = vi.spyOn(api, 'archiveChat').mockResolvedValue({ ok: true });
+    const archiveSpy = vi.spyOn(clientApi, 'archiveChat').mockResolvedValue({ ok: true });
     renderInRouter();
     fireEvent.click(screen.getByTestId('folder-archive-/home/tom/projects/narrow'));
     fireEvent.click(await screen.findByTestId('confirm-ok'));
     await vi.waitFor(() => {
-      expect(archiveSpy).toHaveBeenCalledWith('b1', true);
+      expect(archiveSpy).toHaveBeenCalledWith('b1', true, expect.anything());
     });
-    expect(archiveSpy).not.toHaveBeenCalledWith('b2', true);
-    expect(archiveSpy).not.toHaveBeenCalledWith('b3', true);
+    expect(archiveSpy).not.toHaveBeenCalledWith('b2', true, expect.anything());
+    expect(archiveSpy).not.toHaveBeenCalledWith('b3', true, expect.anything());
   });
 
   it('archive-all-in-project asks again with the new count when the project changed', async () => {
@@ -1283,17 +1261,20 @@ describe('Sidebar', () => {
         pinnedAt: 5,
         disabled: false,
         lastUpdated: 2,
+        lastActivityAt: 2,
       }),
       rowFixture({
         chatId: 's3',
         folder: '/home/tom/projects/snz',
         snoozedUntil: Date.now() + 60_000,
         lastUpdated: 1,
+        lastActivityAt: 1,
       }),
       rowFixture({
         chatId: SPECIAL_THREAD_IDS.manager,
         folder: '/home/tom/projects/snz',
         lastUpdated: 4,
+        lastActivityAt: 4,
       }),
     ]);
     const snoozeSpy = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
@@ -1301,36 +1282,19 @@ describe('Sidebar', () => {
     fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/snz'));
     fireEvent.click(screen.getByTestId('snooze-sheet-preset-30-minutes'));
     const expected = Date.now() + 30 * 60_000;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(snoozeSpy).toHaveBeenCalledTimes(3);
     // One set id for the whole project, so its Back state clears together.
     const setIds = snoozeSpy.mock.calls.map((c) => c[2]);
     expect(setIds[0]).toEqual(expect.any(String));
     expect(new Set(setIds).size).toBe(1);
-    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0]);
-    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0]);
-    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0]);
+    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0], expect.anything());
+    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0], expect.anything());
+    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0], expect.anything());
     expect(snoozeSpy.mock.calls.map((c) => c[0])).not.toContain(SPECIAL_THREAD_IDS.manager);
     vi.useRealTimers();
-  });
-
-  it('whole-project snooze toasts the chat that failed', async () => {
-    useChatStore
-      .getState()
-      .hydrate([
-        rowFixture({ chatId: 't1', folder: '/home/tom/projects/fail-snz', lastUpdated: 2 }),
-        rowFixture({ chatId: 't2', folder: '/home/tom/projects/fail-snz', lastUpdated: 1 }),
-      ]);
-    vi.spyOn(clientApi, 'snoozeChat').mockImplementation((chatId: string) =>
-      chatId === 't2' ? Promise.reject(new Error('offline')) : Promise.resolve(undefined as never),
-    );
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/fail-snz'));
-    fireEvent.click(await screen.findByTestId('snooze-sheet-preset-1-hour'));
-    await vi.waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => e.level === 'error')).toBe(true);
-    });
-    expect(useUiStore.getState().errors.find((e) => e.level === 'error')?.message).toContain(
-      'Snooze failed',
-    );
   });
 
   it('has no whole-project snooze control on the nameless-folder header', () => {
@@ -1433,12 +1397,12 @@ describe('Sidebar', () => {
     useChatStore
       .getState()
       .hydrate([rowFixture({ chatId: 'topin', folder: '~/proj', pinned: false })]);
-    const spy = vi.spyOn(api, 'pinChat').mockResolvedValue(undefined as never);
+    const spy = vi.spyOn(clientApi, 'pinChat').mockResolvedValue(undefined as never);
     renderInRouter();
     // Not pinned yet → no Pinned section.
     expect(screen.queryByTestId('pinned-section')).not.toBeInTheDocument();
     fireEvent.click(screen.getByTestId('pin-btn-topin'));
-    expect(spy).toHaveBeenCalledWith('topin', true);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith('topin', true, expect.anything()));
     act(() => useChatStore.getState().patchRow('topin', { pinned: true, pinnedAt: 1 }));
     // The now-pinned row shows in the Pinned section.
     await waitFor(() => {
@@ -1446,17 +1410,6 @@ describe('Sidebar', () => {
     });
     expect(screen.getByTestId('pin-btn-topin').className).toContain('is-pinned');
     spy.mockRestore();
-  });
-
-  it('sidebar pin toasts when the REST call fails', async () => {
-    useChatStore.getState().hydrate([rowFixture({ chatId: 'pinfail', folder: '~/proj' })]);
-    vi.spyOn(api, 'pinChat').mockRejectedValueOnce(new Error('offline'));
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('pin-btn-pinfail'));
-    await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => e.message.includes('Pin failed'))).toBe(true);
-    });
-    expect(useChatStore.getState().chats['pinfail']?.pinned).toBe(false);
   });
 
   it('the pin control does not appear on the special Manager row', () => {
@@ -1473,6 +1426,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -1722,12 +1676,14 @@ describe('Sidebar', () => {
         folder: '~/pa',
         lastUserActivity: 200,
         lastUpdated: 100,
+        lastActivityAt: 100,
       }),
       rowFixture({
         chatId: 'att-second',
         folder: '~/pa',
         lastUserActivity: 100,
         lastUpdated: 200,
+        lastActivityAt: 200,
       }),
     ]);
     renderInRouter();
@@ -1749,6 +1705,7 @@ describe('Sidebar', () => {
           folder: '~/pa',
           lastUserActivity: 100,
           lastUpdated: 300,
+          lastActivityAt: 300,
         }),
       ]);
     });
@@ -1885,12 +1842,43 @@ describe('Sidebar', () => {
         permissionMode: 'bypassPermissions',
         folder: '~/rf',
         lastUpdated: Date.now() + 1000,
+        lastActivityAt: Date.now() + 1000,
       }),
     );
     // It leaves the queue rather than sticking as the last row, and the queue
     // is now genuinely empty.
     expect(screen.queryByTestId('chat-row-reply-a')).not.toBeInTheDocument();
     expect(screen.getByTestId('attention-empty')).toBeInTheDocument();
+  });
+
+  it('the Ready view keeps the chat in view after a reply sets it working, until another chat opens', () => {
+    window.localStorage.clear();
+    useChatStore
+      .getState()
+      .hydrate([
+        rowFixture({ chatId: 'ready-a', hostId: 'd1', name: 'a', folder: '~/rd' }),
+        rowFixture({ chatId: 'ready-b', hostId: 'd1', name: 'b', folder: '~/rd' }),
+      ]);
+    renderInRouter();
+    fireEvent.click(screen.getByTestId('sidebar-view-trigger'));
+    fireEvent.click(screen.getByTestId('sidebar-view-option-ready'));
+    act(() => attend('ready-a'));
+
+    act(() =>
+      useChatStore.getState().applyEvent({
+        type: 'chat.state',
+        chatId: 'ready-a',
+        chatStatus: { state: 'running', since: 0 },
+        status: 'active',
+        permissionMode: 'bypassPermissions',
+        folder: '~/rd',
+        lastUpdated: Date.now() + 1000,
+      }),
+    );
+    expect(screen.getByTestId('chat-row-ready-a')).toBeInTheDocument();
+
+    act(() => attend('ready-b'));
+    expect(screen.queryByTestId('chat-row-ready-a')).not.toBeInTheDocument();
   });
 
   it('needs-attention mode hides the other-chats sections (Archived, Deleted)', () => {
@@ -1926,6 +1914,7 @@ describe('Sidebar', () => {
         pinnedAt: 50,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
       },
     ]);
     renderInRouter();
@@ -1960,6 +1949,7 @@ describe('Sidebar', () => {
           since: 0,
         },
         lastUpdated: Date.now() + 1000,
+        lastActivityAt: Date.now() + 1000,
         statusSummary: summary,
         statusKind: kind,
         statusDeclared: declared,
@@ -2103,7 +2093,7 @@ describe('Sidebar', () => {
       fireEvent.click(screen.getByTestId('list-options-trigger'));
       fireEvent.click(screen.getByTestId(`sidebar-grouping-${value}`));
     };
-    afterEach(() => useUiStore.setState({ grouping: 'project' }));
+    afterEach(() => useListViewStore.setState({ grouping: 'project' }));
 
     it('lists status headings with the project on each row, and collapses', () => {
       useChatStore.getState().hydrate([
@@ -2167,5 +2157,20 @@ describe('Sidebar', () => {
       expect(badge.parentElement).toBe(toggle.parentElement);
       expect(toggle.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
+  });
+});
+
+describe('Sidebar when the server refuses the chat list', () => {
+  it('says why and offers Retry, never a skeleton forever', async () => {
+    useChatStore.getState()._reset();
+    useChatIndexError.setState({ message: 'HTTP 500' });
+    const list = vi.spyOn(api, 'listChats').mockResolvedValue({ chats: [] } as never);
+    renderInRouter();
+    expect(screen.queryByTestId('sidebar-skeleton')).toBeNull();
+    expect(screen.getByTestId('sidebar-error')).toHaveTextContent('HTTP 500');
+    fireEvent.click(screen.getByTestId('sidebar-retry'));
+    await waitFor(() => expect(list).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId('sidebar-error')).toBeNull());
+    useChatIndexError.setState({ message: null });
   });
 });

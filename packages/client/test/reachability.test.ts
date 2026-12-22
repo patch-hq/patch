@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { diagnoseReachability, usePresenceStore, type ReachProbes } from '../src/index.js';
+import {
+  diagnoseReachability,
+  probeErrorFailure,
+  probeStatusFailure,
+  usePresenceStore,
+  type ReachProbes,
+} from '../src/index.js';
 
 const host = (online: boolean, lastSeenAt: number | null, name: string) =>
   ({
@@ -101,5 +107,31 @@ describe('reachability', () => {
       reason: 'HTTP 500',
       fix: 'wait',
     });
+  });
+});
+
+describe('why the server did not answer', () => {
+  it('says a proxy’s gateway errors mean the server is down, and other statuses plainly', () => {
+    for (const status of [502, 503, 504])
+      expect(probeStatusFailure(status).reason).toBe(
+        `the proxy in front of Patch says the server is down (HTTP ${status})`,
+      );
+    expect(probeStatusFailure(500)).toEqual({ ok: false, reason: 'the server answered HTTP 500' });
+  });
+
+  it('names a failed address lookup, a refusal, a timeout and a TLS failure', () => {
+    const reason = (m: string, name = 'Error'): string =>
+      probeErrorFailure(Object.assign(new Error(m), { name })).reason;
+    expect(reason('getaddrinfo ENOTFOUND patch.example')).toMatch(/looked up \(DNS\)/);
+    expect(reason('connect ECONNREFUSED 10.0.0.1:443')).toBe('the server refused the connection');
+    expect(reason('The operation timed out', 'TimeoutError')).toBe(
+      'the server did not answer in time',
+    );
+    expect(reason('SSL handshake failed')).toMatch(/\(TLS\)/);
+  });
+
+  it('gives the error’s own words when nothing matches', () => {
+    expect(probeErrorFailure(new Error('weird'))).toMatchObject({ reason: 'weird' });
+    expect(probeErrorFailure('plain')).toMatchObject({ reason: 'plain' });
   });
 });

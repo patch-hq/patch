@@ -6,7 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import pino from 'pino';
 import { sanitizeRecurrenceRule, makeRecurrenceTranslator } from '../src/recurrenceTranslate.js';
-import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
+import type { RunOnAccountWithCredit } from '../src/accounts/oneShots.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import type { OAuthCheckResult } from '../src/hostOptions.js';
 import { withSessions } from './support/sessions.js';

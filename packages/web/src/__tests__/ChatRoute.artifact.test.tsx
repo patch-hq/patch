@@ -33,6 +33,7 @@ const artifact = (chatId: string): WireEvent => ({
   title: 'Bristol bus times',
   url: `/api/chats/${chatId}/artifact/abc123`,
   path: 'out/buses.html',
+  ref: { kind: 'artifact', chatId, artifactId: 'abc123' },
   updatedAt: 1_700_000_000_000,
   seq: 4,
 });

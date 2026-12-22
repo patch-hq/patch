@@ -129,6 +129,15 @@ export class NumberedLog<T extends { position: number }> {
     return item;
   }
 
+  /** Put `item` where the owed entry at its position was; the line it adds replaces the old one on reload. Throws if it cannot be written. */
+  replace(item: T): void {
+    const at = this.owed.findIndex((o) => o.position === item.position);
+    if (at < 0) throw new Error(`numbered log: nothing owed at position ${item.position}`);
+    this.write(`${JSON.stringify({ p: item.position, ...this.opts.toLine(item) })}\n`, true);
+    this.owed[at] = item;
+    this.deadLines += 1;
+  }
+
   /** Everything up to `through` is acknowledged. Returns how many entries that dropped. */
   ack(through: number): number {
     if (through <= this.acked) return 0;

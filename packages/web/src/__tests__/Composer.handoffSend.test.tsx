@@ -23,6 +23,7 @@ function mount(chatStatus: Record<string, unknown>, text: string): HTMLElement {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   render(

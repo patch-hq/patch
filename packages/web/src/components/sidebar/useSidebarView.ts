@@ -1,4 +1,5 @@
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { useChatList } from '../../lib/chatRows.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   applyFrozenOrder,
@@ -13,14 +14,15 @@ import {
 } from '../../lib/chatGroups.js';
 import {
   groupByStatus,
+  listFilterParts,
   matchesStateFilter,
+  useListViewStore,
   type SidebarGrouping,
   type StatusGroup,
 } from '@patch/client';
 import {
   isRunning,
   needsAttention,
-  useChatList,
   useChatStore,
   useTasksStore,
   type ChatRow,
@@ -67,8 +69,8 @@ function useHeldGroups(): {
   releaseOrder: () => void;
 } {
   const chats = useChatList();
-  const chatSort = useUiStore((s) => s.chatSort);
-  const groupSort = useUiStore((s) => s.groupSort);
+  const chatSort = useListViewStore((s) => s.chatSort);
+  const groupSort = useListViewStore((s) => s.groupSort);
   const manualOrder = useUiStore((s) => s.manualOrder);
   const folderOrder = useUiStore((s) => s.folderOrder);
   const fresh = useMemo(
@@ -103,30 +105,28 @@ function useHeldGroups(): {
 /**
  * What the list shows: the state filter first (it works with or without
  * needs-attention mode), then needs-attention mode, which keeps `done` and
- * `permission` chats in the queue's own stable order. The chat in view is kept
- * even once reading it drops it from the queue, until a reply hands it back to
- * the agent, so the row never vanishes under the pointer.
+ * `permission` chats in the queue's own stable order. So the row never vanishes
+ * under the pointer, a state filter keeps the chat in view for as long as it is
+ * in view, and the queue keeps it until a reply hands it back to the agent.
  */
 function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: boolean } {
-  const attentionOnly = useUiStore((s) => s.attentionOnly);
-  const stateFilter = useUiStore((s) => s.stateFilter);
+  const { attentionOnly, stateFilter } = listFilterParts(useListViewStore((s) => s.filter));
   const activeChatId = useFocusedChatId();
   const activeIsWorking = useChatStore(
     (s) => activeChatId !== null && isRunning(s.chats[activeChatId]),
   );
   const heldChatId = activeIsWorking ? null : activeChatId;
   const view = useMemo(() => {
+    const inState = (c: ChatRow): boolean =>
+      matchesStateFilter(c, stateFilter) || c.chatId === activeChatId;
     const stateFiltered =
       stateFilter === 'all'
         ? grouped
         : {
             ...grouped,
-            pinned: grouped.pinned.filter((c) => matchesStateFilter(c, stateFilter)),
+            pinned: grouped.pinned.filter(inState),
             folders: grouped.folders
-              .map((g) => ({
-                ...g,
-                rows: g.rows.filter((c) => matchesStateFilter(c, stateFilter)),
-              }))
+              .map((g) => ({ ...g, rows: g.rows.filter(inState) }))
               .filter((f) => f.rows.length > 0),
           };
     if (!attentionOnly) return stateFiltered;
@@ -138,7 +138,7 @@ function useFilteredView(grouped: Grouped): { view: Grouped; attentionOnly: bool
         .map((g) => ({ ...g, rows: sortAttentionQueue(g.rows.filter(matches)) }))
         .filter((f) => f.rows.length > 0),
     };
-  }, [grouped, attentionOnly, heldChatId, stateFilter]);
+  }, [grouped, attentionOnly, activeChatId, heldChatId, stateFilter]);
   return { view, attentionOnly };
 }
 
@@ -152,10 +152,10 @@ export function useSidebarView(searching: boolean): SidebarModel {
   const { view, attentionOnly } = useFilteredView(grouped);
   const tasksOn = useExperimental('experimentalTasks');
   const grouping = effectiveGrouping(
-    useUiStore((s) => s.grouping),
+    useListViewStore((s) => s.grouping),
     tasksOn,
   );
-  const stateFilter = useUiStore((s) => s.stateFilter);
+  const filtering = useListViewStore((s) => s.filter !== 'all');
   const folded = useUiStore((s) => s.collapsedFolders);
   const taskAreas = useTasksStore((s) => s.areas);
   const taskList = useTasksStore((s) => s.tasks);
@@ -165,8 +165,8 @@ export function useSidebarView(searching: boolean): SidebarModel {
   // not read as the filter missing it.
   const soleProject = view.folders.length <= 1;
   const collapsed = useMemo(
-    () => (attentionOnly || stateFilter !== 'all' || soleProject ? [] : folded),
-    [attentionOnly, stateFilter, folded, soleProject],
+    () => (filtering || soleProject ? [] : folded),
+    [filtering, folded, soleProject],
   );
 
   const statusGroups = useMemo(

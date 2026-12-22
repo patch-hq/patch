@@ -21,6 +21,7 @@ const ENTRY: RowInput = {
   pinned: false,
   pinnedAt: null,
   lastUpdated: 10,
+  lastActivityAt: 10,
   pendingWake: null,
   snoozedUntil: null,
 };
@@ -61,6 +62,7 @@ describe('hydrate after live frames', () => {
       chatStatus: { state: 'running', since: 0 },
       permissionMode: 'auto',
       lastUpdated: 20,
+      lastActivityAt: 20,
     } as never);
 
     s.hydrate([{ ...ENTRY, chatStatus: { state: 'idle', since: 0 }, lastUpdated: 10 }]);
@@ -105,6 +107,7 @@ describe('hydrate after live frames', () => {
       chatStatus: { state: 'idle', since: 0 },
       permissionMode: 'auto',
       lastUpdated: 20,
+      lastActivityAt: 20,
     } as never);
     expect(deriveBadge(chat())).not.toBe('working');
   });

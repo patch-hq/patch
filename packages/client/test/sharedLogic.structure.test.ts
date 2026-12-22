@@ -13,9 +13,6 @@ const SURFACES = [join(ROOT, 'packages/web/src'), join(ROOT, 'apps/mobile/src')]
 const OWNED: Record<string, string> = {
   relativeTime: 'lib/relativeTime',
   formatDuration: 'lib/duration',
-  connectionBanner: 'lib/connectionBanner',
-  BLOCKING_ATTEMPT_THRESHOLD: 'lib/diagnosticsView',
-  diagnosticsHeadline: 'lib/diagnosticsView',
   useChatLookup: 'lib/useChatLookup',
   continuationChange: 'lib/continuation',
   chatsInProject: 'lib/snooze',
@@ -33,10 +30,42 @@ const OWNED: Record<string, string> = {
   agentMessageLabel: 'lib/agentMessage',
   toastAction: 'lib/toastClock',
   handoffStateLabel: 'lib/handoffState',
+  splitLiveWords: 'lib/dictationText',
+  insertDictation: 'lib/dictationText',
+  plainSpeech: 'lib/plainSpeech',
+  pastedTextName: 'lib/pastedText',
+  permissionModeLabel: 'lib/permissionModeLabel',
+  sinceLabel: 'lib/hostLabels',
+  platformLabel: 'lib/hostLabels',
+  archLabel: 'lib/hostLabels',
+  PLATFORM_LABEL: 'lib/hostLabels',
+  detectSaveConflict: 'lib/saveConflict',
+  numberAt: 'lib/settingsText',
+  reachLine: 'lib/settingsText',
+  sliderText: 'lib/settingsText',
+  matchLevelOf: 'lib/settingsText',
+  MATCH_LEVELS: 'lib/settingsText',
+  useVoiceCatalog: 'lib/voiceCatalog',
+  useTtsVoices: 'lib/voiceCatalog',
+  directLineOf: 'lib/directCallLine',
+  announceDirectCall: 'lib/directCallLine',
+  reportDirectReading: 'lib/directCallLine',
+  useSettled: 'lib/useSettled',
+  ROW_SETTLE_MS: 'lib/useSettled',
 };
 
 /** Old per-surface names that were folded into the owners above; they must not come back. */
-const RETIRED = ['clockLeft', 'groupByProvider', 'newestFirst', 'samePlace', 'COUNTDOWN_TICK_MS'];
+const RETIRED = [
+  'useSettledBadge',
+  'useSettledPreview',
+  'reportReading',
+  'announce',
+  'clockLeft',
+  'groupByProvider',
+  'newestFirst',
+  'samePlace',
+  'COUNTDOWN_TICK_MS',
+];
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {

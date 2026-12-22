@@ -159,6 +159,9 @@ interface PresenceState {
   authRejected: string | null;
   setAuthRejected(reason: string | null): void;
   setRestarting(r: { version: string | null; at: number } | null): void;
+  /** Whether the device itself has a network, as its OS says. Not whether the server answers. */
+  hasInternet: boolean;
+  setHasInternet(on: boolean): void;
   /** Account / surface info, populated after `auth.ok`. */
   accountId: string | null;
   surfaceId: string | null;
@@ -248,6 +251,10 @@ export const usePresenceStore = create<PresenceState>((set) => ({
   lastClose: null,
   nextRetryAt: null,
   restarting: null,
+  hasInternet: true,
+  setHasInternet(on) {
+    set({ hasInternet: on });
+  },
   updateNeeded: null,
   setUpdateNeeded(u) {
     set({ updateNeeded: u });

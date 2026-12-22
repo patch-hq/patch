@@ -11,6 +11,8 @@ export interface WebviewPreferences {
   preloadURL?: string;
   nodeIntegration?: boolean;
   contextIsolation?: boolean;
+  /** The session the guest loads in. Electron reads it from here, not from the element's `partition` attribute. */
+  partition?: string;
 }
 
 /** The attributes of the `<webview>` element, as Electron hands them over. */
@@ -26,6 +28,6 @@ export function guardWebview(
   delete prefs.preloadURL;
   prefs.nodeIntegration = false;
   prefs.contextIsolation = true;
-  params['partition'] = partition;
+  prefs.partition = partition;
   return routeWindowOpen(params['src'] ?? '').kind === 'external';
 }

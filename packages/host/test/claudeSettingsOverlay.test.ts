@@ -4,12 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { WireEvent } from '@patch/wire';
 import { overlayClaudeSettings } from '../src/claudeSettingsOverlay.js';
-import pino from 'pino';
-import { handOffToAccount } from '../src/handoff.js';
-
-const logger = pino({ level: 'silent' });
 
 let home: string;
 const file = (): Record<string, unknown> =>
@@ -46,60 +41,5 @@ describe('the shared Claude Code settings on a host', () => {
     writeFileSync(join(home, 'settings.json'), '[1]');
     expect(() => overlayClaudeSettings(home, '{}', [])).toThrow(/JSON object/);
     expect(() => overlayClaudeSettings(home, 'nope', [])).toThrow();
-  });
-});
-
-describe('a host from before the account shared these', () => {
-  const setup = (state: Record<string, unknown>) => {
-    const sent: WireEvent[] = [];
-    let current = state;
-    const store = {
-      get: () => current as never,
-      update: (patch: Record<string, unknown>) => void (current = { ...current, ...patch }),
-    };
-    return { sent, store, send: (e: WireEvent) => void sent.push(e), state: () => current };
-  };
-
-  it('offers its tools and settings.json once', () => {
-    writeFileSync(join(home, 'settings.json'), '{"model":"opus"}');
-    const t = setup({ harnessMcpServers: [] });
-    handOffToAccount({
-      hostId: 'h1',
-      patchHome: home,
-      claudeHome: home,
-      logger,
-      store: t.store,
-      send: t.send,
-    });
-    handOffToAccount({
-      hostId: 'h1',
-      patchHome: home,
-      claudeHome: home,
-      logger,
-      store: t.store,
-      send: t.send,
-    });
-    expect(t.sent).toEqual([
-      {
-        type: 'host.handoff',
-        hostId: 'h1',
-        harnessMcpServers: [],
-        claudeSettingsJson: '{"model":"opus"}',
-      },
-    ]);
-  });
-
-  it('has nothing to offer when it never held a list, and is marked done', () => {
-    const t = setup({});
-    handOffToAccount({
-      hostId: 'h1',
-      patchHome: home,
-      claudeHome: home,
-      logger,
-      store: t.store,
-      send: t.send,
-    });
-    expect(t.sent).toEqual([]);
-    expect(t.state()).toMatchObject({ handedOff: true });
   });
 });

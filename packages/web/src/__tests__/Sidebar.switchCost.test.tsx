@@ -41,6 +41,7 @@ describe('Sidebar — switching chats', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: i + 1,
+        lastActivityAt: i + 1,
       })),
     );
   });

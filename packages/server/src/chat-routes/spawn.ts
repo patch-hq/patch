@@ -7,6 +7,7 @@ import { z } from 'zod';
 import {
   backendIdForModel,
   backendUsable,
+  isReservedSpecialThread,
   pickAvailableModel,
   type ChatErrorCode,
   type ChatSpawnRequestEvent,
@@ -70,12 +71,15 @@ export function registerSpawnRoutes(
     const w = waiting.get(chatId);
     if (!w) return;
     waiting.delete(chatId);
+    deps.hostLink.forgetSpawn(chatId);
     if (placeholderFor === chatId) placeholderFor = null;
     clearTimeout(w.timer);
     w.resolve(result);
   };
 
-  deps.hostLink.onEvent((event: WireEvent) => {
+  deps.hostLink.onEvent((event: WireEvent, fromHostId: string | null) => {
+    // Only a host's answer decides a spawn: a notice the server made itself (no host) is about some other frame.
+    if (fromHostId === null) return;
     if (event.type === 'chat.spawned') settle(event.chatId, 'spawned');
     if (event.type !== 'chat.error') return;
     const target = event.chatId === PENDING_SPAWN_PLACEHOLDER ? placeholderFor : event.chatId;
@@ -114,6 +118,16 @@ export function registerSpawnRoutes(
             continuedIn: old.continuedIn,
           });
         }
+      }
+      if (continuedFrom !== undefined && isReservedSpecialThread(continuedFrom)) {
+        // A chat with a fixed id keeps it: the draft's host and folder are where it lives from now on.
+        await deps.rehome({
+          chatId: continuedFrom,
+          toHostId: hostId,
+          folder,
+          ...(parsed.data.prompt ? { message: parsed.data.prompt } : {}),
+        });
+        return reply.code(202).send({ chatId: continuedFrom, folder, status: 'pending' });
       }
       // The host's own dedupe confirms nothing, so forwarding a repeat would only time out.
       const existing =
@@ -160,12 +174,14 @@ export function registerSpawnRoutes(
       const outcome = new Promise<SpawnFailure | 'spawned' | 'timeout'>((resolve) => {
         const timer = setTimeout(() => {
           waiting.delete(chatId);
+          deps.hostLink.forgetSpawn(chatId);
           if (placeholderFor === chatId) placeholderFor = null;
           resolve('timeout');
         }, deps.spawnErrorWaitMs ?? SPAWN_ERROR_WAIT_MS);
         waiting.set(chatId, { resolve, timer });
         placeholderFor = chatId;
       });
+      deps.hostLink.expectSpawn(chatId, hostId);
       deps.hostLink.send(auth.surfaceId, frame);
       deps.logger.info({ chatId, folder, surfaceId: auth.surfaceId }, 'spawn forwarded to host');
 

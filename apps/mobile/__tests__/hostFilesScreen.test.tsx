@@ -36,7 +36,6 @@ function reportHost(): void {
     hostVersion: '0.1.400',
     updateAvailable: false,
     permissionModeDefault: 'default',
-    runsManager: true,
     backends: [],
     components: [],
   });

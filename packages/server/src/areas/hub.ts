@@ -191,6 +191,7 @@ export function buildHubArea(
       onUserInput: artifacts.sendPendingPads,
       onChatOpened: (chatId) => notifications.needsYou.opened(chatId),
       viewPosition: drafts.viewPosition,
+      listView: drafts.listView,
       readMarks: core.readMarks,
       speechEngines: devices.speechEngines,
       newChatDrafts: drafts.newChatDrafts,

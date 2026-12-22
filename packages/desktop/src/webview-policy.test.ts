@@ -16,14 +16,7 @@ test('strips preloads and Node, and forces the shared session', () => {
   };
   const params: WebviewParams = { src: 'https://example.com/', partition: 'persist:other' };
   assert.equal(guardWebview(prefs, params, PARTITION), true);
-  assert.deepEqual(prefs, { nodeIntegration: false, contextIsolation: true });
-  assert.equal(params['partition'], PARTITION);
-});
-
-test('a webview with no partition of its own gets the shared one', () => {
-  const params: WebviewParams = { src: 'http://example.com/' };
-  assert.equal(guardWebview({}, params, PARTITION), true);
-  assert.equal(params['partition'], PARTITION);
+  assert.deepEqual(prefs, { nodeIntegration: false, contextIsolation: true, partition: PARTITION });
 });
 
 test('only http(s) may attach', () => {

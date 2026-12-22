@@ -918,6 +918,18 @@ describe('Push register REST routes', () => {
       expect(res.statusCode).toBe(200);
       expect(res.json()).toEqual({ ok: true });
       expect(registry.listPushTokens(ACCOUNT.publicKey)).toContain(token);
+      expect(registry.listPushTokenRecords(ACCOUNT.publicKey)[0]?.ringsTimers).toBeUndefined();
+      // A phone that rings timers natively says so, and is remembered for the timer ring.
+      const again = await app.inject({
+        method: 'POST',
+        url: '/api/auth/push/register',
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { token, platform: 'android-expo', ringsNatively: true, ringsTimers: true },
+      });
+      expect(again.statusCode).toBe(200);
+      expect(registry.listPushTokenRecords(ACCOUNT.publicKey)).toEqual([
+        { surfaceId: 'srf-web', token, ringsNatively: true, ringsTimers: true },
+      ]);
     } finally {
       await app.close();
     }

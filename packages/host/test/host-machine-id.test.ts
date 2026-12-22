@@ -7,7 +7,6 @@ const base = {
   hostVersion: '1',
   updateAvailable: false,
   permissionModeDefault: 'default',
-  runsManager: false,
   backends: [],
   components: [],
 } as unknown as HostDescriptionInput;

@@ -1,5 +1,5 @@
 import { dirname, join } from 'node:path';
-import { ChatMoveError, setAsideMovedChat, type ChatMovePaths } from '../chatMove.js';
+import { setAsideMovedChat, type ChatMovePaths } from '../chatMove.js';
 import { patchHomeOf } from '../meta.js';
 import { isReservedSpecialThread, type ReminderEvery } from '@patch/wire';
 import type { ChatState } from '../chatState.js';
@@ -35,7 +35,7 @@ export type LifecycleHost = ChatPart<
 >;
 
 export class ChatLifecycle {
-  /** Chats being moved to another host, which take no new turns. */
+  /** Chats leaving this host, which take no new turns. */
   readonly movingOut = new Set<string>();
 
   constructor(private readonly host: LifecycleHost) {}
@@ -288,13 +288,16 @@ export class ChatLifecycle {
   }
 
   /**
-   * The chat lives on another host now: it stops being one of this host's.
-   * Its directory is set aside, not deleted.
+   * The chat lives on another host now. Everything running for it stops and its runner is ended before its
+   * directory is set aside, so a host that restarts part-way still holds the chat and is told to leave it again.
+   * Works mid-turn: the move is the user's choice to leave.
    */
-  private retireMovedChat(chatId: string): string {
-    if (!this.movingOut.has(chatId)) {
-      throw new ChatMoveError('not_found', `chat ${chatId} is not being moved from this host`);
-    }
+  async leaveChat(chatId: string): Promise<void> {
+    if (!this.host.chatState.get(chatId)) return;
+    this.movingOut.add(chatId);
+    await this.stopAllWork(chatId);
+    await this.host.sessionTurns.endRunners(chatId);
+    this.host.browser.closeForChat(chatId);
     this.host.chatLog.close(chatId);
     const keptAt = setAsideMovedChat(chatId, this.movePaths(), this.host.now());
     this.host.turnControl.forget(chatId);
@@ -304,28 +307,6 @@ export class ChatLifecycle {
     this.host.startup.hydratedFromDisk.delete(chatId);
     this.host.admission.forget(chatId);
     this.movingOut.delete(chatId);
-    this.host.logger.info({ chatId, keptAt }, 'chat moved to another host; retired here');
-    return keptAt;
-  }
-
-  /**
-   * Another host has taken this chat over from the server's copy, so this one
-   * was never asked to export it. Whatever is running for the chat here is
-   * stopped, it takes no new turns, and its directory is set aside as in any
-   * move. Works mid-turn: the takeover is the user's choice to leave.
-   */
-  async retireTakenOverChat(chatId: string): Promise<string> {
-    if (!this.host.chatState.get(chatId)) {
-      throw new ChatMoveError('not_found', `no chat ${chatId} on this host`);
-    }
-    if (isReservedSpecialThread(chatId)) {
-      throw new ChatMoveError(
-        'unsupported',
-        'a special thread stays on the host that runs the Manager',
-      );
-    }
-    this.movingOut.add(chatId);
-    await this.stopAllWork(chatId);
-    return this.retireMovedChat(chatId);
+    this.host.logger.info({ chatId, keptAt }, 'chat moved to another host; left here');
   }
 }

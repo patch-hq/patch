@@ -42,6 +42,7 @@ export function spawnedRow(
     runningSince: null,
     hidden: false,
     lastUpdated: now,
+    lastActivityAt: now,
     lastUserActivity: 0,
     jobId,
     model: event.model ?? null,

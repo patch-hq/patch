@@ -47,6 +47,10 @@ export function voicePrefixForSource(source: ChatInputSource | undefined): strin
 export const SPECIAL_THREAD_IDS = ['thread_manager'] as const;
 export type SpecialThreadId = (typeof SPECIAL_THREAD_IDS)[number];
 
+export function isSpecialThreadId(chatId: string): chatId is SpecialThreadId {
+  return (SPECIAL_THREAD_IDS as readonly string[]).includes(chatId);
+}
+
 export const SPECIAL_THREAD_FOLDER_NAMES: Record<SpecialThreadId, string> = {
   thread_manager: 'manager',
 };
@@ -83,14 +87,18 @@ export interface EnsureSpecialThreadsOptions {
 }
 
 /**
- * Idempotent bootstrap. Creates folders + empty CLAUDE.md (only if missing),
- * and the chat_state + meta entries for each special thread (only if missing).
+ * Idempotent bootstrap of one special thread: its folder and empty CLAUDE.md (only if missing) and its
+ * chat_state + meta entries (only if missing). It runs in `folder`, or in its own folder under patch home.
  */
-export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
+export function ensureSpecialThread(
+  opts: EnsureSpecialThreadsOptions,
+  id: SpecialThreadId,
+  folder?: string,
+): void {
   const { patchHome, metaStore, chatState, now, logger, permissionModeDefault } = opts;
   const ts = now();
-  for (const id of SPECIAL_THREAD_IDS) {
-    const folder = specialThreadFolder(patchHome, id);
+  if (folder === undefined) {
+    folder = specialThreadFolder(patchHome, id);
     mkdirSync(folder, { recursive: true });
     const claudeMd = join(folder, 'CLAUDE.md');
     if (!existsSync(claudeMd)) {
@@ -98,78 +106,78 @@ export function ensureSpecialThreads(opts: EnsureSpecialThreadsOptions): void {
       writeFileSync(claudeMd, '', { encoding: 'utf8', mode: 0o644 });
       logger.info({ threadId: id, claudeMd }, 'special-thread CLAUDE.md created (empty)');
     }
-    if (!chatState.has(id)) {
-      const existing = metaStore.read(id);
-      const meta: NewChatMeta = existing ?? {
-        chatId: id,
-        folder,
-        name: SPECIAL_THREAD_FOLDER_NAMES[id],
-        nextSeq: 0,
-        pinned: id === 'thread_manager',
-        pinnedAt: id === 'thread_manager' ? ts : null,
-        status: 'active',
-        archivedAt: null,
-        permissionMode: permissionModeDefault,
-        createdAt: ts,
-        updatedAt: ts,
-      };
-      if (!existing) metaStore.write(meta);
-      chatState.set({
-        chatId: id,
-        name: meta.name,
-        preview: meta.preview ?? null,
-        goalSet: meta.goalSet ?? null,
-        reminder: meta.reminder ?? null,
-        reminderEvery: null,
-        reminderTurnsSince: 0,
-        reminderLastAt: ts,
-        declaredStatus: null,
-        statusSummary: null,
-        statusKind: null,
-        turnSummary: null,
-        todos: [],
-        decisions: [],
-        lastFiredTodo: null,
-        todosEditedBySurface: false,
-        hiddenNotice: null,
-        skillsRun: new Set(),
-        goalNotice: null,
-        pendingHookAdvice: [],
-        consecutiveHookBlocks: 0,
-        pendingAgentResponseCheckId: null,
-        turnWasHookResubmit: false,
-        folder: meta.folder,
-        activity: 'idle',
-        // Never read for these — special threads are skipped by the
-        // chat-completion notifier outright (spec/09 § Chat completion).
-        turnOrigin: 'user',
-        lastMessages: [],
-        lastUpdated: meta.updatedAt,
-        lastActivityAt: meta.updatedAt,
-        sessionId: meta.sessionId,
-        model: undefined,
-        effort: meta.effort,
-        // A special thread carries its own mode like every other chat. An
-        // existing one keeps what it was stamped with; a brand-new one takes
-        // the host default now and keeps it (spec/02 § Permission mode).
-        permissionMode: meta.permissionMode ?? permissionModeDefault,
-        disabledTools: undefined,
-        nextSeq: meta.nextSeq,
-        pinned: meta.pinned ?? id === 'thread_manager',
-        pinnedAt: meta.pinnedAt ?? (id === 'thread_manager' ? ts : null),
-        disabled: meta.disabled ?? false,
-        status: meta.status ?? 'active',
-        archivedAt: meta.archivedAt ?? null,
-        // Special threads occupy fixed sidebar slots and are never snoozed.
-        snoozedUntil: null,
-        snoozeRecords: [],
-        // ...nor hidden (spec/04 § Hidden).
-        hidden: false,
-        createdAt: meta.createdAt,
-        lastUserActivity: meta.lastUserActivity ?? meta.createdAt,
-        lastError: null,
-      });
-      logger.info({ threadId: id, folder }, 'special-thread bootstrapped');
-    }
+  }
+  if (!chatState.has(id)) {
+    const existing = metaStore.read(id);
+    const meta: NewChatMeta = existing ?? {
+      chatId: id,
+      folder,
+      name: SPECIAL_THREAD_FOLDER_NAMES[id],
+      nextSeq: 0,
+      pinned: id === 'thread_manager',
+      pinnedAt: id === 'thread_manager' ? ts : null,
+      status: 'active',
+      archivedAt: null,
+      permissionMode: permissionModeDefault,
+      createdAt: ts,
+      updatedAt: ts,
+    };
+    if (!existing) metaStore.write(meta);
+    chatState.set({
+      chatId: id,
+      name: meta.name,
+      preview: meta.preview ?? null,
+      goalSet: meta.goalSet ?? null,
+      reminder: meta.reminder ?? null,
+      reminderEvery: null,
+      reminderTurnsSince: 0,
+      reminderLastAt: ts,
+      declaredStatus: null,
+      statusSummary: null,
+      statusKind: null,
+      turnSummary: null,
+      todos: [],
+      decisions: [],
+      lastFiredTodo: null,
+      todosEditedBySurface: false,
+      hiddenNotice: null,
+      skillsRun: new Set(),
+      goalNotice: null,
+      pendingHookAdvice: [],
+      consecutiveHookBlocks: 0,
+      pendingAgentResponseCheckId: null,
+      turnWasHookResubmit: false,
+      folder: meta.folder,
+      activity: 'idle',
+      // Never read for these — special threads are skipped by the
+      // chat-completion notifier outright (spec/09 § Chat completion).
+      turnOrigin: 'user',
+      lastMessages: [],
+      lastUpdated: meta.updatedAt,
+      lastActivityAt: meta.updatedAt,
+      sessionId: meta.sessionId,
+      model: undefined,
+      effort: meta.effort,
+      // A special thread carries its own mode like every other chat. An
+      // existing one keeps what it was stamped with; a brand-new one takes
+      // the host default now and keeps it (spec/02 § Permission mode).
+      permissionMode: meta.permissionMode ?? permissionModeDefault,
+      disabledTools: undefined,
+      nextSeq: meta.nextSeq,
+      pinned: meta.pinned ?? id === 'thread_manager',
+      pinnedAt: meta.pinnedAt ?? (id === 'thread_manager' ? ts : null),
+      disabled: meta.disabled ?? false,
+      status: meta.status ?? 'active',
+      archivedAt: meta.archivedAt ?? null,
+      // Special threads occupy fixed sidebar slots and are never snoozed.
+      snoozedUntil: null,
+      snoozeRecords: [],
+      // ...nor hidden (spec/04 § Hidden).
+      hidden: false,
+      createdAt: meta.createdAt,
+      lastUserActivity: meta.lastUserActivity ?? meta.createdAt,
+      lastError: null,
+    });
+    logger.info({ threadId: id, folder }, 'special-thread bootstrapped');
   }
 }

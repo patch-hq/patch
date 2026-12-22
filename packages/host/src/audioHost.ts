@@ -3,7 +3,7 @@
 import { prompts } from './promptStore.js';
 import { join } from 'node:path';
 import type { Logger } from 'pino';
-import { isReservedSpecialThread, requireKnownTtsBackend, type WireEvent } from '@patch/wire';
+import { requireKnownTtsBackend, type WireEvent } from '@patch/wire';
 import {
   startAudioServer,
   type AudioServerHandle,
@@ -67,11 +67,10 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     makeVad: speech.vad.makeVad,
     maxConcurrentSessions: config.audio.maxConcurrentSessions,
     ...(deps.onIdle ? { onIdle: deps.onIdle } : {}),
-    // A voice session binds to a chat that is live or resumable here; another host's special thread takes none.
+    // A voice session binds to a chat that is live or resumable here.
     calls: deps.calls,
     chatExists: (chatId) =>
-      (settings.runsManager || !isReservedSpecialThread(chatId)) &&
-      (daemon.chatState.has(chatId) || deps.metaStore.read(chatId) !== undefined),
+      daemon.chatState.has(chatId) || deps.metaStore.read(chatId) !== undefined,
     onDeviceSession: (deviceId, active) => {
       emit({ type: 'device.session', deviceId, name: deviceId, active });
     },

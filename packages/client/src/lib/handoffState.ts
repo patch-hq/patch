@@ -1,13 +1,5 @@
 import type { VoiceHandoffView } from '@patch/wire/rows';
-
-/** "0:24" while working; "1:02:33" past an hour. */
-function clock(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const ss = String(total % 60).padStart(2, '0');
-  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
-}
+import { formatDuration } from './duration.js';
 
 /** "38s", "2m 05s", "1h 02m". */
 function took(ms: number): string {
@@ -27,7 +19,7 @@ export function handoffStateLabel(h: VoiceHandoffView | undefined, now: number):
     case 'waiting':
       return 'waiting';
     case 'working':
-      return `working ${clock(now - (h.startedAt ?? h.sentAt))}`;
+      return `working ${formatDuration(now - (h.startedAt ?? h.sentAt), 'elapsed')}`;
     case 'answered':
       return `answered in ${took((h.endedAt ?? h.sentAt) - h.sentAt)}`;
     case 'failed':

@@ -8,24 +8,23 @@ import type { PushPayload, PushSound } from './policy.js';
 import type { PushBackend, PushRejection, PushSendResult } from './router.js';
 
 /**
- * The Android channel and bundled sound an urgent push plays (spec/09 §
- * Reaching the user). Both are created by the app
- * (`apps/mobile/src/lib/push.ts`, `app.config.ts` `sounds`); a phone on an
- * APK that predates them shows the push on its default channel with the
- * ordinary sound.
+ * The Android channels a push is shown on, one per sound (spec/09 §
+ * Notification sounds). The app creates them with its bundled sounds
+ * (`apps/mobile/src/lib/push.ts`, `app.config.ts` `sounds`). Android fixes a
+ * channel's sound when it is made, so a new sound is a new id; a phone on an
+ * APK that predates an id shows the push on Android's fallback channel with
+ * the default sound.
  */
-export const URGENT_CHANNEL_ID = 'patch_urgent_alert';
-export const URGENT_SOUND = 'patch_urgent';
-export const QUESTION_CHANNEL_ID = 'patch_question';
-export const QUESTION_SOUND = 'patch_question';
+export const MESSAGES_CHANNEL_ID = 'patch_messages_v2';
+export const URGENT_CHANNEL_ID = 'patch_urgent_v2';
+export const QUESTION_CHANNEL_ID = 'patch_question_v2';
+export const TIMER_CHANNEL_ID = 'patch_timer';
 
 const SOUND_CHANNELS: Record<PushSound, string> = {
   urgent: URGENT_CHANNEL_ID,
   question: QUESTION_CHANNEL_ID,
+  timer: TIMER_CHANNEL_ID,
 };
-
-/** The app's channel for an ordinary push: heads-up, default sound (`apps/mobile/src/lib/push.ts`). */
-export const MESSAGES_CHANNEL_ID = 'patch_messages';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';

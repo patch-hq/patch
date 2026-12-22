@@ -159,7 +159,6 @@ describe('audio relay: tunnelled over the host link', () => {
       hostVersion: '0.1.0',
       updateAvailable: false,
       permissionModeDefault: 'default',
-      runsManager: false,
       backends: [],
       components: [],
     } as unknown as WireEvent);

@@ -60,7 +60,7 @@ const REPLY: PlannedAction = {
 
 /**
  * The buttons a notification carrying `actions` should show. Absent
- * `actions` (an older host, or a plain chat-completion/failed doorbell with
+ * `actions` (a plain chat-completion/failed doorbell with
  * nothing to approve) is the baseline: Reply alone.
  */
 export function planActions(actions: NotifyActionsPayload | undefined): PlannedAction[] {

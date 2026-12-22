@@ -228,7 +228,7 @@ describe('Settings → Providers', () => {
   it('shows the freshest usage reading any host has taken, and names no host', () => {
     loadShared({ secrets: { claude: [account(0)] } as never });
     reportHost('d1', { hostName: 'hetzner' });
-    reportHost('d2', { hostName: 'mac', runsManager: false });
+    reportHost('d2', { hostName: 'mac' });
     const at = (t: number, u: number) => ({
       at: t,
       session: { status: 'allowed' as const, utilization: u },

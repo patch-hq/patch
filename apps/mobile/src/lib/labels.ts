@@ -1,5 +1,3 @@
-import { PERMISSION_MODE_COPY } from '@patch/wire';
-
 // User-facing UI copy constants that carry a specific spec requirement, kept
 // here so their exact wording is a single source of truth and can be guarded
 // by unit tests (e.g. "no (AI)", "no read-mostly").
@@ -12,10 +10,6 @@ export const CHATS_SEARCH_PLACEHOLDER = 'Search chats…';
 // every chat's name and transcript. Web draws the same words.
 export const CHATS_SEARCHING = 'Searching…';
 export const CHATS_SEARCH_INDEXING = 'Still indexing: some messages not searched yet';
-/** The row a failed search draws in place of its results. */
-export function chatSearchFailed(message: string): string {
-  return `Search failed: ${message}`;
-}
 
 // spec/15 § Jobs screen: the jobs list carries the same instant local search
 // as the Chats tab, labelled simply "Search jobs".
@@ -86,15 +80,4 @@ export function friendlyDeviceName(surfaceKind: string, label?: string): string 
     return trimmed;
   }
   return kindName;
-}
-
-/**
- * How a permission mode is written on screen (spec/02 § Permission mode): the
- * provider-neutral name from @patch/wire, shared with web.
- */
-export function permissionModeLabel(mode: string): string {
-  const known = (PERMISSION_MODE_COPY as Record<string, { label: string } | undefined>)[mode];
-  if (known !== undefined) return known.label;
-  const spaced = mode.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }

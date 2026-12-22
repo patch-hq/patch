@@ -134,7 +134,6 @@ export const SERVER_MOVE_ERRORS = [
   'no_release',
   'unknown_host',
   'host_offline',
-  'host_too_old',
   'already_moving',
   'large_copy_unconfirmed',
   'not_cancellable',

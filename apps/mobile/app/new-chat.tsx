@@ -35,7 +35,6 @@ import {
   pickAvailableModel,
   type EffortLevel,
   type PermissionMode,
-  lockableAccounts,
   errorCopy,
 } from '@patch/wire';
 import { randomUUID } from 'expo-crypto';
@@ -56,11 +55,11 @@ import {
   useTasksStore,
   useNewChatDraftStore,
   useExperimental,
-  usePreferencesStore,
   useHostModels,
 } from '@patch/client';
 import { dictationSession } from '../src/lib/dictationSession';
 import { deriveChatTitle } from '../src/lib/labels';
+import { useAccountChoice } from '../src/lib/useAccountChoice';
 import { useFolderStore } from '../src/stores/folderStore';
 import { useUiStore } from '../src/stores/uiStore';
 import { newChatRoute } from '../src/lib/newChat';
@@ -207,20 +206,15 @@ export default function NewChat(): React.ReactElement {
       ...(model !== null ? { model } : {}),
     });
   }, [draftId, folder, hostId, model]);
-  // The shared accounts a chat on this model could start on (spec/10 —
-  // preferred account); null leaves it to the strategy.
-  const [preferredAccountId, setPreferredAccountId] = React.useState<string | null>(null);
+  // Automatic until a person picks an account; only that pick rides on the spawn (spec/10 § Choosing an account).
+  const [pickedAccountId, setPickedAccountId] = React.useState<string | null>(null);
   const callsOn = useExperimental('experimentalCalls');
-  const sharedSecrets = usePreferencesStore((st) => st.shared?.secrets);
-  const preferable = React.useMemo(() => {
-    // A Bedrock account runs only on its own host, so a host change can rule one out.
-    return lockableAccounts(sharedSecrets, effectiveModel, hostId).filter((a) => a.connected);
-  }, [sharedSecrets, effectiveModel, hostId]);
-  React.useEffect(() => {
-    if (preferredAccountId !== null && !preferable.some((a) => a.id === preferredAccountId)) {
-      setPreferredAccountId(null);
-    }
-  }, [preferable, preferredAccountId]);
+  const preferredAccountId = useAccountChoice({
+    pinnedId: pickedAccountId,
+    ranOnId: null,
+    model: effectiveModel,
+    hostId,
+  }).choice.pinned;
   // Thinking effort: only a pick rides to the new chat (sent as the chat's
   // effort once it exists); untouched, the model decides.
   const [effort, setEffort] = React.useState<EffortLevel | null>(null);
@@ -243,7 +237,7 @@ export default function NewChat(): React.ReactElement {
       // carries over to another.
       setModel(null);
       setMode(null);
-      setPreferredAccountId(null);
+      setPickedAccountId(null);
     }
     setHostId(id);
     setFolder(picked);
@@ -364,7 +358,7 @@ export default function NewChat(): React.ReactElement {
     effort,
     onEffort: setEffort,
     accountId: preferredAccountId,
-    onAccount: setPreferredAccountId,
+    onAccount: setPickedAccountId,
   };
 
   return (

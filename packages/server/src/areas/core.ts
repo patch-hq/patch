@@ -148,7 +148,6 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     chatState,
     logger: log.child({ component: 'host-ingest' }),
     dataDir: accountDir,
-    managerHostId: () => registry.managerHostId(),
   });
   const hostInbox = new HostInbox({
     dataDir: accountDir,
@@ -167,7 +166,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
           importance: 'normal',
           ...(chatId !== undefined ? { chatId } : {}),
         }),
-      managerHostId: () => registry.managerHostId(),
+      chatName: (chatId: string) => chatState.held(chatId)?.name ?? undefined,
       registeredHostIds: () => registry.registeredHostIds(),
       hostName: (hostId: string) => registry.hostName(hostId),
     });

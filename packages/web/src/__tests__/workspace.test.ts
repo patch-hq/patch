@@ -7,7 +7,7 @@ import { focusedSubject, focusedChatId, tabsOf, visibleChatIds } from '../model/
 import { refKey } from '../model/tab.js';
 import { groupsOf } from '../model/tree.js';
 import { emptyLayout, homeOf, topRightGroup } from '../model/workspace.js';
-import { chat, file, group, layout, split, ws } from './layoutFixtures.js';
+import { chat, file, group, jobs, layout, split, ws } from './layoutFixtures.js';
 
 const sample = (kind: Kind): Ref =>
   ({
@@ -164,6 +164,33 @@ describe('moving', () => {
     expect(focusedSubject(out)).toEqual(file('a', '/x'));
     expect(tabsOf(out).filter((t) => t.id === 'w1-t1')).toHaveLength(1);
     expect(groupsOf(out.root)).toHaveLength(3);
+  });
+
+  it('dropped on an edge when its page has a parked workspace, opens a group on that workspace', () => {
+    const l = layout(
+      split('s', 'row', group('g1', 'w1'), group('g2', 'w2')),
+      'g1',
+      ws('w1', [chat('a'), jobs]),
+      ws('w2', [chat('c')]),
+      ws('wj', [jobs]),
+    );
+    const out = moveTab(l, 'w1-t1', { groupId: 'g1', edge: 'right' });
+    expect(groupsOf(out.root).map((g) => g.workspaceId)).toEqual(['w1', 'wj', 'w2']);
+    expect(focusedSubject(out)).toEqual(jobs);
+    expect(out.workspaces['w1']!.tabs.map((t) => t.id)).toEqual(['w1-t0']);
+  });
+
+  it('dropped on an edge when its page is shown in another group, focuses that group', () => {
+    const l = layout(
+      split('s', 'row', group('g1', 'w1'), group('g2', 'w2')),
+      'g1',
+      ws('w1', [chat('a'), chat('c')]),
+      ws('w2', [chat('c')]),
+    );
+    const out = moveTab(l, 'w1-t1', { groupId: 'g1', edge: 'right' });
+    expect(groupsOf(out.root)).toHaveLength(2);
+    expect(out.focusedGroupId).toBe('g2');
+    expect(out.workspaces['w1']!.tabs.map((t) => t.id)).toEqual(['w1-t0']);
   });
 
   it('refuses to move a subject tab', () => {

@@ -771,6 +771,7 @@ describe('chat REST routes', () => {
           title,
           url: `/api/chats/c-art/artifact/${artifactId}`,
           path: `${artifactId}.html`,
+          ref: { kind: 'artifact', chatId: 'c-art', artifactId },
           updatedAt: seq * 10,
           seq,
         });
@@ -811,6 +812,7 @@ describe('chat REST routes', () => {
         title: 'Page',
         url: '/api/chats/c-one/artifact/a-1?sig=abc',
         path: 'a.html',
+        ref: { kind: 'artifact', chatId: 'c-one', artifactId: 'a-1' },
         updatedAt: 10,
         seq: 1,
       });
@@ -854,6 +856,7 @@ describe('chat REST routes', () => {
           title: artifactId,
           url: `/api/chats/c-arch/artifact/${artifactId}`,
           path: `${artifactId}.html`,
+          ref: { kind: 'artifact', chatId: 'c-arch', artifactId },
           updatedAt,
           seq,
         });
@@ -920,6 +923,7 @@ describe('chat REST routes', () => {
           title: 'aa',
           url: '/api/chats/c-skew/artifact/aa',
           path: 'aa.html',
+          ref: { kind: 'artifact', chatId: 'c-skew', artifactId: 'aa' },
           updatedAt,
           seq,
         });
@@ -1621,7 +1625,6 @@ describe('chat REST routes', () => {
       hostVersion: '1.0.0',
       updateAvailable: false,
       permissionModeDefault: 'auto',
-      runsManager: true,
       ...(managerClear ? { managerClear: true } : {}),
       backends: [],
       components: [],
@@ -3925,6 +3928,9 @@ describe('chat REST routes', () => {
               requestId: event.requestId,
               ok: true,
               skills: ['plant', 'deploy'],
+              paths: {},
+              descriptions: {},
+              frontmatter: {},
             });
           });
         }
@@ -3957,123 +3963,14 @@ describe('chat REST routes', () => {
     }
   });
 
-  // spec/01 § GET /api/skills — the response names the file each skill is
-  // defined in, which is what lets the job editor link to a skill's source
-  // (spec/14 § Jobs view). A host that doesn't name them omits the field
-  // entirely rather than sending an empty map, so a surface can tell "this host
-  // can't tell me" apart from "this host says there are none".
-  it('GET /api/skills carries the file each skill is defined in, and omits it when the host names none', async () => {
+  // spec/01 § GET /api/skills — the answer carries, per skill, the file it is defined in, its description
+  // and its whole frontmatter; one missing any of them is a host fault, not an empty list.
+  it('GET /api/skills carries each skill’s file, description and frontmatter, and refuses an incomplete answer', async () => {
     const { registry, jwt } = await bootstrap();
     const hostLink = new InProcessHostLink();
     const built = await makeApp({ registry, hostLink });
     try {
-      let namesFiles = true;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.skills.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.skills.response',
-              requestId: event.requestId,
-              ok: true,
-              skills: ['plant'],
-              ...(namesFiles
-                ? { paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' } }
-                : {}),
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-      });
-
-      namesFiles = false;
-      const older = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(older.statusCode).toBe(200);
-      expect(older.json() as unknown).toEqual({ skills: ['plant'] });
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  // spec/01 § GET /api/skills — each skill's frontmatter description passes
-  // through too (the chat transcript's Skill tool-call tooltip), with the same
-  // "omit rather than send empty" rule `paths` already follows: an older
-  // host that doesn't report descriptions is distinct from one that reports
-  // none.
-  it('GET /api/skills carries each skill’s description, and omits it when the host names none', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      let namesDescriptions = true;
-      const origSend = hostLink.send.bind(hostLink);
-      hostLink.send = (surfaceId, event) => {
-        origSend(surfaceId, event);
-        if (event.type === 'patch.skills.request') {
-          setImmediate(async () => {
-            await hostLink.emit({
-              type: 'patch.skills.response',
-              requestId: event.requestId,
-              ok: true,
-              skills: ['plant'],
-              paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-              ...(namesDescriptions ? { descriptions: { plant: 'Sow what is in season.' } } : {}),
-            });
-          });
-        }
-      };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-        descriptions: { plant: 'Sow what is in season.' },
-      });
-
-      namesDescriptions = false;
-      const older = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(older.statusCode).toBe(200);
-      expect(older.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-      });
-    } finally {
-      await built.app.close();
-    }
-  });
-
-  // spec/14 § Skill autocomplete — the composer's preview panel needs the
-  // WHOLE frontmatter, not just `description`. Same "omit rather than send
-  // empty" rule: an older host that doesn't report it is distinct from one
-  // that reports none.
-  it('GET /api/skills carries each skill’s whole frontmatter, and omits it when the host names none', async () => {
-    const { registry, jwt } = await bootstrap();
-    const hostLink = new InProcessHostLink();
-    const built = await makeApp({ registry, hostLink });
-    try {
-      let namesFrontmatter = true;
+      let complete = true;
       const origSend = hostLink.send.bind(hostLink);
       hostLink.send = (surfaceId, event) => {
         origSend(surfaceId, event);
@@ -4086,52 +3983,29 @@ describe('chat REST routes', () => {
               skills: ['plant'],
               paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
               descriptions: { plant: 'Sow what is in season.' },
-              ...(namesFrontmatter
-                ? {
-                    frontmatter: {
-                      plant: {
-                        name: 'plant',
-                        description: 'Sow what is in season.',
-                        'user-invocable': 'true',
-                      },
-                    },
-                  }
+              ...(complete
+                ? { frontmatter: { plant: { description: 'Sow what is in season.' } } }
                 : {}),
             });
           });
         }
       };
-      const res = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
+      const ask = () =>
+        built.app.inject({
+          method: 'GET',
+          url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
+          headers: { authorization: `Bearer ${jwt}` },
+        });
+      const res = await ask();
       expect(res.statusCode).toBe(200);
       expect(res.json() as unknown).toEqual({
         skills: ['plant'],
         paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
         descriptions: { plant: 'Sow what is in season.' },
-        frontmatter: {
-          plant: {
-            name: 'plant',
-            description: 'Sow what is in season.',
-            'user-invocable': 'true',
-          },
-        },
+        frontmatter: { plant: { description: 'Sow what is in season.' } },
       });
-
-      namesFrontmatter = false;
-      const older = await built.app.inject({
-        method: 'GET',
-        url: '/api/skills?folder=%2Fwork%2Fproj&hostId=d1',
-        headers: { authorization: `Bearer ${jwt}` },
-      });
-      expect(older.statusCode).toBe(200);
-      expect(older.json() as unknown).toEqual({
-        skills: ['plant'],
-        paths: { plant: '/work/proj/.claude/skills/plant/SKILL.md' },
-        descriptions: { plant: 'Sow what is in season.' },
-      });
+      complete = false;
+      expect((await ask()).statusCode).toBe(502);
     } finally {
       await built.app.close();
     }
@@ -4708,8 +4582,7 @@ describe('chat REST routes', () => {
         url: '/api/skills?folder=%2Fwork%2Fd&hostId=d1',
         headers: { authorization: `Bearer ${jwt}` },
       });
-      expect(skills.statusCode).toBe(200);
-      expect((skills.json() as { skills: unknown[] }).skills).toEqual([]);
+      expect(skills.statusCode).toBe(502);
     } finally {
       await built.app.close();
     }

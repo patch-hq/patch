@@ -1,7 +1,11 @@
 // One tab in a row: kind icon (a chat draws its status), title, a dot while it has
 // unsaved changes, and a close ×. It is light on purpose: a row can hold hundreds.
-import { memo, useLayoutEffect, useRef, type JSX, type MouseEvent } from 'react';
+import { useJobs } from '../lib/jobs.js';
+import { useChatRow } from '../lib/chatRows.js';
+import { usePad } from '../lib/pads.js';
+import { memo, useLayoutEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { LucideIcon } from 'lucide-react';
 import { api } from '../api/rest.js';
 import { TAB_KINDS, type KindBehaviour } from '../layout/tabKinds.js';
 import { chatIdOf } from '../model/select.js';
@@ -52,7 +56,7 @@ function StoreTitle({ tabRef }: { tabRef: Ref }): JSX.Element {
 
 /** A chat's tab says in its tooltip where the chat runs. */
 function ChatTitle({ tabRef }: { tabRef: Ref & { kind: 'chat' } }): JSX.Element {
-  const row = useChatStore((s) => s.chats[tabRef.chatId]);
+  const row = useChatRow(tabRef.chatId);
   const host = usePresenceStore((s) => hostNameOf(s.hosts[row?.hostId ?? ''], row?.hostId ?? ''));
   const label = behaviour(tabRef).title(tabRef, { name: () => row?.name || undefined });
   const where = row ? chatWhere(row.folder, (host ?? '').trim(), isSpecialThread(row.chatId)) : '';
@@ -65,10 +69,7 @@ type JobRef = Ref & { kind: 'job' | 'jobRuns' | 'jobPrompt' | 'jobSequence' };
 const jobIdOf = (r: JobRef): string => (r.kind === 'jobSequence' ? r.head : r.jobId);
 
 function JobTitle({ tabRef }: { tabRef: JobRef }): JSX.Element {
-  const { data } = useQuery({
-    queryKey: ['jobs'],
-    queryFn: () => api.listJobs() as Promise<{ jobs: { id: string; name: string }[] }>,
-  });
+  const { data } = useJobs();
   const name = data?.jobs.find((j) => j.id === jobIdOf(tabRef))?.name;
   return <Label text={behaviour(tabRef).title(tabRef, { name: () => name })} />;
 }
@@ -88,11 +89,8 @@ function WebhookTitle({
 }
 
 function PadTitle({ tabRef }: { tabRef: Ref & { kind: 'pad' } }): JSX.Element {
-  const { data } = useQuery({
-    queryKey: ['pad', tabRef.padId],
-    queryFn: () => api.getPad(tabRef.padId),
-  });
-  return <Label text={behaviour(tabRef).title(tabRef, { name: () => data?.name })} />;
+  const { pad } = usePad(tabRef.padId);
+  return <Label text={behaviour(tabRef).title(tabRef, { name: () => pad?.name })} />;
 }
 
 function Title({ tab }: { tab: Tab }): JSX.Element {
@@ -118,7 +116,7 @@ function Title({ tab }: { tab: Tab }): JSX.Element {
 }
 
 function ChatBadge({ chatId }: { chatId: string }): JSX.Element | null {
-  const row = useChatStore((s) => s.chats[chatId]);
+  const row = useChatRow(chatId);
   return row ? <ChatStatusBadge row={row} /> : null;
 }
 
@@ -170,7 +168,7 @@ export const TabButton = memo(function TabButton({
       {ref.kind === 'chat' ? (
         <ChatBadge chatId={ref.chatId} />
       ) : tab.page?.favicon ? (
-        <img className="pane-tab-favicon" src={tab.page.favicon} width={16} height={16} alt="" />
+        <Favicon src={tab.page.favicon} Icon={Icon} />
       ) : (
         <Icon size={16} aria-hidden />
       )}
@@ -199,3 +197,19 @@ export const TabButton = memo(function TabButton({
     </div>
   );
 });
+
+/** A page names its icon before anyone knows it loads; one that does not is the kind's icon. */
+function Favicon({ src, Icon }: { src: string; Icon: LucideIcon }): JSX.Element {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed === src) return <Icon size={16} aria-hidden />;
+  return (
+    <img
+      className="pane-tab-favicon"
+      src={src}
+      width={16}
+      height={16}
+      alt=""
+      onError={() => setFailed(src)}
+    />
+  );
+}

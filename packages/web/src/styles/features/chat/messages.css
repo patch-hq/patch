@@ -589,9 +589,18 @@ button.msg-skill-chip:hover {
 }
 .delivery-status.failed {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm);
+  gap: var(--space-xs) var(--space-sm);
   color: var(--danger);
+}
+.delivery-status.failed > span:first-child {
+  flex: 1 1 100%;
+}
+/* Under a sidebar row, in line with the row's own text. */
+.sb-row + .not-sent-changes {
+  margin: 0 var(--sb-inset-right) var(--space-sm) var(--sb-inset);
+  padding: 0 14px;
 }
 .delivery-retry {
   border: 1px solid currentColor;

@@ -651,6 +651,13 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "params": []
     },
     {
+      "name": "patch_hosts",
+      "description": "List every computer registered to the account as { hostId, hostName, online, version?, updateAvailable?, compat? }. `online` is whether it is reachable now; `version` is the Patch build it runs (absent until it has reported since the server started); `updateAvailable` means a newer build is published for it; `compat` is the server's verdict on that version (compatible, too_old or too_new). Use it to see which computers are up and healthy instead of running the patch CLI. To see why one is offline, read its log with patch_host_log.",
+      "blurb": "Lists every computer on the account: whether it is online and what version it runs.",
+      "signature": "(no params)",
+      "params": []
+    },
+    {
       "name": "patch_list_accounts",
       "description": "List the shared Claude and ChatGPT accounts, in the order a chat with no account of its own tries them, with each backend's routing strategy. Each account has an `id` and a `label` — either is accepted as `account` on patch_spawn — and its `state` and, once a host has read it, `usage`: for each window (`session` is the 5-hour pool, `week` the 7-day pool) a `utilization` from 0 to 1 and `resetsAt` in ms-epoch, plus `at` for when it was read. Use it to say how much an account has left. Reordering is a CLI job (`patch accounts order`).",
       "blurb": "Lists the shared Claude and ChatGPT accounts in the order chats try them, with ids, labels, state and remaining usage.",
@@ -715,6 +722,18 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "blurb": "Wakes the agent again with a message every fixed interval until cancelled.",
       "signature": "message: string, every: string | number, startIn?: string | number, startAt?: string, notAfter?: string",
       "params": []
+    },
+    {
+      "name": "patch_manager",
+      "description": "Read the Manager’s state: { autoManager, finished: { mode, intervalMinutes, waiting, sending, lastSent, held? } }. `autoManager` is whether the Manager chat is switched on. `finished.mode` is when finished chats are sent to the Manager (off, each, batched) and `intervalMinutes` the batch interval; `waiting` and `sending` count chats queued and in an unconfirmed delivery, `lastSent` is the last confirmed delivery { at (ms-epoch), chats }, and `held` says why queued chats are not going. Pass `autoManager` to turn the Manager on or off for the user, as Settings → Manager does; only do so when asked, and say you did. The call answers with the state after the change and fails if the Manager’s home host does not confirm it.",
+      "blurb": "Reads the Manager’s settings and status, and turns Auto manager on or off.",
+      "signature": "autoManager?: boolean",
+      "params": [
+        {
+          "path": "autoManager",
+          "description": "true turns the Manager on, false turns it off. Omit to only read."
+        }
+      ]
     },
     {
       "name": "patch_meeting_notes",

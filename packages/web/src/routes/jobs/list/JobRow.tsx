@@ -1,6 +1,7 @@
 // One aligned row: state dot + name, schedule, what runs, last run, switch, menu.
 // A sequence step swaps the schedule, switch and menu for its number and condition.
 
+import { NotSentChanges } from '../../../chat/timeline/DeliveryStatus.js';
 import { memo, type JSX, type MouseEvent } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { OpenableLink } from '../../../components/OpenableLink.js';
@@ -99,6 +100,7 @@ export const JobRow = memo(function JobRow({
           </button>
         </>
       )}
+      <NotSentChanges lane={job.id} />
     </li>
   );
 });

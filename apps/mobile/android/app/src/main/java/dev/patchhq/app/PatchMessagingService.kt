@@ -5,8 +5,10 @@ import expo.modules.notifications.service.ExpoFirebaseMessagingService
 
 /**
  * The app's push receiver (spec/15 § Incoming call). An agent's call push rings
- * as a native incoming call, and a `call_ended` push stops that ring, both
- * without starting the app's JS. Everything else is Expo's, as before.
+ * as a native incoming call, and a `call_ended` push stops that ring; a timer's
+ * data-only push rings until the timer stops, and `timer_ended` stops it (spec/16
+ * § Timers and alarms). None of them starts the app's JS. Everything else is
+ * Expo's, as before.
  */
 class PatchMessagingService : ExpoFirebaseMessagingService() {
   override fun onMessageReceived(remoteMessage: RemoteMessage) {
@@ -26,6 +28,18 @@ class PatchMessagingService : ExpoFirebaseMessagingService() {
         VoiceAudioService.ring(applicationContext, ring)
       }
       "call_ended" -> data.callId?.let { VoiceAudioService.endRing(applicationContext, it) }
+      // A timer going off rings until it is stopped (spec/16 § Timers and alarms). A data-only
+      // ring is this app's to post; an ordinary one (an older server) is Expo's, as before.
+      "timer" -> {
+        if (remoteMessage.notification != null) return super.onMessageReceived(remoteMessage)
+        val ring = data.timerRing()
+        if (ring == null) {
+          PatchLog.e("PatchTimer", "a timer push without its timer; not ringing")
+          return
+        }
+        TimerRingNotification(applicationContext).show(ring)
+      }
+      "timer_ended" -> data.timerId?.let { TimerRingNotification(applicationContext).end(it) }
       else -> super.onMessageReceived(remoteMessage)
     }
   }

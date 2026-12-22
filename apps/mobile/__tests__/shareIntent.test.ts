@@ -7,24 +7,20 @@ import { resolveShare } from '../src/lib/shareIntent';
 
 describe('resolveShare', () => {
   it('shared text, trimmed', () => {
-    expect(resolveShare({ text: '  https://example.com/article \n' })).toEqual({
+    expect(resolveShare({ text: '  https://example.com/article \n', files: [] })).toEqual({
       payload: { text: 'https://example.com/article', files: [] },
       errors: [],
     });
   });
 
-  it('an old APK payload (text only, no files key) still resolves', () => {
-    expect(resolveShare({ text: 'hello' }).payload).toEqual({ text: 'hello', files: [] });
-  });
-
   it('nothing at all is no share', () => {
     expect(resolveShare(null)).toEqual({ payload: null, errors: [] });
     expect(resolveShare(undefined)).toEqual({ payload: null, errors: [] });
-    expect(resolveShare({})).toEqual({ payload: null, errors: [] });
+    expect(resolveShare({ files: [] })).toEqual({ payload: null, errors: [] });
   });
 
   it('blank text with no files is no share', () => {
-    expect(resolveShare({ text: '   \n\t ' }).payload).toBeNull();
+    expect(resolveShare({ text: '   \n\t ', files: [] }).payload).toBeNull();
     expect(resolveShare({ text: '', files: [] }).payload).toBeNull();
   });
 

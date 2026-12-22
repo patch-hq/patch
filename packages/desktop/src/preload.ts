@@ -493,7 +493,7 @@ contextBridge.exposeInMainWorld('patch', {
   async checkForUpdates(): Promise<unknown> {
     return await ipcRenderer.invoke('patch:updater:check');
   },
-  // Pages up to 1.1.2901 say "a deploy landed" with this; newer ones use pageStale.
+  // A deploy landed: check the feed now.
   checkForUpdateNow(): void {
     ipcRenderer.send('patch:updater:check-now');
   },

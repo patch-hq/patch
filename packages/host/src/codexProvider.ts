@@ -1,21 +1,21 @@
 // The Codex provider adapter (spec/02 § Provider adapters), over `CodexAccounts`.
 
 import { join } from 'node:path';
-import {
-  isEndpointModel,
-  providerAccountKind,
-  providerForBackendId,
-  type SharedSettings,
-} from '@patch/wire';
-import { CODEX_BACKEND_ID, type CodexAccounts } from './codexAccounts.js';
+import { isEndpointModel, providerAccountKind, providerForBackendId } from '@patch/wire';
+import type { AccountState } from './accounts/accountState.js';
+import { credentialOutcome } from './accounts/credentialOutcome.js';
+import { CODEX_BACKEND_ID, NO_API_KEY_MESSAGE, type CodexAccounts } from './codexAccounts.js';
 import type { SdkBackend } from './sdkBackend.js';
 import type { ProviderAdapter } from './providerAdapters.js';
 import { ownConfigFile } from './providerSettings.js';
 
+const kindOf = (model: string | undefined) =>
+  providerAccountKind(providerForBackendId(CODEX_BACKEND_ID), model);
+
 export function codexProvider(o: {
   codexAccounts: CodexAccounts;
   codexBackend: Required<SdkBackend>;
-  strategy: () => SharedSettings['accountStrategy']['codex'];
+  state: AccountState;
 }): ProviderAdapter {
   const { codexAccounts } = o;
   return {
@@ -25,32 +25,29 @@ export function codexProvider(o: {
       // An endpoint model uses no Codex login; an endpoint that is not set up is
       // refused by the turn itself, naming it.
       if (isEndpointModel(model)) return { ok: true, accessToken: '' };
-      try {
-        const account = await codexAccounts.resolve(
-          {
-            strategy: o.strategy(),
-            ...(turn?.preferredAccountId ? { preferred: turn.preferredAccountId } : {}),
-            ...(turn ? { starting: true } : {}),
-          },
-          true,
-          providerAccountKind(providerForBackendId(CODEX_BACKEND_ID), model),
-        );
-        return { ok: true, accessToken: '', accountId: account.accountId };
-      } catch (error) {
-        return { ok: false, reason: (error as Error).message };
+      const kind = kindOf(model);
+      const scope = `codex:${kind}`;
+      await codexAccounts.ensureConnected(kind);
+      if (o.state.directory.held(scope).length === 0) {
+        return {
+          ok: false,
+          reason:
+            kind === 'apiKey'
+              ? NO_API_KEY_MESSAGE
+              : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Providers.',
+        };
       }
+      return credentialOutcome(
+        o.state.chooser.choose({
+          scope,
+          pin: turn?.preferredAccountId,
+          sessionAccount: turn?.sessionAccountId,
+          starting: turn !== undefined && turn.check !== true,
+        }),
+        async (account) => ({ ok: true, accessToken: '', accountId: account.id }),
+      );
     },
-    heldAccounts: () =>
-      (codexAccounts.report().accounts ?? []).map((a) => ({ id: a.id, label: a.label })),
-    accountLabel: (accountId) =>
-      codexAccounts.report().accounts?.find((a) => a.id === accountId)?.label,
-    accountSpent: (accountId) => {
-      const info = codexAccounts.limitInfo(accountId);
-      const spent = info?.scope !== undefined;
-      return { spent, ...(spent && info?.resetsAt !== undefined ? { until: info.resetsAt } : {}) };
-    },
-    nextAccountAfterExhausted: (_chat, id) => codexAccounts.markExhausted(id),
-    accountRouting: () => undefined,
+    accountScope: (model) => `codex:${kindOf(model)}`,
     // Each CODEX_HOME's config.toml: every account's, and the endpoints'.
     ownConfigs: () => codexAccounts.homes().map((home) => ownConfigFile(join(home, 'config.toml'))),
   };

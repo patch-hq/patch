@@ -1,3 +1,4 @@
+import { useListViewStore } from '@patch/client';
 import { serverRead } from '@patch/client/testing';
 import { deriveBadge } from '@patch/wire';
 // spec/14 § Status badges — the `background` state.
@@ -42,6 +43,7 @@ function row(over: Partial<ChatRow> = {}): ChatRow {
     disabled: false,
     snoozedUntil: null,
     lastUpdated: 1,
+    lastActivityAt: 1,
     lastSeq: 1,
     lastMessageSeq: 1,
     readSeq: 1,
@@ -65,9 +67,9 @@ describe('agents badge', () => {
     expect(deriveBadge(row({ runningAgents: 0 }))).toBe('read');
   });
 
-  it('unread beats agents', () => {
+  it('agents beat unread', () => {
     expect(deriveBadge(row({ runningAgents: 1, lastSeq: 3, lastMessageSeq: 3, readSeq: 1 }))).toBe(
-      'done',
+      'agents',
     );
   });
 
@@ -298,6 +300,7 @@ describe('chatStore — the count reaches the row', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 10,
+      lastActivityAt: 10,
       backgroundTasks: 2,
     });
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(2);
@@ -314,6 +317,7 @@ describe('chatStore — the count reaches the row', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 11,
+      lastActivityAt: 11,
     });
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(2);
 
@@ -324,6 +328,7 @@ describe('chatStore — the count reaches the row', () => {
       permissionMode: 'auto',
       chatStatus: { state: 'idle', since: 0 },
       lastUpdated: 12,
+      lastActivityAt: 12,
       backgroundTasks: 0,
     });
     expect(useChatStore.getState().chats['c1']?.backgroundTasks).toBe(0);
@@ -343,6 +348,7 @@ describe('chatStore — the count reaches the row', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         backgroundTasks: 1,
         lastMessageSeq: 3,
         readSeq: -1,
@@ -358,7 +364,7 @@ describe('Sidebar row', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.getState().setSearchQuery('');
     window.localStorage.clear();
   });
@@ -377,6 +383,7 @@ describe('Sidebar row', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: 1,
+        lastActivityAt: 1,
         backgroundTasks: 1,
       },
     ]);

@@ -20,7 +20,7 @@ async function runWithApproval(
   server.replies['thread/start'] = () => ({ thread: { id: 'thread1', path: '/p' } });
   const asked: any[] = [];
   const accounts: any = {
-    resolveChosen: async () => ({ accountId: 'a' }),
+    clientFor: async (id: string) => ({ accountId: id }),
     processClient: async () => server,
     releaseClient: async (c: FakeAppServer) => c.close(),
   };
@@ -32,6 +32,7 @@ async function runWithApproval(
       model: 'gpt',
       permissionMode: startMode,
       oauthAccessToken: '',
+      accountId: 'a',
       abortController: new AbortController(),
       onPermissionRequest: async (r: any) => {
         asked.push(r);

@@ -31,6 +31,10 @@ extraResources:
     to: server
   - from: build/staged/host
     to: host
+  # The notification sounds the main process plays (toastSound.ts), rendered by
+  # packages/web/scripts/render-call-sounds.mjs. afplay cannot read inside the asar.
+  - from: build/sounds
+    to: sounds
 mac:
   # sherpa-onnx ships one addon per platform and pnpm installs them all (the
   # release host job needs that). This app runs on arm64 macOS only; the rest

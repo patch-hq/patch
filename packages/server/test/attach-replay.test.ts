@@ -103,6 +103,7 @@ class WiredHostLink implements HostLink {
     this.send(surfaceId, event);
     return true;
   }
+  moveOwed(): void {}
   onHostStatus(): () => void {
     return () => undefined;
   }
@@ -112,6 +113,8 @@ class WiredHostLink implements HostLink {
   injectHostEvent(event: WireEvent): void {
     this.emit(event);
   }
+  expectSpawn(): void {}
+  forgetSpawn(): void {}
   forget(): boolean {
     return false;
   }

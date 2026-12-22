@@ -53,7 +53,7 @@ export interface DurableTurnRequest {
   chatId: string;
   /** What the directory is named, when the chat runs more than one turn at once. */
   dirName?: string | undefined;
-  /** The turn's id: minted when the turn is accepted, the same on `meta.pendingTurns` and in turn.json. */
+  /** The turn's id: minted when the turn is accepted, the same on `meta.pendingTurn` and in turn.json. */
   localId: string;
   /** The account the turn runs on, kept so a reattaching host blames the right one. */
   accountId?: string | undefined;

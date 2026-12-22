@@ -170,7 +170,7 @@ describe('registerNotificationResponseListener', () => {
     });
 
     expect(Notifications.__getScheduledNotification('notif-ns')?.trigger).toEqual({
-      channelId: 'patch_messages',
+      channelId: 'patch_messages_v2',
     });
   });
 

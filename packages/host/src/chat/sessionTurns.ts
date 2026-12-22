@@ -14,7 +14,7 @@ import { existsSync } from 'node:fs';
 import type { WireEvent } from '@patch/wire';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import type { ClaudeOutput } from '../providers/claude/ClaudeSession.js';
-import type { SendMode, SessionFailure, SessionMessage } from '../providers/session.js';
+import type { SendMode, SessionFailure } from '../providers/session.js';
 import {
   ChatSession,
   HIDDEN_IDLE_CLOSE_MS,
@@ -22,17 +22,10 @@ import {
   type CloseReason,
   type SessionObserver,
 } from '../session/ChatSession.js';
-import {
-  adoptUnstampedLedger,
-  Ledger,
-  ledgerPath,
-  messageUuid,
-  type LedgerEntry,
-  type TurnMeta,
-} from '../session/ledger.js';
+import { Ledger, ledgerPath, type LedgerEntry } from '../session/ledger.js';
 import { SessionRegistry } from '../session/registry.js';
 import { persistedUserContent } from '../history.js';
-import { inspectTurn, retireTurn } from '../durableTurn.js';
+import { inspectTurn, retireTurn, turnDirFor } from '../durableTurn.js';
 import { RUNNER_PROTOCOL } from '../turnRunner.js';
 import { abandonPendingDecisions } from '../pendingDecisions.js';
 import { chatDirOf } from '../meta.js';
@@ -343,6 +336,15 @@ export class SessionTurns {
     return this.registry.of(chatId).some((s) => s.session.owes());
   }
 
+  /** End the chat's agent processes and their runners and drop its sessions: the sessions' own, and any a previous host left on disk with no session yet. */
+  async endRunners(chatId: string): Promise<void> {
+    await this.close(chatId, 'delete');
+    this.registry.forget(chatId);
+    const config = this.host.opts.durableTurns;
+    if (config === undefined) return;
+    for (const name of this.runnerDirs(chatId)) retireTurn(turnDirFor(config, chatId, name));
+  }
+
   /** What the chat's runner directories are named, one per branch. */
   runnerDirs(chatId: string): string[] {
     const branches = this.host.metaStore.read(chatId)?.branches ?? [];
@@ -493,18 +495,7 @@ export class SessionTurns {
   private create(chatId: string, branchId: string): ChatSession {
     const { host } = this;
     const turns = this.turnsOf(chatId, branchId);
-    const { activeBranchId } = host.branches.graph(chatId);
-    adoptUnstampedLedger(
-      chatDirOf(host.metaStore, chatId),
-      this.rootBranch(chatId),
-      activeBranchId,
-    );
-    const ledger = new Ledger(
-      this.ledgerPathOf(chatId, branchId),
-      branchId,
-      () => host.now(),
-      branchId === activeBranchId ? () => this.migrateOwedTurn(chatId, branchId) : undefined,
-    );
+    const ledger = new Ledger(this.ledgerPathOf(chatId, branchId), branchId, () => host.now());
     return new ChatSession({
       chatId,
       ledger,
@@ -565,43 +556,6 @@ export class SessionTurns {
       host.turnOrigins.isAttended(chatId) ||
       host.permissions.hasPending(chatId)
     );
-  }
-
-  /**
-   * What a host from before sessions left, taken over once. A turn its log holds open was begun by the agent, so it
-   * is the agent's to continue; a message it never began is owed to the agent still.
-   */
-  private migrateOwedTurn(
-    chatId: string,
-    branchId: string,
-  ): Array<SessionMessage & { turn: TurnMeta; state?: 'started' }> {
-    const { host } = this;
-    const owed = host.metaStore.read(chatId)?.pendingTurn;
-    const begun = host.chatLog.leftOpenTurns(chatId).some((t) => t.branchId === branchId);
-    if (owed === undefined && (!begun || host.branches.sessionOf(chatId, undefined) === undefined))
-      return [];
-    if (owed?.waitingFor === 'credit') return [];
-    host.metaStore.update(chatId, (m) => {
-      const { pendingTurn: _owed, strayTurns: _stray, ...rest } = m;
-      return rest;
-    });
-    if (owed?.retryOfSeq !== undefined) return [];
-    const localId = owed?.localId ?? randomUUID();
-    return [
-      {
-        localId,
-        uuid: messageUuid(localId),
-        mode: 'normal',
-        content: owed?.message ?? '',
-        ...(begun ? { state: 'started' as const } : {}),
-        turn: {
-          ...(owed?.origin === 'machine' ? { origin: 'machine' as const } : {}),
-          ...(owed?.jobTrigger ? { jobTrigger: true } : {}),
-          ...(owed?.goalTrigger ? { goalTrigger: owed.goalTrigger } : {}),
-          ...(owed?.fork ? { fork: owed.fork } : {}),
-        },
-      },
-    ];
   }
 
   private observerFor(chatId: string, turns: BranchTurns): SessionObserver {

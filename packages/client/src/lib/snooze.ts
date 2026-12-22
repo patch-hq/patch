@@ -6,9 +6,9 @@ import {
   type SnoozeChoice,
   type SnoozeDeps,
 } from '@patch/wire';
+import { submitChange } from '../changes/submit.js';
 import type { ChatRow } from '../chat/row.js';
 import { platform } from '../platform.js';
-import { api } from '../rest/endpoints/index.js';
 import { usePreference, requirePreferences } from '../stores/preferencesStore.js';
 
 export type SnoozeStep = 'list' | 'custom';
@@ -122,7 +122,12 @@ export function snoozeDeps(surface: {
   leave(chatIds: string[]): void;
 }): SnoozeDeps {
   return {
-    request: (chatId, until, setId) => api.snoozeChat(chatId, until, setId),
+    request: (chatId, until, setId) =>
+      submitChange('chat.snooze', {
+        chatId,
+        snoozedUntil: until,
+        ...(setId !== undefined ? { setId } : {}),
+      }),
     toast: surface.toast,
     error: (title, detail) => platform().toast.error(title, { detail }),
     leave: surface.leave,

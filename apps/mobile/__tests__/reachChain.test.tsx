@@ -55,7 +55,7 @@ describe('diagnosePhone', () => {
     if (chain.kind !== 'chain') throw new Error('expected a chain');
     expect(chain.server.state).toMatchObject({
       kind: 'notAnswering',
-      reason: 'connection refused',
+      reason: 'the server refused the connection',
     });
     expect(chain.hosts.every((h) => h.state.kind === 'cantCheck')).toBe(true);
   });
@@ -64,7 +64,9 @@ describe('diagnosePhone', () => {
     vi.stubGlobal('fetch', answers(new Response(null, { status: 502 })));
     const chain = await diagnosePhone();
     if (chain.kind !== 'chain') throw new Error('expected a chain');
-    expect(chain.server.state).toMatchObject({ reason: 'answered HTTP 502' });
+    expect(chain.server.state).toMatchObject({
+      reason: 'the proxy in front of Patch says the server is down (HTTP 502)',
+    });
   });
 
   it('is offline, and probes nothing, when the OS says there is no network', async () => {
@@ -104,6 +106,21 @@ describe('Connection page', () => {
       true,
     );
     expect(queryHost(r.root, byTestId('reach-reachable'))).toBeNull();
+  });
+
+  it('with the link down but internet up, shows the phone working and why the server is not', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    vi.stubGlobal('fetch', answers(new Response(null, { status: 502 })));
+    const r = renderRN(<ReachChain />);
+    await actAsync(flush);
+    expect(findAllHost(r.root, byTestId('reach-reachable'))).toHaveLength(1);
+    expect(
+      hasText(
+        findHost(r.root, byTestId('reach-notAnswering')),
+        'Not answering: the proxy in front of Patch says the server is down (HTTP 502)',
+      ),
+    ).toBe(true);
+    expect(findAllHost(r.root, byTestId('reach-cantCheck'))).toHaveLength(2);
   });
 
   it('asks again on Retry', async () => {

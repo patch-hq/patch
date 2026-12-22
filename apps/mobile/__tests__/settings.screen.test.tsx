@@ -54,7 +54,6 @@ mockClientApi({
   setPreferences: vi.fn(),
   models: vi.fn(),
   surfacePairStart: vi.fn(),
-  managerHome: vi.fn(() => Promise.resolve({ hostId: null })),
   memory: vi.fn(() => new Promise(() => {})),
   getManagerFinished: vi.fn(() => Promise.resolve({ waiting: 0, sending: 0, lastSent: null })),
   getChat: vi.fn(() => Promise.resolve({ session: null })),
@@ -98,7 +97,7 @@ beforeEach(() => {
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
   putSettings(null);
   resetHosts();
-  reportHost('d1', { hostName: 'laptop', runsManager: true });
+  reportHost('d1', { hostName: 'laptop' });
 });
 
 afterEach(() => {

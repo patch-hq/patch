@@ -18,7 +18,7 @@ test.describe('the limit notice when nothing was parked', () => {
     await expect(bar).toBeVisible();
     // The pool a person spends, on the account that spent it.
     await expect(page.locator('[data-testid="rate-limit-headline"]')).toContainText(
-      /Weekly limit · Default/,
+      /Weekly limit · every account/,
     );
     // The wait, in words, not a unit symbol.
     await expect(page.locator('[data-testid="rate-limit-countdown"]')).toContainText(

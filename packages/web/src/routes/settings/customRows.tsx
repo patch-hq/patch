@@ -15,8 +15,12 @@ import { FluxEagerRow, DirectCallRows } from './DirectCallsGroup.js';
 import { HooksGroups } from './HooksGroups.js';
 import { HostAddRow, HostsListRows } from './HostsRows.js';
 import { IdentityCloudflareGroup, IdentityStatusRow } from './IdentityRows.js';
-import { ManagerHomeRows } from './ManagerHomeGroup.js';
-import { ManagerFinishedStatusRow, ManagerSessionRow } from './ManagerRows.js';
+import {
+  ManagerFinishedStatusRow,
+  ManagerAutoRow,
+  ManagerHomeRow,
+  ManagerSessionRow,
+} from './ManagerRows.js';
 import { McpBuiltinGroup, McpServersGroup } from './McpGroups.js';
 import { MemoryBrowser } from './MemoriesRows.js';
 import { MeetingEngineKeysRow, MeetingNamesRow } from './MeetingsRows.js';
@@ -32,6 +36,7 @@ import { PromptsEditor } from './PromptsGroups.js';
 import { ProviderAccounts, AcpAgents } from './ProvidersRows.js';
 import { ClaudeSettingsEditor, ProviderOwnSettings } from './ProviderSettingsGroups.js';
 import { ReportProblemGroups } from './ReportProblemGroups.js';
+import { ConnectionRows } from './ConnectionRows.js';
 import { ServerBackupsRows, ServerInfoRows, ServerMoveRow } from './ServerRows.js';
 import { ProviderKeysRows } from './ServicesRows.js';
 import { ShortcutsGroups } from './ShortcutsGroups.js';
@@ -55,6 +60,7 @@ export const CUSTOM_ROWS = {
   'server-info': ServerInfoRows,
   'server-backups': ServerBackupsRows,
   'server-move': { group: ServerMoveRow },
+  'server-connection': ConnectionRows,
 
   'hosts-list': HostsListRows,
   'host-add': { group: HostAddRow },
@@ -82,7 +88,8 @@ export const CUSTOM_ROWS = {
   'memories-browser': { group: MemoryBrowser },
   'prompts-editor': { group: PromptsEditor },
 
-  'manager-home': ManagerHomeRows,
+  'manager-auto': ManagerAutoRow,
+  'manager-home': ManagerHomeRow,
   'manager-finished-status': ManagerFinishedStatusRow,
   'manager-session': ManagerSessionRow,
 

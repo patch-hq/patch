@@ -6,7 +6,7 @@
 // the switcher) and writes that host with `host.settings`.
 
 import { lastFailure } from './helpers/errorTitle';
-import { usePresenceStore, usePreferencesStore } from '@patch/client';
+import { usePresenceStore, usePreferencesStore, useChatStore, type ChatRow } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react-test-renderer';
@@ -24,6 +24,7 @@ import {
   flush,
 } from './testUtils/render';
 import { api } from '../src/api/rest';
+import { routerMock } from './stubs/expo-router';
 import { __clearLastAlert } from './stubs/react-native';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { saveSettings } from '@patch/client';
@@ -56,9 +57,6 @@ mockClientApi({
   settings: vi.fn(),
   setPreferences: vi.fn(),
   models: vi.fn(),
-  managerHome: vi.fn(),
-  managerHomeDraft: vi.fn(),
-  setManagerHome: vi.fn(),
   getChat: vi.fn(),
   rotateChat: vi.fn(),
   getManagerFinished: vi.fn(),
@@ -78,21 +76,16 @@ beforeEach(() => {
       preferences: { ...usePreferencesStore.getState().preferences, ...patch },
     }));
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: CATALOGUE });
-  vi.mocked(api.managerHome).mockReset().mockResolvedValue({ hostId: 'home' });
   vi.mocked(api.getChat).mockReset().mockResolvedValue({ session: null });
   vi.mocked(api.rotateChat).mockReset().mockResolvedValue({ ok: true });
   vi.mocked(api.getManagerFinished)
     .mockReset()
     .mockResolvedValue({ waiting: 0, sending: 0, lastSent: null });
-  vi.mocked(api.managerHomeDraft).mockReset().mockResolvedValue({ message: 'user: hello' });
-  vi.mocked(api.setManagerHome)
-    .mockReset()
-    .mockImplementation(async (hostId) => ({ hostId }));
   send.mockReset();
   __clearLastAlert();
   useUiStore.setState({ errors: [] });
   resetHosts();
-  reportHost('home', { hostName: 'laptop', runsManager: true });
+  reportHost('home', { hostName: 'laptop' });
 });
 
 // Every tree is unmounted after its test, so a page left mounted cannot react
@@ -225,7 +218,6 @@ describe('Voice calls: the voice agent', () => {
   beforeEach(() => {
     reportHost('home', {
       hostName: 'laptop',
-      runsManager: true,
       voiceKeys: { gemini: true, openai: false, elevenlabs: true },
       voiceCatalog: CATALOG,
     });
@@ -350,7 +342,6 @@ describe('Voice calls: the voice agent', () => {
     setAccountKeys({ openai: true, anthropic: true });
     reportHost('home', {
       hostName: 'laptop',
-      runsManager: true,
       voiceKeys: { openai: true, anthropic: true },
       voiceCatalog: {
         ...CATALOG,
@@ -378,7 +369,6 @@ describe('Voice calls: the voice agent', () => {
     setAccountKeys({ openai: true });
     reportHost('home', {
       hostName: 'laptop',
-      runsManager: true,
       voiceKeys: { openai: true },
       voiceCatalog: {
         ...CATALOG,
@@ -548,7 +538,6 @@ describe('Voice calls: the voice agent', () => {
     seedSettings();
     reportHost('home', {
       hostName: 'laptop',
-      runsManager: true,
       voiceKeys: { gemini: true, openai: false, elevenlabs: true },
       voiceCatalog: { gemini: { at: 1, error: 'Gemini model list failed: HTTP 500' } },
     });
@@ -689,7 +678,7 @@ describe('Hands-free follow-up', () => {
 describe('Voice calls: key status', () => {
   it('a hosted provider and a device’s dictation name the account key they lack', () => {
     reportHost('hetzner', { hostName: 'hetzner', voiceKeys: { gemini: true } });
-    reportHost('home', { hostName: 'laptop', runsManager: true });
+    reportHost('home', { hostName: 'laptop' });
     const base = settingsFixture().preferences;
     seedSettings({
       devices: DEVICES,
@@ -739,7 +728,6 @@ describe('Voice calls: key status', () => {
   it('shows usage in tokens and credits, summed across hosts, with the plan', async () => {
     reportHost('home', {
       hostName: 'laptop',
-      runsManager: true,
       voiceUsage: {
         monthUsd: 1,
         monthCalls: 2,
@@ -794,53 +782,19 @@ describe('Manager page', () => {
     ).toBeNull();
   });
 
-  // spec/06 § Changing home: the user chooses, and sees the handover first.
-  it('Home: choosing a host shows the drafted handover; Move sends what was approved', async () => {
-    reportHost('mac', { hostName: 'mac', runsManager: false });
+  it("Home host: names the Manager chat's host and folder; Move opens the ordinary chat move", async () => {
+    reportHost('mac', { hostName: 'mac' });
+    useChatStore.setState({
+      chats: {
+        thread_manager: { chatId: 'thread_manager', hostId: 'mac', folder: '/m' } as ChatRow,
+      },
+    });
     seedSettings();
     const r = renderRN(<SettingsPageView pageId="manager" />);
     await flush();
-    expect(textOf(findHost(r.root, byTestId('manager-home')))).toBe('laptop');
-    await pick(r, 'manager-home', 'mac');
-    expect(api.managerHomeDraft).toHaveBeenCalledWith('mac');
-    expect(api.setManagerHome).not.toHaveBeenCalled();
-    expect(textOf(findHost(r.root, byTestId('manager-home-handover')))).toContain(
-      'Move from laptop to mac',
-    );
-    const message = (): ReturnType<typeof findHost> =>
-      findHost(r.root, byTestId('manager-home-message'));
-    expect(message().props.value).toBe('user: hello');
-    await actAsync(() => message().props.onChangeText('carry on'));
-    await actAsync(async () => {
-      findHost(r.root, byTestId('manager-home-move')).props.onPress();
-      await flush();
-    });
-    expect(api.setManagerHome).toHaveBeenCalledWith('mac', 'carry on');
-    expect(queryHost(r.root, byTestId('manager-home-handover'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('manager-home')))).toBe('mac');
-  });
-
-  it('Home: Cancel moves nothing, and a refused move is said', async () => {
-    reportHost('mac', { hostName: 'mac', runsManager: false });
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
-    await flush();
-    await pick(r, 'manager-home', 'mac');
-    await actAsync(() => findHost(r.root, byTestId('manager-home-cancel')).props.onPress());
-    expect(queryHost(r.root, byTestId('manager-home-handover'))).toBeNull();
-    expect(api.setManagerHome).not.toHaveBeenCalled();
-
-    vi.mocked(api.setManagerHome).mockRejectedValue(new Error('unknown_host: no host mac'));
-    await pick(r, 'manager-home', 'mac');
-    await actAsync(async () => {
-      findHost(r.root, byTestId('manager-home-move')).props.onPress();
-      await flush();
-    });
-    expect(lastFailure()).toMatchObject({
-      title: 'Move failed',
-      message: 'unknown_host: no host mac',
-    });
-    expect(findHost(r.root, byTestId('manager-home-handover'))).toBeTruthy();
+    expect(textOf(findHost(r.root, byTestId('manager-home')))).toContain('mac · /m');
+    await actAsync(() => findHost(r.root, byTestId('manager-home-move')).props.onPress());
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/thread_manager/move');
   });
 
   const selected = (r: ReturnType<typeof renderRN>, id: string): boolean =>
@@ -891,47 +845,6 @@ describe('Manager page', () => {
     });
     expect(api.rotateChat).toHaveBeenCalledWith('thread_manager', { carry: false });
     expect(textOf(r.root)).toContain('Keeps the last 40');
-  });
-
-  it('Home → Folder: the default, Change and Save through the server', async () => {
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
-    await flush();
-    expect(textOf(findHost(r.root, byTestId('manager-folder-path')))).toBe(
-      '~/.patch/threads/manager',
-    );
-    await actAsync(() => findHost(r.root, byTestId('manager-folder-change')).props.onPress());
-    await actAsync(() =>
-      findHost(r.root, byTestId('manager-folder-input')).props.onChangeText(' /srv/work '),
-    );
-    await actAsync(async () => {
-      findHost(r.root, byTestId('manager-folder-save')).props.onPress();
-      await flush();
-    });
-    expect(api.setPreferences).toHaveBeenCalledWith({ managerFolder: '/srv/work' });
-    expect(queryHost(r.root, byTestId('manager-folder-input'))).toBeNull();
-    expect(textOf(findHost(r.root, byTestId('manager-folder-path')))).toBe('/srv/work');
-  });
-
-  it('Home → Folder: a refusal keeps the field open and shows why', async () => {
-    vi.mocked(api.setPreferences).mockRejectedValue(
-      new Error('/srv/nope is not a folder on laptop'),
-    );
-    seedSettings();
-    const r = renderRN(<SettingsPageView pageId="manager" />);
-    await flush();
-    await actAsync(() => findHost(r.root, byTestId('manager-folder-change')).props.onPress());
-    await actAsync(() =>
-      findHost(r.root, byTestId('manager-folder-input')).props.onChangeText('/srv/nope'),
-    );
-    await actAsync(async () => {
-      findHost(r.root, byTestId('manager-folder-save')).props.onPress();
-      await flush();
-    });
-    expect(textOf(findHost(r.root, byTestId('manager-folder-error')))).toContain(
-      '/srv/nope is not a folder on laptop',
-    );
-    expect(findHost(r.root, byTestId('manager-folder-input'))).toBeDefined();
   });
 
   it('Finished chats shows what is waiting and when the last delivery went', async () => {
@@ -1017,7 +930,7 @@ describe('Manager page', () => {
     expect(api.models).not.toHaveBeenCalled();
     expect(findHost(r.root, byTestId('special-thread-model-no-host'))).toBeTruthy();
     r.unmount();
-    reportHost('a', { runsManager: true });
+    reportHost('a', {});
     usePresenceStore.getState().setHostOnline('b', false);
     vi.mocked(api.models).mockRejectedValue(new Error('host offline'));
     const r2 = renderRN(<SettingsPageView pageId="manager" />);

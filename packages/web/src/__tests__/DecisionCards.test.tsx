@@ -4,6 +4,7 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-library/react';
 import type { DecisionView } from '@patch/wire';
+import { api as sharedApi } from '@patch/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   CONFIRM_MS,
@@ -13,11 +14,9 @@ import {
 } from '../components/DecisionCards.js';
 
 const settleDecision = vi.fn();
-const getPad = vi.fn();
 vi.mock('../api/rest.js', () => ({
   api: {
     settleDecision: (...a: unknown[]): unknown => settleDecision(...a),
-    getPad: (...a: unknown[]): unknown => getPad(...a),
   },
 }));
 
@@ -437,7 +436,10 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
   });
 
   it('a Pad ref shows its preview', async () => {
-    getPad.mockResolvedValue({ name: 'Layouts', thumbUrl: '/api/padx/p1/thumb/index.png' });
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue({
+      name: 'Layouts',
+      thumbUrl: '/api/padx/p1/thumb/index.png',
+    } as never);
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ChatDecisionCards
@@ -452,7 +454,7 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
   });
 
   it('a Pad that cannot be read stays a chip that says why', async () => {
-    getPad.mockRejectedValue(new Error('pad not found'));
+    vi.spyOn(sharedApi, 'getPad').mockRejectedValue(new Error('pad not found'));
     render(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}

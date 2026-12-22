@@ -1,5 +1,5 @@
 // What a job's first user-turn is prefaced with unless the job overrides it
-// (spec/08 § Autonomy prompt). Its own file, like sweep-prompt.ts, so the
+// (spec/08 § Autonomy prompt). Its own file so the
 // shared settings (events.ts) and the job types (jobs.ts) can both name it
 // without importing each other.
 

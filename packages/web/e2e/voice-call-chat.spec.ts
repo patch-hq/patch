@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { callNoteLine } from '@patch/wire';
 
 // spec/07 § 2. Voice call, § Latency, § The fast voice and the chat's agent,
 // § Call cost — a call is the chat it was started on, spoken. Real browser,
@@ -169,6 +170,7 @@ test.describe('a call is the chat, spoken', () => {
       chatId: CHAT,
       role: 'system',
       content: '[call] Call 0:52 · Gemini Flash · $0.017',
+      line: callNoteLine('Call 0:52 · Gemini Flash · $0.017'),
       seq: 9006,
       createdAt: Date.now(),
     });

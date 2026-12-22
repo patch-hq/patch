@@ -4,20 +4,16 @@
 // it now has) and an Open button that puts it beside this chat.
 
 import type { JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Layers } from 'lucide-react';
-import { api } from '../api/rest.js';
+import { usePad } from '../lib/pads.js';
 import { openRef } from '../lib/open.js';
 import { PadBadge, PadThumb } from './PadsPage.js';
 import { count } from '@patch/wire';
 import { ResourceCard } from './ResourceCard.js';
 
 export function PadCard({ padId, title }: { padId: string; title: string }): JSX.Element {
-  const { data: pad, error } = useQuery({
-    queryKey: ['pad', padId],
-    queryFn: () => api.getPad(padId),
-    refetchInterval: 10_000,
-  });
+  const { pad, error: refused } = usePad(padId, 10_000);
+  const error = pad === undefined ? refused : null;
   const screens = pad?.screens.length ?? 0;
   return (
     <ResourceCard
@@ -26,7 +22,7 @@ export function PadCard({ padId, title }: { padId: string; title: string }): JSX
       title={title}
       thumb={pad ? <PadThumb pad={pad} /> : <div className="pads-thumb" />}
       className={pad?.device === 'phone' ? 'is-phone' : undefined}
-      error={error ? `Pad unavailable: ${(error as Error).message}` : null}
+      error={error ? `Pad unavailable: ${error}` : null}
       meta={
         pad ? (
           <>

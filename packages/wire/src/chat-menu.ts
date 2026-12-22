@@ -93,7 +93,7 @@ export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] 
       section: 'lifecycle',
       when: !special,
     },
-    { id: 'move', label: 'Move to…', section: 'lifecycle', when: !special },
+    { id: 'move', label: 'Move to…', section: 'lifecycle', when: true },
     { id: 'delete', label: 'Delete', section: 'danger', when: !special },
   ];
   return all.filter((i) => i.when).map(({ id, label, section }) => ({ id, label, section }));

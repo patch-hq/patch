@@ -1,6 +1,6 @@
 // The sidebar's filter dropdown (spec/14 § Sidebar §1b): All, Unread, a state,
-// or Batch. Each option sets exactly one of the three underlying pieces of state
-// (`sidebarView` in @patch/client), so two filters can never stack.
+// or Batch. Picking one clears the other (`sidebarView` in @patch/client), so
+// two filters can never stack.
 
 import {
   applySidebarView,
@@ -10,29 +10,26 @@ import {
   useBatchStore,
   useBatchView,
   useExperimental,
+  useListViewStore,
   type SidebarView,
 } from '@patch/client';
 import type { JSX } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { useUiStore } from '../stores/uiStore.js';
 import { MenuButton } from './MenuButton.js';
 
 export function SidebarViewMenu(): JSX.Element {
   const experimental = useExperimental('experimentalBatch');
   const { shown: batchShown } = useBatchView();
   const setMode = useBatchStore((s) => s.setMode);
-  const attentionOnly = useUiStore((s) => s.attentionOnly);
-  const setAttentionOnly = useUiStore((s) => s.setAttentionOnly);
-  const stateFilter = useUiStore((s) => s.stateFilter);
-  const setStateFilter = useUiStore((s) => s.setStateFilter);
+  const filter = useListViewStore((s) => s.filter);
+  const setList = useListViewStore((s) => s.set);
 
-  const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
+  const view = sidebarViewFrom(batchShown, filter);
 
   function choose(next: SidebarView, close: () => void): void {
     applySidebarView(next, {
       setBatchMode: (on) => setMode(on ? 'batch' : 'regular'),
-      setAttentionOnly,
-      setStateFilter,
+      setFilter: (f) => setList({ filter: f }),
     });
     close();
   }

@@ -538,7 +538,6 @@ describe('spec/04 § Send back', () => {
     // The note says when the side branch sent it back.
     expect(sendBackNote!.text).toMatch(/\(\d\d:\d\d [A-Z]+, [^)]+\)/);
     expect(sendBackNote!.seq).toBeLessThan(persistedUserTurn!.seq);
-    expect(persistedUserTurn).not.toHaveProperty('systemContext');
 
     // Sending back twice is refused.
     const second = await daemon.branches.sendBackToParent(chatId, sideBranchId);

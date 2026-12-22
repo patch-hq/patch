@@ -74,8 +74,8 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     throw new Error('no pad created');
   };
 
-  const open = async (ctxOpts: object, mode: 'view' | 'edit', width?: number) => {
-    const frameUrl = await newPad(tall(), width);
+  const open = async (ctxOpts: object, mode: 'view' | 'edit', width?: number, html = tall()) => {
+    const frameUrl = await newPad(html, width);
     const ctx = await browser.newContext(ctxOpts);
     const p = await ctx.newPage();
     await p.goto(frameUrl);
@@ -105,6 +105,10 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
     it(`${mode}: a touch swipe scrolls a tall screen`, async () => {
       const { ctx, p, scrollY } = await open({ ...pw.devices['Pixel 7'] }, mode);
       const cdp = await ctx.newCDPSession(p);
+      const box = (await p.locator('#frame').boundingBox())!;
+      const x = box.x + box.width / 2,
+        y0 = box.y + box.height * 0.8,
+        y1 = box.y + box.height * 0.2;
       // A synthesized scroll gesture is dropped on a busy runner; real touch events are not,
       // and the swipe repeats until the screen moves.
       await expect
@@ -112,12 +116,12 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
           async () => {
             await cdp.send('Input.dispatchTouchEvent', {
               type: 'touchStart',
-              touchPoints: [{ x: 200, y: 600 }],
+              touchPoints: [{ x, y: y0 }],
             });
-            for (let y = 600; y >= 300; y -= 20) {
+            for (let y = y0; y >= y1; y -= 10) {
               await cdp.send('Input.dispatchTouchEvent', {
                 type: 'touchMove',
-                touchPoints: [{ x: 200, y }],
+                touchPoints: [{ x, y }],
               });
             }
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -129,6 +133,41 @@ describe('pad: a tall screen scrolls and its links leave the frame', () => {
       await ctx.close();
     });
   }
+
+  it('the same wheel turn scrolls a scaled-down screen the same distance in View and Edit', async () => {
+    const dist: Record<string, number> = {};
+    for (const mode of ['view', 'edit'] as const) {
+      const { ctx, p, scrollY } = await open({ viewport: { width: 700, height: 600 } }, mode);
+      const box = (await p.locator('#frame').boundingBox())!;
+      await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await p.mouse.wheel(0, 200);
+      await expect.poll(scrollY, { timeout: 8000 }).toBeGreaterThan(50);
+      await new Promise((r) => setTimeout(r, 500));
+      dist[mode] = await scrollY();
+      await ctx.close();
+    }
+    expect(Math.abs(dist.view! - dist.edit!)).toBeLessThanOrEqual(2);
+  });
+
+  const shell = `<!doctype html><html><body style="margin:0;height:100vh;overflow:hidden;display:flex;flex-direction:column"><a id="lnk" href="#x">x</a><div style="flex:1;overflow:auto"><div style="height:3000px">rows</div></div></body></html>`;
+  const heights = async (html: string) => {
+    const { ctx, p } = await open({ ...pw.devices['Pixel 7'] }, 'view', undefined, html);
+    const scale = Number(await p.locator('#wrap').getAttribute('data-scale'));
+    const r = {
+      frame: await p.locator('#frame').evaluate((f) => f.clientHeight),
+      stage: (await p.locator('#stage').evaluate((e) => e.clientHeight)) / scale,
+      width: await p.locator('#frame').evaluate((f) => f.clientWidth),
+    };
+    await ctx.close();
+    return r;
+  };
+  it('a desktop page whose document scrolls fills the stage; an app shell keeps desktop proportions', async () => {
+    const page = await heights(tall());
+    expect(page.frame).toBeCloseTo(page.stage, 0);
+    const app = await heights(shell);
+    expect(app.frame).toBeLessThanOrEqual(app.width);
+    expect(app.frame).toBeLessThan(app.stage);
+  });
 
   const gestures: [string, string, string][] = [
     ['a link', '#lnk', 'https://example.com/ref'],

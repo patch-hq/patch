@@ -34,6 +34,7 @@ function seedChat(timeline: ChatEventEntry[]): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   const marked = timeline.map((e) => ({ ...e, branchable: true }));

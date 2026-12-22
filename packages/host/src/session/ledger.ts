@@ -6,7 +6,7 @@
 // is a no-op the second time.
 
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, renameSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
 import { CONTINUE_TEXT, type AttachmentRef, type JobSource } from '@patch/wire';
@@ -70,27 +70,9 @@ export function messageUuid(localId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-/**
- * Where a branch's ledger lives. The chat's root branch keeps `session.json`, the one name a chat's ledger had
- * before each branch had its own; every other branch's is beside it.
- */
+/** Where a branch's ledger lives: the chat's root branch keeps `session.json`; every other branch's is beside it. */
 export function ledgerPath(chatDir: string, branchId: string, rootBranchId: string): string {
   return join(chatDir, branchId === rootBranchId ? 'session.json' : `session.${branchId}.json`);
-}
-
-/**
- * A ledger written before branches had their own belongs to the branch that was active: when that was not
- * the root, it moves to that branch's name so the root does not run what the active branch was owed.
- */
-export function adoptUnstampedLedger(
-  chatDir: string,
-  rootBranchId: string,
-  activeId: string,
-): void {
-  const legacy = ledgerPath(chatDir, rootBranchId, rootBranchId);
-  if (activeId === rootBranchId || !existsSync(legacy)) return;
-  if (readFile(legacy).branchId !== undefined) return;
-  renameSync(legacy, ledgerPath(chatDir, activeId, rootBranchId));
 }
 
 /** Whether any of the chat's ledgers holds a message its agent has not finished with. */
@@ -102,8 +84,7 @@ export function anyLedgerOwes(chatDir: string): boolean {
 }
 
 interface LedgerFile {
-  /** Absent on a ledger written before branches had their own. */
-  branchId?: string;
+  branchId: string;
   entries: LedgerEntry[];
 }
 
@@ -114,28 +95,14 @@ export class Ledger {
   private entries: LedgerEntry[];
   private readonly inherited = new Set<string>();
 
-  /** `migrate` supplies what an older host recorded elsewhere; called only when there is no file yet. */
   constructor(
     private readonly path: string,
     private readonly branchId: string,
     private readonly now: () => number,
-    migrate?: () => Array<SessionMessage & { turn: TurnMeta; state?: 'started' }>,
   ) {
-    if (existsSync(path)) {
-      this.entries = readEntries(path);
-      for (const e of this.entries)
-        if (e.state === 'handed' || e.state === 'started') this.inherited.add(e.uuid);
-    } else {
-      const at = now();
-      this.entries = (migrate?.() ?? []).map((m) => ({
-        ...m,
-        state: m.state ?? 'accepted',
-        acceptedAt: at,
-      }));
-      // What an older host had begun is in the same position as what a previous host of this version had begun.
-      for (const e of this.entries) if (e.state === 'started') this.inherited.add(e.uuid);
-      if (this.entries.length > 0) this.save();
-    }
+    this.entries = existsSync(path) ? readEntries(path) : [];
+    for (const e of this.entries)
+      if (e.state === 'handed' || e.state === 'started') this.inherited.add(e.uuid);
   }
 
   has(localId: string): boolean {

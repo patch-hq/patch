@@ -22,7 +22,7 @@ export interface VoiceprintRoutesDeps {
   hostLink: HostLink;
   idGenerator: () => string;
   /** The Manager's home host, if one is set. */
-  homeHostId: () => string | null;
+  homeHostId: () => Promise<string | null>;
 }
 
 /** A voiceprint takes a fraction of a second; loading the model the first time, a few. */
@@ -64,7 +64,7 @@ export function registerVoiceprintRoutes(app: FastifyInstance, deps: VoiceprintR
     surfaceId: string,
     body: { op: 'embed'; pcm: string } | { op: 'recent' },
   ): Promise<{ status: number; payload: unknown }> {
-    const hostId = deps.homeHostId();
+    const hostId = await deps.homeHostId();
     if (hostId === null) {
       return {
         status: 503,

@@ -1,85 +1,50 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   applySidebarView,
+  listFilterParts,
   sidebarViewFrom,
   sidebarViewTriggerLabel,
   SIDEBAR_VIEW_OPTIONS,
 } from '../src/index.js';
 
 describe('sidebarViewFrom', () => {
-  it('reads "all" when nothing is active', () => {
-    expect(sidebarViewFrom(false, false, 'all')).toBe('all');
+  it('reads the list filter', () => {
+    expect(sidebarViewFrom(false, 'all')).toBe('all');
+    expect(sidebarViewFrom(false, 'ready')).toBe('ready');
   });
 
-  it('batch mode wins over everything else', () => {
-    expect(sidebarViewFrom(true, true, 'working')).toBe('batch');
-  });
-
-  it('unread wins over the state filter', () => {
-    expect(sidebarViewFrom(false, true, 'failed')).toBe('unread');
-  });
-
-  it('reads the state filter when nothing else is active', () => {
-    expect(sidebarViewFrom(false, false, 'working')).toBe('working');
-    expect(sidebarViewFrom(false, false, 'waiting')).toBe('waiting');
-    expect(sidebarViewFrom(false, false, 'failed')).toBe('failed');
-  });
-
-  // 'done' is a valid ChatStateFilter (matchesStateFilter still answers it)
-  // but is not one of the dropdown's options — never set by applySidebarView,
-  // so it reads back as 'all' rather than inventing a seventh view.
-  it('the done state filter reads as "ready"', () => {
-    expect(sidebarViewFrom(false, false, 'done')).toBe('ready');
+  it('batch mode wins over the filter', () => {
+    expect(sidebarViewFrom(true, 'working')).toBe('batch');
   });
 });
 
 describe('applySidebarView', () => {
-  function actions(): {
-    setBatchMode: ReturnType<typeof vi.fn>;
-    setAttentionOnly: ReturnType<typeof vi.fn>;
-    setStateFilter: ReturnType<typeof vi.fn>;
-  } {
-    return { setBatchMode: vi.fn(), setAttentionOnly: vi.fn(), setStateFilter: vi.fn() };
-  }
+  const actions = () => ({ setBatchMode: vi.fn(), setFilter: vi.fn() });
 
-  it('batch: only batch mode turns on', () => {
+  it('batch: batch mode on, the filter cleared', () => {
     const a = actions();
     applySidebarView('batch', a);
     expect(a.setBatchMode).toHaveBeenCalledWith(true);
-    expect(a.setAttentionOnly).toHaveBeenCalledWith(false);
-    expect(a.setStateFilter).toHaveBeenCalledWith('all');
+    expect(a.setFilter).toHaveBeenCalledWith('all');
   });
 
-  it('unread: only attentionOnly turns on', () => {
-    const a = actions();
-    applySidebarView('unread', a);
-    expect(a.setBatchMode).toHaveBeenCalledWith(false);
-    expect(a.setAttentionOnly).toHaveBeenCalledWith(true);
-    expect(a.setStateFilter).toHaveBeenCalledWith('all');
-  });
+  it.each(['all', 'unread', 'ready', 'working', 'waiting', 'failed'] as const)(
+    '%s: batch mode off, the filter set',
+    (v) => {
+      const a = actions();
+      applySidebarView(v, a);
+      expect(a.setBatchMode).toHaveBeenCalledWith(false);
+      expect(a.setFilter).toHaveBeenCalledWith(v);
+    },
+  );
+});
 
-  it.each(['working', 'waiting', 'failed'] as const)('%s: sets the matching state filter', (v) => {
-    const a = actions();
-    applySidebarView(v, a);
-    expect(a.setBatchMode).toHaveBeenCalledWith(false);
-    expect(a.setAttentionOnly).toHaveBeenCalledWith(false);
-    expect(a.setStateFilter).toHaveBeenCalledWith(v);
-  });
-
-  it('ready: sets the done state filter', () => {
-    const a = actions();
-    applySidebarView('ready', a);
-    expect(a.setBatchMode).toHaveBeenCalledWith(false);
-    expect(a.setAttentionOnly).toHaveBeenCalledWith(false);
-    expect(a.setStateFilter).toHaveBeenCalledWith('done');
-  });
-
-  it('all: clears every piece', () => {
-    const a = actions();
-    applySidebarView('all', a);
-    expect(a.setBatchMode).toHaveBeenCalledWith(false);
-    expect(a.setAttentionOnly).toHaveBeenCalledWith(false);
-    expect(a.setStateFilter).toHaveBeenCalledWith('all');
+describe('listFilterParts', () => {
+  it('Unread is the attention queue; Ready is the done state; the rest are their own state', () => {
+    expect(listFilterParts('unread')).toEqual({ attentionOnly: true, stateFilter: 'all' });
+    expect(listFilterParts('ready')).toEqual({ attentionOnly: false, stateFilter: 'done' });
+    expect(listFilterParts('failed')).toEqual({ attentionOnly: false, stateFilter: 'failed' });
+    expect(listFilterParts('all')).toEqual({ attentionOnly: false, stateFilter: 'all' });
   });
 });
 

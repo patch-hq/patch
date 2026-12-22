@@ -67,6 +67,7 @@ describe('SidebarWindowRoute', () => {
         pinnedAt: null,
         disabled: false,
         lastUpdated: Date.now(),
+        lastActivityAt: Date.now(),
       },
     ]);
     render(

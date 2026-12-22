@@ -80,18 +80,4 @@ describe('call replies', () => {
       text: 'turn failed',
     });
   });
-  it('reads the older line, without the chat id', async () => {
-    const { parseCallReply } = await import('../src/chat-send.js');
-    expect(parseCallReply('<- "Garden": Added ferns.\n\nMore.')).toEqual({
-      chatId: null,
-      title: 'Garden',
-      text: 'Added ferns.\n\nMore.',
-      failed: false,
-    });
-    expect(parseCallReply('<- "Garden": failed: offline')).toMatchObject({
-      failed: true,
-      text: 'offline',
-    });
-    expect(parseCallReply('Call ended · 1:00 · Local · $0')).toBeNull();
-  });
 });

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
+import { createAccountState } from './accounts/accountState.js';
 import { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import { seedPatchStore, type LoadClaudeOAuthOptions } from '@patch/auth';
 import { bootstrapClaudeOAuth } from './registration.js';
@@ -59,11 +60,12 @@ export function bootClaude(d: BootClaudeDeps) {
           turnDelayMs: mockDelay !== undefined && mockDelay !== '' ? Number(mockDelay) : 2_500,
         });
   logger.info({ backend: config.sdkBackend }, 'patch-daemon: SDK backend selected');
+  const accountState = createAccountState({ patchHome: config.patchHome, logger });
   const claudeAccounts = new ClaudeAccounts({
     logger,
     lifecycle: d.lifecycle,
     oauthOpts,
-    patchHome: config.patchHome,
+    state: accountState,
     sdkBackend: config.sdkBackend,
     claudeCredentialsPath: config.claudeCredentialsPath,
     credentialOk: oauth.error === undefined,
@@ -83,5 +85,5 @@ export function bootClaude(d: BootClaudeDeps) {
     },
     (accountId) => claudeAccounts.bedrockRemainingUsd(accountId),
   );
-  return { oauth, rawSdkBackend, sdkBackend, claudeAccounts };
+  return { oauth, rawSdkBackend, sdkBackend, claudeAccounts, accountState };
 }

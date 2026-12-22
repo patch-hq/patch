@@ -13,12 +13,10 @@ import type { JSX, PointerEvent as ReactPointerEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { AudioLines, Check, RotateCcw, X } from 'lucide-react';
 import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
-import { useLinkDown } from '@patch/client';
+import { useLinkDown, splitLiveWords } from '@patch/client';
 import { openDictationTarget } from '../lib/dictationTarget.js';
 
 const STORAGE_KEY = 'patch.dictationPopup.position';
-/** How many of the newest words are shown dimmer: they may still change. */
-export const DIM_WORDS = 3;
 /** Distance of the default position's top edge above the window's bottom (Natter: 168). */
 const DEFAULT_RISE_PX = 168;
 const EDGE_PX = 8;
@@ -38,13 +36,6 @@ function loadAnchor(): Anchor | null {
     throw new Error(`${STORAGE_KEY} is not a position: ${raw}`);
   }
   return { x: v.x, y: v.y };
-}
-
-/** Split a transcript into the settled words and the newest (dimmer) ones. */
-export function splitLiveWords(text: string): { settled: string; fresh: string } {
-  const words = text.trim().split(/\s+/).filter(Boolean);
-  const cut = Math.max(0, words.length - DIM_WORDS);
-  return { settled: words.slice(0, cut).join(' '), fresh: words.slice(cut).join(' ') };
 }
 
 function pxFor(anchor: Anchor | null, vw: number, vh: number): { x: number; y: number } {

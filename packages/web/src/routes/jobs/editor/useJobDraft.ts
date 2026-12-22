@@ -4,11 +4,10 @@
 // change that leaves the draft equal to the job drops the stored edits, so
 // there is no separate flag to keep in step.
 
+import { useJobs } from '../../../lib/jobs.js';
 import { useCallback, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
 import { useShallow } from 'zustand/react/shallow';
-import { api } from '../../../api/rest.js';
 import {
   type JobDraft,
   blankDraft,
@@ -40,10 +39,7 @@ export type JobDraftState =
 
 export function useJobDraft(jobId: string): JobDraftState {
   const isNew = jobId === NEW_JOB_ID;
-  const { data, isLoading, error } = useQuery({
-    queryKey: ['jobs'],
-    queryFn: () => api.listJobs() as Promise<{ jobs: Job[] }>,
-  });
+  const { data, isLoading, error } = useJobs<Job>();
   const stored = useJobDraftStore((s) => s.drafts[jobId]);
   const zone = usePreference((p) => p.timezone);
   const pair = useChatStore(

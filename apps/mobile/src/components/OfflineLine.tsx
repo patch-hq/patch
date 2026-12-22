@@ -1,23 +1,23 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { CloudOff } from 'lucide-react-native';
-import { useLinkDown, usePreference, usePresenceStore, useQueueStats } from '@patch/client';
+import { useRouter, type Href } from 'expo-router';
+import { CANT_REACH_LABEL, useOfflineLabel, useQueueStats } from '@patch/client';
 import { space, typography, useTheme } from '../lib/theme';
 
-/** The one line the phone shows while the link is down: Offline, or the restart the server announced. */
+/** The one line the phone shows while the link is down, saying which of the reasons it is. */
 export function OfflineLine(): React.ReactElement | null {
   const colors = useTheme();
-  const down = useLinkDown();
-  const restarting = usePresenceStore((s) => s.restarting);
-  const autoUpdate = usePreference((p) => p.autoUpdateHosts !== false);
+  const router = useRouter();
+  const label = useOfflineLabel();
   const { waiting } = useQueueStats();
-  if (!down) return null;
-  const label = restarting
-    ? `Restarting${autoUpdate && restarting.version ? ` into ${restarting.version}` : ''}`
-    : 'Offline';
+  if (label === null) return null;
   return (
-    <View
+    <Pressable
       testID="offline-line"
+      disabled={label !== CANT_REACH_LABEL}
+      accessibilityRole={label === CANT_REACH_LABEL ? 'button' : undefined}
+      onPress={() => router.push('/settings/connection' as Href)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -39,6 +39,6 @@ export function OfflineLine(): React.ReactElement | null {
           {`${waiting} waiting to send`}
         </Text>
       ) : null}
-    </View>
+    </Pressable>
   );
 }

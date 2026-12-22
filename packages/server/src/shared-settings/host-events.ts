@@ -1,5 +1,4 @@
 import { type WireEvent } from '@patch/wire';
-import { mergeClaudeSettings, mergeMcpServers } from '../handoff.js';
 import { type SettingsStore } from './store.js';
 import { addCodexAccount } from './accounts.js';
 import { type Snapshots } from './snapshot.js';
@@ -54,9 +53,6 @@ export class HostEvents {
       case 'host.account_spend':
         this.bedrock.addBedrockSpend(event);
         return;
-      case 'host.handoff':
-        this.takeHandoff(event);
-        return;
       case 'settings.secret_update':
         this.secretUpdate(event.hostId, event.update);
         return;
@@ -70,47 +66,6 @@ export class HostEvents {
       default:
         return;
     }
-  }
-
-  /**
-   * What a host kept to itself before the account shared it: its MCP servers
-   * and the text of its Claude Code settings. The account's own win; the rest
-   * is added, so whichever host hands off first sets the shared value.
-   */
-  takeHandoff(event: Extract<WireEvent, { type: 'host.handoff' }>): void {
-    const mcp = mergeMcpServers(
-      this.store.settings.harnessMcpServers,
-      event.harnessMcpServers ?? [],
-      this.store.opts.hostName(event.hostId),
-    );
-    const claude = mergeClaudeSettings(
-      this.store.settings.claudeSettingsJson,
-      event.claudeSettingsJson ?? '',
-    );
-    // A token the account already holds for a URL wins, as everything does.
-    const tokens = Object.entries(event.mcpTokens ?? {}).filter(
-      ([url]) => this.store.secrets.mcpTokens?.[url] === undefined,
-    );
-    if (tokens.length > 0) {
-      this.store.secrets.mcpTokens = {
-        ...this.store.secrets.mcpTokens,
-        ...Object.fromEntries(tokens),
-      };
-    }
-    if (
-      mcp.length === this.store.settings.harnessMcpServers.length &&
-      claude === this.store.settings.claudeSettingsJson
-    ) {
-      if (tokens.length > 0) this.store.commit({ secrets: true });
-      return;
-    }
-    this.store.settings = {
-      ...this.store.settings,
-      harnessMcpServers: mcp,
-      claudeSettingsJson: claude,
-    };
-    this.store.opts.logger?.info({ hostId: event.hostId }, 'shared settings: taken from a host');
-    this.store.commit({ secrets: tokens.length > 0 });
   }
 
   secretUpdate(

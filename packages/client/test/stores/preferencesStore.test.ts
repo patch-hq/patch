@@ -111,7 +111,7 @@ describe('across starts', () => {
     expect(s.shared?.version).toBe(4);
   });
 
-  it('a failed refresh with kept settings says so and keeps them', async () => {
+  it('a failed refresh with kept settings keeps them and raises no toast', async () => {
     settings.mockResolvedValueOnce(response(4, 'kept'));
     await usePreferencesStore.getState().load();
     const next = await coldStart();
@@ -121,7 +121,7 @@ describe('across starts', () => {
     await next.usePreferencesStore.getState().load();
     expect(next.usePreferencesStore.getState()).toMatchObject({ error: 'offline' });
     expect(next.requirePreferences().addressWord).toBe('kept');
-    expect(toasts.errors).toHaveLength(1);
+    expect(toasts.errors).toHaveLength(0);
   });
 
   it('a kept version holds against an older answer', async () => {
@@ -187,12 +187,14 @@ describe('across starts', () => {
 });
 
 describe('a failed load', () => {
-  it('offers a retry that loads again', async () => {
+  it('holds the reason, raises no toast, and loads again on the next try', async () => {
     settings.mockRejectedValueOnce(new Error('offline'));
     await usePreferencesStore.getState().load();
+    expect(usePreferencesStore.getState().error).toBe('offline');
+    expect(toasts.errors).toHaveLength(0);
     settings.mockResolvedValueOnce(response(1, 'back'));
-    toasts.errors[0]!.opts!.retry!();
-    await vi.waitFor(() => expect(requirePreferences().addressWord).toBe('back'));
+    await usePreferencesStore.getState().load();
+    expect(requirePreferences().addressWord).toBe('back');
     expect(usePreferencesStore.getState().error).toBeNull();
   });
 });

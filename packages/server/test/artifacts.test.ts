@@ -588,6 +588,7 @@ describe('artifacts', () => {
         title: 'Hello',
         url: '/api/chats/c1/artifact/a1',
         path: 'out/report.html',
+        ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
         updatedAt: 1,
         seq: 3,
       });
