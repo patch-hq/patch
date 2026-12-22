@@ -21,8 +21,8 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * told to update and dropped.
  */
 export const WIRE_PROTOCOL_VERSION = 20;
-export const MIN_HOST_PROTOCOL = 20;
-export const MIN_SERVER_PROTOCOL = 20;
+export const MIN_HOST_PROTOCOL = 19;
+export const MIN_SERVER_PROTOCOL = 19;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
