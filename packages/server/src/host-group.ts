@@ -11,6 +11,7 @@ import {
   type ChatStatusFacts,
 } from './chat-status.js';
 import type { ChatSummary } from '@patch/wire';
+import { isAtRest } from './chat-facts.js';
 import type { Roster } from './roster.js';
 
 /** A chat used within this long before its host went away reads the outage; an older one is left as it is. */
@@ -31,6 +32,10 @@ export interface HostScope {
   owed: (chatId: string) => boolean;
   awayOf: (hostId: string) => AwayHost | null;
   onHostFacts: (chatId: string, hostId: string) => void;
+  /** The host itself spoke of the chat, `busy` when its facts show something going on. */
+  heard: (chatId: string, busy: boolean) => void;
+  /** The host's complete facts are applied. */
+  synced: (hostId: string) => void;
 }
 
 export class HostGroup {
@@ -68,6 +73,8 @@ export class HostGroup {
     complete: boolean,
   ): Promise<void> {
     const named = new Map(chats.map(({ chatId, ...host }) => [chatId, host]));
+    for (const [chatId, host] of named)
+      this.s.heard(chatId, !isAtRest({ host, heldExpired: null }));
     if (complete) {
       for (const [chatId, entry] of this.s.entries()) {
         if (entry.hostId === hostId && !named.has(chatId)) named.set(chatId, AT_REST);
@@ -83,6 +90,7 @@ export class HostGroup {
       await this.s.refresh(chatId, facts, { tell: true, own: false });
       this.s.onHostFacts(chatId, this.s.held(chatId)?.hostId ?? row.hostId);
     }
+    if (complete) this.s.synced(hostId);
   }
 
   /**

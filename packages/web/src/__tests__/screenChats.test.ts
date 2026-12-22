@@ -88,15 +88,14 @@ describe('threadItems', () => {
       msg(4, 'assistant', '**done**'),
     ]);
     expect(items).toEqual([
-      { kind: 'me', text: 'hi' },
-      { kind: 'tool', text: 'Used 2 tools' },
-      { kind: 'agent', text: 'done' },
+      { key: '1', kind: 'me', text: 'hi' },
+      { key: 't2', kind: 'tool', text: 'Used 2 tools' },
+      { key: '4', kind: 'agent', text: '**done**' },
     ]);
   });
-  it('keeps only the latest few', () => {
+  it('holds the whole thread, so it can be scrolled back', () => {
     const entries = Array.from({ length: 20 }, (_, i) => msg(i, 'user', `m${i}`));
-    expect(threadItems(entries)).toHaveLength(6);
-    expect(threadItems(entries).at(-1)!.text).toBe('m19');
+    expect(threadItems(entries)).toHaveLength(20);
   });
 });
 

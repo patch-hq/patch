@@ -6,6 +6,7 @@ import { defineConfig } from 'vitest/config';
 // fail until the work they describe lands.
 export default defineConfig({
   test: {
+    globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     include: ['test/realstack/**/*.realstack.test.ts'],
     testTimeout: 480_000,
     hookTimeout: 60_000,

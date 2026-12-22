@@ -297,6 +297,25 @@ describe('the outbox', () => {
     promote.mockRestore();
   });
 
+  it('draws a file already uploaded to a new-chat draft from its local copy until it is on the chat', async () => {
+    const ref = { id: 'k1', name: 'a.png', mimeType: 'image/png', kind: 'image' as const };
+    let moved!: () => void;
+    const promote = vi
+      .spyOn(platformBase.delivery!.outbox, 'promote')
+      .mockReturnValueOnce(new Promise((r) => (moved = () => r({ k1: ref }))));
+    await sendTurn({ chatId: 'c1', text: 'new', files: [file({ ref })], draftId: 'd1' });
+    await settle();
+    expect(timeline()[0]!.attachments).toBeUndefined();
+    expect(timeline()[0]!.localAttachments).toEqual([
+      { name: 'a.png', kind: 'image', uri: 'file:///a.png' },
+    ]);
+    moved();
+    await settle();
+    expect(timeline()[0]).toMatchObject({ attachments: [ref] });
+    expect(timeline()[0]!.localAttachments).toBeUndefined();
+    promote.mockRestore();
+  });
+
   it('shows a blocked turn as failed, holds a turn that asks for it, and keeps the chat host it names', async () => {
     const held = (await sendTurn({
       chatId: 'c1',

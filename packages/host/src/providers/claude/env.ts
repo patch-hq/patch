@@ -203,12 +203,9 @@ export function sdkCredential(auth: {
  * SDK env (OAuth, never an API key per spec/10) + the stdio MCP servers this
  * chat gets: `patch` (this host's own tools) always and first, then
  * `opts.extraMcpServers` in list order — the caller (`chatRunner.ts`) has
- * already merged Claude Code's own discovered config (`claudeConfigMcp.ts`)
- * ahead of the host's enabled Settings → MCP list, so this function does not
- * distinguish the two. Wiring them here is what makes them reachable from a
- * DAEMON-spawned chat, since the SDK's `mcpServers` option (set explicitly
- * below) does not merge in the host's own `~/.claude/settings.json` /
- * `~/.claude.json` (spec/02 § MCP server). Everything is gated on
+ * already merged Claude Code's servers that Settings shows and has on
+ * (`claudeMcp/`) ahead of the host's enabled Settings → MCP list, so this
+ * function does not distinguish the two. Everything is gated on
  * `opts.mcpServer` — unset for callers (tests, mock backends) that don't want
  * the patch tools server either. The wire schema reserves `patch`, so no entry
  * can shadow it.
