@@ -364,13 +364,42 @@ test('a server fault checking the token keeps it and reconnects', async ({ page 
   expect(await page.evaluate(() => localStorage.getItem('patch.screen.token.v1'))).toBe(TOKEN);
 });
 
-test('a token in the address is kept and removed from it', async ({ page }) => {
+const stored = (page: Page) => page.evaluate(() => localStorage.getItem('patch.screen.token.v1'));
+
+test('a token in the address is kept only after the person confirms, and leaves the address', async ({
+  page,
+}) => {
+  const hellos: string[] = [];
+  await page.routeWebSocket(
+    '**/device/control',
+    (ws) => void ws.onMessage((m) => hellos.push(String(m))),
+  );
+  await page.goto(`${PAGE}#token=${encodeURIComponent(TOKEN)}`);
+  await expect(page.locator('.setup.pair')).toContainText('Set up this screen?');
+  expect(new URL(page.url()).hash).toBe('');
+  expect(await stored(page)).toBeNull();
+  expect(hellos).toHaveLength(0);
+  await page.getByRole('button', { name: 'Set up' }).click();
+  await expect.poll(() => stored(page)).toBe(TOKEN);
+  await expect.poll(() => hellos.length).toBe(1);
+});
+
+test('a link cannot take over a screen that is set up: declining keeps its token', async ({
+  page,
+}) => {
   await page.routeWebSocket('**/device/control', () => undefined);
   await page.goto(`${PAGE}#token=${encodeURIComponent(TOKEN)}`);
-  await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('patch.screen.token.v1')))
-    .toBe(TOKEN);
-  expect(new URL(page.url()).hash).toBe('');
+  await page.getByRole('button', { name: 'Set up' }).click();
+  await expect.poll(() => stored(page)).toBe(TOKEN);
+
+  const other = `x.${TOKEN.split('.')[1]}.theirs`;
+  await page.goto('about:blank');
+  await page.goto(`${PAGE}#token=${encodeURIComponent(other)}`);
+  await expect(page.locator('.setup.pair')).toContainText('Replace the screen set up here?');
+  expect(await stored(page)).toBe(TOKEN);
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.setup')).toHaveCount(0);
+  expect(await stored(page)).toBe(TOKEN);
 });
 
 test('glance cards sit under the idle clock, show in a strip under a page, and a tap dismisses one', async ({

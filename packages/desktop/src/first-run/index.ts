@@ -32,8 +32,6 @@ export interface FirstRunEnv {
   home: string;
   /** The app's `resources` directory, where the server release and host builds ride. */
   resources: string;
-  /** The app's own Node: the executable that runs the server with `ELECTRON_RUN_AS_NODE`. */
-  execPath: string;
   /** The relay a phone reaches this Mac's server through. */
   relayUrl: string;
   /** What servers call this app in their device lists. */
@@ -50,6 +48,8 @@ export interface FirstRunEnv {
   hostInstalled(origin: string, credential: string): Promise<boolean>;
 }
 
+/** The Node the app carries to run this computer's server (electron-builder.yml extraResources). */
+const nodeIn = (env: FirstRunEnv): string => join(env.resources, 'node', 'bin', 'node');
 const connectionFile = (userData: string): string => join(userData, 'connection.json');
 const localHome = (userData: string): string => join(userData, 'server');
 const localCredentialFile = (userData: string): string =>
@@ -135,7 +135,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
               port,
               relayUrl: env.relayUrl,
               hostArtifacts: join(env.resources, 'host'),
-              node: { execPath: env.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } },
+              nodePath: nodeIn(env),
             };
             // On a Mac the server is a launchd agent of its own (spec/11 § Server on a
             // Mac); elsewhere the app still starts it and stops it at quit.
@@ -153,7 +153,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
             readLocalSecret({
               releaseDir: join(env.resources, 'server'),
               home: localHome(env.userData),
-              node: { execPath: env.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } },
+              nodePath: nodeIn(env),
             }),
           hostInstalled: env.hostInstalled,
           installHost: env.installHost,

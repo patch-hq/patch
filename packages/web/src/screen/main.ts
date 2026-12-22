@@ -1,5 +1,6 @@
 // Patch's display page (spec/16 § Screens). Any browser or WebView that opens
-// `/app/screen.html#token=<screen token>` becomes a screen. The control socket
+// `/app/screen.html#token=<screen token>` becomes a screen once the person at it
+// confirms (pairing.ts). The control socket
 // tells it what Patch puts on it (pages, glance cards, timers). On a device with
 // a microphone and its own connection (a tablet, a browser) the same token also
 // runs Patch's account layer, so the screen lists chats, calls the Manager or a
@@ -43,6 +44,7 @@ import {
 import { startSession } from './session.js';
 import { reportCallToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
+import { pairedToken, tokenInAddress } from './pairing.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { getActiveWs } from '../api/ws.js';
 import { formatDuration, listedRows, useChatStore } from '@patch/client';
@@ -78,14 +80,44 @@ const interactive = native === undefined;
 
 // --- the token -----------------------------------------------------------
 
-/** The screen's token: from the address it was opened with (then stored), else the stored one. */
-function readToken(): string | null {
-  const fromAddress = /^#token=(.+)$/.exec(location.hash);
-  if (fromAddress) {
-    localStorage.setItem(TOKEN_KEY, decodeURIComponent(fromAddress[1]!));
+/** Ask whether to set this screen up with the token its address carries. */
+function confirmPairing(replacing: boolean): Promise<boolean> {
+  applyTheme(new Date(), location.search);
+  return new Promise((resolve) => {
+    const panel = el('div', 'setup pair');
+    const answer = (yes: boolean): void => {
+      panel.remove();
+      resolve(yes);
+    };
+    const actions = el('div', 'pair-acts');
+    actions.append(
+      button('btn quiet', 'Cancel', () => answer(false)),
+      button('btn pri', replacing ? 'Replace' : 'Set up', () => answer(true)),
+    );
+    const title = replacing ? 'Replace the screen set up here?' : 'Set up this screen?';
+    panel.append(el('div', undefined, title), actions);
+    document.body.append(panel);
+  });
+}
+
+/** The screen's token: the stored one, or the address's once the person has confirmed it. */
+async function readToken(): Promise<string | null> {
+  const offered = tokenInAddress(location.hash);
+  if (offered !== null) {
     history.replaceState(null, '', location.pathname + location.search);
+    try {
+      deviceIdOf(offered);
+    } catch (e) {
+      showStatus(`The link's token is not valid: ${(e as Error).message}`, true);
+      return localStorage.getItem(TOKEN_KEY);
+    }
   }
-  return localStorage.getItem(TOKEN_KEY);
+  return pairedToken({
+    offered,
+    stored: localStorage.getItem(TOKEN_KEY),
+    confirm: confirmPairing,
+    keep: (t) => localStorage.setItem(TOKEN_KEY, t),
+  });
 }
 
 // --- state ---------------------------------------------------------------
@@ -723,16 +755,21 @@ function redrawOnStores(): void {
   });
 }
 
-const stored = native ? null : readToken();
 if (native) {
   void native.token().then((t) => (token = t));
   window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
   window.patchStatus = (text) => showStatus(text, text !== '');
   render();
   setInterval(render, 250);
-} else if (stored === null) {
-  setup('This screen is not set up. Add it in Patch settings.');
 } else {
+  void readToken().then(start);
+}
+
+function start(stored: string | null): void {
+  if (stored === null) {
+    setup('This screen is not set up. Add it in Patch settings.');
+    return;
+  }
   token = stored;
   let deviceId: string;
   try {

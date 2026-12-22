@@ -27,7 +27,6 @@ export interface FirstRunApi extends ReleaseVerifier {
     userData: string;
     home: string;
     resources: string;
-    execPath: string;
     relayUrl: string;
     label: string;
     deviceId: string;

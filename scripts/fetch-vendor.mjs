@@ -114,7 +114,8 @@ export function assertNodePinMatchesNvmrc(pin, nvmrc) {
   }
 }
 
-async function fetchNode(out, target) {
+/** The pinned Node for `target`, checksum-verified, under `<out>/node/`; also what the desktop app carries. */
+export async function fetchNode(out, target) {
   const dir = join(out, 'node', `node-v${NODE_PIN}-${target}`);
   if (existsSync(join(dir, 'bin', 'node'))) return console.log(`node ${target}: present`);
   const base = `https://nodejs.org/dist/v${NODE_PIN}`;
