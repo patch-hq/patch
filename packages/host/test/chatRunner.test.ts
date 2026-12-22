@@ -2388,6 +2388,41 @@ describe('Host ChatRunner', () => {
       expect(removed).toEqual([]);
       await p;
     });
+
+    it('cleanStaleChats skips a chat whose turn is accepted but not yet started', async () => {
+      const home = mkdtempSync(join(tmpdir(), 'patch-clean-owed-'));
+      const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-clean-owed-folder-')));
+      const metaStore = createMetaStore(home);
+      const sdk = createMockSdkBackend({ turnDelayMs: 50 });
+      const daemon = new Daemon({
+        hostId: 'd1',
+        metaStore,
+        sdkBackend: withSessions(sdk),
+        ...withAvailability(fakeAccountService()),
+        emit: () => undefined,
+        logger: silent,
+        now: () => 1_700_000_000_000,
+        generateChatId: () => 'owed-clean-1',
+      });
+      metaStore.write({
+        chatId: 'owed-lost',
+        folder,
+        name: null,
+        sessionId: 'sess-never-existed',
+        nextSeq: 1,
+        createdAt: 1,
+        updatedAt: 2,
+      });
+      daemon.startup.hydrate();
+      sdk.enqueue([{ type: 'assistant', content: 'working' }]);
+      const p = daemon.intake.sendInput({ chatId: 'owed-lost', message: 'go', localId: 'L1' });
+      const { removed } = await daemon.cleanup.cleanStaleChats();
+      expect(removed).toEqual([]);
+      await p;
+      await vi.waitFor(() =>
+        expect(daemon.chatState.get('owed-lost')?.activity).not.toBe('running'),
+      );
+    });
   });
 
   describe('runQuery: OAuth gate races', () => {

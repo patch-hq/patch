@@ -44,7 +44,7 @@ export class ChatCleanup {
     const { host } = this;
     const removed: string[] = [];
     for (const state of host.listAll()) {
-      if (host.turnControl.isRunning(state.chatId) || !state.sessionId) continue;
+      if (!host.pending.stopped(state.chatId) || !state.sessionId) continue;
       const found = host.sessionProbe.hasSession({
         folder: state.folder,
         sessionId: state.sessionId,
@@ -71,15 +71,11 @@ export class ChatCleanup {
   ): Promise<{ chats: string[]; worktrees: WorktreeSweepResult }> {
     const { host } = this;
     const special = new Set<string>(Object.values(SPECIAL_THREAD_IDS));
-    const inUse = (chatId: string): boolean =>
-      host.turnControl.isRunning(chatId) ||
-      host.pending.hasScheduledWork(chatId) ||
-      host.delegates.running(chatId).length > 0;
     const all = host.listAll();
     const chats: string[] = [];
     for (const state of all) {
       if (special.has(state.chatId) || state.pinned) continue;
-      if (inUse(state.chatId) || state.lastUpdated > cutoff) continue;
+      if (!host.pending.stopped(state.chatId) || state.lastUpdated > cutoff) continue;
       await this.remove(state.chatId);
       chats.push(state.chatId);
     }
@@ -91,7 +87,7 @@ export class ChatCleanup {
     const worktrees = await sweepAgentWorktrees({
       folders: remaining.map((s) => s.folder),
       inUse: remaining
-        .filter((s) => inUse(s.chatId) || s.lastUpdated > wtCutoff)
+        .filter((s) => !host.pending.stopped(s.chatId) || s.lastUpdated > wtCutoff)
         .map((s) => s.folder),
       cutoff: wtCutoff,
       logger: host.logger,
