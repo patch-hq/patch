@@ -187,6 +187,28 @@ describe('Markdown', () => {
   it('renders a mailto link as a plain link', () => {
     const { container } = render(<Markdown content={'[email me](mailto:tom@example.com)'} />);
     expect(container.querySelector('a')?.getAttribute('href')).toBe('mailto:tom@example.com');
+    expect(container.querySelector('.md-link-external')).toBeNull();
+  });
+
+  it('follows an http(s) link with an icon that opens it in the browser', () => {
+    const { container } = render(
+      <Markdown content={'[guide](https://example.com/a) and https://example.org'} />,
+    );
+    const icons = [...container.querySelectorAll('a.md-link-external')] as HTMLAnchorElement[];
+    expect(icons.map((a) => a.getAttribute('href'))).toEqual([
+      'https://example.com/a',
+      'https://example.org',
+    ]);
+    for (const a of icons) {
+      expect(a.target).toBe('_blank');
+      expect(a.rel).toBe('noopener noreferrer');
+      expect(a.getAttribute('aria-label')).toBe('Open in browser');
+    }
+  });
+
+  it('gives an in-app link no open-in-browser icon', () => {
+    const { container } = render(<Markdown content={'[chat](/chats/abc)'} />);
+    expect(container.querySelector('.md-link-external')).toBeNull();
   });
 
   // Todoist: "Patch back button is really slow" — navigating away from a chat

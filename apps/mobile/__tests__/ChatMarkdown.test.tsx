@@ -88,7 +88,7 @@ describe('ChatMarkdown — real output caching', () => {
 });
 
 describe('ChatMarkdown — external links', () => {
-  it('an http link renders its text plus the preview toggle; a mailto link has no toggle', async () => {
+  it('an http link renders its text plus the open-in-browser icon; a mailto link has no icon', async () => {
     renderRN(<ChatMarkdown content="x" color="#111" />);
     const { rules, style } = __lastRenderer();
     const link = (href: string) =>
@@ -100,10 +100,14 @@ describe('ChatMarkdown — external links', () => {
           style as never,
         ) as React.ReactElement,
       );
+    const icon = (r: ReturnType<typeof link>) =>
+      r.root.findAll((n) => n.props.testID === 'link-external').length > 0;
     const web = link('https://example.com');
     expect(hasText(web.root, 'label')).toBe(true);
+    expect(icon(web)).toBe(true);
     const mail = link('mailto:a@b.c');
     expect(hasText(mail.root, 'label')).toBe(true);
+    expect(icon(mail)).toBe(false);
   });
 });
 

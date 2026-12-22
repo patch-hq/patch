@@ -1135,6 +1135,21 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     lastActivityAt: 0,
   },
+  // spec/14 § Message links — external links carry the open-in-browser icon, in-app links don't.
+  {
+    chatId: 'chat_links',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'links-fixture',
+    folder: '/home/tom/projects/portfolio',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 0,
+    lastActivityAt: 0,
+  },
   // A long-unbroken-string fixture (todo item: "long text in a message flows
   // over the edge of the message box") — drives the message-overflow e2e.
   {
@@ -3062,6 +3077,17 @@ useChatStore.setState((s) => ({
           ],
         },
         callId: 'call-view-pdf-1',
+        at: 1,
+      },
+    ],
+    chat_links: [
+      { seq: 0, kind: 'message', role: 'user', content: 'where can I read about it?', at: 0 },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content:
+          'The [RHS guide to gooseberries](https://www.rhs.org.uk/fruit/gooseberries/grow-your-own) covers pruning, and https://example.com/mildew has the mildew notes. I wrote it up in [the planting chat](/chats/chat_md).',
         at: 1,
       },
     ],

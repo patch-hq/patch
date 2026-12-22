@@ -14,7 +14,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import { openLink } from '../lib/open.js';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
-import { Check, Copy, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, X } from 'lucide-react';
 import { SkillRef, SKILL_HREF_PREFIX } from './SkillRef.js';
 
 // react-markdown's `components` map supplies the `code`/`pre`/`a` overrides as
@@ -203,9 +203,9 @@ const components = {
   pre({ children }: { children?: unknown }) {
     return <>{children as JSX.Element}</>;
   },
-  // A link gets an icon that expands an inline mini-preview next to
-  // it (spec/14 § Message links) — the link itself still navigates
-  // normally.
+  // An http(s) link is followed by an icon that opens it in the real
+  // browser (spec/14 § Message links); `target="_blank"` is what sends it
+  // there on the desktop shell (§ Links and web tabs).
   a({
     href,
     children,
@@ -230,9 +230,23 @@ const components = {
       );
     }
     return (
-      <a href={href} {...props}>
-        {children as JSX.Element}
-      </a>
+      <>
+        <a href={href} {...props}>
+          {children as JSX.Element}
+        </a>
+        {/^https?:\/\//i.test(href ?? '') ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="md-link-external"
+            aria-label="Open in browser"
+            title="Open in browser"
+          >
+            <ExternalLink size={13} aria-hidden />
+          </a>
+        ) : null}
+      </>
     );
   },
   // A table is centred on the panel rather than the reading column, so one

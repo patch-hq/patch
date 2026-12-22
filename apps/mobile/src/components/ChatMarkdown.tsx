@@ -21,6 +21,7 @@ import {
 import { configureMarkdownIt } from '../lib/markdownIt';
 import { fenceBoxDrawing } from '../lib/boxDrawing';
 import { useRouter } from 'expo-router';
+import { ExternalLink } from 'lucide-react-native';
 import { chatLinkRoute } from '../lib/deepLink';
 import { ChatHostContext, fileLinkTarget } from '../lib/fileLink';
 import { fileRoute, type FileAt } from '../lib/filesRoutes';
@@ -157,9 +158,9 @@ function leafRules(selectable: boolean): RenderRules {
         {children}
       </View>
     ),
-    // The link's own text opens the page, as the library's default rule does;
-    // an http(s) link also gets the preview toggle and open-in-browser icons
-    // after it (spec/14 § Message links).
+    // The link's own text opens the page in the browser, as the library's
+    // default rule does; an http(s) link ends in the open-in-browser icon
+    // (spec/14 § Message links), part of the same tap target.
     link: (node: ASTNode, children, _parent, styles) => {
       const href = String(node.attributes['href']);
       // A skill named in a sent message (spec/15 § Skill chips in sent messages).
@@ -189,6 +190,15 @@ function leafRules(selectable: boolean): RenderRules {
           onLongPress={() => void copyMessageText(href)}
         >
           {children}
+          {/^https?:\/\//i.test(href) ? (
+            <ExternalLink
+              testID="link-external"
+              accessibilityLabel="Open in browser"
+              size={13}
+              color={(StyleSheet.flatten(styles['link']) as { color: string }).color}
+              style={{ marginLeft: 2 }}
+            />
+          ) : null}
         </Text>
       );
     },

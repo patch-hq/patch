@@ -659,7 +659,7 @@ alone.
 
 ## Message links
 
-An `http(s)` link in a message is the plain link and nothing more: no button, preview or summary sits beside it. It follows the normal link-click rules above.
+An `http(s)` link in a message is followed by a small open-in-browser icon, in the muted ink colour on web and the link's own colour on mobile. The link itself follows the normal link-click rules above; the icon always opens the real browser — on the desktop shell that is the way past the web tab a plain click opens. On mobile, where a tap on the link already opens the browser, the icon is part of the link's tap target. Other links (mailto:, in-app, file paths) carry no icon.
 
 A link to the app itself — `/chats/<id>`, `patch://<route>` for any app route
 (`chats`, `pads`, `jobs`, `settings`, `lifecycle`), or an absolute URL on the
