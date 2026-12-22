@@ -40,6 +40,7 @@ export class LiveChatState implements ChatState {
   private readonly statusListeners = new Set<(event: ChatStateEvent) => void>();
   private readonly hosts: HostGroup;
   private readonly edits: ServerEdits;
+  private stopping = false;
   private look: StatusLookups = NO_LOOKUPS;
   private readMarks: ReadMarkLookup | null = null;
   private readonly now: () => number;
@@ -121,16 +122,18 @@ export class LiveChatState implements ChatState {
 
   /** The server is stopping: no write starts from here, and `settled` waits for those already begun. */
   stop(): void {
+    this.stopping = true;
     this.rows.stop();
   }
 
   /**
-   * Waits for the writes already begun. A host snapshot still running is not waited for: its next write is
-   * dropped now that the server is stopping and never settles, so waiting on it would hold the stop open
-   * until the shutdown deadline.
+   * Waits for the writes already begun, and for host snapshots still being applied. Once the server is
+   * stopping a snapshot's next write is dropped and never settles, so it is not waited for: that would
+   * hold the stop open until the shutdown deadline.
    */
   async settled(): Promise<void> {
     await this.rows.settled();
+    if (!this.stopping) await this.hosts.idle();
   }
 
   // What hosts report
