@@ -196,6 +196,7 @@ const TITLES = {
   readyChipFailed: 'Ready chip failed',
   readyWidgetFailed: 'Unread widget failed',
   terminalFailed: 'Terminal failed',
+  fileEditorFailed: 'File editor failed',
   couldntOpen: 'Couldn’t open page',
   connectionSetupFailed: 'Connection setup failed',
   speakerNamesOff: 'No speaker names',
