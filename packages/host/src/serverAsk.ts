@@ -1,6 +1,7 @@
 // The host's account-wide asks of the Patch server: emit a request, wait for the matching `.response` on the link, keyed by (type, key). Offline or unanswered asks throw.
 
 import { randomUUID } from 'node:crypto';
+import { LIST_CHATS_MAX_LIMIT } from '@patch/wire';
 import type {
   PatchActivityResponseEvent,
   PatchHostLogResponseEvent,
@@ -112,19 +113,29 @@ export function createServerAsk(deps: ServerAskDeps) {
       sourceChatId: string,
       scope?: 'archived' | 'all' | 'open',
     ): Promise<AccountChat[]> {
-      const answer = await ask<PatchListChatsResponseEvent>({
-        response: 'patch.list_chats.response',
-        key: sourceChatId,
-        offline: 'patch_list_chats: the server link is offline; cannot list chats',
-        timeoutMs: LIST_CHATS_TIMEOUT_MS,
-        timeoutMessage: `listing chats: the server did not answer within ${LIST_CHATS_TIMEOUT_MS / 1000}s`,
-        request: {
-          type: 'patch.list_chats.request',
-          sourceChatId,
-          ...(scope !== undefined ? { scope } : {}),
-        },
-      });
-      return answer.chats;
+      // The server answers one page at a time; an unpaged ask stops at LIST_CHATS_DEFAULT_LIMIT, which hid
+      // every older chat from `chats get`, prefix and name lookups, and the open-chats total.
+      const chats: AccountChat[] = [];
+      let cursor: string | undefined;
+      do {
+        const answer = await ask<PatchListChatsResponseEvent>({
+          response: 'patch.list_chats.response',
+          key: sourceChatId,
+          offline: 'patch_list_chats: the server link is offline; cannot list chats',
+          timeoutMs: LIST_CHATS_TIMEOUT_MS,
+          timeoutMessage: `listing chats: the server did not answer within ${LIST_CHATS_TIMEOUT_MS / 1000}s`,
+          request: {
+            type: 'patch.list_chats.request',
+            sourceChatId,
+            ...(scope !== undefined ? { scope } : {}),
+            limit: LIST_CHATS_MAX_LIMIT,
+            ...(cursor !== undefined ? { cursor } : {}),
+          },
+        });
+        chats.push(...answer.chats);
+        cursor = answer.next;
+      } while (cursor !== undefined);
+      return chats;
     },
 
     searchChats(
