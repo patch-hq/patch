@@ -3,7 +3,7 @@
 // restarts afterwards must never find the chat's runner again.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, readdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -205,6 +205,38 @@ describe('a host the chat moved away from', () => {
     await until(() => !isAlive(pid), 'claude to be gone');
     expect(existsSync(join(s.home, 'chats', MANAGER))).toBe(false);
     expect(readdirSync(join(s.home, 'moved'))).toHaveLength(1);
+  }, 60000);
+
+  it('leaves at once from a turn whose agent ignores interrupts, and says nothing more of the chat', async () => {
+    const s = setup();
+    const first = host(s, 'd1');
+    await first.specialThreads.handleMoved(moved('d1', 0));
+    writeFileSync(join(s.home, 'threads', 'manager', 'deaf'), '');
+    void first.daemon.pump.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
+    await until(() => agentPidFor(s.cfg, MANAGER) !== undefined, 'claude to start');
+    const pid = agentPidFor(s.cfg, MANAGER)!;
+    const before = s.events.length;
+    const started = Date.now();
+    await first.specialThreads.handleMoved(moved('d2', 7));
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(isAlive(pid)).toBe(false);
+    expect(inspectTurn(s.cfg, MANAGER)).toBeUndefined();
+    await sleep(300);
+    expect(s.events.slice(before).filter((e) => 'chatId' in e && e.chatId === MANAGER)).toEqual([]);
+  }, 60000);
+
+  it('deletes at once from a turn whose agent ignores interrupts', async () => {
+    const s = setup();
+    const { daemon } = host(s, 'd1');
+    const folder = realpathSync(mkdtempSync(join('/tmp', 'prf-')));
+    writeFileSync(join(folder, 'deaf'), '');
+    const chatId = await daemon.spawner.spawn({ folder, prompt: 'long job' });
+    await until(() => agentPidFor(s.cfg, chatId) !== undefined, 'claude to start');
+    const pid = agentPidFor(s.cfg, chatId)!;
+    const started = Date.now();
+    await daemon.lifecycle.setDeleted(chatId, true);
+    expect(Date.now() - started).toBeLessThan(5000);
+    await until(() => !isAlive(pid), 'claude to be gone');
   }, 60000);
 
   it('is not found again by a host that restarts afterwards', async () => {
