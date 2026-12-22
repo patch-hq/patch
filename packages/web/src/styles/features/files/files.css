@@ -323,12 +323,16 @@
     box-shadow: 0 0 0 7px transparent;
   }
 }
+/* Opens under its row as wide as the sidebar, over the tree; never wider (a wider panel scrolls the sidebar sideways). */
 .fx-menu {
   position: absolute;
   z-index: var(--z-dropdown);
   left: 8px;
   right: 8px;
-  top: 200px;
+  top: 100%;
+  max-height: 70vh;
+  overflow-y: auto;
+  box-sizing: border-box;
   background: var(--bg-elevated);
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -525,14 +529,6 @@
 .fx-menu .it.add {
   color: var(--ink-3);
 }
-.fx-menu {
-  top: 300px;
-}
-.fx-menu {
-  top: 230px;
-  bottom: 8px;
-  overflow-y: auto;
-}
 
 .fx-exp-slot {
   flex: 1;
@@ -551,11 +547,9 @@
   position: absolute;
   margin: 0;
 }
-.fx-menu {
-  position: static;
-  max-height: 70vh;
-  overflow-y: auto;
-  width: 320px;
+.fx-exp-host,
+.fx-exp-root {
+  position: relative;
 }
 .fx-menu .it {
   width: 100%;
