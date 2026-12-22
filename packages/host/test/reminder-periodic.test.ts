@@ -38,7 +38,6 @@ function setup() {
   return { daemon, prompts, folder, metaStore, advance: (ms: number) => (clock += ms) };
 }
 
-const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 const MARK = 'Reminder set on this chat by the user';
 
 async function send(daemon: Daemon, chatId: string, n: number) {
