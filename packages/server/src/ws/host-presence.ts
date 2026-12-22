@@ -74,7 +74,7 @@ export class HostPresence {
       announce: (hostId, status, reason) => this.announce(hostId, status, reason),
       lost: (hostId) => this.resolveLost(hostId),
       away: (hostId, kind) =>
-        void this.markChatsAway(hostId, kind).catch((err) =>
+        void this.markChatsAway(hostId, kind, this.awayNow(hostId)).catch((err) =>
           deps.logger.error({ err, hostId }, 'host presence: could not mark the host chats away'),
         ),
     });
@@ -181,10 +181,14 @@ export class HostPresence {
   }
 
   /** The chats of an away host read Host restarting or Host offline (spec/12 § Chat status). */
-  private async markChatsAway(hostId: string, kind: HostAwayKind): Promise<void> {
+  private async markChatsAway(
+    hostId: string,
+    kind: HostAwayKind,
+    away: AwayHost | null,
+  ): Promise<void> {
     const { deps } = this;
     if (kind === 'restarting') {
-      await deps.chatState.hostAwayChanged(hostId);
+      await deps.chatState.hostAwayChanged(hostId, away);
       return;
     }
     const midTurn = deps.chatState.midTurnChatIds(hostId);
@@ -192,7 +196,7 @@ export class HostPresence {
     const touched = this.outageChats.get(hostId) ?? new Set<string>();
     this.outageChats.set(hostId, touched);
     for (const chatId of await deps.chatState.chatsTouchedByOutage(hostId)) touched.add(chatId);
-    const changed = await deps.chatState.hostAwayChanged(hostId);
+    const changed = await deps.chatState.hostAwayChanged(hostId, away);
     if (changed.length > 0) {
       deps.logger.warn(
         { hostId, chats: changed.length, midTurn },

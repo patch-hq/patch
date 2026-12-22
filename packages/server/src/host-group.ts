@@ -23,7 +23,7 @@ export interface HostScope {
   refresh: (
     chatId: string,
     facts: ChatStatusFacts,
-    opts: { tell: boolean; own: boolean },
+    opts: { tell: boolean; own: boolean; away?: AwayHost | null },
   ) => Promise<ChatStateEvent | null>;
   held: (chatId: string) => ChatSummary | undefined;
   factsOf: (chatId: string) => ChatStatusFacts;
@@ -86,21 +86,27 @@ export class HostGroup {
   }
 
   /**
-   * Every chat of the host that is doing something or was used lately reads it away, each told as it moves.
-   * The walk reads the host as it stands when it reaches each chat: once the host is back the chats are its
-   * snapshot's to decide, and a walk that began before must not undo what the snapshot already said.
+   * Every chat of the host that is doing something or was used lately reads its status again, each told as it
+   * moves. `away` is how the host stood when it changed, for a change that may be undone before it is read.
+   * The walk runs in the snapshots' queue, so a host that is back never has its snapshot overtaken by it.
    */
-  async awayChanged(hostId: string): Promise<ChatStateEvent[]> {
+  awayChanged(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
+    const run = this.snapshots.then(() => this.walk(hostId, away));
+    this.snapshots = run.catch(() => undefined);
+    return run;
+  }
+
+  private async walk(hostId: string, away?: AwayHost | null): Promise<ChatStateEvent[]> {
     const events: ChatStateEvent[] = [];
     const visited = new Set<string>();
     const visit = async (rows: ChatSummary[]): Promise<void> => {
       for (const { chatId } of rows) {
         if (visited.has(chatId) || !(await this.s.open(chatId))) continue;
         visited.add(chatId);
-        if (this.s.awayOf(hostId) === null) continue;
         const event = await this.s.refresh(chatId, this.s.factsOf(chatId), {
           tell: true,
           own: true,
+          ...(away !== undefined ? { away } : {}),
         });
         if (event) events.push(event);
       }

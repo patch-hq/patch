@@ -150,27 +150,20 @@ describe('ChatState', () => {
     expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
   });
 
-  it('tells each chat as it reads away, and leaves a host that is back to its own snapshot', async () => {
+  it('tells each chat as it reads away, and never lets that overtake the host coming back', async () => {
     const { state, roster } = await build();
     for (const id of ['a', 'b']) await spawn(state, id);
     for (const id of ['a', 'b']) await state.observe(chatState(id, { lastUpdated: NOW }));
     await state.observe(facts('a', [{ turnId: 't', since: NOW }]));
     await state.settled();
     const away: AwayHost = { kind: 'restarting', since: NOW, hostName: 'Mac' };
-    state.connect({ awayOf: () => away });
     const heard: string[] = [];
     state.onStatus((e) => heard.push(`${e.chatId}:${e.chatStatus?.state}`));
-    await state.hostAwayChanged('h1');
-    expect(heard.sort()).toEqual(['a:host_restarting', 'b:host_restarting']);
-
-    const restarted = new LiveChatState({ roster, logger, now: () => NOW });
-    let back = false;
-    restarted.connect({ awayOf: () => (back ? null : away) });
-    const walk = restarted.hostAwayChanged('h1');
-    back = true;
-    await walk;
-    expect((await roster.get('a'))?.chatStatus?.state).toBe('host_restarting');
-    await restarted.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    const walk = state.hostAwayChanged('h1', away);
+    const back = state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    await Promise.all([walk, back]);
+    expect(heard.filter((h) => h.startsWith('a:'))).toEqual(['a:host_restarting', 'a:running']);
+    expect(heard).toContain('b:host_restarting');
     expect((await roster.get('a'))?.chatStatus?.state).toBe('running');
     expect((await roster.get('b'))?.chatStatus?.state).toBe('idle');
   });
