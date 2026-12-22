@@ -99,6 +99,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/hosts/x/files/mkdir {"path":"x"}",
   "POST /api/hosts/x/files/rename {"path":"x","to":"x"}",
   "POST /api/hosts/x/files/delete {"path":"x"}",
+  "GET /api/hosts/x/files/raw?path=x",
   "GET /api/hosts/x/files/head?path=x",
   "GET /api/hosts/x/files/status?path=x",
   "GET /api/hosts/x/files/places",
