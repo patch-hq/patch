@@ -89,10 +89,10 @@ let deps: DirectCallDeps = {};
  */
 function followChat(chatId: string, runtime: DirectCall, readFrom?: ReadingAt): () => void {
   const start = useChatStore.getState();
-  const from = replyStartSeq(
-    loggedOf(start.timelines[chatId] ?? []),
-    isRunning(start.chats[chatId]),
-  );
+  const row = start.chats[chatId];
+  if (row === undefined)
+    throw new Error(`a direct call cannot follow chat ${chatId}: this surface has no row for it`);
+  const from = replyStartSeq(loggedOf(start.timelines[chatId] ?? []), isRunning(row), row.lastSeq);
   // Carrying on from another device (or an earlier line): from where it was reading.
   const baseline = readFrom !== undefined ? Math.min(from, readFrom.seq - 1) : from;
   const tools = new Set<string>();

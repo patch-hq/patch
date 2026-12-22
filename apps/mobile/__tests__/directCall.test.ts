@@ -113,7 +113,7 @@ beforeEach(async () => {
     },
   });
   useChatStore.setState({
-    chats: { c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 0 } } },
+    chats: { c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 0 }, lastSeq: 0 } },
     timelines: { c1: [] },
   } as never);
 });
@@ -169,7 +169,7 @@ describe('a direct call on the phone', () => {
       ['/api/voice/direct/start', { chatId: 'c1', callId: expect.any(String) }],
     ]);
     useChatStore.setState({
-      chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 5 } } },
+      chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 5 }, lastSeq: 0 } },
     } as never);
     expect(useVoiceStore.getState().callDirect?.status.workingSince).toBe(5);
     // The working sound comes from the call's own line: it plays, and it does not
@@ -177,7 +177,7 @@ describe('a direct call on the phone', () => {
     expect(workingSound()).toBe(true);
     useVoiceStore.setState({ callDirect: null });
     useChatStore.setState({
-      chats: { c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 9 } } },
+      chats: { c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 9 }, lastSeq: 0 } },
       timelines: {
         c1: [{ seq: 3, at: 1, kind: 'message', role: 'assistant', content: 'Yes, green.' }],
       },
@@ -277,12 +277,13 @@ describe('a call switched to another chat', () => {
     const { mic } = fakeMic();
     useChatStore.setState({
       chats: {
-        c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 0 } },
+        c1: { chatId: 'c1', chatStatus: { state: 'idle', since: 0 }, lastSeq: 0 },
         c2: {
           chatId: 'c2',
           name: '🌱 Garden',
           folder: '/x',
           chatStatus: { state: 'idle', since: 0 },
+          lastSeq: 0,
         },
       },
       timelines: { c1: [], c2: [] },

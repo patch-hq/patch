@@ -1146,17 +1146,17 @@ describe('replyStartSeq', () => {
     { seq: 5, kind: 'message', role: 'assistant', content: 'Score it', streaming: true },
   ];
   it('an idle chat starts after its last entry', () => {
-    expect(replyStartSeq(list, false)).toBe(5);
+    expect(replyStartSeq(list, false, 5)).toBe(5);
   });
   it('a chat mid-reply starts after the turn being answered, so the reply is read whole', () => {
-    expect(replyStartSeq(list, true)).toBe(3);
+    expect(replyStartSeq(list, true, 5)).toBe(3);
     const read: string[] = [];
-    feedAgentReply({ agentText: (_i, t) => read.push(t) }, list, replyStartSeq(list, true));
+    feedAgentReply({ agentText: (_i, t) => read.push(t) }, list, replyStartSeq(list, true, 5));
     expect(read).toEqual(['Score it']);
   });
-  it('an empty chat starts at zero', () => {
-    expect(replyStartSeq([], true)).toBe(0);
-    expect(replyStartSeq(undefined, false)).toBe(0);
+  it('a chat whose transcript has not loaded starts after its last seq, so its history is not read', () => {
+    expect(replyStartSeq([], false, 21000)).toBe(21000);
+    expect(replyStartSeq([], true, 21000)).toBe(21000);
   });
 });
 
