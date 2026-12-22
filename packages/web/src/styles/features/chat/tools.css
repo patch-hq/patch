@@ -627,6 +627,24 @@ button.view-file-download {
   background: transparent;
   color-scheme: normal;
 }
+.mcp-app-ask {
+  padding: var(--space-sm);
+  border-bottom: 1px solid var(--line);
+}
+.mcp-app-ask-from {
+  font-size: var(--text-min);
+  color: var(--text-muted);
+}
+.mcp-app-ask-text {
+  margin: 4px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mcp-app-ask-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
 .mcp-app-error,
 .mcp-app-call-error {
   margin: 6px 0;
