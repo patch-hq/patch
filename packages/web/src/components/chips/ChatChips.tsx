@@ -1,8 +1,7 @@
 import { useRef, useState, type JSX } from 'react';
-import { LayoutTemplate, Pause, Target } from 'lucide-react';
+import { LayoutTemplate } from 'lucide-react';
 import {
   LIVE_KINDS,
-  goalStateWord,
   isLiveKind,
   liveKindCount,
   overflowCount,
@@ -20,12 +19,11 @@ import { ArtifactOpenButton } from '../ArtifactOpenButton.js';
 import { RunningPopover, type RunningScope } from './RunningPopover.js';
 import { ArtifactsPopover } from './ArtifactsPopover.js';
 import { ChipPopover } from './ChipPopover.js';
-import { GoalControls } from './GoalControls.js';
+import { GoalRow } from '../goal/GoalRow.js';
 import { CountChip, ItemChip, MoreChip } from './LiveChip.js';
 
-type PopoverKind = 'goal' | 'running' | 'artifacts';
+type PopoverKind = 'running' | 'artifacts';
 const POPOVER_LABEL: Record<PopoverKind, string> = {
-  goal: 'Goal',
   running: 'Running',
   artifacts: 'Artifacts',
 };
@@ -109,35 +107,11 @@ export function ChatChips({
     if (e.kind === 'artifact') {
       return <ArtifactChip key={e.id} artifact={byId.get(e.id)!} />;
     }
-    if (e.kind === 'goal') {
-      const word = goalStateWord(row);
-      return (
-        <button
-          key={e.id}
-          type="button"
-          className="chat-chip chip-goal"
-          data-testid="goal-chip"
-          title={e.text}
-          aria-expanded={open?.kind === 'goal'}
-          onClick={toggle('goal')}
-        >
-          {word === 'Check failed' ? (
-            <Pause size={14} aria-hidden />
-          ) : (
-            <Target size={14} className="goal-icon-working" aria-hidden />
-          )}
-          <b>{word}</b>
-          <span className="chip-text">{e.text}</span>
-          {e.count ? <span className="chip-count">{e.count}</span> : null}
-        </button>
-      );
-    }
     return null;
   };
 
   const present = (): boolean => {
     if (!open) return false;
-    if (open.kind === 'goal') return entries.some((e) => e.kind === 'goal');
     if (open.kind === 'artifacts') return hidden > 0;
     return live.some(
       (e) =>
@@ -171,6 +145,7 @@ export function ChatChips({
     );
   return (
     <>
+      <GoalRow row={row} onEdit={onEditGoal} />
       <div className="chips" data-testid="chat-chips" ref={rowRef}>
         {liveChips}
         {folded > 0 ? (
@@ -215,16 +190,7 @@ export function ChatChips({
           label={POPOVER_LABEL[open.kind]}
           testId={`${open.kind}-popover`}
         >
-          {open.kind === 'goal' ? (
-            <GoalControls
-              row={row}
-              set={row.goalSet!}
-              onEdit={() => {
-                close();
-                onEditGoal();
-              }}
-            />
-          ) : open.kind === 'running' ? (
+          {open.kind === 'running' ? (
             <RunningPopover key={open.key} chatId={row.chatId} scope={open.scope} />
           ) : (
             <ArtifactsPopover artifacts={artifacts} onArchive={archiveArtifact} />

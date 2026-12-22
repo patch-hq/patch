@@ -10,6 +10,7 @@ import { space, typography, useTheme } from '../../lib/theme';
 import { Dialog } from '../ui/Dialog';
 import { SheetHeader } from '../ui/SheetHeader';
 import { goHome } from '../../lib/goBack';
+import { GoalHeaderButton } from '../goal/GoalHeaderButton';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
 export function ChatHeader({
@@ -70,6 +71,7 @@ export function ChatHeader({
             {title}
           </Text>
         </Pressable>
+        <GoalHeaderButton row={row} />
         <ChatCallButton chatId={chatId} />
         <Pressable
           testID="chat-find-toggle"

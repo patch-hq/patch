@@ -102,7 +102,7 @@ describe('Settings prompts', () => {
     // The goal judge's instructions link from Goals.
     const g = mount(<SettingsPageView pageId="goals" />);
     await flush();
-    expect(get(g, 'prompt-goal.judge.core-open')).toBeTruthy();
+    expect(get(g, 'prompt-goal.judge.guidance-open')).toBeTruthy();
   });
 
   it('writes the check-in interval, and ignores a value that is not a positive whole number', async () => {

@@ -954,7 +954,7 @@ describe('chat-detail — kebab menu', () => {
     expect(hasText(findHost(r.root, byTestId('status-snoozed')), 'Snoozed until')).toBe(true);
   });
 
-  it('mounts the status bars above the transcript (goal, tasks, archived)', () => {
+  it('mounts the goal in the header and the status bars above the transcript (tasks, archived)', () => {
     useChatStore.getState().hydrate([
       {
         chatId: 'c1',
@@ -975,7 +975,7 @@ describe('chat-detail — kebab menu', () => {
     useActiveChatStore.getState().setActiveChat('c1');
     const r = renderRN(<ChatDetailScreen />);
     openSheet(r);
-    expect(hasText(findHost(r.root, byTestId('status-goal')), 'Ship it')).toBe(true);
+    expect(findHost(r.root, byTestId('goal-chip'))).toBeTruthy();
     expect(hasText(findHost(r.root, byTestId('status-tasks')), 'Port TaskBar')).toBe(true);
     expect(findHost(r.root, byTestId('status-archived'))).toBeTruthy();
   });

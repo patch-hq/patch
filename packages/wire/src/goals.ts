@@ -158,9 +158,48 @@ export function goalPosition(set: Pick<GoalSetView, 'goals' | 'current'>): strin
   return `${Math.min(set.current + 1, set.goals.length)} of ${set.goals.length}`;
 }
 
+/** "3/4": the goal being worked on out of the set's goals; the last goal once the set is complete. */
+export function goalFraction(set: Pick<GoalSetView, 'goals' | 'current'>): string {
+  return `${Math.min(set.current + 1, set.goals.length)}/${set.goals.length}`;
+}
+
+/** Whether a goal line has a design of its own (a start line, a verdict, a completion); older lines read as plain system lines. */
+export function goalLineIsEvent(line: Pick<GoalLineFields, 'kind' | 'verdict'>): boolean {
+  return (
+    line.kind === 'started' ||
+    line.kind === 'met' ||
+    (line.kind === 'checked' && line.verdict !== undefined)
+  );
+}
+
+/** "Goal 2 of 4", or "Goal" for a line written before goals were counted. */
+export function goalOrdinal(line: Pick<GoalLineFields, 'index' | 'goals'>): string {
+  return line.goals === undefined ? 'Goal' : `Goal ${line.index + 1} of ${line.goals}`;
+}
+
+/** "6 h 12 m": how long a set ran. */
+export function formatGoalDuration(ms: number): string {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  return minutes < 60 ? `${minutes} m` : `${Math.floor(minutes / 60)} h ${minutes % 60} m`;
+}
+
 /** A set still being worked on: not yet complete. */
 export function goalSetOpen(set: Pick<GoalSetView, 'phase'> | null | undefined): boolean {
   return set != null && set.phase !== 'complete';
+}
+
+export type GoalChipTone = 'wait' | 'you' | 'bad' | 'ok';
+
+/** The state chip on a goal row: only for a goal that is waiting, needs the user, failed its check or is complete. Working has none. */
+export function goalStateChip(
+  set: Pick<GoalSetView, 'phase'>,
+  needsYou: boolean,
+): { label: string; tone: GoalChipTone } | null {
+  if (set.phase === 'complete') return { label: 'Complete', tone: 'ok' };
+  if (needsYou) return { label: 'Needs you', tone: 'you' };
+  if (set.phase === 'check_failed') return { label: 'Check failed', tone: 'bad' };
+  if (set.phase === 'waiting') return { label: 'Waiting', tone: 'wait' };
+  return null;
 }
 
 export const GOAL_PHASE_LABEL: Record<GoalPhase, string> = {

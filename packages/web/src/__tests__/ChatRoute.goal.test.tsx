@@ -120,20 +120,27 @@ describe('ChatRoute — goals', () => {
       expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
     });
 
+    it('working has no state chip: the goal is just there', () => {
+      seed(goalSetOf('Ship the release'));
+      renderChat();
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Ship the release');
+      expect(screen.queryByTestId('goal-state')).not.toBeInTheDocument();
+    });
+
     it.each([
-      ['working', 'Working'],
       ['waiting', 'Waiting'],
       ['check_failed', 'Check failed'],
       ['complete', 'Complete'],
     ] as const)('says %s on its chip', (phase, label) => {
       seed(goalSetOf('Ship the release', { phase }));
       renderChat();
-      expect(screen.getByTestId('goal-chip')).toHaveTextContent(label);
+      expect(screen.getByTestId('goal-state')).toHaveTextContent(label);
     });
 
     it('folded, names the goal being worked on', () => {
       seed(SEQUENCE());
       renderChat();
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('1/2');
       expect(screen.getByTestId('goal-chip')).toHaveTextContent('Cadence designed');
       expect(screen.queryByTestId('goal-controls')).not.toBeInTheDocument();
     });
@@ -142,10 +149,10 @@ describe('ChatRoute — goals', () => {
       seed(goalSetOf('Ship the release'));
       renderChat();
       openChip();
-      expect(screen.getByTestId('goal-banner-meta')).not.toHaveTextContent('of 1');
+      expect(screen.getByTestId('goal-chip')).not.toHaveTextContent('1/1');
     });
 
-    it('opens to the goals in order with their checklists, then the totals and Edit goal', () => {
+    it('opens to the goals in order with their checklists, then Edit', () => {
       seed(SEQUENCE());
       renderChat();
       openChip();
@@ -157,14 +164,13 @@ describe('ChatRoute — goals', () => {
         .getAllByText(/Pad published|My answers|I approve/)
         .map((el) => el.closest('li')!.getAttribute('data-mark'));
       expect(marks).toEqual(['done', 'open', 'open']);
-      expect(screen.getByTestId('goal-banner-meta')).toHaveTextContent('Working · 1 of 2');
       expect(screen.getByTestId('goal-edit-link')).toBeInTheDocument();
     });
 
     it('a finished set is the same chip, with its outcome', () => {
       seed(goalSetOf('Ship the release', { phase: 'complete', endedAt: 61_000 }));
       renderChat();
-      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Complete');
+      expect(screen.getByTestId('goal-state')).toHaveTextContent('Complete');
     });
 
     it('Clear goal clears it at once, and puts it back if the host refuses', async () => {

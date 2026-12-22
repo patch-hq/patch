@@ -8,7 +8,6 @@ import type {
   PendingWake,
   RunningItem,
 } from './events.js';
-import { GOAL_PHASE_LABEL, goalPosition, type GoalSetView } from './goals.js';
 import { count } from './plural.js';
 import { creditPause } from './turn-states.js';
 import { formatWakeAt } from './snooze-format.js';
@@ -87,7 +86,6 @@ export const STATUS_ORDER = [
   'browser',
   'screen',
   'tick',
-  'goal',
   'tasks',
   'artifact',
   'reminder',
@@ -169,8 +167,6 @@ export interface ChatStatusInput {
   hidden?: boolean | undefined;
   snoozedUntil: number | null;
   chatStatus?: ChatStatusInfo | undefined;
-  /** The chat's goals, or null when none was ever set. */
-  goalSet?: GoalSetView | null | undefined;
   todos: readonly { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
   reminder: string | null;
   pendingWake: Pick<PendingWake, 'message'> | null;
@@ -182,15 +178,6 @@ export interface ChatStatusInput {
   running: readonly LiveItem[];
   /** Newest first, as `mergeArtifacts` returns them. */
   artifacts: readonly ArtifactRef[];
-}
-
-/** The word on the goal chip: the set's phase. */
-export function goalStateWord(
-  input: Pick<ChatStatusInput, 'goalSet'>,
-): (typeof GOAL_PHASE_LABEL)[keyof typeof GOAL_PHASE_LABEL] {
-  const set = input.goalSet;
-  if (!set) throw new Error('goalStateWord: the chat has no goal');
-  return GOAL_PHASE_LABEL[set.phase];
 }
 
 type Fields = Pick<StatusEntry, 'text' | 'count' | 'warn'>;
@@ -213,17 +200,6 @@ const entriesOf: Record<ChatStatusKind, (i: ChatStatusInput, now: number) => Sta
   browser: liveEntries('browser'),
   screen: liveEntries('screen'),
   tick: liveEntries('tick'),
-  goal: (i) => {
-    const set = i.goalSet;
-    if (!set) return [];
-    const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
-    const position = goalPosition(set);
-    return one('goal', {
-      text: shown.title,
-      ...(position !== null ? { count: position } : {}),
-      warn: set.phase === 'check_failed',
-    });
-  },
   tasks: (i) => {
     if (i.todos.length === 0) return [];
     const done = i.todos.filter((t) => t.status === 'completed').length;

@@ -29,15 +29,8 @@ describe('about builders', () => {
     expect(ids(ctx({}))).toEqual([]);
   });
 
-  it('shows the goal, its phase and position', () => {
-    const c = ctx({ goalSet: goalSetFixture() });
-    const [goal] = aboutItems(entries(c), c);
-    expect(goal?.id).toBe('goal');
-    expect(goal?.summary).toBe('Ship it');
-    expect(goal?.warn).toBe(false);
-    const s = ctx({ goalSet: goalSetFixture({ phase: 'check_failed' }) });
-    const [stuck] = aboutItems(entries(s), s);
-    expect(stuck?.warn).toBe(true);
+  it('leaves the goal to the header: it is not an about item', () => {
+    expect(ids(ctx({ goalSet: goalSetFixture() }))).toEqual([]);
   });
 
   it('ignores a blank reminder', () => {

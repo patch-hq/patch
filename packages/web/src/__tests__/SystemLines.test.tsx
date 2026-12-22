@@ -4,7 +4,6 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SystemLine } from '@patch/wire';
 import { SystemLines } from '../chat/timeline/SystemLine.js';
 import { type ChatEventEntry, useChatStore } from '@patch/client';
-import { useUiStore } from '../stores/uiStore.js';
 
 afterEach(cleanup);
 
@@ -95,7 +94,7 @@ describe('SystemLines', () => {
 
   describe('tone', () => {
     it.each([
-      [{ type: 'goal', kind: 'met', index: 0, title: 't', done: 1, total: 1 }, 'ok'],
+      [{ type: 'goal', kind: 'impossible', index: 0, title: 't', done: 1, total: 1 }, 'bad'],
       [{ type: 'goal_appeal', result: 'rejected', reason: '' }, 'bad'],
       [{ type: 'notice', text: 'x' }, 'neutral'],
     ] as [SystemLine, string][])('%j is %s', (line, tone) => {
@@ -137,9 +136,8 @@ describe('SystemLines', () => {
       expect(screen.queryByTestId('note-prompt-link')).toBeNull();
     });
 
-    it('a goal ruling carries one link, opening what the judge received at its place', () => {
+    it('a goal check opens the judge chat, with its message', () => {
       draw([
-        { type: 'notice', text: 'before' },
         {
           type: 'goal',
           kind: 'checked',
@@ -147,17 +145,58 @@ describe('SystemLines', () => {
           title: 'Ship',
           done: 0,
           total: 0,
+          verdict: 'not_complete',
+          message: 'Tests still fail',
+          judgeChatId: 'j1',
         },
       ]);
-      expect(screen.queryByTestId('goal-judge-prompt-link')).toBeNull();
-      fireEvent.click(screen.getByTestId('goal-judge-context-link'));
-      expect(useUiStore.getState().contextPanel).toEqual({ chatId: 'c1', seq: 2 });
-      useUiStore.setState({ contextPanel: null });
+      expect(screen.getByTestId('goal-check')).toHaveTextContent('Not complete');
+      expect(screen.getByTestId('goal-check')).toHaveTextContent('Tests still fail');
+      expect(screen.getByTestId('goal-judge-open')).toHaveAttribute('href', '/app/chats/j1');
     });
 
-    it('a goal starting has no judge to link to', () => {
-      draw([{ type: 'goal', kind: 'started', index: 0, title: 'Ship', done: 0, total: 0 }]);
-      expect(screen.queryByTestId('goal-judge-context-link')).toBeNull();
+    it('a failed check says the judge stopped and will run again', () => {
+      draw([
+        {
+          type: 'goal',
+          kind: 'checked',
+          index: 0,
+          title: 'Ship',
+          done: 0,
+          total: 0,
+          verdict: 'failed',
+        },
+      ]);
+      expect(screen.getByTestId('goal-check')).toHaveTextContent(
+        'The judge stopped before deciding. It runs again at the next stop.',
+      );
+      expect(screen.queryByTestId('goal-judge-open')).toBeNull();
+    });
+
+    it('a goal completing is a card with its ticked items; the last one adds the all-complete card', () => {
+      draw([
+        {
+          type: 'goal',
+          kind: 'met',
+          index: 1,
+          goals: 2,
+          title: 'Ship',
+          done: 2,
+          total: 2,
+          items: ['Built', 'Deployed'],
+          last: { goals: 2, elapsedMs: 3_720_000 },
+        },
+      ]);
+      expect(screen.getByTestId('goal-complete')).toHaveTextContent('Goal 2 of 2 complete');
+      expect(screen.getByTestId('goal-complete').querySelectorAll('li')).toHaveLength(2);
+      expect(screen.getByTestId('goal-all-complete')).toHaveTextContent('2 goals · 1 h 2 m');
+    });
+
+    it('a goal starting is a start line with its place in the set', () => {
+      draw([
+        { type: 'goal', kind: 'started', index: 0, goals: 3, title: 'Ship', done: 0, total: 0 },
+      ]);
+      expect(screen.getByTestId('goal-start')).toHaveTextContent('Goal 1 of 3');
     });
   });
 

@@ -53,17 +53,6 @@
   text-overflow: ellipsis;
   color: var(--ink-3);
 }
-.chip-goal {
-  max-width: 340px;
-}
-.chip-goal .chip-count {
-  flex: none;
-  color: var(--ink-3);
-}
-.chip-goal b {
-  font-weight: 600;
-  color: var(--ink);
-}
 .chip-run {
   max-width: 220px;
   border-color: transparent;
@@ -100,13 +89,6 @@
 }
 .chip-more {
   color: var(--ink-3);
-}
-@container chat-bar (max-width: 700px) {
-  .chip-goal b,
-  .chip-goal .chip-count,
-  .chip-goal .chip-text {
-    display: none;
-  }
 }
 .chip-popover {
   width: min(480px, calc(100vw - 16px));
@@ -200,20 +182,6 @@
 .prow-action:hover,
 .prow [role='button']:hover {
   color: var(--danger);
-}
-.goal-controls {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm) 10px;
-  overflow-wrap: anywhere;
-}
-.goal-controls-goal {
-  min-width: 0;
-}
-.goal-controls-actions {
-  display: flex;
-  gap: var(--space-md);
 }
 /* The candidates the row measures before planning: laid out, never seen or reachable. */
 .chips-measure {

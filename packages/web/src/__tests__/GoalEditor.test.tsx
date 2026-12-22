@@ -26,10 +26,12 @@ function renderForm(over: Partial<Parameters<typeof GoalEditorForm>[0]> = {}) {
 }
 
 describe('GoalEditor', () => {
-  it('starts with one card: a title, the judge’s instructions and no checklist', () => {
+  it('starts with one card: a title, an offer of judge instructions and no checklist', () => {
     renderForm();
     expect(screen.getAllByTestId('goal-card')).toHaveLength(1);
     expect(screen.queryByTestId('goal-remove')).toBeNull();
+    expect(screen.queryByTestId('goal-instructions')).toBeNull();
+    fireEvent.click(screen.getByTestId('goal-add-instructions'));
     expect(screen.getByTestId('goal-instructions')).toHaveValue('');
     expect(screen.queryByTestId('goal-item')).toBeNull();
   });
@@ -50,6 +52,7 @@ describe('GoalEditor', () => {
 
   it('confirms the title trimmed, with the instructions and the items given', () => {
     const { onConfirm } = renderForm({ text: ' Release ' });
+    fireEvent.click(screen.getByTestId('goal-add-instructions'));
     fireEvent.change(screen.getByTestId('goal-instructions'), { target: { value: 'Be strict' } });
     fireEvent.click(screen.getByTestId('goal-add-item'));
     fireEvent.change(screen.getByTestId('goal-item'), { target: { value: 'Notes written' } });

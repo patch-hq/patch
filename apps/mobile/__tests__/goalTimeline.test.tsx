@@ -42,16 +42,42 @@ describe('goal lines', () => {
     expect(hasText(r.root, 'not yet')).toBe(true);
   });
 
-  it('met and impossible name the goal', () => {
-    expect(hasText(show(goalLine({ kind: 'met' })).root, 'Goal met')).toBe(true);
-    expect(hasText(show(goalLine({ kind: 'met' })).root, 'Ship it')).toBe(true);
+  it('impossible names the goal', () => {
     expect(hasText(show(goalLine({ kind: 'impossible' })).root, 'Goal impossible')).toBe(true);
+    expect(hasText(show(goalLine({ kind: 'impossible' })).root, 'Ship it')).toBe(true);
   });
 
-  it('the started line opens to what the agent was told', () => {
-    const r = show(goalLine({ kind: 'started', told: 'Goal: ship it' }));
-    act(() => findHost(r.root, byTestId('line-goal-toggle')).props.onPress());
-    expect(hasText(r.root, 'Goal: ship it')).toBe(true);
+  it('a start is a line with its place in the set', () => {
+    const r = show(goalLine({ kind: 'started', index: 1, goals: 3 }));
+    expect(hasText(findHost(r.root, byTestId('goal-start')), 'Goal 2 of 3')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('goal-start')), 'Ship it')).toBe(true);
+  });
+
+  it('a verdict is a labelled line with its message, and a failed one says it will run again', () => {
+    const r = show(goalLine({ verdict: 'not_complete', message: 'Tests fail', judgeChatId: 'j1' }));
+    expect(hasText(findHost(r.root, byTestId('goal-check')), 'Not complete')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('goal-check')), 'Tests fail')).toBe(true);
+    const f = show(goalLine({ verdict: 'failed' }));
+    expect(
+      hasText(f.root, 'The judge stopped before deciding. It runs again at the next stop.'),
+    ).toBe(true);
+  });
+
+  it('a completion is a card with its ticked items; the last adds the all-complete card', () => {
+    const r = show(
+      goalLine({
+        kind: 'met',
+        index: 1,
+        goals: 2,
+        items: ['Built', 'Deployed'],
+        last: { goals: 2, elapsedMs: 3_720_000 },
+      }),
+    );
+    expect(hasText(findHost(r.root, byTestId('goal-complete')), 'Goal 2 of 2 complete')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('goal-complete')), '✓  Deployed')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('goal-all-complete')), '2 goals · 1 h 2 m')).toBe(
+      true,
+    );
   });
 
   it('a nudge or a question turn is a quiet line; a started one is too', () => {

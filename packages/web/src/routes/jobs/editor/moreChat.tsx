@@ -1,4 +1,4 @@
-import { usePreference, withAction } from '@patch/client';
+import { withAction } from '@patch/client';
 import { useState, type JSX } from 'react';
 import {
   goalEditorFrom,

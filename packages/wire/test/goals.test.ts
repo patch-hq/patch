@@ -5,7 +5,11 @@ import {
   WireEvent,
   decode,
   encode,
+  formatGoalDuration,
   goalCounts,
+  goalFraction,
+  goalLineIsEvent,
+  goalOrdinal,
   goalPosition,
   goalSetOpen,
   type GoalView,
@@ -185,5 +189,26 @@ describe('the goal line', () => {
       message({ type: 'goal', kind: 'paused', index: 0, title: '', done: 0, total: 0 }),
     );
     expect(decoded.type === 'chat.message' && decoded.line).toBeUndefined();
+  });
+});
+
+describe('goal screen helpers', () => {
+  it('goalFraction is the goal being worked on, clamped once complete', () => {
+    const goals = [{}, {}, {}, {}] as GoalSetView['goals'];
+    expect(goalFraction({ goals, current: 2 })).toBe('3/4');
+    expect(goalFraction({ goals, current: 4 })).toBe('4/4');
+  });
+  it('goalLineIsEvent: starts, completions and judged checks only', () => {
+    expect(goalLineIsEvent({ kind: 'started' })).toBe(true);
+    expect(goalLineIsEvent({ kind: 'met' })).toBe(true);
+    expect(goalLineIsEvent({ kind: 'checked', verdict: 'waiting' })).toBe(true);
+    expect(goalLineIsEvent({ kind: 'checked' })).toBe(false);
+    expect(goalLineIsEvent({ kind: 'impossible' })).toBe(false);
+  });
+  it('goalOrdinal and formatGoalDuration', () => {
+    expect(goalOrdinal({ index: 1, goals: 4 })).toBe('Goal 2 of 4');
+    expect(goalOrdinal({ index: 1 })).toBe('Goal');
+    expect(formatGoalDuration(372 * 60_000)).toBe('6 h 12 m');
+    expect(formatGoalDuration(5_000)).toBe('1 m');
   });
 });

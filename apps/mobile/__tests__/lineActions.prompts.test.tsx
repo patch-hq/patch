@@ -1,11 +1,11 @@
-// A note row links to the prompt it is, and a goal ruling row carries ONE link, "What the judge
+// A note row links to the prompt it is, and a goal check carries ONE link, "What the judge
 // received", which opens the context sheet at that ruling.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { DescribableLine } from '@patch/wire/rows';
 import { PROMPT_CATALOGUE } from '@patch/wire';
-import { renderRN, findHost, queryHost, findAllHost, byTestId, actAsync } from './testUtils/render';
+import { renderRN, findHost, queryHost, byTestId, actAsync } from './testUtils/render';
 import { type ChatEventEntry } from '@patch/client';
 import { LineRow } from '../src/components/chat/timeline/LineRow';
 import { useUiStore } from '../src/stores/uiStore';
@@ -60,18 +60,14 @@ describe('note rows', () => {
 });
 
 describe('goal rows', () => {
-  it('a ruling has one link, What the judge received, which opens the sheet at that row', async () => {
-    const r = show(goal('checked'), 12);
-    const links = findAllHost(
-      r.root,
-      (n) => n.props.accessibilityRole === 'button' && n.props.testID?.endsWith('link'),
-    );
-    expect(links.map((l) => l.props.testID)).toEqual(['goal-judge-context-link']);
-    await actAsync(() => findHost(r.root, byTestId('goal-judge-context-link')).props.onPress());
-    expect(useUiStore.getState().contextSheet).toEqual({ chatId: 'c1', seq: 12 });
+  it('a check with a judge chat has one link, Open, which goes to that chat', async () => {
+    const line = { ...goal('checked'), verdict: 'waiting', judgeChatId: 'j1' } as DescribableLine;
+    const r = show(line, 12);
+    await actAsync(() => findHost(r.root, byTestId('goal-judge-open')).props.onPress());
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/j1');
   });
 
-  it('the started line has no ruling to show', () => {
-    expect(queryHost(show(goal('started')).root, byTestId('goal-judge-context-link'))).toBeNull();
+  it('the started line has no judge to open', () => {
+    expect(queryHost(show(goal('started')).root, byTestId('goal-judge-open'))).toBeNull();
   });
 });

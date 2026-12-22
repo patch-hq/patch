@@ -135,13 +135,8 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     id: 'goals',
     title: 'Goals',
     group: 'Agents',
-    intro: "How a chat's goal is judged, and when it stops pushing.",
-    sections: [
-      {
-        title: 'Goals',
-        entries: ['goal-model', 'prompt:goal.judge.core', 'prompt:goal.judge.guidance'],
-      },
-    ],
+    intro: "How a chat's goal is judged.",
+    sections: [{ title: 'Goals', entries: ['prompt:goal.judge.guidance', 'goal-model'] }],
   },
   {
     id: 'jobs',

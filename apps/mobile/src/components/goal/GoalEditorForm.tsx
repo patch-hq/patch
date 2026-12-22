@@ -39,15 +39,14 @@ export function GoalEditorForm({
     }),
   );
   const problems = goalEditorProblems(state);
-  const several = state.goals.length > 1;
   return (
     <View style={{ gap: space.md }}>
-      {heading ? <SheetHeader title={several ? 'Goals' : 'Goal'} /> : null}
+      {heading ? <SheetHeader title={state.goals.length > 1 ? 'Goals' : 'Goal'} /> : null}
       {state.goals.map((goal, i) => (
         <GoalCard
           key={goal.id}
           goal={goal}
-          number={several ? i + 1 : null}
+          number={i + 1}
           removable={state.goals.length > 1}
           dispatch={dispatch}
         />

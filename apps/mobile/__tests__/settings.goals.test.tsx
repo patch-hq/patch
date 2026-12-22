@@ -80,10 +80,10 @@ describe('Settings → Goals', () => {
     expect(api.setPreferences).toHaveBeenCalledWith({ goalModel: 'claude-opus-5' });
   });
 
-  it('links the judge instructions and the extra guidance into Prompts', async () => {
+  it('links the judge instructions into Prompts', async () => {
     const r = mount(<SettingsPageView pageId="goals" />);
     expect(textOf(get(r, 'prompt-goal.judge.guidance-shown'))).toBe('None');
-    expect(textOf(get(r, 'prompt-goal.judge.core-state'))).toBe('Default');
+    expect(textOf(get(r, 'prompt-goal.judge.guidance-state'))).toBe('Default');
     await actAsync(() => get(r, 'prompt-goal.judge.guidance-open').props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
       pathname: '/settings/[page]',

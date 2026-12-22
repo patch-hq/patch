@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { GoalPhase, GoalSetView } from '../src/goals.js';
+import { goalStateChip, type GoalPhase } from '../src/goals.js';
 import {
   ARTIFACT_CHIP_LIMIT,
   STATUS_ORDER,
   describeChatStatus,
-  goalStateWord,
   overflowCount,
   type ArtifactRef,
   liveItemOf,
@@ -16,28 +15,9 @@ import {
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
 
-const goalSet = (
-  titles: string[],
-  over: { phase?: GoalPhase; current?: number } = {},
-): GoalSetView => ({
-  goals: titles.map((text, i) => ({
-    id: `g${i}`,
-    title: text,
-    instructions: '',
-    items: [],
-    judgeChatId: null,
-    complete: false,
-  })),
-  current: over.current ?? 0,
-  phase: over.phase ?? 'working',
-  lastCheck: null,
-  startedAt: NOW,
-});
-
 const base: ChatStatusInput = {
   status: 'active',
   snoozedUntil: null,
-  goalSet: null,
   todos: [],
   reminder: null,
   pendingWake: null,
@@ -76,9 +56,6 @@ describe('describeChatStatus', () => {
   });
 
   it('describes each fact on its own', () => {
-    expect(describe_({ goalSet: goalSet(['Ship it', 'Then this', 'And this']) })).toEqual([
-      { id: 'goal', kind: 'goal', text: 'Ship it', count: '1 of 3', warn: false, chip: true },
-    ]);
     expect(
       describe_({
         todos: [
@@ -114,11 +91,6 @@ describe('describeChatStatus', () => {
     expect(e[0]!.warn).toBe(true);
   });
 
-  it('warns on a goal whose check failed', () => {
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'check_failed' }) })[0]!.warn).toBe(true);
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'waiting' }) })[0]!.warn).toBe(false);
-  });
-
   it('shows archived, hidden and snoozed states, hidden only while active', () => {
     expect(kinds({ status: 'archived' })).toEqual(['archived']);
     expect(kinds({ status: 'archived', hidden: true })).toEqual(['archived']);
@@ -133,7 +105,6 @@ describe('describeChatStatus', () => {
       status: 'archived',
       hidden: true,
       snoozedUntil: NOW + 1,
-      goalSet: goalSet(['g']),
       todos: [{ text: 't', status: 'pending' }],
       reminder: 'r',
       pendingWake: { message: 'w' },
@@ -144,7 +115,6 @@ describe('describeChatStatus', () => {
     });
     expect(all.map((e) => e.kind)).toEqual([
       'agent',
-      'goal',
       'tasks',
       'artifact',
       'artifact',
@@ -156,7 +126,7 @@ describe('describeChatStatus', () => {
       'snoozed',
     ]);
     expect(new Set(all.map((e) => e.id)).size).toBe(all.length);
-    expect(STATUS_ORDER.indexOf('agent')).toBeLessThan(STATUS_ORDER.indexOf('goal'));
+    expect(STATUS_ORDER.indexOf('agent')).toBeLessThan(STATUS_ORDER.indexOf('tasks'));
   });
 });
 
@@ -257,16 +227,20 @@ describe('artifact entries', () => {
   });
 });
 
-describe('goalStateWord', () => {
-  const word = (phase: GoalPhase) => goalStateWord({ goalSet: goalSet(['g'], { phase }) });
+describe('goalStateChip', () => {
+  const chip = (phase: GoalPhase, needsYou = false) => goalStateChip({ phase }, needsYou);
 
-  it('is the set phase', () => {
-    expect(word('working')).toBe('Working');
-    expect(word('waiting')).toBe('Waiting');
-    expect(word('check_failed')).toBe('Check failed');
-    expect(word('complete')).toBe('Complete');
+  it('has none while the goal is simply being worked on', () => {
+    expect(chip('working')).toBeNull();
   });
-  it('refuses a chat with no goal', () => {
-    expect(() => goalStateWord({ goalSet: null })).toThrow();
+  it('names a goal that is waiting, failed its check or is complete', () => {
+    expect(chip('waiting')).toEqual({ label: 'Waiting', tone: 'wait' });
+    expect(chip('check_failed')).toEqual({ label: 'Check failed', tone: 'bad' });
+    expect(chip('complete')).toEqual({ label: 'Complete', tone: 'ok' });
+  });
+  it('says Needs you over a wait or a failure, but not over complete', () => {
+    expect(chip('working', true)).toEqual({ label: 'Needs you', tone: 'you' });
+    expect(chip('check_failed', true)!.label).toBe('Needs you');
+    expect(chip('complete', true)!.label).toBe('Complete');
   });
 });

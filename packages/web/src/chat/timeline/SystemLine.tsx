@@ -23,7 +23,7 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react';
-import type { SystemLine as Line } from '@patch/wire';
+import { goalLineIsEvent, type SystemLine as Line } from '@patch/wire';
 import { describeLine, type LineBody, type LineFormat, type LineIcon } from '@patch/wire/rows';
 import { OpenableLink } from '../../components/OpenableLink.js';
 import { Markdown } from '../../components/Markdown.js';
@@ -34,6 +34,7 @@ import { type ChatEventEntry } from '@patch/client';
 import { CallReplyCard } from './NoticeLines.js';
 import { WebhookSubscriptionCard } from './WebhookSubscriptionCard.js';
 import { useLineActions, type LineAction } from './lineActions.js';
+import { GoalLine } from './GoalLine.js';
 
 export const ICONS: Record<LineIcon, LucideIcon> = {
   compact: Minimize2,
@@ -105,18 +106,23 @@ function ActionControl({ action }: { action: LineAction }): JSX.Element {
 }
 
 /** One thing the chat says that is neither message nor reply: an icon, a label, a quiet detail. */
-export const SystemLine = memo(function SystemLine({
-  line,
-  chatId,
-  seq,
-}: {
+export const SystemLine = memo(function SystemLine(props: SystemLineProps): JSX.Element {
+  const { line } = props;
+  return line.type === 'goal' && goalLineIsEvent(line) ? (
+    <GoalLine line={line} format={FORMAT} />
+  ) : (
+    <PlainLine {...props} />
+  );
+});
+
+interface SystemLineProps {
   line: Exclude<Line, { type: 'call_reply' }>;
   chatId: string;
-  /** Where the line sits in the chat's record, when it has a place in it. */
-  seq?: number;
-}): JSX.Element {
+}
+
+function PlainLine({ line, chatId }: SystemLineProps): JSX.Element {
   const view = describeLine(line, FORMAT);
-  const actions = useLineActions(line, chatId, seq);
+  const actions = useLineActions(line, chatId);
   const [open, setOpen] = useState(false);
   const Icon = ICONS[view.icon];
   const text = (
@@ -153,7 +159,7 @@ export const SystemLine = memo(function SystemLine({
       ) : null}
     </div>
   );
-});
+}
 
 /** A run of lines, drawn as one group. */
 export function SystemLines({
@@ -173,7 +179,7 @@ export function SystemLines({
         return line.type === 'call_reply' ? (
           <CallReplyCard key={e.key} reply={line} />
         ) : (
-          <SystemLine key={e.key} line={line} chatId={chatId} seq={e.seq} />
+          <SystemLine key={e.key} line={line} chatId={chatId} />
         );
       })}
     </div>

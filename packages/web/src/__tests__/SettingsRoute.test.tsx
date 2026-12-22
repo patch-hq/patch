@@ -407,12 +407,13 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
 });
 
 describe('Settings → Goals (account-wide)', () => {
-  it('links the judge instructions and the extra guidance to their entries in Prompts', async () => {
+  it('links the judge instructions to their entry in Prompts, and offers nothing else to edit', async () => {
     vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/goals');
-    expect((await screen.findByTestId('prompt-goal.judge.core-open')).getAttribute('href')).toBe(
-      '/app/settings/prompts?prompt=goal.judge.core',
-    );
+    expect(
+      (await screen.findByTestId('prompt-goal.judge.guidance-open')).getAttribute('href'),
+    ).toBe('/app/settings/prompts?prompt=goal.judge.guidance');
+    expect(screen.queryByTestId('prompt-goal.judge.core-open')).toBeNull();
     expect(screen.getByTestId('prompt-goal.judge.guidance-shown').textContent).toBe('None');
     expect(screen.getByTestId('prompt-goal.judge.guidance-state').textContent).toBe('Default');
     expect(screen.queryByTestId('prompt-goal.judge.guidance-edit')).toBeNull();

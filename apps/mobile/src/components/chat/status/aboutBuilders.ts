@@ -13,7 +13,6 @@ import {
   ListChecks,
   MessageSquareShare,
   Clock,
-  Target,
   Zap,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -22,21 +21,17 @@ import {
   creditPauseText,
   describeChatStatus,
   describeReminderEvery,
-  GOAL_PHASE_LABEL,
-  goalPosition,
   isLiveKind,
   liveKindCount,
-  shortSpan,
   STATUS_ORDER,
   type ArtifactRef,
   type LiveItem,
   type StatusEntry,
 } from '@patch/wire';
 import { type ChatRow, type ProviderContextEntry, formatWakeCountdown } from '@patch/client';
-import { cancelWake, writeGoal, writeReminder } from '../../../lib/chatMeta';
+import { cancelWake, writeReminder } from '../../../lib/chatMeta';
 import { setChatHidden, toggleArchive, unsnoozeChat } from '../../../lib/chatRowActions';
 import { ContextDisclosure } from '../../ContextDisclosure';
-import { GoalRow } from '../../goal/GoalRow';
 import { TasksDetail } from './details/TasksDetail';
 import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
@@ -94,7 +89,6 @@ export function aboutEntries(
     describeChatStatus(
       {
         ...row,
-        goalSet: row.goalSet ?? null,
         reminder: row.reminder ?? null,
         jobId: row.jobId ?? null,
         parentName: ctx.parentName ?? row.parentChatName,
@@ -130,23 +124,6 @@ const dress = (icon: LucideIcon, testID: string, rest: Partial<Dress> = {}): Dre
 
 /** Keyed by the entry id each dresses. */
 const DRESS: Record<string, (ctx: AboutContext) => Dress> = {
-  goal: ({ row }) => {
-    const set = row.goalSet;
-    if (!set) throw new Error('the goal entry needs the chat to have a goal set');
-    return dress(Target, 'status-goal', {
-      kind: [GOAL_PHASE_LABEL[set.phase], goalPosition(set)].filter((x) => x !== null).join(' · '),
-      clock: (now) => shortSpan((set.endedAt ?? now) - set.startedAt),
-      detail: React.createElement(GoalRow, { chatId: row.chatId, set }),
-      actions: [
-        {
-          id: 'clear',
-          label: 'Clear goal',
-          danger: true,
-          onPress: () => void writeGoal(row.chatId, null),
-        },
-      ],
-    });
-  },
   tasks: ({ row }) =>
     dress(ListChecks, 'status-tasks', { detail: React.createElement(TasksDetail, { row }) }),
   reminder: ({ row }) => {

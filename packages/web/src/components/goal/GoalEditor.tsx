@@ -1,4 +1,4 @@
-// The goal editor's layout (spec/04 § Goals): one card per goal, numbered when there is more than one. Every rule lives in the wire's `goalEditorReduce`.
+// The goal editor's layout (spec/04 § Goals): a numbered row per goal. Every rule lives in the wire's `goalEditorReduce`.
 
 import type { Dispatch, JSX } from 'react';
 import type { GoalEditorAction, GoalEditorState } from '@patch/wire';
@@ -12,18 +12,19 @@ export function GoalEditor({
   state: GoalEditorState;
   dispatch: Dispatch<GoalEditorAction>;
 }): JSX.Element {
-  const several = state.goals.length > 1;
   return (
     <div className="ge" data-testid="goal-editor">
-      {state.goals.map((goal, i) => (
-        <GoalCard
-          key={goal.id}
-          goal={goal}
-          number={several ? i + 1 : null}
-          removable={state.goals.length > 1}
-          dispatch={dispatch}
-        />
-      ))}
+      <ol className="gc-list">
+        {state.goals.map((goal, i) => (
+          <GoalCard
+            key={goal.id}
+            goal={goal}
+            number={i + 1}
+            removable={state.goals.length > 1}
+            dispatch={dispatch}
+          />
+        ))}
+      </ol>
       <button
         type="button"
         className="ge-more"

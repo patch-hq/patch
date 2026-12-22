@@ -67,6 +67,33 @@ const long = (): GoalSetView =>
     ),
   });
 
+/** The Ember sync set: two goals done, the third being worked on with a judge's note, one to come. */
+const ember = (overrides: Partial<GoalSetView> = {}): GoalSetView =>
+  set({
+    phase: 'working',
+    current: 2,
+    lastCheck: {
+      at: Date.now() - 20 * MINUTE,
+      result: 'not_complete',
+      message: 'Widgets.kt is still one file.',
+    },
+    goals: [
+      goal('e1', 'Plan the Ember sync refactor in parts', [], true),
+      goal('e2', 'Server part done', [], true),
+      {
+        ...goal('e3', 'Android part done', [
+          item('a1', 'Highest-number-wins store', 'done'),
+          item('a2', 'Widget tests pass', 'done'),
+          { ...item('a3', 'Fewer timers', 'open'), note: 'Retry timer left in WidgetSync' },
+          item('a4', 'Widgets.kt split', 'open'),
+        ]),
+        judgeChatId: 'chat_judge_e3',
+      },
+      goal('e4', 'Verified for real and cleaned up', []),
+    ],
+    ...overrides,
+  });
+
 const base = {
   hostId: 'd1',
   permissionMode: 'auto' as const,
@@ -88,6 +115,34 @@ const QUESTIONS = [
 ];
 
 export const GOAL_ROWS: RowInput[] = [
+  {
+    ...base,
+    chatId: 'chat_goal_ember',
+    name: 'Ember widget sync',
+    chatStatus: { state: 'idle', since: 0 },
+    goalSet: ember(),
+  },
+  {
+    ...base,
+    chatId: 'chat_goal_ember_waiting',
+    name: 'Ember waiting',
+    chatStatus: { state: 'idle', since: 0 },
+    goalSet: ember({ phase: 'waiting' }),
+  },
+  {
+    ...base,
+    chatId: 'chat_goal_ember_failed',
+    name: 'Ember failed',
+    chatStatus: { state: 'idle', since: 0 },
+    goalSet: ember({ phase: 'check_failed' }),
+  },
+  {
+    ...base,
+    chatId: 'chat_goal_all',
+    name: 'Ember complete',
+    chatStatus: { state: 'idle', since: 0 },
+    goalSet: ember({ phase: 'complete', current: 4 }),
+  },
   {
     ...base,
     chatId: 'chat_goal_sequence',
@@ -123,7 +178,75 @@ export const GOAL_ROWS: RowInput[] = [
   },
 ];
 
+function goalLine(chatId: string, seq: number, line: Record<string, unknown>): void {
+  useChatStore.getState().applyEvent({
+    type: 'chat.message',
+    chatId,
+    role: 'system',
+    content: '',
+    seq,
+    line: {
+      type: 'goal',
+      index: 2,
+      goals: 4,
+      title: 'Android part done',
+      done: 2,
+      total: 4,
+      ...line,
+    },
+  } as never);
+}
+
+function say(chatId: string, seq: number, content: string): void {
+  useChatStore
+    .getState()
+    .applyEvent({ type: 'chat.message', chatId, role: 'assistant', content, seq });
+}
+
+function seedEmber(): void {
+  const chatId = 'chat_goal_ember';
+  say(chatId, 0, 'Here is the plan in four parts.');
+  goalLine(chatId, 1, {
+    kind: 'met',
+    index: 1,
+    title: 'Server part done',
+    items: ['Numbered states on the server', 'One change rule', 'Every push logged'],
+    judgeChatId: 'chat_judge_e2',
+  });
+  goalLine(chatId, 2, {
+    kind: 'started',
+    title: 'Android part done: highest-number-wins store, fewer timers, Widgets.kt split',
+  });
+  say(chatId, 3, 'The Android part was finished earlier. All 25 widget tests pass.');
+  goalLine(chatId, 4, {
+    kind: 'checked',
+    verdict: 'not_complete',
+    message:
+      'Widgets.kt is still one file and WidgetSync keeps a retry timer. Split it and remove the timer.',
+    judgeChatId: 'chat_judge_e3',
+  });
+  say(chatId, 5, 'Split Widgets.kt and removed the retry timer. A release is building.');
+  goalLine(chatId, 6, {
+    kind: 'checked',
+    verdict: 'waiting',
+    message: 'For the 15:00 wake to install the release',
+    judgeChatId: 'chat_judge_e3',
+  });
+  say(chatId, 7, 'Installed 1.0.41 on the Fairphone.');
+  goalLine(chatId, 8, { kind: 'checked', verdict: 'failed', judgeChatId: 'chat_judge_e3' });
+  const all = 'chat_goal_all';
+  say(all, 0, 'Verified on the Pixel: the widget tracks the server through a restart.');
+  goalLine(all, 1, {
+    kind: 'met',
+    index: 3,
+    title: 'Verified for real and cleaned up',
+    last: { goals: 4, elapsedMs: 372 * MINUTE },
+    judgeChatId: 'chat_judge_e4',
+  });
+}
+
 export function seedGoalChats(): void {
+  seedEmber();
   const { applyEvent } = useChatStore.getState();
   const chatId = 'chat_goal_sequence';
   applyEvent({

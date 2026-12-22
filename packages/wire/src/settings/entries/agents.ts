@@ -96,10 +96,9 @@ export const AGENT_ENTRIES = {
     label: 'Judge model',
     hint: 'Judges every chat, whatever model the chat runs.',
   }),
-  'prompt:goal.judge.core': prompt({ promptId: 'goal.judge.core', title: 'Judge instructions' }),
   'prompt:goal.judge.guidance': prompt({
     promptId: 'goal.judge.guidance',
-    title: 'Extra guidance',
+    title: 'Judge instructions',
     emptyLabel: 'None',
   }),
 
