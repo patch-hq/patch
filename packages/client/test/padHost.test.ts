@@ -1,5 +1,9 @@
+import { createElement } from 'react';
+import { act, create } from 'react-test-renderer';
 import { describe, it, expect, vi } from 'vitest';
-import { ApiError, answerPadEditor } from '../src/index.js';
+import { ApiError, answerPadEditor, usePadFrameUrl } from '../src/index.js';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const ask = { type: 'pad:send', id: 'care', batch: 'abcdef012345' };
 
@@ -58,5 +62,64 @@ describe('answerPadEditor', () => {
       expect(answerPadEditor('care', message, send)).toBeNull();
     }
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('usePadFrameUrl', () => {
+  function mount(padId: string, current: string | undefined) {
+    let value!: ReturnType<typeof usePadFrameUrl>;
+    const Probe = (props: { padId: string; current: string | undefined }): null => {
+      value = usePadFrameUrl(props.padId, props.current);
+      return null;
+    };
+    let root!: ReturnType<typeof create>;
+    act(() => {
+      root = create(createElement(Probe, { padId, current }));
+    });
+    return {
+      url: () => value.frameUrl,
+      relink: () => act(() => value.relink()),
+      show: (nextId: string, next: string | undefined) =>
+        act(() => root.update(createElement(Probe, { padId: nextId, current: next }))),
+      unmount: () => act(() => root.unmount()),
+    };
+  }
+
+  it('keeps the address the Pad was opened with while the server hands out others', () => {
+    const view = mount('care', undefined);
+    expect(view.url()).toBeUndefined();
+    view.show('care', '/a/');
+    expect(view.url()).toBe('/a/');
+    view.show('care', '/b/');
+    expect(view.url()).toBe('/a/');
+    view.unmount();
+  });
+
+  it('takes the current address once the editor says its own stopped working', () => {
+    const view = mount('care', '/a/');
+    view.show('care', '/b/');
+    view.relink();
+    expect(view.url()).toBe('/b/');
+    view.show('care', '/c/');
+    expect(view.url()).toBe('/b/');
+    view.unmount();
+  });
+
+  it('waits for a new address when the refused one is still the current one', () => {
+    const view = mount('care', '/a/');
+    view.relink();
+    expect(view.url()).toBe('/a/');
+    view.show('care', '/b/');
+    expect(view.url()).toBe('/b/');
+    view.unmount();
+  });
+
+  it('never gives one Pad the address of another', () => {
+    const view = mount('care', '/a/');
+    view.show('other', undefined);
+    expect(view.url()).toBeUndefined();
+    view.show('other', '/z/');
+    expect(view.url()).toBe('/z/');
+    view.unmount();
   });
 });
