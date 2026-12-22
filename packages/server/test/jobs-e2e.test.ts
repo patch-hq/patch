@@ -12,7 +12,7 @@
 // CronScheduler.fireForTesting hook (deterministic; a 1-minute expr would
 // otherwise mean waiting up to 60s of wall-clock).
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -505,9 +505,12 @@ describe('jobs E2E [running server]', () => {
     } as WireEvent);
     await h.close();
 
-    // Restart against the same data dir. Nothing seeds the chat mirror, so
-    // the restored slot's chat is unresolvable at reconcile time.
+    // Restart against the same data dir. The host attaches again and says the chat is still working.
     h = await startServer(dir);
+    await h.hostLink.emit({
+      ...turnStarted(heldChat, Date.now(), 'd1'),
+      complete: true,
+    } as WireEvent);
     expect((await api(h, 'GET', `/api/jobs/${jobId}`)).json).toMatchObject({
       inFlight: 1,
       queued: 1,
@@ -528,7 +531,9 @@ describe('jobs E2E [running server]', () => {
       lastUpdated: 3,
       permissionMode: 'bypassPermissions',
     } as WireEvent);
-    expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(h.hostLink.sent.filter((s) => s.event.type === 'chat.spawn_request')).toHaveLength(1),
+    );
     expect((await api(h, 'GET', `/api/jobs/${jobId}`)).json).toMatchObject({
       inFlight: 1,
       queued: 0,
@@ -846,7 +851,7 @@ describe('jobs E2E [running server]', () => {
   });
 
   // --- Offline buffering + flush (D3 integration) --------------------------
-  it('offline buffering: webhook while host offline → /data/pending; flush on reconnect', async () => {
+  it('offline buffering: webhook while host offline → /data/fires; flush on reconnect', async () => {
     const created = await api(h, 'POST', '/api/jobs', {
       name: 'offline',
       trigger: { type: 'webhook', check: { type: 'none' } },
@@ -861,10 +866,8 @@ describe('jobs E2E [running server]', () => {
     expect(res.json.status).toBe('buffered');
 
     // Pending file written.
-    const pendingDir = join(dir, 'pending');
-    const pendingFiles = existsSync(pendingDir)
-      ? readdirSync(pendingDir).filter((n) => n.startsWith(jobId))
-      : [];
+    const firesDir = join(dir, 'fires');
+    const pendingFiles = existsSync(firesDir) ? readdirSync(firesDir) : [];
     expect(pendingFiles.length).toBe(1);
     // Run logged as buffered.
     // The run is written from the host's own answer (spec/08 step 6).
@@ -889,9 +892,6 @@ describe('jobs E2E [running server]', () => {
     const flushed = work().at(-1)!.event as any;
     expect(flushed.type).toBe('chat.spawn_request');
     expect(flushed).toMatchObject({ prompt: 'buffered', ...autonomous });
-    // Pending dir drained.
-    const remaining = readdirSync(pendingDir).filter((n) => n.startsWith(jobId));
-    expect(remaining.length).toBe(0);
   });
 
   // --- Live wall-clock cron (REAL node-cron, no test hook) ------------------

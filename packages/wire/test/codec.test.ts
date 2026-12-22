@@ -2606,7 +2606,7 @@ describe('codec', () => {
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
-  // `jobId` is server-populated only (packages/server/src/jobs/chat-links.ts) —
+  // `jobId` is server-populated only (the server tags it when a job's spawn lands) —
   // an old host that has never heard of it must still decode fine, so it's
   // optional and its absence must not throw.
   test('decode accepts chat.spawned with no jobId (old-daemon back-compat)', () => {
