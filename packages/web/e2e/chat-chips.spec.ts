@@ -48,6 +48,24 @@ test('the bar is the goal, two counts and the tools, with no per-artifact chips'
   await noOverlap(page);
 });
 
+test('the goal lines up under the tab, and neither title is cut short when there is room', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.goto(URL);
+  const goal = page.getByTestId('goal-chip');
+  const tab = page.locator('.pane-tab.active');
+  await expect(goal).toBeVisible();
+  const x = async (el: typeof goal) => (await el.boundingBox())!.x;
+  expect(Math.abs((await x(goal)) - (await x(tab)))).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs((await x(goal.locator('.goal-dot'))) - (await x(tab.locator('.badge')))),
+  ).toBeLessThanOrEqual(1);
+  const clipped = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+  expect(await goal.locator('.goal-title').evaluate(clipped)).toBe(false);
+  expect(await tab.locator('.pane-tab-title').evaluate(clipped)).toBe(false);
+});
+
 test('the stacked button lists artifacts and pads, 200 of them paged, in a bar that does not grow', async ({
   page,
 }) => {
@@ -105,7 +123,7 @@ test('in a narrow pane the goal chip drops its text and nothing covers the tools
   await splitRight(page);
   const goal = page.getByTestId('goal-chip');
   await expect(goal).toBeVisible();
-  await expect(goal.locator('.chip-text')).toBeHidden();
+  await expect(goal.locator('.goal-title')).toBeHidden();
   await noOverlap(page);
   for (const id of ['action-archive', 'action-more']) {
     await expect(page.getByTestId(id)).toBeVisible();

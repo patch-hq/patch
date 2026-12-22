@@ -26,16 +26,16 @@
   color: var(--amber);
 }
 
-/* The chat header's goal: never an icon alone; the title is what gives way. */
+/* The chat header's goal: never an icon alone; the title gives way only once the bar runs out of room.
+   Its dot sits under the tab's: the same inset, less the border. */
 .goal-row {
   flex: 0 1 auto;
   display: inline-flex;
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
-  max-width: 320px;
   height: var(--space-xxl);
-  padding: 0 10px;
+  padding: 0 10px 0 calc(var(--space-md) - 1px);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--bg-elevated);

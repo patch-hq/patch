@@ -43,23 +43,6 @@
 .chat-chip[aria-expanded='true'] {
   border-color: var(--ink-3);
 }
-.chip-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ink-3);
-}
-.chip-goal {
-  flex: 0 1 auto;
-  max-width: 520px;
-}
-.chip-goal .chip-count {
-  flex: none;
-  color: var(--ink-3);
-}
-.chip-goal b {
-  font-weight: 600;
-  color: var(--ink);
-}
 .chip-count-btn b {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
