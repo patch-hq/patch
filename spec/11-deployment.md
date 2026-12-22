@@ -618,6 +618,10 @@ stable code.
   (`patches/expo-updates@58.0.23.patch`), so it protects APKs of runtime 0.3.22
   and later. Moving to a server on an older release leaves the phone on its own
   bundle until that server has something newer.
+- Nor an older APK. The phone app's `versionCode` comes from the version being
+  built (major·10,000,000 + minor·100,000 + commits, as the TV app's does), and
+  Android refuses to install a lower one over a higher one. A development build
+  is 1.
 - Served by the server. The release mirror copies `mobile-update.json` (and not
   the files it names, which stay on the release). `GET /api/mobile/updates` is
   the update check (Expo Updates protocol v1, unauthenticated like the APK

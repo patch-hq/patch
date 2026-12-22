@@ -392,6 +392,7 @@ const config: ExpoConfig = {
     './plugins/withPhoneControl',
     './plugins/withSchemeChrome',
     './plugins/withReleaseSigning',
+    './plugins/withVersionCode',
     './plugins/withGradleJvmArgs',
     './plugins/withLauncherIcons',
     './plugins/withVoiceFlavor',
