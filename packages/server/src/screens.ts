@@ -29,7 +29,7 @@ const StoreFile = z
   })
   .strict();
 
-/** What each page last saved (`patch.save`), by page id. */
+/** What the user has ticked, picked or typed on each page, by page id. */
 const StatesFile = z.record(z.string(), z.object({ json: z.string(), at: z.number() }).strict());
 type PageStates = z.infer<typeof StatesFile>;
 
@@ -71,7 +71,7 @@ export interface ScreenState {
   pages: ScreenPage[];
   focus: string | null;
   cards: GlanceCard[];
-  /** What each page last saved, by page id. */
+  /** What the user has ticked, picked or typed on each page, by page id. */
   states: Record<string, string>;
 }
 
@@ -209,7 +209,7 @@ export class ScreenService {
         const st = this.pageStates[p.id];
         if (!st) return [];
         const at = spokenTime(st.at, this.now(), this.deps.timeZone());
-        return `"${p.title}" (${p.id}) last saved, ${at}: ${st.json}`;
+        return `On "${p.title}" (${p.id}) the user has set, last at ${at}: ${st.json}`;
       }),
     );
     return done([...lines, 'Every screen takes full pages.', ...saved].join('\n'));

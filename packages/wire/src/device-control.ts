@@ -115,8 +115,8 @@ export type DeviceScreenDismissedFrame = z.infer<typeof DeviceScreenDismissedFra
 export const SCREEN_STATE_MAX_CHARS = 16_000;
 
 /**
- * A page on a screen saved its state (`patch.save` in the page): what the user
- * has ticked or tapped. `state` is JSON text; the server keeps the last one, so
+ * The user changed something on a page. `state` is
+ * what they have ticked, picked and typed so far, as JSON text; the server keeps the last one, so
  * it survives the page being redrawn and an agent can read it.
  */
 export const DeviceScreenStateFrame = z

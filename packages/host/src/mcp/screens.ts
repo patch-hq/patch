@@ -19,7 +19,7 @@ export function registerScreens(ctx: ToolCtx): void {
         blurb: 'Reads the screens that are set up, whether each is online and what it shows.',
       },
       description:
-        "The screens the user has set up: each one's name and id, whether it is online, the pages it is showing, and what each page last saved with `patch.save` (what the user has ticked or tapped, and when). Read-only.",
+        "The screens the user has set up: each one's name and id, whether it is online, and the pages it is showing. Read-only.",
       inputSchema: {},
     },
     async () => screenCall({ action: 'list' }),
@@ -29,7 +29,7 @@ export function registerScreens(ctx: ToolCtx): void {
     {
       _meta: { blurb: 'Puts an HTML page on a screen, as a tab or filling the whole screen.' },
       description:
-        "Put a page on a screen. `html` is a complete HTML page drawn in a plain box (a recipe, a chart, a full-page image: whatever you build); it runs sandboxed and cannot reach Patch. One page fills the screen; more become tabs the user can close. Timers and the clock are Patch's own, drawn over your page: do not draw them. A page the user taps (ticks, steps) should keep its state with `patch.save(obj)` on every change and draw itself from `patch.state` (the last saved object, or null) when it loads: that survives patch_update_screen, and you read it with patch_list_screens. Saving does not wake you. Returns the page id for patch_update_screen and patch_remove_from_screen.",
+        "Put a page on a screen. `html` is a complete HTML page drawn in a plain box (a recipe, a chart, a full-page image: whatever you build); it runs sandboxed and cannot reach Patch. One page fills the screen; more become tabs the user can close. Timers and the clock are Patch's own, drawn over your page: do not draw them. Returns the page id for patch_update_screen and patch_remove_from_screen.",
       inputSchema: {
         screen: z.string().optional().describe(SCREEN_WHICH),
         title: z.string().describe("The name on the page's tab (60 characters at most)."),

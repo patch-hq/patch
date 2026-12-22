@@ -772,39 +772,57 @@ test('a long chat title stays inside its card, and a list longer than the screen
 
 // --- in the kitchen: a page that remembers, a thread that scrolls, timers everywhere ---
 
-const TICKS = (v: string): string =>
-  `<!doctype html><h1>${v}</h1><button onclick="patch.save({n:(patch.state?patch.state.n:0)+1});show()">Tick</button>
-   <p id="n"></p><script>function show(){document.getElementById('n').textContent=patch.state?patch.state.n:0}show()</script>`;
+const steps = (...names: string[]): string =>
+  names.map((n) => `<label><input type="checkbox">${n}</label>`).join('');
 
-test('a page saves what is tapped, tells the server, and keeps it when the agent redraws it', async ({
+test('a tick on a page is kept with nothing asked of the page, and finds its step again after an update', async ({
   page,
 }) => {
   const s = await open(page);
-  s.screen([pageOf('a', 'Dinner', TICKS('one'))], 'a');
+  s.screen([pageOf('a', 'Dinner', `<!doctype html>${steps('Turkey in', 'Baste')}`)], 'a');
   const frame = page.frameLocator('iframe');
-  await frame.getByRole('button').click();
-  await frame.getByRole('button').click();
-  await expect(frame.locator('#n')).toHaveText('2');
+  await frame.getByLabel('Baste').check();
   await expect
     .poll(() => s.sent.filter((f) => f.type === 'screen_state').at(-1))
-    .toEqual({ type: 'screen_state', pageId: 'a', state: '{"n":2}' });
-  s.screen([pageOf('a', 'Dinner', TICKS('two'))], 'a');
-  await expect(frame.locator('h1')).toHaveText('two');
-  await expect(frame.locator('#n')).toHaveText('2');
+    .toEqual({ type: 'screen_state', pageId: 'a', state: '{"Baste":true}' });
+  s.screen([pageOf('a', 'Dinner', steps('Oven on', 'Turkey in', 'Rest', 'Baste'))], 'a');
+  await expect(frame.getByLabel('Oven on')).not.toBeChecked();
+  await expect(frame.getByLabel('Turkey in')).not.toBeChecked();
+  await expect(frame.getByLabel('Baste')).toBeChecked();
+  await frame.getByLabel('Baste').uncheck();
+  await expect
+    .poll(() => s.sent.filter((f) => f.type === 'screen_state').at(-1)?.['state'])
+    .toBe('{"Baste":false}');
 });
 
-test('a page opened afresh is handed what it saved before', async ({ page }) => {
+test('a page opened afresh gets its ticks back, whether it is plain or draws itself, and its script hears of them', async ({
+  page,
+}) => {
   const s = await open(page);
+  // Draws its own list, and again on every change: the worst case for putting ticks back.
+  const drawsItself = `<div id="l"></div><p id="n">0</p><script>
+    let heard = 0;
+    const draw = () => { l.innerHTML = ${JSON.stringify(steps('Turkey in', 'Baste'))}; };
+    document.addEventListener('change', () => { n.textContent = ++heard; draw(); });
+    setTimeout(draw, 50);</script>`;
   s.ws.send(
     JSON.stringify({
       type: 'screen',
-      pages: [pageOf('a', 'Dinner', TICKS('one'))],
+      pages: [pageOf('a', 'Plain', steps('Turkey in', 'Baste')), pageOf('b', 'Drawn', drawsItself)],
       focus: 'a',
       cards: [],
-      states: { a: '{"n":7}' },
+      states: { a: '{"Baste":true}', b: '{"Baste":true}' },
     }),
   );
-  await expect(page.frameLocator('iframe').locator('#n')).toHaveText('7');
+  await expect(page.frameLocator('iframe[title=Plain]').getByLabel('Baste')).toBeChecked();
+  await page.locator('.tab', { hasText: 'Drawn' }).click();
+  const drawn = page.frameLocator('iframe[title=Drawn]');
+  await expect(drawn.locator('#n')).toHaveText('1');
+  await expect(drawn.getByLabel('Baste')).toBeChecked();
+  await expect(drawn.getByLabel('Turkey in')).not.toBeChecked();
+  await drawn.getByLabel('Turkey in').check({ force: true });
+  await expect(drawn.locator('#n')).toHaveText('2');
+  await expect(drawn.getByLabel('Turkey in')).toBeChecked();
 });
 
 const longChat = Array.from({ length: 40 }, (_, i) => ({

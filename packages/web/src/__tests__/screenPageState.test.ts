@@ -5,14 +5,14 @@ import { pageDocument, savedState } from '../screen/pageState.js';
 import { blocksOf, drawMessage } from '../screen/richText.js';
 
 describe('pageDocument', () => {
-  it('puts the state ahead of the page, after its doctype', () => {
-    const doc = pageDocument('<!doctype html><p>hi</p>', '{"done":[1]}');
-    expect(doc).toMatch(/^<!doctype html><script>window\.patch=\{state:\{"done":\[1\]\}/);
+  it('puts what was kept ahead of the page, after its doctype', () => {
+    const doc = pageDocument('<!doctype html><p>hi</p>', '{"Eggs":true}');
+    expect(doc).toMatch(/^<!doctype html><script>/);
+    expect(doc).toContain('{"Eggs":true}');
     expect(doc.endsWith('<p>hi</p>')).toBe(true);
-    expect(pageDocument('<p>x</p>', null)).toContain('state:null');
   });
-  it('cannot be closed early by what was saved', () => {
-    const doc = pageDocument('', JSON.stringify('</script><b>'));
+  it('cannot be closed early by what was kept', () => {
+    const doc = pageDocument('', JSON.stringify({ a: '</script><b>' }));
     expect(doc.match(/<\/script>/g)).toHaveLength(1);
   });
 });
