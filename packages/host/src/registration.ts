@@ -7,9 +7,10 @@
 // come back via the surface QR flow. Once received, the credential is
 // written atomically to ~/.patch/host.key with mode 0600.
 
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { homedir, hostname } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import qrcode from 'qrcode-terminal';
 import type { Logger } from 'pino';
 import { loadOrCreateHostIdentity } from './identity.js';
@@ -61,7 +62,7 @@ export function readDaemonKey(patchHome: string): string | undefined {
  */
 export function writeDaemonKey(patchHome: string, credential: string): void {
   const path = hostKeyPath(patchHome);
-  mkdirSync(dirname(path), { recursive: true });
+  privateDir(patchHome);
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
   writeFileSync(tmp, credential, { encoding: 'utf8', mode: 0o600 });
   renameSync(tmp, path);

@@ -244,7 +244,6 @@ export class Ledger {
     writeFileAtomicSync(
       this.path,
       `${JSON.stringify({ branchId: this.branchId, entries: this.entries })}\n`,
-      0o600,
     );
   }
 }

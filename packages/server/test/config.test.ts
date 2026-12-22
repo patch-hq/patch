@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
@@ -103,31 +103,13 @@ describe('loadConfig', () => {
       expect(loadConfig().dataDir).toBe(join(scratch, 'elsewhere', 'data'));
     });
 
-    it('makes the internal token into the data dir, mode 600, the way secrets.key is made', () => {
-      const config = loadConfig();
-      const path = join(config.dataDir, 'internal.token');
-      expect(config.internalToken).toMatch(/^[0-9a-f]{48}$/);
-      expect(readFileSync(path, 'utf8').trim()).toBe(config.internalToken);
-      expect(statSync(path).mode & 0o777).toBe(0o600);
+    it('carries no internal token of its own: the server keeps one in its sealed store', () => {
+      expect(loadConfig().internalToken).toBeUndefined();
     });
 
-    it('reads the same token back on the next start', () => {
-      const first = loadConfig();
-      expect(loadConfig().internalToken).toBe(first.internalToken);
-    });
-
-    it('lets PATCH_INTERNAL_TOKEN win, and writes no file for it', () => {
+    it('takes PATCH_INTERNAL_TOKEN at its word', () => {
       process.env.PATCH_INTERNAL_TOKEN = 'b'.repeat(32);
-      const config = loadConfig();
-      expect(config.internalToken).toBe('b'.repeat(32));
-      expect(existsSync(join(config.dataDir, 'internal.token'))).toBe(false);
-    });
-
-    it('refuses a token file that is not a token, rather than minting over it', () => {
-      const dir = join(home, '.patch-server', 'data');
-      loadConfig();
-      writeFileSync(join(dir, 'internal.token'), 'short');
-      expect(() => loadConfig()).toThrowError(/internal\.token/);
+      expect(loadConfig().internalToken).toBe('b'.repeat(32));
     });
 
     it('still refuses an explicit PATCH_DATA_DIR that does not exist', () => {

@@ -50,6 +50,12 @@ async function fakeRelease(root, { release = '0.1.1', nodeSha256 } = {}) {
   mkdirSync(join(dir, 'web'), { recursive: true });
   for (const f of ['patch-server', 'install', 'server.env.example'])
     cpSync(join(TEMPLATE, f), join(dir, f));
+  // `patch-server key store`: a machine with a key store, unless the test says otherwise.
+  mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(dir, 'server/dist/scripts/key.js'),
+    "if (process.env.FAKE_NO_KEY_STORE) { console.error('no key store here'); process.exit(Number(process.env.FAKE_NO_KEY_STORE)); } console.log('a key store');\n",
+  );
   writeFileSync(join(dir, 'server/dist/index.js'), 'console.log("up")\n');
   writeFileSync(join(dir, 'web/index.html'), '<script src="assets/index-abc.js"></script>');
   writeFileSync(
