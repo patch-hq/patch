@@ -637,7 +637,7 @@ describe('app.ts — jobsDataDir / jobsStore branches', () => {
     (registry as unknown as { dataDir: string }).dataDir = '';
     await expect(
       buildAll({ logger: false, registry, hostLink: new InProcessHostLink() }),
-    ).rejects.toThrow(/dataDir required for jobs/);
+    ).rejects.toThrow(/either registry or dataDir is required/);
   });
 
   it('uses an injected jobsStore instead of constructing its own JobStore', async () => {
