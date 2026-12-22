@@ -91,7 +91,7 @@ test('a live chat’s header reads Automatic with the account its latest turn ra
     permissionMode: 'auto',
     account: { id: 'a2', label: 'personal' },
   });
-  await expect(page.getByTestId('chat-account')).toHaveText('Automatic · on personal');
+  await expect(page.getByTestId('chat-account')).toHaveText('Auto (personal)');
 });
 
 test('a live chat with two accounts gets an account dropdown styled like the approval mode', async ({
@@ -119,7 +119,7 @@ test('a live chat with two accounts gets an account dropdown styled like the app
     preferredAccountId: null,
   });
   const select = page.getByTestId('chat-account');
-  await expect(select).toHaveText('Automatic · on work');
+  await expect(select).toHaveText('Auto (work)');
   await select.click();
   const list = page.getByTestId('chat-account-list');
   await expect(list.getByRole('option')).toHaveText(['Automatic✓', 'work', 'personal']);
