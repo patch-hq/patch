@@ -1,5 +1,5 @@
-// Files tab, top level (spec/15 § Files): the host, a search box, what agents changed, recent files and
-// places. It reopens where the user left it (`useReopenLast`). The tab bar below already clears the system
+// Files tab, top level (spec/15 § Files): the host, a search box, favourites, what agents edited, recent files
+// and places. It reopens where the user left it (`useReopenLast`). The tab bar below already clears the system
 // navigation bar, so the list pads only its own spacing — the inset is counted once.
 
 import {
@@ -8,7 +8,7 @@ import {
   useChangesStore,
   useChatStore,
   useNavStore,
-  usePins,
+  useFavourites,
   usePlacesStore,
   usePresenceStore,
 } from '@patch/client';
@@ -163,13 +163,44 @@ function Overview({ hostId, home }: { hostId: string; home: string | null }): Re
   const changes = useChangesStore((s) => s.byHost[hostId]);
   const recents = useNavStore((s) => s.recents[hostId]);
   const places = usePlacesStore((s) => s.byHost[hostId]?.places);
-  const pins = usePins(hostId);
+  const folders = useFavourites(hostId, 'dir');
+  const files = useFavourites(hostId, 'file');
+  const editsOpen = useNavStore((s) => s.recentEditsOpen);
   const openFile = (path: string): void => router.push(fileRoute(hostId, path));
   const openFolder = (path: string): void => router.push(folderRoute(hostId, path));
   return (
     <>
+      {folders.length + files.length > 0 ? (
+        <Section title="Favourites">
+          {folders.map((path) => (
+            <FileRow
+              key={`dir:${path}`}
+              testID={`favourite-${path}`}
+              name={baseName(path)}
+              kind="dir"
+              detail={folderOf(path, home)}
+              chevron
+              onPress={() => openFolder(path)}
+            />
+          ))}
+          {files.map((path) => (
+            <FileRow
+              key={`file:${path}`}
+              testID={`favourite-${path}`}
+              name={baseName(path)}
+              detail={folderOf(path, home)}
+              onPress={() => openFile(path)}
+            />
+          ))}
+        </Section>
+      ) : null}
       {changes && changes.length > 0 ? (
-        <Section title="Changed">
+        <Section
+          title="Recently edited by agents"
+          open={editsOpen}
+          onToggle={() => useNavStore.getState().setRecentEditsOpen(!editsOpen)}
+          testID="recent-edits"
+        >
           {changes.map((c) => (
             <ChangedRow key={c.path} hostId={hostId} change={c} onPress={() => openFile(c.path)} />
           ))}
@@ -188,10 +219,7 @@ function Overview({ hostId, home }: { hostId: string; home: string | null }): Re
         </Section>
       ) : null}
       <Section title="Places">
-        {[
-          ...(places ?? []).map((p) => ({ label: p.label, path: p.path })),
-          ...pins.map((path) => ({ label: baseName(path), path })),
-        ].map((p) => (
+        {(places ?? []).map((p) => (
           <FileRow
             key={p.path}
             name={p.label}

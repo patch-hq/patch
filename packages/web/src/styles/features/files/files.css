@@ -24,6 +24,8 @@
   --cm-size: var(--text-sm);
 }
 .fx-content {
+  flex: 1;
+  min-height: 0;
   background: var(--bg-elevated);
   display: flex;
   flex-direction: column;
@@ -206,6 +208,44 @@
   font-size: var(--text-min);
   font-weight: 600;
   color: var(--ink-3);
+}
+.fx-fold .folder-head-label {
+  font-size: var(--text-min);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.fx-favs {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+.fx-fav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  width: calc(100% - 16px);
+  margin: 0 var(--space-sm);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font: inherit;
+  font-size: var(--text-min);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.fx-fav svg {
+  color: var(--ink-3);
+  flex: none;
+}
+.fx-fav .nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fx-fav:hover {
+  background: var(--bg-soft);
 }
 .fx-chg {
   display: flex;

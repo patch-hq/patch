@@ -271,6 +271,7 @@ const TITLES = {
   noLocalHost: 'No local host',
   noChatFocused: 'No chat focused',
   editorFailed: 'Editor failed',
+  favouritesNotSaved: 'Favourites not saved',
   pushFailed: 'Notifications failed',
   idleDetectionFailed: 'Idle detection failed',
   usageRefreshFailed: 'Usage refresh failed',

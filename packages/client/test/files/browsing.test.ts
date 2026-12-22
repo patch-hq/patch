@@ -4,13 +4,13 @@ import {
   CHANGES_MAX,
   RECENT_FILES_MAX,
   restoreNav,
-  setPinned,
+  moveFavourites,
+  setFavourite,
   useChangesStore,
   useDirStore,
   useNavStore,
   usePlacesStore,
   usePreferencesStore,
-  pinsOf,
   type AccountPreferences,
 } from '../../src/index.js';
 import { memory } from '../memory.js';
@@ -109,7 +109,7 @@ describe('changed marks', () => {
   });
 });
 
-describe('places and pins', () => {
+describe('places and favourites', () => {
   it('holds the places of each host', async () => {
     places.mockResolvedValueOnce({
       home: '/h',
@@ -119,28 +119,51 @@ describe('places and pins', () => {
     expect(usePlacesStore.getState().byHost[H]!.home).toBe('/h');
   });
 
-  it('pins are written through the synced setting, per host', async () => {
+  const settings = (over: object) => {
     const update = vi.fn(async () => {});
     usePreferencesStore.setState({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, filePins: { h2: ['/x'] } } as AccountPreferences,
+      preferences: { ...DEFAULT_SHARED_SETTINGS, ...over } as AccountPreferences,
       update,
     });
-    await setPinned(H, '/p', true);
-    expect(update).toHaveBeenCalledWith({ filePins: { h2: ['/x'], [H]: ['/p'] } });
+    return update;
+  };
+
+  it('writes a favourite folder and a favourite file to their own settings, per host', async () => {
+    const update = settings({ filePins: { h2: ['/x'] } });
+    await setFavourite(H, '/p', 'dir', true);
+    expect(update).toHaveBeenLastCalledWith({ filePins: { h2: ['/x'], [H]: ['/p'] } });
+    await setFavourite(H, '/p/a.md', 'file', true);
+    expect(update).toHaveBeenLastCalledWith({ favouriteFiles: { [H]: ['/p/a.md'] } });
   });
 
-  it('pinning what is pinned, or unpinning what is not, writes nothing', async () => {
-    const update = vi.fn(async () => {});
-    usePreferencesStore.setState({
-      preferences: { ...DEFAULT_SHARED_SETTINGS, filePins: { [H]: ['/p'] } } as AccountPreferences,
-      update,
-    });
-    await setPinned(H, '/p', true);
-    await setPinned(H, '/q', false);
+  it('writes nothing when it is already so, and removes one', async () => {
+    const update = settings({ filePins: { [H]: ['/p'] } });
+    await setFavourite(H, '/p', 'dir', true);
+    await setFavourite(H, '/q', 'dir', false);
     expect(update).not.toHaveBeenCalled();
-    await setPinned(H, '/p', false);
+    await setFavourite(H, '/p', 'dir', false);
     expect(update).toHaveBeenCalledWith({ filePins: { [H]: [] } });
-    expect(pinsOf(undefined, H)).toEqual([]);
+  });
+
+  it('a renamed folder takes its own favourite and those inside it, and no lookalike', async () => {
+    const update = settings({
+      filePins: { [H]: ['/p', '/pq'], h2: ['/p'] },
+      favouriteFiles: { [H]: ['/p/a.md', '/z'] },
+    });
+    await moveFavourites(H, '/p', '/new');
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith({
+      filePins: { [H]: ['/new', '/pq'], h2: ['/p'] },
+      favouriteFiles: { [H]: ['/new/a.md', '/z'] },
+    });
+  });
+
+  it('a deleted file is dropped, and one that is no favourite writes nothing', async () => {
+    const update = settings({ favouriteFiles: { [H]: ['/a', '/b'] } });
+    await moveFavourites(H, '/c', null);
+    expect(update).not.toHaveBeenCalled();
+    await moveFavourites(H, '/a', null);
+    expect(update).toHaveBeenCalledWith({ favouriteFiles: { [H]: ['/b'] } });
   });
 });
 

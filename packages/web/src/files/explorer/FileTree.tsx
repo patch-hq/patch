@@ -1,10 +1,11 @@
-import { fileKey, useDirStore } from '@patch/client';
+import { fileKey, useDirStore, useFavourites } from '@patch/client';
 import { ChevronDown, ChevronRight, File, Folder } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '../../components/ContextMenu.js';
 import { focusedRef } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { openFile } from '../openFile.js';
+import { favouriteItem } from './favouriteItem.js';
 import { useEditingPaths } from './useExplorer.js';
 import { newFile, newFolder, remove, rename } from './rowActions.js';
 import { toggleFolder, useExpanded, useTreeRows, type TreeRow } from './useTreeRows.js';
@@ -32,7 +33,7 @@ function useChangedMarks(hostId: string, root: string): ReadonlySet<string> {
   }, [marks, root]);
 }
 
-function rowMenu(hostId: string, row: TreeRow): ContextMenuItem[] {
+function rowMenu(hostId: string, row: TreeRow, favourite: boolean): ContextMenuItem[] {
   const folder =
     row.type === 'dir' ? row.path : row.path.slice(0, row.path.lastIndexOf('/')) || '/';
   const item = (id: string, label: string, run: () => void, danger = false): ContextMenuItem => ({
@@ -43,6 +44,9 @@ function rowMenu(hostId: string, row: TreeRow): ContextMenuItem[] {
     danger,
   });
   return [
+    ...(row.type === 'dir' || row.type === 'file'
+      ? [favouriteItem(hostId, row.path, row.type, favourite)]
+      : []),
     item('new-file', 'New file', () => void newFile(hostId, folder)),
     item('new-folder', 'New folder', () => void newFolder(hostId, folder)),
     item('rename', 'Rename', () => void rename(hostId, row.path)),
@@ -56,6 +60,8 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
   const rows = useTreeRows(hostId, root, expanded);
   const changed = useChangedMarks(hostId, root);
   const editing = useEditingPaths(hostId);
+  const folders = useFavourites(hostId, 'dir');
+  const files = useFavourites(hostId, 'file');
   const current = useLayoutStore((s) => {
     const ref = focusedRef(s);
     return ref.kind === 'file' && ref.hostId === hostId ? ref.path : null;
@@ -135,7 +141,15 @@ export function FileTree({ hostId, root }: { hostId: string; root: string }): JS
       </div>
       <ContextMenu
         anchor={menu.anchor}
-        items={menuRow ? rowMenu(hostId, menuRow) : []}
+        items={
+          menuRow
+            ? rowMenu(
+                hostId,
+                menuRow,
+                (menuRow.type === 'dir' ? folders : files).includes(menuRow.path),
+              )
+            : []
+        }
         onClose={menu.close}
         label="File actions"
         testId="file-row-menu"

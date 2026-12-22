@@ -1,6 +1,6 @@
-// A file's ⋯ menu: rename and delete, each asking for what it needs (spec/15 § Files).
+// A file's ⋯ menu: favourite, rename and delete, the last two asking for what it needs (spec/15 § Files).
 
-import { api, parentOf } from '@patch/client';
+import { api, moveFavourites, parentOf, setFavourite, useFavourites } from '@patch/client';
 import React from 'react';
 import { Text } from 'react-native';
 import { MoreHorizontal } from 'lucide-react-native';
@@ -10,6 +10,7 @@ import { SheetActions, SheetButton } from '../ui/SheetActions';
 import { SheetHeader } from '../ui/SheetHeader';
 import { baseName, childPath } from '../../lib/filePaths';
 import { typography, useTheme } from '../../lib/theme';
+import { useUiStore } from '../../stores/uiStore';
 import { HeaderButton } from './FilesHeader';
 import { NameDialog } from './NameDialog';
 
@@ -28,6 +29,9 @@ export function FileMenu({
 }): React.ReactElement {
   const colors = useTheme();
   const [step, setStep] = React.useState<Step>(null);
+  const favourite = useFavourites(hostId, 'file').includes(path);
+  const favouritesFailed = (err: unknown): void =>
+    useUiStore.getState().pushNotice('Favourites not saved', String(err));
   const [error, setError] = React.useState<string | null>(null);
   return (
     <>
@@ -40,10 +44,20 @@ export function FileMenu({
       <AnchoredMenu
         visible={step === 'menu'}
         items={[
+          {
+            id: 'favourite',
+            label: favourite ? 'Remove from favourites' : 'Add to favourites',
+            testID: 'file-menu-favourite',
+          },
           { id: 'rename', label: 'Rename', testID: 'file-menu-rename' },
           { id: 'delete', label: 'Delete', destructive: true, testID: 'file-menu-delete' },
         ]}
-        onSelect={(id) => setStep(id === 'rename' ? 'rename' : 'delete')}
+        onSelect={(id) => {
+          if (id === 'favourite') {
+            setStep(null);
+            setFavourite(hostId, path, 'file', !favourite).catch(favouritesFailed);
+          } else setStep(id === 'rename' ? 'rename' : 'delete');
+        }}
         onDismiss={() => setStep(null)}
       />
       {step === 'rename' ? (
@@ -56,6 +70,7 @@ export function FileMenu({
           onSubmit={async (name) => {
             const to = childPath(parentOf(path), name);
             await api.hostFileRename(hostId, path, to);
+            void moveFavourites(hostId, path, to).catch(favouritesFailed);
             onRenamed(to);
           }}
         />
@@ -74,8 +89,13 @@ export function FileMenu({
               onPress={() =>
                 void api
                   .hostFileDelete(hostId, path)
-                  .then(onDeleted, (err: unknown) =>
-                    setError(err instanceof Error ? err.message : String(err)),
+
+                  .then(
+                    () => {
+                      void moveFavourites(hostId, path, null).catch(favouritesFailed);
+                      onDeleted();
+                    },
+                    (err: unknown) => setError(err instanceof Error ? err.message : String(err)),
                   )
               }
             />

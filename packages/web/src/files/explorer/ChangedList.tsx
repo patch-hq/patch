@@ -4,6 +4,7 @@ import { useEffect, type JSX } from 'react';
 import { deriveChatTitle } from '../../lib/chatTitle.js';
 import { openFile } from '../openFile.js';
 import { report } from '../report.js';
+import { FoldSection } from './FoldSection.js';
 
 const SHOWN = 6;
 
@@ -46,11 +47,10 @@ export function ChangedList({ hostId }: { hostId: string }): JSX.Element | null 
   }, [hostId]);
   if (!changes || changes.length === 0) return null;
   return (
-    <section data-testid="changed-list">
-      <div className="fx-exp-sec">Changed</div>
+    <FoldSection title="Recently edited by agents" section="recentEditsOpen" testId="changed-list">
       {changes.slice(0, SHOWN).map((c) => (
         <ChangedRow key={c.path} hostId={hostId} {...c} />
       ))}
-    </section>
+    </FoldSection>
   );
 }

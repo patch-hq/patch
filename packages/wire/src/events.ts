@@ -3250,10 +3250,12 @@ export const SharedSettings = z
      */
     syncPosition: z.boolean(),
     /**
-     * The folders and files pinned in the Files sidebar, by host id (spec/14 §
-     * Files). Absolute paths on that host, in the order the user keeps them.
+     * The favourite folders in Files, by host id (spec/14 § Files). Absolute
+     * paths on that host, in the order the user keeps them.
      */
     filePins: z.record(z.string().min(1), z.array(z.string().min(1))),
+    /** The favourite files, held as `filePins` holds folders. */
+    favouriteFiles: z.record(z.string().min(1), z.array(z.string().min(1))).optional(),
     questionExpiry: z.boolean(),
     questionExpirySeconds: z
       .number()
@@ -3549,6 +3551,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   autoUpdateHosts: true,
   syncPosition: true,
   filePins: {},
+  favouriteFiles: {},
   questionExpiry: true,
   questionExpirySeconds: QUESTION_EXPIRY_SECONDS_DEFAULT,
   promptOverrides: {},

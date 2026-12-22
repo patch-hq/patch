@@ -1,6 +1,6 @@
 // The host chip's sheet (spec/15 § Files): the hosts, that host's places, and a box to go to a folder.
 
-import { hostNameOf, usePresenceStore, usePlacesStore, usePins } from '@patch/client';
+import { hostNameOf, usePresenceStore, usePlacesStore } from '@patch/client';
 import React from 'react';
 import { Text, TextInput } from 'react-native';
 import { Folder, Server } from 'lucide-react-native';
@@ -26,7 +26,6 @@ export function HostSheet({
   const colors = useTheme();
   const hosts = usePresenceStore((s) => s.hosts);
   const places = usePlacesStore((s) => s.byHost[hostId]);
-  const pins = usePins(hostId);
   const [typed, setTyped] = React.useState('');
   const [error, setError] = React.useState<string | null>(null);
   const home = places?.home ?? null;
@@ -60,10 +59,7 @@ export function HostSheet({
         ))}
       </Section>
       <Section title={`Places on ${name}`}>
-        {[
-          ...(places?.places ?? []).map((p) => ({ label: p.label, path: p.path })),
-          ...pins.map((path) => ({ label: path.slice(path.lastIndexOf('/') + 1) || '/', path })),
-        ].map((p) => (
+        {(places?.places ?? []).map((p) => (
           <FileRow
             key={p.path}
             name={p.label}

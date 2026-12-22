@@ -1,3 +1,4 @@
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { test, expect } from '@playwright/test';
 import { chordLabel } from './support/keyboard.js';
 import { fakeHost, HOME, PROJECT } from './support/hostFiles.js';
@@ -181,5 +182,93 @@ test.describe('Files', () => {
     await page.getByTestId('file-row').filter({ hasText: 'logo.png' }).click();
     await expect(page.getByTestId('file-preview')).toBeVisible();
     await expect(page.getByTestId('file-editor')).toHaveCount(0);
+  });
+
+  const LONG = Array.from({ length: 300 }, (_, i) => `line ${i + 1}`).join('\n');
+
+  test('a long file scrolls inside its tab', async ({ page }) => {
+    await fakeHost(page, { [`${HOME}/long.txt`]: LONG });
+    await page.goto(HARNESS);
+    await page.getByTestId('sidebar-mode-files').click();
+    await page.getByTestId('file-row').filter({ hasText: 'long.txt' }).click();
+    await expect(page.locator('.cm-content')).toContainText('line 1');
+    await expect(page.getByTestId('file-save-state')).toBeInViewport();
+    await page.getByTestId('file-editor').hover();
+    await page.mouse.wheel(0, 100_000);
+    await expect(page.locator('.cm-content')).toContainText('line 300');
+    await expect(page.getByText('line 300', { exact: true })).toBeInViewport();
+  });
+
+  test('chats and files share the group: neither takes the other away', async ({ page }) => {
+    await fakeHost(page, { ...SEED, [`${PROJECT}/other.md`]: 'other' });
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    const tabs = page.locator('.pane-tab');
+    await page.getByTestId('chat-tool-files').click();
+    await page.getByTestId('file-row').filter({ hasText: 'notes.md' }).click();
+    await expect(tabs).toHaveCount(2);
+    await page.getByTestId('file-row').filter({ hasText: 'other.md' }).click();
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(1)).toContainText('other.md');
+    await page.getByTestId('sidebar-mode-chats').click();
+    await page.getByTestId('chat-row-chat_md').click();
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(0)).toContainText('July Seasonal Food');
+    await tabs.nth(1).click();
+    await expect(page.locator('.cm-content')).toContainText('other');
+    await page.getByTestId('sidebar-mode-files').click();
+    await expect(tabs).toHaveCount(2);
+  });
+
+  test('favourites are added from the tree, opened, and removed', async ({ page }) => {
+    await fakeHost(page, SEED);
+    const saved = { ...DEFAULT_SHARED_SETTINGS };
+    await page.route('**/api/settings', (r) => {
+      if (r.request().method() !== 'PATCH') return r.fallback();
+      Object.assign(saved, r.request().postDataJSON());
+      return r.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ preferences: saved }),
+      });
+    });
+    await page.goto(`${HARNESS}?chat=chat_link_file`);
+    await page.getByTestId('chat-tool-files').click();
+    await expect(page.getByTestId('favourites')).toHaveCount(0);
+    for (const name of ['notes.md', 'src']) {
+      await page.getByTestId('file-row').filter({ hasText: name }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Add to favourites' }).click();
+      await expect(page.getByTestId('favourite-row').filter({ hasText: name })).toBeVisible();
+    }
+    await expect(page.getByTestId('favourite-row')).toHaveText(['src', 'notes.md']);
+    await page.getByTestId('favourite-row').filter({ hasText: 'notes.md' }).click();
+    await expect(page.locator('.cm-content')).toContainText('Sow the beans.');
+    await page.getByTestId('favourite-row').filter({ hasText: 'src' }).click();
+    await expect(page.getByTestId('tree-root')).toHaveText('src');
+    await page
+      .getByTestId('favourite-row')
+      .filter({ hasText: 'notes.md' })
+      .click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Remove from favourites' }).click();
+    await expect(page.getByTestId('favourite-row')).toHaveText(['src']);
+  });
+
+  test('recent agent edits start folded, and stay as they were left', async ({ page }) => {
+    await fakeHost(page, SEED);
+    await page.route('**/api/hosts/d1/files/recent**', (r) =>
+      r.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          changes: [{ path: NOTES, chatId: 'chat_md', state: 'done', at: Date.now() }],
+        }),
+      }),
+    );
+    await page.goto(HARNESS);
+    await page.getByTestId('sidebar-mode-files').click();
+    const toggle = page.getByTestId('changed-list-toggle');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('changed-row')).toHaveCount(0);
+    await toggle.click();
+    await expect(page.getByTestId('changed-row')).toContainText('notes.md');
+    await page.reload();
+    await expect(page.getByTestId('changed-row')).toContainText('notes.md');
   });
 });

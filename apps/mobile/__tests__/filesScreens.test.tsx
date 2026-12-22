@@ -7,6 +7,7 @@ import {
   useFilesStore,
   useNavStore,
   usePlacesStore,
+  usePreferencesStore,
 } from '@patch/client';
 import type { HostFilesEntry } from '@patch/wire';
 import React from 'react';
@@ -41,6 +42,7 @@ beforeEach(() => {
   useNavStore.getState()._reset();
   usePlacesStore.getState()._reset();
   useChangesStore.getState()._reset();
+  usePreferencesStore.setState({ preferences: null });
   reportHost(H, { hostName: 'home server' });
   vi.spyOn(api, 'hostFilePlaces').mockResolvedValue({
     home: '/home/tom',
@@ -134,15 +136,37 @@ describe('the Files tab', () => {
     expect(text).toContain('Skills');
   });
 
-  it('lists what agents changed, with the chat and when', async () => {
+  it('folds what agents edited until its heading is tapped, then shows the chat and when', async () => {
     vi.spyOn(api, 'hostFileRecent').mockResolvedValue({
       changes: [{ path: '/p/stops.ts', chatId: 'c1', state: 'editing', at: Date.now() }],
     });
     const r = renderRN(<FilesTab />);
     await flush();
+    expect(textOf(r)).toContain('Recently edited by agents');
+    expect(textOf(r)).not.toContain('stops.ts');
+    actSync(() => findHost(r.root, byTestId('recent-edits')).props.onPress());
     expect(textOf(r)).toContain('stops.ts');
     expect(textOf(r)).toContain('editing now');
     expect(queryHost(r.root, byTestId('file-live'))).not.toBeNull();
+  });
+
+  it('shows favourites, folders before files, and opens each as what it is', async () => {
+    usePreferencesStore.setState({
+      preferences: { filePins: { [H]: ['/p/src'] }, favouriteFiles: { [H]: ['/p/a.md'] } },
+    } as never);
+    const r = renderRN(<FilesTab />);
+    await flush();
+    expect(textOf(r)).toContain('Favourites');
+    actSync(() => findHost(r.root, byTestId('favourite-/p/src')).props.onPress());
+    expect(routerMock.push).toHaveBeenLastCalledWith({
+      pathname: '/files/folder',
+      params: { hostId: H, path: '/p/src' },
+    });
+    actSync(() => findHost(r.root, byTestId('favourite-/p/a.md')).props.onPress());
+    expect(routerMock.push).toHaveBeenLastCalledWith({
+      pathname: '/files/file',
+      params: { hostId: H, path: '/p/a.md' },
+    });
   });
 
   it('reopens the last folder once, then stays at the top level', async () => {
