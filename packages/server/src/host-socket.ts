@@ -228,6 +228,19 @@ export function bindHostSocket(ctx: HostSocketContext, socket: WebSocket, hostId
       .catch(fail);
   };
   const onFrame = async (buf: Buffer): Promise<void> => {
+    // This link's frames wait their turn, and a slow one holds the rest. If another socket has taken over
+    // the host meanwhile, what is left here is older than what that one says: a description or a state
+    // from the process it replaced would overwrite the newer one. Its outbox entries are not acknowledged,
+    // so the host sends them again on the link that took over.
+    if (link.socket !== null && link.socket !== socket) {
+      reader.once('superseded', () =>
+        ctx.opts.logger.warn(
+          { hostId },
+          'host link replaced by a newer one: frames still queued on the old link are dropped',
+        ),
+      );
+      return;
+    }
     let event: WireEvent;
     let outboxPosition: number | null = null;
     let rawInner: unknown = null;
