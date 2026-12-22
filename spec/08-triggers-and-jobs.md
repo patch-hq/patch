@@ -198,6 +198,18 @@ A delivery shows in the chat as an inbound row from the webhook, marked Automati
 
 The delivery says what it is, so no surface reads the message's text to find out. The dispatcher puts `webhook: { sender, line }` on the `job` source of the `chat.input` for a subscription, or a `patch_watch_webhook` watch, delivering a request (`sender` is the webhook that took it, `line` the subscription's line or the watch's name); every such request carries `webhook: { id, name }` beside its payload, so a subscription on one webhook names the sender as a group's does. The host writes the turn as a `trigger` line with source `job` (as before) and a `webhook: { sender, line }` field. It keeps `jobTrigger`, so the message is still a job fire. The row reads "<Sender> webhook", Automatic, summary the line, and opens to the payload. The row is the same after the chat unsubscribes.
 
+## Outside content
+
+A run started by webhook text (a webhook job, a chat watch or a subscription: a `job` source with a `mark`) is **restricted** unless a person has given that job or subscription full access. The host has one definition of restricted (`packages/host/src/chat/restriction.ts`):
+
+- The turn never runs in bypass mode: it runs in Auto. A stricter mode stays.
+- A chat the run creates loads none of its folder's hooks, `.mcp.json` servers or allow rules, for as long as it exists, and neither does a chat it spawns. Its `CLAUDE.md` files, rules, skills and commands, Patch's tools and the user's own settings are loaded. Skills and commands are listed to the model as `repo:<name>`; project agents and other project settings are not loaded. A provider that cannot keep the folder's settings out (anything but Claude Code) refuses to create the chat.
+- A delivery into an existing chat changes only that turn's mode. It waits for the running turn instead of joining it, and the process is not restarted, so what the chat already loaded stays loaded.
+
+The grant is stored on the job or subscription (`outsideAccess`: `granted`, or `upgrade` for those that existed when restriction arrived, which all kept what they could do). Only `PUT /api/jobs/:id/outside-access` `{ full }` gives or removes it, and only from an app a person drives (web, desktop, phone, screen); a terminal, host or agent is refused with `needs_person`. A change to the action, trigger, filter or gate by anyone else drops it.
+
+The server states the grant on each run as it leaves (`source.access: 'full'`). A host below wire protocol 21 would ignore the restriction, so it is never handed a restricted run: the run fails with an error saying to update the host.
+
 ## Chat access
 
 One setting covers every webhook: Any chat, or Chats I allow (a list of chats), in `<dataDir>/webhook-access.json`. Every chat can list webhooks and groups. Reading a secret (`patch_webhook_get` with `show_secret`) or the request log, subscribing, and creating, changing or deleting webhooks and groups need access. A chat without it that calls `patch_subscribe` gets its subscription made but disabled, and an Allow card in the chat asks the user: Allow adds the chat to the list and turns the subscription on; Deny deletes it. Other calls without access are refused with a message saying the user must allow the chat in Jobs → Webhooks → Chat access. Chats the user started are not treated differently.
