@@ -119,6 +119,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
+import { terminalCommand } from '../src/lib/hostTerminal';
 
 describe('the running list', () => {
   it('nothing renders when nothing runs', async () => {
@@ -172,9 +173,13 @@ describe('the running list', () => {
       params: {
         hostId: 'd1',
         folder: 'foo',
-        command: "tail -n 200 -f '/data/chats/c1/watch/t1.output'",
+        run: expect.any(String),
       },
     });
+    const [route] = routerMock.push.mock.lastCall as [{ params: { run: string } }];
+    expect(terminalCommand(route.params.run)).toBe(
+      "tail -n 200 -f '/data/chats/c1/watch/t1.output'",
+    );
   });
 
   it('says so when the log cannot be loaded', async () => {
