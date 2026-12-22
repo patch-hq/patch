@@ -83,8 +83,13 @@
       <div class="stage" id="stage">
         <div class="sizer" id="sizer">
           <div class="wrap" id="wrap">
-            <iframe id="frame" title="Design"></iframe>
+            <iframe
+              id="frame"
+              title="Design"
+              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+            ></iframe>
             <div class="layer" id="layer"></div>
+            <div class="dead" id="dead" hidden></div>
           </div>
         </div>
       </div>
@@ -138,6 +143,7 @@
     <div class="toast" id="toast"></div>
     <script src="queue.js"></script>
     <script src="pad-view.js"></script>
+    <script src="frame-link.js"></script>
     <script src="editor.js"></script>
   </body>
 </html>

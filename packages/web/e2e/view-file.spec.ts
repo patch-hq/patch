@@ -89,7 +89,7 @@ test.describe('view_file', () => {
     await expect(lightbox).toHaveCount(0);
   });
 
-  test('a PDF result renders in an unsandboxed frame so the PDF viewer can start', async ({
+  test('a PDF result is a card that opens it in a tab of its own, never a frame', async ({
     page,
   }) => {
     await page.goto(VIEW_FILE_PDF_CHAT);
@@ -97,28 +97,14 @@ test.describe('view_file', () => {
     const card = page.getByTestId('view-file');
     await expect(card).toBeVisible();
     await expect(card).toHaveAttribute('data-kind', 'pdf');
+    await expect(card).toContainText('invoice.pdf');
     await expect(page.getByTestId('tool-call')).toHaveCount(0);
     await expect(page.getByTestId('tool-result')).toHaveCount(0);
-
-    // Not the image/lightbox path: a frame, but unsandboxed (see above).
-    const frame = page.getByTestId('view-file-frame');
-    await expect(frame).toHaveAttribute('src', '/api/chats/chat_view_file_pdf/artifact/pdf001');
-    expect(await frame.getAttribute('sandbox')).toBeNull();
-    await expect(page.getByTestId('view-file-image')).toHaveCount(0);
-
-    await expect(page.getByTestId('view-file-expand')).toContainText('invoice.pdf');
+    await expect(card.locator('iframe')).toHaveCount(0);
     await expect(page.getByTestId('view-file-open')).toHaveAttribute(
       'href',
       '/api/chats/chat_view_file_pdf/artifact/pdf001',
     );
-
-    // Expands to a taller frame, same control as an HTML page.
-    await expect(card).toHaveAttribute('data-expanded', 'false');
-    const before = (await frame.boundingBox())!.height;
-    await page.getByTestId('view-file-expand').click();
-    await expect(card).toHaveAttribute('data-expanded', 'true');
-    const after = (await frame.boundingBox())!.height;
-    expect(after).toBeGreaterThan(before);
   });
 
   test('a Word document renders as a download card with name, size and a download link', async ({

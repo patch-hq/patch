@@ -21,6 +21,7 @@ import type { Roster } from './roster.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
 import { authed } from './http/authed.js';
+import { serveContent } from './http/content.js';
 import type { HostBlobRelay } from './blob-routes.js';
 
 export interface ContextRoutesDeps {
@@ -125,16 +126,12 @@ export function registerContextRoutes(app: FastifyInstance, deps: ContextRoutesD
           .code(STATUS_BY_CODE[code])
           .send({ error: code, message: result.error?.message ?? 'context fetch failed' });
       }
-      const bytes = Buffer.from(result.data, 'base64');
-      return (
-        reply
-          .code(200)
-          .header('content-type', result.mime ?? 'text/plain; charset=utf-8')
-          .header('content-length', String(bytes.byteLength))
-          // The hash is the content, so it never goes stale, but it is the user's own file.
-          .header('cache-control', 'private, max-age=31536000, immutable')
-          .send(bytes)
-      );
+      return serveContent(reply, {
+        body: Buffer.from(result.data, 'base64'),
+        type: result.mime ?? 'text/plain; charset=utf-8',
+        // The hash is the content, so it never goes stale, but it is the user's own file.
+        cacheControl: 'private, max-age=31536000, immutable',
+      });
     }),
   );
 }

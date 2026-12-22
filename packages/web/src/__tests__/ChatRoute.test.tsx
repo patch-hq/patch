@@ -3582,10 +3582,9 @@ describe('ChatRoute regression', () => {
     }
   });
 
-  // spec/14 § Viewing files — a PDF gets the same sandboxed-iframe treatment
-  // as an HTML page (not the image/lightbox path), since neither is a
-  // lightbox candidate.
-  it('renders a view_file pdf result inline as a sandboxed frame', () => {
+  // spec/14 § Viewing files — a PDF is never framed: a browser's PDF viewer
+  // does not run in a sandboxed frame, and no frame goes without one.
+  it('renders a view_file pdf result as a card that opens it in a tab of its own', () => {
     seedChat('c-view-file-pdf', [
       {
         seq: 1,
@@ -3617,13 +3616,12 @@ describe('ChatRoute regression', () => {
     renderChat('c-view-file-pdf');
     const card = screen.getByTestId('view-file');
     expect(card.getAttribute('data-kind')).toBe('pdf');
-    const frame = screen.getByTestId('view-file-frame');
-    expect(frame.getAttribute('src')).toBe('/api/chats/c-view-file-pdf/artifact/abc123');
-    // The PDF viewer cannot run in a sandboxed frame.
-    expect(frame.hasAttribute('sandbox')).toBe(false);
-    expect(screen.queryByTestId('view-file-image')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId('view-file-expand'));
-    expect(screen.getByTestId('view-file').getAttribute('data-expanded')).toBe('true');
+    expect(card.querySelector('iframe')).toBeNull();
+    expect(card).toHaveTextContent('invoice.pdf');
+    const open = screen.getByTestId('view-file-open');
+    expect(open.getAttribute('href')).toBe('/api/chats/c-view-file-pdf/artifact/abc123');
+    expect(open.getAttribute('target')).toBe('_blank');
+    expect(screen.queryByTestId('view-file-expand')).not.toBeInTheDocument();
   });
 
   // spec/14 § Viewing files — an image `view_file` result renders as an actual

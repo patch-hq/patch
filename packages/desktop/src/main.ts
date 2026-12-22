@@ -2214,7 +2214,7 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
     const shipped = join(process.resourcesPath, 'server', 'web');
     webBundleStore = new BundleStore(join(userData, 'web-bundle'), shipped);
     webBundleStore.active(); // missing screens are a fault: stop here, say so
-    serveApp(webBundleStore);
+    serveApp(webBundleStore, firstRun.appPolicy(base.origin));
     await carrySignIn({
       candidates: [base.origin],
       portFile: join(userData, 'web-bundle', 'port.json'),
