@@ -494,6 +494,22 @@ The desktop app's This computer does not download a host: it runs the installer
 in the host build the app carries, which the app's own code signature covers.
 No script from the server is run.
 
+Downloads of other people's software that happen after installing are fixed the
+same way, in `packages/auth/src/pins.json`: one versioned URL, size and sha256
+each, shipped inside the signed build that downloads them and checked by the
+same verify step. That covers uv, the speech models on a host and in the desktop
+app, spaCy's English model and Codex. The list is never read from the place a
+download comes from, and a new version of any of them is a change to the list.
+Python packages come from each sidecar's `uv.lock`, with the tools that compile
+a source-only one from its `build-requirements.txt`, both by hash. The vendored
+Node, Silero and Smart Turn files are pinned in `scripts/fetch-vendor.mjs`.
+
+Claude Code is the exception. Where a computer has none, the host runs
+Anthropic's installer (`https://claude.ai/install.sh`), and Claude Code then
+updates itself. The script is unversioned and changes whenever Anthropic changes
+it, and the binary it fetches is checked against a manifest from the same
+origin, so neither is pinned by this project.
+
 The signature is made in one place, the `sign` job of `release.yml`. It is the
 only job that can write to the repository and the only one given the keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,

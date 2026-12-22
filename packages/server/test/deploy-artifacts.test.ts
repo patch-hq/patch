@@ -184,7 +184,7 @@ describe('H1 deploy artifacts — deploy command + backup scripts', () => {
   });
 
   it('fetch-models.sh is present/missing aware (has a --check mode)', () => {
-    const fetch = read('scripts/fetch-models.sh');
+    const fetch = read('scripts/fetch-models.sh') + read('scripts/fetch-models.mjs');
     expect(fetch).toMatch(/--check/);
     expect(fetch).toMatch(/kokoro/i);
     expect(fetch).toMatch(/medium\.en/);
