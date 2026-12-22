@@ -154,4 +154,15 @@ test.describe('menus', () => {
     await menu.getByRole('menuitem').first().click();
     await expect(tabs(page)).toHaveCount(2);
   });
+
+  test('the + menu opens a new chat as a tab of the group', async ({ page }) => {
+    await page.goto(HARNESS);
+    await page.locator('[data-testid^="tab-new-"]').first().click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem').first()).toHaveText('New chat');
+    await menu.getByRole('menuitem', { name: 'New chat', exact: true }).click();
+    await expect(tabs(page)).toHaveCount(2);
+    await expect(tabNamed(page, 'New chat')).toHaveCount(1);
+    await expect(groups(page)).toHaveCount(1);
+  });
 });

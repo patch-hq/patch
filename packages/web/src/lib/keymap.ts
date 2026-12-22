@@ -112,7 +112,7 @@ export const ACTIONS: ActionDef[] = [
   def('nextFolder', 'Next folder section', '⌘⇧↓'),
   def('historyBack', 'Back through the navigation history', '⌘←'),
   def('historyForward', 'Forward through the navigation history', '⌘→'),
-  def('jumpManager', 'Jump to Manager', '⌘1'),
+  def('jumpManager', 'Jump to Manager', '⌘⇧M'),
   def('jumpUnread', 'Jump to oldest unread chat', '⌘J'),
   def('archiveCurrent', 'Archive current chat', '⌘⌥A'),
   def('toggleArchived', 'Toggle archived view', '⌘⇧A'),
