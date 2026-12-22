@@ -15,8 +15,12 @@ export function wantsHtml(accept: string | undefined): boolean {
   return typeof accept === 'string' && accept.includes('text/html');
 }
 
-/** `shareUrl` is the POST endpoint that mints a signed link for this resource. */
-export function signInPage(shareUrl: string): string {
+/** `shareUrl` is the POST endpoint that mints a signed link for this resource;
+ * `reason` is why the link the browser came with did not open. */
+export function signInPage(
+  shareUrl: string,
+  reason = 'This link needs you to be signed in.',
+): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -31,7 +35,7 @@ p{margin:0 0 1rem;opacity:.7}
 a{color:#111;font-weight:600}
 </style></head><body><main>
 <h1 id="title">Sign in to Patch</h1>
-<p id="msg">This link needs you to be signed in.</p>
+<p id="msg">${reason}</p>
 <a id="open" href="/">Open Patch</a>
 </main>
 <script>

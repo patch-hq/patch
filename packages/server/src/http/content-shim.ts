@@ -5,20 +5,20 @@
 /** Where a page's `localStorage` is kept between visits. */
 export interface SavedStorage {
   state: Record<string, string>;
-  /** PUT with the whole map as JSON whenever it changes. */
-  url: string;
+  /** PUT with the whole map as JSON whenever it changes; null when the page may not save. */
+  url: string | null;
 }
 
 /**
  * A script block replacing `window.localStorage` and `window.sessionStorage`
  * with synchronous maps. With `saved`, `localStorage` starts from its state and
- * is flushed to its url on change; a failed flush is logged and raised as a
+ * is flushed to its url, if it has one, on change; a failed flush is logged and raised as a
  * `storage-error` event on `window`. Without it, nothing outlives the page.
  */
 export function storageShim(saved: SavedStorage | null): string {
   const json = JSON.stringify(saved?.state ?? {}).replace(/</g, '\\u003c');
   const persist =
-    saved === null
+    saved === null || saved.url === null
       ? 'var save=function(){};'
       : `var url=${JSON.stringify(saved.url)}+location.search;var timer=null;
 function flush(){timer=null;fetch(url,{method:'PUT',headers:{'content-type':'text/plain'},body:JSON.stringify(data),keepalive:true}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status)}).catch(function(e){console.error('artifact storage save failed',e);window.dispatchEvent(new CustomEvent('storage-error',{detail:String(e)}))})}

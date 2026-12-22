@@ -189,7 +189,7 @@ The chat search field and the view/sort controls form one fixed header: opaque, 
 
 Model selector. A new chat carries a model picker beside the folder pill, in the chat body under the New chat empty state (see § New-chat setup row below) — not in the header. The list of selectable models is live: the surface loads it from `GET /api/models` for the chat's chosen host, which the server round-trips to that host; the host reads each provisioned backend's models endpoint with the credential it already holds and re-reads it on a TTL, so a newly released model appears without a redeploy and a retired one disappears (`02-host.md` § Model catalogue). It offers all of those models across every backend the host has (ChatGPT's included), newest-first, never a truncated list (there is no synthetic Default model row; the picker preselects the draft's model, else the account's default model — Settings → Agent → Model for new chats — which is exactly what a spawn naming no model resolves to). The list is always live: until the catalogue loads the pop-up reads `Loading models…`, and a failed load reads one plain sentence saying what to do about it, with the host's own code kept in a collapsed Details disclosure beneath it (`12-error-and-offline.md` § Principles), so the picker always reflects the real set. The pill itself always shows the chosen model id, so a chat can still be spawned while the catalogue is unavailable. The choice is per-chat and applied at spawn (forwarded as the SDK `--model` override on `POST /api/chats`), and it persists on the draft. A live chat's model is changeable too, and by the same control: the model crumb in the chat bar is that pill, opening that pop-up over that catalogue, so the app has one model control rather than two. Choosing there applies from the chat's next turn (`04-chats-and-folders.md` § Model), and while a turn is running the pop-up says which turn it will affect — a switch presented as instant would misdescribe the reply streaming underneath it. The pill shows the new model as pending until the host confirms it in the chat's state, then settles on it; a host that never confirms has not switched, and that is said out loud as an error naming the host, rather than leaving the pill reading a model the chat is not running. The model picker is the same custom pill + pop-up control as the folder picker. The two sit side by side in one row, so a native dropdown next to a custom pill reads as two different apps: the model control is a pill button (label + `▾` caret) that opens a list of options with a `✓` on the current one, matching the folder pill's shape, radius, type scale and hover/selected treatment. Only one of the two pop-ups is open at a time — opening the model list closes the folder picker, and vice versa. Choosing an option sets the model and closes the list; clicking the pill again while its list is open closes it.
 
-Account selector. On a new chat, when the chosen model's backend has more than one connected account, the setup's Account row (§ New-chat setup) names the account the chat's turns start on (`10-auth.md` § Backend credentials — preferred account) as chips: `Automatic` first and chosen by default, with a quiet `Starts on <account>` beside it while it is chosen, then one chip per connected account reading its label (with `back <time>` while it is limited). Only a chip pick pins the chat (`10-auth.md` § Choosing an account): nothing else sets a pin, however much credit any account has, and the usage cards beneath the setup are display only. With one account there is nothing to choose and the row is absent. It follows the model: switching to a model on the other backend clears a choice that belongs to the first. On a live chat the header shows, after the model crumb, the label of the account its latest turn ran on (`chat.state` `account`), as a muted segment with the full sentence on hover. When the chat's backend has more than one connected account that segment is a select drawn exactly like the approval-mode select beside it (flat, `appearance: none`, custom caret): `Automatic · on <label>` (`Automatic` before any turn has run) for an unpinned chat, and the bare label for a pinned one; the account choice is the one list `accountChoice` in `@patch/wire` builds, shared with the new-chat row, the job editors and the phone, with no hover tooltip while the select has focus so it cannot cover the open list, then one option per account, bare labels with `back <time>` while limited. Choosing sends `chat.account_request`, reads as pending until the host's `chat.state` carries the new `preferredAccountId`, and a host that never answers is reported. With one account there is nothing to choose and it stays a readout. A Claude on Amazon Bedrock account (`10-auth.md` § Backend credentials) is offered only for a chat on its own host, as a chip or option like any other account.
+Account selector. On a new chat, when the chosen model's backend has more than one connected account, the setup's Account row (§ New-chat setup) names the account the chat's turns start on (`10-auth.md` § Backend credentials — preferred account) as chips: `Automatic` first and chosen by default, with a quiet `Starts on <account>` beside it while it is chosen, then one chip per connected account reading its label (with `back <time>` while it is limited). Only a chip pick pins the chat (`10-auth.md` § Choosing an account): nothing else sets a pin, however much credit any account has, and the usage cards beneath the setup are display only. With one account there is nothing to choose and the row is absent. It follows the model: switching to a model on the other backend clears a choice that belongs to the first. On a live chat the header shows, after the model crumb, the label of the account its latest turn ran on (`chat.state` `account`), as a muted segment with the full sentence on hover. When the chat's backend has more than one connected account that segment is a select drawn exactly like the approval-mode select beside it (flat, `appearance: none`, custom caret): `Auto (<label>)` (`Automatic` before any turn has run) for an unpinned chat, and the bare label for a pinned one; the account choice is the one list `accountChoice` in `@patch/wire` builds, shared with the new-chat row, the job editors and the phone, with no hover tooltip while the select has focus so it cannot cover the open list, then one option per account, bare labels with `back <time>` while limited. Choosing sends `chat.account_request`, reads as pending until the host's `chat.state` carries the new `preferredAccountId`, and a host that never answers is reported. With one account there is nothing to choose and it stays a readout. A Claude on Amazon Bedrock account (`10-auth.md` § Backend credentials) is offered only for a chat on its own host, as a chip or option like any other account.
 
 Dismissing pop-ups (click-off). Every anchored, non-modal pop-up — the folder picker, the model picker, the sidebar's view dropdown (§1b), the sidebar row's context menu (§ Row context menu) and the composer's skill autocomplete — closes when the user clicks (or taps) anywhere outside it, and on Esc. Clicking off is the universal "I'm done with this" gesture; a list that stays open because the click landed on empty chat body reads as a stuck UI and obscures what is underneath. The rules: a pointer-down outside both the pop-up and its own trigger closes it (the trigger keeps its own toggle behaviour, so a click on the pill closes-by-toggle rather than closing twice); a pointer-down inside the pop-up leaves it open, so scrolling the browse tree, typing in the ad-hoc path field or clicking a section heading all leave it open; and closing this way changes nothing else — no folder/model/skill is selected, no text is cleared, exactly as Esc behaves. This applies to whichever pop-up is open, on web and desktop (mobile's anchored menus already dismiss on a backdrop tap — `15-design-mobile.md`). Modal overlays keep their existing backdrop-click behaviour (§ Modals).
 
@@ -759,11 +759,14 @@ shim at the top of every served HTML artifact that replaces `localStorage` with
 a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
 written back (debounced, and on `pagehide`) with `PUT
-/api/chats/:chatId/artifact/:artifactId/storage` using the same `?sig=` /
-`?exp=&sig=` query the page was opened with. State is per artifact (shared by
-every link to it), a JSON object of strings capped at 512 KB; a failed save is
-logged to the console and fires a `storage-error` event on `window`, never
-swallowed. `GET` on the same path returns the state.
+/api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
+was opened with. Saving needs a bearer, the in-app link or a link with write
+scope; a page opened by a share link, which only reads, is served a shim that
+keeps its state for the visit and never calls the server, and a `PUT` with such
+a link is a 403 `link_read_only`. State is per artifact (shared by every link
+to it), a JSON object of strings capped at 512 KB; a failed save is logged to
+the console and fires a `storage-error` event on `window`, never swallowed.
+`GET` on the same path returns the state.
 
 Sharing. An artifact needs sign-in by default. The in-app link (`?sig=`) stays on
 the chat card for the signed-in user's own surfaces; everything that leaves the
@@ -772,16 +775,29 @@ app gets the bare address instead: the `patch_artifact` tool hands the agent
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
-returns: signed over a seven-day expiry, so extending it by hand invalidates it.
-To give anyone else access, the tab's address row has a Share control: one
-switch, Anyone with the link. On, it shows a link (`?share=<token>`, an
-unguessable token stored beside the artifact) with Copy, and the control is
-drawn in the accent; off, the token is deleted and the link stops working. On
-again keeps the link already handed out while it is on; after an off it is a new
-one. `GET`/`PUT`/`DELETE /api/chats/:chatId/artifact/:artifactId/share` read,
-turn on and turn off sharing, each answering `{ url }` (`null` when off), and
-need a surface bearer. An unreadable token refuses the link with a 500, never
-opens it; turning sharing off mends it.
+returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
+days. To give anyone else access, the tab's address row has a Share control: one
+switch, Anyone with the link. On, it shows a `?link=` with read scope that lasts
+thirty days, with Copy, and the control is drawn in the accent. On again keeps
+the link already handed out for as long as it has left; once it has expired, on
+makes a new one. Off moves the artifact's revocation counter, which ends the
+share link and every signed-in browser's link made before it (a signed-in
+browser is passed through the sign-in page to a new one). A link that has
+expired or been turned off answers 401 `link_expired` or `link_revoked`, and a
+browser sees the sign-in page saying which. `GET`/`PUT`/`DELETE
+/api/chats/:chatId/artifact/:artifactId/share` read, turn on and turn off
+sharing, each answering `{ url }` (`null` when off or expired), and need a
+surface bearer. The share's expiry and the counter are kept beside the artifact
+(`<id>.share`); if that cannot be read the link is refused with a 500, never
+opened, and turning sharing off mends it. A share address of the earlier form
+(`?share=<token>`) is redirected to its `?link=`, which lasts thirty days from
+when it was shared.
+
+Still to do. The in-app `?sig=` link is permanent, may write, and sits in every
+transcript, because pictures, videos, files and frames use it directly as their
+address on every client. It goes, together with the bare attachment address
+(`15-design-mobile.md` § Composer), when every surface fetches the media it
+shows with a link minted for it.
 
 A published page stays current on its own: when the file it was published from
 changes on disk (the agent's Edit or Write, or a save from the editor), the host
