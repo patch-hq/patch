@@ -16,7 +16,7 @@ import { asServerSees } from './serverView.js';
 import { Daemon } from '../src/chatRunner.js';
 import { chatDirOf, createMetaStore, type MetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { withoutLabel } from './support/automaticLabel.js';
 
@@ -91,7 +91,7 @@ function setup(backend: SdkBackend, opts: { autoAdvanceTodos?: boolean } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -138,7 +138,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
     await tick();
 
     expect(settledOrigins(events, chatId)).toEqual(['user']);
@@ -194,7 +194,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'do my chores', localId: 'u1' });
     await waitFor(() => settledOrigins(events, chatId).length === 3);
 
     // One request from the user, three turns: each settles as what it was.
@@ -209,7 +209,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
 
     // What control.ts does for `patch_send_to`: the destination is an agent, so
     // nobody is waiting on the doorbell.
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'the build finished, take it from here',
       localId: 's1',
@@ -228,7 +228,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
 
     daemon.wakes.schedule(chatId, { in: 0.01, message: 'check again' });
     await tick(200);
-    await daemon.pump.sendInput({ chatId, message: 'what did you find?', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'what did you find?', localId: 'u1' });
     await tick();
 
     expect(settledOrigins(events, chatId)).toEqual(['machine', 'user']);
@@ -263,14 +263,14 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       const { daemon, folder, events } = setup(g.backend);
       const chatId = await daemon.spawner.spawn({ folder });
       await tick();
-      const first = daemon.pump.sendInput({
+      const first = daemon.intake.sendInput({
         chatId,
         message: 'from the host',
         localId: 'm1',
         origin: 'machine',
       });
       await tick();
-      const second = daemon.pump.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
+      const second = daemon.intake.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
       await tick();
       g.release();
       await tick();
@@ -289,9 +289,9 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       const { daemon, folder, events } = setup(g.backend);
       const chatId = await daemon.spawner.spawn({ folder });
       await tick();
-      const first = daemon.pump.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
+      const first = daemon.intake.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
       await tick();
-      const second = daemon.pump.sendInput({
+      const second = daemon.intake.sendInput({
         chatId,
         message: 'from the host',
         localId: 'm1',
@@ -320,14 +320,14 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    const first = daemon.pump.sendInput({
+    const first = daemon.intake.sendInput({
       chatId,
       message: 'wake tick',
       localId: 'm1',
       origin: 'machine',
     });
     await tick();
-    const second = daemon.pump.sendInput({
+    const second = daemon.intake.sendInput({
       chatId,
       message: 'another agent',
       localId: 'm2',
@@ -393,9 +393,9 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       const { daemon, folder, events } = setup(g.backend);
       const chatId = await daemon.spawner.spawn({ folder });
       await tick();
-      void daemon.pump.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
+      void daemon.intake.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
       await tick();
-      void daemon.pump.sendInput({ chatId, message: 'actually, this instead', localId: 'u2' });
+      void daemon.intake.sendInput({ chatId, message: 'actually, this instead', localId: 'u2' });
       await tick();
 
       await daemon.promoteInput(chatId);
@@ -420,14 +420,14 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       const { daemon, folder, events } = setup(g.backend);
       const chatId = await daemon.spawner.spawn({ folder });
       await tick();
-      void daemon.pump.sendInput({
+      void daemon.intake.sendInput({
         chatId,
         message: 'from the host',
         localId: 'm1',
         origin: 'machine',
       });
       await tick();
-      void daemon.pump.sendInput({ chatId, message: 'stop, do this', localId: 'u1' });
+      void daemon.intake.sendInput({ chatId, message: 'stop, do this', localId: 'u1' });
       await tick();
 
       await daemon.promoteInput(chatId);
@@ -463,7 +463,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
           yield { type: 'result', sessionId: 'sess' };
         },
       }),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => Date.now(),
@@ -471,9 +471,9 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
     });
     const chatId = await dying.spawner.spawn({ folder });
     await tick();
-    await dying.pump.sendInput({ chatId, message: 'watch the site for me', localId: 'u1' });
+    await dying.intake.sendInput({ chatId, message: 'watch the site for me', localId: 'u1' });
     await tick();
-    void dying.pump.sendInput({
+    void dying.intake.sendInput({
       chatId,
       message: '[wake] check the site',
       localId: 'w1',
@@ -489,7 +489,7 @@ describe('turn origin (spec/09 § Whose turn it was)', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: b.backend,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),

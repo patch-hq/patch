@@ -19,7 +19,7 @@ import { Outbox } from '../src/outbox.js';
 import { InboxCursor } from '../src/inboxCursor.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { sideAt } from './forkPointFromLog.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -43,7 +43,7 @@ function setup() {
     metaStore: createMetaStore(tmp('record-branches-')),
     sdkBackend: withSessions(sdk),
     sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: projectsRoot }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     recordOnly: (e) => recorded.push(e),
     logger: silent,
@@ -57,7 +57,7 @@ describe("an entry's branch, for the server's record", () => {
   it('every entry the host sends carries the branch it was logged on', async () => {
     const { daemon, events, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'question', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'question', localId: 'L1' });
     await settle();
     const root = daemon.branches.event(chatId).activeBranchId;
     const entries = events.filter((e) => e.type === 'chat.message');
@@ -75,7 +75,7 @@ describe("an entry's branch, for the server's record", () => {
   it("a side branch's entries go to the record only, never out live", async () => {
     const { daemon, events, recorded, folder } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first question', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'first question', localId: 'L1' });
     await settle();
     const first = events.find((e) => e.type === 'chat.message' && e.role === 'assistant') as {
       seq: number;

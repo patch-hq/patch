@@ -19,7 +19,7 @@ import { testControlDeps } from './helpers/controlDeps.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const LOCAL_KEY = 'test-local-key';
@@ -42,7 +42,7 @@ describe('patch_job_create / patch_job_update carry a cron timezone', () => {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
   });

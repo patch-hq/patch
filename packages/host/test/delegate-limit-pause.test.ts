@@ -1,7 +1,7 @@
 // A subagent parked on a usage limit is paused, not failed: the host resumes it
 // at the reset, so the parent must be told to wait, not that it is dead.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +11,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
@@ -51,14 +51,17 @@ describe('a subagent that hits a usage limit', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(backend),
-      accountService: fakeAccountService({
-        resolveCredential: async () => ({
-          ok: true as const,
-          accessToken: 'tok',
-          accountId: 'a1',
+      ...withAvailability(
+        fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+          limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
         }),
-        limitInfo: () => ({ label: 'Work', scope: 'week' as const, resetsAt: RESETS_AT }),
-      }),
+        { accounts: ['a1'], now: () => NOW },
+      ),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => NOW,
@@ -67,18 +70,21 @@ describe('a subagent that hits a usage limit', () => {
       discoverMcpServers: () => [],
     });
     const parentChatId = await daemon.spawner.spawn({ folder });
+    // The parent shares the limited account, so it waits too: what the agent reports is what is sent to it.
+    const sent: string[] = [];
+    const send = daemon.intake.sendInput.bind(daemon.intake);
+    vi.spyOn(daemon.intake, 'sendInput').mockImplementation((input) => {
+      if (input.chatId === parentChatId) sent.push(String(input.message));
+      return send(input);
+    });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'work' });
 
-    const fromAgent = () =>
-      events.filter(
-        (e): e is Extract<WireEvent, { type: 'chat.message' }> =>
-          e.type === 'chat.message' && e.chatId === parentChatId && e.content.includes('; agent '),
-      );
+    const fromAgent = () => sent.filter((m) => m.includes('; agent '));
     await flushUntil(() => fromAgent().length > 0);
-    const msg = fromAgent()[0]!.content;
+    const msg = fromAgent()[0]!;
     expect(msg).toContain('OUT OF CREDIT');
     expect(msg).not.toContain('FAILED');
-    expect(msg).toContain('Work');
+    expect(msg).toContain('a1');
     // Told in the account's zone (London in this suite), zone named.
     expect(msg).toMatch(/resumes automatically at .*\d\d:\d\d (GMT|BST)/);
     expect(daemon.delegates.list(parentChatId)).toEqual([

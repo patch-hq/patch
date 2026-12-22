@@ -11,7 +11,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { withoutLabel } from './support/automaticLabel.js';
 
@@ -65,7 +65,7 @@ function setup(backend: SdkBackend) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -200,7 +200,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     await tick();
 
     // Start a turn that blocks (do NOT await — it holds the chat mid-turn).
-    const turn = daemon.pump.sendInput({ chatId, message: 'busy work', localId: 'u1' });
+    const turn = daemon.intake.sendInput({ chatId, message: 'busy work', localId: 'u1' });
     await tick(); // let the turn enter the backend and block
     expect(b.prompts).toContain('busy work');
 
@@ -277,7 +277,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: withSessions(b.backend),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: () => {},
         logger: silent,
         now: () => Date.now(),
@@ -357,7 +357,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
     await tick();
 
     // Start a turn that blocks (holds the chat mid-turn).
-    const turn = daemon.pump.sendInput({ chatId, message: 'busy work', localId: 'u1' });
+    const turn = daemon.intake.sendInput({ chatId, message: 'busy work', localId: 'u1' });
     await tick();
     expect(b.prompts).toContain('busy work');
 
@@ -408,7 +408,7 @@ describe('self-wake on the host (spec/02 § Self-wake)', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: withSessions(b.backend),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: () => {},
         logger: silent,
         now: () => Date.now(),

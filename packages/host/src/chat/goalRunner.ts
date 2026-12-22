@@ -26,7 +26,7 @@ import type { JudgeAsked } from '../context/capture.js';
 import { KeyedTimers } from './keyedTimers.js';
 
 export type GoalRunnerHost = ChatPart<
-  'pending' | 'goalJudge' | 'contextCapture' | 'lifecycle' | 'turnControl' | 'pump' | 'chatLog',
+  'pending' | 'goalJudge' | 'contextCapture' | 'lifecycle' | 'turnControl' | 'intake' | 'chatLog',
   'evaluateGoal' | 'goalStrictness'
 >;
 
@@ -308,7 +308,7 @@ export class GoalRunner {
     message: string,
     reason: string,
   ): void {
-    void this.host.pump
+    void this.host.intake
       .sendInput({
         chatId,
         message,

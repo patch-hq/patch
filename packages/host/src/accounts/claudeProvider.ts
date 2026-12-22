@@ -41,6 +41,8 @@ export function claudeProvider(o: {
       return credentialOutcome(
         o.state.chooser.choose({
           scope: 'claude',
+          model,
+          chosen: turn?.chosenAccountId,
           pin: turn?.preferredAccountId,
           sessionAccount: turn?.sessionAccountId,
           starting: turn !== undefined && turn.check !== true,

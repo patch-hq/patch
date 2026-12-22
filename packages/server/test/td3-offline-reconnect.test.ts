@@ -37,7 +37,7 @@ import { createMockSdkBackend, type MockSdkBackend } from '../../host/src/provid
 import { createServerLink, type ServerLink } from '../../host/src/serverLink.js';
 import { Outbox } from '../../host/src/outbox.js';
 import { InboxCursor } from '../../host/src/inboxCursor.js';
-import { fakeAccountService } from '../../host/src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const HOST_ID = 'td3-daemon';
@@ -130,7 +130,7 @@ async function startStack(): Promise<Stack> {
       hostId: HOST_ID,
       metaStore,
       sdkBackend: sdk,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit,
       logger: silent,
     });
@@ -225,7 +225,7 @@ async function handleServerEvent(
       });
       return;
     case 'chat.input':
-      await daemon.pump.sendInput({
+      await daemon.intake.sendInput({
         chatId: event.chatId,
         message: event.message,
         localId: event.localId,
@@ -459,7 +459,7 @@ describe('TD3 — offline/reconnect (live mock-backend stack)', () => {
       { type: 'assistant', content: 'buffered-1' },
       { type: 'result', sessionId: 'sess-d4' },
     ]);
-    await stack.daemon.pump.sendInput({ chatId, message: 'while-down', localId: 'd4-1' });
+    await stack.daemon.intake.sendInput({ chatId, message: 'while-down', localId: 'd4-1' });
     expect(stack.link.bufferSizeForTest()).toBeGreaterThan(0);
 
     const got: WireEvent[] = [];

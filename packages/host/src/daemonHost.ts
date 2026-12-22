@@ -44,6 +44,7 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   metaStore: DaemonOptions['metaStore'];
   accountService: DaemonOptions['accountService'];
+  availability: DaemonOptions['availability'];
   sleepGuard: DaemonOptions['sleepGuard'];
   darkWake: DaemonOptions['darkWake'];
   userEnv: DaemonOptions['userEnv'];
@@ -123,6 +124,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     })(),
     // OAuth gate: a no-op under SDK_BACKEND=mock; routed through the account with credit.
     accountService,
+    availability: d.availability,
     generateTitle: aiJobs.generateTitle,
     evaluateGoal: aiJobs.evaluateGoal,
     draftGoal: aiJobs.draftGoal,

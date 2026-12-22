@@ -14,7 +14,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const T0 = 1_700_000_000_000;
@@ -31,7 +31,7 @@ function setup(now: () => number, home?: string) {
     hostId: 'd1',
     metaStore,
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now,

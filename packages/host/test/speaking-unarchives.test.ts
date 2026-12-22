@@ -25,7 +25,7 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { MemoryJobsStore } from '../src/jobs-interface.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'k'.repeat(64);
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
@@ -46,7 +46,7 @@ async function setup(
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

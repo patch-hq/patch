@@ -13,7 +13,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { recordEntries, turnBoundaryOf } from '../src/recordEntries.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -47,7 +47,7 @@ async function runOneTurn() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
   });
@@ -67,7 +67,7 @@ async function runOneTurn() {
     { type: 'result', sessionId: 'S1', raw: { type: 'result' } },
   ]);
   await daemon.spawner.spawn({ folder, chatId: 'dc' });
-  await daemon.pump.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
+  await daemon.intake.sendInput({ chatId: 'dc', message: 'question', localId: 'L1' });
   await new Promise((r) => setTimeout(r, 30));
   return { daemon, events, home };
 }

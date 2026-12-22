@@ -21,7 +21,7 @@ import {
 import type { HostSettings } from '../src/hostSettings.js';
 import { createMetaStore } from '../src/meta.js';
 import { createSpecialThreadsHost } from '../src/specialThreadsHost.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { fakeClaudeSessions } from './support/sessionBackend.js';
 import { withSessions } from './support/sessions.js';
 
@@ -68,7 +68,7 @@ function host(s: Setup, hostId: string, attached: boolean[] = []) {
     hostId,
     metaStore: createMetaStore(s.home),
     sdkBackend: withSessions(fakeClaudeSessions(attached)),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     durableTurns: s.cfg,
     emit: (e) => void s.events.push(e),
     logger: silent,
@@ -185,7 +185,7 @@ describe('a host the chat moved away from', () => {
   async function runningChat(s: Setup, restarts = 0) {
     const first = host(s, 'd1');
     await first.specialThreads.handleMoved(moved('d1', 0));
-    void first.daemon.pump.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
+    void first.daemon.intake.sendInput({ chatId: MANAGER, message: 'long job', localId: 'l1' });
     await until(() => inspectTurn(s.cfg, MANAGER)?.state === 'live', 'the turn to run');
     await until(() => agentPidFor(s.cfg, MANAGER) !== undefined, 'claude to start');
     const pid = agentPidFor(s.cfg, MANAGER)!;

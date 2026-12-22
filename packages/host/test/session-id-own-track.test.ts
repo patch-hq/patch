@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 describe('a session id arriving after a fork became active', () => {
@@ -32,14 +32,14 @@ describe('a session id arriving after a fork became active', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: backend,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    const sending = daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
+    const sending = daemon.intake.sendInput({ chatId, message: 'first', localId: 'l1' });
     await vi.waitFor(() => expect(started).toBe(true));
 
     // A fork is made active while the root's turn is still running and has not reported its session.

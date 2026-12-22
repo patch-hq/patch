@@ -26,7 +26,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { chatStateFromMeta } from '../src/chatState.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -45,7 +45,7 @@ function setup(opts: { knownModelIds?: () => Promise<ReadonlySet<string>> } = {}
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -67,7 +67,7 @@ describe('a chat model change takes effect on the next turn', () => {
     expect(sdk.lastOptions()?.model).toBe('claude-sonnet-4-6');
 
     await daemon.settings.setModel(chatId, 'claude-opus-4-1');
-    await daemon.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.model).toBe('claude-opus-4-1');
   });
@@ -84,7 +84,7 @@ describe('a chat model change takes effect on the next turn', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -156,7 +156,7 @@ describe('a chat model change survives a host restart', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -164,7 +164,7 @@ describe('a chat model change survives a host restart', () => {
       knownModelIds: async () => new Set(CATALOGUE),
     });
     restarted.startup.hydrate();
-    await restarted.pump.sendInput({ chatId, message: 'again', localId: 'L1' });
+    await restarted.intake.sendInput({ chatId, message: 'again', localId: 'L1' });
     await new Promise((r) => setTimeout(r, 20));
     expect(sdk.lastOptions()?.model).toBe('claude-opus-4-1');
   });
@@ -267,7 +267,7 @@ describe('the state a host announces on (re)connect carries the chat model', () 
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,

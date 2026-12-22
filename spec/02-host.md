@@ -188,9 +188,8 @@ that has the fire recorded as unanswered first; the result it reports when it
 returns, interrupted included, is then recorded against the same fire and shown in
 place of the unanswered row (`08-triggers-and-jobs.md` § Logs).
 
-A host owes a chat at most one parked turn, kept in its meta (`pendingTurn`): the turn a credit or connection park holds. Everything
-else the chat owes the agent is in the branch ledger (§ Chat sessions), which names
-each message by its id; the runner's `turn.json` names the process, and a restart
+Everything a chat owes the agent, a turn that waits for credit or a connection included, is in the branch ledger
+(§ Chat sessions), which names each message by its id; the runner's `turn.json` names the process, and a restart
 reattaches by the ledger, never by matching ids across the two. The host's duplicate
 guard reads the ids in the chat's log and the ledger, so any repeat of an id it holds,
 however it arrives (a surface's retry, the server's re-send after a restart), is
@@ -1488,7 +1487,7 @@ A chat that runs on Claude, Codex or an ACP agent has one session per branch, an
 
 A message the agent harness generated is not a message the model wrote, and is never rendered as one. Claude Code injects its own turns — stamped `model: "<synthetic>"` with zero input tokens — and on resuming a session whose last turn died it answers its own `Continue from where you left off.` with something like `No response requested.`. Shown as the assistant's reply, that is a turn which produced nothing reading as a turn which answered: the silent success this app has no room for. A synthetic assistant message is not forwarded at all: the host drops it and logs a warning, and a real API error or limit reaches the chat through its own typed path. Records written before this change hold it as a `system` notice flagged `synthetic`; the fold drops those, and the field is still accepted on read. The marker must be PRESENT to fire: a provider that carries no such marker is not synthetic, and relabelling its replies would be the worse bug. A placeholder Claude Code writes into its own session without sending it over the SDK stream is not shown: Patch does not read the session (§ Provider adapters). Claude Code also sends these placeholders back to the model on later resumes; that is the provider's behaviour and is left as is.
 
-A turn the agent could not complete is recorded as a failed turn, whether or not the agent process exited. A warm agent reports a refused request — a spend or rate limit, a rejected credential, an invalid session — by ending the turn normally and putting the refusal in its reply, so a host that only watches for a process to die reads a failure as a finished turn and prints the refusal as though the agent had said it. The refusal is a failure: it parks and retries where the cause is transient, and surfaces as the chat's error otherwise.
+A turn the agent could not complete is recorded as a failed turn, whether or not the agent process exited. A warm agent reports a refused request — a spend or rate limit, a rejected credential, an invalid session — by ending the turn normally and putting the refusal in its reply, so a host that only watches for a process to die reads a failure as a finished turn and prints the refusal as though the agent had said it. The refusal is a failure: the turn runner waits where the cause is one an owner can lift, and it surfaces as the chat's error otherwise (`12-error-and-offline.md` § The turn runner).
 
 ## Self-wake
 

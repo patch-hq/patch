@@ -12,7 +12,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -27,7 +27,7 @@ function setup(sdk = createMockSdkBackend()) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -62,7 +62,7 @@ describe('C1 session-ID capture', () => {
       { type: 'assistant', content: 'fresh context', sessionId: 'sess-B' },
       { type: 'result', sessionId: 'sess-B' },
     ]);
-    await daemon.pump.sendInput({ chatId, message: '/clear', localId: 'L2' });
+    await daemon.intake.sendInput({ chatId, message: '/clear', localId: 'L2' });
     expect(metaStore.read(chatId)?.sessionId).toBe('sess-B');
     expect(daemon.chatState.get(chatId)?.sessionId).toBe('sess-B');
   });

@@ -4,7 +4,6 @@ import type { TurnRun } from '../chat/turnRun.js';
 
 export type SettleHost = ChatPart<
   | 'turnControl'
-  | 'parks'
   | 'permissions'
   | 'turnOrigins'
   | 'lifecycle'
@@ -14,14 +13,13 @@ export type SettleHost = ChatPart<
   | 'delegates'
   | 'strays'
   | 'browser'
-  | 'failures'
   | 'envelopes'
   | 'forgetRun'
   | 'closeTurnInHistory'
   | 'finalisePartialReply'
   | 'stampTurnSummary'
   | 'titles'
-  | 'pump',
+  | 'intake',
   'durableTurns' | 'checkAgentResponseHooks'
 >;
 
@@ -38,8 +36,6 @@ export class TurnLoop {
   /** Handle one envelope. A turn already ended on purpose reads nothing more. */
   feed(env: SdkEnvelope): void {
     const { host, run } = this;
-    // An error is the provider refusing the message; anything else it said shows it took it (spec/12 § Continue).
-    run.acknowledged ||= env.type !== 'error';
     host.envelopes.handle(run, env);
   }
 
@@ -57,13 +53,12 @@ export class TurnLoop {
         throw ended;
       }
       run.naturalEnd = 'completed';
-      if (!policy.settlesChat && run.track) host.parks.forgetBranchTries(chatId, run.track);
+      run.runner.completed();
       // The turn's closing words are on the state before any frame that reports the turn over.
       if (policy.settlesChat) host.stampTurnSummary(run);
       return true;
     } catch (caught) {
-      const outcome = await host.failures.handle(chatId, caught, run);
-      run.error = outcome.turnError;
+      run.error = await run.runner.judge(run, caught);
       return false;
       /* v8 ignore next -- coverage-v8 records a phantom always-0 branch at the try/catch->finally boundary; both the try's normal-return and this catch's return are exercised by tests, so this is an instrumentation artifact, not a reachable path. */
     } finally {
@@ -73,8 +68,6 @@ export class TurnLoop {
       // the runner's record, where the other order left a finished turn open in the log.
       const end = host.turnControl.settle(chatId, run.naturalEnd, run.track);
       host.closeTurnInHistory(run, end);
-      // A refusal has parked the chat again by now, and the resume line holds on that.
-      if (policy.parks) host.parks.admit(chatId);
       // A turn cut off before its final `assistant` envelope keeps what had streamed as its reply.
       host.finalisePartialReply(run);
     }
@@ -108,7 +101,6 @@ export function settleChat(host: SettleHost, run: TurnRun): boolean {
     if (policy.broadcast) host.emitState(chatId);
     return true;
   }
-  if (policy.parks) host.parks.settled(chatId);
   // The drain is over, so this frame reports the whole drain ending (spec/09 § Whose turn it was).
   host.turnOrigins.settle(chatId);
   host.lifecycle.clearAnsweredQuestion(chatId);

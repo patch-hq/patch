@@ -15,7 +15,7 @@ import {
 } from './errors.js';
 
 export type ChatSettingsHost = ChatPart<
-  'lifecycle' | 'parks' | 'permissionMode',
+  'lifecycle' | 'sessionTurns' | 'permissionMode',
   'hostId' | 'knownModelIds' | 'folderAccount'
 >;
 
@@ -94,7 +94,8 @@ export class ChatSettings {
     if (closest !== current) host.permissionMode.automatic(chatId, closest);
     host.emitState(chatId);
     // After the state is out, so the re-sent turn starts on the new model.
-    if (opts?.retry) host.parks.resumeNow(chatId);
+    if (opts?.retry) host.sessionTurns.resumeNow(chatId);
+    else host.sessionTurns.runners.kickChat(chatId);
   }
 
   /**
@@ -129,8 +130,8 @@ export class ChatSettings {
       },
       { touch: false },
     );
-    // A chat waiting out its old account's limit goes on at once when its new route has credit.
-    host.parks.releaseIfCredit(chatId);
+    // A chat waiting out its old account's limit asks again: its new route may have credit.
+    host.sessionTurns.runners.kickChat(chatId);
   }
 
   /** Lock every chat in a ruled folder to its folder's account, from its next turn (spec/10 § Folder accounts). */

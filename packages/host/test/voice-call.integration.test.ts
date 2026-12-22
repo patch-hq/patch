@@ -32,7 +32,7 @@ import { createVoiceLedger } from '../src/audio/voiceLedger.js';
 import { startAudioServer, type AudioServerHandle } from '../src/audio/server.js';
 import { DEFAULT_VOICE_INSTRUCTIONS } from '@patch/wire';
 import { PASS_TO_AGENT_TOOL_NAME } from '../src/audio/voiceAgent.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
 import { defaultRelay } from './helpers/defaultRelay.js';
@@ -108,7 +108,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
         };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => {
       events.push(e);
       observe(e);
@@ -261,7 +261,7 @@ function world(voiceConfig?: Partial<VoiceConfig>) {
 }
 
 const typed = (daemon: Daemon, chatId: string) =>
-  daemon.pump.sendInput({ chatId, message: 'typed work', localId: randomUUID() });
+  daemon.intake.sendInput({ chatId, message: 'typed work', localId: randomUUID() });
 
 describe('a voice call, end to end', () => {
   let w: ReturnType<typeof world>;
@@ -444,7 +444,7 @@ describe('a voice call, end to end', () => {
   it('the call opens with the last N messages and no summary, and no context is added later', async () => {
     const chatId = await begin();
     for (const m of ['first', 'second', 'third']) {
-      await w.daemon.pump.sendInput({ chatId, message: m, localId: randomUUID() });
+      await w.daemon.intake.sendInput({ chatId, message: m, localId: randomUUID() });
     }
     const c = await w.call(chatId);
     const setup = c.gemini.frames()[0] as {

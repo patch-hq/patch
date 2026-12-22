@@ -9,11 +9,12 @@ import { join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 import pino from 'pino';
 import { CONTINUE_TEXT } from '@patch/wire';
+
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore, type MetaStore } from '../src/meta.js';
 import type { DurableTurnConfig } from '../src/durableTurn.js';
 import type { SdkBackend, SdkRunOptions } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -33,7 +34,7 @@ function host(
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     durableTurns,
     emit: (e) => void events.push(e),
     logger,
@@ -89,13 +90,13 @@ async function interruptedChat(
   });
   const first = host(home, firstBackend, cfg);
   const chatId = await first.daemon.spawner.spawn({ folder });
-  void first.daemon.pump.sendInput({ chatId, message: 'first', localId: 'L0' });
+  void first.daemon.intake.sendInput({ chatId, message: 'first', localId: 'L0' });
   await vi.waitFor(() => expect(gates).toHaveLength(1), { timeout: 10_000 });
   gates.shift()?.();
-  await vi.waitFor(() => expect(first.metaStore.read(chatId)?.pendingTurn).toBeUndefined(), {
+  await vi.waitFor(() => expect(first.daemon.sessionTurns.owes(chatId)).toBe(false), {
     timeout: 10_000,
   });
-  void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+  void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
   await vi.waitFor(() => expect(gates).toHaveLength(1), { timeout: 10_000 });
   const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
 
@@ -121,12 +122,11 @@ async function interruptedChat(
 }
 
 /**
- * A chat whose turn L1 finished in the log, with the runner directory (and, if `owed`,
- * the owed record) the previous host left behind; then a second host starts over it.
+ * A chat whose turn L1 finished in the log, with the runner directory the previous host left behind;
+ * then a second host starts over it.
  */
 async function finishedTurnLeftover(
   state: 'live' | 'exited',
-  owed: boolean,
   runner?: { pid: number; claudePid: number },
 ) {
   const home = mkdtempSync(join(tmpdir(), 'patch-dres-'));
@@ -142,17 +142,11 @@ async function finishedTurnLeftover(
   });
   const first = host(home, done, cfg);
   const chatId = await first.daemon.spawner.spawn({ folder });
-  void first.daemon.pump.sendInput({ chatId, message: 'finished', localId: 'L1' });
+  void first.daemon.intake.sendInput({ chatId, message: 'finished', localId: 'L1' });
   await tick(60);
   const dir = leaveTurn(cfg, chatId, 'L1', state, { offset: 42, envelopes: 2 });
   if (runner) {
     writeFileSync(join(dir, 'runner.json'), JSON.stringify(runner));
-  }
-  if (owed) {
-    first.metaStore.update(chatId, (m) => ({
-      ...m,
-      pendingTurn: { message: 'finished', localId: 'L1' },
-    }));
   }
   const seen: SdkRunOptions[] = [];
   const second = host(
@@ -182,7 +176,7 @@ describe('resuming a turn that outlived the host', () => {
     const runner = stand();
     const claude = stand();
     try {
-      const { seen, dir } = await finishedTurnLeftover('live', true, {
+      const { seen, dir } = await finishedTurnLeftover('live', {
         pid: runner.pid!,
         claudePid: claude.pid!,
       });
@@ -276,14 +270,14 @@ describe('resuming a turn that outlived the host', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(backend),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger: silent,
       now: () => 1,
       generateChatId: () => 'c',
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L' });
+    await daemon.intake.sendInput({ chatId, message: 'hi', localId: 'L' });
     await tick(30);
     expect(seen[0]?.durableTurn).toBeUndefined();
   });

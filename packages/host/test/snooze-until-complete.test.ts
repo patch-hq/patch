@@ -10,7 +10,7 @@ import { SNOOZE_UNTIL_COMPLETE } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { goalSetOf } from '../src/chat/goalSet.js';
 import { item, ruling } from './support/goalHarness.js';
 import { withSessions } from './support/sessions.js';
@@ -52,7 +52,7 @@ function setup(
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: emit as never,
     logger: pino({ level: 'silent' }),
     now: () => T0,
@@ -68,7 +68,7 @@ describe('Snooze until complete', () => {
     const { backend, release } = gated();
     const { daemon, folder, metaStore } = setup(backend);
     const id = await daemon.spawner.spawn({ folder });
-    const turn = daemon.pump.sendInput({
+    const turn = daemon.intake.sendInput({
       chatId: id,
       message: 'go',
       localId: 'L1',
@@ -100,7 +100,7 @@ describe('Snooze until complete', () => {
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     release();
-    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(80);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     await daemon.goals.setProse(id, null);
@@ -127,7 +127,7 @@ describe('Snooze until complete', () => {
       }),
     );
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-    await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    await daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await until(() => daemon.chatState.get(id)?.goalSet?.current === 2);
     await sleep(100);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
@@ -146,7 +146,7 @@ describe('Snooze until complete', () => {
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
     release();
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId: id,
       message: 'the work one',
       localId: 'L1',
@@ -171,7 +171,7 @@ describe('Snooze until complete', () => {
     await daemon.lifecycle.declareStatus(id, 'report', 'Reply arrived');
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(true);
-    await daemon.pump.sendInput({ chatId: id, message: 'thanks', localId: 'L1', origin: 'user' });
+    await daemon.intake.sendInput({ chatId: id, message: 'thanks', localId: 'L1', origin: 'user' });
     await sleep(80);
     expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     expect(daemon.stateEvent.build(id)?.snoozeShown).toBe(false);
@@ -218,7 +218,7 @@ describe('Snooze until complete', () => {
     await daemon.goals.setProse(id, 'ship it');
     await daemon.lifecycle.declareStatus(id, 'question', 'Goal waiting on you: Apple');
     release();
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId: id,
       message: 'the answer',
       localId: 'M1',
@@ -272,7 +272,7 @@ describe('Snooze until complete', () => {
     const { daemon, folder } = setup(backend);
     const busy = await daemon.spawner.spawn({ folder });
     const idle = await daemon.spawner.spawn({ folder });
-    const turn = daemon.pump.sendInput({
+    const turn = daemon.intake.sendInput({
       chatId: busy,
       message: 'go',
       localId: 'L1',
@@ -349,7 +349,7 @@ describe('Snooze until complete', () => {
     const first = gated();
     const a = setup(first.backend);
     const id = await a.daemon.spawner.spawn({ folder: a.folder });
-    void a.daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    void a.daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(20);
     await a.daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     // No shutdown(): a killed host is what leaves the turn owed in meta.json.
@@ -374,7 +374,7 @@ describe('Snooze until complete', () => {
     });
     const { daemon, folder, metaStore } = setup(failing);
     const id = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+    void daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
     await sleep(10);
     await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
     daemon.beginShutdown();
@@ -416,7 +416,7 @@ describe('Snooze until complete', () => {
     });
     const id = await daemon.spawner.spawn({ folder });
     daemon.chatState.pushMessage(id, { role: 'user', content: 'go', seq: 1, ts: T0 });
-    const turn = daemon.pump.sendInput({
+    const turn = daemon.intake.sendInput({
       chatId: id,
       message: 'go',
       localId: 'L1',
@@ -536,7 +536,7 @@ describe('Snooze until complete', () => {
       const id = await daemon.spawner.spawn({ folder });
       await daemon.goals.setProse(id, 'Get the quote');
       await daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE);
-      await daemon.pump.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
+      await daemon.intake.sendInput({ chatId: id, message: 'go', localId: 'L1', origin: 'user' });
       await sleep(150);
       const st = daemon.chatState.get(id)!;
       expect(st.declaredStatus?.kind).toBe('question');
@@ -558,7 +558,7 @@ describe('Snooze until complete', () => {
         hostId: 'd1',
         metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-snzc-'))),
         sdkBackend: withSessions(backend),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: (e) => sent.push(e as never),
         logger: pino({ level: 'silent' }),
         now: () => T0,
@@ -566,7 +566,7 @@ describe('Snooze until complete', () => {
       });
       const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-snzc-f-')));
       const id = await daemon.spawner.spawn({ folder });
-      const turn = daemon.pump.sendInput({
+      const turn = daemon.intake.sendInput({
         chatId: id,
         message: 'go',
         localId: 'L1',
@@ -581,8 +581,8 @@ describe('Snooze until complete', () => {
         localId,
         origin: 'machine' as const,
       });
-      void daemon.pump.sendInput(result('A1'));
-      void daemon.pump.sendInput(result('A2'));
+      void daemon.intake.sendInput(result('A1'));
+      void daemon.intake.sendInput(result('A2'));
       await sleep(20);
       expect(sent.filter((e) => e.type === 'host.queue_input')).toHaveLength(0);
       expect(daemon.chatState.get(id)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);

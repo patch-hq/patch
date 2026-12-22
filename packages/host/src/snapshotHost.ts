@@ -236,8 +236,6 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     d.send(claudeAccounts.buildReport());
     d.publish();
     if (d.noteSnapshotApplied()) {
-      // The accounts are known: release parks the restart carried over and re-arm resets still ahead.
-      d.daemon().parks.releaseRestored();
       // The first account and key sync is in: only now is a missing credential
       // or an unreadable catalogue a real fault rather than a host still starting.
       const result = await claudeAccounts.resolveOAuth();

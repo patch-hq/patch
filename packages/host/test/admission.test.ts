@@ -24,14 +24,11 @@ function setup(over: Partial<Record<string, unknown>> = {}) {
     logger: { info: vi.fn(), warn: vi.fn() },
     now: () => 1,
     emitState: vi.fn(),
-    recovery: { parkedOnCredit: () => false, parked: () => undefined, accept: vi.fn() },
-    parks: { newTry: vi.fn() },
     delegates: { isDelegate: () => false },
     lifecycle: { userTurnAccepted: vi.fn() },
     hostFacts: { emit: vi.fn(() => emitted.push('facts')) },
     turnControl: { releaseForMessage: () => 0 },
-    pump: { pumping: new Set<string>(), runningTurn: new Map(), sendInput: async () => {} },
-    startup: { awaitingRecovery: new Set<string>() },
+    intake: { pumping: new Set<string>(), runningTurn: new Map(), sendInput: async () => {} },
     pending: { holdQueue: vi.fn() },
     ...over,
   } as unknown as AdmissionHost;
@@ -55,26 +52,11 @@ describe('admission', () => {
     expect(emitted).toEqual([{ type: 'chat.input_ack', chatId: 'c1', localId: 'L-old' }]);
   });
 
-  it('sends a message back to the queue while a recovery is waiting, once', () => {
-    const { admission, host, wire } = setup({ startup: { awaitingRecovery: new Set(['c1']) } });
-    expect(admission.sendBack(req(), 0)).toBe('sent');
-    expect(wire).toHaveLength(1);
-    expect(admission.sentBack.has('c1')).toBe(true);
-    expect(host.pending.holdQueue).toHaveBeenCalledWith('c1');
-    expect(admission.sendBack(req({ localId: 'L-old' }), 0)).toBe(false);
-  });
-
-  it('takes a message straight in while the chat is working: only a park or a recovery holds one back', () => {
-    const { admission, wire } = setup({ pump: { pumping: new Set(['c1']) } });
-    expect(admission.sendBack(req(), 0)).toBe(false);
-    expect(wire).toHaveLength(0);
-  });
-
   it('submitInput resolves once the message is accepted, not when its turn ends', async () => {
     const { admission, host, state } = setup();
     let finish!: () => void;
     const turn = new Promise<void>((r) => (finish = r));
-    (host.pump as { sendInput: unknown }).sendInput = async (r: SendInputOptions) => {
+    (host.intake as { sendInput: unknown }).sendInput = async (r: SendInputOptions) => {
       admission.accepted(r, state);
       await turn;
     };

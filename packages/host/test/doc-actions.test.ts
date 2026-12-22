@@ -14,7 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -37,7 +37,7 @@ function setup() {
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => now,
@@ -246,7 +246,7 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     if (!created.ok) return;
     const threadId = created.value.threads[0]!.id;
 
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('[Note: New comment]');
     expect(prompt).not.toContain('system-reminder');
@@ -256,7 +256,7 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     expect(prompt).toContain('patch_doc_reply');
     expect(prompt.endsWith('carry on')).toBe(true);
 
-    await daemon.pump.sendInput({ chatId, message: 'second turn', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'second turn', localId: randomUUID() });
     expect(capturedPrompts.at(-1)).toBe('second turn');
   });
 
@@ -266,7 +266,7 @@ describe('document editor — comments both ways (spec/14 § Document editor)', 
     writeFileSync(join(folder, 'notes.md'), 'Hello world.\n');
 
     daemon.docs.agentComment(chatId, 'notes.md', 'Hello', 'noting this is a placeholder');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: randomUUID() });
     expect(capturedPrompts.at(-1)).toBe('go');
   });
 

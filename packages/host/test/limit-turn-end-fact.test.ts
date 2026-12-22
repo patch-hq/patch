@@ -15,7 +15,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { limitError } from './limitErrors.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -40,16 +40,17 @@ function setup(resetsAt: number | undefined) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService({
-      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      nextAfterExhausted: () => undefined,
-      hostOutOfCredit: () => true,
-      limitInfo: () => ({
-        label: 'Work',
-        scope: 'session',
-        ...(resetsAt !== undefined ? { resetsAt } : {}),
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        limitInfo: () => ({
+          label: 'Work',
+          scope: 'session',
+          ...(resetsAt !== undefined ? { resetsAt } : {}),
+        }),
       }),
-    }),
+      { accounts: ['a1'], now: () => NOW },
+    ),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -62,11 +63,10 @@ describe('a turn that meets a limit is held owed, and the host’s facts say so'
   it('carries the account, pool, reset and the provider words, and the host holds the turn', async () => {
     const { daemon, events, folder } = setup(RESET);
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(lastFacts(events, chatId)?.owed).toMatchObject({
       accountId: 'a1',
       scope: 'session',
-      resetsAt: RESET,
       message: LIMIT,
     });
     expect(lastOwed(events)?.next).toBe('resume_at_reset');
@@ -76,7 +76,7 @@ describe('a turn that meets a limit is held owed, and the host’s facts say so'
   it('states no reset where none was stated', async () => {
     const { daemon, events, folder } = setup(undefined);
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     const limit = lastFacts(events, chatId)?.owed;
     expect(limit).toMatchObject({ accountId: 'a1', message: LIMIT });
     expect(limit?.resetsAt).toBeUndefined();

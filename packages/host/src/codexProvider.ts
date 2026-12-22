@@ -18,6 +18,10 @@ export function codexProvider(o: {
   state: AccountState;
 }): ProviderAdapter {
   const { codexAccounts } = o;
+  const noAccounts = (model: string | undefined): string =>
+    kindOf(model) === 'apiKey'
+      ? NO_API_KEY_MESSAGE
+      : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Providers.';
   return {
     run: (opts) => o.codexBackend.run(opts),
     openChatSession: (opts) => o.codexBackend.openChatSession(opts),
@@ -29,17 +33,13 @@ export function codexProvider(o: {
       const scope = `codex:${kind}`;
       await codexAccounts.ensureConnected(kind);
       if (o.state.directory.held(scope).length === 0) {
-        return {
-          ok: false,
-          reason:
-            kind === 'apiKey'
-              ? NO_API_KEY_MESSAGE
-              : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Providers.',
-        };
+        return { ok: false, reason: noAccounts(model) };
       }
       return credentialOutcome(
         o.state.chooser.choose({
           scope,
+          model,
+          chosen: turn?.chosenAccountId,
           pin: turn?.preferredAccountId,
           sessionAccount: turn?.sessionAccountId,
           starting: turn !== undefined && turn.check !== true,
@@ -48,6 +48,7 @@ export function codexProvider(o: {
       );
     },
     accountScope: (model) => `codex:${kindOf(model)}`,
+    noAccounts,
     // Each CODEX_HOME's config.toml: every account's, and the endpoints'.
     ownConfigs: () => codexAccounts.homes().map((home) => ownConfigFile(join(home, 'config.toml'))),
   };

@@ -10,7 +10,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const NOTE = 'Answer in two short spoken sentences.';
@@ -23,7 +23,7 @@ function setup(onCall: Set<string>) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -40,7 +40,7 @@ async function say(
   spoken: boolean,
 ): Promise<string> {
   sdk.enqueue([{ type: 'assistant', content: 'ok', sessionId: 's' }]);
-  await daemon.pump.sendInput({
+  await daemon.intake.sendInput({
     chatId,
     message,
     localId: `L-${message}`,

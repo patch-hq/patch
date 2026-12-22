@@ -13,7 +13,7 @@ import { asServerSees } from './serverView.js';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 import { refused } from './support/refused.js';
 
@@ -29,7 +29,7 @@ function setup(sdk = createMockSdkBackend()) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -175,13 +175,13 @@ describe('C1 resume with invalid claudeSessionId → errored (spec/04 Resume)', 
       hostId: 'd1',
       metaStore,
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
     });
     daemon.startup.hydrate();
-    await daemon.pump.sendInput({ chatId: 'stale-session', message: 'hi', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId: 'stale-session', message: 'hi', localId: 'L1' });
 
     const errEv = events.find((e) => e.type === 'chat.error');
     expect(errEv && 'error' in errEv && errEv.error.code).toBe('claude_session_invalid');

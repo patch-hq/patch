@@ -18,7 +18,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createClaudeSessionProbe } from '../src/history.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -40,7 +40,7 @@ function setup() {
         yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -59,7 +59,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     writeFileSync(join(folder, 'notes.md'), '# Title\n\nOriginal line.\n');
 
     daemon.files.write(chatId, 'notes.md', '# Title\n\nEdited line.\n');
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('[Note: Document edited]');
@@ -79,7 +79,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     daemon.files.write(chatId, 'notes.md', 'after\n');
     events.length = 0;
 
-    await daemon.pump.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'carry on', localId: randomUUID() });
 
     const userMsg = events.find(
       (e) => e.type === 'chat.message' && 'role' in e && e.role === 'user',
@@ -98,8 +98,8 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     writeFileSync(join(folder, 'notes.md'), 'before\n');
     daemon.files.write(chatId, 'notes.md', 'after\n');
 
-    await daemon.pump.sendInput({ chatId, message: 'first', localId: randomUUID() });
-    await daemon.pump.sendInput({ chatId, message: 'second', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'first', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'second', localId: randomUUID() });
 
     expect(capturedPrompts[0]).toContain('[Note: ');
     expect(capturedPrompts[1]).not.toContain('[Note: ');
@@ -113,7 +113,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
 
     daemon.files.write(chatId, 'notes.md', 'middle\n');
     daemon.files.write(chatId, 'notes.md', 'final\n');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('-start');
@@ -128,7 +128,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
 
     daemon.files.write(chatId, 'notes.md', 'changed\n');
     daemon.files.write(chatId, 'notes.md', 'same\n');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('go');
   });
@@ -139,7 +139,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     writeFileSync(join(folder, 'notes.ts'), 'const x = 1;\n');
 
     daemon.files.write(chatId, 'notes.ts', 'const x = 2;\n');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('go');
   });
@@ -148,7 +148,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const { daemon, folder, capturedPrompts } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
 
-    await daemon.pump.sendInput({ chatId, message: 'hello', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'hello', localId: randomUUID() });
 
     expect(capturedPrompts.at(-1)).toBe('hello');
   });
@@ -172,7 +172,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
           yield { type: 'assistant' as const, content: 'ok', sessionId: 'S1' };
         },
       }),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -186,7 +186,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     writeFileSync(join(folder, 'notes.md'), 'before\n');
     daemon.files.write(chatId, 'notes.md', 'after\n');
 
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('[Note: ');
@@ -198,7 +198,7 @@ describe('document editor — diff-since-last-seen (spec/14 § Document editor)'
     const chatId = await daemon.spawner.spawn({ folder });
 
     daemon.files.write(chatId, 'new.md', '# New\n');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: randomUUID() });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: randomUUID() });
 
     const prompt = capturedPrompts.at(-1) ?? '';
     expect(prompt).toContain('new.md');

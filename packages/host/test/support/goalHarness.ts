@@ -8,7 +8,7 @@ import type { GoalEvalInput } from '../../src/goalEvalTypes.js';
 import type { Ruling, RulingItem } from '../../src/chat/goalRuling.js';
 import { createMetaStore } from '../../src/meta.js';
 import type { SdkBackend } from '../../src/sdkBackend.js';
-import { fakeAccountService } from '../../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../../src/testingAccountService.js';
 import { withSessions } from '../support/sessions.js';
 
 export type Judge = (input: GoalEvalInput) => Ruling | null | Promise<Ruling | null>;
@@ -35,7 +35,7 @@ export function goalHarness(
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-goal-meta-'))),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (ev) => events.push(ev),
     logger: pino({ level: 'silent' }),
     now: opts.now ?? (() => Date.now()),
