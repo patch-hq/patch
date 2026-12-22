@@ -88,11 +88,11 @@ export function GoalPanel({
             {current.judgeChatId ? (
               <button
                 type="button"
-                className="goal-open status-link"
+                className="goal-open"
                 data-testid="goal-judge-open"
                 onClick={() => onOpenJudge(current.judgeChatId!)}
               >
-                Open
+                View check
               </button>
             ) : null}
           </div>

@@ -56,6 +56,23 @@
   border-radius: 50%;
   background: radial-gradient(circle, var(--goal-working) 38%, transparent 42%);
 }
+/* The mark follows the chip: orange only while the goal is being worked on. */
+.goal-row[data-tone] .goal-dot {
+  border-color: currentColor;
+  background: radial-gradient(circle, currentColor 38%, transparent 42%);
+}
+.goal-row[data-tone='wait'] .goal-dot {
+  color: var(--ink-3);
+}
+.goal-row[data-tone='you'] .goal-dot {
+  color: var(--permission);
+}
+.goal-row[data-tone='ok'] .goal-dot {
+  color: var(--goal-met);
+}
+.goal-row[data-tone='bad'] .goal-dot {
+  color: var(--danger);
+}
 .goal-pos {
   flex: none;
   font-weight: 600;
@@ -456,6 +473,13 @@
 }
 
 .goal-open {
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-xs);
   color: var(--accent);
   text-decoration: underline;
+  cursor: pointer;
+}
+.goal-open:hover {
+  background: var(--accent-tint);
+  color: var(--accent-strong);
 }

@@ -7,6 +7,7 @@ import {
   type ChatRow,
   type SidebarGrouping,
   isHidden,
+  matchesStateFilter,
   needsAttention,
   statusOf,
 } from '@patch/client';
@@ -322,6 +323,40 @@ export function groupChats(
   };
 }
 
+/** Folding key of the Needs you section, beside the project and status keys. */
+export const NEEDS_YOU_KEY = 'needs-you';
+
+/** The active chats waiting on the user, by the same rule as the Waiting on you filter. */
+export function needsYouIds(g: Pick<Grouped, 'pinned' | 'folders'>): ReadonlySet<string> {
+  return new Set(
+    [...g.pinned, ...g.folders.flatMap((f) => f.rows)]
+      .filter((c) => matchesStateFilter(c, 'waiting'))
+      .map((c) => c.chatId),
+  );
+}
+
+/**
+ * The active list with the chats that need the user taken out of Pinned and
+ * their projects into a section of their own (spec/14 § Sidebar). `ids` is who
+ * is in it: held while the pointer is over the list, so no row jumps section
+ * under it. A project left with no rows is not drawn.
+ */
+export function liftNeedsYou<G extends Pick<Grouped, 'pinned' | 'folders'>>(
+  g: G,
+  ids: ReadonlySet<string> = needsYouIds(g),
+): G & { needsYou: ChatRow[] } {
+  const lifted = (c: ChatRow): boolean => ids.has(c.chatId);
+  const stays = (c: ChatRow): boolean => !ids.has(c.chatId);
+  return {
+    ...g,
+    needsYou: sortAttentionQueue([...g.pinned, ...g.folders.flatMap((f) => f.rows)].filter(lifted)),
+    pinned: g.pinned.filter(stays),
+    folders: g.folders
+      .map((f) => ({ ...f, rows: f.rows.filter(stays) }))
+      .filter((f) => f.rows.length > 0),
+  };
+}
+
 /**
  * The grouping actually drawn. `tasks` needs the experimental switch: with it
  * off a stored `tasks` choice is kept (so turning the switch back on restores
@@ -353,7 +388,7 @@ function cmpId(a: ChatRow, b: ChatRow): number {
 /**
  * Where to go when `archivedIds` leave the active list while `currentChatId` is
  * the open chat (spec/04 § Lifecycle). Resolved against the order the sidebar
- * draws — pinned first, then each folder group top to bottom — so "next" is the
+ * draws — Needs you, pinned, then each folder group top to bottom — so "next" is the
  * row the user can see below the one they just archived. `null` means nothing
  * active is left to open.
  *
@@ -372,8 +407,12 @@ export function nextChatAfterArchive(
   attentionOnly: boolean,
   ordering: ChatOrdering = DEFAULT_CHAT_ORDERING,
 ): string | null {
-  const { pinned, folders } = groupChats(all, ordering);
-  const rows = [...pinned, ...folders.flatMap((f) => f.rows)];
+  const grouped = groupChats(all, ordering);
+  // A filtered list has no Needs you section (spec/14 § Sidebar).
+  const { needsYou, pinned, folders } = attentionOnly
+    ? { ...grouped, needsYou: [] }
+    : liftNeedsYou(grouped);
+  const rows = [...needsYou, ...pinned, ...folders.flatMap((f) => f.rows)];
   const order = (
     attentionOnly ? rows.filter((c) => needsAttention(c) || c.chatId === currentChatId) : rows
   ).map((c) => c.chatId);

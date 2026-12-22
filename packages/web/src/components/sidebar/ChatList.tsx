@@ -9,6 +9,7 @@ import { ChatRowView } from '../SidebarChatRow.js';
 import { DraftsSection } from '../SidebarDrafts.js';
 import { TasksList, areaKey, useTaskDrag } from '../TasksList.js';
 import { ProjectSection, StatusSection } from './ListSections.js';
+import { NEEDS_YOU_KEY } from '../../lib/chatGroups.js';
 import { useHasChats, type SidebarModel } from './useSidebarView.js';
 
 const SKELETON_WIDTHS = [62, 84, 48, 70, 56];
@@ -25,7 +26,7 @@ function Skeleton(): JSX.Element {
   );
 }
 
-/** The active chats: pinned, drafts, then the groups. */
+/** The active chats: those that need the user, pinned, drafts, then the groups. */
 export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
   const { view, grouping, statusGroups, tasksView, pinnedShown, collapsed, attentionOnly } = model;
   const hydrated = useChatStore((s) => s.hydrated);
@@ -55,6 +56,19 @@ export function ChatList({ model }: { model: SidebarModel }): JSX.Element {
 
   return (
     <>
+      {!loading && model.needsYou.length > 0 ? (
+        <StatusSection
+          group={{
+            key: NEEDS_YOU_KEY,
+            label: 'Needs you',
+            icon: 'permission',
+            rows: model.needsYou,
+          }}
+          collapsed={model.needsYouCollapsed}
+          projects={model.grouped.folders}
+          hostNames={hostNames}
+        />
+      ) : null}
       {!loading && pinnedShown.length > 0 ? (
         <section className="sb-pinned" data-testid="pinned-section">
           {pinnedShown.map((c) => (

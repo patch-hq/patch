@@ -135,7 +135,7 @@ export function GoalLine({ line }: { line: Line }): React.ReactElement {
                 textDecorationLine: 'underline',
               }}
             >
-              Open
+              View check
             </Text>
           </Pressable>
         ) : null}
