@@ -97,19 +97,42 @@ describe('scrubLog', () => {
 
   it('removes the account’s own names, local hostnames, paths, emails and keys', () => {
     const out = scrubLog(
-      'link to studio-mac failed from Tom’s Pixel; box1.local; /Users/tom/x; a@b.com; sk-abcdefghijklmnopqrstu',
+      '2026-12-17T10:00:00Z link to studio-mac failed from Tom’s Pixel; box1.local; /Users/tom/x; a@b.com; sk-abcdefghijklmnopqrstu',
       opts,
     );
-    expect(out).toBe('link to <name> failed from <name>; <host>; ~/x; <email>; <token>');
+    expect(out).toBe(
+      '2026-12-17T10:00:00Z link to <name> failed from <name>; <host>; ~/x; <email>; <token>',
+    );
   });
 
   it('removes every hostname under the server’s own domain', () => {
     expect(
-      scrubLog('{"msg":"getaddrinfo ENOTFOUND patch-link.example.co.uk"}\nexample.co.uk', opts),
-    ).toBe('{"msg":"getaddrinfo ENOTFOUND <host>"}\n<host>');
-    expect(scrubLog('fetch api.github.com and notexample.co.uk.ts', opts)).toBe(
-      'fetch api.github.com and notexample.co.uk.ts',
+      scrubLog(
+        '{"msg":"getaddrinfo ENOTFOUND patch-link.example.co.uk"}\n2026-12-17T10:00:00Z example.co.uk',
+        opts,
+      ),
+    ).toBe('{"msg":"getaddrinfo ENOTFOUND <host>"}\n2026-12-17T10:00:00Z <host>');
+    expect(
+      scrubLog('2026-12-17T10:00:00Z fetch api.github.com and notexample.co.uk.ts', opts),
+    ).toBe('2026-12-17T10:00:00Z fetch api.github.com and notexample.co.uk.ts');
+  });
+
+  it('leaves out text of no known shape, and keys that are not field names', () => {
+    const out = scrubLog(
+      [
+        'book the boiler service',
+        'TypeError: cannot read the fridge note',
+        '    at run (file.js:1:2)',
+        '{"by":{"Boiler service on Friday":2,"ms":3}}',
+      ].join('\n'),
+      opts,
     );
+    expect(out.split('\n')).toEqual([
+      '<line left out>',
+      'TypeError: <left out>',
+      '    at run (file.js:1:2)',
+      '{"by":{"<key 1>":2,"ms":3}}',
+    ]);
   });
 
   it('finds the domain a public address sits under', () => {

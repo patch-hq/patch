@@ -212,6 +212,10 @@ if [ -f "${PW_CLI}" ]; then
   fi
 fi
 
+# systemd would make the log as root, and the server could not then rotate it.
+touch "${HOME_DIR}/logs/server.log"
+chmod 600 "${HOME_DIR}/logs/server.log"
+
 # A server that runs as someone else owns its home.
 if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
 
