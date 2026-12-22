@@ -2,6 +2,7 @@
 // editor's link can record changes; Send becomes a chat turn, so the editor
 // asks the surface, which holds the credential, to send for it.
 
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '../rest/request.js';
 
 export type PadHostReply =
@@ -34,4 +35,27 @@ export function answerPadEditor(
       error: err.message,
     }),
   );
+}
+
+/**
+ * The editor address a surface frames. The server hands out a new one every
+ * twelve hours, and a frame whose address changes reloads, so the surface keeps
+ * the one it opened the Pad with until the editor says it no longer works
+ * (`pad:relink`); `relink` then takes the address the Pad has now.
+ */
+export function usePadFrameUrl(
+  padId: string,
+  current: string | undefined,
+): { frameUrl: string | undefined; relink: () => void } {
+  const [held, setHeld] = useState<{ padId: string; url: string } | null>(null);
+  const [stale, setStale] = useState(false);
+  const mine = held?.padId === padId ? held.url : undefined;
+  useEffect(() => {
+    if (current === undefined || current === mine) return;
+    if (mine !== undefined && !stale) return;
+    setHeld({ padId, url: current });
+    setStale(false);
+  }, [padId, current, mine, stale]);
+  const relink = useCallback(() => setStale(true), []);
+  return { frameUrl: mine, relink };
 }

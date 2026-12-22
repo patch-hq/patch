@@ -123,8 +123,8 @@ export interface PadRecord {
   /** Why the card thumbnail could not be drawn, when it could not. */
   thumbError?: string;
   thumbRev?: number;
-  /** Read-only sharing until `exp`. Absent = private. `token` is the key of a
-   * share's `/api/shared/<token>/` address, for a share that was given one. */
+  /** Read-only sharing until `exp`. Absent = private. A share with a `token`
+   * also answers at `/api/shared/<token>/`. */
   share?: { mode: 'link' | 'public'; exp: number; token?: string };
   /** Moves to end every link to this Pad made before. */
   linkRev?: number;

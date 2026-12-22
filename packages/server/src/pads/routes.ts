@@ -3,10 +3,10 @@
 // Three surfaces over one store (`store.ts`):
 //   1. `/api/pads…` — Patch's own UI (surface bearer): list, create, rename,
 //      delete, add captured screens, the app screen library.
-//   2. `/api/padx/:id/:sig/…` — the editor and the Pad's files, served to an
-//      iframe that cannot attach a bearer header, so the URL carries an HMAC
-//      over the Pad id (server secret). The editor's own API (changes, send)
-//      lives under the same prefix.
+//   2. `/api/padx/:id/:link/…` — the editor and the Pad's files, served to an
+//      iframe that cannot attach a bearer header, so the URL carries a link
+//      (`links.ts`). The editor's own API (state, changes) lives under the
+//      same prefix; Send does not, because it needs a credential.
 //   3. A host-link bridge for `patch.pad.request` — the agent's
 //      `patch_pad_*` tools (create / update / reply / list / collect).
 //
@@ -138,12 +138,13 @@ const EDITOR_ASSETS = [
 ] as const;
 type EditorAsset = (typeof EDITOR_ASSETS)[number];
 
-/** Whether a request carries no `Origin` (not a browser page) or its own host's. A sandboxed design's is `null`. */
 const EDITOR_TTL_MS = 12 * 3600 * 1000;
 const PICTURE_TTL_MS = 7 * 24 * 3600 * 1000;
 const padResource = (id: string): string => `pad|${id}`;
 /** The pictures a sent batch names in its chat message. */
 const picturesResource = (id: string): string => `pad-pictures|${id}`;
+/** The thumbnails Patch's own lists show. */
+const thumbsResource = (id: string): string => `pad-thumbs|${id}`;
 
 const REFUSED_PAGE = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -153,6 +154,7 @@ const REFUSED_PAGE = `<!doctype html>
 <style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif}p{max-width:22rem;padding:2rem;text-align:center}</style>
 </head><body><p>{text}</p></body></html>`;
 
+/** Whether a request carries no `Origin` (not a browser page) or its own host's. A sandboxed design's is `null`. */
 function fromOwnPage(req: FastifyRequest): boolean {
   const origin = req.headers.origin;
   if (origin === undefined) return true;
@@ -277,9 +279,9 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     }
   }
 
-  function thumbUrlFor(id: string, screenId: string): string | null {
-    return existsSync(join(store.dir(id), 'thumbs', `${screenId}.png`))
-      ? `${editorBase(store.mustGet(id))}/thumb/${screenId}.png?r=${store.get(id)?.thumbRev ?? 0}`
+  function thumbUrlFor(pad: PadRecord, screenId: string): string | null {
+    return existsSync(join(store.dir(pad.id), 'thumbs', `${screenId}.png`))
+      ? `${linkBase(pad, 'read', windowEnd(EDITOR_TTL_MS), thumbsResource)}/thumb/${screenId}.png?r=${pad.thumbRev ?? 0}`
       : null;
   }
 
@@ -306,7 +308,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       screens: screens.map((s) => ({
         ...s,
         pending: pending.filter((c) => c.screen === s.id).length,
-        thumbUrl: thumbUrlFor(pad.id, s.id),
+        thumbUrl: thumbUrlFor(pad, s.id),
       })),
       screensError,
       frameUrl: `${editorBase(pad)}/`,
@@ -314,7 +316,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
         pad.share && pad.share.exp > Date.now()
           ? { mode: pad.share.mode, url: `${linkBase(pad, 'read', pad.share.exp)}/` }
           : null,
-      thumbUrl: screens[0] ? thumbUrlFor(pad.id, screens[0].id) : null,
+      thumbUrl: screens[0] ? thumbUrlFor(pad, screens[0].id) : null,
       thumbError: pad.thumbError ?? null,
     };
   }
@@ -688,9 +690,9 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
           if (mode !== 'private' && mode !== 'link' && mode !== 'public')
             throw new PadError(400, 'share must be private, link or public');
           const live = pad.share !== undefined && pad.share.exp > Date.now();
-          // Ending a share, or asking for a new link, ends every link to this Pad.
+          // Only me, or asking for a new link, ends every link to this Pad.
           if (mode === 'private' || req.body?.rotate === true) {
-            if (pad.share) pad.linkRev = (pad.linkRev ?? 0) + 1;
+            pad.linkRev = (pad.linkRev ?? 0) + 1;
             delete pad.share;
           }
           if (mode !== 'private') {
@@ -839,13 +841,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
   );
   app.get(
     `${PFX}/thumb/:name`,
-    withPad(WRITE, (req, reply, pad) => {
+    withPad([...WRITE, [thumbsResource, 'read']], (req, reply, pad) => {
       if (!/^[a-z0-9-]+\.png$/i.test(req.params.name)) throw new PadError(404, 'no such thumbnail');
       return sendPadFile(reply, join(store.dir(pad.id), 'thumbs'), req.params.name);
     }),
   );
 
-  // An address a share had before shares were links: `/api/shared/<token>/`.
+  // `/api/shared/<token>/`: the address of a share that has a token.
   for (const address of ['/api/shared/:key', '/api/shared/:key/']) {
     app.get(address, async (req, reply) => {
       const pad = store.findShared((req.params as { key: string }).key);
@@ -860,6 +862,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
     withPad(READ, (_req, reply, pad, scope) => {
       // A link that only reads sees the design, never changes, notes or batches.
       if (scope === 'read') {
+        reply.header('pad-view', 'shared');
         return { name: pad.name, device: pad.device, screens: screensOf(pad.id) };
       }
       // The worker replaces its copy of the Pad's state when this changes.

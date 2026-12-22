@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  // Served at /api/padx/<id>/<sig>/ — everything the editor reaches is relative to that.
+  // Served at /api/padx/<id>/<link>/ — everything the editor reaches is relative to that.
   var slug = location.pathname.replace(/\/+$/, '').split('/').slice(-2)[0];
   var API = 'api';
   // Where the design's files are: an address that can read them and nothing more, from the
@@ -54,11 +54,8 @@
   var hostSends = false;
   var awaitingHost = {};
   function hostSend(batch) {
-    if (!hostSends) {
-      return Promise.reject(
-        Object.assign(new Error('Sending needs the Patch app, up to date'), { status: 0 }),
-      );
-    }
+    // No status: the batch stays queued and goes when a surface says it can send.
+    if (!hostSends) return Promise.reject(new Error('Sending needs the Patch app, up to date'));
     return new Promise(function (resolve, reject) {
       awaitingHost[batch] = { resolve: resolve, reject: reject };
       window.parent.postMessage({ type: 'pad:send', id: slug, batch: batch }, '*');
@@ -68,8 +65,10 @@
     var d = e.data;
     if (e.source !== window.parent || !d) return;
     if (d.type === 'pad:host') {
+      var could = hostSends;
       hostSends = d.send === true;
       renderPanel();
+      if (hostSends && !could) queue.flush();
       return;
     }
     if (d.type !== 'pad:sent' || !awaitingHost[d.batch]) return;
@@ -95,11 +94,15 @@
           return {};
         })
         .then(function (d) {
-          if (!r.ok)
-            throw Object.assign(new Error(d.error || method + ' ' + path + ' → ' + r.status), {
-              status: r.status,
-            });
-          return d;
+          if (r.ok) return d;
+          var err = new Error(d.error || method + ' ' + path + ' → ' + r.status);
+          // This page's link has run out or been turned off: the surface holds the Pad's
+          // address now and loads it. No status, so what is queued waits for that page.
+          if (r.status === 401) {
+            window.parent.postMessage({ type: 'pad:relink', id: slug }, '*');
+            throw err;
+          }
+          throw Object.assign(err, { status: r.status });
         });
     });
   }

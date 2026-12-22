@@ -28,6 +28,7 @@ import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
 import {
   answerPadEditor,
+  usePadFrameUrl,
   padCopy,
   submitChange,
   useChatStore,
@@ -72,9 +73,23 @@ export default function PadScreen(): React.ReactElement {
   const [frameError, setFrameError] = React.useState<string | null>(null);
   const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
   const bridgeKey = React.useMemo(() => randomUUID(), []);
+  const { frameUrl, relink } = usePadFrameUrl(padId, copy.value?.frameUrl);
+  // Any frame in the WebView can post here, the design's included: what does
+  // not carry the bridge's key, in the bridge's shape, is not the editor's.
   const onEditorMessage = (e: WebViewMessageEvent): void => {
-    const said = JSON.parse(e.nativeEvent.data) as { key?: unknown; message?: unknown };
-    if (said.key !== bridgeKey) return;
+    let said: { key?: unknown; message?: unknown } | null;
+    try {
+      said = JSON.parse(e.nativeEvent.data) as typeof said;
+    } catch {
+      return;
+    }
+    if (typeof said !== 'object' || said?.key !== bridgeKey) return;
+    const message = said.message as { type?: unknown; id?: unknown } | null;
+    if (message?.type === 'pad:relink' && message.id === padId) {
+      relink();
+      void padCopy(padId).refresh();
+      return;
+    }
     void answerPadEditor(padId, said.message, api.sendPad)?.then((reply) =>
       webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(reply)},'*');true;`),
     );
@@ -260,7 +275,7 @@ export default function PadScreen(): React.ReactElement {
         <WebView
           testID="pad-webview"
           ref={webView}
-          source={{ uri: apiUrl(pad.frameUrl) }}
+          source={{ uri: apiUrl(frameUrl ?? pad.frameUrl) }}
           injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey)}
           injectedJavaScriptBeforeContentLoadedForMainFrameOnly
           onMessage={onEditorMessage}
