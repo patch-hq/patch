@@ -85,6 +85,10 @@ const TAKEN_BY: ReadonlySet<string> = new Set([
   'result',
 ]);
 
+/** The agent doing something (it spoke, called a tool, thought, or a notice for the chat came), as against housekeeping. */
+const doesWork = (env: SdkEnvelope): boolean =>
+  TAKEN_BY.has(env.type) || env.thinking !== undefined || env.content !== undefined;
+
 export class SessionTurns {
   private readonly registry: SessionRegistry;
   private readonly branches = new Map<string, BranchTurns>();
@@ -804,8 +808,10 @@ export class SessionTurns {
     for (const env of envelopes) {
       if (env.type === 'result' && env.sessionId !== undefined)
         this.registry.get(chatId, turns.branchId)?.continuesSession(env.sessionId);
-      // The agent speaking with nothing asked of it (a background task finished) is a turn of its own.
-      if (turns.loop === undefined && env.type !== 'result') this.beginUnprompted(chatId, turns);
+      // The agent doing something with nothing asked of it (a background task finished) is a turn of its own.
+      // Housekeeping (a command list reloaded) is not: no result would ever close the turn it opened.
+      if (turns.loop === undefined && env.type !== 'result' && doesWork(env))
+        this.beginUnprompted(chatId, turns);
       if (turns.loop !== undefined) await this.feed(turns, env);
     }
   }
