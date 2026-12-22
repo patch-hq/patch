@@ -463,7 +463,7 @@ Files is a tab of the bottom navigation. It is the same feature as web's (`14-de
 
 - Top level: a host chip (a sheet of hosts, places and a "Go to a folder" path box), search ("Find a file or a line"), Changed, Recent and Places. Places are Skills, Claude settings, the host's project folders, Home, Whole disk and the folders the user pinned.
 - A folder is a list screen, folders first and files with their size, with the path at the top and every segment tappable, `/` included. Back walks back the way the user came.
-- A file opens full screen in CodeMirror inside a WebView bundled with the app like the terminal's xterm, so nothing is fetched from the network. The header has back, the name, the folder, find (CodeMirror's search) and ⋯ (rename, delete); the status line shows Saved or the agent note. Autosave, conflict handling and the change view are web's; the change view's Undo button sits on its own row on a narrow screen.
+- A file opens full screen in CodeMirror inside a WebView bundled with the app like the terminal's xterm, so nothing is fetched from the network; the page is JavaScript inside the app's bundle, so it travels in an over-the-air update and needs no new APK. The header has back, the name, the folder, find (CodeMirror's search) and ⋯ (rename, delete); the status line shows Saved or the agent note. Autosave, conflict handling and the change view are web's; the change view's Undo button sits on its own row on a narrow screen.
 - In a chat, a file link, a card or an edit row opens the file at the change, and the chat header's folder button opens the chat's folder.
 
 ## Terminal
