@@ -1,20 +1,12 @@
 // The phone's over-the-air update as release files (scripts/build-mobile-update.mjs,
-// spec/11 § Mobile updates). What matters is that the app accepts it — signed by
-// the key its certificate names, every file pinned by hash — and that it names
-// the release, not any one server, so the same signed bytes serve everywhere.
+// spec/11 § Mobile updates). What matters is that the app accepts it — every file
+// pinned by hash — and that it names the release, not any one server, so the same
+// signed bytes serve everywhere.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, createHash, X509Certificate } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import {
-  buildManifest,
-  checkStamps,
-  contentId,
-  signManifest,
-  verifyManifest,
-  CERTIFICATE,
-  KEY_ID,
-} from './build-mobile-update.mjs';
+import { buildManifest, checkStamps, contentId } from './build-mobile-update.mjs';
 
 const FILES = {
   '_expo/static/js/android/entry-1.hbc': Buffer.from('BUNDLE 1.2.3 abc1234'),
@@ -86,19 +78,6 @@ test('the same code gets the same id, so a rebuild is not downloaded again', () 
   assert.notEqual(contentId(['a']), contentId(['b']));
 });
 
-test('a signature verifies against its key, and against nothing else', () => {
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const other = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
-  const body = JSON.stringify(build().manifest);
-  const signature = signManifest(body, pem);
-  assert.match(signature, new RegExp(`^sig="[A-Za-z0-9+/=]+", keyid="${KEY_ID}"$`));
-  assert.equal(verifyManifest(body, signature, publicKey), true);
-  assert.equal(verifyManifest(`${body} `, signature, publicKey), false);
-  assert.equal(verifyManifest(body, signature, other.publicKey), false);
-  assert.equal(verifyManifest(body, 'keyid="main"', publicKey), false);
-});
-
 test('refuses a bundle that does not carry this build’s stamps', () => {
   assert.deepEqual(
     checkStamps(FILES['_expo/static/js/android/entry-1.hbc'], {
@@ -130,7 +109,9 @@ test('refuses an export with no android bundle', () => {
 // The certificate in the app is the one every phone trusts: it must be a code
 // signing certificate, and must not expire under the phones carrying it.
 test('the committed certificate is a code-signing certificate valid for years', () => {
-  const cert = new X509Certificate(readFileSync(CERTIFICATE, 'utf8'));
+  const cert = new X509Certificate(
+    readFileSync(new URL('../apps/mobile/certs/certificate.pem', import.meta.url), 'utf8'),
+  );
   assert.ok(cert.keyUsage?.includes('1.3.6.1.5.5.7.3.3'), 'codeSigning extended key usage');
   const yearsLeft = (Date.parse(cert.validTo) - Date.now()) / (365 * 24 * 3600 * 1000);
   assert.ok(yearsLeft > 5, `certificate expires in ${yearsLeft.toFixed(1)} years`);

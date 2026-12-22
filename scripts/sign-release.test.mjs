@@ -7,7 +7,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
+import {
+  X509Certificate,
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  verify,
+} from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -204,6 +210,60 @@ async function refuses(r, args, why) {
   assert.throws(() => read(r, 'release.json'), /ENOENT/);
   assert.throws(() => read(r, 'release.json.sig'), /ENOENT/);
 }
+
+test('the phone update is signed with the key the app’s certificate names, or not at all', async () => {
+  const r = built();
+  const update = join(r.dir, 'mobile-update.json');
+  writeFileSync(update, JSON.stringify({ manifest: '{"id":"x"}' }));
+
+  await refuses(r, { ...r.args, updateKeyPath: undefined }, /PATCH_UPDATE_SIGNING_KEY is not set/);
+
+  // A certificate and its key, made for the test: the committed one's key is not here.
+  const certs = join(r.args.repoRoot, 'apps', 'mobile', 'certs');
+  mkdirSync(certs, { recursive: true });
+  const key = join(certs, 'key.pem');
+  execFileSync(
+    'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=t',
+      '-keyout',
+      key,
+      '-out',
+      join(certs, 'certificate.pem'),
+    ],
+    { stdio: 'ignore' },
+  );
+  const other = join(certs, 'other.pem');
+  writeFileSync(
+    other,
+    generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
+      type: 'pkcs8',
+      format: 'pem',
+    }),
+  );
+  await refuses(r, { ...r.args, updateKeyPath: other }, /does not match apps\/mobile\/certs/);
+
+  await signRelease({ ...r.args, updateKeyPath: key });
+  const signed = JSON.parse(readFileSync(update, 'utf8'));
+  const sig = /^sig="([^"]+)", keyid="main"$/.exec(signed.signature)[1];
+  const certificate = new X509Certificate(readFileSync(join(certs, 'certificate.pem'), 'utf8'));
+  assert.ok(
+    verify(
+      'sha256',
+      Buffer.from(signed.manifest),
+      certificate.publicKey,
+      Buffer.from(sig, 'base64'),
+    ),
+  );
+});
 
 test('nothing is signed without both keys', async () => {
   const r = built();

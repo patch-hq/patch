@@ -8,6 +8,8 @@
 //   node scripts/sign-release.mjs <assets-dir> --version 1.1.42 --git-sha abc1234 [--rehearsal]
 //
 //   PATCH_RELEASE_SIGNING_KEY    path to the project release key (Ed25519, PKCS8 PEM)
+//   PATCH_UPDATE_SIGNING_KEY     path to the phone's update key (RSA, PEM), whose certificate
+//                                the app carries
 //   PATCH_ARTIFACT_SIGNING_KEY   path to the key hosts from before release.json verify
 //                                their artifact against (a base64url 32-byte seed)
 //
@@ -15,8 +17,22 @@
 // `sig`/`signingPublicKey` fields of each host-latest-<target>.json and a `.sig` beside
 // each host tarball. Any signature that cannot be made stops the release.
 
-import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
-import { createReadStream, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  X509Certificate,
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  sign,
+  verify,
+} from 'node:crypto';
+import {
+  createReadStream,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -153,6 +169,26 @@ async function signHostManifests(dir, key, version) {
   return hosts;
 }
 
+/**
+ * Sign the phone's over-the-air manifest, as `expo-updates` checks it: RSA-SHA256 over its
+ * exact bytes, under the key id in the app's `codeSigningMetadata`.
+ */
+function signMobileUpdate(path, keyPath, certificate) {
+  if (!keyPath)
+    throw new Error('PATCH_UPDATE_SIGNING_KEY is not set: the phone update cannot be signed');
+  const update = JSON.parse(readFileSync(path, 'utf8'));
+  const body = Buffer.from(update.manifest);
+  const signature = sign('sha256', body, createPrivateKey(readFileSync(keyPath, 'utf8')));
+  if (!verify('sha256', body, new X509Certificate(certificate).publicKey, signature)) {
+    throw new Error(
+      'PATCH_UPDATE_SIGNING_KEY does not match apps/mobile/certs/certificate.pem: ' +
+        'every installed app would refuse this update',
+    );
+  }
+  update.signature = `sig="${signature.toString('base64')}", keyid="main"`;
+  writeFileSync(path, `${JSON.stringify(update, null, 2)}\n`);
+}
+
 /** One entry to a line, so the install scripts can read a file's digest with awk. */
 function render(manifest) {
   const block = (entries) =>
@@ -177,6 +213,7 @@ export async function signRelease({
   gitSha,
   releaseKeyPath,
   artifactKeyPath,
+  updateKeyPath,
   builtAt,
   rehearsal = false,
   repoRoot = REPO_ROOT,
@@ -199,6 +236,12 @@ export async function signRelease({
     artifactKey(artifactKeyPath, artifactPublicKey),
     version,
   );
+
+  const update = join(dir, 'mobile-update.json');
+  if (existsSync(update)) {
+    const certificate = join(repoRoot, 'apps', 'mobile', 'certs', 'certificate.pem');
+    signMobileUpdate(update, updateKeyPath, readFileSync(certificate, 'utf8'));
+  }
 
   const files = {};
   for (const name of readdirSync(dir).sort()) {
@@ -234,6 +277,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       rehearsal: rest.includes('--rehearsal'),
       releaseKeyPath: process.env.PATCH_RELEASE_SIGNING_KEY,
       artifactKeyPath: process.env.PATCH_ARTIFACT_SIGNING_KEY,
+      updateKeyPath: process.env.PATCH_UPDATE_SIGNING_KEY,
     });
     process.stdout.write(
       `sign-release: ${done.files} files and ${done.hosts} host builds signed as ${arg('--version')}\n`,
