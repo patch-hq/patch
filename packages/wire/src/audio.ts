@@ -1821,6 +1821,10 @@ export const SHARED_DEVICE_ACCESS_LINE = {
   guests: 'Guests only: turn this on, or set up your voice under Who is speaking',
 } as const;
 
+/** Why a screen that does not trust everyone will not make a one-way call. */
+export const ONE_WAY_UNTRUSTED =
+  'A one-way call sends what it hears, and this screen cannot tell who is speaking. Turn on Trust everyone for it in Patch settings.';
+
 // ── The self-preview on a call (spec/07 § Video on a call) ──────────────────
 // A small window that floats over the conversation. Web, desktop and the phone
 // all size it and snap it to a corner with these, so they cannot drift apart.

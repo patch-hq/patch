@@ -68,7 +68,7 @@ export const SETTINGS_PAGES: readonly SettingsPage<SettingId>[] = [
     title: 'Tools (MCP)',
     group: 'Setup',
     intro: "Outside tools every chat gets on any host, beside Patch's own.",
-    sections: [{ entries: ['mcp-builtin', 'mcp-servers'] }],
+    sections: [{ entries: ['mcp-builtin', 'mcp-servers', 'mcp-claude'] }],
   },
   {
     id: 'notifications',

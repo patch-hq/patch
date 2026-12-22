@@ -31,7 +31,12 @@ export interface DictationHooks {
  * rejects when it is refused. An engine this page cannot run is refused by name,
  * never read by another one.
  */
-export async function startDictation(chatId: string, hooks: DictationHooks): Promise<Dictation> {
+export async function startDictation(
+  chatId: string,
+  hooks: DictationHooks,
+  /** A recording already running, whose audio so far is part of this dictation. */
+  running?: VoiceRecording,
+): Promise<Dictation> {
   const engine = ownDictationEngine(requirePreferences());
   if (engine === 'local') {
     throw new Error(
@@ -43,7 +48,7 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
       `Dictation is set to ${engine}, which this version of the app does not know. Update the app to use it.`,
     );
   }
-  const rec: VoiceRecording = await startRecording();
+  const rec: VoiceRecording = running ?? (await startRecording());
   const streaming = STREAMING.includes(engine);
   const preview = startDictationPreview(chatId, {
     onPartial: hooks.onPartial,
@@ -71,7 +76,7 @@ export async function startDictation(chatId: string, hooks: DictationHooks): Pro
 }
 
 /** Put dictated words into the chat as a message. Empty words are an error, not a send. */
-export function sendDictation(chatId: string, text: string): void {
+export function sendDictation(chatId: string, text: string, extra: { spoken?: true } = {}): void {
   if (text === '') throw new Error('Nothing was heard, so nothing was sent.');
-  void sendMessage(chatId, text, []);
+  void sendMessage(chatId, text, [], extra);
 }

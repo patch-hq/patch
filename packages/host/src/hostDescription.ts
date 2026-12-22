@@ -12,7 +12,6 @@ import type { AcpRegistry } from './acpRegistry.js';
 import type { ClaudeAccounts } from './accounts/claudeAccounts.js';
 import type { Daemon } from './chatRunner.js';
 import type { ClaudeProvision } from './claudeProvision.js';
-import { unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
 import { CODEX_BACKEND_ID, type CodexAccounts } from './codexAccounts.js';
 import type { ComponentManager } from './components.js';
 import type { ProviderLimits } from './audio/providerLimits.js';
@@ -47,7 +46,7 @@ export interface HostDescriptionParts {
   hostEnv: Pick<HostEnv, 'state'>;
   /** Whether the agent sandbox works; undefined until the first check has answered. */
   sandbox: () => SandboxState | undefined;
-  harness: Pick<Harness, 'mcpTools'>;
+  harness: { mcpTools: Harness['mcpTools']; claudeMcp: Pick<Harness['claudeMcp'], 'entries'> };
   speech: () => Speech | undefined;
   voiceLocal: () => ReturnType<typeof buildHostDescription>['voiceLocal'];
   voiceCatalog: Pick<VoiceCatalogStore, 'snapshot'>;
@@ -135,7 +134,7 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
       toolPromptDefaults: patchToolDescriptions(),
       ...(settings.harnessSkills !== undefined ? { harnessSkills: settings.harnessSkills } : {}),
       harnessMemoryEnabled: settings.harnessMemoryEnabled,
-      unsupportedMcpEntries: unsupportedClaudeMcpEntries(),
+      claudeMcp: p.harness.claudeMcp.entries(),
       keepAwakeOnAc: settings.keepAwakeOnAc,
       mcpTools: p.harness.mcpTools(),
     });

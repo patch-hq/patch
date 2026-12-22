@@ -30,6 +30,7 @@ import type {
   HostBackend,
   HostComponent,
   McpServerTools,
+  ClaudeMcpEntry,
 } from '@patch/wire';
 import type { SdkPermissionMode } from './chatState.js';
 
@@ -119,8 +120,8 @@ export interface HostDescriptionInput {
   harnessSkills?: string[] | 'all' | undefined;
   /** Whether Claude Code's own persistent memory is enabled on this host. */
   harnessMemoryEnabled: boolean;
-  /** Entries in Claude's own config this host cannot load, with why (Settings → MCP). */
-  unsupportedMcpEntries: { name: string; reason: string }[];
+  /** The MCP servers in Claude Code's config, with this host's switch for each. */
+  claudeMcp: ClaudeMcpEntry[];
   /** Whether the host holds system sleep off on AC power (Settings → Hosts). */
   keepAwakeOnAc: boolean;
   /** The tools each MCP server offered when last read, by server name. */
@@ -202,7 +203,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
       : {}),
     ...(input.harnessSkills !== undefined ? { harnessSkills: input.harnessSkills } : {}),
     harnessMemoryEnabled: input.harnessMemoryEnabled,
-    unsupportedMcpEntries: input.unsupportedMcpEntries,
+    claudeMcp: input.claudeMcp,
     keepAwakeOnAc: input.keepAwakeOnAc,
     mcpTools: input.mcpTools,
     // Present, even empty, says this host runs Claude on Amazon Bedrock accounts.

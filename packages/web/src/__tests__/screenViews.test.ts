@@ -1,7 +1,7 @@
 // The display page's call and dictation layouts (spec/16 § Screens), built without a browser.
 
 import { describe, it, expect, vi } from 'vitest';
-import { callView, chatView, formatClock } from '../screen/views.js';
+import { callView, chatView, formatClock, type ChatProps } from '../screen/views.js';
 import { type ChatRow } from '@patch/client';
 
 const row = {
@@ -52,7 +52,7 @@ describe('callView', () => {
     });
     expect(v.root.querySelector('.top .nm')?.textContent).toBe('Patch · Manager · Reconnecting…');
     expect(v.root.querySelector('.top .cs')).toBeNull();
-    expect(v.root.querySelector('.dock button')?.textContent).toBe('Unmute');
+    expect(v.root.querySelector('.dock button')?.getAttribute('aria-label')).toBe('Unmute');
   });
   it('writes minutes and seconds', () => {
     expect(formatClock(65_000)).toBe('01:05');
@@ -60,45 +60,70 @@ describe('callView', () => {
 });
 
 describe('chatView', () => {
-  const base = { row, items: [], status: null, back: () => {}, call: () => {}, dictate: () => {} };
-  it('offers Call this chat and Dictate when idle', () => {
-    const call = vi.fn();
-    const dictate = vi.fn();
-    const v = chatView({ ...base, dictation: null, call, dictate });
-    const [c, d] = [...v.root.querySelectorAll('.acts button')] as HTMLButtonElement[];
-    expect(c!.textContent).toBe('Call this chat');
-    expect(d!.textContent).toBe('Dictate');
-    c!.click();
-    d!.click();
-    expect(call).toHaveBeenCalledOnce();
-    expect(dictate).toHaveBeenCalledOnce();
+  const nothing = (): void => {};
+  const idle = { kind: 'idle' as const, call: nothing, oneWay: nothing, dictate: nothing };
+  const base: ChatProps = {
+    row,
+    items: [],
+    status: null,
+    page: null,
+    foot: idle,
+    back: nothing,
+    toPage: nothing,
+    earlier: nothing,
+  };
+  const press = (root: HTMLElement, name: string): void =>
+    ([...root.querySelectorAll('.acts button')] as HTMLButtonElement[])
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!
+      .click();
+
+  it('offers a call, a one-way call and Dictate when idle', () => {
+    const [call, oneWay, dictate] = [vi.fn(), vi.fn(), vi.fn()];
+    const v = chatView({ ...base, foot: { kind: 'idle', call, oneWay, dictate } });
+    press(v.root, 'Call');
+    press(v.root, 'One-way call');
+    press(v.root, 'Dictate');
+    for (const f of [call, oneWay, dictate]) expect(f).toHaveBeenCalledOnce();
   });
   it('shows the live words with Cancel and Send while dictating; Send waits while transcribing', () => {
     const cancel = vi.fn();
     const send = vi.fn();
-    const live = chatView({
-      ...base,
-      dictation: { words: 'Merge it', status: 'listening', elapsedMs: (n) => n, cancel, send },
-    });
-    live.tick?.(8000);
-    expect(live.root.querySelector('.dict .w')?.textContent).toBe('Merge it');
-    expect(live.root.querySelector('.dict .tp')?.textContent).toContain('Listening');
-    expect(live.root.querySelector('.dict .num')?.textContent).toBe('0:08');
-    const buttons = [...live.root.querySelectorAll('.acts button')] as HTMLButtonElement[];
-    buttons.find((b) => b.textContent === 'Cancel')!.click();
-    buttons.find((b) => b.textContent === 'Send')!.click();
+    const foot = {
+      kind: 'dictating' as const,
+      words: 'Merge it',
+      status: 'listening' as const,
+      elapsedMs: (n: number) => n,
+      cancel,
+      send,
+    };
+    const v = chatView({ ...base, foot });
+    v.tick?.(8000);
+    expect(v.root.querySelector('.dict .w')?.textContent).toBe('Merge it');
+    expect(v.root.querySelector('.dict .tp')?.textContent).toContain('Listening');
+    expect(v.root.querySelector('.dict .num')?.textContent).toBe('0:08');
+    press(v.root, 'Cancel');
+    press(v.root, 'Send');
     expect(cancel).toHaveBeenCalledOnce();
     expect(send).toHaveBeenCalledOnce();
 
-    const busy = chatView({
+    v.sync({ ...base, foot: { ...foot, status: 'transcribing' } });
+    expect(v.root.querySelector('.dict .tp')?.textContent).toContain('Transcribing');
+    expect(v.root.querySelector<HTMLButtonElement>('.acts .pri')!.disabled).toBe(true);
+  });
+  it('grows a message in place and puts earlier ones above it', () => {
+    const v = chatView({ ...base, items: [{ key: '5', kind: 'agent', text: 'Rest' }] });
+    const node = v.root.querySelector('.m.ag');
+    v.sync({
       ...base,
-      dictation: { words: 'Merge it', status: 'transcribing', elapsedMs: () => 0, cancel, send },
+      items: [
+        { key: '4', kind: 'me', text: 'And then?' },
+        { key: '5', kind: 'agent', text: 'Rest it' },
+      ],
     });
-    expect(busy.root.querySelector('.dict .tp')?.textContent).toContain('Transcribing');
-    expect(
-      ([...busy.root.querySelectorAll('.acts button')] as HTMLButtonElement[]).find(
-        (b) => b.textContent === 'Send',
-      )!.disabled,
-    ).toBe(true);
+    expect([...v.root.querySelectorAll('.m')].map((m) => m.textContent)).toEqual([
+      'And then?',
+      'Rest it',
+    ]);
+    expect(v.root.querySelector('.m.ag')).toBe(node);
   });
 });

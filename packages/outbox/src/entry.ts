@@ -32,6 +32,8 @@ export interface OutboxTurn {
   afterTurn?: boolean;
   /** The MCP app that asked for this message; absent for what the person typed. */
   fromApp?: McpAppRef;
+  /** Heard by an open microphone and sent with no press: a screen's one-way call. */
+  spoken?: true;
   /** Once sent, ask the host to run this turn now instead of after the running one. */
   interrupt?: boolean;
   /** The new-chat draft the files were attached to; they move to the chat first. */
@@ -90,10 +92,14 @@ export const expiresAt = (entry: QueueEntry): number =>
 export const isExpired = (entry: QueueEntry, now: number): boolean =>
   entry.attempts === 0 && now >= expiresAt(entry);
 
+/** Every file is served under the turn's chat: uploaded, and moved off its new-chat draft. */
+export const filesOnChat = (entry: OutboxEntry): boolean =>
+  entry.promoted && entry.files.every((f) => f.ref);
+
 export function phaseOf(entry: QueueEntry, now = Date.now()): OutboxPhase {
   if (entry.failure || isExpired(entry, now)) return 'notSent';
   if (entry.kind === 'change') return 'sending';
-  if (!entry.promoted || entry.files.some((f) => !f.ref)) return 'uploading';
+  if (!filesOnChat(entry)) return 'uploading';
   return entry.held ? 'held' : 'sending';
 }
 
@@ -172,5 +178,6 @@ export function chatInputEvent(entry: OutboxEntry): ChatInputEvent {
     ...(entry.retryOfSeq !== undefined ? { retryOfSeq: entry.retryOfSeq } : {}),
     ...(entry.afterTurn ? { afterTurn: true } : {}),
     ...(entry.fromApp ? { fromApp: entry.fromApp } : {}),
+    ...(entry.spoken ? { spoken: true as const } : {}),
   };
 }
