@@ -89,9 +89,15 @@ export class ChatDecisions {
 
   constructor(private readonly host: ChatDecisionsHost) {}
 
-  /** Whether the chat has a card still waiting on the user. */
-  hasOpenCard(chatId: string): boolean {
-    return hasOpenDecisions(this.host.chatState.require(chatId));
+  /** Whether the chat has a card still waiting on the user, other than `except`. */
+  hasOpenCard(chatId: string, except?: string): boolean {
+    return openDecisions(this.host.chatState.require(chatId)).some((d) => d.id !== except);
+  }
+
+  /** Take back a card Patch itself posted, with no line in the transcript; one already settled is left. */
+  retract(chatId: string, id: string): void {
+    const state = this.host.chatState.require(chatId);
+    if (openDecisions(state).some((d) => d.id === id)) this.mark(chatId, state, id, 'withdrawn');
   }
 
   /** A question declared before questions were cards becomes the same thing as one, so it keeps asking after the upgrade. */

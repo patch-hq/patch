@@ -116,6 +116,18 @@ Standing rules the user gave mid-chat ("plan first", "ask before X") are checkpo
       'Nothing for the agent to do now: the work is waiting on something set up outside this chat (a wake, a watch, an agent, a build). Say what it is waiting for.',
   }),
   judge({
+    id: 'goal.verdict.needs-you',
+    title: 'Verdict: needs the user',
+    default:
+      'Nothing for the agent to do until the user acts: what is left is something only they can do, decide or approve. List each thing in asks.',
+  }),
+  judge({
+    id: 'goal.verdict.asks',
+    title: 'Verdict tool: what the user must do',
+    default:
+      'needs_you only: what the user must do, one short line each, clear to someone who has not read the chat.',
+  }),
+  judge({
     id: 'goal.judge.budget',
     title: 'Judge: its reading allowance is used up',
     default: 'You have read as much of this chat as one check allows. Rule on what you have.',

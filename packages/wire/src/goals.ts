@@ -129,6 +129,8 @@ export const GoalLineFields = z
     told: z.string().optional(),
     /** `checked`: what the check decided, and its message to the agent (not complete) or on what it waits (waiting). */
     verdict: GoalVerdict.optional(),
+    /** `checked`, waiting: it is the user the goal waits for. */
+    needsUser: z.literal(true).optional(),
     message: z.string().optional(),
     /** `checked`, `met`: the judge chat to open. */
     judgeChatId: id.optional(),

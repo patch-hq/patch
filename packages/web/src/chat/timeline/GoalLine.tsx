@@ -58,7 +58,9 @@ export function GoalLine({ line, format }: GoalLineProps): JSX.Element {
   const text = view.body && 'text' in view.body ? view.body.text : '';
   return (
     <div className="goal-check-line" data-testid="goal-check" data-verdict={line.verdict}>
-      <span className={`goal-lab${view.tone === 'bad' ? ' bad' : ''}`}>{view.label}</span>
+      <span className={`goal-lab${view.tone === 'bad' ? ' bad' : line.needsUser ? ' you' : ''}`}>
+        {view.label}
+      </span>
       <span>{line.verdict === 'not_complete' ? <q>“{text}”</q> : text}</span>
       {line.judgeChatId ? (
         <button

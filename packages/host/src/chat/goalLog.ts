@@ -40,11 +40,17 @@ export class GoalLog {
     verdict: GoalVerdict,
     judgeChatId: string,
     message?: string,
+    needsUser = false,
   ): void {
     this.record(
       chatId,
       where,
-      { verdict, judgeChatId, ...(message !== undefined ? { message } : {}) },
+      {
+        verdict,
+        judgeChatId,
+        ...(message !== undefined ? { message } : {}),
+        ...(needsUser ? { needsUser } : {}),
+      },
       message ?? verdict,
     );
   }

@@ -870,6 +870,7 @@
     "chat.message:line|type=goal.last.elapsedMs": {"kind":"number"},
     "chat.message:line|type=goal.last.goals": {"kind":"number"},
     "chat.message:line|type=goal.message": {"kind":"string","optional":true},
+    "chat.message:line|type=goal.needsUser": {"kind":"literal:true","optional":true},
     "chat.message:line|type=goal.reason": {"kind":"string","optional":true},
     "chat.message:line|type=goal.title": {"kind":"string"},
     "chat.message:line|type=goal.told": {"kind":"string","optional":true},

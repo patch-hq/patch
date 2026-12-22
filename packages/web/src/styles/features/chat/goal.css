@@ -95,7 +95,8 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.goal-state.you {
+.goal-state.you,
+.goal-lab.you {
   background: var(--permission-tint);
   color: var(--permission);
 }

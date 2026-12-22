@@ -6,7 +6,12 @@ import { prompts, type PromptStore } from './promptStore.js';
 /** The in-process tool server the judge's verdict is offered through. */
 export const JUDGE_SERVER = 'goaljudge';
 
-const OUTCOMES: readonly Verdict['outcome'][] = ['complete', 'not_complete', 'waiting'];
+const OUTCOMES: readonly Verdict['outcome'][] = [
+  'complete',
+  'not_complete',
+  'waiting',
+  'needs_you',
+];
 const MARKS: readonly GoalMark[] = ['open', 'done'];
 
 type Parsed = { ok: Verdict } | { problem: string };
@@ -28,11 +33,16 @@ export function parseVerdict(args: unknown): Parsed {
     if (typeof i['note'] !== 'string') return { problem: `items[${at}] has no note` };
     items.push({ id: i['id'], mark: i['mark'] as GoalMark, note: i['note'] });
   }
+  const asks = o['asks'] ?? [];
+  if (!Array.isArray(asks) || asks.some((a) => typeof a !== 'string' || a.trim() === '')) {
+    return { problem: 'asks must be a list of non-empty lines' };
+  }
   return {
     ok: {
       outcome: o['outcome'] as Verdict['outcome'],
       ...(typeof o['message'] === 'string' ? { message: o['message'] } : {}),
       items,
+      ...(asks.length > 0 ? { asks: (asks as string[]).map((a) => a.trim()) } : {}),
     },
   };
 }
@@ -55,12 +65,18 @@ export function verdictTool(
             `complete: ${store.text('goal.verdict.met')}`,
             `not_complete: ${store.text('goal.verdict.not-met')}`,
             `waiting: ${store.text('goal.verdict.waiting')}`,
+            `needs_you: ${store.text('goal.verdict.needs-you')}`,
           ].join('\n'),
         },
         message: {
           type: 'string',
           description:
             'What the agent still lacks (not_complete), or what the check waits for (waiting). Omit for complete.',
+        },
+        asks: {
+          type: 'array',
+          description: store.text('goal.verdict.asks'),
+          items: { type: 'string' },
         },
         items: {
           type: 'array',
