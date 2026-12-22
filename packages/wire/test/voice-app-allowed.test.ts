@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  VOICE_APP_ALLOWED,
-  isVoiceAppAddress,
-  voiceAppMaySend,
-  voiceAppView,
-} from '../src/voice-app-allowed.js';
+import { isVoiceAppAddress, voiceAppMaySend, voiceAppView } from '../src/voice-app-allowed.js';
 
 describe('VOICE_APP_ALLOWED frames', () => {
   it('allows calls, presence and following a chat', () => {
