@@ -452,7 +452,7 @@ describe('Settings → Tools: tools for the voice', () => {
 });
 
 describe('Settings → Tools: a host with a problem', () => {
-  it('names a host that could not run a server, and only then', async () => {
+  it("says on the server's row why a host could not read it, naming the host when another could", async () => {
     reportServers([{ ...PLAYWRIGHT, voice: true }]);
     reportHost('d1', {
       hostName: 'mac',
@@ -463,20 +463,39 @@ describe('Settings → Tools: a host with a problem', () => {
       mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
     await openPage();
-    expect(screen.getByTestId('mcp-problem-playwright')).toHaveTextContent(
-      "Can't start: npx isn't installed",
+    expect(screen.getByTestId('mcp-server-playwright-problem')).toHaveTextContent(
+      "Can't start: npx isn't installed (on hetzner)",
     );
-    expect(screen.getByTestId('mcp-server-playwright-summary')).toHaveTextContent('1 tool');
+    fireEvent.click(
+      within(screen.getByTestId('mcp-server-playwright')).getByRole('button', {
+        name: /playwright/,
+      }),
+    );
+    expect(screen.getByTestId('mcp-editor-read-problem')).toHaveTextContent('(on hetzner)');
+    expect(screen.getByTestId('mcp-editor-remove')).toBeInTheDocument();
   });
 
-  it('shows no host line while every host runs everything', async () => {
+  it('says the problem plainly when no host could read it', async () => {
+    reportServers([{ ...PLAYWRIGHT, voice: true }]);
+    reportHost('d1', {
+      hostName: 'mac',
+      mcpTools: { playwright: { error: 'Refused its token. Open it and paste a new one' } },
+    });
+    await openPage();
+    expect(screen.getByTestId('mcp-server-playwright-problem')).toHaveTextContent(
+      /^Refused its token. Open it and paste a new one$/,
+    );
+    expect(screen.queryByTestId('mcp-problems')).toBeNull();
+  });
+
+  it('shows no problem while every host runs everything', async () => {
     reportServers([PLAYWRIGHT]);
     reportHost('d1', {
       hostName: 'mac',
       mcpTools: { playwright: { tools: [{ name: 'click', description: 'Click' }] } },
     });
     await openPage();
-    expect(screen.queryByTestId('mcp-problems')).toBeNull();
+    expect(screen.queryByTestId('mcp-server-playwright-problem')).toBeNull();
   });
 });
 

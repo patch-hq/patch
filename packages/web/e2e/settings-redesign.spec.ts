@@ -450,15 +450,13 @@ test.describe('Settings — behaviour', () => {
     expect(await wsSent(page)).toEqual([]);
   });
 
-  test('MCP: a host that cannot run a server is named as a problem, never as a tab', async ({
-    page,
-  }) => {
+  test('MCP: why a server cannot be read is said on its row, never as a tab', async ({ page }) => {
     server = await stubSettingsApi(page, { preferences: { harnessMcpServers: [PLAYWRIGHT_MCP] } });
     await page.goto(settingsUrl('mcp'));
     await reportHost(page, {
       mcpTools: { playwright: { error: "Can't start: npx isn't installed" } },
     });
-    await expect(page.getByTestId('mcp-problem-playwright')).toContainText(
+    await expect(page.getByTestId('mcp-server-playwright-problem')).toContainText(
       "Can't start: npx isn't installed",
     );
     await expect(page.getByTestId('settings-host-switch')).toHaveCount(0);

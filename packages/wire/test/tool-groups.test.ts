@@ -3,6 +3,7 @@ import {
   McpServerConfig,
   mcpServerSummary,
   mcpToolsAcrossHosts,
+  mcpServerProblem,
   voiceToolCount,
   toolGroupOf,
   TOOL_GROUPS,
@@ -76,7 +77,7 @@ describe('voice tool switches', () => {
   });
   it('says why a server has no tools', () => {
     expect(mcpServerSummary({ ...server, voice: false }, read)).toBe('Voice off');
-    expect(mcpServerSummary(server, { error: 'refused' })).toBe('');
+    expect(mcpServerSummary(server, { failure: { error: 'Refused', hosts: ['a'] } })).toBe('');
   });
   it('counts what the voice has', () => {
     const base = voiceToolCount([], [], {});
@@ -153,23 +154,26 @@ describe('the Screens group', () => {
 
 describe('mcpToolsAcrossHosts', () => {
   const ok = { tools: [{ name: 'click', description: 'Click' }] };
-  it('takes the first reading that got the tools, and names each host that could not run a server', () => {
-    const { read, problems } = mcpToolsAcrossHosts([
+  it('takes the tools from the first host that got them, and names the hosts that could not when another could', () => {
+    const readings = mcpToolsAcrossHosts([
       { label: 'a', mcpTools: { x: { error: 'no npx' } } },
       { label: 'b', mcpTools: { x: ok } },
-      { label: 'c' },
+      { label: 'c', mcpTools: { x: { error: 'no npx' } } },
+      { label: 'd' },
     ]);
-    expect(read['x']).toEqual(ok);
-    expect(problems).toEqual([{ host: 'a', name: 'x', error: 'no npx' }]);
+    expect(readings['x']).toEqual({
+      tools: ok.tools,
+      failure: { error: 'no npx', hosts: ['a', 'c'] },
+    });
+    expect(mcpServerProblem(readings['x'])).toBe('no npx (on a, c)');
   });
 
-  it('keeps the error when no host got the tools, and has no problems when all did', () => {
+  it('says the problem plainly when no host got the tools, and has none when all did', () => {
+    const failed = mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { error: 'e' } } }]);
+    expect(mcpServerProblem(failed['x'])).toBe('e');
     expect(
-      mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { error: 'e' } } }]).read['x'],
-    ).toEqual({
-      error: 'e',
-    });
-    expect(mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: ok } }]).problems).toEqual([]);
+      mcpServerProblem(mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: ok } }])['x']),
+    ).toBeNull();
   });
 });
 

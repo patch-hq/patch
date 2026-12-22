@@ -71,12 +71,9 @@ export function mcpHttpHeaders(
   const shared = oauthCredentials[spec.url];
   if (shared === undefined) return {};
   if (shared.expiresAt !== undefined && shared.expiresAt <= Date.now()) {
-    // Only a person signing in again changes this, so it is never tried again.
-    throw new TurnFailedError(
+    throw new McpCredentialError(
       `MCP server "${spec.name}": its sign-in has expired and could not be renewed; sign in again (Settings → MCP)`,
-      undefined,
-      false,
-      true,
+      'Sign-in expired. Sign in again',
     );
   }
   return { Authorization: `Bearer ${shared.accessToken}` };
@@ -156,13 +153,26 @@ const isRefusedCredential = (err: unknown): boolean =>
   err instanceof UnauthorizedError ||
   (err instanceof StreamableHTTPError && (err.code === 401 || err.code === 403));
 
-function rejectionOf(spec: Extract<McpServerConfig, { url: string }>): TurnFailedError {
-  const remedy = tokens[spec.url] !== undefined ? 'give it a new token' : 'sign in to it again';
-  return new TurnFailedError(
-    `MCP server "${spec.name}" refused its credentials and is not being retried; ${remedy} (Settings → MCP)`,
-    undefined,
-    false,
-    true,
+/**
+ * A server's credential is refused or expired: only a person giving it a new one changes that, so
+ * it is never tried again. `settingsText` is what Settings shows on the server's row.
+ */
+export class McpCredentialError extends TurnFailedError {
+  constructor(
+    message: string,
+    readonly settingsText: string,
+  ) {
+    super(message, undefined, false, true);
+  }
+}
+
+function rejectionOf(spec: Extract<McpServerConfig, { url: string }>): McpCredentialError {
+  const tokened = tokens[spec.url] !== undefined;
+  return new McpCredentialError(
+    `MCP server "${spec.name}" refused its credentials and is not being retried; ${tokened ? 'give it a new token' : 'sign in to it again'} (Settings → MCP)`,
+    tokened
+      ? 'Refused its token. Open it and paste a new one'
+      : 'Refused its sign-in. Sign in again',
   );
 }
 
