@@ -1,6 +1,6 @@
-// A folder's ⋯ menu: new file, new folder, and keeping it in Places (spec/15 § Files).
+// A folder's ⋯ menu: new file, new folder, and keeping it in Favourites (spec/15 § Files).
 
-import { api, setPinned, usePins } from '@patch/client';
+import { api, setFavourite, useFavourites } from '@patch/client';
 import React from 'react';
 import { MoreHorizontal } from 'lucide-react-native';
 import { AnchoredMenu } from '../AnchoredMenu';
@@ -23,7 +23,7 @@ export function FolderMenu({
 }): React.ReactElement {
   const colors = useTheme();
   const [step, setStep] = React.useState<Step>(null);
-  const pinned = usePins(hostId).includes(path);
+  const favourite = useFavourites(hostId, 'dir').includes(path);
   return (
     <>
       <HeaderButton
@@ -38,16 +38,16 @@ export function FolderMenu({
           { id: 'file', label: 'New file', testID: 'folder-menu-file' },
           { id: 'folder', label: 'New folder', testID: 'folder-menu-folder' },
           {
-            id: 'pin',
-            label: pinned ? 'Remove from places' : 'Add to places',
-            testID: 'folder-menu-pin',
+            id: 'favourite',
+            label: favourite ? 'Remove from favourites' : 'Add to favourites',
+            testID: 'folder-menu-favourite',
           },
         ]}
         onSelect={(id) => {
-          if (id === 'pin') {
+          if (id === 'favourite') {
             setStep(null);
-            setPinned(hostId, path, !pinned).catch((err: unknown) =>
-              useUiStore.getState().pushNotice('Places not saved', String(err)),
+            setFavourite(hostId, path, 'dir', !favourite).catch((err: unknown) =>
+              useUiStore.getState().pushNotice('Favourites not saved', String(err)),
             );
           } else setStep(id === 'file' ? 'file' : 'folder');
         }}

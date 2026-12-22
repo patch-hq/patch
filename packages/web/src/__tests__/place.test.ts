@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { commit } from '../model/commit.js';
+import { commit, go } from '../model/commit.js';
+import { violation } from '../model/invariants.js';
+import { decodeLayout, encodeLayout } from '../layout/persist.js';
 import { place, type Intent } from '../model/place.js';
 import {
   focusedGroup,
@@ -206,5 +208,123 @@ describe('drops', () => {
   it('window changes nothing', () => {
     const l = two();
     expect(place(l, chat('z'), 'window')).toBe(l);
+  });
+});
+
+describe('files stay with the group', () => {
+  const file = (path: string): Ref => ({ kind: 'file', hostId: 'h', path });
+  const back = (l: Layout): Layout => commit(go(l, -1), false);
+  const refs = (l: Layout) => focusedWorkspace(l).tabs.map((t) => t.ref);
+  /** One group on chat a, which has a view of its own open. */
+  const one = (): Layout => layout(group('g1', 'wa'), 'g1', ws('wa', [chat('a'), view('a', '/x')]));
+  const sound = (l: Layout): Layout => {
+    expect(violation(l)).toBeUndefined();
+    expect(violation(decodeLayout(JSON.parse(encodeLayout(l))))).toBeUndefined();
+    return l;
+  };
+
+  it('a file opens beside the chat in its row', () => {
+    const out = sound(run(one(), file('/1'), 'open'));
+    expect(focusedSubject(out)).toEqual(chat('a'));
+    expect(focusedRef(out)).toEqual(file('/1'));
+    expect(refs(out)).toEqual([chat('a'), file('/1'), view('a', '/x')]);
+  });
+
+  it('another file reuses the file tab, from the chat tab too', () => {
+    let l = run(run(one(), file('/1'), 'open'), chat('a'), 'open', 3);
+    expect(focusedRef(l)).toEqual(chat('a'));
+    l = sound(run(l, file('/2'), 'open'));
+    expect(refs(l)).toEqual([chat('a'), file('/2'), view('a', '/x')]);
+    expect(focusedRef(l)).toEqual(file('/2'));
+  });
+
+  it('a file tab with unsaved edits is not reused', () => {
+    const l = run(one(), file('/1'), 'open');
+    const w = focusedWorkspace(l);
+    const tabs = w.tabs.map((t) => (t.id === w.activeId ? { ...t, dirty: true } : t));
+    const out = run(
+      { ...l, workspaces: { ...l.workspaces, [w.id]: { ...w, tabs } } },
+      file('/2'),
+      'open',
+    );
+    expect(refs(out)).toEqual([chat('a'), file('/1'), file('/2'), view('a', '/x')]);
+  });
+
+  it('add opens a second file, and opening either activates its own tab', () => {
+    const l = run(run(one(), file('/1'), 'open'), file('/2'), 'add');
+    const out = run(l, file('/1'), 'open');
+    expect(refs(out)).toHaveLength(4);
+    expect(focusedRef(out)).toEqual(file('/1'));
+  });
+
+  it('another chat takes the row over: files stay, the first chat keeps its own tabs', () => {
+    const l = sound(run(run(one(), file('/1'), 'open'), chat('b'), 'open'));
+    expect(focusedRef(l)).toEqual(chat('b'));
+    expect(refs(l)).toEqual([chat('b'), file('/1')]);
+    const again = sound(run(l, chat('a'), 'open'));
+    expect(refs(again)).toEqual([chat('a'), view('a', '/x'), file('/1')]);
+  });
+
+  it('pages keep the files too', () => {
+    const l = run(run(one(), file('/1'), 'open'), jobs, 'open');
+    expect(refs(l)).toEqual([jobs, file('/1')]);
+  });
+
+  it('a file open in another group still opens here', () => {
+    const l = {
+      ...run({ ...two(), focusedGroupId: 'g2' }, file('/1'), 'open'),
+      focusedGroupId: 'g1',
+    };
+    const out = sound(run(l, file('/1'), 'open'));
+    expect(out.focusedGroupId).toBe('g1');
+    expect(focusedRef(out)).toEqual(file('/1'));
+  });
+
+  it('a chat already shown in another group is focused there, leaving the files where they are', () => {
+    const l = sound(run(run(two(), file('/1'), 'open'), chat('c'), 'open'));
+    expect(l.focusedGroupId).toBe('g2');
+    expect(shownBy(l, 'g1').tabs.map((t) => t.ref)).toContainEqual(file('/1'));
+  });
+
+  it('a file split out as a subject stays as a tab when a chat takes its group', () => {
+    const l = run(run(one(), file('/1'), 'group'), chat('b'), 'open');
+    expect(refs(sound(l))).toEqual([chat('b'), file('/1')]);
+  });
+
+  it('Back onto the file brings back the chat it was read with, and the file with it', () => {
+    const l = run(run(one(), file('/1'), 'open'), chat('b'), 'open');
+    const out = sound(back(l));
+    expect(focusedSubject(out)).toEqual(chat('a'));
+    expect(focusedRef(out)).toEqual(file('/1'));
+    const forward = sound(commit(go(out, 1), false));
+    expect(refs(forward)).toEqual([chat('b'), file('/1')]);
+    expect(focusedRef(forward)).toEqual(chat('b'));
+  });
+
+  it('Back finds the file in the group that now holds it', () => {
+    let l = run(run(two(), file('/1'), 'open'), chat('z'), 'open');
+    const from = focusedWorkspace(l);
+    const moved = from.tabs.find((t) => t.ref.kind === 'file')!;
+    const wc = l.workspaces['wc']!;
+    l = {
+      ...l,
+      workspaces: {
+        ...l.workspaces,
+        [from.id]: { ...from, tabs: from.tabs.filter((t) => t !== moved) },
+        wc: { ...wc, tabs: [...wc.tabs, moved] },
+      },
+    };
+    const out = sound(back(l));
+    expect(out.focusedGroupId).toBe('g2');
+    expect(focusedRef(out)).toEqual(file('/1'));
+  });
+
+  it('beside carries the files of the group it swaps', () => {
+    const l = {
+      ...run({ ...two(), focusedGroupId: 'g2' }, file('/1'), 'open'),
+      focusedGroupId: 'g1',
+    };
+    const out = sound(run(l, chat('z'), 'beside'));
+    expect(shownBy(out, 'g2').tabs.map((t) => t.ref)).toEqual([chat('z'), file('/1')]);
   });
 });

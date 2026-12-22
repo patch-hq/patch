@@ -1,6 +1,7 @@
 // The facts every layout must hold (docs/plans/tabs-workspaces.md §3). Pure ops keep
 // them; decode and the property test check them.
 import { groupsOf } from './tree.js';
+import { reachable } from './select.js';
 import { refKey } from './tab.js';
 import type { Layout } from './types.js';
 
@@ -31,8 +32,6 @@ export function violation(layout: Layout): string | undefined {
   const { entries, at } = layout.history;
   if (entries.length === 0 || !Number.isInteger(at) || at < 0 || at >= entries.length)
     return 'the history cursor is outside the history';
-  const gone = entries.find(
-    (e) => !layout.workspaces[e.workspaceId]?.tabs.some((t) => t.id === e.tabId),
-  );
+  const gone = entries.find((e) => !reachable(layout, e));
   return gone && `history points at a missing tab ${gone.tabId}`;
 }

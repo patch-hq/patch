@@ -1,5 +1,6 @@
-// Where to start browsing a host, the folders the user pinned there, and the files opened lately.
-// Pins are the synced `filePins` setting; recents and the remembered folder stay on this device.
+// Where to start browsing a host, the user's favourites there, and the files opened lately.
+// Favourites are synced settings (`filePins` holds folders, `favouriteFiles` files); recents and the
+// remembered folder stay on this device.
 
 import type { HostFilePlace } from '@patch/wire';
 import { create } from 'zustand';
@@ -26,27 +27,52 @@ export const usePlacesStore = create<PlacesState>((set) => ({
   _reset: () => set({ byHost: {} }),
 }));
 
+export type FavouriteKind = 'dir' | 'file';
+type ByHost = Record<string, string[]>;
+
+const SETTING = { dir: 'filePins', file: 'favouriteFiles' } as const;
 const EMPTY: readonly string[] = [];
 
-/** The paths pinned on `hostId`, in the order the user keeps them. */
-export function pinsOf(
-  pins: Readonly<Record<string, readonly string[]>> | undefined,
+const held = (kind: FavouriteKind): ByHost =>
+  usePreferencesStore.getState().preferences?.[SETTING[kind]] ?? {};
+
+/** The favourite folders or files on `hostId`, in the order the user added them. */
+export function useFavourites(hostId: string, kind: FavouriteKind): readonly string[] {
+  return usePreferencesStore((s) => s.preferences?.[SETTING[kind]]?.[hostId] ?? EMPTY);
+}
+
+/** Add or remove a favourite on `hostId`. Rejects when the setting could not be saved. */
+export async function setFavourite(
   hostId: string,
-): readonly string[] {
-  return pins?.[hostId] ?? EMPTY;
+  path: string,
+  kind: FavouriteKind,
+  on: boolean,
+): Promise<void> {
+  const all = held(kind);
+  const paths = all[hostId] ?? [];
+  if (paths.includes(path) === on) return;
+  const next = on ? [...paths, path] : paths.filter((p) => p !== path);
+  await usePreferencesStore.getState().update({ [SETTING[kind]]: { ...all, [hostId]: next } });
 }
 
-export function usePins(hostId: string): readonly string[] {
-  return usePreferencesStore((s) => pinsOf(s.preferences?.filePins, hostId));
-}
-
-/** Pin or unpin `path` on `hostId`. Rejects when the setting could not be saved. */
-export async function setPinned(hostId: string, path: string, pinned: boolean): Promise<void> {
-  const all = usePreferencesStore.getState().preferences?.filePins ?? {};
-  const held = pinsOf(all, hostId);
-  if (held.includes(path) === pinned) return;
-  const next = pinned ? [...held, path] : held.filter((p) => p !== path);
-  await usePreferencesStore.getState().update({ filePins: { ...all, [hostId]: next } });
+/** `from` was renamed to `to`, or deleted (`null`): its favourites, and those inside it, follow. */
+export async function moveFavourites(
+  hostId: string,
+  from: string,
+  to: string | null,
+): Promise<void> {
+  const within = (p: string): boolean => p === from || p.startsWith(`${from}/`);
+  const patch: { filePins?: ByHost; favouriteFiles?: ByHost } = {};
+  for (const kind of ['dir', 'file'] as const) {
+    const all = held(kind);
+    const paths = all[hostId] ?? [];
+    if (!paths.some(within)) continue;
+    const next = paths.flatMap((p) =>
+      !within(p) ? [p] : to === null ? [] : [to + p.slice(from.length)],
+    );
+    patch[SETTING[kind]] = { ...all, [hostId]: [...new Set(next)] };
+  }
+  if (Object.keys(patch).length > 0) await usePreferencesStore.getState().update(patch);
 }
 
 /** The folder or file a surface was last showing; the Files tab reopens there. */
@@ -65,6 +91,8 @@ interface Nav {
   last: LastShown | null;
   /** The host the Files top level shows. */
   host: string | null;
+  /** The phone's Recently edited by agents section is unfolded. */
+  recentEditsOpen: boolean;
 }
 
 interface NavState extends Nav {
@@ -75,12 +103,13 @@ interface NavState extends Nav {
   /** The screen to reopen; null once the user is back at the top level. */
   setLast(last: LastShown | null): void;
   setHost(hostId: string): void;
+  setRecentEditsOpen(open: boolean): void;
   _reset(): void;
 }
 
 function readNav(): Nav {
   const raw = platform().storage.getString(NAV_KEY);
-  if (raw === undefined) return { recents: {}, location: {}, expanded: {}, last: null, host: null };
+  if (raw === undefined) return NO_NAV;
   try {
     const nav = JSON.parse(raw) as Partial<Nav>;
     return {
@@ -89,27 +118,33 @@ function readNav(): Nav {
       expanded: nav.expanded ?? {},
       last: nav.last ?? null,
       host: nav.host ?? null,
+      recentEditsOpen: nav.recentEditsOpen ?? false,
     };
   } catch (err) {
     console.error('stored file places unreadable, dropped:', (err as Error).message);
     platform().storage.remove(NAV_KEY);
-    return { recents: {}, location: {}, expanded: {}, last: null, host: null };
+    return NO_NAV;
   }
 }
 
-const saveNav = (nav: Nav): void => platform().storage.set(NAV_KEY, JSON.stringify(nav));
-
-export const useNavStore = create<NavState>((set, get) => ({
+const NO_NAV: Nav = {
   recents: {},
   location: {},
   expanded: {},
   last: null,
   host: null,
+  recentEditsOpen: false,
+};
+
+const saveNav = (nav: Nav): void => platform().storage.set(NAV_KEY, JSON.stringify(nav));
+
+export const useNavStore = create<NavState>((set, get) => ({
+  ...NO_NAV,
   noteOpened(hostId, path) {
-    const held = get().recents[hostId] ?? [];
+    const paths = get().recents[hostId] ?? [];
     const recents = {
       ...get().recents,
-      [hostId]: [path, ...held.filter((p) => p !== path)].slice(0, RECENT_FILES_MAX),
+      [hostId]: [path, ...paths.filter((p) => p !== path)].slice(0, RECENT_FILES_MAX),
     };
     set({ recents });
     saveNav({ ...get(), recents });
@@ -132,7 +167,11 @@ export const useNavStore = create<NavState>((set, get) => ({
     set({ host });
     saveNav({ ...get(), host });
   },
-  _reset: () => set({ recents: {}, location: {}, expanded: {}, last: null, host: null }),
+  setRecentEditsOpen(recentEditsOpen) {
+    set({ recentEditsOpen });
+    saveNav({ ...get(), recentEditsOpen });
+  },
+  _reset: () => set(NO_NAV),
 }));
 
 /** Load what this device kept of recents and folders; call once the platform is configured. */

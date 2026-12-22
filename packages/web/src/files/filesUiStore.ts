@@ -11,17 +11,26 @@ export type SidebarMode = 'chats' | 'files';
 interface Persisted {
   mode: SidebarMode;
   hostId: string | null;
+  favouritesOpen: boolean;
+  recentEditsOpen: boolean;
 }
+
+const DEFAULTS: Persisted = {
+  mode: 'chats',
+  hostId: null,
+  favouritesOpen: true,
+  recentEditsOpen: false,
+};
 
 function read(): Persisted {
   const raw = localStorage.getItem(KEY);
-  if (raw === null) return { mode: 'chats', hostId: null };
+  if (raw === null) return DEFAULTS;
   try {
-    return { mode: 'chats', hostId: null, ...(JSON.parse(raw) as Partial<Persisted>) };
+    return { ...DEFAULTS, ...(JSON.parse(raw) as Partial<Persisted>) };
   } catch (err) {
     console.error('stored files sidebar state unreadable, dropped:', (err as Error).message);
     localStorage.removeItem(KEY);
-    return { mode: 'chats', hostId: null };
+    return DEFAULTS;
   }
 }
 
@@ -29,6 +38,7 @@ interface FilesUiState extends Persisted {
   quickOpen: boolean;
   setMode(mode: SidebarMode): void;
   toggleMode(): void;
+  toggleSection(section: 'favouritesOpen' | 'recentEditsOpen'): void;
   setHost(hostId: string): void;
   /** Show Files, rooted at `path` on `hostId`. */
   showFolder(hostId: string, path: string): void;
@@ -37,8 +47,8 @@ interface FilesUiState extends Persisted {
 
 export const useFilesUiStore = create<FilesUiState>((set, get) => {
   const save = (next: Partial<Persisted>): void => {
-    const { mode, hostId } = { ...get(), ...next };
-    localStorage.setItem(KEY, JSON.stringify({ mode, hostId }));
+    const { mode, hostId, favouritesOpen, recentEditsOpen } = { ...get(), ...next };
+    localStorage.setItem(KEY, JSON.stringify({ mode, hostId, favouritesOpen, recentEditsOpen }));
     set(next);
   };
   return {
@@ -46,6 +56,7 @@ export const useFilesUiStore = create<FilesUiState>((set, get) => {
     quickOpen: false,
     setMode: (mode) => save({ mode }),
     toggleMode: () => save({ mode: get().mode === 'files' ? 'chats' : 'files' }),
+    toggleSection: (section) => save({ [section]: !get()[section] }),
     setHost: (hostId) => save({ hostId }),
     showFolder(hostId, path) {
       useNavStore.getState().setLocation(hostId, path);

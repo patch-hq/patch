@@ -22,6 +22,9 @@ const REFS: Ref[] = [
     { kind: 'view', chatId: id, viewId: '/y' },
     { kind: 'terminal', chatId: id },
   ]),
+  { kind: 'file', hostId: 'h', path: '/1' },
+  { kind: 'file', hostId: 'h', path: '/2' },
+  { kind: 'file', hostId: 'h', path: '/3' },
   { kind: 'jobs' },
   { kind: 'job', jobId: 'j1' },
   { kind: 'job', jobId: 'j2' },
@@ -45,6 +48,7 @@ function step(l: Layout, r: () => number): Layout {
     'open',
     'add',
     'group',
+    'beside',
     { type: 'drop-tab', groupId: pick(groups).id, index: Math.floor(r() * 4) },
     {
       type: 'drop-edge',

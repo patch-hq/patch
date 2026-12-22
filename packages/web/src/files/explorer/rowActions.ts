@@ -1,4 +1,10 @@
-import { api, useFilesStore } from '@patch/client';
+import {
+  api,
+  moveFavourites,
+  setFavourite,
+  useFilesStore,
+  type FavouriteKind,
+} from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { parentOf } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -7,13 +13,26 @@ import { openFile } from '../openFile.js';
 const ui = () => useUiStore.getState();
 const join = (folder: string, name: string): string => `${folder === '/' ? '' : folder}/${name}`;
 
-async function attempt(run: () => Promise<unknown>): Promise<void> {
+async function attempt(
+  run: () => Promise<unknown>,
+  title: 'editorFailed' | 'favouritesNotSaved' = 'editorFailed',
+): Promise<void> {
   try {
     await run();
   } catch (err) {
-    ui().pushError(errorCopy.title('editorFailed'), { detail: err as Error });
+    ui().pushError(errorCopy.title(title), { detail: err as Error });
   }
 }
+
+export const markFavourite = (
+  hostId: string,
+  path: string,
+  kind: FavouriteKind,
+  on: boolean,
+): Promise<void> => attempt(() => setFavourite(hostId, path, kind, on), 'favouritesNotSaved');
+
+const favouritesFollow = (hostId: string, from: string, to: string | null): Promise<void> =>
+  attempt(() => moveFavourites(hostId, from, to), 'favouritesNotSaved');
 
 /** Ask for a name and make a file in `folder`; the new file opens. */
 export async function newFile(hostId: string, folder: string): Promise<void> {
@@ -50,6 +69,7 @@ export async function rename(hostId: string, path: string): Promise<void> {
     await attempt(async () => {
       await api.hostFileRename(hostId, path, to);
       await useFilesStore.getState().rename(hostId, path, to);
+      await favouritesFollow(hostId, path, to);
     });
   }
 }
@@ -66,6 +86,7 @@ export async function remove(hostId: string, path: string): Promise<void> {
     await attempt(async () => {
       await api.hostFileDelete(hostId, path);
       useFilesStore.getState().forget(hostId, path);
+      await favouritesFollow(hostId, path, null);
     });
   }
 }
