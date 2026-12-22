@@ -9,8 +9,9 @@ import { Roster } from '../src/roster.js';
 import { openDb } from './records/fixture.js';
 
 const NOW = 1_000_000_000;
+const warnings: unknown[][] = [];
 const logger = {
-  warn: () => undefined,
+  warn: (...a: unknown[]) => void warnings.push(a),
   error: (...a: unknown[]) => {
     throw new Error(JSON.stringify(a));
   },
@@ -85,6 +86,10 @@ describe('ChatState', () => {
       new Promise((r) => setTimeout(() => r('hung'), 500)),
     ]);
     expect(outcome).toBe('settled');
+    await new Promise((r) => setTimeout(r, 50));
+    await state.settled();
+    // Dropping writes while stopping is expected, so it must not be an error line (those are auto-filed as bugs).
+    expect(JSON.stringify(warnings)).toContain('began stopping');
   });
 
   it('ignores a state frame for a chat with no row, and a frame applied twice', async () => {
