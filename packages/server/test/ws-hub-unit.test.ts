@@ -178,7 +178,9 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       'message',
       Buffer.from(encode({ type: 'surface.heartbeat' } satisfies WireEvent)),
     );
-    expect(await pieces.networks.judge('203.0.113.50')).toMatchObject({ relation: 'unknown' });
+    expect(await pieces.networks.judge({ address: '203.0.113.50', via: 'direct' })).toMatchObject({
+      relation: 'unknown',
+    });
 
     const fs = new FakeSocket();
     connectSocket(pieces.hub, fs, 'req-net', '198.51.100.1');
@@ -197,9 +199,13 @@ describe('WsHub — handleHello edge cases needing direct construction', () => {
       ),
     );
     await new Promise((r) => setTimeout(r, 20));
-    expect(await pieces.networks.judge('198.51.100.1')).toEqual({ relation: 'same-network' });
+    expect(await pieces.networks.judge({ address: '198.51.100.1', via: 'direct' })).toEqual({
+      relation: 'same-network',
+    });
     fs.emit('close', 1000, Buffer.from(''));
-    expect(await pieces.networks.judge('198.51.100.1')).toMatchObject({ relation: 'unknown' });
+    expect(await pieces.networks.judge({ address: '198.51.100.1', via: 'direct' })).toMatchObject({
+      relation: 'unknown',
+    });
   });
 
   it('the auth-error catch path fires when an unexpected internal error is thrown mid-hello', async () => {

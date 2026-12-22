@@ -22,15 +22,19 @@ import { sendControlError } from './surface-frames/table.js';
 import type { CallRelay } from './call-relay.js';
 import type { TooOldLog } from './too-old-log.js';
 import type { DeviceNetworks } from '../device-networks.js';
+import {
+  allowFrames,
+  CLOSE_PRE_SIGN_IN_OVERFLOW,
+  HANDSHAKE_DEADLINE_MS,
+  PRE_SIGN_IN_FRAMES,
+  type Caller,
+} from '../edge/index.js';
 
-const HELLO_TIMEOUT_MS = 5_000;
 const SURFACE_PING_INTERVAL_MS = 15_000;
 /** A surface's socket that answers nothing for this long is dead, and dropped. */
 const SURFACE_SILENCE_TIMEOUT_MS = 60_000;
-const AUTH_BUFFER_LIMIT = 50;
 
 export const CLOSE_HELLO_TIMEOUT = 4408;
-export const CLOSE_BUFFER_OVERFLOW = 4413;
 
 type ConnState = 'awaiting-hello' | 'authenticating' | 'authed' | 'daemon' | 'closed';
 
@@ -119,7 +123,7 @@ export function onConnect(
   deps: ConnectionDeps,
   socket: WebSocket,
   reqId: string,
-  address: string,
+  caller: Caller,
 ): void {
   const log = deps.logger.child({ reqId });
   log.info({}, 'ws connect');
@@ -137,7 +141,7 @@ export function onConnect(
     // timeout is transient. The close code already says what happened.
     state = 'closed';
     serverClose(socket, CLOSE_HELLO_TIMEOUT, 'hello timeout');
-  }, deps.helloTimeoutMs ?? HELLO_TIMEOUT_MS);
+  }, deps.helloTimeoutMs ?? HANDSHAKE_DEADLINE_MS);
 
   const closeOnce = (code: number, reason: string): void => {
     /* v8 ignore next */
@@ -209,7 +213,8 @@ export function onConnect(
             pending.length = 0;
             return;
           }
-          unseeAddress = deps.networks.seen(address);
+          unseeAddress = deps.networks.seen(caller);
+          allowFrames(socket, conn === HOST_CONN ? 'host' : 'surface');
           if (conn === HOST_CONN) {
             state = 'daemon';
             pending.length = 0;
@@ -241,10 +246,13 @@ export function onConnect(
     }
 
     if (state === 'authenticating') {
-      if (pending.length >= AUTH_BUFFER_LIMIT) {
-        log.warn({ limit: AUTH_BUFFER_LIMIT }, 'ws auth-buffer overflow');
+      if (pending.length >= PRE_SIGN_IN_FRAMES) {
+        log.warn({ limit: PRE_SIGN_IN_FRAMES }, 'ws auth-buffer overflow');
         pending.length = 0;
-        closeOnce(CLOSE_BUFFER_OVERFLOW, 'auth buffer overflow');
+        closeOnce(
+          CLOSE_PRE_SIGN_IN_OVERFLOW,
+          `more than ${PRE_SIGN_IN_FRAMES} frames before sign-in`,
+        );
         return;
       }
       pending.push(event);

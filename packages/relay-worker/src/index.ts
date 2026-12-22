@@ -16,6 +16,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
   badPairSlotClaim,
+  closeReason,
   heldFromClaim,
   slotAnswer,
   type HeldSlot,
@@ -77,6 +78,9 @@ export default {
       return Response.json({ ok: true, limits: limits(env) });
     }
     if (url.pathname === '/v1/pair-slot' && req.method === 'PUT') {
+      // The stated length is checked before anything is read, so an oversized claim is never held.
+      const stated = Number(req.headers.get('content-length') ?? NaN);
+      if (!(stated <= 2048)) return Response.json({ error: 'too large' }, { status: 413 });
       const text = await req.text();
       if (text.length > 2048) return Response.json({ error: 'too large' }, { status: 413 });
       let claim: PairSlotClaim;
@@ -312,10 +316,10 @@ export class Channel extends DurableObject<Env> {
       return;
     }
     try {
-      const control = JSON.parse(msg) as { type?: string; cid?: number };
+      const control = JSON.parse(msg) as { type?: string; cid?: number; reason?: unknown };
       if (control.type === 'close' && typeof control.cid === 'number') {
         const client = this.client(control.cid);
-        if (client) closeQuietly(client, 4410, 'closed by the server');
+        if (client) closeQuietly(client, 4410, closeReason(control.reason));
       }
     } catch {
       closeQuietly(ws, 4400, 'bad control message');

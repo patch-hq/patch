@@ -3,7 +3,9 @@
 // now. An address is recorded only once its connection has authenticated, so a
 // stranger cannot make their own address look like one of yours.
 
+import { isIP } from 'node:net';
 import type { SignInJudgement } from '@patch/wire';
+import type { Caller } from './edge/index.js';
 import { isPrivateAddress, type GeoResult } from './ip-geo.js';
 
 /** Countries remembered per address; a free lookup service must not be asked again for each request. */
@@ -15,8 +17,14 @@ export class DeviceNetworks {
 
   constructor(private readonly locate: (ip: string) => Promise<GeoResult>) {}
 
-  /** A device authenticated from `address`; the returned function says its connection closed. */
-  seen(address: string): () => void {
+  /**
+   * A device authenticated as `caller`; the returned function says its connection
+   * closed. A caller with no address of its own (relayed, or behind a proxy that
+   * names no one) is somewhere this server cannot see, so it is not recorded.
+   */
+  seen(caller: Caller): () => void {
+    const address = caller.address;
+    if (isIP(address) === 0) return () => undefined;
     this.live.set(address, (this.live.get(address) ?? 0) + 1);
     let released = false;
     return () => {
@@ -28,8 +36,18 @@ export class DeviceNetworks {
     };
   }
 
-  /** How `ip` relates to where the account's devices are. */
-  async judge(ip: string): Promise<SignInJudgement> {
+  /** How `caller` relates to where the account's devices are. */
+  async judge(caller: Caller): Promise<SignInJudgement> {
+    const ip = caller.address;
+    if (isIP(ip) === 0) {
+      return {
+        relation: 'unknown',
+        note:
+          caller.via === 'relay'
+            ? 'Connected through the relay, so there is no network address to compare'
+            : 'Connected through a proxy that did not say where from',
+      };
+    }
     const own = [...this.live.keys()].filter((a) => !isPrivateAddress(a));
     if (own.includes(ip)) return { relation: 'same-network' };
     const here = await this.country(ip);

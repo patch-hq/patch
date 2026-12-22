@@ -25,15 +25,12 @@ export interface HostConfig {
   healthzPort: number | null;
   healthzHost: string;
   /**
-   * WebSocket URL the host dials INTO on the patch-server, e.g.
-   * `ws://server:3000/ws` (compose) or `wss://<host>/ws` (prod). Required.
+   * The patch-server's address as this host was configured with it:
+   * `PATCH_SERVER_URL` (e.g. `https://<host>`) and `PATCH_SERVER_WS_URL` (e.g.
+   * `wss://<host>/ws`), both required. Not for dialling: `ServerEndpoint` vets
+   * it and is where every caller gets the address to connect to.
    */
-  serverWsUrl: string;
-  /**
-   * HTTP base URL of the patch-server used for host QR registration, e.g.
-   * `http://server:3000`. Required.
-   */
-  serverUrl: string;
+  configuredServer: { http: string; ws: string };
   /** SDK backend selector: 'mock' (deterministic, default) | 'real'. */
   sdkBackend: 'mock' | 'real';
   /**
@@ -168,8 +165,10 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
       : intRequired('PATCH_DAEMON_HEALTHZ_PORT', env['PATCH_DAEMON_HEALTHZ_PORT'], 0);
   const healthzHost = env['PATCH_DAEMON_HEALTHZ_HOST'] ?? '127.0.0.1';
 
-  const serverWsUrl = strRequired('PATCH_SERVER_WS_URL', env);
-  const serverUrl = strRequired('PATCH_SERVER_URL', env);
+  const configuredServer = {
+    http: strRequired('PATCH_SERVER_URL', env),
+    ws: strRequired('PATCH_SERVER_WS_URL', env),
+  };
 
   // NO SILENT DEFAULT: SDK_BACKEND must be chosen explicitly — 'mock' for unit
   // tests / normal build rounds, 'real' for dev and the integration round. An
@@ -219,8 +218,7 @@ export function loadConfig(opts: LoadConfigOptions = {}): HostConfig {
     socketPath,
     healthzPort,
     healthzHost,
-    serverWsUrl,
-    serverUrl,
+    configuredServer,
     sdkBackend: sdkBackendRaw,
     claudeCredentialsPath: env['CLAUDE_CREDENTIALS_PATH'],
     // Real SDK persists under ~/.claude/projects; mock persists under an

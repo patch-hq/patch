@@ -10,6 +10,7 @@
 import { realMcpOAuthOps, type McpOAuthOps, type McpOAuthPending } from './mcp-oauth.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { callerIsHere } from './edge/index.js';
 import { z } from 'zod';
 import {
   AccountStrategy,
@@ -300,18 +301,6 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
     else await shared.addClaude(token, who.label);
   };
 
-  /**
-   * The browser is on this machine only when the request came over loopback
-   * and was not relayed by a proxy or tunnel; otherwise `localhost` in the
-   * person's browser would not be this server.
-   */
-  const browserIsHere = (req: FastifyRequest): boolean => {
-    const addr = req.socket.remoteAddress ?? '';
-    const loop = addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
-    const h = req.headers;
-    return loop && !h['x-forwarded-for'] && !h['forwarded'] && !h['x-forwarded-host'];
-  };
-
   app.post(
     '/api/accounts/claude-code/signin',
     authed(deps.registry, async (req, reply) => {
@@ -322,7 +311,8 @@ export function registerSettingsRoutes(app: FastifyInstance, deps: SettingsRoute
       const who = parsedBody.data;
       sweep();
       const signInId = randomUUID();
-      if (!browserIsHere(req)) {
+      // Anywhere but this machine, `localhost` in the person's browser is not this server.
+      if (!callerIsHere(req.caller)) {
         const started = startClaudeSignIn();
         signIns.set(signInId, { verifier: started.verifier, state: started.state, at: now() });
         return reply.code(200).send({ signInId, url: started.url, mode: 'code' });
