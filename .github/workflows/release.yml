@@ -974,8 +974,12 @@ jobs:
               --v1-signing-enabled false --v2-signing-enabled true \
               --v3-signing-enabled false --v4-signing-enabled false "$apk"
             # An app signed by any other certificate installs over nothing.
-            got=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            # How the signer is labelled differs between build-tools versions; a
+            # second certificate would make this two lines, which never matches.
+            report=$("$apksigner" verify --print-certs "$apk")
+            got=$(sed -n 's/^.*certificate SHA-256 digest: //p' <<<"$report" | sort -u)
             if [ "$got" != "$expected" ]; then
+              echo "$report" >&2
               echo "$apk is signed by certificate '$got', not the one installed apps have ($expected)" >&2
               exit 1
             fi
