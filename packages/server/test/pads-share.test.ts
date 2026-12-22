@@ -119,7 +119,7 @@ describe('pad sharing', () => {
       ).toBe(403);
       // Sending is not a link's to do at all.
       expect((await built.app.inject({ method: 'POST', url: `${url}api/send` })).statusCode).toBe(
-        404,
+        403,
       );
       expect(
         (await built.app.inject({ method: 'POST', url: `/api/pads/${id}/send` })).statusCode,

@@ -196,7 +196,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       type: 'patch.artifact.publish_response',
       requestId,
       ok: true,
-      url: artifactPath(chatId, artifactId),
+      url: links.appUrl(chatId, artifactId),
     });
   });
 

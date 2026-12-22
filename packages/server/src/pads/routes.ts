@@ -881,6 +881,13 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       };
     }),
   );
+  // An editor page loaded before Send took the surface's credential still posts
+  // by its link; it shows this as why nothing was sent.
+  app.post(
+    `${PFX}/api/send`,
+    withPad(WRITE, (_req, reply) => reply.code(409).send({ error: 'Update Patch to send' })),
+  );
+
   app.post(
     `${PFX}/api/changes`,
     withPad(WRITE, (req, _reply, pad) => {

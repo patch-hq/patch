@@ -8,7 +8,7 @@
 // that the page body never reaches a surface: only the slim `chat.artifact`
 // does.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +19,9 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+
+// As once no surface below protocol 21 may connect: the bare and `?sig=` forms are shut.
+vi.mock('@patch/wire', async (load) => ({ ...(await load<object>()), MIN_SURFACE_PROTOCOL: 21 }));
 
 const PAGE = '<!doctype html><html><body><h1>hello artifact</h1></body></html>';
 

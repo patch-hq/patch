@@ -139,10 +139,8 @@ describe('a pad is sent by the surface framing its editor', () => {
     const page = await (await browser.newContext()).newPage();
     await page.goto(frameUrl);
     await expect.poll(() => page.locator('#count').textContent()).toBe('1');
-    expect(await page.locator('#send').isDisabled()).toBe(true);
-    expect(await page.locator('#send').getAttribute('title')).toBe(
-      'Sending needs the Patch app, up to date',
-    );
+    await page.locator('#send').click();
+    await expect.poll(() => page.locator('#toast').textContent()).toBe('Update Patch to send');
     await page.context().close();
   }, 60_000);
 });
