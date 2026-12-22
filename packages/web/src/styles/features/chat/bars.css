@@ -276,27 +276,3 @@
   white-space: nowrap;
   text-decoration: none;
 }
-
-/* Slim running-agent pill above the composer: matches the input's width and
-   corner radius, muted so it never competes with it. */
-/* The Needs you bar keeps to the composer's column, not the full panel width. */
-.needs-you-wrap {
-  display: flex;
-  justify-content: center;
-  padding: 0 20px;
-  margin: var(--space-sm) 0 var(--space-sm);
-  /* `.chat-stream` runs 14px under whatever follows it; paint above it, as the
-     composer does, so messages never show through the bar. */
-  position: relative;
-  z-index: 1;
-}
-.needs-you-bar {
-  width: 100%;
-  max-width: 780px;
-  box-sizing: border-box;
-}
-@media (max-width: 640px) {
-  .needs-you-wrap {
-    padding: 0 var(--space-md);
-  }
-}
