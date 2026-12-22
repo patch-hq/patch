@@ -8,7 +8,7 @@ import { describeStuckUpdate, type HostReport } from './host-update-status.js';
  * The oldest host build this server can speak to: the first that speaks protocol 18. Raise it in
  * the SAME change that makes a wire frame's new shape mandatory rather than additive.
  */
-export const MIN_SUPPORTED_HOST_VERSION = '1.1.4000';
+export const MIN_SUPPORTED_HOST_VERSION = '1.1.4059';
 
 /** `[major, minor, patch]` of a `major.minor.patch…` version, or null when it is not one. */
 export function parseVersion(v: string | null | undefined): [number, number, number] | null {
