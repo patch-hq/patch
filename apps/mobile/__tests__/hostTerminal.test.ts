@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { startFolders, terminalCommand, terminalRoute } from '../src/lib/hostTerminal';
+import { startFolders, takeTerminalCommand, terminalRoute } from '../src/lib/hostTerminal';
 
 describe('startFolders', () => {
   it('is the host`s roots then recents, each once, in order', () => {
@@ -10,8 +10,16 @@ describe('startFolders', () => {
 
 describe('terminalRoute', () => {
   it('a ticket the app did not issue carries no command', () => {
-    expect(terminalCommand('rm -rf /')).toBeUndefined();
-    expect(terminalCommand(undefined)).toBeUndefined();
+    expect(takeTerminalCommand('1', 'd1', undefined)).toBeUndefined();
+    expect(takeTerminalCommand(undefined, 'd1', undefined)).toBeUndefined();
+  });
+
+  it('a ticket holds once, for the host and folder it was issued for', () => {
+    const { run } = terminalRoute('d1', '/x', 'ls').params;
+    expect(takeTerminalCommand(run, 'd2', '/x')).toBeUndefined();
+    expect(takeTerminalCommand(run, 'd1', '/y')).toBeUndefined();
+    expect(takeTerminalCommand(run, 'd1', '/x')).toBe('ls');
+    expect(takeTerminalCommand(run, 'd1', '/x')).toBeUndefined();
   });
 
   it('carries only the parameters it was given', () => {
@@ -21,6 +29,6 @@ describe('terminalRoute', () => {
     });
     const { run, ...rest } = terminalRoute('d1', '/x', 'ls').params;
     expect(rest).toEqual({ hostId: 'd1', folder: '/x' });
-    expect(terminalCommand(run)).toBe('ls');
+    expect(takeTerminalCommand(run, 'd1', '/x')).toBe('ls');
   });
 });

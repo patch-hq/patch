@@ -28,7 +28,7 @@ import { api } from '../../../src/api/rest';
 import { getWs } from '../../../src/api/ws';
 import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { PlacesList } from '../../../src/components/HostPlaces';
-import { startFolders, terminalCommand } from '../../../src/lib/hostTerminal';
+import { startFolders, takeTerminalCommand } from '../../../src/lib/hostTerminal';
 import { useGoBack } from '../../../src/lib/goBack';
 import { KEY_BAR, applyCtrl, keySequence, type BarKey } from '../../../src/lib/terminalKeys';
 import { buildTerminalPage, pageCall, parsePageMessage } from '../../../src/lib/terminalPage';
@@ -51,6 +51,7 @@ export default function HostTerminal(): React.ReactElement {
   const hostFolders = useFolderStore((s) => s.byHost[hostId]);
 
   const [folder, setFolder] = React.useState<string | null>(params.folder ?? null);
+  const [command] = React.useState(() => takeTerminalCommand(params.run, hostId, params.folder));
   const [homeError, setHomeError] = React.useState<string | null>(null);
   const [resolvingHome, setResolvingHome] = React.useState(false);
 
@@ -105,7 +106,7 @@ export default function HostTerminal(): React.ReactElement {
       hostId={hostId}
       hostName={hostName}
       folder={folder}
-      command={terminalCommand(params.run)}
+      command={command}
       onBack={goBack}
     />
   );

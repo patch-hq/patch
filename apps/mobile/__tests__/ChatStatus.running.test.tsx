@@ -119,7 +119,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-import { terminalCommand } from '../src/lib/hostTerminal';
+import { takeTerminalCommand } from '../src/lib/hostTerminal';
 
 describe('the running list', () => {
   it('nothing renders when nothing runs', async () => {
@@ -177,7 +177,7 @@ describe('the running list', () => {
       },
     });
     const [route] = routerMock.push.mock.lastCall as [{ params: { run: string } }];
-    expect(terminalCommand(route.params.run)).toBe(
+    expect(takeTerminalCommand(route.params.run, 'd1', 'foo')).toBe(
       "tail -n 200 -f '/data/chats/c1/watch/t1.output'",
     );
   });
