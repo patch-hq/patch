@@ -617,11 +617,13 @@ test.describe('new chat header', () => {
     await composer.press('Enter');
     await expect(page.getByTestId('chat-main')).toBeVisible();
     await expect(page.locator('.msg-user')).toBeVisible();
+    const sampled = (): Promise<Array<[number, number]>> =>
+      page.evaluate(() => (window as unknown as { __spans: Array<[number, number]> }).__spans);
+    // The sampler runs on animation frames, which a loaded browser delivers late:
+    // wait until it has seen the message rather than assume it has.
+    await expect.poll(async () => (await sampled()).length).toBeGreaterThan(0);
     await page.waitForTimeout(300);
-    const spans = await page.evaluate(
-      () => (window as unknown as { __spans: Array<[number, number]> }).__spans,
-    );
-    expect(spans.length).toBeGreaterThan(0);
+    const spans = await sampled();
     const settled = spans[spans.length - 1];
     for (const [left, right] of spans) {
       expect(Math.abs(left - settled[0])).toBeLessThanOrEqual(1);
