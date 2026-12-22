@@ -114,6 +114,7 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
   const [checking, setChecking] = React.useState(false);
   const [checkedResult, setCheckedResult] = React.useState<UpdateCheckResult | null>(null);
   const apk = usePublishedApkStore((s) => s.apk);
+  const apkError = usePublishedApkStore((s) => s.error);
   const install = useApkInstallStore((s) => s.state);
   const hosts = usePresenceStore((s) => s.hosts);
   const [restartError, setRestartError] = React.useState<string | null>(null);
@@ -170,6 +171,9 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
   else if (restartError) sentence = restartError;
   else if (pending) sentence = 'Update ready';
   else if (apkAvailable) sentence = 'Update available';
+  // Ahead of the over-the-air notes: where there is no over-the-air route, the
+  // APK is the only update there is.
+  else if (apkError) sentence = `Couldn't check for updates: ${apkError}`;
   else if (sourceProblem) sentence = sourceProblem;
   else if (failure) sentence = `Couldn't check for updates: ${failure}`;
   else if (reportError) sentence = `Couldn't check for updates: ${reportError}`;
