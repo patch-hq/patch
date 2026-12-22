@@ -91,6 +91,9 @@ export function edgeTab(count: number, onClick: () => void): HTMLElement {
   return b;
 }
 
+/** Where the timers go in a view's one top row. */
+const barSlot = (): HTMLElement => el('div', 'bar-slot');
+
 // --- idle ------------------------------------------------------------------
 
 export interface IdleProps {
@@ -166,7 +169,7 @@ export function callView(p: CallProps): View {
     el('span', 'nm', p.note !== '' ? `${p.name} · ${p.note}` : p.name),
   );
   if (p.cost !== null) top.append(el('span', 'cs num', formatCallCost(p.cost)));
-  top.append(tm);
+  top.append(barSlot(), tm);
   const tx = el('div', 'tx');
   for (const t of p.turns) {
     const turn = el('div', `turn${t.you ? ' you' : ' pa'}${t.now ? ' now' : ''}`);
@@ -207,6 +210,7 @@ export function chatsView(p: ChatsProps): View {
   const root = fill('');
   const hd = el('div', 'hd');
   hd.append(iconButton('back', 'back', p.homeName, p.home), el('h1', undefined, 'Chats'));
+  hd.append(barSlot());
   if (p.callPatch) hd.append(labelled('btn quiet', 'call', 'Patch', p.callPatch));
   const list = el('div', 'lst2 two');
   const { waiting, working, idle } = p.chats;
@@ -324,6 +328,7 @@ export function chatView(first: ChatProps): ChatView {
   let p = first;
   const root = fill('cd');
   const hd = el('div', 'hd');
+  const slot = barSlot();
   const wrap = el('div', 'thread');
   const msgs = el('div', 'msgs');
   const latest = iconButton('btn latest', 'down', 'Latest', () => {
@@ -403,6 +408,7 @@ export function chatView(first: ChatProps): ChatView {
       el('h1', undefined, chatTitle(p.row)),
     );
     if (stateOf(p.row) === 'working') hd.append(chip(p.row));
+    hd.append(slot);
     if (p.page !== null) hd.append(button('btn page', p.page, () => p.toPage()));
   };
 
@@ -411,6 +417,7 @@ export function chatView(first: ChatProps): ChatView {
   let words: HTMLElement | null = null;
   const drawFoot = (): void => {
     const f = p.foot;
+    root.classList.toggle('talking', f.kind !== 'idle');
     const is = JSON.stringify([
       f.kind,
       'status' in f && f.status,
@@ -505,7 +512,8 @@ export function barView(p: BarProps): View {
   const root = el('div', 'bar-t');
   if (p.call !== null) {
     const c = button('tchip call', '', p.toCall);
-    c.append(el('span', 'dot live'), el('span', 'n', p.call));
+    c.setAttribute('aria-label', p.call);
+    c.append(el('span', 'dot live'), icon('call'));
     root.append(c);
   }
   const chips = p.timers.map((t) => {
@@ -542,8 +550,6 @@ export interface PageProps {
   select(id: string): void;
   dismissPage(id: string): void;
   dismissCard(id: string): void;
-  /** Null while a call is under way: there is one line. */
-  callPatch: (() => void) | null;
   openChats(): void;
 }
 
@@ -560,8 +566,11 @@ export function pageView(p: PageProps): View {
     });
     tabs.append(tab);
   }
-  if (p.interactive && p.callPatch) {
-    tabs.append(el('span', 'sp'), labelled('btn quiet', 'call', 'Patch', p.callPatch));
+  tabs.append(barSlot());
+  if (p.interactive) {
+    const chats = iconButton('back', 'read', 'Chats', p.openChats);
+    if (p.count > 0) chats.append(el('span', 'bd', String(p.count)));
+    tabs.append(chats);
   }
   root.append(tabs);
   if (p.cards.length > 0) {
@@ -569,7 +578,6 @@ export function pageView(p: PageProps): View {
     strip.append(...p.cards.map((c) => cardEl(c, p.dismissCard)));
     root.append(strip);
   }
-  if (p.interactive) root.append(edgeTab(p.count, p.openChats));
   return { root };
 }
 

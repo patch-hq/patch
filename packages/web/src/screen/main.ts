@@ -136,7 +136,7 @@ const dismissFull = iconButton('dismiss-full', 'close', 'Close', () => {
   if (state.active) dismissPage(state.active);
 });
 const statusEl = el('div', 'status');
-document.body.append(mainEl, boxEl, barEl, bubblesEl, dismissFull, statusEl);
+document.body.append(mainEl, boxEl, bubblesEl, dismissFull, statusEl);
 
 // --- messages to the server ------------------------------------------------
 
@@ -768,7 +768,6 @@ function choose(now: number): Choice {
         state.cards,
         count,
         theme,
-        callPatch === null,
       ]),
       build: () =>
         pageView({
@@ -783,7 +782,6 @@ function choose(now: number): Choice {
           },
           dismissPage,
           dismissCard,
-          callPatch,
           openChats,
         }),
     };
@@ -848,13 +846,17 @@ function render(): void {
   boxEl.hidden = !onPage;
   boxEl.className = onPage && page?.fullscreen ? 'pg full' : 'pg';
   boxEl.classList.toggle('carded', state.cards.length > 0);
-  boxEl.classList.toggle('beside', interactive);
   dismissFull.hidden = !(onPage && page?.fullscreen);
   syncPages(page);
   // Timers sit in the bar over everything but the clock (which draws them itself), the alarm,
   // one timer filling the screen, and a full-screen page, which has nothing over it but bubbles.
   const full = onPage && page?.fullscreen === true;
   const barred = !full && !/^(\["(idle|timer)"|alarm:)/.test(shown.signature);
+  // The bar is part of the view's own top row, which a view redraws when it changes.
+  if (barred) {
+    const slot = shown.view.root.querySelector('.bar-slot')!;
+    if (barEl.parentElement !== slot) slot.append(barEl);
+  }
   syncBar(barred, now);
   syncBubbles(full && 'bubbles' in timers ? timers.bubbles : [], now);
   setRinging(timers.kind === 'alarm');

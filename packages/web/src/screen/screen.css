@@ -1904,9 +1904,6 @@ button:disabled {
   border: 2px solid var(--voice);
   color: var(--ink);
 }
-.barred .fill {
-  top: 12vmin;
-}
 .barred .pg {
   top: 31vmin;
 }
@@ -2133,4 +2130,216 @@ button:disabled {
 .al-c .pulse .ic {
   width: 13vmin;
   height: 13vmin;
+}
+/* one top row: where you are, the timers, and one way on */
+.hd,
+.tabs,
+.cd .hd,
+.barred .hd,
+.barred .tabs {
+  gap: 2vmin;
+  padding-top: 2.4vmin;
+}
+.hd h1,
+.cd .hd h1 {
+  flex: 0 1 auto;
+  min-width: 14vmin;
+  margin-right: 0;
+  font-size: 4.6vmin;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabs .tab,
+.hd .btn,
+.tabs .back {
+  flex: none;
+}
+.bar-slot {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.bar-host {
+  position: static;
+}
+.bar-host .bar-t {
+  height: 9vmin;
+  padding: 0;
+  gap: 1.4vmin;
+}
+.bar-host .tchip {
+  padding: 0 2.6vmin;
+  gap: 1.4vmin;
+}
+.bar-host .tchip .n {
+  font-size: 2.8vmin;
+  max-width: 24vmin;
+}
+.bar-host .tchip .tm {
+  font-size: 4.2vmin;
+}
+.tabs .back {
+  position: relative;
+}
+.tabs .back .bd {
+  position: absolute;
+  top: -1vmin;
+  right: -1vmin;
+  min-width: 4.4vmin;
+  height: 4.4vmin;
+  border-radius: 999px;
+  background: var(--permission);
+  color: var(--bg-app);
+  font-size: 2.6vmin;
+  line-height: 4.4vmin;
+  text-align: center;
+}
+.pg,
+.barred .pg {
+  top: 13.4vmin;
+}
+.lst2,
+.barred .lst2 {
+  top: 12vmin;
+}
+.pg:not(.full) {
+  left: 2.4vmin;
+  right: 2.4vmin;
+  border-radius: 3vmin;
+}
+.pg:not(.full, .carded) {
+  bottom: 2.4vmin;
+}
+.tabs {
+  padding-left: 2.4vmin;
+  padding-right: 2.4vmin;
+}
+.cd {
+  gap: 1.4vmin;
+  padding-bottom: 2.4vmin;
+}
+.foot .acts .btn,
+.foot .acts .btn:not(.io) {
+  height: 10vmin;
+}
+@media (orientation: landscape) {
+  /* the talk buttons stand beside the words, which have the full height */
+  .cd:not(.talking) {
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    column-gap: 4vmin;
+  }
+  .cd:not(.talking) .hd {
+    grid-column: 1 / -1;
+  }
+  .cd:not(.talking) .foot {
+    align-self: end;
+  }
+  .cd:not(.talking) .acts {
+    flex-direction: column;
+    gap: 2vmin;
+  }
+  .cd:not(.talking) .acts .btn {
+    flex: none;
+    flex-direction: column;
+    gap: 0.6vmin;
+    width: 25vmin;
+    height: 15vmin;
+    font-size: 3vmin;
+    border-radius: 4vmin;
+  }
+  .cd.talking .foot {
+    display: flex;
+    gap: 2vmin;
+    align-items: stretch;
+  }
+  .cd.talking .dict {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+  .cd.talking .acts .btn {
+    flex: none;
+    width: 14vmin;
+    height: auto;
+    min-height: 12vmin;
+    border-radius: 4vmin;
+  }
+}
+@media (orientation: portrait) {
+  /* too narrow for one row: the timers take a slim second one */
+  .hd,
+  .tabs {
+    flex-wrap: wrap;
+    row-gap: 1.4vmin;
+  }
+  .hd h1,
+  .cd .hd h1 {
+    flex: 1 1 0;
+  }
+  .tabs .back {
+    margin-left: auto;
+  }
+  .bar-slot {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .bar-slot:not(:has(.tchip)) {
+    display: none;
+  }
+  .bar-host .bar-t {
+    height: 8vmin;
+  }
+  .bar-host .tchip {
+    flex-direction: row;
+    gap: 1.2vmin;
+    padding: 0 1.4vmin;
+    border-radius: 999px;
+    max-width: none;
+  }
+  .bar-host .tchip .n {
+    font-size: 2.5vmin;
+  }
+  .bar-host .tchip .tm {
+    font-size: 3.4vmin;
+  }
+  .barred .pg {
+    top: 22.8vmin;
+  }
+  .barred .lst2 {
+    top: 21.4vmin;
+  }
+  .foot .acts .btn:not(.io) {
+    flex-direction: row;
+    gap: 1vmin;
+    font-size: 3.1vmin;
+  }
+}
+/* the title gives way before a timer does */
+.hd h1,
+.cd .hd h1 {
+  flex-shrink: 100;
+}
+@media (orientation: landscape) {
+  .bar-slot {
+    flex-basis: auto;
+  }
+}
+.bar-host .tchip.call,
+.i-a .tchip.call {
+  flex: none;
+  min-width: 0;
+  font-size: 3vmin;
+}
+.hd h1,
+.cd .hd h1 {
+  flex-shrink: 10000;
+  font-size: 4.2vmin;
+}
+@media (orientation: landscape) {
+  .bar-host .bar-t {
+    gap: 1vmin;
+  }
+  .bar-host .tchip {
+    padding: 0 2vmin;
+  }
 }
