@@ -1038,8 +1038,8 @@ useChatStore.getState().hydrate([
     lastUpdated: 0,
     lastActivityAt: 0,
   },
-  // A `view_file` call showing a PDF inline (spec/14 § Viewing files) — same
-  // sandboxed-frame treatment as an HTML page, not the image/lightbox path.
+  // A `view_file` call showing a PDF (spec/14 § Viewing files): a card that
+  // opens it in a tab of its own, never a frame.
   {
     chatId: 'chat_view_file_pdf',
     hostId: 'd1',

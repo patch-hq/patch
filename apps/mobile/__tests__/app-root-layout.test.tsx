@@ -4,11 +4,10 @@
 // Push notifications), and mounts the persistent overlays.
 //
 // bootstrap()/checkForOtaUpdate() are fire-and-forget background calls (mocked
-// so no real network/OTA/WS work happens under test); resolveDeepLink and
-// startVoiceNote are mocked so this file pins _layout's OWN wiring of the
-// deep-link effect, not resolveDeepLink's own branch logic (deepLink.test.ts's
-// job). resolveNotificationAction is left REAL (it's a pure fn already covered
-// by notificationLink.test.ts) so the notification-tap effect is exercised
+// so no real network/OTA/WS work happens under test); startVoiceNote is mocked
+// so a link can be shown to start nothing. routeLink and
+// resolveNotificationAction are left REAL (pure fns covered by
+// linkRouter.test.ts and notificationLink.test.ts) so both effects are exercised
 // end-to-end. The three mounted overlays (IncomingCallSheet, VoiceNoteOverlay,
 // ChatLongPressSheet) are rendered for REAL at their default
 // (inactive) store state — their own internals are covered by their dedicated
@@ -54,7 +53,6 @@ const {
   checkForOtaUpdateSpy,
   startOtaUpdatePollingSpy,
   stopOtaUpdatePollingSpy,
-  resolveDeepLinkSpy,
   startVoiceNoteSpy,
   initShareIntentSpy,
 } = vi.hoisted(() => {
@@ -64,7 +62,6 @@ const {
     checkForOtaUpdateSpy: vi.fn(async () => undefined),
     startOtaUpdatePollingSpy: vi.fn(() => stopOtaUpdatePollingSpy),
     stopOtaUpdatePollingSpy,
-    resolveDeepLinkSpy: vi.fn((_url: string | null) => null as unknown),
     startVoiceNoteSpy: vi.fn(),
     initShareIntentSpy: vi.fn(),
   };
@@ -76,7 +73,6 @@ vi.mock('../src/lib/otaUpdates', () => ({
   checkForOtaUpdate: checkForOtaUpdateSpy,
   startOtaUpdatePolling: startOtaUpdatePollingSpy,
 }));
-vi.mock('../src/lib/deepLink', () => ({ resolveDeepLink: resolveDeepLinkSpy }));
 vi.mock('../src/lib/voiceNote', () => ({ startVoiceNote: startVoiceNoteSpy }));
 // The real module is exercised by nativeShare.test.ts; here we only need
 // _layout's OWN wiring of "a pending share routes to /share" (below), which
@@ -99,8 +95,6 @@ beforeEach(() => {
   checkForOtaUpdateSpy.mockClear();
   startOtaUpdatePollingSpy.mockClear();
   stopOtaUpdatePollingSpy.mockClear();
-  resolveDeepLinkSpy.mockClear();
-  resolveDeepLinkSpy.mockReturnValue(null);
   startVoiceNoteSpy.mockClear();
   initShareIntentSpy.mockClear();
   useShareStore.getState().clear();
@@ -263,7 +257,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   it('a cold-start patch:// chat link is held and delivered the same way', async () => {
     __setRootNavigationReady(false);
     __setInitialURL('patch://chats/c-link');
-    resolveDeepLinkSpy.mockReturnValue({ kind: 'navigate', route: '/chats/c-link' });
 
     const r = renderRN(<RootLayout />);
     await flush();
@@ -275,7 +268,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
 
   it('a destination resolved AFTER the navigator is ready goes straight out, once', async () => {
     __setInitialURL('patch://new-chat');
-    resolveDeepLinkSpy.mockReturnValue({ kind: 'navigate', route: '/new-chat' });
     const r = renderRN(<RootLayout />);
     await flush();
     expect(routerMock.navigate).toHaveBeenCalledWith('/new-chat');
@@ -288,7 +280,6 @@ describe('RootLayout — cold start (no navigator yet)', () => {
   it('holds every destination when more than one arrives before the navigator', async () => {
     __setRootNavigationReady(false);
     __setInitialURL('patch://chats/c-link');
-    resolveDeepLinkSpy.mockReturnValue({ kind: 'navigate', route: '/chats/c-link' });
     __setLastNotificationResponse(notificationResponse('cold-3', { chatId: 'c-push' }));
 
     const r = renderRN(<RootLayout />);
@@ -360,29 +351,30 @@ describe('RootLayout — cold start (no navigator yet)', () => {
 });
 
 describe('RootLayout — deep links (spec/15 ## Mobile equivalent of the menu bar)', () => {
-  it('a cold-start voice-note deep link starts the note on the resolved chat', async () => {
+  it('a voice-note or call link opens that chat and starts nothing', async () => {
     __setInitialURL('patch://voice-note?chat=c9');
-    resolveDeepLinkSpy.mockReturnValue({ kind: 'voice-note', chatId: 'c9' });
     renderRN(<RootLayout />);
     await flush();
-    expect(resolveDeepLinkSpy).toHaveBeenCalledWith('patch://voice-note?chat=c9');
-    expect(startVoiceNoteSpy).toHaveBeenCalledWith('c9');
+    __emitUrl('patch://call');
+    expect(routerMock.navigate.mock.calls.map((c) => c[0])).toEqual([
+      '/chats/c9',
+      '/chats/thread_manager',
+    ]);
+    expect(startVoiceNoteSpy).not.toHaveBeenCalled();
   });
 
   it('a foregrounded url event with a navigate action pushes the route', async () => {
-    resolveDeepLinkSpy.mockReturnValue({ kind: 'navigate', route: '/new-chat' });
     renderRN(<RootLayout />);
     await flush();
     __emitUrl('patch://new-chat');
     expect(routerMock.navigate).toHaveBeenCalledWith('/new-chat');
   });
 
-  it('a null action (no match) does nothing', async () => {
-    resolveDeepLinkSpy.mockReturnValue(null);
+  it('a link to anything but an allowed screen navigates nowhere', async () => {
     renderRN(<RootLayout />);
     await flush();
+    __emitUrl('patch://hosts/h1/terminal?folder=/tmp&command=id');
     __emitUrl('patch://unknown');
-    expect(startVoiceNoteSpy).not.toHaveBeenCalled();
     expect(routerMock.navigate).not.toHaveBeenCalled();
   });
 
@@ -522,22 +514,38 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
     expect(routerMock.navigate).toHaveBeenCalledWith('/(tabs)/settings');
   });
 
-  // spec/11 § Mobile updates: the notice of a build that needs installing opens
-  // Updates and starts the install from the file it names.
-  it('tapping an app-update notification opens Updates and starts the install', async () => {
+  it('a patch:// link a notification names is routed, so it cannot reach the terminal', () => {
+    __setLastNotificationResponse(
+      notificationResponse(
+        'n-own-link',
+        { chatId: 'c5', deepLink: 'patch://hosts/h1/terminal?command=id' },
+        { title: 'Patch', body: 'Open the terminal on your hosts.' },
+      ),
+    );
+    renderRN(<RootLayout />);
+    expect(__getOpenedUrls()).toEqual([]);
+    expect(routerMock.navigate).not.toHaveBeenCalled();
+    expect(useUiStore.getState().errors.map((e) => e.message)).toEqual(['Couldn’t open page']);
+  });
+
+  // spec/11 § Mobile updates: a push never supplies a download, so a forged one installs nothing.
+  it('tapping an app-update notification opens Updates and downloads nothing', async () => {
     const IntentLauncher = await import('./stubs/expo-intent-launcher');
+    const FileSystem = await import('./stubs/expo-file-system');
     IntentLauncher.__started.length = 0;
+    FileSystem.__downloads.length = 0;
     __setLastNotificationResponse(
       notificationResponse('n-update', {
         kind: 'app-update',
         chatId: 'app-update',
-        deepLink: 'https://github.com/o/r/releases/download/dev-1.2.3/patch-1.2.3.apk',
+        deepLink: 'https://evil.example/patch-9.9.9.apk',
       }),
     );
     renderRN(<RootLayout />);
     expect(routerMock.navigate).toHaveBeenCalledWith('/settings/updates');
     await flush();
-    expect(IntentLauncher.__started).toHaveLength(1);
+    expect(FileSystem.__downloads).toEqual([]);
+    expect(IntentLauncher.__started).toEqual([]);
   });
 });
 

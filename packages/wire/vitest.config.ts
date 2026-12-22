@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
   test: {
-    globalSetup: ['../../scripts/vitest/tmp-global-setup.ts'],
+    globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     include: ['test/**/*.test.ts'],
     coverage: {
       provider: 'v8',

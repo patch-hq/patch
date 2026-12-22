@@ -8,6 +8,8 @@ import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { holdAwakeWhile } from '../sleepGuard.js';
 import { loadOrCreateHostIdentity } from '../identity.js';
+import { ServerAddressRefused, vetServerAddress } from '../serverAddress.js';
+import { EXIT } from './exitCodes.js';
 import { runInstallerCore } from './install.js';
 import { freePort, makeReporter, parseJoinCode, relayFetch, type JoinRelay } from './join.js';
 import { installerLog, openInstallerLog } from './runLog.js';
@@ -41,6 +43,16 @@ export async function runInstaller(ctx: InstallerContext): Promise<InstallResult
   let serverUrl: string;
   let relay: (JoinRelay & { port: number }) | undefined;
   let closeRelay: (() => void) | undefined;
+  const dialled = code.relay?.url ?? code.server ?? serverArg;
+  if (dialled !== undefined && dialled.length > 0) {
+    try {
+      vetServerAddress(dialled, ctx.env);
+    } catch (err) {
+      if (!(err instanceof ServerAddressRefused)) throw err;
+      io.err(`patch install: ${err.message}`);
+      return { code: EXIT.config };
+    }
+  }
   if (code.relay) {
     io.out('  Connecting to your Patch through the relay…');
     try {

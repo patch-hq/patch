@@ -6,7 +6,7 @@ import {
   usePresenceStore,
   type CredentialPlatform,
 } from '../../src/index.js';
-import { isNotReached, linkSuspect } from '../../src/rest/hold.js';
+import { isNotReached, linkProven, linkSuspect } from '../../src/rest/hold.js';
 import { platformBase } from '../memory.js';
 
 const credential: CredentialPlatform = {
@@ -91,6 +91,14 @@ describe('a request with no answer', () => {
     expect(suspect).toHaveBeenCalledOnce();
     link('connected');
     await expect(done).resolves.toEqual({ ok: true });
+    off();
+  });
+
+  it('fails to the caller, without going again, when the link proves to be working', async () => {
+    const off = linkSuspect.subscribe(() => linkProven.emit());
+    fetchMock.mockResolvedValue(new Response('<html>504</html>', { status: 504 }));
+    await expect(request('/api/x')).rejects.toMatchObject({ status: 504 });
+    expect(fetchMock).toHaveBeenCalledOnce();
     off();
   });
 

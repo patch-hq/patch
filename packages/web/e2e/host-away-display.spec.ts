@@ -65,7 +65,7 @@ test('host_offline: one banner naming the host, the row says it, the icon beats 
 test('host_restarting: updating banner', async ({ page }) => {
   await setStatus(page, 'host_restarting');
   const banner = page.getByTestId('host-banner');
-  await expect(banner).toContainText('is updating');
+  await expect(banner).toContainText('is restarting');
   await expect(banner).toContainText('Back in about a minute');
 });
 
