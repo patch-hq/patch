@@ -19,7 +19,7 @@ const state = (chatId: string, extra: Partial<State> = {}): State => ({
   type: 'chat.state',
   permissionMode: 'auto',
   chatId,
-  hostId: 'h1',
+  hostId: 'd1',
   folder: '/p',
   lastUpdated: 1,
   status: 'active',
@@ -71,7 +71,7 @@ async function rig() {
   const get = (url: string) => built.app.inject({ method: 'GET', url, headers });
   /** A chat the host announced with `lastMessageSeq`, as the host sends it. */
   const emit = async (chatId: string, lastMessageSeq: number) => {
-    await hostLink.emit({ type: 'chat.spawned', hostId: 'h1', chatId, folder: '/p' } as WireEvent);
+    await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId, folder: '/p' } as WireEvent);
     await hostLink.emit(state(chatId, { lastMessageSeq }));
   };
   const announce = async (chatId: string, lastMessageSeq: number) => {

@@ -1428,7 +1428,7 @@ describe('chat REST routes', () => {
         chatId: 'thread_manager',
         folder: '/m',
       });
-      await hostLink.emit(turnStarted('thread_manager'));
+      await hostLink.emit(turnStarted('thread_manager', undefined, 'd1'));
       const res = await built.app.inject({
         method: 'POST',
         url: '/api/chats/thread_manager/rotate',
