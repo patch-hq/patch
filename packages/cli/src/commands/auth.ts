@@ -125,6 +125,13 @@ export function registerAuthCommands(program: Command): void {
             'A server’s account is made from the machine the server runs on. Run this there, with the server’s local secret: PATCH_LOCAL_SECRET="$(patch-server local-secret)" patch auth bootstrap',
           );
         }
+        // The secret never leaves the machine: it opens the server it belongs to for good.
+        const { hostname } = new URL(serverUrl);
+        if (!['127.0.0.1', 'localhost', '[::1]'].includes(hostname)) {
+          throw new Error(
+            `${serverUrl} is not this machine. The account is made on the server's own machine, against its local address (--server http://127.0.0.1:<port>).`,
+          );
+        }
         const rest = new RestClient({ serverUrl, bearer: null, localSecret });
         const resp = await rest.post<{
           account: { accountId: string; userPublicKey: string; createdAt: number };
