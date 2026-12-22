@@ -68,6 +68,12 @@ describe('host restart statuses', () => {
       publicKey: user.publicKey,
       issuedAt: Math.floor(Date.now() / 1000),
     });
+    registry.setDaemonKey({
+      hostId: 'daemon-2',
+      hostName: 'Other host',
+      publicKey: user.publicKey,
+      issuedAt: Math.floor(Date.now() / 1000),
+    });
     registry.upsertSurface({
       surfaceId: 'srf-1',
       surfaceKind: 'web',
@@ -115,10 +121,10 @@ describe('host restart statuses', () => {
     return { ws, log };
   }
 
-  async function host(): Promise<{ ws: WebSocket; log: FrameLog }> {
+  async function host(hostId = 'daemon-1'): Promise<{ ws: WebSocket; log: FrameLog }> {
     const key = await mintDaemonKey({
       userPrivateKey: user.privateKey,
-      hostId: 'daemon-1',
+      hostId,
       label: 'h',
     });
     const ws = new WebSocket(`${url}/ws`);
@@ -282,6 +288,24 @@ describe('host restart statuses', () => {
     // The host never went: once the window ends the chat reads its own status, not offline.
     await s.log.until(() => s.log.statuses('quiet').at(-1) === 'idle', 'idle again', 3000);
     expect(s.log.statuses('quiet')).not.toContain('host_offline');
+    h.ws.close();
+  });
+
+  it('a restart announced by one host for another is dropped', async () => {
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    spawn(h.ws, 'quiet');
+    await new Promise((r) => setTimeout(r, 50));
+    const other = await host('daemon-2');
+    await s.log.until(
+      () => s.log.frames.filter((f) => f.type === 'host.online').length >= 2,
+      'other online',
+    );
+    other.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'update' }));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(s.log.statuses('quiet')).not.toContain('host_restarting');
+    other.ws.close();
     h.ws.close();
   });
 

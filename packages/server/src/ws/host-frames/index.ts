@@ -57,7 +57,16 @@ export class HostFrames {
       'host.chat_facts': (event) => {
         if (event.complete === true) presence.recordReturn(event.hostId);
       },
-      'host.restarting': (event) => {
+      'host.restarting': (event, from) => {
+        // Only a host can say it is going, and only for itself.
+        if (from !== event.hostId) {
+          logger.error(
+            { hostId: event.hostId, from, reason: event.reason },
+            'a restart was announced for a host other than the sender; dropped',
+          );
+          return 'consumed';
+        }
+        logger.info({ hostId: from, reason: event.reason }, 'host announced a restart');
         presence.restarting(event.hostId, event.reason);
         return 'consumed';
       },
