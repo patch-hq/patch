@@ -3,13 +3,14 @@
 // The code is minted by the SERVER when an already-linked surface asks for one
 // (Settings → Hosts → Add host / `patch hosts add`), and rendered by that
 // surface. The installer only ever REDEEMS it: it submits the code together
-// with this host's public key and takes back the `daemonKey` the server
-// mints. It mints nothing itself.
+// with this host's public key, signed with the private one, and the answer to
+// that request is the `daemonKey` the server mints. It mints nothing itself.
 //
 // Every failure is named, because "pairing failed" is useless to somebody
 // standing at a host: an expired code, an already-used code, a code the
 // server never issued and an unreachable server all need different next steps.
 
+import { signHostRegistration } from '@patch/auth';
 import type { HostIdentity } from '../identity.js';
 
 export type PairFailure =
@@ -88,6 +89,12 @@ export function describeNetworkError(err: unknown): string {
 export async function redeemPairingCode(opts: RedeemOptions): Promise<PairResult> {
   const fetchImpl = opts.fetchImpl ?? fetch;
   const base = opts.serverUrl.replace(/\/+$/, '');
+  const registration = {
+    nonce: opts.code,
+    hostId: opts.identity.hostId,
+    label: opts.label,
+    publicKey: opts.identity.publicKey,
+  };
 
   let res: Response;
   try {
@@ -95,10 +102,8 @@ export async function redeemPairingCode(opts: RedeemOptions): Promise<PairResult
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        nonce: opts.code,
-        hostId: opts.identity.hostId,
-        label: opts.label,
-        publicKey: opts.identity.publicKey,
+        ...registration,
+        signature: signHostRegistration(registration, opts.identity.privateKey),
       }),
     });
   } catch (err) {
@@ -140,6 +145,15 @@ export async function redeemPairingCode(opts: RedeemOptions): Promise<PairResult
           'or ask the surface for a fresh one.',
       };
     }
+    // A server from before the signature refuses the body it does not know.
+    if (res.status === 400 && text === 'invalid body') {
+      return {
+        ok: false,
+        kind: 'server_error',
+        message:
+          'that server is older than this installer. Update the Patch server, then copy a fresh command.',
+      };
+    }
     if (res.status === 409) {
       return { ok: false, kind: 'already_registered', message: text };
     }
@@ -155,30 +169,7 @@ export async function redeemPairingCode(opts: RedeemOptions): Promise<PairResult
     return { ok: false, kind: 'server_error', message: `the server refused the code: ${text}` };
   }
 
-  // The server has minted the credential; collect it from the long-poll.
-  let awaitRes: Response;
-  try {
-    awaitRes = await fetchImpl(
-      `${base}/api/auth/daemon/register/await?nonce=${encodeURIComponent(opts.code)}`,
-    );
-  } catch (err) {
-    return {
-      ok: false,
-      kind: 'unreachable',
-      message: `the code was accepted but the credential could not be collected: ${(err as Error).message}`,
-    };
-  }
-  if (!awaitRes.ok) {
-    const body = await readError(awaitRes);
-    return {
-      ok: false,
-      kind: 'server_error',
-      message: `the code was accepted but the server did not return a credential: ${
-        typeof body.error === 'string' ? body.error : `HTTP ${awaitRes.status}`
-      }`,
-    };
-  }
-  const payload = (await awaitRes.json()) as { daemonKey?: unknown };
+  const payload = (await res.json()) as { daemonKey?: unknown };
   if (typeof payload.daemonKey !== 'string' || payload.daemonKey.length === 0) {
     return {
       ok: false,
