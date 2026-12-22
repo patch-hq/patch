@@ -87,11 +87,19 @@ export function editorTheme(c: ThemeColors): PageCommand {
   };
 }
 
+// Undo change gets a row of its own, as wide as the screen and pinned to it past the line numbers: on a
+// phone, where long lines scroll sideways, its desktop place at the right edge of the text is off screen.
+const GUTTER_PX = 41;
+const PAGE_CSS = [
+  'html,body,#editor{margin:0;height:100%;overflow:hidden;background:var(--cm-bg)}',
+  `.cm-chunkButtons{position:sticky!important;left:${GUTTER_PX}px;width:calc(100vw - ${GUTTER_PX}px);box-sizing:border-box;display:flex;justify-content:flex-end;padding-right:8px;margin:0!important}`,
+].join('');
+
 /** The whole page, as an inline HTML document; the same for every file and scheme. */
 export const EDITOR_PAGE = [
   '<!DOCTYPE html><html><head><meta charset="utf-8">',
   '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">',
-  '<style>html,body,#editor{margin:0;height:100%;overflow:hidden;background:var(--cm-bg)}</style>',
+  `<style>${PAGE_CSS}</style>`,
   '</head><body><div id="editor"></div>',
   `<script>${EDITOR_JS}</script>`,
   '</body></html>',
