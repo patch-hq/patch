@@ -46,6 +46,10 @@ on:
         description: Build, sign with the real keys and verify, but publish and deploy nothing
         type: boolean
         default: false
+      without_mac:
+        description: In a rehearsal only, skip the Mac job (for when no macOS runner is to be had)
+        type: boolean
+        default: false
 
 # What every job gets unless it says otherwise: enough to check the commit out.
 permissions:
@@ -392,7 +396,7 @@ jobs:
   # copy is not asked to restart for a release that changed nothing in it.
   mac:
     needs: [gate]
-    if: github.repository == 'patch-hq/patch'
+    if: github.repository == 'patch-hq/patch' && !(inputs.rehearsal && inputs.without_mac)
     runs-on: macos-15
     # Reads the previous release, to carry the last app build forward.
     permissions:
@@ -878,9 +882,17 @@ jobs:
   # and stops before `gh release create` — how a
   # change to the release itself is proved before it merges.
   sign:
+    # Every build must have succeeded. The one exception is the Mac job a
+    # rehearsal was asked to skip, and a rehearsal publishes nothing.
     if: >-
-      github.repository == 'patch-hq/patch' &&
-      (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main' || inputs.rehearsal)
+      !cancelled() && github.repository == 'patch-hq/patch' &&
+      (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main' || inputs.rehearsal) &&
+      needs.gate.result == 'success' && needs.server.result == 'success' &&
+      needs.host.result == 'success' && needs.linux-desktop.result == 'success' &&
+      needs.android.result == 'success' && needs.tv.result == 'success' &&
+      needs.mobile-update.result == 'success' &&
+      (needs.mac.result == 'success' ||
+       (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))
     needs: [gate, server, host, mac, linux-desktop, android, tv, mobile-update]
     runs-on: ubuntu-latest
     permissions:

@@ -79,6 +79,7 @@ the dev build covers the stable release too, because the files are the same.
 
 To rehearse a change to the release itself: `gh workflow run release.yml --ref <branch> -f rehearsal=true`.
 It builds, signs with the real keys and verifies as a release does, keeps the signed manifests as the run's `rehearsal-signed` artifact, and publishes and deploys nothing.
+Adding `-f without_mac=true` skips the Mac job in a rehearsal; a release cannot skip it.
 
 Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 `version` in the root `package.json` for a new headline number.
