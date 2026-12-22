@@ -186,6 +186,26 @@ describe('changes', () => {
     expect(w.calls.map((c) => c.entry.name)).toEqual(['chat.pin', 'chat.rename']);
   });
 
+  it('uploads the first turn of a new chat once the chat exists', async () => {
+    const uploads: string[] = [];
+    const w = world();
+    const box = w.make({
+      upload: (_e, f) => {
+        uploads.push(f.key);
+        return Promise.resolve({ id: f.key, name: f.key, mimeType: 'image/png', kind: 'image' });
+      },
+    });
+    await box.submit({ name: 'chat.spawn', lane: 'n1', localId: 'n1', body: { chatId: 'n1' } });
+    const files = [{ key: 'a', name: 'a', mimeType: 'image/png', kind: 'image' as const }];
+    const id = await box.enqueue({ chatId: 'n1', text: 'hello', files, disabledTools: [] });
+    await settle();
+    expect(uploads).toEqual([]);
+    w.calls[0]!.resolve();
+    await settle();
+    expect(uploads).toEqual(['a']);
+    expect(box.get('n1', id)!.failure).toBeUndefined();
+  });
+
   it('discarding a new chat that was refused discards everything behind it', async () => {
     const w = world();
     const box = w.make();

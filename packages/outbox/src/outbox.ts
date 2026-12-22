@@ -297,9 +297,17 @@ export class Outbox {
     this.settle(entry, false);
   }
 
+  /** A turn's files go onto its chat, so a turn into a new chat starts once the chat exists. */
   private start(entry: QueueEntry): void {
-    if (entry.kind === 'turn') void this.prepare(entry);
-    else this.pump(entry.lane);
+    if (entry.kind === 'change') this.pump(entry.lane);
+    else if (!this.spawning(entry.chatId)) void this.prepare(entry);
+  }
+
+  private spawning(lane: string): boolean {
+    for (const e of this.lanes.get(lane)?.values() ?? []) {
+      if (e.kind === 'change' && e.name === 'chat.spawn') return true;
+    }
+    return false;
   }
 
   /** Move draft files onto the chat and upload the rest, in parallel. */
@@ -449,6 +457,11 @@ export class Outbox {
     this.drop(entry);
     if (this.inFlight.get(lane) === entry.localId) this.inFlight.delete(lane);
     this.emit({ type: 'remove', lane, localId: entry.localId, delivered });
+    if (entry.kind === 'change' && entry.name === 'chat.spawn') {
+      for (const e of this.lanes.get(lane)?.values() ?? []) {
+        if (e.kind === 'turn' && !e.failure) void this.prepare(e);
+      }
+    }
     this.writes = this.writes
       .then(() => this.ports.storage.delete(storageKey(lane, entry.localId)))
       .then(() => (entry.kind === 'turn' ? this.ports.release?.(entry) : undefined));
