@@ -401,6 +401,8 @@ export interface AuthRoutesDeps {
    * production always wires the real hub.
    */
   terminateSurface?: (surfaceId: string) => boolean;
+  /** Close a removed surface's device control socket and calls. */
+  endDeviceSessions?: (surfaceId: string) => void;
   /** Close a surface's open sockets without signing it out: it dials again with the credential it holds now. */
   disconnectSurface?: (surfaceId: string) => void;
   /**
@@ -1137,6 +1139,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       // The credential is dead above; its live socket goes too, so it stops now
       // and not at its next reconnect.
+      if (isSurface) deps.endDeviceSessions?.(parsed.data.id);
       const terminated =
         (isSurface
           ? deps.terminateSurface?.(parsed.data.id)

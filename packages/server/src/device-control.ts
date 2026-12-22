@@ -81,7 +81,7 @@ export interface DeviceControlDeps {
   chatState: Pick<ChatState, 'open'>;
   mintVoice: MintVoice;
   isHostOnline: (hostId: string) => boolean;
-  recordSessionHost: (sessionId: string, hostId: string) => void;
+  recordSessionHost: (sessionId: string, hostId: string, surfaceId: string) => void;
   /** The chat a wake-word conversation goes to. Defaults to the Manager. */
   targetChatId?: () => string;
   /** The follow-up window sent with each session. */
@@ -240,18 +240,16 @@ export function registerDeviceControlRoute(
   ): Promise<{ deviceId: string; label: string; accountId: string; kind: DeviceSurfaceKind }> => {
     const account = deps.registry.getAccount();
     if (!account) throw new DeviceRefused('no account');
-    const at = Math.floor(now() / 1000);
     const claims = await verify(token, {
       userPublicKey: account.userPublicKey,
-      // One issued before they expired carries no exp; the device's record ends it.
+      // A device credential carries no exp by design; revocation ends it.
       expectAnyExp: true,
-      now: at,
+      now: Math.floor(now() / 1000),
     });
     if (!isDeviceSurfaceKind(claims.surface_kind)) {
       throw new DeviceRefused(`${claims.surface_kind} is not a device`);
     }
-    const refusal = deps.registry.surfaceCredentialRefusal(claims, at);
-    if (refusal) throw new DeviceRefused(`device ${refusal}`);
+    if (deps.registry.surfaceCredentialRefusal(claims)) throw new DeviceRefused('device revoked');
     return {
       deviceId: claims.surface_id,
       label: claims.label,
@@ -282,7 +280,7 @@ export function registerDeviceControlRoute(
       chatId,
       nowMs: now(),
     });
-    deps.recordSessionHost(sessionId, chat.hostId);
+    deps.recordSessionHost(sessionId, chat.hostId, deviceId);
     if (opts.speak !== undefined) deps.queueSpeech?.(sessionId, opts.speak);
     send(socket, {
       type: 'session_start',
@@ -505,13 +503,11 @@ export function registerDeviceControlRoute(
     socket.on('error', () => undefined);
   });
 
-  // A revoked or expired device is cut off within a minute, even mid-connection.
+  // Removing a device disconnects it at once; this catches a revocation made any other way.
   const sweep = setInterval(() => {
     for (const [deviceId, entry] of live) {
-      const row = deps.registry.getSurface(deviceId);
-      if (row?.revoked === true || (row?.expiresAt ?? Infinity) * 1000 <= now()) {
+      if (deps.registry.isSurfaceRevoked(deviceId))
         entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
-      }
     }
   }, 60_000);
   sweep.unref();
@@ -533,19 +529,17 @@ export function registerDeviceControlRoute(
       const key = deps.registry.getAccountPrivateKey();
       if (!key) return reply.code(503).send({ error: 'no_account' });
       const surfaceId = ulid();
-      const issuedAt = Math.floor(now() / 1000);
       const token = await mintSurfaceCredential({
         userPrivateKey: key,
         surfaceId,
         surfaceKind: parsed.data.kind,
         label: parsed.data.label,
-        now: issuedAt,
       });
       deps.registry.upsertSurface({
         surfaceId,
         surfaceKind: parsed.data.kind,
         label: parsed.data.label,
-        issuedAt,
+        issuedAt: Math.floor(now() / 1000),
       });
       deps.logger.info({ surfaceId, kind: parsed.data.kind }, 'device-control: device added');
       // Where the device reaches this server from outside, when the server is told its public address.

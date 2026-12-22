@@ -18,7 +18,6 @@ export {
   isDeviceSurfaceKind,
   type DeviceSurfaceKind,
   SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
-  DEVICE_CREDENTIAL_TTL_SECONDS,
   type SurfaceKind,
   type SurfaceCredentialClaims,
   type MintSurfaceCredentialOptions,

@@ -5,16 +5,17 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import WebSocket from 'ws';
+import Fastify from 'fastify';
+import websocket from '@fastify/websocket';
+import pino from 'pino';
 import { createPrivateKey, sign } from 'node:crypto';
-import {
-  DEVICE_CREDENTIAL_TTL_SECONDS,
-  generateUserKeypair,
-  mintSurfaceCredential,
-  verifySurfaceCredential,
-  type UserKeypair,
-} from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@patch/auth';
 import { deviceKeyProofMessage, type SignInContext } from '@patch/wire';
 import { buildAll } from '../src/app.js';
+import { AudioSessionRouter, registerAudioRelayRoute } from '../src/audio-relay.js';
+import { registerEdge } from '../src/edge/index.js';
 import { KEY_BINDING_WINDOW_SECONDS, Registry } from '../src/registry.js';
 import {
   SIGNIN_MAX_PENDING_PER_CALLER,
@@ -43,22 +44,6 @@ function keyProof(credential: string, device: UserKeypair) {
 }
 
 /** A hardware token as issued before they expired: signed by the account, with no `exp`. */
-function tokenWithoutExp(surfaceId: string, surfaceKind: 'screen' | 'tv'): string {
-  const part = (o: object): string => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const body = `${part({ alg: 'EdDSA' })}.${part({
-    surface_id: surfaceId,
-    surface_kind: surfaceKind,
-    label: surfaceId,
-    sub: account.publicKey,
-    iat: nowSec() - 100,
-  })}`;
-  const key = createPrivateKey({
-    key: { kty: 'OKP', crv: 'Ed25519', d: account.privateKey, x: account.publicKey },
-    format: 'jwk',
-  });
-  return `${body}.${sign(null, Buffer.from(body), key).toString('base64url')}`;
-}
-
 describe('the record behind a credential', () => {
   let dir: string;
   let registry: Registry;
@@ -105,47 +90,36 @@ describe('the record behind a credential', () => {
     expect((await call('GET', '/api/auth/me', stray)).statusCode).toBe(401);
   });
 
-  it('2.6: a new screen, TV or voice device token expires, and so does its record', async () => {
+  it('removing a connected device cuts it off at once', async () => {
     const owner = await surface('owner');
-    for (const kind of ['screen', 'tv', 'voice-device']) {
-      const res = await call('POST', '/api/devices', owner, { label: kind, kind });
-      const { token, surfaceId } = res.json() as { token: string; surfaceId: string };
-      const claims = await verifySurfaceCredential(token, {
-        userPublicKey: account.publicKey,
-        expectAnyExp: true,
-      });
-      expect(claims.exp).toBe(claims.iat + DEVICE_CREDENTIAL_TTL_SECONDS);
-      expect(registry.getSurface(surfaceId)?.expiresAt).toBe(claims.exp);
-    }
-  });
-
-  it('2.6: an older token with no exp works until its record expires', async () => {
-    registry.upsertSurface({
-      surfaceId: 'tablet',
-      surfaceKind: 'screen',
-      label: 'tablet',
-      issuedAt: nowSec() - 100,
+    const added = await call('POST', '/api/devices', owner, { label: 'TV', kind: 'tv' });
+    const { token, surfaceId } = added.json() as { token: string; surfaceId: string };
+    await built.app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = built.app.server.address() as AddressInfo;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/device/control`, {
+      headers: { authorization: `Bearer ${token}` },
     });
-    const token = tokenWithoutExp('tablet', 'screen');
-    expect((await call('GET', '/api/auth/me', token)).statusCode).toBe(200);
-    const end = registry.getSurface('tablet')!.expiresAt!;
-    expect(registry.surfaceCredentialRefusal({ surface_id: 'tablet', iat: end - 1 }, end)).toBe(
-      'expired',
-    );
+    const closed = new Promise<number>((resolve) => ws.on('close', (code) => resolve(code)));
+    await new Promise((resolve, reject) => {
+      ws.on('error', reject);
+      ws.on('open', resolve);
+    });
+    ws.send(JSON.stringify({ type: 'hello', deviceId: surfaceId, fwVersion: '1', muted: false }));
+    // The first frame back says the server has taken the hello.
+    await new Promise((resolve) => ws.once('message', resolve));
+    await call('POST', '/api/auth/revoke', owner, { id: surfaceId });
+    // Well inside the minute the periodic sweep would take.
+    expect(await closed).toBe(4401);
   });
 
-  it('2.6: the upgrade gives hardware already set up a full lifetime from now', () => {
+  it('2.7: the upgrade gives sign-ins from before a grace to bind their key', () => {
     const file = join(dir, 'registry.json');
     const state = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
     delete state['keyBindingGraceUntil'];
-    state['surfaces'] = [{ surfaceId: 'tv-1', surfaceKind: 'tv', label: 'TV', issuedAt: 1 }];
+    state['surfaces'] = [{ surfaceId: 'web-0', surfaceKind: 'web', label: 'w', issuedAt: 1 }];
     writeFileSync(file, JSON.stringify(state));
     const upgraded = Registry.load(dir);
-    expect(upgraded.getSurface('tv-1')?.expiresAt).toBeGreaterThanOrEqual(
-      nowSec() + DEVICE_CREDENTIAL_TTL_SECONDS - 5,
-    );
-    // The same start opens the grace for sign-ins from before to bind their key.
-    expect(upgraded.surfaceBindAllows({ surfaceId: 'tv-1', issuedAt: 1 }, 'key', nowSec())).toBe(
+    expect(upgraded.surfaceBindAllows({ surfaceId: 'web-0', issuedAt: 1 }, 'k', nowSec())).toBe(
       true,
     );
   });
@@ -216,6 +190,36 @@ describe('the record behind a credential', () => {
     expect(res.statusCode).toBe(200);
     expect(registry.isHostRevoked('twin')).toBe(true);
     expect((await call('GET', '/api/auth/me', twin)).statusCode).toBe(200);
+  });
+});
+
+describe('removing a device ends its calls', () => {
+  it('closes the open audio socket and forgets the session', async () => {
+    const app = Fastify();
+    await app.register(websocket);
+    await registerEdge(app);
+    const router = new AudioSessionRouter();
+    router.record('s1', 'host-1', 'speaker');
+    const hostLink = new InProcessHostLink();
+    hostLink.setHostId('host-1');
+    const calls = registerAudioRelayRoute(app, {
+      logger: pino({ level: 'silent' }),
+      router,
+      hostLink,
+    });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const { port } = app.server.address() as AddressInfo;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/s1`);
+    const closed = new Promise<number>((resolve) => ws.on('close', (code) => resolve(code)));
+    await new Promise((resolve, reject) => {
+      ws.on('error', reject);
+      ws.on('open', resolve);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    calls.end('speaker');
+    expect(await closed).toBe(1008);
+    expect(router.hostFor('s1')).toBeUndefined();
+    await app.close();
   });
 });
 

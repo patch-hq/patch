@@ -1,7 +1,6 @@
 import {
   CLIENT_TOO_OLD_REASON,
   AUTH_CLOSE_REASONS,
-  SESSION_EXPIRED,
   CLOSE_AUTH_FAILED,
   CLOSE_CLIENT_TOO_OLD,
   encode,
@@ -115,9 +114,7 @@ export async function authenticate(
     const [reason, close] =
       refusal === 'superseded'
         ? ['surface merged into the same device', 'superseded']
-        : refusal === 'expired'
-          ? [SESSION_EXPIRED, SESSION_EXPIRED]
-          : ['surface revoked', 'revoked'];
+        : ['surface revoked', 'revoked'];
     socket.send(encode({ type: 'auth.revoked', reason }));
     serverClose(socket, CLOSE_AUTH_FAILED, close);
     return null;

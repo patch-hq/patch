@@ -176,7 +176,7 @@ describe('timer routes', () => {
     }
   });
 
-  it('a screen drives timers with its device token', async () => {
+  it('a screen drives timers with its device token, which has no expiry; another surface without one is refused', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(23));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });

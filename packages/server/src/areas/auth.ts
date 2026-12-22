@@ -17,6 +17,7 @@ import type { WsHub } from '../ws-hub.js';
 import type { CoreArea } from './core.js';
 import type { DevicesArea } from './devices.js';
 import type { NotificationsArea } from './notifications.js';
+import type { VoiceArea } from './voice.js';
 
 /** Who may connect: pairing and sign-in, the surfaces and presence the account has, and what the relay says about remote access. */
 export function buildAuthArea(
@@ -27,13 +28,14 @@ export function buildAuthArea(
     hub: WsHub;
     settings: SharedSettingsService;
     devices: DevicesArea;
+    voice: VoiceArea;
     notifications: NotificationsArea;
     downloadsDir: string;
     rehome: (move: ChatMove) => Promise<void>;
   },
 ): void {
   const { log, registry, now, presence, connections, networks, hostLink } = core;
-  const { hub, settings, devices, notifications, downloadsDir } = deps;
+  const { hub, settings, devices, voice, notifications, downloadsDir } = deps;
   const online = (id: string): boolean => devices.control.list().some((d) => d.deviceId === id);
 
   registerAuthRoutes(app, {
@@ -81,6 +83,10 @@ export function buildAuthArea(
     accountSettings: settings,
     terminateSurface: (surfaceId) => connections.terminateSurface(surfaceId),
     disconnectSurface: (surfaceId) => connections.disconnectSurface(surfaceId),
+    endDeviceSessions: (surfaceId) => {
+      devices.control.disconnect(surfaceId);
+      voice.audioCalls.end(surfaceId);
+    },
     broadcast: (event) => connections.sendToAll(event),
     pushSignInRequest: ({ title }) =>
       notifications.router.route({

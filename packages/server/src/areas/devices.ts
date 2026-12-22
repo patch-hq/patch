@@ -191,7 +191,8 @@ export function buildDevicesArea(
     chatState,
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
-    recordSessionHost: (sessionId, hostId) => audioSessions.record(sessionId, hostId),
+    recordSessionHost: (sessionId, hostId, surfaceId) =>
+      audioSessions.record(sessionId, hostId, surfaceId),
     nowMs: now,
   });
 

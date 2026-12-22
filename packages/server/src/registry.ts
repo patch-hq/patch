@@ -22,7 +22,7 @@ import { isLocalSurfaceId } from './local-admin.js';
 import type { SealedStore } from './sealed-store.js';
 import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
 import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
-import { DEVICE_CREDENTIAL_TTL_SECONDS, isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
+import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 
 const SurfaceRecord = z
   .object({
@@ -56,12 +56,6 @@ const SurfaceRecord = z
      * it). Once set, no other key renews or binds this surface until it pairs again.
      */
     devicePublicKey: z.string().min(1).optional(),
-    /**
-     * Unix seconds a hardware credential (screen, TV, voice device) stops
-     * working: the device is then added again. Every other kind's expiry is in
-     * the credential, which renews.
-     */
-    expiresAt: z.number().int().optional(),
   })
   .strict();
 export type SurfaceRecord = z.infer<typeof SurfaceRecord>;
@@ -238,27 +232,15 @@ export class Registry {
     const parsed = RegistryFile.parse(kept);
     const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
-    registry.upgradeCredentialRecords(Math.floor(Date.now() / 1000));
+    registry.openKeyBindingGrace(Math.floor(Date.now() / 1000));
     return registry;
   }
 
-  /**
-   * Records written before credentials expired or keys were bound once: each
-   * hardware row gets a full lifetime from now, and existing sign-ins get the
-   * grace to bind their key. Nobody is signed out by the upgrade.
-   */
-  private upgradeCredentialRecords(nowSec: number): void {
-    let changed = false;
-    if (this.state.keyBindingGraceUntil === undefined) {
-      this.state.keyBindingGraceUntil = nowSec + KEY_BINDING_GRACE_SECONDS;
-      changed = true;
-    }
-    this.state.surfaces.forEach((s, i) => {
-      if (!isDeviceSurfaceKind(s.surfaceKind) || s.expiresAt !== undefined) return;
-      this.state.surfaces[i] = { ...s, expiresAt: nowSec + DEVICE_CREDENTIAL_TTL_SECONDS };
-      changed = true;
-    });
-    if (changed) this.flush();
+  /** A registry from before keys were bound once: its sign-ins get the grace to bind theirs. */
+  private openKeyBindingGrace(nowSec: number): void {
+    if (this.state.keyBindingGraceUntil !== undefined) return;
+    this.state.keyBindingGraceUntil = nowSec + KEY_BINDING_GRACE_SECONDS;
+    this.flush();
   }
 
   /** Atomic write: temp + fsync + rename. */
@@ -462,9 +444,6 @@ export class Registry {
       ...(prior?.lastSeenAt !== undefined ? { lastSeenAt: prior.lastSeenAt } : {}),
       ...(prior?.credentialsFrom !== undefined ? { credentialsFrom: prior.credentialsFrom } : {}),
       ...(prior?.devicePublicKey !== undefined ? { devicePublicKey: prior.devicePublicKey } : {}),
-      ...(isDeviceSurfaceKind(input.surfaceKind)
-        ? { expiresAt: prior?.expiresAt ?? input.issuedAt + DEVICE_CREDENTIAL_TTL_SECONDS }
-        : {}),
     };
     if (existing >= 0) {
       this.state.surfaces[existing] = record;
@@ -496,17 +475,16 @@ export class Registry {
   /**
    * Why the server does not stand behind a correctly signed surface credential,
    * or null when it does: it must be the credential of a row that exists, is
-   * not revoked or expired, and has not been paired again since it was issued.
+   * not revoked, and has not been paired again since it was issued.
    */
-  surfaceCredentialRefusal(
-    claims: { surface_id: string; iat: number },
-    nowSec: number = Math.floor(Date.now() / 1000),
-  ): 'unknown' | 'revoked' | 'superseded' | 'expired' | null {
+  surfaceCredentialRefusal(claims: {
+    surface_id: string;
+    iat: number;
+  }): 'unknown' | 'revoked' | 'superseded' | null {
     const row = this.getSurface(claims.surface_id);
     if (!row) return 'unknown';
     if (row.revoked === true) return 'revoked';
     if (row.credentialsFrom !== undefined && claims.iat < row.credentialsFrom) return 'superseded';
-    if (row.expiresAt !== undefined && row.expiresAt <= nowSec) return 'expired';
     return null;
   }
 
