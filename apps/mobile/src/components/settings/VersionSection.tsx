@@ -142,7 +142,7 @@ export function UpdatesStatus({ voiceOnly = false }: { voiceOnly?: boolean }): R
   const busy = checking || isChecking || isDownloading;
   const pending = isUpdatePending || checkedResult?.status === 'downloaded';
   // Only a build on another runtime: a newer one on this runtime comes over
-  // the air. (A relayed phone never reads one — publishedApk.ts.)
+  // the air.
   const apkAvailable = !pending && (apk?.needsInstall ?? false);
   const installing = install.phase === 'downloading' || install.phase === 'installing';
   const failure =

@@ -217,6 +217,7 @@ export interface VersionReport {
 }
 
 export * from './agent-return.js';
+export * from './release-repo.js';
 export * from './chat-send.js';
 export * from './delay.js';
 export * from './events.js';
