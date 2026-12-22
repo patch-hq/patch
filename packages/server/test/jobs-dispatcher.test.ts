@@ -391,7 +391,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_00000000000000000000notify',
+      id: 'j_00000000000000000000N0T1FY',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -421,7 +421,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_0000000000000000000contperm',
+      id: 'j_000000000000000000C0NTPERM',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -454,7 +454,7 @@ describe('JobDispatcher', () => {
       chatLinks: { get: () => null, record: (chatId, jobId) => recorded.push([chatId, jobId]) },
     });
     const job = makeJob({
-      id: 'j_0000000000000000000silent',
+      id: 'j_00000000000000000000S1ZENT',
       action: {
         type: 'spawn',
         hostId: 'd1',
@@ -464,7 +464,7 @@ describe('JobDispatcher', () => {
       },
     });
     await disp.dispatch(job, {}, 'cron');
-    expect(recorded).toEqual([['chat-silenced', 'j_0000000000000000000silent']]);
+    expect(recorded).toEqual([['chat-silenced', 'j_00000000000000000000S1ZENT']]);
     disp.close();
   });
 
@@ -685,7 +685,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_0000000000000000000000hide',
+      id: 'j_0000000000000000000000H1DE',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -718,7 +718,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_0000000000000000000000goal',
+      id: 'j_0000000000000000000000G0AZ',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -751,7 +751,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_00000000000000000000000key',
+      id: 'j_00000000000000000000000KEY',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -784,7 +784,7 @@ describe('JobDispatcher', () => {
     });
     await disp.dispatch(
       makeJob({
-        id: 'j_000000000000000000000shown',
+        id: 'j_000000000000000000000SH0WN',
         action: { type: 'continue', hostId: 'd1', folder: '/persist', prompt: 'tick' },
       }),
       {},

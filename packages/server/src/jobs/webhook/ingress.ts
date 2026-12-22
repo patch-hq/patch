@@ -6,7 +6,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Logger } from 'pino';
 import { WebhookTrigger, type WebhookLastRequest } from '@patch/wire/jobs';
-import { clientIp } from '../../client-ip.js';
 import { evaluateFilter, filterContext, FilterError } from '../filter.js';
 import { digestPayload, type JobLogs } from '../logs.js';
 import { ADDRESS_ID_REGEX, type AddressBook } from './addresses.js';
@@ -257,7 +256,10 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         const address = deps.jobs.getAddress(addressId);
         if (!address) {
           // Nothing is written for an unknown id: an anonymous caller must not grow the data dir.
-          deps.logger.warn({ addressId, ip: clientIp(req) }, 'webhook: refused, no such address');
+          deps.logger.warn(
+            { addressId, ip: req.peer.address },
+            'webhook: refused, no such address',
+          );
           return reply.code(404).send({ error: 'address not found' });
         }
         const jobs: HookJob[] = [

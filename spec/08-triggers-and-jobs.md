@@ -29,6 +29,7 @@ Jobs survive sessions, host restarts, and arbitrary time. They're for cross-sess
   "action": { ... },                    // exactly one — spawn | message | continue | script
   "concurrency": 1,                     // optional — max fires in flight at once
   "queueing": { ... },                  // optional — parallel | queue | append (§ Queueing)
+  "fireBudget": 120,                    // optional — fires it may start in a rolling hour (§ Fire budget)
   "oneOff": false,                      // optional — retire after the first successful fire
   "expiredAt": "...",                   // set by the server when a one-off job has retired
   "archived": false,                    // optional — put away: does not fire, folded out of the list
@@ -130,7 +131,7 @@ A group is a named set of addresses, like a label: an address can be in any numb
 
 #### Request log
 
-Every request to an address is logged, accepted or not: `<dataDir>/webhook-requests/<addressId>/<YYYY-MM-DD>.jsonl`, one line per request with `id`, `at`, `outcome` (`accepted`, `rejected`, `handshake`), the rejection if any, method, headers (proof headers shown as `••••`), body (to 256 KB) and `reached`: the jobs and chats whose filter passed. Lines older than the retention (default 30 days, `webhooks.requestRetentionDays` in server config) are removed daily. An unknown address writes nothing. The log is read newest first, for one address or a whole group, with `filter` (JSONata over `{ payload, headers, now }`), `since`, `last` (the most recent N), or pages of `limit` (default 20, at most 100) and `cursor`; each read returns the total that match. Lists cut bodies to 2 KB; one request by id comes back in full. The last-request files above stay as they are.
+Every request to an address is logged, accepted or not: `<dataDir>/webhook-requests/<addressId>/<YYYY-MM-DD>.jsonl`, one line per request with `id`, `at`, `outcome` (`accepted`, `rejected`, `handshake`), the rejection if any, method, headers (proof headers shown as `••••`; at most 100, names and values cut to 2 KB), body (to 256 KB) and `reached`: the jobs and chats whose filter passed. A rejected request is logged without its body (`body` empty, `bodyBytes` its real size), and the signed text and received signature of a rejected signature are cut to 4 KB. Lines older than the retention (default 30 days, `webhooks.requestRetentionDays` in server config) are removed daily, and an address whose log passes 32 MB loses its oldest requests, down to 16 MB, as the next one is written. An unknown address writes nothing. The log is read newest first, for one address or a whole group, with `filter` (JSONata over `{ payload, headers, now }`), `since`, `last` (the most recent N), or pages of `limit` (default 20, at most 100) and `cursor`; each read returns the total that match. Lists cut bodies to 2 KB; one request by id comes back in full. The last-request files above stay as they are.
 
 A request's `id` is `r_` and a ULID, so its day is in it. Newest first means by arrival time, then id. `cursor` is opaque; it is the last request of the page before. `last` is at most 100, replaces `limit` and `cursor`, and returns no cursor. `since` is an ISO time or epoch milliseconds. A bad filter, cursor or time is a `400` saying which. The filter reads a JSON or form body as its fields and any other body as text; the proof headers (`••••`) are not in `headers`. A request whose address no longer exists is gone from the log with it. The sweep also runs at start.
 
@@ -216,6 +217,8 @@ Anything that ends or changes a subscription without the chat asking is said to 
 ## Filter
 
 Optional JSONata expression applied to the trigger payload. Returns truthy → action fires. Returns falsy → action skipped (logged as `filter rejected`, not a run).
+
+A filter is evaluated on its own thread, one at a time, bounded to 500 ms and 64 MB. One that runs past either is stopped and is a filter error saying which; so is one that arrives while 1000 are already waiting.
 
 ```json
 "filter": "payload.action = 'closed' and payload.pull_request.merged = true and payload.pull_request.base.ref = 'main'"
@@ -546,6 +549,14 @@ Removing a job's limit releases the fires already queued under it, in order, at 
 The queue is unbounded — a fire waits, it is never refused. This is the opposite of the host-offline buffer, which is capped and drops its oldest entry when full (`12-error-and-offline.md` § Cron fires while a host is down). One queue exists because a host cannot be reached and discards the stalest work, so a cap bounds how much can pile up behind an outage; this one exists because the job asked to run its work one at a time, where the stalest work is exactly what must not be lost — so it has no cap to lose it against. Depth here is a signal to look at (via `GET /api/jobs/:id`), not a limit to enforce.
 
 `GET /api/jobs/:id` reports the job's current in-flight and queued counts, and `GET /api/jobs/:id/queue` lists what those counts are counting: the fires in flight, oldest first, and the fires waiting, in the order they will be released. Each carries when it started or queued, its trigger, its action type, the host it is addressed to and the chat it landed in or will land in.
+
+## Fire budget
+
+Every job may start 120 fires in a rolling hour; `fireBudget` (1 to 100000) sets a job's own, and `null` on a patch goes back to 120. A fire counts when its gate or its action starts, whatever triggered it: cron, recurrence, webhook, follows or a manual run. A fire held by a run window counts when it is released. Filtered-out events do not count.
+
+The fire that would pass the budget does not start. The job is switched off (`enabled: false`), and the fire is written to the job's runs as a `dispatch-error` whose error begins `fire budget reached` and gives the count and the budget, so it raises the job alert and the bell entry any failed fire does (§ Job alerts). Fires already on their way in when the job went off are refused the same way.
+
+Saving the job starts its hour again, so switching it back on is enough to resume; raise `fireBudget` first if that many fires is expected. The count is kept in memory and read back from the run log (`/data/runs/<jobId>.jsonl`) for a job the server has not seen fire in the last hour, which is how it survives a restart.
 
 ## Run window
 
