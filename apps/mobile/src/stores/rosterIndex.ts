@@ -12,7 +12,15 @@ import { AppState } from 'react-native';
 import { isContinued } from '../lib/chatThreads';
 import { SPECIAL_THREAD_IDS, inSnoozedSection, type ChatSearchSection } from '@patch/wire';
 import { deriveBadge, folderGroupKey, type DisplayBadge } from '@patch/wire';
-import { type ChatRow, isHidden, needsAttention, rowsMoved, useChatStore } from '@patch/client';
+import {
+  type ChatRow,
+  isHidden,
+  isListed,
+  listedById,
+  needsAttention,
+  rowsMoved,
+  useChatStore,
+} from '@patch/client';
 import { deriveChatTitle } from '../lib/labels';
 
 /** Hidden and archived chats are in no list here: the lifecycle screens hold their own pages of them. */
@@ -257,7 +265,7 @@ export function patch(ids: Iterable<string>, rows: Rows): void {
     for (const earlier of continuedBy.get(id) ?? []) touched.add(earlier);
   const changed = perChannel(() => false);
   for (const id of touched) {
-    const row = rows[id];
+    const row = isListed(rows[id]) ? rows[id] : undefined;
     const prev = facets.get(id);
     if (row === undefined) {
       if (prev === undefined) continue;
@@ -394,5 +402,5 @@ AppState.addEventListener('change', (state) => {
 /** A copy of the chat rows, taken again whenever the roster's structure moves (not on every streamed token). */
 export function useRosterRows(): Record<string, ChatRow> {
   const version = useRosterVersion();
-  return React.useMemo(() => ({ ...useChatStore.getState().chats }), [version]);
+  return React.useMemo(() => listedById(useChatStore.getState().chats), [version]);
 }

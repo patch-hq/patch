@@ -44,7 +44,7 @@ import { reportCallToApp } from './appCall.js';
 import { reloadWhenStale } from './liveUpdate.js';
 import { sendDictation, startDictation, type Dictation } from './dictation.js';
 import { getActiveWs } from '../api/ws.js';
-import { formatDuration, useChatStore } from '@patch/client';
+import { formatDuration, listedRows, useChatStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
@@ -452,7 +452,7 @@ let shown: { signature: string; view: View } | null = null;
 function choose(now: number): { signature: string; build: () => View } {
   const timers = chooseView(state.pages, state.active, state.timers);
   const clock = (n: number) => clockText(new Date(n));
-  const chatRows = Object.values(useChatStore.getState().chats);
+  const chatRows = listedRows(useChatStore.getState().chats);
   const chats = groupForScreen(chatRows);
   const count = activeCount(chats);
   const voice = useVoiceStore.getState();

@@ -21,6 +21,12 @@ const base = {
 } as unknown as ChatSummaryRow;
 
 describe('rowFromServer', () => {
+  it('carries the chat a subagent reports to', () => {
+    expect(rowFromServer({ ...base, subagentOf: 'parent' }).subagentOf).toBe('parent');
+    expect('subagentOf' in rowFromServer(base)).toBe(false);
+    expect(drawnRow({ ...base, subagentOf: 'parent' }).subagentOf).toBe('parent');
+  });
+
   it('leaves out what the server did not send', () => {
     const row = rowFromServer(base);
     for (const k of ['createdAt', 'chatStatus', 'snoozeShown']) {

@@ -8,7 +8,7 @@
 // Pure derivation over what the client already holds, so it has no fetch of its own.
 
 import type { Job } from '@patch/wire/jobs';
-import { type ChatRow } from '@patch/client';
+import { isListed, type ChatRow } from '@patch/client';
 import { describeTrigger } from '@patch/wire';
 
 export type WaitingRow =
@@ -35,7 +35,9 @@ export type WaitingRow =
     };
 
 function isLive(chat: ChatRow | undefined): chat is ChatRow {
-  return chat !== undefined && chat.status !== 'archived' && chat.status !== 'deleted';
+  return (
+    chat !== undefined && isListed(chat) && chat.status !== 'archived' && chat.status !== 'deleted'
+  );
 }
 
 export function deriveWaiting(

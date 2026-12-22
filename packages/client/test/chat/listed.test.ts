@@ -1,0 +1,29 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { emptyRow, isListed, listedById, listedRows, useChatStore } from '../../src/index.js';
+import { triageQueue } from '../../src/lib/triageQueue.js';
+
+const ordinary = { ...emptyRow('chat', '/f'), chatStatus: { state: 'idle' as const, since: 0 } };
+const subagent = { ...emptyRow('agent', '/f'), subagentOf: 'chat' };
+
+beforeEach(() => useChatStore.getState()._reset());
+
+describe('a subagent is never listed', () => {
+  it('is not a listed row, and is still held by id', () => {
+    expect(isListed(ordinary)).toBe(true);
+    expect(isListed(subagent)).toBe(false);
+    const chats = { chat: ordinary, agent: subagent };
+    expect(listedRows(chats)).toEqual([ordinary]);
+    expect(Object.keys(listedById(chats))).toEqual(['chat']);
+    useChatStore.getState().hydrate([]);
+    expect(chats.agent).toBe(subagent);
+  });
+
+  it('never reaches the triage queue, finished or asking', () => {
+    const finished = {
+      ...subagent,
+      statusKind: 'report' as const,
+    };
+    expect(triageQueue({ agent: finished }, {})).toEqual([]);
+    expect(triageQueue({ agent: finished }, {}, new Set(['agent']))).toEqual([]);
+  });
+});

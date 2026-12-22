@@ -94,6 +94,7 @@ import {
   chatFoldersCopy,
   restoreHostsFromCopy,
   useLink,
+  listedRows,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useStatusIndicators } from './lib/statusIndicators.js';
@@ -412,7 +413,7 @@ export function AppShell(): JSX.Element {
         // i.e. the one waiting longest. Only chats the sidebar draws in the
         // active list count: not archived, deleted, hidden or snoozed.
         const now = Date.now();
-        const chats = Object.values(useChatStore.getState().chats).filter(
+        const chats = listedRows(useChatStore.getState().chats).filter(
           (c) =>
             c.status !== 'archived' &&
             c.status !== 'deleted' &&
@@ -728,7 +729,7 @@ function navigateChat(delta: number): void {
  * activity. Archived and special threads are not part of the folder list.
  */
 function navigateFolder(delta: number): void {
-  const chats = Object.values(useChatStore.getState().chats).filter(
+  const chats = listedRows(useChatStore.getState().chats).filter(
     (c) =>
       c.status !== 'archived' && !c.pinned && c.chatId !== SPECIAL_THREAD_IDS.manager && c.folder,
   );
