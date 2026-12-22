@@ -5,6 +5,7 @@ import { isPeerWsProtocolError } from './ws-peer-errors.js';
 export const PINO_REDACT_PATHS = [
   'req.headers.authorization',
   'req.headers["x-patch-internal-token"]',
+  'req.headers["x-patch-local-admin"]',
   'internalToken',
   '*.internalToken',
   'localKey',
@@ -24,6 +25,24 @@ export const PINO_REDACT_PATHS = [
   'pushToken',
   '*.pushToken',
 ];
+
+export const UNMATCHED_ROUTE = '<unmatched>';
+
+/** A request Fastify matched carries its route; the raw request of a failed match carries none. */
+interface RoutedRequest {
+  method: string;
+  routeOptions?: { url?: string };
+}
+
+/** The route pattern a request matched (`/api/webhooks/:id`), never the address it asked for. */
+export function routeOf(req: RoutedRequest): string {
+  return req.routeOptions?.url ?? UNMATCHED_ROUTE;
+}
+
+/** All a log line says of a request: a URL carries secrets in its path and query. */
+function requestLogFields(req: RoutedRequest): { method: string; route: string } {
+  return { method: req.method, route: routeOf(req) };
+}
 
 type LogMethod = (
   this: unknown,
@@ -56,7 +75,7 @@ function errorLogReport(args: unknown[]) {
 }
 
 /**
- * The Fastify logger option: redaction, plus a hook that hands every
+ * The Fastify logger option: redaction, the request serializer, plus a hook that hands every
  * error-level line to the issue filer once one is attached. A caller's own
  * `logMethod` hook (tests read log lines this way) still runs.
  */
@@ -73,6 +92,7 @@ export function createLogging(requested: boolean | object | undefined) {
   };
   const base = {
     redact: { paths: PINO_REDACT_PATHS, remove: true },
+    serializers: { req: requestLogFields },
     hooks: { logMethod: issueHook },
   };
 

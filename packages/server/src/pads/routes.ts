@@ -42,7 +42,6 @@ import { PatchPadRequestEvent, type PadView, type WireEvent } from '@patch/wire'
 import type { HostLink } from '../host-link.js';
 import type { Registry } from '../registry.js';
 import type { Roster } from '../roster.js';
-import { loadLinkSecret } from '../artifact-links.js';
 import { batchMessage, type PicturePlan } from './format.js';
 import { renderChangePictures, renderThumbnails } from './pictures.js';
 import { ScreensError, screensFor, type Screen } from './screens.js';
@@ -92,8 +91,8 @@ export interface PadRoutesDeps {
   roster: Roster;
   /** `<dataDir>/pads` — one folder per Pad. */
   padsDir: string;
-  /** Where the link-signing secret lives (shared with artifacts). */
-  secretDir: string;
+  /** The link-signing secret (shared with artifacts). */
+  linkSecret: Buffer;
   idGenerator: () => string;
   /**
    * The server's public address, read when an agent collects a Pad: the
@@ -136,7 +135,7 @@ export interface PadService {
 
 export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): PadService {
   const store = new PadStore(deps.padsDir);
-  const secret = loadLinkSecret(deps.secretDir);
+  const secret = deps.linkSecret;
   const sign = (id: string): string =>
     createHmac('sha256', secret).update(`pad|${id}`).digest('hex');
   const sigOk = (id: string, sig: string): boolean => {

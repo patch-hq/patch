@@ -531,7 +531,7 @@ export function createMetaStore(patchHome: string): MetaStore {
 
   function write(given: NewChatMeta): void {
     const meta = withRootBranch(given);
-    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(meta, null, 2), 0o600);
+    writeFileAtomicSync(pathFor(meta.chatId), JSON.stringify(meta, null, 2));
     writeObserver?.(meta);
   }
 

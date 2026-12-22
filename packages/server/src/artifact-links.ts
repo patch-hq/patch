@@ -10,30 +10,27 @@
 // The bare address carries none of them, so it needs sign-in.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { verifySurfaceCredential } from '@patch/auth';
 import type { Registry } from './registry.js';
+import type { SealedStore } from './sealed-store.js';
+import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
 
 const VIEW_TTL_MS = 7 * 24 * 3600 * 1000;
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
 export type LinkQuery = { sig?: string; exp?: string; share?: string };
 
-/** The signing secret outlives restarts (links in transcripts must keep working)
- * and is created once. A malformed file is a loud failure: regenerating it
- * would silently kill every link already issued. */
-export function loadLinkSecret(artifactsDir: string): Buffer {
-  mkdirSync(artifactsDir, { recursive: true });
-  const file = join(artifactsDir, '.link-secret');
-  if (!existsSync(file)) {
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, randomBytes(32).toString('hex'), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, file);
-  }
-  const secret = Buffer.from(readFileSync(file, 'utf8').trim(), 'hex');
-  if (secret.length !== 32) throw new Error(`artifact link secret ${file} is malformed`);
+/** The link-signing secret, made the first time it is asked for. A sealed
+ * value that is not one is an error: a new secret would kill every link already issued. */
+export function loadLinkSecret(secrets: SealedStore): Buffer {
+  const secret = Buffer.from(
+    secrets.getOrCreate(ARTIFACT_LINK_SECRET, () => randomBytes(32).toString('hex')),
+    'hex',
+  );
+  if (secret.length !== 32) throw new Error(`the sealed "${ARTIFACT_LINK_SECRET}" is malformed`);
   return secret;
 }
 
@@ -58,8 +55,11 @@ export interface ArtifactLinks {
   ): void;
 }
 
-export function createArtifactLinks(artifactsDir: string, registry: Registry): ArtifactLinks {
-  const secret = loadLinkSecret(artifactsDir);
+export function createArtifactLinks(
+  artifactsDir: string,
+  registry: Registry,
+  secret: Buffer,
+): ArtifactLinks {
   const sign = (...parts: (string | number)[]): string =>
     createHmac('sha256', secret).update(parts.join('|')).digest('hex');
   const same = (a: string, b: string): boolean => {

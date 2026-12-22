@@ -18,6 +18,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -41,6 +42,12 @@ function fakeRelease(root, release, gitSha = `sha${release.replace(/\./g, '')}`)
     join(dir, 'server/dist/index.js'),
     "const k=['PATCH_DATA_DIR','PATCH_DOWNLOADS_DIR','PATCH_WEB_DIST','PATCH_VERSION','PATCH_GIT_SHA','PATCH_BUILT_AT','PATCH_SERVER_SHA','NODE_ENV'];" +
       'console.log(JSON.stringify(Object.fromEntries(k.map((n)=>[n,process.env[n]]))));\n',
+  );
+  // `patch-server key store`: a machine with a key store, unless the test says otherwise.
+  mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
+  writeFileSync(
+    join(dir, 'server/dist/scripts/key.js'),
+    "if (process.env.FAKE_NO_KEY_STORE) { console.error('no key store here'); process.exit(Number(process.env.FAKE_NO_KEY_STORE)); } console.log('a key store');\n",
   );
   writeFileSync(join(dir, 'web/index.html'), '<script src="assets/index-abc.js"></script>');
   writeFileSync(
@@ -83,7 +90,16 @@ test('--public-url and --host are written to a first install only', () => {
   const rel = fakeRelease(root, '0.1.1');
   const r = spawnSync(
     'sh',
-    [join(rel, 'install'), '--home', home, '--no-service', '--public-url', 'https://patch.example', '--host', '0.0.0.0'],
+    [
+      join(rel, 'install'),
+      '--home',
+      home,
+      '--no-service',
+      '--public-url',
+      'https://patch.example',
+      '--host',
+      '0.0.0.0',
+    ],
     { encoding: 'utf8' },
   );
   assert.equal(r.status, 0, r.stderr);
@@ -91,8 +107,22 @@ test('--public-url and --host are written to a first install only', () => {
   assert.match(env, /^PATCH_PUBLIC_URL=https:\/\/patch\.example$/m);
   assert.match(env, /^HOST=0\.0\.0\.0$/m);
   // A later install does not rewrite what a person may have edited.
-  spawnSync('sh', [join(fakeRelease(root, '0.1.2'), 'install'), '--home', home, '--no-service', '--public-url', 'https://other.example'], { encoding: 'utf8' });
-  assert.match(readFileSync(join(home, 'server.env'), 'utf8'), /^PATCH_PUBLIC_URL=https:\/\/patch\.example$/m);
+  spawnSync(
+    'sh',
+    [
+      join(fakeRelease(root, '0.1.2'), 'install'),
+      '--home',
+      home,
+      '--no-service',
+      '--public-url',
+      'https://other.example',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.match(
+    readFileSync(join(home, 'server.env'), 'utf8'),
+    /^PATCH_PUBLIC_URL=https:\/\/patch\.example$/m,
+  );
 });
 
 test('an emptied PORT is refused, loudly', () => {
@@ -107,7 +137,11 @@ test('an emptied PORT is refused, loudly', () => {
 
 test('--system is refused to anyone but root', { skip: process.getuid?.() === 0 }, () => {
   const { root, home } = scratch();
-  const r = spawnSync('sh', [join(fakeRelease(root, '0.1.1'), 'install'), '--home', home, '--system'], { encoding: 'utf8' });
+  const r = spawnSync(
+    'sh',
+    [join(fakeRelease(root, '0.1.1'), 'install'), '--home', home, '--system'],
+    { encoding: 'utf8' },
+  );
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /--system needs root/);
 });
@@ -118,9 +152,13 @@ test('`patch-server pair` runs the pair script against the install, with server.
   mkdirSync(join(rel, 'server/dist/scripts'), { recursive: true });
   writeFileSync(
     join(rel, 'server/dist/scripts/pair.js'),
-    "console.log(JSON.stringify({ args: process.argv.slice(2), home: process.env.PATCH_SERVER_HOME, data: process.env.PATCH_DATA_DIR, url: process.env.PATCH_PUBLIC_URL }));\n",
+    'console.log(JSON.stringify({ args: process.argv.slice(2), home: process.env.PATCH_SERVER_HOME, data: process.env.PATCH_DATA_DIR, url: process.env.PATCH_PUBLIC_URL }));\n',
   );
-  spawnSync('sh', [join(rel, 'install'), '--home', home, '--no-service', '--public-url', 'https://patch.example'], { encoding: 'utf8' });
+  spawnSync(
+    'sh',
+    [join(rel, 'install'), '--home', home, '--no-service', '--public-url', 'https://patch.example'],
+    { encoding: 'utf8' },
+  );
   const r = spawnSync(join(home, 'current/patch-server'), ['pair', '--json'], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH },
@@ -145,6 +183,87 @@ test('installs into versions/, points current at it, and lays out the home', () 
   assert.equal(basename(readlinkSync(join(home, 'current'))), '0.1.1');
 });
 
+/** Install as on a machine of kind `os`, whose release answers `key store` with exit code `noKeyStore` (0: it has one). */
+function installOn(os, rel, home, noKeyStore = 0) {
+  const bin = join(dirname(home), 'bin');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, 'uname'), `#!/bin/sh\necho ${os}\n`, { mode: 0o755 });
+  return spawnSync('sh', [join(rel, 'install'), '--home', home, '--no-service'], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      ...(noKeyStore ? { FAKE_NO_KEY_STORE: String(noKeyStore) } : {}),
+    },
+  });
+}
+const keyDirLines = (home) =>
+  readFileSync(join(home, 'server.env'), 'utf8')
+    .split('\n')
+    .filter((l) => l.startsWith('PATCH_KEY_DIR='));
+
+test('a Linux machine with no key store is given a key folder beside data/, named in server.env, once', () => {
+  const { root, home } = scratch();
+  const rel = fakeRelease(root, '0.1.1');
+  const r = installOn('Linux', rel, home, 3);
+  assert.equal(r.status, 0, r.stderr);
+  const keys = join(realpathSync(home), 'keys');
+  assert.deepEqual(keyDirLines(home), [`PATCH_KEY_DIR=${keys}`]);
+  assert.equal(statSync(keys).mode & 0o777, 0o700);
+  assert.ok(!keys.startsWith(join(realpathSync(home), 'data')));
+  assert.match(r.stdout, /no key store/);
+  // An upgrade, and a machine that has since gained a store: the setting stands, and is not asked about again.
+  assert.equal(installOn('Linux', fakeRelease(root, '0.1.2'), home, 3).status, 0);
+  assert.equal(installOn('Linux', fakeRelease(root, '0.1.3'), home).status, 0);
+  assert.deepEqual(keyDirLines(home), [`PATCH_KEY_DIR=${keys}`]);
+});
+
+test('a Linux machine with a key store, and any Mac, is left alone', () => {
+  const { root, home } = scratch();
+  const r = installOn('Linux', fakeRelease(root, '0.1.1'), home);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(keyDirLines(home), []);
+  assert.ok(!existsSync(join(home, 'keys')));
+  const mac = scratch();
+  assert.equal(installOn('Darwin', fakeRelease(mac.root, '0.1.1'), mac.home, 3).status, 0);
+  assert.deepEqual(keyDirLines(mac.home), []);
+});
+
+test('keys already held as systemd credentials are never orphaned by a change of store', () => {
+  const { root, home } = scratch();
+  mkdirSync(join(home, 'keys'), { recursive: true });
+  writeFileSync(join(home, 'keys/abc123.cred'), 'x');
+  const r = installOn('Linux', fakeRelease(root, '0.1.1'), home, 3);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /systemd credentials .* can no longer read/);
+  assert.deepEqual(keyDirLines(home), []);
+});
+
+test('a release that cannot say which key store it has stops the install', () => {
+  const { root, home } = scratch();
+  const r = installOn('Linux', fakeRelease(root, '0.1.1'), home, 1);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /could not ask the release for its key store/);
+  assert.deepEqual(keyDirLines(home), []);
+});
+
+test('a kept marker naming some other release is cleared before the new release first starts', () => {
+  const { root, home } = scratch();
+  assert.equal(install(fakeRelease(root, '0.1.1'), home).status, 0);
+  writeFileSync(join(home, 'kept-release.json'), '{"release":"0.0.9"}');
+  assert.equal(install(fakeRelease(root, '0.1.2'), home).status, 0);
+  assert.ok(!existsSync(join(home, 'kept-release.json')));
+});
+
+test('a kept marker naming the release being replaced stands, so the new one drops the plain secrets', () => {
+  const { root, home } = scratch();
+  assert.equal(install(fakeRelease(root, '0.1.1'), home).status, 0);
+  const prev = basename(readlinkSync(join(home, 'current')));
+  writeFileSync(join(home, 'kept-release.json'), `{"release":"${prev}","gitSha":"x"}`);
+  assert.equal(install(fakeRelease(root, '0.1.2'), home).status, 0);
+  assert.ok(existsSync(join(home, 'kept-release.json')));
+});
+
 test('an upgrade swaps current and keeps only the two releases before it', () => {
   const { root, home } = scratch();
   install(fakeRelease(root, '0.1.1'), home);
@@ -158,14 +277,18 @@ test('an upgrade swaps current and keeps only the two releases before it', () =>
 
 const installAsync = (rel, home) =>
   new Promise((resolve) => {
-    const c = spawn('sh', [join(rel, 'install'), '--home', home, '--no-service'], { encoding: 'utf8' });
+    const c = spawn('sh', [join(rel, 'install'), '--home', home, '--no-service'], {
+      encoding: 'utf8',
+    });
     let err = '';
     c.stderr.on('data', (d) => (err += d));
     c.on('close', (status) => resolve({ status, stderr: err }));
   });
 
 const isComplete = (dir) =>
-  ['server/dist/index.js', 'web/index.html', 'build-info.json'].every((f) => existsSync(join(dir, f)));
+  ['server/dist/index.js', 'web/index.html', 'build-info.json'].every((f) =>
+    existsSync(join(dir, f)),
+  );
 
 test('two concurrent installs of the same release leave a complete release behind current', async () => {
   // 7 Oct: two deploys built the same release and installed together; one's
@@ -174,7 +297,11 @@ test('two concurrent installs of the same release leave a complete release behin
     const { root, home } = scratch();
     const a = fakeRelease(join(root, 'a'), '0.1.9');
     const b = fakeRelease(join(root, 'b'), '0.1.9');
-    const rs = await Promise.all([installAsync(a, home), installAsync(b, home), installAsync(a, home)]);
+    const rs = await Promise.all([
+      installAsync(a, home),
+      installAsync(b, home),
+      installAsync(a, home),
+    ]);
     for (const r of rs) assert.equal(r.status, 0, r.stderr);
     assert.ok(isComplete(join(home, 'current')), 'current resolves to a complete release');
     assert.ok(isComplete(join(home, 'versions/0.1.9')));

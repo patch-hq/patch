@@ -110,6 +110,7 @@ Everything live is in `~/.patch-server`:
 | `downloads/`          | the update channel: host artifacts, APK, desktop feed          |
 | `updates/`            | the release the server last unpacked to install                |
 | `server.env`          | config + secrets (the unit's `EnvironmentFile`)                |
+| `keys/`               | the keys that lock `data/`, on a machine with no key store     |
 | `logs/server.log`     | the server's output                                            |
 
 The port is held by a `patch-server.socket` unit, not by the server: a release
@@ -126,3 +127,8 @@ patch-server channel off
 ln -sfn ~/.patch-server/versions/<release> ~/.patch-server/current
 systemctl --user restart patch-server
 ```
+
+A release from before the sealed secrets store (`data/server-secrets.json`)
+cannot be rolled back to once a later release has been kept and restarted: the
+plain secrets it reads are gone by then, and it fails at start on the missing
+account key.

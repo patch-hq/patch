@@ -12,15 +12,16 @@
 // config lives, and be shared by anything that could read it — none of which is
 // true of a value generated on each start. So there is no env var for it. The
 // host generates one on every start, writes it beside the socket at
-// `~/.patch/local.key` mode 0600, passes the current value to the children it
-// launches, and every other caller on that host reads the file. The fixed
+// `~/.patch/local.key` mode 0600, and every caller on that host, the children
+// it launches included, reads the file. The fixed
 // path under `~/.patch` is what makes it findable without a discovery step.
 //
 // Rotating on each start is deliberate: a stale key from a previous run stops
 // working the moment the host it belonged to is gone.
 
 import { randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { basename, dirname, join } from 'node:path';
 
 /** Where the key lives, beside the socket, under the host user's own HOME. */
@@ -30,8 +31,8 @@ export function localKeyPath(patchHome: string): string {
 
 /**
  * Mint this run's key and persist it at `<patchHome>/local.key` (mode 0600),
- * replacing whatever the previous run left. Returns the value to hand to
- * children and to the control server.
+ * replacing whatever the previous run left. Returns the value for the
+ * control server.
  *
  * The write is atomic-by-replacement via a temp file in the same directory, so
  * a reader never sees a half-written key: a CLI invoked mid-rotation either
@@ -41,7 +42,7 @@ export function localKeyPath(patchHome: string): string {
 export function mintLocalKey(patchHome: string): string {
   const key = randomBytes(32).toString('base64url');
   const path = localKeyPath(patchHome);
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  privateDir(patchHome);
   const dir = dirname(path);
   const base = basename(path);
   // Temp files from earlier runs that died between create and rename. Named by

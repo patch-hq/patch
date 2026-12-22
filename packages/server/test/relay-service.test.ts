@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -21,6 +21,7 @@ import {
 } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { RelayService } from '../src/relay-service.js';
+import { RELAY_KEY, openServerSecrets } from '../src/server-secrets.js';
 
 let dir: string;
 let relay: RelayServerHandle;
@@ -44,7 +45,10 @@ beforeEach(async () => {
   delete process.env['PATCH_SERVER_URL'];
   dir = mkdtempSync(join(tmpdir(), 'patch-relay-svc-'));
   relay = await createRelay({ port: 0, host: '127.0.0.1' });
-  service = new RelayService({ dataDir: dir, url: `ws://127.0.0.1:${relay.port}` });
+  service = new RelayService({
+    secrets: openServerSecrets(dir),
+    url: `ws://127.0.0.1:${relay.port}`,
+  });
   const { app } = await buildAll({
     logger: false,
     dataDir: dir,
@@ -77,25 +81,23 @@ const device = () => {
 const json = (b: Uint8Array): unknown => JSON.parse(new TextDecoder().decode(b));
 
 describe('RelayService', () => {
-  it('makes its identity once, keeps it 0600, and uses it again', () => {
-    const file = join(dir, 'relay.key');
-    expect(existsSync(file)).toBe(true);
-    expect(statSync(file).mode & 0o777).toBe(0o600);
-    const again = new RelayService({ dataDir: dir, url: 'ws://x' });
+  it('makes its identity once, sealed, and uses it again', () => {
+    expect(existsSync(join(dir, 'relay.key'))).toBe(false);
+    const again = new RelayService({ secrets: openServerSecrets(dir), url: 'ws://x' });
     expect(again.info().serverKey).toBe(service.info().serverKey);
-    expect(readFileSync(file, 'utf8').trim().length).toBeGreaterThan(40);
   });
 
-  it('refuses a key file that is not a key, rather than making a new identity under it', () => {
-    writeFileSync(join(dir, 'relay.key'), 'nope');
-    expect(() => new RelayService({ dataDir: dir, url: 'ws://x' })).toThrow(/relay\.key/);
+  it('refuses a sealed value that is not a key, rather than making a new identity under it', () => {
+    const secrets = openServerSecrets(dir);
+    secrets.set(RELAY_KEY, 'nope');
+    expect(() => new RelayService({ secrets, url: 'ws://x' })).toThrow(/not a relay key/);
   });
 
   it('refuses a relay address that is not a websocket address', () => {
     expect(
       () =>
         new RelayService({
-          dataDir: mkdtempSync(join(tmpdir(), 'r-')),
+          secrets: openServerSecrets(mkdtempSync(join(tmpdir(), 'r-'))),
           url: 'https://relay.example',
         }),
     ).toThrow(/ws/);

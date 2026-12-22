@@ -12,6 +12,10 @@ export interface AccountKeyStore {
 /** The platform cannot keep a key safely, or would not give it up. The message is for the person. */
 export class KeyStoreError extends Error {}
 
+/** What a machine with no key store of its own is told to provide. */
+export const KEY_DIR_HINT =
+  "To run Patch here, set PATCH_KEY_DIR to a folder outside the data folder that only the server's user can open; the keys are then kept there as files.";
+
 /** A command that did not succeed: `status` is its exit code, or `'ENOENT'` when it is not installed. */
 export class CommandFailed extends Error {
   constructor(
