@@ -206,7 +206,6 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
 function HostTools({ host }: { host: HostPresence }): React.ReactElement | null {
   const router = useRouter();
   const colors = useTheme();
-  const filesOn = useExperimental('experimentalFiles');
   const terminalOn = useExperimental('experimentalTerminal');
   const conn = usePresenceStore((s) => s.connection);
   const reachable = conn === 'connected' && host.online;
@@ -222,7 +221,7 @@ function HostTools({ host }: { host: HostPresence }): React.ReactElement | null 
   );
   return (
     <>
-      {filesOn ? tool('files', 'Files', () => router.push(filesRoute(host.hostId))) : null}
+      {tool('files', 'Files', () => router.push(filesRoute(host.hostId)))}
       {terminalOn
         ? tool('terminal', 'Terminal', () => router.push(terminalRoute(host.hostId)))
         : null}

@@ -68,7 +68,6 @@ export function ChatBar({
 }): JSX.Element {
   const { chatId } = row;
   const special = isSpecialThread(chatId);
-  const filesOn = useExperimental('experimentalFiles');
   const terminalOn = useExperimental('experimentalTerminal');
   const terminalGlyphs = useActionGlyphs('toggleTerminal');
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
@@ -117,7 +116,7 @@ export function ChatBar({
             onOpenVoiceSettings={() => openPath('/settings/voice')}
           />
         </span>
-        {filesOn && row.folder && row.hostId ? (
+        {row.folder && row.hostId ? (
           <button
             type="button"
             className="head-action group-tool"
@@ -129,13 +128,11 @@ export function ChatBar({
             <Folder size={16} aria-hidden />
           </button>
         ) : null}
-        {filesOn || terminalOn ? (
-          <ToolButton
-            tabRef={{ kind: 'browser', chatId }}
-            label="Browser"
-            icon={<Globe size={16} aria-hidden />}
-          />
-        ) : null}
+        <ToolButton
+          tabRef={{ kind: 'browser', chatId }}
+          label="Browser"
+          icon={<Globe size={16} aria-hidden />}
+        />
         {terminalOn ? (
           <ToolButton
             tabRef={{ kind: 'terminal', chatId }}

@@ -2885,8 +2885,6 @@ export const SharedSettings = z
     ...UNREAD_SETTINGS,
     /** Whether the experimental Terminal feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
     experimentalTerminal: z.boolean().default(false),
-    /** Whether the experimental Files feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
-    experimentalFiles: z.boolean().default(false),
     /** Whether the experimental Editor feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
     experimentalEditor: z.boolean().default(false),
     /** Whether the experimental Manager feature is shown (see `EXPERIMENTAL_FEATURES`). Settings → Experimental features. */
@@ -3349,11 +3347,6 @@ export const EXPERIMENTAL_FEATURES = [
       'Terminal tabs and panels on a chat, and opening a background task in the terminal.',
   },
   {
-    key: 'experimentalFiles',
-    label: 'Files',
-    description: 'The Files tab on a chat and the host-wide file browser.',
-  },
-  {
     key: 'experimentalEditor',
     label: 'Editor',
     description: 'Open a chat’s files in the editor from the chat header.',
@@ -3423,7 +3416,6 @@ export type ExperimentalFeatureKey = (typeof EXPERIMENTAL_FEATURES)[number]['key
 
 export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   experimentalTerminal: false,
-  experimentalFiles: false,
   experimentalEditor: false,
   experimentalManager: false,
   experimentalBatch: false,

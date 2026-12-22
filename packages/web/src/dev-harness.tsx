@@ -1008,6 +1008,7 @@ useChatStore.getState().hydrate([
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
   },
   // A `view_file` call showing a PDF inline (spec/14 § Viewing files) — same
   // sandboxed-frame treatment as an HTML page, not the image/lightbox path.

@@ -254,14 +254,12 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     ids: ['toggleFiles'],
     action: 'Switch the sidebar between Chats and Files',
     scope: ANYWHERE,
-    feature: 'experimentalFiles',
   },
   {
     keys: '⌘ P',
     ids: ['quickOpen'],
     action: 'Find a file',
     scope: ANYWHERE,
-    feature: 'experimentalFiles',
   },
   {
     keys: '⌘ ⇧ K',

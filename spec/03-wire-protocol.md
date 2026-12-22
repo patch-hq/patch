@@ -692,7 +692,7 @@ contract:update` adds them to the contract, and the diff goes in the same
 change. A new field is optional; a new setting uses `.default(...)`. A field
 is never renamed or re-used — a breaking change is a new field or a new event.
 
-The wire protocol is version 18. Breaking on purpose means raising a minimum. `MIN_HOST_PROTOCOL`,
+The wire protocol is version 19. Breaking on purpose means raising a minimum. `MIN_HOST_PROTOCOL`,
 `MIN_SERVER_PROTOCOL` and `MIN_SURFACE_PROTOCOL` (sent as `hello.protocol`)
 say which peers are still supported; the server closes a surface below the
 minimum with "client too old". Once the lowest of them is above the contract's

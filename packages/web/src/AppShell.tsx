@@ -514,10 +514,10 @@ export function AppShell(): JSX.Element {
           );
       },
       onToggleFiles: () => {
-        if (experimentalOn('experimentalFiles')) useFilesUiStore.getState().toggleMode();
+        useFilesUiStore.getState().toggleMode();
       },
       onQuickOpen: () => {
-        if (experimentalOn('experimentalFiles')) useFilesUiStore.getState().setQuickOpen(true);
+        useFilesUiStore.getState().setQuickOpen(true);
       },
       onToggleTerminal: () => {
         if (!experimentalOn('experimentalTerminal')) return;

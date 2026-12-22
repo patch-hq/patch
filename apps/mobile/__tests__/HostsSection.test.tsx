@@ -112,7 +112,7 @@ function setSharedClaude(
   claude: { id: string; label: string; connected: boolean; email?: string }[],
 ) {
   putSettings({
-    preferences: { experimentalFiles: false, experimentalTerminal: false },
+    preferences: { experimentalTerminal: false },
     shared: {
       version: 1,
       settings: {},
@@ -576,14 +576,13 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     const setExperimental = (on: boolean): void =>
       putSettings({
         ...currentSettings(),
-        preferences: { experimentalFiles: on, experimentalTerminal: on },
+        preferences: { experimentalTerminal: on },
       });
 
-    it('are absent while the Files and Terminal switches are off', () => {
+    it('hide Terminal while its switch is off', () => {
       setExperimental(false);
       reportHost('host-a', { hostName: 'laptop' });
       const r = render(openHost('host-a'));
-      expect(r.root.findAll(byTestId('host-host-a-files'))).toHaveLength(0);
       expect(r.root.findAll(byTestId('host-host-a-terminal'))).toHaveLength(0);
     });
 

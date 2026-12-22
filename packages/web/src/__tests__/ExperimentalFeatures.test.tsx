@@ -80,7 +80,6 @@ describe('Experimental features — settings', () => {
     fireEvent.click(screen.getByTestId('experimental-terminal'));
     await waitFor(() => expect(patches).toEqual([{ experimentalTerminal: true }]));
     expect(requirePreferences().experimentalTerminal).toBe(true);
-    expect(requirePreferences().experimentalFiles).toBe(false);
   });
 
   it('Inbox is off by default and has its own toggle that writes experimentalInbox', async () => {
