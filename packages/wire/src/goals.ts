@@ -184,9 +184,72 @@ export function formatGoalDuration(ms: number): string {
 }
 
 /** A set still being worked on: not yet complete. */
+const OPEN_PHASES: ReadonlySet<string> = new Set<GoalPhase>(['working', 'waiting', 'check_failed']);
+
+/** A set still being pursued: working, waiting or after a failed check. Anything else, an old phase included, is closed. */
 export function goalSetOpen(set: Pick<GoalSetView, 'phase'> | null | undefined): boolean {
-  return set != null && set.phase !== 'complete';
+  return set != null && OPEN_PHASES.has(set.phase);
 }
+
+/**
+ * A goal set as protocol 17 and earlier stored it: prose goals with the text in `text` and a judge
+ * title that may be null, items marked `needs_you`, and the phases met, impossible, needs_you and
+ * paused. Read into today's shape, or null when it is neither shape.
+ */
+export function goalSetFromLegacy(raw: unknown): GoalSetView | null {
+  const now = GoalSetView.safeParse(raw);
+  if (now.success) return now.data;
+  const old = LegacyGoalSet.safeParse(raw);
+  if (!old.success) return null;
+  const set = old.data;
+  const closed = set.phase === 'met' || set.phase === 'impossible';
+  const phase: GoalPhase = closed ? 'complete' : set.phase === 'waiting' ? 'waiting' : 'working';
+  return GoalSetView.parse({
+    goals: set.goals.map((g, i) => ({
+      id: g.id,
+      title: g.title ?? g.text,
+      instructions: '',
+      items: g.items.map((item) => ({
+        id: item.id,
+        text: item.text,
+        mark: item.mark === 'done' ? 'done' : 'open',
+        note: item.note ?? '',
+      })),
+      judgeChatId: null,
+      complete: closed || g.outcome === 'met' || i < set.current,
+    })),
+    current: set.current,
+    phase,
+    lastCheck: null,
+    startedAt: set.startedAt,
+    ...(set.endedAt !== undefined ? { endedAt: set.endedAt } : {}),
+  });
+}
+
+const LegacyGoalSet = z.object({
+  goals: z
+    .array(
+      z.object({
+        id,
+        text: z.string().min(1),
+        title: z.string().min(1).nullable().optional(),
+        items: z.array(
+          z.object({
+            id,
+            text: z.string().min(1),
+            mark: z.string(),
+            note: z.string().optional(),
+          }),
+        ),
+        outcome: z.string().nullable().optional(),
+      }),
+    )
+    .min(1),
+  current: z.number().int().nonnegative(),
+  phase: z.enum(['working', 'needs_you', 'waiting', 'paused', 'met', 'impossible']),
+  startedAt: z.number().int(),
+  endedAt: z.number().int().optional(),
+});
 
 export type GoalChipTone = 'wait' | 'you' | 'bad' | 'ok';
 

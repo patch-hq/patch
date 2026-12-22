@@ -16,6 +16,11 @@ const WakeBody = ChatBody.extend({
   every: z.union([z.string(), z.number()]).optional(),
   /** Drop the wake if it fires past this (ISO 8601). */
   notAfter: z.string().optional(),
+  /**
+   * Sent by a tool server started before protocol 18, when a wake or watch could belong to the goal.
+   * The goal judge no longer reads it; accepted and ignored so those chats' timers and watches still arm.
+   */
+  ownedByGoal: z.boolean().optional(),
 }).strict();
 
 const WatchStartBody = ChatBody.extend({
@@ -26,6 +31,11 @@ const WatchStartBody = ChatBody.extend({
   wakeOnMatch: z.string().min(1).optional(),
   rerunOnReboot: z.boolean().optional(),
   cwd: z.string().min(1).optional(),
+  /**
+   * Sent by a tool server started before protocol 18, when a wake or watch could belong to the goal.
+   * The goal judge no longer reads it; accepted and ignored so those chats' timers and watches still arm.
+   */
+  ownedByGoal: z.boolean().optional(),
 }).strict();
 
 const TimerRequestBody = TimersRequestEvent.omit({ type: true, requestId: true, deviceId: true });
