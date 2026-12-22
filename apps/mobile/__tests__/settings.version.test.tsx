@@ -381,10 +381,14 @@ describe('Settings — Updates — this app', () => {
     expect(status(r)).toBe('Up to date');
   });
 
-  it('a failed APK lookup offers nothing', async () => {
-    publish(null, 'HTTP 502');
+  it('a failed APK lookup offers nothing and says why', async () => {
+    problemMock.mockReturnValue('Over-the-air updates need a direct connection.');
+    publish(null, 'This server names no release to download a new build from');
     const r = await mount();
     expect(queryHost(r.root, byTestId('install-apk'))).toBeNull();
+    expect(status(r)).toBe(
+      "Couldn't check for updates: This server names no release to download a new build from",
+    );
   });
 
   it('a pending OTA wins over a build to install: restart only', async () => {
