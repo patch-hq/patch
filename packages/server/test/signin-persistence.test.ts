@@ -73,7 +73,7 @@ describe('sign-in requests across a restart', () => {
     expect(store.pending(Date.now())).toEqual([]);
     expect((logger as { error: ReturnType<typeof vi.fn> }).error).toHaveBeenCalledTimes(1);
     // and it still works and rewrites the file
-    store.create('Mac', 'dev-1', CTX, Date.now());
+    store.create('Mac', 'dev-1', CTX, 'direct|a', Date.now());
     expect(new SignInRequestStore({ file, nowMs: () => 1000 }).pending(Date.now())).toHaveLength(1);
   });
 });
