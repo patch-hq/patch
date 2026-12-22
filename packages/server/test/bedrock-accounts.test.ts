@@ -87,6 +87,7 @@ describe('Bedrock accounts in the shared settings', () => {
           );
         }
       },
+      hostProtocol: () => 20,
       onlineHostIds: () => online,
       broadcast: () => undefined,
       validateClaude: async () => ({ kind: 'ok', organizationId: 'org-1' }),
@@ -167,8 +168,8 @@ describe('Bedrock accounts in the shared settings', () => {
     svc.handleHostEvent(hostInfo('mac', [{ name: 'work' }]));
     await svc.addClaude('sk-ant-oat-token', 'Max');
     const account = await svc.addBedrock(WORK);
-    expect(snapshotTo('mac')?.secrets.claude.map((a) => a.id)).toContain(account.id);
-    expect(snapshotTo('box')?.secrets.claude.map((a) => a.label)).toEqual(['Max']);
+    expect(snapshotTo('mac')?.secrets!.claude.map((a) => a.id)).toContain(account.id);
+    expect(snapshotTo('box')?.secrets!.claude.map((a) => a.label)).toEqual(['Max']);
     // The box is told the account exists elsewhere (id and label only), so a
     // chat locked to it there is refused rather than moved onto Max.
     expect(snapshotTo('box')?.claudeHeldElsewhere).toEqual([{ id: account.id, label: 'Work AWS' }]);
@@ -176,10 +177,10 @@ describe('Bedrock accounts in the shared settings', () => {
 
     // The Mac reconnects as an older build that reports no profiles: it loses the account …
     svc.handleHostEvent(hostInfo('mac'));
-    expect(snapshotTo('mac')?.secrets.claude.map((a) => a.label)).toEqual(['Max']);
+    expect(snapshotTo('mac')?.secrets!.claude.map((a) => a.label)).toEqual(['Max']);
     // … and gets it back, unprompted, once it reports them again.
     svc.handleHostEvent(hostInfo('mac', [{ name: 'work' }]));
-    expect(snapshotTo('mac')?.secrets.claude.map((a) => a.id)).toContain(account.id);
+    expect(snapshotTo('mac')?.secrets!.claude.map((a) => a.id)).toContain(account.id);
   });
 
   it('stores nothing when the host is offline, cannot run Bedrock, does not answer, or lacks the profile', async () => {
@@ -264,7 +265,7 @@ describe('Bedrock accounts in the shared settings', () => {
     spend(svc, id, 1.58);
     expect(row(svc, id)?.bedrock).toMatchObject({ spentUsd: 20, spentMonth: '2026-11' });
     // Pushed to the host, which checks the cap before a turn.
-    expect(snapshotTo('mac')?.secrets.claude.find((a) => a.id === id)?.bedrock?.spentUsd).toBe(20);
+    expect(snapshotTo('mac')?.secrets!.claude.find((a) => a.id === id)?.bedrock?.spentUsd).toBe(20);
     // Kept across a restart.
     expect(make().secretsSummary().claude[0]?.bedrock?.spentUsd).toBe(20);
 
@@ -297,11 +298,11 @@ describe('Bedrock accounts in the shared settings', () => {
     sent = [];
     const restarted = make();
     restarted.hostOnline('mac');
-    expect(snapshotTo('mac')?.secrets.claude.map((a) => a.id)).toEqual([account.id]);
+    expect(snapshotTo('mac')?.secrets!.claude.map((a) => a.id)).toEqual([account.id]);
     expect(snapshotTo('mac')?.claudeHeldElsewhere).toBeUndefined();
     // Only a `host.host` without profiles takes it off, and that too survives a restart.
     restarted.handleHostEvent(hostInfo('mac'));
-    expect(snapshotTo('mac')?.secrets.claude).toEqual([]);
+    expect(snapshotTo('mac')?.secrets!.claude).toEqual([]);
     sent = [];
     make().hostOnline('mac');
     expect(snapshotTo('mac')?.claudeHeldElsewhere).toEqual([{ id: account.id, label: 'Work AWS' }]);
@@ -323,7 +324,7 @@ describe('Bedrock accounts in the shared settings', () => {
     tagged(svc, 's2', 2);
     expect(row(svc, id)?.bedrock?.spentUsd).toBe(4);
     // The host is told which spends its figure holds; surfaces are not.
-    expect(snapshotTo('mac')?.secrets.claude.find((a) => a.id === id)?.bedrock?.spendIds).toEqual([
+    expect(snapshotTo('mac')?.secrets!.claude.find((a) => a.id === id)?.bedrock?.spendIds).toEqual([
       's1',
       's2',
     ]);
@@ -335,7 +336,7 @@ describe('Bedrock accounts in the shared settings', () => {
     // A new month starts the ids afresh.
     now = DEC_2;
     tagged(restarted, 's3', 1);
-    expect(snapshotTo('mac')?.secrets.claude.find((a) => a.id === id)?.bedrock).toMatchObject({
+    expect(snapshotTo('mac')?.secrets!.claude.find((a) => a.id === id)?.bedrock).toMatchObject({
       spentUsd: 1,
       spentMonth: '2026-12',
       spendIds: ['s3'],

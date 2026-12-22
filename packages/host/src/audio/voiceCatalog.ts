@@ -9,6 +9,7 @@
 // sends `host.voice_catalog_refresh`. A failed read is reported with its
 // reason, never as an empty list.
 
+import { readKey, type KeySource } from './keySource.js';
 import WebSocket from 'ws';
 import { anthropicKeyHeaders } from '@patch/wire';
 import { chatModel } from './cascade-model.js';
@@ -535,7 +536,7 @@ export class VoiceCatalogStore {
 
   constructor(
     private readonly opts: {
-      key: (provider: CatalogProvider) => string | undefined;
+      key: (provider: CatalogProvider) => KeySource;
       anthropicWorkspace?: () => string | undefined;
       onChange: () => void;
       onError?: (provider: CatalogProvider, message: string) => void;
@@ -555,7 +556,7 @@ export class VoiceCatalogStore {
   }
 
   async refresh(provider: CatalogProvider): Promise<void> {
-    const key = this.opts.key(provider);
+    const key = await readKey(this.opts.key(provider));
     const now = this.opts.now ?? Date.now;
     if (key === undefined) {
       if (this.entries[provider] !== undefined) {

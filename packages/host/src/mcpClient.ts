@@ -29,7 +29,7 @@ import {
 } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import type { McpOAuthCredential, McpServerConfig } from '@patch/wire';
+import type { McpServerConfig } from '@patch/wire';
 
 /**
  * The `instructions` each server gave Patch's own connection to it, by server name. `null`: it
@@ -49,45 +49,39 @@ export function forgetMcpInstructions(name?: string): void {
   else serverInstructions.delete(name);
 }
 
-let oauthCredentials: Record<string, McpOAuthCredential> = {};
-let tokens: Record<string, string> = {};
+/** Which servers the account has a token or sign-in for, and a mark that changes with it. */
+let held = new Map<string, { rev: string; token: boolean }>();
+let fetchCredential: ((url: string) => Promise<string>) | undefined;
 
-/** Replace the OAuth sign-ins the server shared with this host, by server URL. */
-export function setMcpOAuthCredentials(credentials: Record<string, McpOAuthCredential>): void {
-  oauthCredentials = credentials;
+/** What the server says it holds for MCP servers, and how to ask for one. */
+export function setMcpCredentials(
+  next: readonly { url: string; rev: string; token: boolean }[],
+  fetch: (url: string) => Promise<string>,
+): void {
+  held = new Map(next.map(({ url, rev, token }) => [url, { rev, token }]));
+  fetchCredential = fetch;
 }
 
-/** Replace the bearer tokens the account shared with this host, by server URL. */
-export function setMcpTokens(next: Record<string, string>): void {
-  tokens = next;
-}
-
-/** The headers an HTTP server is sent: its account token, else its shared OAuth sign-in. */
-export function mcpHttpHeaders(
+/** The headers an HTTP server is sent, with its account token or sign-in asked for now. */
+export async function mcpHttpHeaders(
   spec: Extract<McpServerConfig, { url: string }>,
-): Record<string, string> {
-  const token = tokens[spec.url];
-  if (token !== undefined) return { Authorization: `Bearer ${token}` };
-  const shared = oauthCredentials[spec.url];
-  if (shared === undefined) return {};
-  if (shared.expiresAt !== undefined && shared.expiresAt <= Date.now()) {
+): Promise<Record<string, string>> {
+  if (!held.has(spec.url) || !fetchCredential) return {};
+  try {
+    return { Authorization: `Bearer ${await fetchCredential(spec.url)}` };
+  } catch (err) {
     throw new McpCredentialError(
-      `MCP server "${spec.name}": its sign-in has expired and could not be renewed; sign in again (Settings → MCP)`,
-      'Sign-in expired. Sign in again',
+      `MCP server "${spec.name}": ${(err as Error).message}`,
+      (err as Error).message,
     );
   }
-  return { Authorization: `Bearer ${shared.accessToken}` };
 }
 
 /** Identifies one connection: the same key is the same server, so one client serves it. */
 export function mcpConnectionKey(spec: McpServerConfig): string {
   return 'url' in spec
     ? // A changed token, or a renewed sign-in, is a new connection.
-      JSON.stringify([
-        spec.name,
-        spec.url,
-        tokens[spec.url] ?? oauthCredentials[spec.url]?.accessToken ?? null,
-      ])
+      JSON.stringify([spec.name, spec.url, held.get(spec.url)?.rev ?? null])
     : JSON.stringify([spec.name, spec.command, spec.args, spec.env]);
 }
 
@@ -167,7 +161,7 @@ export class McpCredentialError extends TurnFailedError {
 }
 
 function rejectionOf(spec: Extract<McpServerConfig, { url: string }>): McpCredentialError {
-  const tokened = tokens[spec.url] !== undefined;
+  const tokened = held.get(spec.url)?.token === true;
   return new McpCredentialError(
     `MCP server "${spec.name}" refused its credentials and is not being retried; ${tokened ? 'give it a new token' : 'sign in to it again'} (Settings → MCP)`,
     tokened
@@ -187,7 +181,7 @@ export async function connectMcpClient(
   const transport =
     'url' in spec
       ? new StreamableHTTPClientTransport(new URL(spec.url), {
-          requestInit: { headers: mcpHttpHeaders(spec) },
+          requestInit: { headers: await mcpHttpHeaders(spec) },
         })
       : new StdioClientTransport({
           command: spec.command,

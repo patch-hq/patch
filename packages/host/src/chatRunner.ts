@@ -427,18 +427,20 @@ export class Daemon implements ChatContext {
     const pool = this.opts.sharedMcp;
     if (servers.length === 0) return [];
     if (pool) await pool.listen();
-    return servers.map((s): ExtraMcpServer => {
-      if ('url' in s) {
-        // A remote server is reached directly, with its account token read now.
-        const headers = mcpHttpHeaders(s);
-        return {
-          name: s.name,
-          url: s.url,
-          ...(Object.keys(headers).length > 0 ? { headers } : {}),
-        };
-      }
-      return pool ? { name: s.name, url: pool.urlFor(s, folder) } : s;
-    });
+    return Promise.all(
+      servers.map(async (s): Promise<ExtraMcpServer> => {
+        if ('url' in s) {
+          // A remote server is reached directly, with its account token asked for now.
+          const headers = await mcpHttpHeaders(s);
+          return {
+            name: s.name,
+            url: s.url,
+            ...(Object.keys(headers).length > 0 ? { headers } : {}),
+          };
+        }
+        return pool ? { name: s.name, url: pool.urlFor(s, folder) } : s;
+      }),
+    );
   }
 
   shutdown(): void {

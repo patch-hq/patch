@@ -48,12 +48,3 @@ export async function readCodexAuth(
     return undefined;
   }
 }
-
-/** Write a Codex login where a file-store Codex reads it. */
-export function writeCodexAuth(home: string, authJson: string): void {
-  mkdirSync(home, { recursive: true, mode: 0o700 });
-  const file = join(home, 'auth.json');
-  const tmp = `${file}.tmp.${process.pid}`;
-  writeFileSync(tmp, authJson, { mode: 0o600 });
-  renameSync(tmp, file);
-}
