@@ -10,6 +10,7 @@ import { CodexAccounts } from '../codexAccounts.js';
 import { CodexBackend } from '../codexBackend.js';
 import { codexProvider } from '../codexProvider.js';
 import { CodexSessions } from '../codexSessions.js';
+import { hostModelSources } from '../hostModelSources.js';
 import { ModelCatalog } from '../modelCatalog.js';
 import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { adapterForModel, type ProviderAdapters } from '../providerAdapters.js';
@@ -126,9 +127,15 @@ export function assembleAccounts(d: AccountsDeps) {
     }),
     ...oneShots,
     modelCatalog: new ModelCatalog({
-      // Not the credit gate: listing models costs nothing, so a usage-limited
-      // account must not empty the picker.
-      runOnAccountWithCredit: oneShots.runOnAnyAccount,
+      sources: hostModelSources({
+        // Not the credit gate: listing models costs nothing, so a usage-limited
+        // account must not empty the picker.
+        runOnAccountWithCredit: oneShots.runOnAnyAccount,
+        claudeCredentialedIds: () => d.claudeAccounts.credentialedIds(),
+        codexAccounts,
+        modelEndpoints,
+        acpRegistry: acp.registry,
+      }),
       onRefreshed: d.onModelsRefreshed,
     }),
   };

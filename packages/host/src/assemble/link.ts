@@ -97,9 +97,8 @@ export function assembleLink(d: LinkDeps) {
   const { sleepGuard, claude, components, hostOps, selfUpdate, providerKeys } = d;
   const { aiJobs, mcpApps, memories } = d;
   const { daemon, folderRegistry, describeHost, specialThreads, harness, voice, chatVoice } = d;
-  const { codexAccounts, acp, accountService, modelCatalog, modelEndpoints, routedBackend } =
-    d.accounts;
-  const { accounts: acpAccounts, registry: acpRegistry } = acp;
+  const { codexAccounts, acp, accountService, modelCatalog, routedBackend } = d.accounts;
+  const { accounts: acpAccounts } = acp;
   // Job data lives on the server; the host's job tools relay through this store.
   const jobs = new RemoteJobsStore(port);
   // Webhooks, groups and the request log live there too.
@@ -188,9 +187,6 @@ export function assembleLink(d: LinkDeps) {
     daemon,
     watchDeps,
     modelCatalog,
-    codexAccounts,
-    modelEndpoints,
-    acpRegistry,
     claudeAccounts,
     accountService,
     aiJobs,

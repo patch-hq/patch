@@ -1,15 +1,9 @@
 import { statSync } from 'node:fs';
 import type { ChatErrorCode, WireEvent } from '@patch/wire';
 import { chatErrorFrame } from './chatCommands.js';
-import type { AcpRegistry } from '../acpRegistry.js';
-import { ACP_BACKEND_ID } from '../acpRegistry.js';
-import { CODEX_BACKEND_ID, type CodexAccounts } from '../codexAccounts.js';
-import { CLAUDE_BACKEND_ID } from '../host.js';
 import { expandHome } from '../expandHome.js';
 import type { FolderRegistry } from '../folders.js';
 import type { HostStateStore } from '../hostState.js';
-import type { ModelCatalog } from '../modelCatalog.js';
-import type { ModelEndpointRegistry } from '../modelEndpoints.js';
 
 /** Where the result of an operation is announced: one server peer, or every surface. */
 export type Announce = (event: WireEvent) => void;
@@ -49,43 +43,6 @@ export interface HostOpsDeps {
   folderRegistry: FolderRegistry;
   hostStateStore: Pick<HostStateStore, 'update'>;
   logger: { info: (obj: object, msg: string) => void };
-}
-
-type ModelSources = {
-  catalog: ModelCatalog;
-  codex: CodexAccounts;
-  endpoints?: ModelEndpointRegistry | undefined;
-  acp?: AcpRegistry | undefined;
-};
-
-/** Every backend's models; a failed backend is reported against itself. */
-export async function collectModels({ catalog, codex, endpoints, acp }: ModelSources): Promise<{
-  models: { id: string; label: string; backend: string }[];
-  errors: { backend: string; code: 'upstream'; message: string }[];
-}> {
-  const sources: Array<{ backend: string; load: Promise<{ id: string; label: string }[]> }> = [
-    { backend: CLAUDE_BACKEND_ID, load: catalog.get().then((s) => s.models) },
-    { backend: CODEX_BACKEND_ID, load: codex.models() },
-    ...(endpoints?.list() ?? []).map((e) => ({
-      backend: e.api === 'openai' ? CODEX_BACKEND_ID : CLAUDE_BACKEND_ID,
-      load: endpoints!.models(e),
-    })),
-  ];
-  const outcomes = await Promise.allSettled(sources.map((src) => src.load));
-  const models: { id: string; label: string; backend: string }[] = [];
-  const errors: { backend: string; code: 'upstream'; message: string }[] = [];
-  outcomes.forEach((result, index) => {
-    const backend = sources[index]!.backend;
-    if (result.status === 'fulfilled') models.push(...result.value.map((m) => ({ ...m, backend })));
-    else errors.push({ backend, code: 'upstream', message: String(result.reason) });
-  });
-  if (acp) {
-    const offered = await acp.models();
-    models.push(...offered.models.map((m) => ({ ...m, backend: ACP_BACKEND_ID })));
-    for (const e of offered.errors)
-      errors.push({ backend: ACP_BACKEND_ID, code: 'upstream', message: e.message });
-  }
-  return { models, errors };
 }
 
 /** The `host.*` operations shared by the link and control; refusals throw. */

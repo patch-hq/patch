@@ -112,7 +112,7 @@ test('a signed-out Claude host can select ChatGPT and enable the new-chat compos
       body: JSON.stringify({ models: [{ id: 'openai/gpt-test', label: 'GPT test · ChatGPT' }] }),
     }),
   );
-  await page.goto('/app/dev-harness.html?chat=new');
+  await page.goto('/app/dev-harness.html?chat=new&models=route');
   await setHostAccount(page, { hostId: 'd1', backendId: 'claude-code', connected: false });
   await setHostAccount(page, {
     hostId: 'd1',

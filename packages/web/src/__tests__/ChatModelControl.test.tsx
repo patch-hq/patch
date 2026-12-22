@@ -26,7 +26,7 @@ import {
   useChatStore,
   usePreferencesStore,
   requirePreferences,
-  setModelCatalog,
+  setHostModels,
   resetModelCatalog,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -110,7 +110,7 @@ describe('composer model selector', () => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
     resetModelCatalog();
-    setModelCatalog({
+    setHostModels('d1', {
       status: 'ready',
       models: [
         { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },

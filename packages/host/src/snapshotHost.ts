@@ -76,11 +76,9 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
 
   /** Apply one `settings.snapshot`: each part on its own, failures named in the returned error. */
   const warmModelCatalog = (when: string): void => {
-    void modelCatalog.get().catch((err: unknown) => {
-      logger.warn(
-        { err: (err as Error).message },
-        `model catalogue read failed on ${when}; pickers open empty until it succeeds`,
-      );
+    void modelCatalog.read().then(({ errors }) => {
+      for (const e of errors)
+        logger.warn({ backend: e.backend, err: e.message }, `model list failed on ${when}`);
     });
   };
   // Where each provider's shared accounts go, keyed like the shared settings' lists (`accountsKey`).

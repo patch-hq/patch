@@ -4,12 +4,9 @@ import type { Logger } from 'pino';
 import { prompts } from './promptStore.js';
 import type { HostConfig } from './config.js';
 import type { HostSettings } from './hostSettings.js';
-import type { AcpRegistry } from './acpRegistry.js';
 import type { ChatVoice } from './audio/chatVoice.js';
 import type { createChatLookup } from './audio/chatLookup.js';
-import { CodexAccounts } from './codexAccounts.js';
 import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
-import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -51,9 +48,6 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   routedBackend: SdkBackend;
   codexSessions: SessionProbe;
   modelCatalog: ModelCatalog;
-  codexAccounts: CodexAccounts;
-  modelEndpoints: ModelEndpointRegistry;
-  acpRegistry: AcpRegistry;
   claudeAccounts: Pick<ClaudeAccounts, 'usage'>;
   aiJobs: ReturnType<typeof createAiJobs>;
   voiceReplies: Pick<ReturnType<typeof createVoiceReplyBridge>, 'turnStarted'>;
@@ -65,8 +59,8 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
   const { hostId, config, logger, localKey, settings, hostState, metaStore, accountService } = d;
-  const { routedBackend, codexSessions, modelCatalog, codexAccounts } = d;
-  const { modelEndpoints, acpRegistry, claudeAccounts, aiJobs } = d;
+  const { routedBackend, codexSessions, modelCatalog } = d;
+  const { claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
   const durableTurns = resolveDurableTurns(config);
   const daemon: Daemon = new Daemon({
@@ -83,20 +77,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
         accountService.heldAccounts(model).map((a) => a.id),
       ),
     // A mid-chat model change is checked against the model list this host offers.
-    knownModelIds: async () => {
-      const results = await Promise.allSettled([
-        modelCatalog.get().then((r) => r.models),
-        codexAccounts.models(),
-        ...modelEndpoints.list().map((e) => modelEndpoints.models(e)),
-        acpRegistry.models().then((r) => r.models),
-      ]);
-      const models = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-      if (!models.length)
-        throw new Error(
-          results.map((r) => (r.status === 'rejected' ? String(r.reason) : '')).join('; '),
-        );
-      return new Set(models.map((m) => m.id));
-    },
+    knownModelIds: () => modelCatalog.ids(),
     ...(hostState.get().permissionModeDefault !== undefined
       ? { permissionModeDefault: hostState.get().permissionModeDefault }
       : {}),

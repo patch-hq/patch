@@ -96,7 +96,6 @@ export function Toolbar({
         onSelect={settings.chooseModel}
         disabled={frozen}
         variant="compact"
-        recents
         testID="composer-model-pill"
         note={
           setup

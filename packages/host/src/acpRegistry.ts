@@ -242,7 +242,7 @@ export class AcpRegistry {
   }
 
   /** Changes whenever what a probe would see changes: the entry or its keys. */
-  private probeKey(agent: AcpAgentConfig): string {
+  probeKey(agent: AcpAgentConfig): string {
     const keys = Object.values(agent.keys ?? {}).map((k) =>
       ProviderKeyId.isKnown(k) ? (this.o.providerKey(k) ?? '') : `unknown:${k}`,
     );
@@ -319,29 +319,13 @@ export class AcpRegistry {
     return run;
   }
 
-  /**
-   * Every installed agent's models, and a reason against each agent that
-   * offered none (not signed in, would not start).
-   */
-  async models(): Promise<{
-    models: Array<{ id: string; label: string }>;
-    errors: Array<{ agent: AcpAgentConfig; message: string }>;
-  }> {
-    const agents = this.installed();
-    const results = await Promise.allSettled(agents.map((a) => this.probe(a)));
-    const models: Array<{ id: string; label: string }> = [];
-    const errors: Array<{ agent: AcpAgentConfig; message: string }> = [];
-    results.forEach((r, i) => {
-      const agent = agents[i]!;
-      if (r.status === 'rejected') {
-        errors.push({ agent, message: `${agent.label}: ${(r.reason as Error).message}` });
-        return;
-      }
-      if (r.value.state.state === 'ready' || r.value.state.state === 'near_limit')
-        models.push(...r.value.models);
-      else errors.push({ agent, message: `${agent.label}: ${describeProbeState(r.value.state)}` });
+  /** One installed agent's models; throws with the reason when it offers none (not signed in, would not start). */
+  async agentModels(agent: AcpAgentConfig): Promise<Array<{ id: string; label: string }>> {
+    const probe = await this.probe(agent).catch((err: Error) => {
+      throw new Error(`${agent.label}: ${err.message}`);
     });
-    return { models, errors };
+    if (probe.state.state === 'ready' || probe.state.state === 'near_limit') return probe.models;
+    throw new Error(`${agent.label}: ${describeProbeState(probe.state)}`);
   }
 
   /** Settings → Hosts' row for each installed agent. */

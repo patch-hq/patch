@@ -31,7 +31,7 @@ const MODEL_OPTIONS: readonly ModelOption[] = [
 ];
 function seedModelCatalog(): void {
   resetModelCatalog();
-  setModelCatalog({ status: 'ready', models: MODEL_OPTIONS });
+  setHostModels('d1', { status: 'ready', models: MODEL_OPTIONS });
 }
 import * as imageResizeModule from '../lib/imageResize.js';
 import {
@@ -40,9 +40,9 @@ import {
   useChatStore,
   usePresenceStore,
   useNewChatDraftStore,
-  setModelCatalog,
+  setHostModels,
   resetModelCatalog,
-  getModelCatalog,
+  getHostModels,
   type ModelOption,
   requirePreferences,
   usePreferencesStore,
@@ -732,7 +732,7 @@ describe('/chats/new', () => {
     // The route loads the model catalogue for the chosen host on mount, so
     // this router has to answer it too. Default is whatever the test seeded, so
     // the load is a no-op rather than an async wipe landing mid-assertion.
-    const models = opts?.models ?? getModelCatalog().models;
+    const models = opts?.models ?? getHostModels('d1').models;
     const roots = {
       dir: null,
       parent: null,
@@ -971,7 +971,7 @@ describe('/chats/new', () => {
 
   it('offers the account default first, marked as such, then the head of the catalogue', async () => {
     resetModelCatalog();
-    setModelCatalog({
+    setHostModels('d1', {
       status: 'ready',
       models: [
         { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
@@ -1075,7 +1075,7 @@ describe('/chats/new', () => {
 
   it('the pill reads the chosen model, filled, when no chip carries it', async () => {
     resetModelCatalog();
-    setModelCatalog({
+    setHostModels('d1', {
       status: 'ready',
       models: [
         ...MODEL_OPTIONS,
@@ -1346,8 +1346,13 @@ describe('/chats/new', () => {
         c2: makeRow('c2', '/srv/bravo', 200, 'd2'),
       },
     });
-    const fetchMock = vi.fn(async (_path: string, init?: RequestInit) =>
-      spawned(init, '/srv/bravo'),
+    const fetchMock = vi.fn(async (path: string, init?: RequestInit) =>
+      path.startsWith('/api/models')
+        ? new Response(JSON.stringify({ models: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })
+        : spawned(init, '/srv/bravo'),
     );
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     renderPicker();
@@ -1870,7 +1875,7 @@ describe('/chats/new', () => {
           headers: { 'content-type': 'application/json' },
         });
       if (path.startsWith('/api/chats')) return json({ chatId: 'c-acct', folder: '~/x' });
-      if (path.startsWith('/api/models')) return json({ models: getModelCatalog().models });
+      if (path.startsWith('/api/models')) return json({ models: getHostModels('d1').models });
       throw new Error(`unexpected fetch: ${path}`);
     });
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
@@ -2368,9 +2373,13 @@ describe('/chats/new', () => {
   it('spawns the MRU folder on the host that folder is ON, not the account default', async () => {
     useChatStore.setState({ chats: { m: makeRow('m', '/only-on-host-b', 900, 'host-b') } });
     const fetchMock = vi.fn(
-      async (_url: string | URL, _init?: RequestInit) =>
+      async (url: string | URL, _init?: RequestInit) =>
         new Response(
-          JSON.stringify({ chatId: 'c-pair', folder: '/only-on-host-b', status: 'pending' }),
+          JSON.stringify(
+            String(url).startsWith('/api/models')
+              ? { models: [] }
+              : { chatId: 'c-pair', folder: '/only-on-host-b', status: 'pending' },
+          ),
           { status: 202, headers: { 'content-type': 'application/json' } },
         ),
     );
@@ -2916,7 +2925,7 @@ describe('/chats/new model picker treatment', () => {
   // down (spec/14 § Model selector).
   it('states a catalogue failure in plain English, with the raw code only in Details', () => {
     renderNewChat();
-    act(() => setModelCatalog({ status: 'error', models: [], error: 'upstream' }));
+    act(() => setHostModels('d1', { status: 'error', models: [], error: 'upstream' }));
     fireEvent.click(screen.getByTestId('new-chat-model'));
     const box = screen.getByTestId('model-popup-error');
     expect(box.querySelector('span')?.textContent).toBe('Couldn’t load models');
@@ -2929,7 +2938,7 @@ describe('/chats/new model picker treatment', () => {
 
   it('turns a known catalogue code into its own sentence, code still kept', () => {
     renderNewChat();
-    act(() => setModelCatalog({ status: 'error', models: [], error: 'oauth_unavailable' }));
+    act(() => setHostModels('d1', { status: 'error', models: [], error: 'oauth_unavailable' }));
     fireEvent.click(screen.getByTestId('new-chat-model'));
     const box = screen.getByTestId('model-popup-error');
     expect(box.querySelector('span')?.textContent).toBe('Not signed in');

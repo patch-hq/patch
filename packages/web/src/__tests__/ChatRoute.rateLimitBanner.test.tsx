@@ -9,7 +9,7 @@ import {
   useChatStore,
   usePresenceStore,
   usePreferencesStore,
-  setModelCatalog,
+  setHostModels,
   resetModelCatalog,
 } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
@@ -249,7 +249,7 @@ describe('ChatRoute — the limit bubble', () => {
 
     it('Switch provider drafts a linked chat on the other provider, and sends nothing to the host', async () => {
       const sent = setup({ resetsAt: Date.now() + 60_000, other: 'out', codex: true });
-      setModelCatalog({
+      setHostModels('d1', {
         status: 'ready',
         models: [
           { id: 'claude-opus-5', label: 'Opus' },

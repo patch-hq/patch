@@ -6,8 +6,7 @@ import {
   anyProviderConnected,
   providerConnectedForModel,
   usePreferencesStore,
-  loadModels,
-  useModelCatalog,
+  useHostModels,
   usePreference,
 } from '@patch/client';
 import { useEffect, useMemo, useState } from 'react';
@@ -60,12 +59,6 @@ export function useModelChoice({
       backendIdForModel(model ?? hostDefaultModel(s.hosts, pickerHostId)),
     ),
   );
-  // The catalogue is per HOST, so it loads once the host is known and
-  // RELOADS when it changes — showing one host's models while a chat is
-  // about to be pinned to another is how the wrong model gets sent.
-  useEffect(() => {
-    void loadModels(pickerHostId);
-  }, [pickerHostId]);
   // What an omitted `model` resolves to on that host — the ACCOUNT's default
   // model, which the host reports as `host.host.defaultModel` and the server
   // mirrors down. `null` until it has reached that host, in which case a spawn
@@ -93,8 +86,7 @@ export function useModelChoice({
   // (newest-first), in the catalogue's own order. Drawn from the SAME catalogue
   // the pop-up lists — a shortcut into it, never a second source — so a retired
   // model is offered nowhere.
-  const modelCatalog = useModelCatalog();
-  const catalogModels = modelCatalog.models;
+  const catalogModels = useHostModels(pickerHostId).models;
   const quickModels = useMemo(() => {
     const ids = catalogModels.map((m) => m.id);
     const out: string[] = hostModel !== null && ids.includes(hostModel) ? [hostModel] : [];
@@ -124,6 +116,7 @@ export function useModelChoice({
   }
 
   return {
+    hostId: pickerHostId,
     model,
     chooseModel: setModel,
     accounts,

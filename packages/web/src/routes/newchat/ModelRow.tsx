@@ -75,6 +75,7 @@ export function ModelRow({ model: m, open, setOpen, anchorRef }: ModelRowProps):
           </div>
         ) : null}
         <ModelPicker
+          hostId={m.hostId}
           selected={m.effectiveModel}
           lockedAccountId={m.preferredAccountId}
           onSelect={choose}

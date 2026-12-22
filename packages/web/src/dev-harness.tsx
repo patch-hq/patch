@@ -70,7 +70,7 @@ import {
   useBatchStore,
   useBatchView,
   usePreferencesStore,
-  setModelCatalog,
+  setHostModels,
   requirePreferences,
   useBatchWatcher,
 } from '@patch/client';
@@ -3650,13 +3650,18 @@ void resumeOutbox();
 // harness has no backend, and the chat header's model crumb is a live control —
 // it opens this list and sends a `chat.model_request` for the chosen row
 // (spec/04 § Model). Without a seed the pop-up could only show its error state.
-setModelCatalog({
-  status: 'ready',
-  models: [
-    { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-    { id: 'claude-opus-4-1', label: 'Opus 4.1' },
-  ],
-});
+// `&models=route` leaves the catalogue to the spec's own `page.route`.
+for (const hostId of new URLSearchParams(window.location.search).get('models') === 'route'
+  ? []
+  : ['d1', 'd2']) {
+  setHostModels(hostId, {
+    status: 'ready',
+    models: [
+      { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
+      { id: 'claude-opus-4-1', label: 'Opus 4.1' },
+    ],
+  });
+}
 // The forked chat's track graph (spec/04 § Branching): the root track plus one
 // fork at seq 2, with the FORK active — so the switcher reads 2/2 and ‹ goes
 // back to the original.

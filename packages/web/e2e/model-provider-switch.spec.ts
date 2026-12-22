@@ -102,7 +102,7 @@ test.describe('model control — a provider switch starts a linked chat', () => 
         }),
       });
     });
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
+    await page.goto('/app/dev-harness.html?chat=chat_bus&models=route');
     await page.getByTestId('chat-model').click();
     await page.getByTestId('model-option-openai/gpt-5-codex').click();
 
@@ -117,7 +117,7 @@ test.describe('model control — a provider switch starts a linked chat', () => 
 
   test('a same-provider pick is an ordinary model change', async ({ page }) => {
     await mockSettings(page);
-    await page.goto('/app/dev-harness.html?chat=chat_bus');
+    await page.goto('/app/dev-harness.html?chat=chat_bus&models=route');
     await page.getByTestId('chat-model').click();
     await page.getByTestId('model-option-claude-opus-4-1').click();
     await expect(page.getByTestId('new-chat-main')).toHaveCount(0);
