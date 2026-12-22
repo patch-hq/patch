@@ -80,6 +80,21 @@ export interface ComposerProps {
   minimal?: boolean;
 }
 
+/**
+ * The Stop and Send icons, both always in the DOM. The first letter typed while a turn runs turns
+ * Stop into Send, and swapping the icon node there makes Chromium end its undo group, so ⌘Z left
+ * that letter behind.
+ */
+function TurnIcon({ stop }: { stop: boolean }): JSX.Element {
+  const shown = (on: boolean) => (on ? {} : { display: 'none' });
+  return (
+    <>
+      <Square size={ICON_SIZE} aria-hidden style={shown(stop)} />
+      <Send size={ICON_SIZE} aria-hidden style={shown(!stop)} />
+    </>
+  );
+}
+
 export function Composer({
   chatId,
   hostId: pickedHostId,
@@ -361,7 +376,7 @@ export function Composer({
                 onClick={onStop}
                 disabled={offline}
               >
-                <Square size={ICON_SIZE} aria-hidden />
+                <TurnIcon stop />
               </button>
             ) : checking ? (
               <button
@@ -402,7 +417,7 @@ export function Composer({
                 disabled={sendBlocked || att.resolving || !hasContent}
                 onContextMenu={sendMenu.openAt}
               >
-                <Send size={ICON_SIZE} aria-hidden />
+                <TurnIcon stop={false} />
               </button>
             )}
           </div>
