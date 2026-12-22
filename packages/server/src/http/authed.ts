@@ -55,6 +55,19 @@ export function replyUnauthenticated(reply: FastifyReply, expired = false): Fast
   return reply.code(401).send({ error: expired ? AUTH_CLOSE_REASONS.expired : 'unauthenticated' });
 }
 
+/**
+ * An `onRequest` hook for a route that takes a large body: anyone not signed in
+ * gets the 401 before any of it is read.
+ */
+export function refuseUnsigned<R extends RouteGenericInterface = RouteGenericInterface>(
+  registry: Registry,
+): (req: FastifyRequest<R>, reply: FastifyReply) => Promise<unknown> {
+  return async (req, reply) => {
+    const auth = await authenticate(req, registry);
+    if (auth === null || auth === 'expired') return replyUnauthenticated(reply, auth === 'expired');
+  };
+}
+
 /** Route handler that runs only for an authenticated caller; anyone else gets the 401. */
 export function authed<R extends RouteGenericInterface = RouteGenericInterface>(
   registry: Registry,
