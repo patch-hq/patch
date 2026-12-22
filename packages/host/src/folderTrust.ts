@@ -2,6 +2,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { SettingSource } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -33,8 +34,12 @@ export class FolderTrust {
     const real = realIfPresent(folder);
     if (real === undefined) return false;
     const scratch = realOrResolved(this.scratch);
+    const shared = sharedFolders();
     return upward(real).some(
-      (dir) => dir === scratch || this.listed.has(dir) || this.isListedWorktree(dir),
+      (dir) =>
+        dir === scratch ||
+        (this.listed.has(dir) && (dir === real || !shared.has(dir))) ||
+        this.isListedWorktree(dir),
     );
   }
 
@@ -95,6 +100,18 @@ export function projectFolder(run: {
   settingSources?: readonly string[] | undefined;
 }): string | undefined {
   return loadsProject(run.settingSources) ? run.cwd : undefined;
+}
+
+/**
+ * The home folder, everything above it, and the temp folders. Listing one trusts that folder alone:
+ * what is beneath it is whatever anyone or anything put there.
+ */
+function sharedFolders(): Set<string> {
+  return new Set([
+    ...upward(realOrResolved(homedir())),
+    realOrResolved(tmpdir()),
+    realOrResolved('/tmp'),
+  ]);
 }
 
 /** `dir`, then each folder above it. */

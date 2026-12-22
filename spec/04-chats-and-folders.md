@@ -677,6 +677,8 @@ Trusted folders are:
   one. Paths are compared as real paths, with symlinks and `..` resolved.
   Anything cloned or created inside a trusted folder is therefore trusted,
   a fresh clone of someone else's repository included;
+  The home folder, everything above it and the temp folders are the exception:
+  listed, each is trusted itself and nothing beneath it is;
 - a git worktree that a listed repository itself lists. The worktree's own
   `.git` file is never taken as proof;
 - Patch's own scratch folders for chats (`<patchHome>/threads`).

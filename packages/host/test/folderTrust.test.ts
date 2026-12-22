@@ -50,6 +50,12 @@ describe('FolderTrust', () => {
     expect(trust.isTrusted(root)).toBe(false);
   });
 
+  it('trusts a listed home or temp folder itself, never what is beneath it', () => {
+    const trust = new FolderTrust(dir('patch-home'), () => [tmpdir()]);
+    expect(trust.isTrusted(tmpdir())).toBe(true);
+    expect(trust.isTrusted(dir('cloned'))).toBe(false);
+  });
+
   it('judges real paths: a symlink or `..` out of a listed folder is not beneath it', () => {
     const app = dir('app');
     const outside = dir('outside');
