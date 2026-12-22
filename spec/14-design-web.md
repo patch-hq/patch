@@ -741,18 +741,18 @@ chat with near-identical copies. A different path is a different artifact.
 
 Serving. `GET /api/chats/:chatId/artifact/:artifactId` returns the stored
 HTML (`01-server.md` § Endpoints). Never public: it needs a surface bearer, or a
-signed link. A plain `<webview>`/`<iframe>`/`<img>` cannot attach a bearer
-header, so the URL the server returns at publish (and which the card carries)
-ends `?sig=<HMAC>` — a signature over (chat, artifact) under a server-held
-secret, so knowing or guessing the ids is not enough. A missing, wrong or
-tampered signature is a 401, never a fallback to open access. A page or a `raw` image/file is served as content
+link (`01-server.md` § Links), so knowing or guessing the ids is not enough. The
+URL the server returns at publish, and which the card carries, is that bare
+address. A plain `<webview>`/`<iframe>`/`<img>` cannot attach a bearer header, so
+a surface asks for a link with its credential before it loads one. A missing,
+wrong or tampered link is a 401, never a fallback to open access; an address
+carrying only a `?sig=` is such a request. A page or a `raw` image/file is served as content
 (`01-server.md` § Serving content): sandboxed into an opaque origin, so
 agent-authored script can neither read the SPA's stored credential nor make
 same-origin API calls with it, while a `target=_blank` link still opens a
 working page. The content-type of a `raw` publish is agent-chosen and goes
 through the same type table as every other content route. An unknown id is a 404;
-nothing is generated on the fly. A card published before signing existed
-carries an unsigned URL and 401s until the file is republished.
+nothing is generated on the fly.
 
 Storage. The opaque origin makes `localStorage` throw, so the server injects a
 shim at the top of every served HTML artifact that replaces `localStorage` with
@@ -760,17 +760,19 @@ a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
 written back (debounced, and on `pagehide`) with `PUT
 /api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
-was opened with. Saving needs a bearer, the in-app link or a link with write
-scope; a page opened by a share link, which only reads, is served a shim that
+was opened with. Saving needs a bearer or a link with write
+scope; a page opened by a link that only reads (a share link, or the one a
+surface shows it with) is served a shim that
 keeps its state for the visit and never calls the server, and a `PUT` with such
 a link is a 403 `link_read_only`. State is per artifact (shared by every link
 to it), a JSON object of strings capped at 512 KB; a failed save is logged to
 the console and fires a `storage-error` event on `window`, never swallowed.
 `GET` on the same path returns the state.
 
-Sharing. An artifact needs sign-in by default. The in-app link (`?sig=`) stays on
-the chat card for the signed-in user's own surfaces; everything that leaves the
-app gets the bare address instead: the `patch_artifact` tool hands the agent
+Sharing. An artifact needs sign-in by default. A surface shows a picture, video,
+file or frame by a read link it asks for (`POST /api/media/links`,
+`01-server.md` § Links), and no link sits in a transcript. Everything that leaves
+the app gets the bare address: the `patch_artifact` tool hands the agent
 `/api/chats/:chatId/artifact/:artifactId` with no query, and the tab's open in
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
@@ -792,12 +794,6 @@ surface bearer. The share's expiry and the counter are kept beside the artifact
 opened, and turning sharing off mends it. A share address of the earlier form
 (`?share=<token>`) is redirected to its `?link=`, which lasts thirty days from
 when it was shared.
-
-Still to do. The in-app `?sig=` link is permanent, may write, and sits in every
-transcript, because pictures, videos, files and frames use it directly as their
-address on every client. It goes, together with the bare attachment address
-(`15-design-mobile.md` § Composer), when every surface fetches the media it
-shows with a link minted for it.
 
 A published page stays current on its own: when the file it was published from
 changes on disk (the agent's Edit or Write, or a save from the editor), the host

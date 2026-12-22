@@ -48,7 +48,7 @@ A bad or revoked token, or a `hello` naming a different device, closes the socke
 
 ## Audio WSS
 
-`wss://<server>/audio/<sessionId>`. The first frame is `audio.session_start` with the `voiceToken`, `accountId`, `chatId` from `session_start`, `surfaceKind: "device"`, the device's `deviceId` and `role: "voice-device-conv"`. After that:
+`wss://<server>/audio/<sessionId>`, one socket per session: a second is refused (`07-voice-app.md` § Reaching a non-Manager host's audio WSS). The first frame is `audio.session_start` with the `voiceToken`, `accountId`, `chatId` from `session_start`, `surfaceKind: "device"`, the device's `deviceId` and `role: "voice-device-conv"`. After that:
 
 - Device → Patch: binary PCM16 mono at 16 kHz, about 20 ms per frame.
 - Patch → device: binary PCM16 mono at 48 kHz (the reply), and JSON events:

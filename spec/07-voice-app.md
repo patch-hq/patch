@@ -304,6 +304,8 @@ A chat's voice agent calls and host-speech conversations run on that chat's own 
 
 **Reaching a non-Manager host's audio WSS.** A surface only ever reaches the server, and a host is never itself internet-reachable (`02-host.md` § Runtime and installation — it only dials out and holds the connection), so `/audio/:sessionId` cannot be proxied straight to one host's port. `POST /api/voice/token` records which host minted the session (the chat's own host, from the server's chat index); `/audio/:sessionId` then carries every frame over the SAME outbound WS the host already holds to the server — `patch.audio_relay.*` frames multiplexed by `sessionId` (`03-wire-protocol.md` § Audio relay over the host link). The host bridges those frames to its own audio WSS, which listens on loopback only and is reached from nowhere else. Voice on any host, the Manager's included, needs no Tailscale, no env var and no address to go stale across a self-update.
 
+The session id is the socket's credential, and a session takes one socket: a second on a session already connected is refused with `audio.error {code: 'session_not_found'}` and closed, and the first carries on.
+
 A session for a host that is offline is refused with `audio.error {code: 'host_unreachable'}` before any audio is accepted, same discipline as `session_not_found`; so is one whose host-side tunnelled bridge fails to connect locally (voice not installed on that host) — the failure always reads as that host's own, never silently running a different host's pipeline.
 
 ### Whisper transcription params

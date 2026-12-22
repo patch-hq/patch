@@ -26,7 +26,6 @@ import {
 } from '@patch/wire';
 import { api } from '../../api/rest';
 import { ensurePermission } from '../../lib/permissionGate';
-import { apiUrl } from '../../config';
 import { useChatStore } from '@patch/client';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ChatMarkdown } from '../ChatMarkdown';
@@ -144,7 +143,7 @@ function DecisionRef({
         style={{ width: 160, gap: space.xs }}
       >
         <ServedImage
-          url={apiUrl(pad.thumbUrl)}
+          url={pad.thumbUrl}
           style={{
             width: 160,
             height: 110,
@@ -423,10 +422,10 @@ function DecisionCard({
                 testID="decision-image"
                 accessibilityRole="imagebutton"
                 accessibilityLabel={`View ${img.name}`}
-                onPress={() => setViewer({ url: apiUrl(img.url), name: img.name })}
+                onPress={() => setViewer({ url: img.url, name: img.name })}
               >
                 <ServedImage
-                  url={apiUrl(img.url)}
+                  url={img.url}
                   style={{ width: 140, height: 140, borderRadius: radii.sm }}
                   resizeMode="cover"
                   accessibilityLabel={img.name}

@@ -171,8 +171,10 @@ A new browser signs in by asking a device that is already signed in, as on an Ap
 
 1. The new surface asks the server to sign in (unauthenticated, rate-limited), naming itself ("Chrome on Mac"). It keeps the private `secret` the server returns with the request id.
 2. The server tells every signed-in surface (`signin.requested`) and wakes the phone with a push. Each shows Allow / Deny. A surface that connects later reads what is waiting from `GET /api/auth/signin/pending`.
-3. Allow (`POST /api/auth/signin/:id/approve`, authenticated) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`approved`) and only then asks for the code.
+3. Allow (`POST /api/auth/signin/:id/approve`, authenticated) returns a six-digit code, shown only on the approving surface. Deny turns the request away. Either answer sends `signin.resolved`, which clears the prompt everywhere. The new surface learns that Allow was pressed from its own poll of the request's state (`GET /api/auth/signin/:id/state`, with the `secret` in the `x-signin-secret` header, so it is in no address a log keeps; `approved`) and only then asks for the code.
 4. The person types the code on the new surface, which redeems it with its `secret` for a credential. The server mints a web credential, records the surface and sends `signin.resolved` again, so the approving surface closes the code saying the device signed in.
+
+A CLI below protocol 21 polls with `?secret=` instead. The server accepts that form while `MIN_HOST_PROTOCOL` is below 21, and it goes when the minimum reaches 21. A CLI that sends the header cannot finish signing in against a server that reads only the query.
 
 `signin.resolved` carries how the request ended (`outcome`): `approved`, `signed-in`, `denied` (turned away, withdrawn by cancelling the code on either device, or locked by wrong codes) or `superseded` (the device asked again). A surface showing the code closes it on any outcome after `approved`, and on `signed-in` shows `<device> is signed in` for two seconds first. A server older than the field sends none, and the code stays up until it is closed or the request runs out.
 

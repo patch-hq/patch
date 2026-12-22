@@ -30,6 +30,7 @@ import { Markdown } from './Markdown.js';
 import { ImageLightbox } from './ImageLightbox.js';
 import { OpenableLink } from './OpenableLink.js';
 import { serverUrl } from '../lib/serverOrigin.js';
+import { ServerFile } from './ServerFile.js';
 import { isPlainEnter, isSubmitChord } from '../lib/submitChord.js';
 import { TodoItems } from './TodoItems.js';
 
@@ -595,7 +596,9 @@ function DecisionCard({
                 aria-label={`Open image ${i + 1}: ${img.name}`}
                 onClick={() => setLightbox(i)}
               >
-                <img src={serverUrl(img.url)} alt={img.name} />
+                <ServerFile address={img.url}>
+                  {(src) => <img src={src} alt={img.name} />}
+                </ServerFile>
               </button>
             ))}
           </div>
@@ -746,7 +749,7 @@ function DecisionCard({
       </div>
       {lightbox !== null && card.images?.[lightbox] ? (
         <ImageLightbox
-          url={serverUrl(card.images[lightbox].url)}
+          url={card.images[lightbox].url}
           alt={card.images[lightbox].name}
           onClose={() => setLightbox(null)}
           gallery={{

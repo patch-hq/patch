@@ -167,7 +167,7 @@ describe('content routes', () => {
       credentialed: true,
       declares: false,
       fixedType: 'text/html; charset=utf-8',
-      get: async () => app.inject({ url: await publish({ html: '<html></html>' }) }),
+      get: async () => app.inject({ url: await publish({ html: '<html></html>' }), headers: auth }),
     },
     {
       name: 'artifact raw',
@@ -176,20 +176,25 @@ describe('content routes', () => {
       get: async (contentType) =>
         app.inject({
           url: await publish({ raw: { contentType, base64: BYTES.toString('base64') } }),
+          headers: auth,
         }),
     },
     {
       name: 'chat attachment',
-      credentialed: false,
+      credentialed: true,
       declares: true,
-      get: async (mime) => app.inject({ url: await upload('/api/chats/c1/attachment', mime) }),
+      get: async (mime) =>
+        app.inject({ url: await upload('/api/chats/c1/attachment', mime), headers: auth }),
     },
     {
       name: 'new-chat draft attachment',
-      credentialed: false,
+      credentialed: true,
       declares: true,
       get: async (mime) =>
-        app.inject({ url: await upload('/api/new-chat-drafts/draft-1/attachment', mime) }),
+        app.inject({
+          url: await upload('/api/new-chat-drafts/draft-1/attachment', mime),
+          headers: auth,
+        }),
     },
     {
       name: 'blob',

@@ -1,15 +1,15 @@
 import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 
-// Playback position per url: leaving a chat unmounts the player, and coming back resumes from here.
+// Playback position per file (its address, not the link to it): leaving a chat unmounts the player, and coming back resumes from here.
 const videoPositions = new Map<string, number>();
 
-export function ChatVideo({ url }: { url: string }): JSX.Element {
+export function ChatVideo({ url, file }: { url: string; file: string }): JSX.Element {
   const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const el = ref.current;
     if (el === null) return undefined;
-    const saved = videoPositions.get(url);
+    const saved = videoPositions.get(file);
     if (saved !== undefined && saved > 0) {
       const restore = (): void => {
         el.currentTime = saved;
@@ -19,9 +19,9 @@ export function ChatVideo({ url }: { url: string }): JSX.Element {
     }
     return () => {
       el.pause();
-      videoPositions.set(url, el.currentTime);
+      videoPositions.set(file, el.currentTime);
     };
-  }, [url]);
+  }, [url, file]);
   return (
     <video
       ref={ref}

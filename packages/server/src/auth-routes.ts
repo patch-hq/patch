@@ -896,6 +896,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     async (req, reply) => {
       const { id } = req.params as { id: string };
       const header = req.headers['x-signin-secret'];
+      // The query form cannot be switched off while the minimum is still below 21.
+      /* v8 ignore next */
       const query = MIN_HOST_PROTOCOL < 21 ? (req.query as { secret?: string }).secret : undefined;
       const secret = (typeof header === 'string' ? header : query) ?? '';
       const state = signInStore.stateFor(id, secret, now());

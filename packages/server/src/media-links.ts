@@ -12,7 +12,7 @@ import type { Registry } from './registry.js';
 export const MEDIA_LINK_WINDOW_MS = 12 * 60 * 60 * 1000;
 const MAX_PATHS = 200;
 
-/** The files whose routes ask `mayRead`. */
+/** The files a link is made for. */
 const FILE_PATH_RES = [
   /^\/api\/chats\/[^/?#]+\/attachment\/[^/?#]+$/,
   /^\/api\/new-chat-drafts\/[^/?#]+\/attachment\/[^/?#]+$/,

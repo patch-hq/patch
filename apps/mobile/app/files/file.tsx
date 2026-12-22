@@ -6,7 +6,6 @@ import React from 'react';
 import { BackHandler, ScrollView, View } from 'react-native';
 import { Search } from 'lucide-react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { apiUrl } from '../../src/config';
 import { FileEditor, type FileEditorHandle } from '../../src/components/files/FileEditor';
 import { FileMenu } from '../../src/components/files/FileMenu';
 import { FileStatusBar } from '../../src/components/files/FileStatusBar';
@@ -90,9 +89,7 @@ export default function FileScreen(): React.ReactElement {
       {image ? (
         <ScrollView contentContainerStyle={{ padding: space.lg }}>
           <ServedImage
-            url={apiUrl(
-              `/api/hosts/${encodeURIComponent(hostId)}/files/raw?path=${encodeURIComponent(path)}`,
-            )}
+            url={`/api/hosts/${encodeURIComponent(hostId)}/files/raw?path=${encodeURIComponent(path)}`}
             style={{ width: '100%', aspectRatio: 1 }}
             resizeMode="contain"
             accessibilityLabel={baseName(path)}
