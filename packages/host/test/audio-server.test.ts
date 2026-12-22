@@ -8,6 +8,8 @@
 import { audioServerOptions } from './helpers/audioServerOptions.js';
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest';
 import pino from 'pino';
+import { statSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { connect as netConnect } from 'node:net';
 import { WebSocket } from 'ws';
 import { fakeVoiceAgent } from './helpers/fakeVoiceAgent.js';
@@ -22,6 +24,7 @@ import {
 import { createHmac } from 'node:crypto';
 import { type Vad, type VadFrameResult } from '../src/audio/vad.js';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -61,7 +64,7 @@ async function startServer(opts?: {
   chatExists?: (chatId: string) => boolean;
   silentSessionMs?: number;
   logger?: pino.Logger;
-}): Promise<AudioServerHandle & { port: number }> {
+}): Promise<AudioServerHandle & { port: string }> {
   const handle = await startAudioServer(
     audioServerOptions(keys.publicKey, {
       ...fakeVoiceAgent(),
@@ -78,12 +81,11 @@ async function startServer(opts?: {
       ...(opts?.onDeviceSession !== undefined ? { onDeviceSession: opts.onDeviceSession } : {}),
     }),
   );
-  const addr = handle.address();
-  return Object.assign(handle, { port: addr.port });
+  return Object.assign(handle, { port: AUDIO_SOCKET });
 }
 
-async function openSocket(port: number, sessionId: string): Promise<WebSocket> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+async function openSocket(port: string, sessionId: string): Promise<WebSocket> {
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());
     ws.once('error', reject);
@@ -394,7 +396,7 @@ describe('audio WSS server', () => {
         submitUserTurn: async () => 'ok',
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sid = 'sess-le';
     const ws = await openSocket(server.port, sid);
     const token = await mintToken({ accountId: 'a', surfaceId: 's-le', sessionId: sid });
@@ -570,7 +572,7 @@ describe('audio WSS server', () => {
         submitUserTurn: async () => 'ok',
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sid = 'sess-speak-fail';
     const surfaceId = 's-speak-fail';
     const ws = await openSocket(server.port, sid);
@@ -616,7 +618,7 @@ describe('audio WSS server', () => {
         ...fakeVoiceAgent(),
       }),
     );
-    const s3 = Object.assign(handle, { port: handle.address().port });
+    const s3 = Object.assign(handle, { port: AUDIO_SOCKET });
     try {
       // A phone-side voice-call (web/desktop/mobile) closing -> wasPhoneCall: true.
       const callSid = 'sess-closed-call';
@@ -750,7 +752,7 @@ describe('audio WSS server', () => {
         },
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sid = 'sess-focus';
     const surfaceId = 's-focus';
     const ws = await openSocket(server.port, sid);
@@ -1021,7 +1023,7 @@ describe('audio WSS server', () => {
         },
       }),
     );
-    const s = Object.assign(handle, { port: handle.address().port });
+    const s = Object.assign(handle, { port: AUDIO_SOCKET });
     try {
       const sid = 'sess-note';
       const ws = await openSocket(s.port, sid);
@@ -1084,7 +1086,7 @@ describe('audio WSS server', () => {
         },
       }),
     );
-    const s = Object.assign(handle, { port: handle.address().port });
+    const s = Object.assign(handle, { port: AUDIO_SOCKET });
     try {
       const sid = 'sess-note-cancel';
       const ws = await openSocket(s.port, sid);
@@ -1288,7 +1290,7 @@ describe('audio WSS server', () => {
         submitUserTurn: async () => 'ok',
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sid = 'sess-pcm-mismatch';
     const ws = await openSocket(server.port, sid);
     const token = await mintToken({ accountId: 'a', surfaceId: 's-mismatch', sessionId: sid });
@@ -1361,7 +1363,7 @@ describe('audio WSS server', () => {
         submitUserTurn: async () => 'ok',
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sid = 'sess-mic-err';
     const ws = await openSocket(server.port, sid);
     const token = await mintToken({ accountId: 'a', surfaceId: 's-mic-err', sessionId: sid });
@@ -1531,7 +1533,7 @@ describe('audio WSS server', () => {
         resolvePermission: () => {},
       }),
     );
-    const s = Object.assign(handle, { port: handle.address().port });
+    const s = Object.assign(handle, { port: AUDIO_SOCKET });
     try {
       const sid = 'sess-note-finalize-err';
       const ws = await openSocket(s.port, sid);
@@ -1581,7 +1583,7 @@ describe('audio WSS server', () => {
         ...fakeVoiceAgent(),
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     expect(server.phoneCallActive()).toBe(false);
 
     // A device (voice-device-conv) session must NOT count as a phone call.
@@ -1653,7 +1655,7 @@ describe('audio WSS server', () => {
         },
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
 
     // No session for this surface yet.
     expect(server.injectUtterance('no-such-surface', 'hello')).toBe(false);
@@ -1707,7 +1709,7 @@ describe('audio WSS server', () => {
         resolvePermission: () => {},
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sid = 'sess-inject-err';
     const surfaceId = 's-inject-err';
     const ws = await openSocket(server.port, sid);
@@ -1750,7 +1752,7 @@ describe('audio WSS server', () => {
         submitUserTurn: async () => 'ok',
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     expect(server.speakCanned('no-such-surface', 'hello')).toBe(false);
 
     const sid = 'sess-speak-handle';
@@ -1792,7 +1794,7 @@ describe('audio WSS server', () => {
         nowMs: () => now,
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const jti = 'ttl-jti-1';
     const sid1 = 'sess-ttl-1';
     const ws1 = await openSocket(server.port, sid1);
@@ -1863,7 +1865,7 @@ describe('audio WSS server', () => {
         submitUserTurn: async () => 'ok',
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
     const sid = 'sess-default-vad';
     const ws = await openSocket(server.port, sid);
     const token = await mintToken({ accountId: 'a', surfaceId: 's-default-vad', sessionId: sid });
@@ -1924,12 +1926,10 @@ describe('audio WSS server', () => {
     expect(() => server.setFocusForSurface('no-such-surface-anywhere', 'some-chat')).not.toThrow();
   });
 
-  test('address() throws once the server has been closed (not listening)', async () => {
-    await server.close();
-    expect(() => server.address()).toThrow(/not listening/);
-    // Prevent the shared afterEach from calling close() again on an
-    // already-closed handle (mutate in place — `server` is a plain object).
-    server.close = async () => {};
+  test('listens only on a socket in a folder its owner alone can open', () => {
+    expect(statSync(AUDIO_SOCKET).isSocket()).toBe(true);
+    expect(statSync(AUDIO_SOCKET).mode & 0o777).toBe(0o600);
+    expect(statSync(dirname(AUDIO_SOCKET)).mode & 0o777).toBe(0o700);
   });
 
   test("handle.close() swallows an error thrown by an individual session socket's close()", async () => {
@@ -2009,7 +2009,7 @@ describe('audio WSS server', () => {
         submitUserTurn: async () => 'ok',
       }),
     );
-    server = Object.assign(handle, { port: handle.address().port });
+    server = Object.assign(handle, { port: AUDIO_SOCKET });
 
     const sharedSessionId = 'sess-collide';
     const surfaceA = 's-collide-a';
@@ -2087,7 +2087,7 @@ describe('audio WSS server — a silent peer', () => {
   test('a peer that sends nothing is not dropped', async () => {
     const server = await startServer();
     try {
-      const ws = new WebSocket(`ws://127.0.0.1:${server.port}/audio/s-silent`);
+      const ws = new WebSocket(`ws+unix:${server.port}:/audio/s-silent`);
       await new Promise<void>((r) => ws.once('open', () => r()));
       let closed = false;
       ws.once('close', () => (closed = true));

@@ -86,6 +86,7 @@ import { parseSavedPlacement, resolvePlacement, type DisplayInfo } from './windo
 import { decideTrayClick } from './tray-toggle';
 import { TrayCalls, parseTrayCall, trayCallMenuItems, trayTitle, trayToolTip } from './tray-call';
 import { configurePermissions } from './permissions';
+import { keyBridgeRequests } from './bridge-key-requests';
 import { askNotificationPermissionOnce } from './notificationPrompt';
 import {
   MOUNT_DEADLINE_MS,
@@ -2446,6 +2447,10 @@ export function bootstrap(): void {
     // packaged app while working in a browser. NO FALLBACK: anything else, and
     // anything from another origin, is refused (permissions.ts).
     configurePermissions(session.defaultSession, SERVER_URL);
+    // 'electron-updater' is the session the updater downloads in.
+    for (const ses of [session.defaultSession, session.fromPartition('electron-updater')]) {
+      keyBridgeRequests(ses, join(app.getPath('home'), '.patch'));
+    }
     // A page holding unsaved edits vetoes its own unload with `beforeunload`, and
     // Electron honours the veto silently, so app.quit() never completes and an
     // update install waits forever. Once the app has been told to quit, the page

@@ -32,6 +32,7 @@ import {
   type VoiceConfig,
 } from '@patch/wire/audio';
 import { voiceTestKeys } from './helpers/voiceToken.js';
+import { AUDIO_SOCKET } from './helpers/audioSocket.js';
 
 const keys = voiceTestKeys();
 const logger = pino({ level: 'silent' });
@@ -62,8 +63,8 @@ async function recvOne(ws: WebSocket): Promise<AudioEvent> {
   });
 }
 
-async function openSocket(port: number, sessionId: string): Promise<WebSocket> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/audio/${sessionId}`);
+async function openSocket(port: string, sessionId: string): Promise<WebSocket> {
+  const ws = new WebSocket(`ws+unix:${port}:/audio/${sessionId}`);
   await new Promise<void>((resolve, reject) => {
     ws.once('open', () => resolve());
     ws.once('error', reject);
@@ -101,7 +102,7 @@ function makeGeminiWsCtor(): new (url: string) => WsSocket {
 }
 
 describe('audio server — voice config matrix selection', () => {
-  let server: AudioServerHandle & { port: number };
+  let server: AudioServerHandle & { port: string };
 
   afterEach(async () => {
     instances = [];
@@ -116,7 +117,7 @@ describe('audio server — voice config matrix selection', () => {
     deepgramWsUrl?: string;
     logger?: typeof logger;
     resolveSpeechToText?: (engine: string) => WhisperBackend;
-  }): Promise<AudioServerHandle & { port: number }> {
+  }): Promise<AudioServerHandle & { port: string }> {
     const voiceConfig: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...opts.voiceConfig };
     const handle = await startAudioServer(
       audioServerOptions(keys.publicKey, {
@@ -138,8 +139,7 @@ describe('audio server — voice config matrix selection', () => {
         ...(opts.resolveSpeechToText ? { resolveSpeechToText: opts.resolveSpeechToText } : {}),
       }),
     );
-    const addr = handle.address();
-    return Object.assign(handle, { port: addr.port });
+    return Object.assign(handle, { port: AUDIO_SOCKET });
   }
 
   test('a call on the Gemini voice agent dials the (fake) Gemini socket', async () => {

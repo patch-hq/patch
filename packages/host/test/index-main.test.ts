@@ -437,7 +437,7 @@ interface Boot {
   fakeServer: FakeServer;
   home: string;
   localKey: string;
-  audioPort: number;
+  audioSocket: string;
   healthzPort: number;
   /** A voice token signed by the account key whose public half is in this host's host.key. */
   voiceToken(claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string>;
@@ -577,7 +577,6 @@ async function bootMain(
   const fakeServer = await startFakeServer();
   if (opts.release) fakeServer.serveRelease(opts.release);
   const healthzPort = await freePort();
-  const audioPort = await freePort();
 
   // Pre-write a valid (genuinely EdDSA-signed) host.key so boot skips the
   // QR-registration flow by default — individual tests override this.
@@ -604,7 +603,6 @@ async function bootMain(
     PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
     SDK_BACKEND: 'mock',
     PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-    PATCH_DAEMON_AUDIO_PORT: String(audioPort),
     KOKORO_BACKEND: 'mock',
     VAD_BACKEND: 'mock',
     PATCH_VOICE_MAX_SESSIONS: '4',
@@ -672,7 +670,7 @@ async function bootMain(
     fakeServer,
     home,
     localKey,
-    audioPort,
+    audioSocket: join(home, 'run', 'audio.sock'),
     healthzPort,
     voiceToken: async (claims: Omit<MintVoiceTokenOptions, 'privateKey'>): Promise<string> =>
       (await mintVoiceToken({ privateKey: user.privateKey, ...claims })).token,
@@ -1253,7 +1251,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/dev-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dev-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1375,7 +1373,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/call-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/call-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1459,7 +1457,7 @@ describe('src/index.ts main() — full host boot', () => {
       const chatA = await spawn();
       const chatB = await spawn();
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/stay-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/stay-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1534,7 +1532,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       expect(boot.ready.daemon.chatState.loaded(chatId)).toBeUndefined();
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/disk-only-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/disk-only-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1594,7 +1592,7 @@ describe('src/index.ts main() — full host boot', () => {
         payload: { folder: makeFolder(), model: 'claude-opus-5' },
       });
       const { chatId } = spawnRes.json() as { chatId: string };
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/perm-call-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/perm-call-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1653,7 +1651,7 @@ describe('src/index.ts main() — full host boot', () => {
       });
       const { chatId } = spawnRes.json() as { chatId: string };
 
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/mobile-session-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/mobile-session-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -1897,7 +1895,6 @@ describe('src/index.ts main() — full host boot', () => {
     const hostCwd = mkdtempSync(join(tmpdir(), 'patch-badkey-cwd-'));
     const fakeServer = await startFakeServer();
     const healthzPort = await freePort();
-    const audioPort = await freePort();
     const previousCwd = process.cwd();
     const savedEnv: Record<string, string | undefined> = {};
     const setEnv = (env: Record<string, string>): void => {
@@ -1922,7 +1919,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-      PATCH_DAEMON_AUDIO_PORT: String(audioPort),
       KOKORO_BACKEND: 'mock',
       VAD_BACKEND: 'mock',
       PATCH_VOICE_MAX_SESSIONS: '4',
@@ -1969,7 +1965,6 @@ describe('src/index.ts main() — full host boot', () => {
     const healthzPort = (holder.address() as AddressInfo).port;
     const liveSocket = createServer();
     await new Promise<void>((r) => liveSocket.listen(socketPath, () => r()));
-    const audioPort = await freePort();
     const previousCwd = process.cwd();
     const env: Record<string, string> = {
       PATCH_HOME: home,
@@ -1980,7 +1975,6 @@ describe('src/index.ts main() — full host boot', () => {
       PATCH_SERVER_URL: `http://127.0.0.1:${fakeServer.port}`,
       SDK_BACKEND: 'mock',
       PATCH_CLAUDE_PROJECTS_ROOT: join(home, 'claude-projects'),
-      PATCH_DAEMON_AUDIO_PORT: String(audioPort),
       KOKORO_BACKEND: 'mock',
       VAD_BACKEND: 'mock',
       CLAUDE_OAUTH_NO_KEYCHAIN: '1',
@@ -3989,7 +3983,7 @@ describe('src/index.ts main() — a voice surface on a provider with no key', ()
         payload: { folder, model: 'claude-opus-5' },
       });
       const { chatId } = spawnRes.json() as { chatId: string };
-      const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/dict-1`);
+      const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/dict-1`);
       await new Promise<void>((resolve, reject) => {
         ws.once('open', () => resolve());
         ws.once('error', reject);
@@ -4045,7 +4039,7 @@ describe('src/index.ts main() — provider keys set from Settings (spec/02 § Pr
     sessionId: string,
     chatId: string,
   ): Promise<{ first: AudioEvent; close: () => void }> {
-    const ws = new WSClient(`ws://127.0.0.1:${boot.audioPort}/audio/${sessionId}`);
+    const ws = new WSClient(`ws+unix:${boot.audioSocket}:/audio/${sessionId}`);
     await new Promise<void>((resolve, reject) => {
       ws.once('open', () => resolve());
       ws.once('error', reject);

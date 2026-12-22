@@ -7,8 +7,10 @@
 // lifetime. Nothing here talks to the host afterwards; once it is running it
 // is a host like any other, and Settings → Hosts shows it from the server.
 
+import { bridgeHeaders } from '@patch/wire/bridge-key';
 import { execFile, spawn } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /** The launchd label the installer registers (`installer/service/`). */
@@ -110,7 +112,16 @@ export function installLocalHost(opts: {
     return Promise.resolve({ ok: false, exitCode: null, output: 'not a pairing code' });
   }
   const run = opts.spawnImpl ?? spawn;
-  return new Promise((resolve) => {
+  // Over a relay the server address is this app's own bridge, which wants its key. curl reads it
+  // from a config file, so it is never an argument.
+  const key = bridgeHeaders(opts.serverUrl, join(opts.home, '.patch'));
+  let curlHome: string | undefined;
+  if (Object.keys(key).length > 0) {
+    curlHome = mkdtempSync(join(tmpdir(), 'patch-install-'));
+    const lines = Object.entries(key).map(([name, value]) => `header = "${name}: ${value}"\n`);
+    writeFileSync(join(curlHome, '.curlrc'), lines.join(''), { mode: 0o600 });
+  }
+  return new Promise<LocalHostInstallResult>((resolve) => {
     const child = run(
       '/bin/sh',
       [
@@ -124,6 +135,7 @@ export function installLocalHost(opts: {
           PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
           PATCH_SERVER_URL: opts.serverUrl,
           PATCH_PAIRING_CODE: opts.code,
+          ...(curlHome ? { CURL_HOME: curlHome } : {}),
           ...(opts.name ? { PATCH_HOST_NAME: opts.name } : {}),
           // The installer reads the service's PATH from the user's own login
           // shell; without this it would have to assume which one that is.
@@ -140,6 +152,8 @@ export function installLocalHost(opts: {
     child.stderr?.on('data', (d: Buffer) => (output += d.toString()));
     child.on('error', (err) => resolve({ ok: false, exitCode: null, output: err.message }));
     child.on('close', (code) => resolve({ ok: code === 0, exitCode: code, output }));
+  }).finally(() => {
+    if (curlHome) rmSync(curlHome, { recursive: true, force: true });
   });
 }
 

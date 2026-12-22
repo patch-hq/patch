@@ -4668,7 +4668,7 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
   /**
    * Group 13: voice on phone/web/desktop app surfaces. The host stamps
    * this onto a `chat.input` event after Whisper transcribes mic audio
-   * received over the audio WSS at `:3003/audio/<sessionId>`.
+   * received over the audio WSS at `/audio/<sessionId>`.
    *
    * Surfaces NEVER set `source.kind === 'voice-app'` directly — only the
    * host (streamed-note / call transcripts) and the server's

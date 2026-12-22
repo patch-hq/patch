@@ -461,8 +461,8 @@ Backs `07-voice-app.md` § Reaching a non-Manager host's audio WSS. A host is
 never itself internet-reachable (`01-server.md` § Responsibilities, WebSocket
 hub — it only dials out), so every frame of a voice session is carried over
 the SAME outbound link the host already holds, multiplexed by `sessionId`. The
-host bridges those frames to its own audio WSS (`ws://127.0.0.1:<audioPort>/audio/:sessionId`,
-loopback only), so the host's audio server cannot tell a tunnelled connection
+host bridges those frames to its own audio WSS (`/audio/:sessionId` on a private
+Unix socket, `02-host.md` § Local listeners), so the host's audio server cannot tell a tunnelled connection
 from a local one.
 
 Shaped like the terminal streams (open/frame/close over a persistent,

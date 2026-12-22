@@ -27,7 +27,8 @@ import { readKey, type KeySource } from './keySource.js';
 import { ParakeetWhisperBackend } from './parakeet.js';
 import { speechOf, type VerboseTranscription } from './stt-confidence.js';
 import { DEFAULT_LOGPROB_THRESHOLD, DEFAULT_NO_SPEECH_THRESHOLD } from '@patch/wire/silero-vad';
-import { killOnHostExit, reclaimPort, tailOutput, waitForSidecar } from './sidecarGuard.js';
+import { killOnHostExit, tailOutput, waitForSidecar } from './sidecarGuard.js';
+import { prepareSocket, socketWsUrl } from '../localSocket.js';
 
 /** Subset of the host's audio config the credential check needs. */
 export interface WhisperCredentialConfig {
@@ -215,17 +216,17 @@ export interface CreateWhisperOptions {
   /** `elevenlabs` and `deepgram` are built by their own modules (which import this file). */
   backend: Exclude<WhisperBackendKind, 'elevenlabs' | 'deepgram'>;
   logger: Logger;
-  /** The loopback port a spawned sidecar listens on; tests give it their own so a host's sidecar on the default one cannot answer. */
-  localSidecarPort?: number;
+  /** The Unix socket a spawned sidecar listens on (`localSocketPath`). */
+  localSidecarSocket?: string;
   /**
    * The account's Groq key (only required when backend === 'groq'). Read per request, so
    * a key changed in Settings → Connected services applies to the next one.
    */
   groqApiKey?: KeySource;
   /**
-   * faster-whisper sidecar URL (e.g. ws://localhost:5018). If omitted on the
+   * faster-whisper sidecar URL. If omitted on the
    * `local` backend, the host spawns `patch_whisper_sidecar` itself and
-   * connects on the default loopback port.
+   * connects on `localSidecarSocket`.
    */
   localSidecarUrl?: string;
   /** Path to the faster-whisper model dir (medium.en) — spawned-sidecar mode. */
@@ -264,9 +265,6 @@ export interface CreateWhisperOptions {
   /** Override the total clip budget across all attempts (tests). */
   clipDeadlineMs?: number;
 }
-
-/** Default loopback port the spawned faster-whisper sidecar listens on. */
-const DEFAULT_WHISPER_PORT = 5018;
 
 export function createWhisper(opts: CreateWhisperOptions): WhisperBackend {
   switch (opts.backend) {
@@ -615,7 +613,6 @@ export class LocalWhisperBackend implements WhisperBackend {
    */
   readonly supportsLivePartials = true;
   private readonly opts: CreateWhisperOptions;
-  private readonly port: number;
   private readonly spawnsOwn: boolean;
   private client?: PersistentWsClient;
   private proc?: ChildProcess;
@@ -631,13 +628,19 @@ export class LocalWhisperBackend implements WhisperBackend {
   }
   constructor(opts: CreateWhisperOptions) {
     this.opts = opts;
-    this.port = opts.localSidecarPort ?? DEFAULT_WHISPER_PORT;
     this.spawnsOwn = !opts.localSidecarUrl || opts.localSidecarUrl.length === 0;
   }
   private resolvedUrl(): string {
     return this.opts.localSidecarUrl && this.opts.localSidecarUrl.length > 0
       ? this.opts.localSidecarUrl
-      : `ws://127.0.0.1:${this.port}`;
+      : `${socketWsUrl(this.socket())}/`;
+  }
+
+  private socket(): string {
+    const { localSidecarSocket } = this.opts;
+    if (!localSidecarSocket)
+      throw new Error('The local speech sidecar was given no socket to listen on');
+    return localSidecarSocket;
   }
   private async ensureProcess(): Promise<void> {
     if (!this.spawnsOwn) {
@@ -670,7 +673,9 @@ export class LocalWhisperBackend implements WhisperBackend {
     if (this.modelPath !== '' && !existsSyncFs(modelPath)) {
       throw new Error(`Transcription model directory does not exist: ${modelPath}`);
     }
-    await reclaimPort(this.port, 'faster-whisper sidecar', this.opts.logger);
+    const socketPath = this.socket();
+    // Or the wait below would be answered by what an earlier sidecar left behind.
+    prepareSocket(socketPath);
     const { spawn } = await import('node:child_process');
     // `--no-sync`: use the image-baked venv as-is (see kokoro.ts) — plain
     // `uv run` re-syncs to the CUDA-torch lockfile and bloats the disk.
@@ -682,11 +687,12 @@ export class LocalWhisperBackend implements WhisperBackend {
           ...process.env,
           ...this.opts.localSidecarEnv,
           WHISPER_MODEL_PATH: modelPath,
-          WHISPER_SIDECAR_HOST: '127.0.0.1',
-          WHISPER_SIDECAR_PORT: String(this.port),
+          WHISPER_SIDECAR_SOCKET: socketPath,
+          PATCH_SIDECAR_EXIT_ON_STDIN_EOF: '1',
         },
         ...(this.opts.localSidecarCwd !== undefined ? { cwd: this.opts.localSidecarCwd } : {}),
-        stdio: ['ignore', 'pipe', 'pipe'],
+        // The pipe is the sidecar's tie to this process: it exits when it closes.
+        stdio: ['pipe', 'pipe', 'pipe'],
       },
     );
     killOnHostExit(proc);
@@ -705,7 +711,7 @@ export class LocalWhisperBackend implements WhisperBackend {
     try {
       await waitForSidecar({
         proc,
-        port: this.port,
+        socketPath,
         name: 'The speech-to-text sidecar (faster-whisper)',
         lastOutput,
       });

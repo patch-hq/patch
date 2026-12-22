@@ -6,8 +6,8 @@
 // server link, tagged by `sessionId` (`patch.audio_relay.*`, see events.ts
 // for the full lifecycle comment). This class is the other end of that
 // tunnel: for each `open`, it dials this host's own audio WSS
-// (`ws://127.0.0.1:<audioPort>/audio/:sessionId`) and pipes bytes both ways.
-// That endpoint listens on loopback only and is reached from nowhere else.
+// (`/audio/:sessionId` on its Unix socket) and pipes bytes both ways. That
+// endpoint is reached from nowhere else.
 //
 // NO FALLBACK: a local connect failure (voice not installed, or the audio
 // WSS refusing the session) is reported once as `patch.audio_relay.error`
@@ -32,7 +32,7 @@ export type AudioRelayBridgeOutbound =
 
 export interface AudioRelayBridgeOptions {
   logger: Logger;
-  /** This host's own local audio WSS base, e.g. `ws://127.0.0.1:3003` (config.audio.port; the audio WSS listens on loopback only). */
+  /** This host's own local audio WSS base (`socketWsUrl(config.audio.socketPath)`). */
   localAudioUrl: string;
   /** Push a frame up to the server for this session. */
   sender: (event: AudioRelayBridgeOutbound) => void;

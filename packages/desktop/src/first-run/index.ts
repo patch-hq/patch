@@ -107,6 +107,7 @@ export function launch(env: FirstRunEnv): Promise<Launch> {
         save: (saved) => writeSaved(connectionFile(env.userData), saved),
       }),
     file: connectionFile(env.userData),
+    patchHome: join(env.home, '.patch'),
     ui: env.ui,
     label: env.label,
     deviceId: env.deviceId,
