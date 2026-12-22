@@ -7,7 +7,8 @@
 // every hand-over spawns an installer and replaces the staged bundle, so
 // repeating it while an install runs destroys the bundle being copied.
 
-import { app, autoUpdater as squirrel, BrowserWindow, ipcMain } from 'electron';
+import { app, autoUpdater as squirrel, BrowserWindow } from 'electron';
+import type { IpcRegistry } from './ipc-registry';
 import { autoUpdater } from 'electron-updater';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -40,6 +41,7 @@ const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const IDLE_APPLY_INTERVAL_MS = 60_000;
 
 export interface UpdaterDeps {
+  ipc: IpcRegistry;
   /** The server this app is connected to, or '' while it has none. */
   serverUrl: string;
   /**
@@ -283,18 +285,22 @@ export function startUpdater(deps: UpdaterDeps): void {
   );
 
   // The renderer reports what the banners said, since only it knows.
-  ipcMain.on('patch:updater:log-banner', (_e, payload: { shown: boolean; text: string }) => {
-    logUpdate(payload.shown ? 'prompt-shown' : 'prompt-cleared', payload.text);
-    if (payload.shown) logUpdate('banner', payload.text);
-  });
-  ipcMain.handle('patch:updater:get-state', () => state);
-  ipcMain.handle('patch:updater:check', async () => {
+  deps.ipc.on(
+    'patch:updater:log-banner',
+    'app',
+    (_e, payload: { shown: boolean; text: string }) => {
+      logUpdate(payload.shown ? 'prompt-shown' : 'prompt-cleared', payload.text);
+      if (payload.shown) logUpdate('banner', payload.text);
+    },
+  );
+  deps.ipc.handle('patch:updater:get-state', 'app', () => state);
+  deps.ipc.handle('patch:updater:check', 'app', async () => {
     await checkForUpdates();
     return state;
   });
-  ipcMain.on('patch:updater:install', () => void restart(deps));
+  deps.ipc.on('patch:updater:install', 'app', () => void restart(deps));
   // A window reports whether its page is behind the server, and again when that changes.
-  ipcMain.on('patch:updater:page-stale', (e, since: string | null) => {
+  deps.ipc.on('patch:updater:page-stale', 'app', (e, since: string | null) => {
     // An app that carries its screens decides for itself what is staged; the page only says the server has moved.
     if (deps.webBundle) {
       if (since !== null) void checkForUpdates();
@@ -311,10 +317,10 @@ export function startUpdater(deps: UpdaterDeps): void {
     if (earliest !== null) void checkForUpdates();
   });
   // Pages before 1.1.2901 say "a deploy landed" this way, with no state to carry.
-  ipcMain.on('patch:updater:check-now', () => void checkForUpdates());
+  deps.ipc.on('patch:updater:check-now', 'app', () => void checkForUpdates());
   // The server refused this page's bundle as too old (spec/05 § Desktop web bundle): fetch the
   // server's, run it, and reload. Says plainly when there is nothing newer to run.
-  ipcMain.handle('patch:web-bundle:update', async () => {
+  deps.ipc.handle('patch:web-bundle:update', 'app', async () => {
     if (!deps.webBundle) throw new Error('this app takes its screens from no server');
     await deps.webBundle.sync.check();
     if (!deps.webBundle.applyAndReload()) return 'current';

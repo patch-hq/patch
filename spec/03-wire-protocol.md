@@ -243,7 +243,7 @@ One service by absolute path on the named host (behaviour in `02-host.md` § Fil
 - `GET /api/hosts/:hostId/files/content?path=` → `{path, content, size, version}`
 - `PUT /api/hosts/:hostId/files/content` `{path, content, baseVersion}` → `{path, size, version}`
 - `POST /api/hosts/:hostId/files/create` `{path}`, `…/mkdir` `{path}`, `…/rename` `{path, to}`, `…/delete` `{path}` → `{path}`
-- `GET /api/hosts/:hostId/files/raw?path=` → the file's bytes, for an image (png, jpg, gif, webp, svg) or a PDF only (`415 binary` for any other type, `413` over 25 MiB), with its type, `nosniff`, a sandboxing CSP and the version as ETag. A surface fetches it with its credential and shows the blob, so it never points a page element at the URL
+- `GET /api/hosts/:hostId/files/raw?path=` → the file's bytes, for an image (png, jpg, gif, webp, svg) or a PDF only (`415 binary` for any other type, `413` over 25 MiB), served as content (`01-server.md` § Serving content) with the version as ETag. A surface fetches it with its credential and shows the blob, so it never points a page element at the URL
 - `GET /api/hosts/:hostId/files/head?path=` → `{hasBaseline, content?, version?}`
 - `GET /api/hosts/:hostId/files/status?path=` → `{repo, changed[], truncated?}`
 - `GET /api/hosts/:hostId/files/places` → `{home, places[]}`; `GET /api/hosts/:hostId/files/recent` → `{changes[]}`

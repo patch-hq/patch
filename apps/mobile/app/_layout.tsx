@@ -27,14 +27,12 @@ import { startAppEventSinks } from '../src/lib/appEventSinks';
 import { startCrashCapture } from '../src/lib/crashReport';
 import { checkForOtaUpdate, startOtaUpdatePolling } from '../src/lib/otaUpdates';
 import { startPublishedApkPolling } from '../src/lib/publishedApk';
-import { installApk } from '../src/lib/apkInstall';
 import { pointUpdatesAtServer } from '../src/lib/updateSource';
 import { resolveNotificationAction } from '../src/lib/notificationLink';
-import { resolveDeepLink } from '../src/lib/deepLink';
+import { routeLink } from '../src/lib/linkRouter';
+import { openPushLink } from '../src/lib/openLink';
 import { initShareIntent } from '../src/lib/nativeShare';
 import { useShareStore } from '../src/stores/shareStore';
-import { startVoiceNote } from '../src/lib/voiceNote';
-import { startCall } from '../src/lib/voiceCall';
 import { VoiceNoteOverlay } from '../src/components/VoiceNoteOverlay';
 import { SignInApprovalSheet } from '../src/components/SignInApprovalSheet';
 import { ChatLongPressSheet } from '../src/components/ChatLongPressSheet';
@@ -181,24 +179,19 @@ function RootLayout(): React.ReactElement | null {
     [router],
   );
 
-  // Android launcher long-press shortcuts + patch:// deep links
-  // (spec/15 ## Mobile equivalent of the menu bar). A credential link is
-  // consumed before routing (+native-intent.tsx); here we route voice-note / new-chat / chats links.
+  // A link from the system (launcher shortcut, widget, another app). The
+  // intent handler (+native-intent.tsx) carries out or shows every decision
+  // that is not a screen; here a screen is opened once the navigator can.
   React.useEffect(() => {
     const act = (url: string | null): void => {
-      const action = resolveDeepLink(url);
-      if (!action) return;
-      if (action.kind === 'voice-note') {
-        startVoiceNote(action.chatId);
-      } else if (action.kind === 'call') {
-        void startCall(action.chatId);
-      } else if (action.kind === 'navigate') {
-        // A device that is a screen shows only its display (spec/16 § Screens):
-        // a link, such as a tap on the call notification of the call the display
-        // holds, brings the app forward and leaves the display where it is.
-        if (getScreenToken() !== null) return;
-        navigateWhenReady(action.route as NavTarget);
-      }
+      if (url === null) return;
+      const decision = routeLink(url);
+      if (decision.kind !== 'screen') return;
+      // A device that is a screen shows only its display (spec/16 § Screens):
+      // a link, such as a tap on the call notification of the call the display
+      // holds, brings the app forward and leaves the display where it is.
+      if (getScreenToken() !== null) return;
+      navigateWhenReady(decision.route as NavTarget);
     };
     void Linking.getInitialURL().then(act);
     const sub = Linking.addEventListener('url', (e) => act(e.url));
@@ -247,12 +240,10 @@ function RootLayout(): React.ReactElement | null {
     }
     if (!action) return;
     if (action.type === 'external') {
-      void Linking.openURL(action.url);
+      openPushLink(action.url);
     } else if (action.type === 'install') {
-      // A build that needs installing: Updates shows the progress, and the
-      // download starts at once when the push named the file.
+      // Updates reads the build from the server; a push never names a download.
       navigateWhenReady('/settings/updates');
-      if (action.url) void installApk(action.url, action.version ?? 'update');
     } else if (action.type === 'report') {
       navigateWhenReady(`/reports/${encodeURIComponent(action.reportId)}`);
     } else if (action.type === 'host') {

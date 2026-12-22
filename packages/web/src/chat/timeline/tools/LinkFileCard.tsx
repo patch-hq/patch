@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { SandboxedFrame } from '../../../components/SandboxedFrame.js';
 import { useEffect, useState } from 'react';
 import { useChatStore } from '@patch/client';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
@@ -157,12 +158,12 @@ export function LinkFileCard({
       ) : null}
       {link.previewUrl !== undefined ? (
         <>
-          <iframe
+          <SandboxedFrame
             className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
             data-testid="link-file-preview"
             src={serverUrl(link.previewUrl)}
-            title={`Preview of ${link.name}`}
-            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            label={`Preview of ${link.name}`}
+            scripts={false}
             loading="lazy"
           />
           <button

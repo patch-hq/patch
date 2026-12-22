@@ -30,8 +30,9 @@ specificity.
 
 - Dialogs: `<Modal>` (components/Modal.tsx) owns the scrim, `role="dialog"`,
   Escape, Enter, the focus trap and focus restore; callers pass only the card's
-  content. Pop-ups hanging off a button: `<MenuButton>`, or `useDismissOnClickOff`
-  for ones with their own shape.
+  content. Pop-ups hanging off a button: `<MenuButton>`, which draws its panel
+  as a `<Popover>` (portalled, placed on the side with room, dismissed on a
+  press outside or Escape), so the panel's class sizes it and never positions it.
 
 A feature class sits beside the primitive (`class="btn btn-primary pads-new"`)
 and only places it or adds what is genuinely its own. If a feature needs a

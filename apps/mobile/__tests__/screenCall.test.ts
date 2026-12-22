@@ -18,7 +18,9 @@ const CALL = {
   sessionId: 'sess-1',
 };
 
-const report = (call: unknown): string => JSON.stringify({ type: 'patch.screen.call', call });
+const KEY = 'key-of-this-display';
+const report = (call: unknown, key: object = { key: KEY }): string =>
+  JSON.stringify({ type: 'patch.screen.call', ...key, call });
 
 let deps: ScreenCallDeps & {
   start: ReturnType<typeof vi.fn>;
@@ -51,7 +53,7 @@ beforeEach(() => {
 
 describe('a call on a screen', () => {
   it('puts up the call notification when the page starts a call, and updates it as the call changes', () => {
-    const h = new ScreenCallHolder(deps);
+    const h = new ScreenCallHolder(deps, KEY);
     h.onMessage(report(null));
     expect(deps.start).not.toHaveBeenCalled();
     h.onMessage(report(CALL));
@@ -77,7 +79,7 @@ describe('a call on a screen', () => {
   });
 
   it('takes the notification down when the page’s call ends, and once only', () => {
-    const h = new ScreenCallHolder(deps);
+    const h = new ScreenCallHolder(deps, KEY);
     h.onMessage(report(CALL));
     h.onMessage(report(null));
     expect(deps.stop).toHaveBeenCalledTimes(1);
@@ -87,7 +89,7 @@ describe('a call on a screen', () => {
   });
 
   it('hands the notification’s buttons to the page; what Android does to the call is not the page’s', () => {
-    const h = new ScreenCallHolder(deps);
+    const h = new ScreenCallHolder(deps, KEY);
     h.onMessage(report(CALL));
     press!('stop');
     expect(deps.inject).toHaveBeenLastCalledWith(
@@ -101,14 +103,32 @@ describe('a call on a screen', () => {
   });
 
   it('the display going away with a call on it takes the notification down', () => {
-    const h = new ScreenCallHolder(deps);
+    const h = new ScreenCallHolder(deps, KEY);
     h.onMessage(report(CALL));
     h.close();
     expect(deps.stop).toHaveBeenCalled();
   });
 
+  it('drops a report that does not carry the key, and says so: any frame on the screen can send one', () => {
+    const h = new ScreenCallHolder(deps, KEY);
+    h.onMessage(report(CALL, {}));
+    h.onMessage(report(CALL, { key: 'a-guess' }));
+    expect(deps.fail).toHaveBeenCalledTimes(2);
+    expect(deps.fail).toHaveBeenLastCalledWith(expect.stringContaining('key'));
+    expect(deps.start).not.toHaveBeenCalled();
+    h.onMessage(report(CALL));
+    h.onMessage(report(null, { key: 'a-guess' }));
+    expect(deps.stop).not.toHaveBeenCalled();
+  });
+
+  it('hands the page the key in a script for the page’s own frame', () => {
+    expect(new ScreenCallHolder(deps, KEY).keyScript).toBe(
+      'window.patchScreenCallKey = "key-of-this-display"; true;',
+    );
+  });
+
   it('says so when the page sends something it cannot read', () => {
-    const h = new ScreenCallHolder(deps);
+    const h = new ScreenCallHolder(deps, KEY);
     h.onMessage('{oops');
     h.onMessage(JSON.stringify({ type: 'patch.screen.call', call: { chatId: '' } }));
     expect(deps.fail).toHaveBeenCalledTimes(2);

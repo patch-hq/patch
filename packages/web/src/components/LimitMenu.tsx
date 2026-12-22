@@ -1,8 +1,8 @@
 // The "Change provider" control on the out-of-usage banner: a button that opens a menu of what the
 // chat can move to, or sits disabled with the reason on hover.
 
-import { useRef, useState, type JSX } from 'react';
-import { Popover } from './Popover.js';
+import { type JSX } from 'react';
+import { MenuButton } from './MenuButton.js';
 import type { LimitControl } from '@patch/wire';
 
 export function LimitMenu({
@@ -21,51 +21,54 @@ export function LimitMenu({
   onOpen?: () => void;
   choose: (id: string) => void;
 }): JSX.Element {
-  const [open, setOpen] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  return (
-    <div ref={wrapRef}>
+  if (!control.enabled) {
+    return (
       <button
         type="button"
         className={className}
         data-testid={`rate-limit-change-${kind}`}
-        data-enabled={control.enabled ? 'true' : 'false'}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        {...(control.enabled ? {} : { 'aria-disabled': true, title: control.reason })}
-        onClick={() => {
-          if (!control.enabled) return;
-          if (!open) onOpen?.();
-          setOpen(!open);
-        }}
+        data-enabled="false"
+        aria-disabled
+        title={control.reason}
       >
         {label} <span aria-hidden>▾</span>
       </button>
-      {open ? (
-        <Popover
-          anchorRef={wrapRef}
-          onClose={() => setOpen(false)}
-          role="menu"
-          testId={`rate-limit-${kind}-menu`}
-          className="limit-menu"
-        >
-          {control.options.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              className="menu-item"
-              role="menuitem"
-              data-testid={`rate-limit-${kind}-option`}
-              onClick={() => {
-                setOpen(false);
-                choose(o.id);
-              }}
-            >
-              {o.label}
-            </button>
-          ))}
-        </Popover>
-      ) : null}
-    </div>
+    );
+  }
+  return (
+    <MenuButton
+      triggerProps={{
+        className,
+        'data-testid': `rate-limit-change-${kind}`,
+        'data-enabled': 'true',
+      }}
+      onOpen={onOpen}
+      popup="menu"
+      popupClassName="limit-menu"
+      popupTestId={`rate-limit-${kind}-menu`}
+      trigger={
+        <>
+          {label} <span aria-hidden>▾</span>
+        </>
+      }
+    >
+      {(close) =>
+        control.options.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            className="menu-item"
+            role="menuitem"
+            data-testid={`rate-limit-${kind}-option`}
+            onClick={() => {
+              close();
+              choose(o.id);
+            }}
+          >
+            {o.label}
+          </button>
+        ))
+      }
+    </MenuButton>
   );
 }

@@ -156,8 +156,9 @@ test('older downloads are pruned, keeping the running one and two before', async
 
 // --- loading from disk ------------------------------------------------------
 
+const POLICY = "default-src 'self'";
 const ask = (store: BundleStore, path: string) =>
-  answerAppRequest(store, `${APP_ORIGIN}${path}`, () => undefined);
+  answerAppRequest(store, `${APP_ORIGIN}${path}`, POLICY, () => undefined);
 
 test('the window loads its screens from disk, with the server never asked', async () => {
   const store = new BundleStore(temp(), webDir('1.1.3544', { 'index-A.js': 'console.log(1)' }));
@@ -170,6 +171,12 @@ test('the window loads its screens from disk, with the server never asked', asyn
   assert.match(String(asset.headers.get('content-type')), /javascript/);
   assert.match(String(asset.headers.get('cache-control')), /immutable/);
   assert.equal(await asset.text(), 'console.log(1)');
+});
+
+test('everything the app serves carries the policy it was given', () => {
+  const store = new BundleStore(temp(), webDir('1.1.3544', { 'worker-A.js': 'onmessage=null' }));
+  for (const path of ['/app/', '/app/chats/abc', '/app/assets/worker-A.js', '/carry', '/', '/nope'])
+    assert.equal(ask(store, path).headers.get('content-security-policy'), POLICY, path);
 });
 
 test('the app has one fixed origin, whatever the scheme looks like to Node', () => {
@@ -185,7 +192,10 @@ test('the bare address goes to the app, and anything else on the origin is not s
   assert.equal(root.status, 302);
   assert.equal(root.headers.get('location'), APP_URL);
   assert.equal(ask(store, '/api/chats').status, 404);
-  assert.equal(answerAppRequest(store, 'patch://elsewhere/app/', () => undefined).status, 404);
+  assert.equal(
+    answerAppRequest(store, 'patch://elsewhere/app/', POLICY, () => undefined).status,
+    404,
+  );
 });
 
 test('a chunk of the version a window booted from is still served after a newer one is applied', async () => {

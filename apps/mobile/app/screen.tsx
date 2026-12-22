@@ -6,6 +6,7 @@
 import React from 'react';
 import { BackHandler, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { randomUUID } from 'expo-crypto';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { WebView } from 'react-native-webview';
@@ -32,15 +33,18 @@ export default function ScreenRoute(): React.ReactElement {
   // service for as long as it holds it (screenCall.ts).
   const [calls] = React.useState(
     () =>
-      new ScreenCallHolder({
-        start: startVoiceAudioService,
-        update: updateVoiceAudioService,
-        stop: stopVoiceAudioService,
-        inject: (script) => webView.current?.injectJavaScript(script),
-        onAction: onVoiceServiceAction,
-        fail: (message) =>
-          useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: message }),
-      }),
+      new ScreenCallHolder(
+        {
+          start: startVoiceAudioService,
+          update: updateVoiceAudioService,
+          stop: stopVoiceAudioService,
+          inject: (script) => webView.current?.injectJavaScript(script),
+          onAction: onVoiceServiceAction,
+          fail: (message) =>
+            useUiStore.getState().pushError(errorCopy.title('callFailed'), { detail: message }),
+        },
+        randomUUID(),
+      ),
   );
   React.useEffect(() => () => calls.close(), [calls]);
 
@@ -100,6 +104,8 @@ export default function ScreenRoute(): React.ReactElement {
         ref={webView}
         source={{ uri }}
         onMessage={(e) => calls.onMessage(e.nativeEvent.data)}
+        injectedJavaScriptBeforeContentLoaded={calls.keyScript}
+        injectedJavaScriptBeforeContentLoadedForMainFrameOnly
         style={{ flex: 1, backgroundColor: fixed.displayGround }}
         javaScriptEnabled
         domStorageEnabled

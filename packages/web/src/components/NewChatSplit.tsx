@@ -25,11 +25,14 @@ export function NewChatSplit({ standalone }: { standalone: boolean }): JSX.Eleme
       </button>
       <MenuButton
         className="new-chat-split"
-        triggerClassName="new-chat-split-toggle"
-        triggerTestId="new-chat-split-toggle"
-        ariaLabel="New chat options"
+        triggerProps={{
+          className: 'new-chat-split-toggle',
+          'data-testid': 'new-chat-split-toggle',
+          'aria-label': 'New chat options',
+        }}
         popup="menu"
-        popupClassName="menu new-chat-split-menu"
+        align="end"
+        popupClassName="new-chat-split-menu"
         popupTestId="new-chat-split-menu"
         trigger={<ChevronDown size={16} aria-hidden />}
       >

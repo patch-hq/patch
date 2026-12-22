@@ -371,8 +371,7 @@ button.view-file-download {
   background: var(--bg-soft);
   height: 320px;
 }
-.view-file-html .view-file-frame,
-.view-file-pdf .view-file-frame {
+.view-file-html .view-file-frame {
   height: 480px;
 }
 .view-file.expanded .view-file-frame {

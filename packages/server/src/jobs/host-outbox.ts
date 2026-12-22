@@ -227,6 +227,17 @@ export class HostOutbox<E extends OutEntry> {
   private unanswered(entry: E, bound: number, resend: boolean): void {
     const w = this.take(entry.chatId, entry.localId);
     if (!w) return;
+    // A host that dropped off mid-wait did not refuse the entry, it never heard it: held again
+    // for when it is back, with its retries untouched, not given up on.
+    if (resend && entry.hostId !== null && !this.o.hostLink.isOnline(entry.hostId)) {
+      this.buffer.put(entry.filename, entry);
+      this.o.logger.warn(
+        { jobId: entry.jobId, hostId: entry.hostId, chatId: entry.chatId },
+        'jobs: host went away before answering the fire, held until it is back',
+      );
+      this.o.resent(entry);
+      return;
+    }
     let resendFailed: string | undefined;
     if (resend && (entry.ackAttempt ?? 0) < this.o.ackRetries) {
       try {

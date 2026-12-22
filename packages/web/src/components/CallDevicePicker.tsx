@@ -4,8 +4,7 @@
 // phone call strip's output picker.
 
 import type { JSX } from 'react';
-import { useRef, useState } from 'react';
-import { Popover } from './Popover.js';
+import { MenuButton } from './MenuButton.js';
 import { Check, Headphones } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import {
@@ -56,8 +55,6 @@ function Group({
 
 export function CallDevicePicker(): JSX.Element | null {
   const { inputs, outputs, inputId, outputId, canChooseOutput } = useCallAudio();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
 
   // Not offered before the browser has listed something to choose between.
   if (inputs.length === 0 && outputs.length === 0) return null;
@@ -68,28 +65,22 @@ export function CallDevicePicker(): JSX.Element | null {
       .pushError(errorCopy.title('callFailed'), { detail: (e as Error).message });
 
   return (
-    <span className="cb-dev-anchor" ref={root}>
-      <button
-        type="button"
-        className={`cb-btn${open ? ' on' : ''}`}
-        data-testid="voice-bar-devices"
-        aria-label="Microphone and speaker"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Microphone and speaker"
-        onClick={() => setOpen((o) => !o)}
-      >
-        <Headphones size={18} aria-hidden />
-      </button>
-      {open ? (
-        <Popover
-          anchorRef={root}
-          onClose={() => setOpen(false)}
-          align="end"
-          role="menu"
-          testId="voice-bar-device-menu"
-          className="cb-devices"
-        >
+    <MenuButton
+      className="cb-dev-anchor"
+      triggerProps={{
+        className: 'cb-btn',
+        'data-testid': 'voice-bar-devices',
+        'aria-label': 'Microphone and speaker',
+        title: 'Microphone and speaker',
+      }}
+      popup="menu"
+      popupClassName="cb-devices"
+      popupTestId="voice-bar-device-menu"
+      align="end"
+      trigger={<Headphones size={18} aria-hidden />}
+    >
+      {() => (
+        <>
           <Group
             title="Speaker"
             testId="call-output"
@@ -107,8 +98,8 @@ export function CallDevicePicker(): JSX.Element | null {
             current={inputId}
             onPick={(id) => void chooseCallInput(id).catch(fail)}
           />
-        </Popover>
-      ) : null}
-    </span>
+        </>
+      )}
+    </MenuButton>
   );
 }

@@ -1,9 +1,10 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react-native';
-import { Linking, Pressable, Text } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { formatStopwatch } from '@patch/wire';
 import { useRouter } from 'expo-router';
 import { fileRoute, type FileAt } from '../../../lib/filesRoutes';
+import { openLink } from '../../../lib/openLink';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { StateChip } from '../../ui/StateChip';
 import { useNow } from '@patch/client';
@@ -22,7 +23,7 @@ export function DeepLinkRow({ deepLink }: { deepLink: string }): React.ReactElem
   const colors = useTheme();
   return (
     <Pressable
-      onPress={() => void Linking.openURL(deepLink)}
+      onPress={() => openLink(deepLink)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
