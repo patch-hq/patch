@@ -24,6 +24,7 @@ export function SearchField({
       onChangeText={onChangeText}
       autoCorrect={false}
       autoCapitalize="none"
+      underlineColorAndroid="transparent"
       style={{
         marginHorizontal: space.md,
         marginBottom: space.xs,

@@ -5,22 +5,26 @@ import { Pressable, Text } from 'react-native';
 import { ChevronDown, Cpu } from 'lucide-react-native';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
 
-export const ModelPill = React.forwardRef<
-  React.ComponentRef<typeof Pressable>,
-  {
-    testID: string;
-    label: string;
-    compact: boolean;
-    disabled: boolean;
-    pending: boolean;
-    highlighted: boolean;
-    onPress: () => void;
-  }
->(function ModelPill({ testID, label, compact, disabled, pending, highlighted, onPress }, ref) {
+export function ModelPill({
+  testID,
+  label,
+  compact,
+  disabled,
+  pending,
+  highlighted,
+  onPress,
+}: {
+  testID: string;
+  label: string;
+  compact: boolean;
+  disabled: boolean;
+  pending: boolean;
+  highlighted: boolean;
+  onPress: () => void;
+}): React.ReactElement {
   const colors = useTheme();
   return (
     <Pressable
-      ref={ref}
       testID={testID}
       accessibilityLabel="model"
       accessibilityRole="button"
@@ -70,4 +74,4 @@ export const ModelPill = React.forwardRef<
       )}
     </Pressable>
   );
-});
+}
