@@ -153,6 +153,18 @@ describe('commands', () => {
     expect(calls.dial({ ...phone, sessionId: 's3' })).toMatchObject({ unspoken: '' });
   });
 
+  test('what the line had still to say when the call paused is handed to the dial that resumes it, once', () => {
+    const { calls, closed } = build({ unspoken: { s1: 'and the rest' } });
+    calls.command(cmd({ op: 'start', chatId: 'c1' }));
+    const web = { callId: 'call-1', chatId: 'c1', surfaceId: 'web', surfaceKind: 'web' };
+    calls.dial({ ...web, sessionId: 's1' });
+    calls.command(cmd({ op: 'pause', callId: 'call-1', pauseReason: 'button' }));
+    expect(closed).toEqual([['s1', 'paused']]);
+    calls.command(cmd({ op: 'resume', callId: 'call-1' }));
+    expect(calls.dial({ ...web, sessionId: 's2' })).toMatchObject({ unspoken: 'and the rest' });
+    expect(calls.dial({ ...web, sessionId: 's3' })).toMatchObject({ unspoken: '' });
+  });
+
   test('a call that ends before its new device dials keeps nothing of what was left unsaid', () => {
     const { calls } = build({ unspoken: { s1: 'and the rest' } });
     calls.command(cmd({ op: 'start', chatId: 'c1' }));
