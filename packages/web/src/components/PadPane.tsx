@@ -1,8 +1,7 @@
 // PadPane — a Pad open in a pane (spec/14 § Pads). The editor (View/Edit,
 // Select/Note/Draw, Desktop/Phone, the screen list, the numbered changes and
-// Send) is the Pad's own page, served by the server from a signed URL and shown
-// in a frame: it reaches into the design's document to edit it, which has to be
-// same-origin. The pane around it is Patch's: the Pad's name, the app and chat
+// Send) is the Pad's own page, served by the server at an address that carries a
+// link and shown in a frame. The pane around it is Patch's: the Pad's name, the app and chat
 // it belongs to, a way back to that chat, and delete.
 //
 // The editor tells this pane what it holds (`pad:state`) so the Pads list and
@@ -15,7 +14,13 @@ import type { JSX } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { MessageSquare, Share2, Trash2 } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { submitChange, useChatStore, useLinkDown } from '@patch/client';
+import {
+  answerPadEditor,
+  submitChange,
+  useChatStore,
+  useLinkDown,
+  usePadFrameUrl,
+} from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -40,6 +45,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const pushError = useUiStore((s) => s.pushError);
   const { pad, error, refresh: refreshPad } = usePad(padId, 5000);
+  const { frameUrl, relink } = usePadFrameUrl(padId, pad?.frameUrl);
   const linkDown = useLinkDown();
   const chatName = useChatStore((s) =>
     pad
@@ -53,13 +59,18 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
     function onMessage(e: MessageEvent): void {
       if (e.source !== frameRef.current?.contentWindow) return;
       const d = e.data as { type?: string; id?: string };
-      if (d?.type !== 'pad:state' || d.id !== padId) return;
+      if (d?.id !== padId) return;
+      if (d.type === 'pad:relink') {
+        relink();
+        void refreshPad();
+      }
+      if (d.type !== 'pad:state') return;
       void refreshPad();
       void refreshPads();
     }
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [padId, refreshPad]);
+  }, [padId, refreshPad, relink]);
 
   // Dictation for the note boxes in the frame (public/editor.js addMic). The
   // frame asks; lib/padDictation records, transcribes and answers with the
@@ -86,6 +97,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
         alt?: boolean;
         shift?: boolean;
       };
+      void answerPadEditor(padId, e.data, api.sendPad)?.then(post);
       if (d?.type === 'pad:dictate-visible') {
         setPadNoteInView(padId, d.visible === true);
         return;
@@ -331,7 +343,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
           className="pad-frame"
           data-testid="pad-frame"
           aria-label={pad.name}
-          src={serverUrl(pad.frameUrl)}
+          src={serverUrl(frameUrl ?? pad.frameUrl)}
           onLoad={() => {
             if (!linkDown) markPadOpened(padId);
           }}

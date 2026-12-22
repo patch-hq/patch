@@ -100,6 +100,12 @@ export const padsApi = {
     },
     signal?: AbortSignal,
   ) => request<PadView>(`/api/pads/${encodeURIComponent(id)}`, { method: 'PATCH', body, signal }),
+  /** Send a Pad's pending changes into its chat as the batch `batch`. */
+  sendPad: (id: string, batch: string) =>
+    request<unknown>(`/api/pads/${encodeURIComponent(id)}/send`, {
+      method: 'POST',
+      body: { id: batch },
+    }),
   deletePad: (id: string) =>
     request<null>(`/api/pads/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 };

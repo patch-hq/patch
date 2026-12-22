@@ -2,7 +2,7 @@
 // without a Patch credential, by unguessable link or fully public.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
@@ -62,8 +62,8 @@ describe('pad sharing', () => {
     try {
       const v = await built.app.inject({ method: 'GET', url: `/api/pads/${id}`, headers: auth });
       expect(v.json().share).toBeNull();
-      const r = await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` });
-      expect(r.statusCode).toBe(404);
+      const r = await built.app.inject({ method: 'GET', url: `/api/shared/${id}` });
+      expect(r.statusCode).toBe(401);
     } finally {
       await built.app.close();
     }
@@ -83,14 +83,15 @@ describe('pad sharing', () => {
     }
   });
 
-  it('a link share is served read-only to anyone with the token, and rotating it revokes the old link', async () => {
-    const { built, id, share } = await setup();
+  it('a share is a link that reads and cannot write, and a new link ends the old one', async () => {
+    const { built, id, auth, share } = await setup();
     try {
       const on = (await share({ share: 'link' })).json();
       expect(on.share.mode).toBe('link');
       const url: string = on.share.url;
-      expect(url).toMatch(/^\/api\/shared\/[0-9a-f]{32}\/$/);
-      expect(url).not.toContain(id);
+      expect(url).toMatch(new RegExp(`^/api/padx/${id}/r\\.[0-9a-z.]+\\.[\\w-]{43}/$`));
+      // Asking again while it is shared keeps the link.
+      expect((await share({ share: 'link' })).json().share.url).toBe(url);
 
       const page = await built.app.inject({ method: 'GET', url });
       expect(page.statusCode).toBe(200);
@@ -102,21 +103,48 @@ describe('pad sharing', () => {
       expect(file.body).toContain('Credit');
       // The design runs in an opaque origin, away from Patch's own.
       expect(file.headers['content-security-policy']).toContain('sandbox');
-      // No write path.
-      const post = await built.app.inject({ method: 'POST', url: `${url}api/send` });
-      expect(post.statusCode).toBeGreaterThanOrEqual(404);
+      // It records no change and reaches nothing kept for the editor.
+      const change = await built.app.inject({
+        method: 'POST',
+        url: `${url}api/changes`,
+        payload: { screen: 'index', kind: 'delete', target: 'h1' },
+      });
+      expect(change.statusCode).toBe(403);
+      expect(change.json()).toEqual({ error: 'link_read_only' });
+      expect(
+        (await built.app.inject({ method: 'POST', url: `${url}api/screens` })).statusCode,
+      ).toBe(403);
+      expect(
+        (await built.app.inject({ method: 'GET', url: `${url}thumb/index.png` })).statusCode,
+      ).toBe(403);
+      // Sending is not a link's to do at all.
+      expect((await built.app.inject({ method: 'POST', url: `${url}api/send` })).statusCode).toBe(
+        404,
+      );
+      expect(
+        (await built.app.inject({ method: 'POST', url: `/api/pads/${id}/send` })).statusCode,
+      ).toBe(401);
       // Escaping the pad is refused.
       const esc = await built.app.inject({ method: 'GET', url: `${url}f/..%2f..%2fpad.json` });
       expect(esc.statusCode).toBeGreaterThanOrEqual(400);
-      // The pad id is not a way in for a link share.
-      expect(
-        (await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` })).statusCode,
-      ).toBe(404);
 
+      const before = (
+        await built.app.inject({ method: 'GET', url: `/api/pads/${id}`, headers: auth })
+      ).json().frameUrl as string;
       const rotated = (await share({ share: 'link', rotate: true })).json();
       expect(rotated.share.url).not.toBe(url);
-      expect((await built.app.inject({ method: 'GET', url })).statusCode).toBe(404);
+      expect((await built.app.inject({ method: 'GET', url })).json()).toEqual({
+        error: 'link_revoked',
+      });
+      const told = await built.app.inject({ method: 'GET', url, headers: { accept: 'text/html' } });
+      expect(told.body).toContain('This link was turned off.');
       expect((await built.app.inject({ method: 'GET', url: rotated.share.url })).statusCode).toBe(
+        200,
+      );
+      // Every link made before goes with it; the surface is handed a new editor link.
+      expect((await built.app.inject({ method: 'GET', url: before })).statusCode).toBe(401);
+      expect(rotated.frameUrl).not.toBe(before);
+      expect((await built.app.inject({ method: 'GET', url: rotated.frameUrl })).statusCode).toBe(
         200,
       );
     } finally {
@@ -124,15 +152,74 @@ describe('pad sharing', () => {
     }
   });
 
-  it('a public share is served by pad id; turning sharing off closes it', async () => {
-    const { built, id, share } = await setup();
+  it('a share stops after thirty days and says so; turning sharing off closes it', async () => {
+    const { built, id, auth, share } = await setup();
     try {
       const on = (await share({ share: 'public' })).json();
-      expect(on.share).toEqual({ mode: 'public', url: `/api/shared/${id}/` });
+      expect(on.share.mode).toBe('public');
       expect((await built.app.inject({ method: 'GET', url: on.share.url })).statusCode).toBe(200);
-      const off = (await share({ share: 'private' })).json();
-      expect(off.share).toBeNull();
-      expect((await built.app.inject({ method: 'GET', url: on.share.url })).statusCode).toBe(404);
+      const realNow = Date.now;
+      Date.now = () => realNow() + 31 * 24 * 3600 * 1000;
+      try {
+        expect((await built.app.inject({ method: 'GET', url: on.share.url })).json()).toEqual({
+          error: 'link_expired',
+        });
+        const v = await built.app.inject({ method: 'GET', url: `/api/pads/${id}`, headers: auth });
+        expect(v.json().share).toBeNull();
+        const again = (await share({ share: 'public' })).json();
+        expect(again.share.url).not.toBe(on.share.url);
+        expect((await built.app.inject({ method: 'GET', url: again.share.url })).statusCode).toBe(
+          200,
+        );
+        const off = (await share({ share: 'private' })).json();
+        expect(off.share).toBeNull();
+        expect((await built.app.inject({ method: 'GET', url: again.share.url })).json()).toEqual({
+          error: 'link_revoked',
+        });
+      } finally {
+        Date.now = realNow;
+      }
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('a share stored with a token or as public keeps its `/api/shared/` address for thirty days', async () => {
+    const { built, id, auth, share } = await setup();
+    try {
+      const record = join(dir, 'pads', id, 'pad.json');
+      const stored = JSON.parse(readFileSync(record, 'utf8'));
+      const token = 'ab'.repeat(16);
+      writeFileSync(record, JSON.stringify({ ...stored, share: { mode: 'link', token } }));
+      const moved = await built.app.inject({ method: 'GET', url: `/api/shared/${token}/` });
+      expect(moved.statusCode).toBe(302);
+      const to = moved.headers.location as string;
+      expect(to).toMatch(new RegExp(`^/api/padx/${id}/r\\.`));
+      expect((await built.app.inject({ method: 'GET', url: to })).statusCode).toBe(200);
+      const v = await built.app.inject({ method: 'GET', url: `/api/pads/${id}`, headers: auth });
+      expect(v.json().share).toEqual({ mode: 'link', url: to });
+      // The pad id is not a way in for a link share.
+      expect(
+        (await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` })).statusCode,
+      ).toBe(401);
+      const realNow = Date.now;
+      Date.now = () => realNow() + 31 * 24 * 3600 * 1000;
+      try {
+        const late = await built.app.inject({ method: 'GET', url: `/api/shared/${token}/` });
+        expect(
+          (await built.app.inject({ method: 'GET', url: late.headers.location as string })).json(),
+        ).toEqual({ error: 'link_expired' });
+      } finally {
+        Date.now = realNow;
+      }
+
+      writeFileSync(record, JSON.stringify({ ...stored, share: { mode: 'public' } }));
+      const byId = await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` });
+      expect(byId.statusCode).toBe(302);
+      await share({ share: 'private' });
+      expect(
+        (await built.app.inject({ method: 'GET', url: `/api/shared/${id}/` })).statusCode,
+      ).toBe(401);
     } finally {
       await built.app.close();
     }

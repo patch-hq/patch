@@ -13,7 +13,7 @@ const OFFLINE_PAGE = `<!doctype html><meta name="viewport" content="width=device
 <p>Opens when you're back online</p>`;
 
 const cacheName = (id) => `pad:${id}`;
-// The signature is not part of the key, so a Pad's copy survives a new link.
+// The link is not part of the key, so a Pad's copy survives a new one.
 const keyOf = (id, rest) => `${self.location.origin}/api/padx/${id}/${rest}`;
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -36,7 +36,7 @@ async function answer(e) {
       ? new Response(OFFLINE_PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } })
       : Response.error();
   }
-  if (res.status === 200) {
+  if (res.status === 200 && !res.headers.has('pad-view')) {
     const copy = res.clone();
     e.waitUntil(
       (rest === '' ? stampOpened(id) : Promise.resolve())

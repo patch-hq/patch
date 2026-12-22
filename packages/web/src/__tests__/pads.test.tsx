@@ -218,6 +218,31 @@ describe('PadPane', () => {
       ),
     );
   });
+  it('sends for the editor in its own frame, and for no other window that asks', async () => {
+    vi.spyOn(sharedApi, 'getPad').mockResolvedValue(pad());
+    const send = vi.spyOn(api, 'sendPad').mockResolvedValue({});
+    wrap(<PadPane padId="care" />);
+    const frame = (await screen.findByTestId('pad-frame')) as HTMLIFrameElement;
+    const win = frame.contentWindow!;
+    const sent = vi.spyOn(win, 'postMessage');
+    const other = document.body.appendChild(document.createElement('iframe'));
+    const ask = (source: Window) =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'pad:send', id: 'care', batch: 'abcdef012345' },
+          source,
+        }),
+      );
+    ask(window);
+    ask(other.contentWindow!);
+    expect(send).not.toHaveBeenCalled();
+    ask(win);
+    await waitFor(() =>
+      expect(sent).toHaveBeenCalledWith({ type: 'pad:sent', batch: 'abcdef012345', ok: true }, '*'),
+    );
+    expect(send.mock.calls).toEqual([['care', 'abcdef012345']]);
+    other.remove();
+  });
   it('says why when the pad’s screens cannot be read, instead of a blank frame', async () => {
     vi.spyOn(sharedApi, 'getPad').mockResolvedValue(
       pad({ screensError: 'pad.json is not valid JSON' }),

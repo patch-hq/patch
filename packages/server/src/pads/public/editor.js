@@ -6,10 +6,12 @@
 (function () {
   'use strict';
 
-  // Served at /api/padx/<id>/<sig>/ — everything the editor reaches is relative to that.
+  // Served at /api/padx/<id>/<link>/ — everything the editor reaches is relative to that.
   var slug = location.pathname.replace(/\/+$/, '').split('/').slice(-2)[0];
   var API = 'api';
-  var FRAME_SRC = 'f/';
+  // Where the design's files are: an address that can read them and nothing more, from the
+  // first answer the server gives.
+  var FRAME_SRC = null;
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -22,7 +24,7 @@
 
   var state = { changes: [], batches: [], screens: [], design: null, rev: null };
   // Every change is held here first; `state` is the server's answer with it applied.
-  var queue = PadQueue.create('pad.queue.' + slug, api, function () {
+  var queue = PadQueue.create('pad.queue.' + slug, request, function () {
     refresh().catch(fail);
   });
   var screen = null; // the screen the frame is showing; null = somewhere that isn't one
@@ -47,6 +49,37 @@
       t.classList.remove('show');
     }, ms || 2200);
   }
+  // Send becomes a chat turn, so it goes by the Patch surface framing this page, which holds
+  // the credential; this page's link can only record changes.
+  var hostSends = false;
+  var awaitingHost = {};
+  function hostSend(batch) {
+    // No status: the batch stays queued and goes when a surface says it can send.
+    if (!hostSends) return Promise.reject(new Error('Sending needs the Patch app, up to date'));
+    return new Promise(function (resolve, reject) {
+      awaitingHost[batch] = { resolve: resolve, reject: reject };
+      window.parent.postMessage({ type: 'pad:send', id: slug, batch: batch }, '*');
+    });
+  }
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (e.source !== window.parent || !d) return;
+    if (d.type === 'pad:host') {
+      var could = hostSends;
+      hostSends = d.send === true;
+      renderPanel();
+      if (hostSends && !could) queue.flush();
+      return;
+    }
+    if (d.type !== 'pad:sent' || !awaitingHost[d.batch]) return;
+    var waiting = awaitingHost[d.batch];
+    delete awaitingHost[d.batch];
+    if (d.ok) waiting.resolve();
+    else waiting.reject(Object.assign(new Error(d.error), { status: d.status }));
+  });
+  function request(method, path, body) {
+    return path === '/send' ? hostSend(body.id) : api(method, path, body);
+  }
   // Rejects with `status` set when the server answered, and without it when it did not.
   function api(method, path, body) {
     return fetch(API + path, {
@@ -61,11 +94,15 @@
           return {};
         })
         .then(function (d) {
-          if (!r.ok)
-            throw Object.assign(new Error(d.error || method + ' ' + path + ' → ' + r.status), {
-              status: r.status,
-            });
-          return d;
+          if (r.ok) return d;
+          var err = new Error(d.error || method + ' ' + path + ' → ' + r.status);
+          // This page's link has run out or been turned off: the surface holds the Pad's
+          // address now and loads it. No status, so what is queued waits for that page.
+          if (r.status === 401) {
+            window.parent.postMessage({ type: 'pad:relink', id: slug }, '*');
+            throw err;
+          }
+          throw Object.assign(err, { status: r.status });
         });
     });
   }
@@ -999,6 +1036,7 @@
   }
   function refresh(forceReload) {
     return api('GET', '').then(function (d) {
+      if (FRAME_SRC === null) FRAME_SRC = d.files;
       var prevRev = state.rev;
       state = queue.overlay(d);
       // Every refresh brings a fresh list: keep pointing at the same screen by id.
@@ -1070,7 +1108,14 @@
   var panelSig = null;
   function renderPanel() {
     var held = queue.held();
-    var sig2 = JSON.stringify([state.screens, state.changes, state.batches, sending, held]);
+    var sig2 = JSON.stringify([
+      state.screens,
+      state.changes,
+      state.batches,
+      sending,
+      held,
+      hostSends,
+    ]);
     if (sig2 === panelSig) return;
     panelSig = sig2;
     var pending = state.changes.filter(function (c) {
@@ -1145,7 +1190,8 @@
     var count = $('count');
     count.textContent = pending.length;
     count.classList.toggle('has', pending.length > 0);
-    $('send').disabled = pending.length === 0 || sending;
+    $('send').disabled = pending.length === 0 || sending || !hostSends;
+    $('send').title = hostSends ? '' : 'Sending needs the Patch app, up to date';
     var hist = $('history');
     hist.textContent = '';
     var batches = state.batches.slice().reverse();
