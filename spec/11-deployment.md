@@ -537,16 +537,18 @@ unreachable the app still opens.
   reachable. The chat-list device copy and the feed position are not carried: the
   list starts empty and fills from the server. With nothing to carry the sign-in
   screen shows as usual.
-- Published by the server. `GET /api/web-bundle` (unauthenticated, like the
-  update feed) describes the web build the server serves: version, the wire
-  protocol and the oldest surface protocol it still serves, the account's Update
-  automatically switch, and every file with its size and sha256. The files
+- Published by the release. `web-bundle.json` is a release file naming every
+  web file by size and sha256 with the version they belong to; the server serves
+  it at `/api/desktop/web-bundle.json` beside the signed `release.json`, and the
+  app takes it only after checking it against that (§ Release verification).
+  `GET /api/web-bundle` (unauthenticated, like the update feed) tells the app
+  the account's Update automatically switch and nothing about content. The files
   themselves are `/app/<path>`. A server that runs from the carried release
   (the Mac's own server) publishes nothing the app takes: it is the release the
   app carries.
 - Downloaded whole. The shell checks at launch, hourly and when a page sees the
   server on another bundle. A newer version is fetched into a scratch folder, each
-  file checked against its size and checksum, the bundle's own manifest written
+  file checked against the size and checksum the signed release gives it, the bundle's own manifest written
   last, and the folder renamed into place. A download that fails any check, or
   stops half way, leaves nothing behind and is reported as a failed check, never
   as up to date. A version is applied only when every file it names is present.

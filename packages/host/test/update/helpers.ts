@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+// @ts-expect-error the signing script is plain JavaScript run by CI
 import { sshSign } from '../../../../scripts/sign-release.mjs';
 
 /** A throwaway release key, with its public half as `release/patch-release.pub` writes one. */
