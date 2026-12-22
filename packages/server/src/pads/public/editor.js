@@ -9,7 +9,9 @@
   // Served at /api/padx/<id>/<sig>/ — everything the editor reaches is relative to that.
   var slug = location.pathname.replace(/\/+$/, '').split('/').slice(-2)[0];
   var API = 'api';
-  var FRAME_SRC = 'f/';
+  // Where the design's files are: an address that can read them and nothing more, from the
+  // first answer the server gives.
+  var FRAME_SRC = null;
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -22,7 +24,7 @@
 
   var state = { changes: [], batches: [], screens: [], design: null, rev: null };
   // Every change is held here first; `state` is the server's answer with it applied.
-  var queue = PadQueue.create('pad.queue.' + slug, api, function () {
+  var queue = PadQueue.create('pad.queue.' + slug, request, function () {
     refresh().catch(fail);
   });
   var screen = null; // the screen the frame is showing; null = somewhere that isn't one
@@ -46,6 +48,39 @@
     toast._t = setTimeout(function () {
       t.classList.remove('show');
     }, ms || 2200);
+  }
+  // Send becomes a chat turn, so it goes by the Patch surface framing this page, which holds
+  // the credential; this page's link can only record changes.
+  var hostSends = false;
+  var awaitingHost = {};
+  function hostSend(batch) {
+    if (!hostSends) {
+      return Promise.reject(
+        Object.assign(new Error('Sending needs the Patch app, up to date'), { status: 0 }),
+      );
+    }
+    return new Promise(function (resolve, reject) {
+      awaitingHost[batch] = { resolve: resolve, reject: reject };
+      window.parent.postMessage({ type: 'pad:send', id: slug, batch: batch }, '*');
+    });
+  }
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (e.source !== window.parent || !d) return;
+    if (d.type === 'pad:host') {
+      hostSends = d.send === true;
+      panelSig = null;
+      renderPanel();
+      return;
+    }
+    if (d.type !== 'pad:sent' || !awaitingHost[d.batch]) return;
+    var waiting = awaitingHost[d.batch];
+    delete awaitingHost[d.batch];
+    if (d.ok) waiting.resolve();
+    else waiting.reject(Object.assign(new Error(d.error), { status: d.status }));
+  });
+  function request(method, path, body) {
+    return path === '/send' ? hostSend(body.id) : api(method, path, body);
   }
   // Rejects with `status` set when the server answered, and without it when it did not.
   function api(method, path, body) {
@@ -999,6 +1034,7 @@
   }
   function refresh(forceReload) {
     return api('GET', '').then(function (d) {
+      if (FRAME_SRC === null) FRAME_SRC = d.files;
       var prevRev = state.rev;
       state = queue.overlay(d);
       // Every refresh brings a fresh list: keep pointing at the same screen by id.
@@ -1145,7 +1181,8 @@
     var count = $('count');
     count.textContent = pending.length;
     count.classList.toggle('has', pending.length > 0);
-    $('send').disabled = pending.length === 0 || sending;
+    $('send').disabled = pending.length === 0 || sending || !hostSends;
+    $('send').title = hostSends ? '' : 'Sending needs the Patch app, up to date';
     var hist = $('history');
     hist.textContent = '';
     var batches = state.batches.slice().reverse();

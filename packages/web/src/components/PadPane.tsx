@@ -15,7 +15,7 @@ import type { JSX } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { MessageSquare, Share2, Trash2 } from 'lucide-react';
 import { api } from '../api/rest.js';
-import { submitChange, useChatStore, useLinkDown } from '@patch/client';
+import { answerPadEditor, submitChange, useChatStore, useLinkDown } from '@patch/client';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -86,6 +86,7 @@ export function PadPane({ padId }: { padId: string }): JSX.Element {
         alt?: boolean;
         shift?: boolean;
       };
+      void answerPadEditor(padId, e.data, api.sendPad)?.then(post);
       if (d?.type === 'pad:dictate-visible') {
         setPadNoteInView(padId, d.visible === true);
         return;
