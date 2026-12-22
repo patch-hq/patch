@@ -111,7 +111,8 @@ export interface RunLogEntry {
    * `fireId`.
    */
   late?: true;
-  trigger: 'cron' | 'webhook' | 'recurrence' | 'follows' | 'manual';
+  /** Absent on a row about a chat whose firing is no longer known (a `chat-error` with no slot held). */
+  trigger?: 'cron' | 'webhook' | 'recurrence' | 'follows' | 'manual';
   payloadDigest?: string;
   error?: string;
   /**

@@ -28,17 +28,21 @@ test('a lockfile, root config, script or workflow change runs every package', ()
   }
 });
 
-test('host and web get a runner each, the rest share one', () => {
-  assert.deepEqual(buckets(['@patch/wire', '@patch/web', '@patch/host', '@patch/auth']), [
-    { name: 'host', packages: '@patch/host' },
-    { name: 'web', packages: '@patch/web' },
-    { name: 'rest', packages: '@patch/auth,@patch/wire' },
-  ]);
+test('host, server and web get a runner each, the rest share one', () => {
+  assert.deepEqual(
+    buckets(['@patch/wire', '@patch/web', '@patch/server', '@patch/host', '@patch/auth']),
+    [
+      { name: 'host', packages: '@patch/host' },
+      { name: 'server', packages: '@patch/server' },
+      { name: 'web', packages: '@patch/web' },
+      { name: 'rest', packages: '@patch/auth,@patch/wire' },
+    ],
+  );
 });
 
 test('nothing affected is no buckets', () => {
   assert.deepEqual(buckets([]), []);
-  assert.deepEqual(buckets(['@patch/server']), [{ name: 'rest', packages: '@patch/server' }]);
+  assert.deepEqual(buckets(['@patch/wire']), [{ name: 'rest', packages: '@patch/wire' }]);
 });
 
 test('a PR runs the cheap layers and its unit buckets, no browser layer', () => {
@@ -94,6 +98,19 @@ test('the host suite is split over two runners, by vitest shard', () => {
     [
       ['unit host 1/2', '@patch/host', '1/2'],
       ['unit host 2/2', '@patch/host', '2/2'],
+    ],
+  );
+});
+
+test('the server suite is split over four runners, by vitest shard', () => {
+  const server = slices(['@patch/server'], { browser: false }).filter((x) => x.layers === 'unit');
+  assert.deepEqual(
+    server.map((x) => [x.name, x.unitShard]),
+    [
+      ['unit server 1/4', '1/4'],
+      ['unit server 2/4', '2/4'],
+      ['unit server 3/4', '3/4'],
+      ['unit server 4/4', '4/4'],
     ],
   );
 });

@@ -68,7 +68,7 @@ Flat files and append-only logs, each account's in its own folder inside the ser
 - `/data/chat-logs/<chatId>.jsonl` — Patch's record of each chat, append-only, with large tool-result bodies under `/data/chat-logs/blobs` (`01-server.md` § Responsibilities).
 - The chat index, each host's inbox (`/data/host-inbox/`), settings and encrypted secrets (`01-server.md` § Settings).
 - `/data/jobs/*.json` — one file per job. Watched.
-- `/data/pending/<hostId>/*.jsonl` — buffered actions, per host, for a host that is offline.
+- `/data/fires/<fireId>.json` — fires still live: held, queued, waiting for a host, in flight or awaiting a script's result.
 - `/data/runs/<jobId>.jsonl` — per-job run log.
 - `/data/webhooks/<jobId>.jsonl` — per-job inbound webhook log.
 - `/data/undelivered.jsonl` — failed notifications.
