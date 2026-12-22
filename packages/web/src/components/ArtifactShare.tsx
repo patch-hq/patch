@@ -10,7 +10,7 @@ import { errorCopy } from '@patch/wire';
 import { useLinkDown } from '@patch/client';
 import { api } from '../api/rest.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { useAnchoredMenu } from '../lib/useAnchoredMenu.js';
+import { MenuButton } from './MenuButton.js';
 import { COPY_FAILED, useCopy } from '../lib/useCopy.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
 import { Toggle } from './Toggle.js';
@@ -22,7 +22,6 @@ export function ArtifactShare({
   chatId: string;
   artifactId: string;
 }): JSX.Element {
-  const menu = useAnchoredMenu();
   const linkDown = useLinkDown();
   const pushError = useUiStore((s) => s.pushError);
   const queryClient = useQueryClient();
@@ -41,21 +40,22 @@ export function ArtifactShare({
   const { state: copied, copy } = useCopy(url ?? '', inputRef);
 
   return (
-    <>
-      <button
-        ref={menu.triggerRef}
-        type="button"
-        className={`icon-btn artifact-pane-btn artifact-share-btn${url ? ' shared' : ''}`}
-        aria-label="Share"
-        aria-expanded={menu.open}
-        title="Share"
-        data-testid="artifact-pane-share"
-        onClick={menu.toggle}
-      >
-        <Share2 size={14} aria-hidden />
-      </button>
-      {menu.open ? (
-        <div ref={menu.menuRef} className="artifact-share-menu" data-testid="artifact-share-menu">
+    <MenuButton
+      triggerProps={{
+        className: `icon-btn artifact-pane-btn artifact-share-btn${url ? ' shared' : ''}`,
+        'aria-label': 'Share',
+        title: 'Share',
+        'data-testid': 'artifact-pane-share',
+      }}
+      popup="dialog"
+      popupClassName="artifact-share-menu"
+      popupTestId="artifact-share-menu"
+      popupLabel="Share"
+      align="end"
+      trigger={<Share2 size={14} aria-hidden />}
+    >
+      {() => (
+        <>
           <h3>Share</h3>
           <Toggle
             checked={url !== null}
@@ -89,8 +89,8 @@ export function ArtifactShare({
               {COPY_FAILED}
             </p>
           ) : null}
-        </div>
-      ) : null}
-    </>
+        </>
+      )}
+    </MenuButton>
   );
 }
