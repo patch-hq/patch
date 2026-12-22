@@ -33,6 +33,7 @@ import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
 import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-links.js';
 import type { HostLink } from './host-link.js';
 import type { Registry } from './registry.js';
+import { LINK_REFUSAL_TEXT } from './links.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
@@ -70,18 +71,19 @@ export interface ArtifactRoutesDeps {
 const MAX_STORAGE_BYTES = 512 * 1024;
 
 /** Replaces `window.localStorage` (which throws in the sandbox's opaque origin)
- * with a synchronous map seeded from `state`, flushed to the server on change.
+ * with a synchronous map seeded from `state`, flushed to `storageUrl` on change;
+ * with none (a read-only link) the state lasts for the visit.
  * A failed flush is logged loudly and surfaced as a `storage-error` event on
  * `window` — never swallowed. `sessionStorage` is likewise unavailable, so it
  * becomes a plain in-memory map (it does not survive a reload by definition). */
-function storageShim(state: Record<string, string>, storageUrl: string): string {
+function storageShim(state: Record<string, string>, storageUrl: string | null): string {
   const json = JSON.stringify(state).replace(/</g, '\\u003c');
   return `<script>(function(){
-var data=${json};var url=${JSON.stringify(storageUrl)}+location.search;var timer=null;
-function flush(){timer=null;fetch(url,{method:'PUT',headers:{'content-type':'text/plain'},body:JSON.stringify(data),keepalive:true}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status)}).catch(function(e){console.error('artifact storage save failed',e);window.dispatchEvent(new CustomEvent('storage-error',{detail:String(e)}))})}
+var data=${json};var url=${JSON.stringify(storageUrl)};var timer=null;
+function flush(){timer=null;fetch(url+location.search,{method:'PUT',headers:{'content-type':'text/plain'},body:JSON.stringify(data),keepalive:true}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status)}).catch(function(e){console.error('artifact storage save failed',e);window.dispatchEvent(new CustomEvent('storage-error',{detail:String(e)}))})}
 function make(map,persist){var api={getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(map,k)?map[k]:null},setItem:function(k,v){map[String(k)]=String(v);persist()},removeItem:function(k){delete map[String(k)];persist()},clear:function(){for(var k in map)delete map[k];persist()},key:function(i){var ks=Object.keys(map);return i<ks.length?ks[i]:null}};
 return new Proxy(api,{get:function(t,p){if(p==='length')return Object.keys(map).length;if(p in t)return t[p];return api.getItem(p)},set:function(t,p,v){api.setItem(p,v);return true},deleteProperty:function(t,p){api.removeItem(p);return true},has:function(t,p){return p in t||Object.prototype.hasOwnProperty.call(map,p)},ownKeys:function(){return Object.keys(map)},getOwnPropertyDescriptor:function(t,p){return Object.prototype.hasOwnProperty.call(map,p)?{value:map[p],enumerable:true,configurable:true,writable:true}:undefined}})}
-var ls=make(data,function(){if(timer===null)timer=setTimeout(flush,100)});
+var ls=make(data,function(){if(url!==null&&timer===null)timer=setTimeout(flush,100)});
 var ss=make({},function(){});
 addEventListener('pagehide',function(){if(timer!==null){clearTimeout(timer);flush()}});
 Object.defineProperty(window,'localStorage',{value:ls,configurable:true});
@@ -95,6 +97,10 @@ var st=null;addEventListener('scroll',function(){if(st===null)st=setTimeout(func
 addEventListener('message',function(e){var d=e.data;if(!d||d.type!=='patch:artifact-restore-scroll')return;var n=0;(function t(){scrollTo(d.x,d.y);if(n++<20&&Math.abs(scrollY-d.y)>1)setTimeout(t,50)})()});
 if(window.navigation){nav();navigation.addEventListener('navigatesuccess',nav)}
 })();</script>`;
+}
+
+function refusalCode(refused: 'unauthenticated' | 'expired' | 'revoked'): string {
+  return refused === 'unauthenticated' ? refused : `link_${refused}`;
 }
 
 function injectShim(html: string, shim: string): string {
@@ -225,16 +231,24 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await links.authorised(req, chatId, artifactId))) {
+    const moved = links.movedShare(req, chatId, artifactId);
+    if (moved !== null) return reply.redirect(moved, 302);
+    const access = await links.access(req, chatId, artifactId);
+    if ('refused' in access) {
       if (wantsHtml(req.headers.accept)) {
         return reply
           .code(401)
           .header('content-type', 'text/html; charset=utf-8')
           .header('content-security-policy', SIGNIN_PAGE_CSP)
           .header('cache-control', 'no-store')
-          .send(signInPage(`${artifactPath(chatId, artifactId)}/view`));
+          .send(
+            signInPage(
+              `${artifactPath(chatId, artifactId)}/view`,
+              access.refused === 'unauthenticated' ? undefined : LINK_REFUSAL_TEXT[access.refused],
+            ),
+          );
       }
-      return reply.code(401).send({ error: 'unauthenticated' });
+      return reply.code(401).send({ error: refusalCode(access.refused) });
     }
     const dir = join(deps.artifactsDir, chatId);
     // A `raw` publish (an image `view_file` result) leaves a sidecar next to
@@ -310,7 +324,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     }
     const shim = storageShim(
       readStorage(chatId, artifactId),
-      `/api/chats/${chatId}/artifact/${artifactId}/storage`,
+      access.scope === 'write' ? `/api/chats/${chatId}/artifact/${artifactId}/storage` : null,
     );
     return (
       reply
@@ -348,9 +362,8 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await links.authorised(req, chatId, artifactId))) {
-      return reply.code(401).send({ error: 'unauthenticated' });
-    }
+    const access = await links.access(req, chatId, artifactId);
+    if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
     return reply.code(200).send(readStorage(chatId, artifactId));
   });
   // Body is the whole key-value map as JSON. `text/plain` keeps the page's
@@ -367,9 +380,9 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      if (!(await links.authorised(req, chatId, artifactId))) {
-        return reply.code(401).send({ error: 'unauthenticated' });
-      }
+      const access = await links.access(req, chatId, artifactId);
+      if ('refused' in access) return reply.code(401).send({ error: refusalCode(access.refused) });
+      if (access.scope !== 'write') return reply.code(403).send({ error: 'link_read_only' });
       const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
       let parsed: unknown;
       try {
