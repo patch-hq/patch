@@ -99,6 +99,29 @@ describe('serverAsk', () => {
     expect(await p).toEqual([]);
   });
 
+  it('follows every page of a list answer, so older chats are not cut off', async () => {
+    const { ask, sent, deliver } = harness();
+    const p = ask.accountChats('c1', 'all');
+    expect(sent[0]).toMatchObject({ type: 'patch.list_chats.request', scope: 'all', limit: 500 });
+    expect(sent[0]).not.toHaveProperty('cursor');
+    await deliver({
+      type: 'patch.list_chats.response',
+      sourceChatId: 'c1',
+      chatCount: 1,
+      next: 'page-2',
+      chats: [{ chatId: 'a' }],
+    } as WireEvent);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent[1]).toMatchObject({ scope: 'all', limit: 500, cursor: 'page-2' });
+    await deliver({
+      type: 'patch.list_chats.response',
+      sourceChatId: 'c1',
+      chatCount: 1,
+      chats: [{ chatId: 'b' }],
+    } as WireEvent);
+    expect((await p).map((c) => c.chatId)).toEqual(['a', 'b']);
+  });
+
   it('matches timers answers by requestId and turns a refusal into the injected error', async () => {
     const { ask, sent, deliver } = harness();
     const ok = ask.timers({ action: 'list' } as never);
