@@ -37,8 +37,9 @@ import kotlinx.coroutines.launch
  * starts on the speaker and follows [CallProximity]: the earpiece, with the screen off, while
  * the phone is at the ear, the speaker when it comes away.
  *
- * What the system does to the call comes back as [onEvent]: "stop" (hung up
- * from a car, a headset or the system), "hold" (another call took over) and
+ * What the system does to the call comes back as [onEvent]: "hangup" (hung up
+ * from a headset's button, a car or a watch: the call is let go of Telecom as a
+ * paused one is, so it can resume), "hold" (another call took over) and
  * "unhold", and "mute" when the system's mute (a headset button) disagrees
  * with the call's.
  *
@@ -168,12 +169,10 @@ class TelecomCall(
           onDisconnect = { cause ->
             PatchLog.i(TAG, "system disconnected the call: $cause")
             // Our own release is not a hang-up from the system.
-            if (!releasing && !released) {
+            if (!releasing && !released && !ended) {
               control = null
-              if (!ended) {
-                ended = true
-                onEvent("stop")
-              }
+              hold()
+              onEvent("hangup")
             }
           },
           onSetActive = {
