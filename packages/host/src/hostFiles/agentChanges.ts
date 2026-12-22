@@ -61,6 +61,15 @@ export class AgentChanges {
     this.record(chatId, path, 'done');
   }
 
+  /** The chat's run is over: a call it never got a result for is not writing any more. */
+  runEnded(chatId: string): void {
+    for (const [key, path] of [...this.inFlight]) {
+      if (!key.startsWith(`${chatId}:`)) continue;
+      this.inFlight.delete(key);
+      this.record(chatId, path, 'done');
+    }
+  }
+
   private pathOf(chatId: string, tool: string, args: Record<string, unknown>): string | null {
     const arg = PATH_ARG[tool];
     const given = arg === undefined ? undefined : args[arg];

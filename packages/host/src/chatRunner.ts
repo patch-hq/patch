@@ -330,7 +330,9 @@ export class Daemon implements ChatContext {
 
   /** The run is over: it is no longer in flight, and no longer owed. */
   forgetRun(run: TurnRun): void {
-    if (run.policy.settlesChat) this.runs.delete(run.chatId);
+    if (!run.policy.settlesChat) return;
+    this.runs.delete(run.chatId);
+    this.agentChanges.runEnded(run.chatId);
   }
 
   /** The patch tools server for one chat's (or side branch's) turn. */

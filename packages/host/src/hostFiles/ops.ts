@@ -4,7 +4,6 @@
 
 import { randomBytes } from 'node:crypto';
 import {
-  link,
   lstat,
   mkdir,
   open,
@@ -238,32 +237,29 @@ export async function makeDirectory(path: string): Promise<void> {
 }
 
 export async function move(path: string, to: string): Promise<void> {
-  let source;
   try {
-    source = await lstat(path);
+    await lstat(path);
   } catch (err) {
     throw fsError(err, path);
   }
   try {
-    if (source.isDirectory()) {
-      // rename() would replace an empty destination directory silently.
-      if (
-        await lstat(to).then(
-          () => true,
-          () => false,
-        )
-      ) {
-        throw new HostFileError('exists', `already exists: ${to}`);
-      }
-      await rename(path, to);
-    } else {
-      // For a file, link+unlink: POSIX rename() replaces an existing file
-      // silently, link() fails with EEXIST instead.
-      await link(path, to);
-      await unlink(path);
-    }
+    // rename() replaces an existing destination silently, so it is checked first. lstat, so a
+    // dangling link there still counts as taken; rename also moves a link itself, never its target.
+    const taken = await lstat(to).then(
+      () => true,
+      (err: NodeJS.ErrnoException) => {
+        if (err.code === 'ENOENT') return false;
+        throw err;
+      },
+    );
+    if (taken) throw new HostFileError('exists', `already exists: ${to}`);
+    await rename(path, to);
   } catch (err) {
-    throw err instanceof HostFileError ? err : fsError(err, to);
+    if (err instanceof HostFileError) throw err;
+    if ((err as NodeJS.ErrnoException).code === 'EXDEV') {
+      throw new HostFileError('internal', `cannot move across filesystems: ${path} to ${to}`);
+    }
+    throw fsError(err, to);
   }
 }
 

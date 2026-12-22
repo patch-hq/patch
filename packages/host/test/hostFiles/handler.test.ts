@@ -6,6 +6,9 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   chmodSync,
+  existsSync,
+  lstatSync,
+  readlinkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -379,6 +382,39 @@ describe('create, mkdir, rename, delete', () => {
     expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('a');
     expect(readFileSync(join(dir, 'e', 'inner'), 'utf8')).toBe('i');
     expect(changed.mock.calls).toEqual([[join(dir, 'a.txt')], [join(dir, 'b.txt')]]);
+  });
+
+  it('moves a link itself: to a directory, to a file, and one that dangles', async () => {
+    mkdirSync(join(dir, 'real'));
+    writeFileSync(join(dir, 'real', 'in'), 'i');
+    writeFileSync(join(dir, 'f.txt'), 'f');
+    symlinkSync(join(dir, 'real'), join(dir, 'dl'));
+    symlinkSync(join(dir, 'f.txt'), join(dir, 'fl'));
+    symlinkSync(join(dir, 'nowhere'), join(dir, 'gone'));
+    for (const [from, to] of [
+      ['dl', 'dl2'],
+      ['fl', 'fl2'],
+      ['gone', 'gone2'],
+    ] as const) {
+      expect((await ask({ op: 'rename', path: join(dir, from), to: join(dir, to) })).ok, from).toBe(
+        true,
+      );
+    }
+    expect(lstatSync(join(dir, 'dl2')).isSymbolicLink()).toBe(true);
+    expect(readlinkSync(join(dir, 'dl2'))).toBe(join(dir, 'real'));
+    expect(lstatSync(join(dir, 'fl2')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(dir, 'fl2'), 'utf8')).toBe('f');
+    expect(lstatSync(join(dir, 'gone2')).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(dir, 'dl'))).toBe(false);
+    expect(readFileSync(join(dir, 'f.txt'), 'utf8')).toBe('f');
+  });
+
+  it('refuses a rename onto a link, even one that dangles', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    symlinkSync(join(dir, 'nowhere'), join(dir, 'gone'));
+    const res = await ask({ op: 'rename', path: join(dir, 'a.txt'), to: join(dir, 'gone') });
+    expect(res.error?.code).toBe('exists');
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('a');
   });
 
   it('refuses a rename onto something that is there, a file or a directory', async () => {

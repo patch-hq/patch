@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EnvelopeHandler, type EnvelopeHost } from '../src/chat/envelopes.js';
-import { SESSION_TURN_POLICY, type TurnRun } from '../src/chat/turnRun.js';
+import { SESSION_TURN_POLICY, SIDE_TRACK_POLICY, type TurnRun } from '../src/chat/turnRun.js';
 
 function setup() {
   const calls: string[] = [];
@@ -49,5 +49,15 @@ describe('tool envelopes', () => {
     expect(modes).toEqual(['plan']);
     result(false);
     expect(modes).toEqual(['plan', 'default']);
+  });
+
+  it('every run reports a tool result to the agent changes, so an edit can never stick', () => {
+    const { handler, run, calls } = setup();
+    const side = { ...run, policy: SIDE_TRACK_POLICY } as TurnRun;
+    handler.handle(side, {
+      type: 'tool_result',
+      toolResult: { name: 'Edit', callId: 'e1', result: '' },
+    });
+    expect(calls).toContain('editResult');
   });
 });
