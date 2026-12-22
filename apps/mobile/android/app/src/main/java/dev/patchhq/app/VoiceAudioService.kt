@@ -172,6 +172,7 @@ class VoiceAudioService : Service() {
   private var inForeground = false
   private val notification by lazy { CallNotification(this) }
   private val ringNotification by lazy { RingNotification(this) }
+  private val mediaButton by lazy { CallMediaButton(this) { actionListener?.invoke("resume") } }
   private val handler = Handler(Looper.getMainLooper())
   /** The ring's own clock: rung out, or answered and never started. */
   private var ringDeadline: Runnable? = null
@@ -275,6 +276,7 @@ class VoiceAudioService : Service() {
       held.resume()
       acquireWakeLock()
     }
+    mediaButton.paused(state.paused)
     if (!inForeground) {
       startForeground(
         CallNotification.ID,
@@ -320,6 +322,7 @@ class VoiceAudioService : Service() {
     endTelecomCall()
     closeCall()
     releaseWakeLock()
+    mediaButton.release()
     super.onDestroy()
   }
 
@@ -494,11 +497,12 @@ class VoiceAudioService : Service() {
               answerRing(ringing.callId)
               IncomingCallActivity.openCall(this, ringing)
             }
-            ringing != null && !ringing.answered && event == "stop" -> declineRing(ringing.callId)
+            ringing != null && !ringing.answered && event == "hangup" -> declineRing(ringing.callId)
             ringing != null && !ringing.answered -> Unit
-            listener != null -> listener.invoke(event)
-            // With no JS alive, a hang-up from outside still ends the call.
-            event == "stop" -> endService()
+            // A hang-up from a headset's button, a car or a watch pauses the call, as Pause does.
+            listener != null -> listener.invoke(if (event == "hangup") "pause" else event)
+            // With no JS alive there is no call to pause: a hang-up from outside ends it.
+            event == "hangup" -> endService()
           }
         },
         onError = { message ->

@@ -45,7 +45,7 @@ describe('the call is a Telecom call', () => {
       /fun resume\(\) \{[\s\S]*?if \(!onHold\) return[\s\S]*?register\(name, to, /,
     );
     // Our own disconnect is not the system hanging up.
-    expect(telecom).toMatch(/if \(!releasing && !released\) \{\s+control = null/);
+    expect(telecom).toContain('if (!releasing && !released && !ended) {');
   });
 
   it('reads the phone own outputs while the call is let go, so a headset arriving can resume it', () => {
@@ -59,7 +59,29 @@ describe('the call is a Telecom call', () => {
   });
 
   it('passes what the system does to the call back to JS', () => {
-    for (const e of ['"stop"', '"hold"', '"unhold"', '"mute"']) expect(telecom).toContain(e);
+    for (const e of ['"hangup"', '"hold"', '"unhold"', '"mute"']) expect(telecom).toContain(e);
+  });
+
+  it('pauses on a hang-up from a headset button, a car or a watch, letting the call go so it can resume', () => {
+    expect(telecom).toMatch(
+      /onDisconnect = \{[\s\S]*?if \(!releasing && !released && !ended\) \{\s+control = null\s+hold\(\)\s+onEvent\("hangup"\)/,
+    );
+    expect(service).toContain(
+      'listener != null -> listener.invoke(if (event == "hangup") "pause" else event)',
+    );
+    expect(service).toContain('event == "hangup" -> declineRing(ringing.callId)');
+  });
+
+  it('resumes a paused call from a headset play button, through a media session live only while paused', () => {
+    const button = read('../plugins/native/CallMediaButton.kt');
+    expect(button).toContain('override fun onPlay() = play()');
+    expect(button).toContain('PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE');
+    expect(button).toContain('session.isActive = paused');
+    expect(service).toContain('CallMediaButton(this) { actionListener?.invoke("resume") }');
+    expect(service).toContain('mediaButton.paused(state.paused)');
+    expect(service).toMatch(/override fun onDestroy\(\) \{[\s\S]*?mediaButton\.release\(\)/);
+    expect(read('../plugins/withConnectionService.js')).toContain("'CallMediaButton.kt'");
+    expect(read('../android/app/src/main/java/dev/patchhq/app/CallMediaButton.kt')).toBe(button);
   });
 
   it('starts on the endpoint CallAudio chooses from those Android offers before the call exists', () => {

@@ -33,7 +33,7 @@ const EAS_PROJECT_ID = '07ef948a-199a-4689-ad8b-24d6b87300c4';
 const config: ExpoConfig = {
   name: 'Patch',
   slug: 'patch',
-  version: '0.3.20',
+  version: '0.3.21',
   icon: './assets/icon.png',
   orientation: 'portrait',
   scheme: 'patch',
@@ -258,7 +258,10 @@ const config: ExpoConfig = {
   //
   // 0.3.20: a timer rings natively until it is stopped (TimerRingNotification.kt), and the app
   // tells the server so when it registers; it must not reach a 0.3.19 APK.
-  runtimeVersion: '0.3.20',
+  //
+  // 0.3.21: a headset's button pauses a call and its play button resumes it (TelecomCall.kt,
+  // CallMediaButton.kt); native only, the JS is unchanged.
+  runtimeVersion: '0.3.21',
   updates: {
     // Never contacted. The app points the updater at ITS server once paired
     // (src/lib/otaUpdates.ts), and nothing checks before that: there is no

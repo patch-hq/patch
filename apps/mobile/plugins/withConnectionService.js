@@ -180,6 +180,7 @@ const CALL_KT = [
   'TelecomCall.kt',
   'CallAudio.kt',
   'OutputWatch.kt',
+  'CallMediaButton.kt',
   'CallProximity.kt',
   'CallNotification.kt',
   'CallNotificationText.kt',
