@@ -50,9 +50,9 @@ export function showing(layout: Layout, subject: Ref): Group | undefined {
   return workspace && groupShowing(layout, workspace.id);
 }
 
-/** The workspace for `subject`: the one that exists (shown or parked), else a fresh default. */
-export const workspaceFor = (layout: Layout, subject: Ref): Workspace =>
-  findSubject(layout, subject) ?? newWorkspace(subject);
+/** The workspace for `subject`: the one that exists (shown or parked), else a fresh one on `tab`. */
+export const workspaceFor = (layout: Layout, subject: Ref, tab?: Tab): Workspace =>
+  findSubject(layout, subject) ?? newWorkspace(subject, tab);
 
 export const put = (layout: Layout, workspace: Workspace): Layout => ({
   ...layout,

@@ -13,16 +13,19 @@ const base = {
   pinned: false,
   pinnedAt: null,
   lastUpdated: 1,
+  disabled: false,
+  snoozeRecords: [],
+  runningSince: null,
+  statusItems: [],
   jobId: null,
 } as unknown as ChatSummaryRow;
 
 describe('rowFromServer', () => {
   it('leaves out what the server did not send', () => {
     const row = rowFromServer(base);
-    for (const k of ['createdAt', 'chatStatus', 'snoozeRecords', 'runningSince']) {
+    for (const k of ['createdAt', 'chatStatus']) {
       expect(k in row).toBe(false);
     }
-    expect(row.disabled).toBe(false);
   });
 
   it('carries what it did send', () => {

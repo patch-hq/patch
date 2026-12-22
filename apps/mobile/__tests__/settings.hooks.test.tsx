@@ -88,7 +88,7 @@ beforeEach(() => {
   useUiStore.setState({ errors: [] });
   resetHosts();
   seedSettings();
-  reportHost('home', { hostName: 'laptop', runsManager: true });
+  reportHost('home', { hostName: 'laptop' });
   vi.mocked(api.listHooks)
     .mockReset()
     .mockResolvedValue({ hooks: [scriptHook, promptHook] });

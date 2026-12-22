@@ -8,13 +8,14 @@ import {
   jobsCopy,
   outbox,
   padCopy,
+  sinceLabel,
   submitChange,
   usePresenceStore,
 } from '@patch/client';
 import type { ChangeEntry } from '@patch/outbox';
 import { withChanges } from '../src/lib/useJobs';
 import '../src/lib/refreshOnDelivery';
-import { hostSubtitle, sinceLabel } from '../src/lib/hostLabels';
+import { hostSubtitle } from '../src/lib/hostLabels';
 import { mockClientApi } from './testUtils/mockClientApi';
 import { resetOutbox } from './testUtils/outbox';
 import { reportHost, resetHosts, seedSettings } from './testUtils/settingsFixtures';

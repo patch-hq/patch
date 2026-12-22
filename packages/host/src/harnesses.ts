@@ -16,7 +16,6 @@ import {
   type HarnessId,
   type PermissionMode,
 } from '@patch/wire';
-import type { Logger } from 'pino';
 import { CodexTurnError } from './codexTranslate.js';
 import { CODEX_BACKEND_ID } from './codexAccounts.js';
 import { ACP_BACKEND_ID } from './acpRegistry.js';
@@ -33,15 +32,11 @@ import { toolsPromptForCodex } from './toolsPrompt.js';
 
 /** What a provider needs to make a chat's session ready for a turn. */
 export interface SessionContext {
-  chatId: string;
   folder: string;
   /** The chat's own dir (`~/.patch/chats/<chatId>`). */
   chatDir: string;
   /** The session the turn resumes, if any. */
   sessionId: string | undefined;
-  /** Where the provider keeps sessions shared across chats; absent means its own default. */
-  sessionStoreRoot: string | undefined;
-  logger: Logger;
 }
 
 /** How a provider says, mid-turn, that it refused this host's credential. */

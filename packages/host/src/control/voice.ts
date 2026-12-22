@@ -1,10 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { WireEvent } from '@patch/wire';
 import type { Daemon } from '../chatRunner.js';
-import { goalOpen } from '../chat/goalSet.js';
 import {
-  askHuman,
-  askHumanDone,
   placeCall,
   endCall,
   switchCall,
@@ -43,7 +40,7 @@ export interface VoiceDeps {
 const DELIVERED_WHILE_SNOOZED = {
   ok: true,
   snoozed: true,
-  note: 'This chat is snoozed: the user is not watching its output until it is unsnoozed. Alert them with patch_notify for anything they need to see.',
+  note: "This chat is snoozed: nothing you send reaches the user until it ends, patch_notify included. Don't resend or escalate. Cards stay on the chat for when they're back.",
 } as const;
 
 type SnoozeState = { snoozedUntil: number | null } | undefined;
@@ -74,6 +71,10 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     chatOrRefuse(callerChatId);
     // A notification takes its chat out of Archived only; Hidden is the user's call.
     daemon.lifecycle.unarchiveForNotify(callerChatId);
+    // Urgent means the user must see this now: a snoozed chat shows as needing them and keeps its snooze.
+    if (priority === 'urgent' && isSnoozedNow(daemon.chatState.get(callerChatId))) {
+      await daemon.lifecycle.declareReport(callerChatId, message);
+    }
     emitWire({
       type: 'notify',
       chatId: callerChatId,
@@ -109,42 +110,6 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
     },
   );
 
-  // Blocked until a person does something in the physical world. Recorded as a `question` status so
-  // the chat stays visible after the notification has gone; the task is worded as an instruction
-  // the user can follow without opening the chat.
-  kit.route(app, askHuman, async ({ body: { task, why, resumeAt, items, callerChatId } }) => {
-    limit(`ask_human:${callerChatId}`);
-    const state = chatOrRefuse(callerChatId);
-    await daemon.lifecycle.declareStatus(callerChatId, 'question', task, items);
-    // An open goal waits for the time the blocker clears by itself, rather than being judged meanwhile.
-    if (resumeAt !== undefined && goalOpen(state.goalSet)) {
-      daemon.wakes.schedule(callerChatId, {
-        message: 'The time you were waiting for has passed. Carry on.',
-        at: new Date(resumeAt).toISOString(),
-      });
-    }
-    emitWire({
-      type: 'notify',
-      chatId: callerChatId,
-      kind: 'ask',
-      message: `${state.name ?? 'A chat'} needs you to: ${task}${why ? ` (${why})` : ''}`,
-      priority: 'normal',
-    });
-    app.log.info({ chatId: callerChatId, task, why }, 'patch_ask_human: blocked on the user');
-    return alertAnswer(state);
-  });
-
-  // The agent saw the action happen, so it clears its own ask: the user's Done without the turn.
-  kit.route(app, askHumanDone, async ({ body: { callerChatId } }) => {
-    chatOrRefuse(callerChatId);
-    try {
-      await daemon.lifecycle.resolveAsk(callerChatId, 'agent');
-    } catch (e) {
-      throw refuse(409, 'no_pending_ask', e);
-    }
-    return { ok: true };
-  });
-
   // The one way into the sidebar an agent elects for itself (spec/09 § `patch_report`): a report
   // worth the user's morning, not a blocked request or a question. The server keeps the report
   // first; nothing else happens if it cannot.
@@ -179,7 +144,7 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
       reportId: kept.id,
     });
     try {
-      await daemon.lifecycle.declareStatus(callerChatId, 'report', title);
+      await daemon.lifecycle.declareReport(callerChatId, title);
     } catch (err) {
       app.log.error(
         { err, chatId: callerChatId, reportId: kept.id },

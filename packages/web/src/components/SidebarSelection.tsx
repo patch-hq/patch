@@ -4,12 +4,18 @@ import type { JSX } from 'react';
 import { useEffect } from 'react';
 import { Pin, Archive, Clock, EyeOff, MailOpen } from 'lucide-react';
 import { CloseIcon, DeleteIcon } from './icons.js';
-import { archiveCancelledNote, errorCopy, count, plural, type ChatQuery } from '@patch/wire';
-import { type ChatRow, chatsInProject, useChatStore, clearComposerDraft } from '@patch/client';
+import { errorCopy, count, plural, type ChatQuery } from '@patch/wire';
+import {
+  type ChatRow,
+  chatsInProject,
+  useChatStore,
+  clearComposerDraft,
+  submitChange,
+} from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { api, ApiError } from '../api/rest.js';
-import { pinChat } from './chatActions.js';
+import { pinChat, setArchived } from '../lib/chatChanges.js';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import { confirmArchive } from '../lib/confirmArchive.js';
@@ -144,23 +150,10 @@ export function bulkContextItems(chatIds: string[]): ContextMenuItem[] {
   ];
 }
 
-/**
- * Archive chats: their tabs close, and a refusal is toasted (NO FALLBACK: a failure is never swallowed).
- */
+/** Archive chats: their tabs close. */
 function archiveChats(chatIds: readonly string[]): void {
   leaveChats(chatIds);
-  const ui = useUiStore.getState();
-  for (const chatId of chatIds) {
-    void api
-      .archiveChat(chatId, true)
-      .then((res) => {
-        const note = archiveCancelledNote(res.cancelled);
-        if (note) ui.pushOk('Archived', note);
-      })
-      .catch((err) => {
-        ui.pushError(errorCopy.failed('archive'), { detail: err as Error });
-      });
-  }
+  for (const chatId of chatIds) setArchived(chatId, true);
 }
 
 /** Archive `chatIds` once the user has confirmed a move of that many chats (and the loss of any open goal). */
@@ -205,29 +198,21 @@ function archiveSelected(chatIds: string[]): void {
  */
 function deleteSelected(chatIds: string[]): void {
   if (chatIds.length === 0) return;
-  const ui = useUiStore.getState();
-  void ui
+  void useUiStore
+    .getState()
     .confirm({
       title: 'Delete chats',
       message: `Delete ${chatIds.length} selected ${plural(chatIds.length, 'chat')}? ${plural(chatIds.length, 'It moves', 'They move')} to Deleted and can be restored.`,
       confirmLabel: 'Delete',
       danger: true,
     })
-    .then((ok) => {
+    .then(async (ok) => {
       if (!ok) return;
       leaveChats(chatIds);
-      for (const chatId of chatIds) {
-        useChatStore.getState().patchRow(chatId, { status: 'deleted' });
-        void api
-          .deleteChat(chatId)
-          // Deleted for real — its unsent composer text goes with it (spec/14
-          // § Composer). A failed delete keeps what was typed.
-          .then(() => clearComposerDraft(chatId))
-          .catch((err) => {
-            useChatStore.getState().patchRow(chatId, { status: 'active' });
-            ui.pushError(errorCopy.failed('delete'), { detail: err as Error });
-          });
-      }
+      await Promise.all(
+        chatIds.map((chatId) => submitChange('chat.delete', { chatId, deleted: true })),
+      );
+      for (const id of chatIds) clearComposerDraft(id);
       useSelectionStore.getState().clear();
     });
 }

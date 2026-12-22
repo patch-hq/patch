@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -60,7 +60,7 @@ describe('a declared status shows a hidden chat until it is cleared', () => {
   it('a report surfaces it and re-hides when the next person turn clears it', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    await daemon.lifecycle.declareStatus(chatId, 'report', 'Found three listings');
+    await daemon.lifecycle.declareReport(chatId, 'Found three listings');
     expect(shown(events, chatId)).toBe(true);
     expect(metaStore.read(chatId)?.hidden).toBe(true);
 
@@ -73,10 +73,15 @@ describe('a declared status shows a hidden chat until it is cleared', () => {
   it('a question surfaces it and re-hides when it is resolved', async () => {
     const { daemon, events, folder, metaStore } = setup();
     const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    await daemon.lifecycle.declareStatus(chatId, 'question', 'Which number?');
+    daemon.decisions.post(chatId, [
+      { card: { kind: 'todo', title: 'Needs you', items: ['Which number?'] }, images: [] },
+    ]);
     expect(shown(events, chatId)).toBe(true);
 
-    await daemon.lifecycle.resolveAsk(chatId, 'agent');
+    daemon.decisions.withdraw(
+      chatId,
+      daemon.decisions.list(chatId).map((d) => d.id),
+    );
     expect(shown(events, chatId)).toBe(false);
     expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
@@ -84,7 +89,9 @@ describe('a declared status shows a hidden chat until it is cleared', () => {
   it('is still shown after a restart', async () => {
     const first = setup();
     const chatId = await first.daemon.spawner.spawn({ folder: first.folder, hidden: true });
-    await first.daemon.lifecycle.declareStatus(chatId, 'question', 'Which number?');
+    first.daemon.decisions.post(chatId, [
+      { card: { kind: 'todo', title: 'Needs you', items: ['Which number?'] }, images: [] },
+    ]);
 
     const second = setup(first.home);
     second.daemon.startup.hydrate();
@@ -175,7 +182,7 @@ describe('the intent changes only by the person', () => {
     expect(metaStore.read(chatId)?.hidden ?? false).toBe(false);
     expect(shown(events, chatId)).toBe(true);
 
-    await daemon.lifecycle.declareStatus(chatId, 'report', 'done');
+    await daemon.lifecycle.declareReport(chatId, 'done');
     await daemon.pump.sendInput({ chatId, message: 'ok', localId: 'L2' });
     await tick();
     expect(shown(events, chatId)).toBe(true);
@@ -191,14 +198,5 @@ describe('the intent changes only by the person', () => {
     await daemon.lifecycle.setHidden(chatId, false);
     expect(metaStore.read(chatId)?.hidden).toBe(false);
     expect(shown(events, chatId)).toBe(true);
-  });
-
-  it('a meta.json written with the retired hiddenByUser still loads', async () => {
-    const { daemon, folder, metaStore } = setup();
-    const chatId = await daemon.spawner.spawn({ folder, hidden: true });
-    const file = metaStore.pathFor(chatId);
-    const meta = JSON.parse(readFileSync(file, 'utf8'));
-    writeFileSync(file, JSON.stringify({ ...meta, hiddenByUser: true }));
-    expect(metaStore.read(chatId)?.hidden).toBe(true);
   });
 });

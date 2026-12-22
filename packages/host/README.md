@@ -235,7 +235,7 @@ to `listening`.
 | Method                                                     | Purpose                                                                                                                                                                                                                                                                                                                      |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `spawnChat({ folder, name?, prompt?, chatId?, localId? })` | Create a new chat. `folder` is a path on **the host** (host machine or container), NOT the surface. Throws `FolderNotFoundError` if `existsSync(folder) && isDirectory` is false (NO FALLBACK). `chatId` is honoured if supplied (server pre-allocates the ULID); otherwise the host generates one. Idempotent on `localId`. |
-| `sendInput({ chatId, message, localId, voicePrefix? })`    | Append a turn — idempotent on `(chatId, localId)`. Un-archives an archived chat before running the turn, regardless of origin. Resumes via stored `claudeSessionId` after restart.                                                                                                                                           |
+| `sendInput({ chatId, message, localId, voicePrefix? })`    | Append a turn — idempotent on `(chatId, localId)`. Un-archives an archived chat before running the turn, regardless of origin. Resumes via stored `sessionId` after restart.                                                                                                                                                 |
 | `stopChat(chatId, by)`                                     | Abort the in-flight `query()` and mark `idle`.                                                                                                                                                                                                                                                                               |
 | `resumeChat(chatId)`                                       | Ensure chat is loaded into chat_state (hydrating from disk if needed). Un-archives. Does NOT auto-spawn the SDK — waits for next user input (per spec/04).                                                                                                                                                                   |
 | `setPinned(chatId, pinned)`                                | Pin/unpin. Persists `pinned` + `pinnedAt`, emits `chat.state`.                                                                                                                                                                                                                                                               |
@@ -256,7 +256,7 @@ the action layer).
   daemon.key               # signed host credential, mode 0600
   chats/
     <chatId>/
-      meta.json            # { chatId, folder, name, claudeSessionId, nextSeq, … }
+      meta.json            # { chatId, folder, name, sessionId, nextSeq, … }
 ~/.claude/projects/<encoded-folder>/<sessionId>.jsonl
                            # Claude Code's native history — host reads, never writes
 ```

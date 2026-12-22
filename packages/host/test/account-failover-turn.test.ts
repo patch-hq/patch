@@ -22,11 +22,45 @@ import type { SdkBackend, SdkEnvelope, SdkRunOptions } from '../src/sdkBackend.j
 import { limitError } from './limitErrors.js';
 import { fakeAccountService } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
+import { AccountChooser, AccountDirectory } from '../src/accounts/accountChoice.js';
+import { createAccountService } from '../src/accounts/accountService.js';
+import { credentialOutcome } from '../src/accounts/credentialOutcome.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
+import type { ProviderAdapters } from '../src/providerAdapters.js';
 
 const silent = pino({ level: 'silent' });
 const SPEND_LIMIT =
   "Claude Code returned an error result: You've hit your monthly spend limit · " +
   'your weekly limit resets 8pm (UTC)';
+
+/** The real account service over a ledger and chooser holding these accounts, in priority order. */
+function realAccounts(ids: string[]) {
+  const directory = new AccountDirectory();
+  directory.register('claude', {
+    held: () => ids.map((id) => ({ id, label: id, connected: true })),
+    strategy: () => 'priority',
+  });
+  const ledger = new AccountLedger();
+  const chooser = new AccountChooser(directory, ledger);
+  const adapters = {
+    claude: {
+      accountScope: () => 'claude',
+      resolveCredential: (_model: string | undefined, turn: { preferredAccountId?: string } = {}) =>
+        credentialOutcome(
+          chooser.choose({ scope: 'claude', pin: turn.preferredAccountId, starting: true }),
+          async (a) => ({ ok: true, accessToken: 'tok', accountId: a.id }),
+        ),
+    },
+  } as unknown as ProviderAdapters;
+  const service = createAccountService({
+    adapters,
+    state: { directory, ledger, chooser },
+    claude: { limitInfo: () => ({}) },
+    codex: { limitInfo: () => undefined as undefined },
+    logger: silent,
+  });
+  return { service, ledger };
+}
 
 /**
  * A backend whose FIRST run hits the spend limit and whose later runs succeed.
@@ -184,17 +218,12 @@ describe('a spent account moves the chat on and the turn runs again', () => {
   });
 
   it('gives up after ONE go on each account — it does not fail over in a loop', async () => {
-    // The lived failure (2026-09-07): both of the host's accounts were spent,
-    // and the rotation kept offering a2 because nothing had taught it a2 was
-    // spent either. So the host read "a1 is out, move to a2" every single
-    // time and re-ran the turn ~once a second for hours, spawning a fresh
-    // `claude` process each go, none of which could ever succeed. A turn gets
-    // one attempt per key and then waits for the reset — whatever the rotation
-    // claims is available.
-    let asked = 0;
+    // Both accounts are spent. Every refusal is recorded, so the chooser never
+    // hands a spent account out again and the turn waits for the reset.
     const home = mkdtempSync(join(tmpdir(), 'patch-failover-loop-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-failover-loopf-')));
     const runs = { n: 0 };
+    const accounts = realAccounts(['a1', 'a2']);
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
@@ -208,37 +237,22 @@ describe('a spent account moves the chat on and the turn runs again', () => {
           return gen();
         },
       }),
-      accountService: fakeAccountService({
-        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-        nextAfterExhausted: () => {
-          asked += 1;
-          return 'a2';
-        },
-      }),
+      accountService: accounts.service,
       emit: () => undefined,
       logger: silent,
-      // A REAL clock, deliberately: the re-queued failover turn is keyed by a
-      // localId stamped with `now`, so a frozen clock makes the second re-queue
-      // look like a duplicate of the first and hides the loop entirely.
       now: () => Date.now(),
       generateChatId: () => 'chat-loop',
-      // A rotation that has not learned a2 is spent either — exactly what the
-      // real one did, because every failure was attributed to a1.
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.pump.sendInput({ chatId, message: 'go' });
-    // The failover re-queues the turn asynchronously, so the loop this is about
-    // only shows up over time: wait until the runs stop coming rather than
-    // reading the count the instant `sendInput` returns (which is 2 either way).
     let last = -1;
     for (let i = 0; i < 20 && last !== runs.n; i++) {
       last = runs.n;
       await new Promise((r) => setTimeout(r, 50));
     }
-    // The original turn plus exactly one failover run. Before the fix this kept
-    // climbing for as long as the process lived.
     expect(runs.n).toBe(2);
-    expect(asked).toBe(2);
+    expect(accounts.ledger.get('a1')).toBeDefined();
+    expect(accounts.ledger.get('a2')).toBeDefined();
     expect(daemon.chatState.get(chatId)?.activity).not.toBe('running');
   });
 
@@ -345,8 +359,8 @@ describe('which account a turn ran on is said (spec/10 § Backend credentials)',
           resolved += 1;
           return { ok: true as const, accessToken: 'tok', accountId: resolved === 1 ? 'a1' : 'a2' };
         },
-        label: (_model, id) => ({ a1: 'work', a2: 'personal' })[id],
-        spent: (_model, id) =>
+        label: (id) => ({ a1: 'work', a2: 'personal' })[id],
+        spent: (id) =>
           opts.bothSpent
             ? { spent: true, until: 1_700_000_500_000 }
             : id === 'a1' && opts.spent

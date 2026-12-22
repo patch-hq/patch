@@ -2,6 +2,7 @@
 //
 // Renders header + event stream + composer. Real diff viewer + file browser
 // land in group 19 (the Monaco editor right-rail).
+import { useChatRow } from '../lib/chatRows.js';
 import type { JSX } from 'react';
 import { useCallback, useState } from 'react';
 import { RemoteCallBanner } from '../components/RemoteCallBanner.js';
@@ -9,7 +10,7 @@ import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { type Connection, useChatStore, isAskOutstanding } from '@patch/client';
+import { type Connection, useChatStore } from '@patch/client';
 import { ChatBar } from '../components/ChatBar.js';
 import { SubscribedRows } from '../chat/SubscribedRows.js';
 import { RateLimitCard } from '../components/RateLimitCard.js';
@@ -21,7 +22,6 @@ import { ParentChatBar } from '../components/ParentChatBar.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
-import { ManagerBar } from '../components/ManagerBar.js';
 import { WakeBar } from '../components/WakeBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
 import { api } from '../api/rest.js';
@@ -44,7 +44,6 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ChatDecisionCards } from '../components/DecisionCards.js';
-import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
@@ -78,7 +77,7 @@ export function ChatRoute({
   initialSeq: number | null;
   onSeqConsumed?: () => void;
 }): JSX.Element {
-  const row = useChatStore((s) => s.chats[chatId]);
+  const row = useChatRow(chatId);
   // spec/04 § Branching — the chat's track graph (undefined until the host
   // publishes one; a single-root graph shows no switcher).
   const timeline = useChatStore((s) => s.timelines[chatId] ?? EMPTY_TIMELINE);
@@ -202,7 +201,6 @@ export function ChatRoute({
         />
       ) : null}
       <RunningProblemsBanner chatId={chatId} />
-      {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
       <ProviderContextPanel chatId={chatId} />
       <WakeBar row={row} />
@@ -296,7 +294,6 @@ export function ChatRoute({
                 onSendAnyway={handleHookSendAnyway}
               />
             ) : null}
-            <NeedsYouBar chatId={chatId} />
             <ChatDecisionCards chatId={chatId} decisions={row?.decisions} />
             <ChatHostBanner row={row} />
             <Composer
@@ -316,7 +313,7 @@ export function ChatRoute({
               checking={hookChecking}
               {...(meetingShown
                 ? { placeholder: 'Ask about the meeting…' }
-                : isAskOutstanding(row)
+                : (row.decisions?.length ?? 0) > 0
                   ? { placeholder: 'Answer, or say what to change' }
                   : {})}
               {...(modelHasCapability(row.model, 'interrupt')

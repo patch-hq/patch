@@ -188,7 +188,6 @@ describe('todo auto-advance on the host (patch/todo.md § todo list)', () => {
       text: expect.stringContaining('sweep'),
     });
     expect(firedNote!.seq).toBeLessThan(firedMsg!.seq);
-    expect(firedMsg).not.toHaveProperty('systemContext');
     // The user's own turn carried no note, so none precedes it.
     expect(events.filter((e) => e.type === 'chat.note')).toHaveLength(1);
     const own = events.find(

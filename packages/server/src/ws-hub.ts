@@ -31,6 +31,7 @@ import type { ServerQueue } from './server-queue.js';
 import type { SpeechEngineStore } from './speech-engines.js';
 import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
+import type { ListViewStore } from './list-view.js';
 import type { ChatStateRelay } from './ws/chat-state.js';
 import type { HostHello } from './ws/host-hello.js';
 import type { HostPresence } from './ws/host-presence.js';
@@ -84,7 +85,10 @@ export interface WsHubDeps {
   composerDrafts?: ComposerDraftStore;
   /** Told of each message a person sends to a chat, once it is handed on. */
   onUserInput?: (chatId: string) => Promise<void>;
+  /** A surface has this chat open now. */
+  onChatOpened?: (chatId: string) => void;
   viewPosition?: ViewPositionStore;
+  listView?: ListViewStore;
   /** The account's read marks; a change reaches every surface as the chat's `chat.state`. */
   readMarks?: ReadMarkStore;
   /** Each surface's last speech-engine report (spec/05 § Speech engines). */

@@ -12,12 +12,17 @@ import { dirname, join } from 'node:path';
 import { CodexRuntime } from './codexRuntime.js';
 import type { HostAccountEvent, HostBackendAddAccountEvent, SharedCodexAccount } from '@patch/wire';
 import { readCodexAuth, writeCodexAuth } from './sharedSettings.js';
-import { AccountRotation, type RouteOptions } from './accountFailover.js';
-import type { AccountStrategy } from '@patch/wire';
+import type { HeldAccount } from './accounts/accountChoice.js';
+import type { AccountLedger } from './accounts/ledger.js';
+import { recordRefusal } from './accounts/refusal.js';
+import { refusalField } from './accounts/refusalReport.js';
+import type { LimitFacts } from './providers/claude/limits.js';
 import { CodexClient, type CodexRunner, type RpcObject } from './codexClient.js';
 import type { Logger } from 'pino';
 
 export const CODEX_BACKEND_ID = 'codex';
+export const NO_API_KEY_MESSAGE =
+  'No available OpenAI API key. Add one in Settings and explicitly select an OpenAI API model.';
 export const isCodexModel = (model?: string): boolean => model?.startsWith('openai/') === true;
 /**
  * Backstop only. Codex's device code lives 15 minutes and Codex itself reports
@@ -25,29 +30,6 @@ export const isCodexModel = (model?: string): boolean => model?.startsWith('open
  * away an approval made in the code's last minutes.
  */
 export const CODEX_LOGIN_DEADLINE_MS = 16 * 60_000;
-interface EligibleAccount {
-  id: string;
-  connected: boolean;
-  /** Out of the order when false (spec/10 § Choosing an account). */
-  auto?: boolean;
-  kind?: string;
-  blockedUntil?: number | null;
-  /** When a turn's refusal set `blockedUntil`; a usage reading's own block has none. */
-  blockedAt?: number;
-}
-export function selectCodexAccount<T extends EligibleAccount>(
-  accounts: readonly T[],
-  now: number,
-  kind: 'chatgpt' | 'apiKey' = 'chatgpt',
-): T | undefined {
-  return accounts.find(
-    (a) =>
-      a.connected &&
-      (a.kind ?? 'chatgpt') === kind &&
-      a.blockedUntil !== null &&
-      (a.blockedUntil === undefined || a.blockedUntil <= now),
-  );
-}
 type CodexWindowKey = 'session' | 'week';
 export interface CodexRawWindow {
   usedPercent: number;
@@ -117,8 +99,12 @@ export function codexUsage(
   }
   return usage;
 }
-interface Account extends EligibleAccount {
+interface Account {
+  id: string;
   label: string;
+  connected: boolean;
+  /** Out of the order when false (spec/10 § Choosing an account). */
+  auto?: boolean;
   /** The previous reading as OpenAI stated it, to tell a sliding reset from a fixed one. */
   lastRaw?: Partial<Record<CodexWindowKey, CodexRawWindow>>;
   home: string;
@@ -153,8 +139,6 @@ export const isTokenExpired = (message: string): boolean =>
  */
 export class CodexAccounts {
   private accounts: Account[] = [];
-  /** Orders the logins by the strategy; only its round-robin position is used. */
-  private readonly rotation = new AccountRotation();
   private clients = new Map<string, CodexClient>();
   private processClients = new Set<CodexClient>();
   private login: HostAccountEvent['login'];
@@ -178,6 +162,7 @@ export class CodexAccounts {
       executable?: string;
       logger?: Logger;
       loginDeadlineMs?: number;
+      ledger: AccountLedger;
       /** A sign-in run on this host completed: the login goes to the server. */
       onSignedIn?: (requestId: string, account: SharedCodexAccount) => void;
     },
@@ -197,6 +182,9 @@ export class CodexAccounts {
         connected: false,
       }));
     }
+    opts.ledger.onChange((ids) => {
+      if (ids.some((id) => this.accounts.some((a) => a.id === id))) opts.onChange();
+    });
   }
   private save(): void {
     const metadata = this.accounts.map(({ id, label, home, store, kind, email, identity }) => ({
@@ -255,8 +243,11 @@ export class CodexAccounts {
     return client;
   }
   report(): HostAccountEvent {
+    const chatgpt = this.accounts.filter((a) => a.connected && a.kind === 'chatgpt');
     const first =
-      selectCodexAccount(this.accounts, Date.now()) ?? this.accounts.find((a) => a.connected);
+      chatgpt.find((a) => this.opts.ledger.get(a.id) === undefined) ??
+      chatgpt[0] ??
+      this.accounts.find((a) => a.connected);
     return {
       type: 'host.account',
       hostId: this.opts.hostId,
@@ -275,16 +266,7 @@ export class CodexAccounts {
         ...(a.error ? { error: a.error } : {}),
         ...(a.expired ? { needsSignIn: true } : {}),
         ...(a.usage ? { usage: a.usage } : {}),
-        ...(a.blockedAt !== undefined && a.blockedUntil !== undefined
-          ? {
-              refusal: {
-                kind: 'limit' as const,
-                ...(a.blockedUntil !== null ? { until: a.blockedUntil } : {}),
-                message: 'ChatGPT usage limit reached',
-                at: a.blockedAt,
-              },
-            }
-          : {}),
+        ...refusalField(this.opts.ledger.get(a.id)),
       })),
     };
   }
@@ -340,15 +322,7 @@ export class CodexAccounts {
           const usage = codexUsage(result, now, account.lastRaw);
           account.lastRaw = raw;
           account.usage = usage;
-          const blocked = [usage?.session, usage?.week].filter((w) => w?.status === 'rejected');
-          if (blocked.length)
-            account.blockedUntil = blocked.some((w) => w?.resetsAt === undefined)
-              ? null
-              : Math.max(...blocked.map((w) => w!.resetsAt!));
-          else if (usage?.session || usage?.week) {
-            delete account.blockedUntil;
-            delete account.blockedAt;
-          }
+          this.noteReading(account, usage, now);
         }
       } catch (error) {
         const message = (error as Error).message;
@@ -620,8 +594,6 @@ export class CodexAccounts {
         // A disconnected account stays listed and resolves nothing.
         connected: s.authJson !== null && (before?.connected ?? false),
         ...(before?.usage ? { usage: before.usage } : {}),
-        ...(before?.blockedUntil !== undefined ? { blockedUntil: before.blockedUntil } : {}),
-        ...(before?.blockedAt !== undefined ? { blockedAt: before.blockedAt } : {}),
         ...(s.authJson === null ? { error: 'Disconnected' } : {}),
         ...(s.authJson !== null && before?.expired && !changed
           ? { expired: before.expired, error: SIGN_IN_EXPIRED_MESSAGE }
@@ -663,70 +635,55 @@ export class CodexAccounts {
     return out;
   }
 
-  /**
-   * The login a call runs on: the first in the strategy's order (spec/10 §
-   * Backend credentials — account strategy) that is connected and not blocked.
-   * `starting` marks a turn actually starting, the one call that moves a
-   * round-robin on; `preferred` is the chat's own account, put first.
-   */
-  async resolve(
-    route: { strategy?: AccountStrategy; preferred?: string; starting?: boolean } = {},
-    allowExhausted = false,
-    kind: 'chatgpt' | 'apiKey' = 'chatgpt',
-  ): Promise<{ accountId: string; client: CodexClient }> {
-    // Whether a login is connected is only known once its Codex process has been
-    // asked, and nothing has been asked yet on a host that has just started — a
-    // turn resumed at boot would read "not connected" for a login that is fine.
-    // Ask now, for real, before concluding there is none.
-    if (!this.accounts.some((a) => a.kind === kind && a.connected)) await this.refresh();
-    const all = this.accounts.filter((a) => a.kind === kind);
-    const routeOptions: RouteOptions = {
-      strategy: route.strategy ?? 'priority',
-      ...(route.preferred !== undefined ? { preferred: route.preferred } : {}),
-      weekResetsAt: (id) => all.find((a) => a.id === id)?.usage?.week?.resetsAt,
-      utilization: (id) => {
-        const u = all.find((a) => a.id === id)?.usage;
-        const values = [u?.session?.utilization, u?.week?.utilization].filter(
+  /** The logins as the chooser sees them: `codex`, or `codex:chatgpt` / `codex:apiKey` for one kind. */
+  held(scope: string): HeldAccount[] {
+    const kind = scope.split(':')[1];
+    return this.accounts
+      .filter((a) => kind === undefined || a.kind === kind)
+      .map((a) => {
+        const used = [a.usage?.session?.utilization, a.usage?.week?.utilization].filter(
           (v): v is number => v !== undefined,
         );
-        return values.length ? Math.max(...values) : undefined;
-      },
-    };
-    const candidates = this.rotation
-      .order(all, routeOptions)
-      .map((f) => all.find((a) => a.id === f.id)!);
-    const account =
-      selectCodexAccount(candidates, Date.now(), kind) ??
-      (allowExhausted ? candidates.find((a) => a.connected) : undefined);
-    if (account && route.starting) this.rotation.noteStart(account.id, routeOptions);
-    if (!account && kind === 'apiKey')
-      throw new Error(
-        'No available OpenAI API key. Add one in Settings and explicitly select an OpenAI API model.',
-      );
-    if (!account)
-      throw new Error(
-        candidates.some((a) => a.connected && a.kind === 'chatgpt')
-          ? 'ChatGPT usage limit exceeded. Refresh usage or wait for the account reset.'
-          : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Providers.',
-      );
-    return { accountId: account.id, client: await this.client(account) };
+        return {
+          id: a.id,
+          label: a.label,
+          connected: a.connected,
+          signedOut:
+            a.kind === 'apiKey'
+              ? NO_API_KEY_MESSAGE
+              : 'Your ChatGPT sign-in has expired or is missing. Sign in again in Settings > Providers.',
+          ...(a.auto !== undefined ? { auto: a.auto } : {}),
+          ...(a.identity !== undefined ? { pool: a.identity } : {}),
+          ...(a.kind === 'apiKey' ? { billsDollars: true } : {}),
+          ...(a.usage?.week?.resetsAt !== undefined ? { weekResetsAt: a.usage.week.resetsAt } : {}),
+          ...(used.length > 0 ? { utilization: Math.max(...used) } : {}),
+        };
+      });
   }
+
   /**
-   * The login a turn's gate already chose (`resolve` with `starting`), checked
-   * again as the turn starts; no id resolves afresh by the stored order.
+   * Whether a login is connected is only known once its Codex process has been
+   * asked, and nothing has been on a host that has just started: a turn resumed
+   * at boot would read "not connected" for a login that is fine.
    */
-  async resolveChosen(
-    id: string | undefined,
+  async ensureConnected(kind: 'chatgpt' | 'apiKey'): Promise<void> {
+    if (!this.accounts.some((a) => a.kind === kind && a.connected)) await this.refresh();
+  }
+
+  /** The Codex process of the account a turn was given. */
+  async clientFor(
+    id: string,
     kind: 'chatgpt' | 'apiKey',
   ): Promise<{ accountId: string; client: CodexClient }> {
-    if (id === undefined) return this.resolve({}, false, kind);
-    const account = selectCodexAccount(
-      this.accounts.filter((a) => a.id === id),
-      Date.now(),
-      kind,
-    );
+    const account = this.accounts.find((a) => a.id === id && a.kind === kind && a.connected);
     if (!account) throw new Error('The OpenAI account chosen for this turn is no longer available');
     return { accountId: account.id, client: await this.client(account) };
+  }
+
+  /** A turn on this account was refused for want of credit; its usage is read again, which is what says by which window. */
+  refused(accountId: string, message: string, limit: LimitFacts | undefined): void {
+    recordRefusal(this.opts.ledger, accountId, message, limit);
+    void this.refresh();
   }
   /** An app-server of its own for one chat's session, on this account's login. */
   async processClient(id: string, runner?: CodexRunner): Promise<CodexClient> {
@@ -791,8 +748,9 @@ export class CodexAccounts {
   async models(): Promise<{ id: string; label: string }[]> {
     const models: { id: string; label: string }[] = [];
     for (const kind of ['chatgpt', 'apiKey'] as const) {
-      if (!this.accounts.some((a) => a.connected && a.kind === kind)) continue;
-      const { client } = await this.resolve({}, true, kind);
+      const account = this.accounts.find((a) => a.connected && a.kind === kind);
+      if (!account) continue;
+      const client = await this.client(account);
       const result = await client.request('model/list', { includeHidden: false });
       models.push(
         ...result.data.map((m: RpcObject) => ({
@@ -804,27 +762,20 @@ export class CodexAccounts {
     return models;
   }
 
-  markExhausted(id: string | undefined): string | undefined {
-    const account = this.accounts.find((a) => a.id === id);
-    if (account) {
-      const windows = [account.usage?.session, account.usage?.week].filter(
-        (w) => w?.status === 'rejected',
-      );
-      account.blockedUntil =
-        windows.length && windows.every((w) => w?.resetsAt !== undefined)
-          ? Math.max(...windows.map((w) => w!.resetsAt!))
-          : null;
-      account.blockedAt = Date.now();
+  /** A usage reading is the account's own word on credit: a rejected window marks it, credit lifts what it is later than. */
+  private noteReading(account: Account, usage: Account['usage'], at: number): void {
+    const rejected = [usage?.session, usage?.week].filter((w) => w?.status === 'rejected');
+    if (rejected.length === 0) {
+      if (usage?.session || usage?.week) this.opts.ledger.creditSeen(account.id, at);
+      return;
     }
-    if (account?.identity)
-      for (const sibling of this.accounts) {
-        if (sibling.identity === account.identity) {
-          sibling.blockedUntil = account.blockedUntil;
-          if (account.blockedAt !== undefined) sibling.blockedAt = account.blockedAt;
-        }
-      }
-    this.opts.onChange();
-    return selectCodexAccount(this.accounts, Date.now(), account?.kind ?? 'chatgpt')?.id;
+    const resets = rejected.map((w) => w?.resetsAt);
+    this.opts.ledger.mark(account.id, {
+      kind: 'limit',
+      source: 'reading',
+      reason: 'ChatGPT usage limit reached',
+      ...(resets.every((r) => r !== undefined) ? { until: Math.max(...(resets as number[])) } : {}),
+    });
   }
   limitInfo(id: string) {
     const account = this.accounts.find((a) => a.id === id);

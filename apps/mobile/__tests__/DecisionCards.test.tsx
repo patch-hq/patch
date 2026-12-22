@@ -5,6 +5,7 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
+  findAllHost,
   renderRN,
   findHost,
   queryHost,
@@ -87,7 +88,7 @@ describe('DecisionCards', () => {
     seed([card({ id: 'a', labels: ['Approve', 'Reject'] })]);
     const r = renderRN(<DecisionCards chatId="c1" />);
     expect(hasText(findHost(r.root, byTestId('decision-card')), 'Approve')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('decision-card')), 'Decision')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-card')), 'Needs you')).toBe(true);
     type(r, 'decision-note', 'carefully');
     press(r, 'decision-yes');
     await flushMicrotasks();
@@ -228,7 +229,7 @@ describe('DecisionCards', () => {
   it('answer: Got it posts a bare answer, or one with the reply note', async () => {
     seed([card({ id: 'a', kind: 'answer' })]);
     const r = renderRN(<DecisionCards chatId="c1" />);
-    expect(hasText(findHost(r.root, byTestId('decision-card')), 'Answer')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-card')), 'Needs you')).toBe(true);
     expect(findHost(r.root, byTestId('decision-note')).props.placeholder).toBe('Reply (optional)');
     press(r, 'decision-got-it');
     await flushMicrotasks();
@@ -494,6 +495,16 @@ describe('DecisionRecordCard', () => {
     expect(hasText(findHost(r.root, byTestId('decision-record-note')), 'soon')).toBe(true);
   });
 
+  it('draws a tick turn as the item and what is left', () => {
+    const record = parseDecisionTurn('[Ticked] Buy paper\n1 left on: To do')!;
+    const r = renderRN(<DecisionRecordCard record={record} turnText="T" />);
+    expect(hasText(findHost(r.root, byTestId('decision-record-kind')), 'Ticked')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-record-title')), 'Buy paper')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-record-answer')), '1 left on: To do')).toBe(
+      true,
+    );
+  });
+
   it('draws an answer turn with its reply', () => {
     const record = parseDecisionTurn(
       formatDecisionTurn({ kind: 'answer', title: 'Build done' }, { action: 'answer', note: 'ta' }),
@@ -517,5 +528,49 @@ describe('refOpener', () => {
     expect(refOpener('c1', { label: 'PR', url: 'https://x.test/1' }, push)).not.toBeNull();
     expect(refOpener('c1', { label: 'bad', url: 'javascript:alert(1)' }, push)).toBeNull();
     expect(refOpener('c1', { label: 'img', path: 'a.png' }, push)).toBeNull();
+  });
+});
+
+describe('to-do card', () => {
+  const items = [
+    { id: 'i1', text: 'Post the parcel', done: true },
+    { id: 'i2', text: 'Buy paper', done: false },
+  ];
+  const todo = (): DecisionView => card({ id: 't', kind: 'todo', title: 'To do', items });
+  const rowsOf = (r: ReturnType<typeof renderRN>) => findAllHost(r.root, byTestId('decision-item'));
+
+  it('ticking an open item sends a tick for it and leaves the card', async () => {
+    seed([todo()]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    expect(rowsOf(r)).toHaveLength(2);
+    expect(rowsOf(r)[0]!.props.disabled).toBe(true);
+    await act(async () => rowsOf(r)[1]!.props.onPress());
+    expect(api.settleDecision).toHaveBeenCalledWith('c1', 't', { action: 'tick', item: 'i2' });
+    expect(has(r, 'decision-card')).toBe(true);
+    expect(rowsOf(r)[1]!.props.disabled).toBe(true);
+  });
+
+  it('a failed tick unticks the item and says why', async () => {
+    vi.mocked(api.settleDecision).mockRejectedValueOnce(new Error('offline'));
+    seed([todo()]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    await act(async () => rowsOf(r)[1]!.props.onPress());
+    expect(hasText(findHost(r.root, byTestId('decision-error')), 'offline')).toBe(true);
+    expect(rowsOf(r)[1]!.props.disabled).toBe(false);
+  });
+
+  it('a note alone is sent as a note; Dismiss dismisses', async () => {
+    seed([todo()]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    type(r, 'decision-note', 'half done');
+    press(r, 'decision-send-note');
+    await flushMicrotasks();
+    expect(api.settleDecision).toHaveBeenCalledWith('c1', 't', {
+      action: 'answer',
+      note: 'half done',
+    });
+    press(r, 'decision-dismiss');
+    await flushMicrotasks();
+    expect(api.settleDecision).toHaveBeenLastCalledWith('c1', 't', { action: 'dismiss' });
   });
 });

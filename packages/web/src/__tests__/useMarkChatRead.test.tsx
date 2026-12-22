@@ -1,17 +1,12 @@
 // spec/14 § Mark-as-read — a chat on screen, in a visible window, is read on the server once per newest message.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, renderHook } from '@testing-library/react';
-import { api } from '../api/rest.js';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { useMarkChatRead } from '../chat/useMarkChatRead.js';
-import { emptyRow, useChatStore } from '@patch/client';
+import { api, emptyRow, useChatStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { serverRead } from '@patch/client/testing';
 
-vi.mock('../api/rest.js', () => ({
-  api: { readChats: vi.fn() },
-}));
-
-const readChats = vi.mocked(api.readChats);
+const readChats = vi.spyOn(api, 'readChats');
 
 function seed(extra: object): void {
   useChatStore.setState({ chats: { c1: { ...emptyRow('c1', '/p'), ...extra } } });
@@ -42,7 +37,7 @@ describe('useMarkChatRead', () => {
     renderHook(() => useMarkChatRead('c1'));
     await act(async () => {});
     expect(readChats).toHaveBeenCalledTimes(1);
-    expect(readChats).toHaveBeenCalledWith(['c1']);
+    expect(readChats).toHaveBeenCalledWith(['c1'], expect.anything());
     // The history then arrives: the same newest message, nothing more to read.
     await act(async () => {
       useChatStore.getState().applyEvent({
@@ -94,14 +89,6 @@ describe('useMarkChatRead', () => {
     await act(async () => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
-    expect(readChats).toHaveBeenCalledTimes(1);
-  });
-
-  it('shows a failed call', async () => {
-    readChats.mockRejectedValue(new Error('offline'));
-    seed({ lastMessageSeq: 7, readSeq: 2 });
-    renderHook(() => useMarkChatRead('c1'));
-    await act(async () => {});
-    expect(useUiStore.getState().errors[0]?.detail).toBe('offline');
+    await waitFor(() => expect(readChats).toHaveBeenCalledTimes(1));
   });
 });

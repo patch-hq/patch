@@ -72,6 +72,17 @@ class PushData private constructor(private val title: String?, private val messa
 
   val kind: String? get() = field("kind")
   val callId: String? get() = field("callId")
+  val timerId: String? get() = field("timerId")
+
+  /** A timer going off (spec/16 § Timers and alarms); null without its timer. */
+  fun timerRing(): TimerRing? {
+    val timerId = field("timerId") ?: return null
+    return TimerRing(
+      timerId = timerId,
+      title = field("title") ?: title ?: "Timer",
+      body = field("body") ?: message ?: "Time is up",
+    )
+  }
   val autoAnswer: Boolean get() = field("autoAnswer") == "true"
 
   fun ring(): Ring? {

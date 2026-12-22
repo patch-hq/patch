@@ -3,6 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodexAccounts, SIGN_IN_EXPIRED_MESSAGE } from '../src/codexAccounts.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -38,7 +39,13 @@ rl.on('line', line => {
     join(root, 'accounts.json'),
     JSON.stringify([{ id: 'a', label: 'Sub', home, store: 'file', kind: 'chatgpt' }]),
   );
-  const accounts = new CodexAccounts({ root, hostId: 'h', onChange: () => {}, executable });
+  const accounts = new CodexAccounts({
+    ledger: new AccountLedger(),
+    root,
+    hostId: 'h',
+    onChange: () => {},
+    executable,
+  });
   const count = () => (existsSync(spawns) ? readFileSync(spawns, 'utf8').length : 0);
   return { accounts, home, count };
 }

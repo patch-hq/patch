@@ -34,6 +34,7 @@ const artifact = (chatId: string, artifactId: string, title: string, seq: number
     title,
     url: `/api/chats/${chatId}/artifact/${artifactId}`,
     path: `out/${artifactId}.html`,
+    ref: { kind: 'artifact', chatId, artifactId },
     updatedAt: 1_700_000_000_000,
     seq,
   }) as WireEvent;

@@ -145,10 +145,7 @@ describe('patch-tools MCP server — full client round-trip', () => {
       expect(goal).toContain('when it stops');
       expect(goal).not.toContain('after each of its turns');
     }
-    const ask = tool('patch_ask_human').description!;
-    expect(ask).toContain('goes to needs-you');
-    expect(ask).toContain('goal-owned wake');
-    expect(ask).not.toContain('is held');
+    expect(tool('patch_ask_human').description).toContain("Same as a 'todo' card");
     expect(tool('patch_goal_get').description).toContain('or it was cleared');
     for (const name of ['patch_wake_me', 'patch_loop', 'patch_watch']) {
       expect(tool(name).inputSchema.properties).not.toHaveProperty('belongsToGoal');
@@ -195,6 +192,8 @@ describe('patch-tools MCP server — full client round-trip', () => {
         'patch_end_call',
         'patch_experimental_list',
         'patch_experimental_set',
+        'patch_hosts',
+        'patch_manager',
         'patch_switch_call',
         'patch_play_audio',
         'patch_doc_convert',

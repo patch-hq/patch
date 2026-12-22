@@ -1,13 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { DEFAULT_RELAY_URL } from '@patch/wire';
+import { DEFAULT_RELAY_URL, SPECIAL_THREAD_IDS } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
+import type { ChatMove } from '../chat-rehome.js';
+import { removalRefusal } from '../host-addressing.js';
 import { registerAuthRoutes } from '../auth-routes.js';
 import { authed } from '../http/authed.js';
 import { InboundHostLink } from '../host-link.js';
 import { ensureLocalAdminToken } from '../local-admin.js';
-import type { ManagerFolderCheck } from '../manager-folder-check.js';
 import { configuredPublicUrl } from '../public-url.js';
 import { readMirrorState, releaseCheckProblem } from '../release-mirror.js';
 import { DirectSlotClaimer } from '../relay-service.js';
@@ -28,7 +29,7 @@ export function buildAuthArea(
     devices: DevicesArea;
     notifications: NotificationsArea;
     downloadsDir: string;
-    checkManagerFolder: ManagerFolderCheck;
+    rehome: (move: ChatMove) => Promise<void>;
   },
 ): void {
   const { log, registry, serverDir, now, presence, connections, networks, hostLink } = core;
@@ -41,7 +42,13 @@ export function buildAuthArea(
     registry,
     isDeviceOnline: online,
     deviceFirmware: (id) => devices.control.list().find((d) => d.deviceId === id)?.fwVersion,
-    checkManagerFolder: deps.checkManagerFolder,
+    removalRefusal: (hostId) => removalRefusal(core, hostId),
+    // The account's first host starts the Manager: the one with no row to leave and nothing to carry.
+    hostRegistered: async (hostId) => {
+      if (registry.registeredHostIds().length > 1) return;
+      if (await core.chatState.open(SPECIAL_THREAD_IDS.manager)) return;
+      await deps.rehome({ chatId: SPECIAL_THREAD_IDS.manager, toHostId: hostId });
+    },
     ...(opts.dataDir ? { localAdminToken: ensureLocalAdminToken(serverDir) } : {}),
     presence,
     speechEngines: devices.speechEngines,

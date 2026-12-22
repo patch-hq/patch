@@ -39,13 +39,6 @@ const HostStateFile = z
     hostName: z.string().min(1).optional(),
     /** This host's DEFAULT permission mode (`host.settings`). */
     permissionModeDefault: PermissionMode.optional(),
-    /** Does the server have this host running the Manager (`host.set_manager`)? */
-    runsManager: z.boolean().optional(),
-    /**
-     * The last change of the Manager's home this host acted on
-     * (`host.manager_handover`), so the same one told twice is acted on once.
-     */
-    managerEpoch: z.number().int().nonnegative().optional(),
     /**
      * The model this host's next model-less spawn runs on — the ACCOUNT's
      * `defaultModel`, mirrored down by the server (`host.settings`).
@@ -87,19 +80,11 @@ const HostStateFile = z
     elevenLabsModel: z.string().min(1).optional(),
     elevenLabsSpeechModel: z.string().min(1).optional(),
     /**
-     * How many user messages between auto-regen of the chat name
-     * (`host.settings` → `chatNameInterval`). `0` disables periodic regen.
-     * Absent means 0 (initial message only, the old behaviour).
-     */
-    chatNameInterval: z.number().int().nonnegative().optional(),
-    /**
      * The Manager's bounded context window (`host.settings` →
      * `managerContextWindow`, spec/06 § Bounded context). Absent means
      * the host's own generous built-in default stands.
      */
     managerContextWindow: z.number().int().positive().optional(),
-    /** The last `managerFolder` the server sent (spec/06 § Manager prompt and folder). Absent until the first one. */
-    managerFolder: z.string().optional(),
     /**
      * The goal judge's settings (`shared` → `goalModel`,
      * spec/04 § Goals), kept so a host that restarts before the server's first
@@ -145,20 +130,8 @@ const HostStateFile = z
      * host defaults it to `false`.
      */
     harnessMemoryEnabled: z.boolean().optional(),
-    /**
-     * The account's MCP servers (`mcpServers.ts`), as of the last snapshot. On a
-     * host from before they were shared this is the host's own list, handed to
-     * the account once (`handedOff`).
-     */
+    /** The account's MCP servers (`mcpServers.ts`), as of the last snapshot. */
     harnessMcpServers: McpServerList.optional(),
-    /** Whether what this host kept to itself has been handed to the account (`host.handoff`). */
-    handedOff: z.boolean().optional(),
-    /**
-     * Remote MCP servers, by URL, that named an entry of this host's retired
-     * `secrets.json` for their token. The token goes to the account once, then
-     * this is emptied (`handoff.ts`).
-     */
-    mcpTokenSecrets: z.record(z.string().url(), z.string().min(1)).optional(),
     /** The top-level keys of `~/.claude/settings.json` the account's text last wrote, so it knows what it may remove. */
     claudeSettingsManagedKeys: z.array(z.string()).optional(),
     /** Whether Patch's own tools server is wired into chats. Absent means on. */
@@ -176,6 +149,8 @@ const HostStateFile = z
      * granted.
      */
     computerUseAlwaysAllowed: z.boolean().optional(),
+    /** How many of the host's one-time migrations have run (`hostMigrations.ts`). Absent means none. */
+    migrations: z.number().int().nonnegative().optional(),
     /** Screen control's mode on this host (spec/02 § Screen control). Absent means Always ask. */
     screenControl: ScreenMode.optional(),
   })

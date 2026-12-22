@@ -120,7 +120,6 @@ export function renderRows(rows: readonly Row[], v: TranscriptView): JSX.Element
             {...(a.queuedEdit !== null && entry.queued && entry.localId === a.queuedEdit.localId
               ? { queuedDraft: a.queuedEdit.text }
               : {})}
-            onRetryDelivery={a.handleRetryDelivery}
             {...(failureTurn
               ? {
                   onRetryTurn: () => t.handleRetryTurn(failureTurn),

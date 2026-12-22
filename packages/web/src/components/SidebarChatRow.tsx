@@ -1,15 +1,15 @@
 // One chat row of the sidebar: its status, title, hover tools and right-click menu.
 
+import { NotSentChanges } from '../chat/timeline/DeliveryStatus.js';
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import {
   archiveLosesGoal,
-  useChatStore,
+  isSnoozed,
   type ChatRow,
-  isAskOutstanding,
-  pressAskDone,
-  pressAskReject,
   relativeTime,
+  useSettled,
+  ROW_SETTLE_MS,
 } from '@patch/client';
 import { confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
@@ -17,11 +17,12 @@ import { refDragSource } from './useTabDrag.js';
 import { focusedChatId } from '../model/select.js';
 import type { Ref } from '../model/types.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
-import { renameChat, deleteChat, pinChat } from './chatActions.js';
+import { renameChat, deleteChat } from './chatActions.js';
+import { pinChat, setArchived, unsnoozeChat } from '../lib/chatChanges.js';
 import { bulkContextItems } from './SidebarSelection.js';
 import { formatDateTime } from '../lib/formatDateTime.js';
 import type { DragEvent, JSX, MouseEvent as ReactMouseEvent } from 'react';
-import { memo, useEffect, useState } from 'react';
+import { memo, useState } from 'react';
 import {
   Pin,
   Archive,
@@ -34,9 +35,8 @@ import {
   EyeOff,
   Target,
   MailOpen,
-  Check,
 } from 'lucide-react';
-import { CloseIcon, DeleteIcon } from './icons.js';
+import { DeleteIcon } from './icons.js';
 import {
   chatStatusLabel,
   errorCopy,
@@ -45,19 +45,18 @@ import {
   goalSetOpen,
   rowBack,
   deriveBadge,
-  archiveCancelledNote,
   isUnread,
-  type DisplayBadge,
   stripMarkdown,
 } from '@patch/wire';
 import { setChatsRead } from '../lib/chatReadMarks.js';
 import { StatusBadge } from './StatusBadge.js';
 import { CONNECT_PATH } from './ClaudeDisconnectedBanner.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { useListViewStore } from '@patch/client';
 import { useSelectionStore } from '../stores/selectionStore.js';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { filesFromDataTransfer } from '../lib/dropFiles.js';
-import { api, ApiError } from '../api/rest.js';
+import { api } from '../api/rest.js';
 import { duplicateChat } from '../lib/duplicateChat.js';
 import { Link } from 'react-router-dom';
 import { deriveChatTitle } from '../lib/chatTitle.js';
@@ -65,28 +64,6 @@ import { moveToTaskItem, tasksOn as tasksOnNow } from './taskMenu.js';
 import { useAmbiguousHostLabel } from '../lib/hostLabel.js';
 import { VoiceNoteButton } from './sidebar/VoiceNoteButton.js';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu.js';
-
-// How long a row's badge must be QUIET before we show its new value.
-const BADGE_SETTLE_MS = 250;
-
-// Settle the derived badge. On reconnect (WS replay + the `['chats']` React
-// Query refetch racing each other) a row's `activity` can flip through a
-// stale/transient value before landing on its real one — the badge would
-// otherwise visibly flick, e.g. through `working`, on every reconnect even
-// though nothing the user cares about changed. Hold the displayed badge
-// steady until it has been quiet for BADGE_SETTLE_MS, same approach as
-// mobile's `useSettledPreview` (apps/mobile/src/components/ChatRow.tsx) for
-// the analogous reconnect-replay flicker on message previews.
-function useSettledBadge(row: ChatRow): DisplayBadge {
-  const target = deriveBadge(row);
-  const [shown, setShown] = useState(target);
-  useEffect(() => {
-    if (target === shown) return;
-    const t = setTimeout(() => setShown(target), BADGE_SETTLE_MS);
-    return () => clearTimeout(t);
-  }, [target, shown]);
-  return shown;
-}
 
 export const ChatRowView = memo(function ChatRowView({
   row,
@@ -126,7 +103,7 @@ export const ChatRowView = memo(function ChatRowView({
    */
   automations?: boolean;
 }): JSX.Element {
-  const badge = useSettledBadge(row);
+  const badge = useSettled(deriveBadge(row), ROW_SETTLE_MS);
   const goalSet = row.goalSet;
   const goalMet = goalSet?.phase === 'complete';
   const hostLabel = useAmbiguousHostLabel(row);
@@ -185,7 +162,7 @@ export const ChatRowView = memo(function ChatRowView({
   // The row's management actions. Each is a plain no-argument function so the
   // hover tool and the right-click menu item run exactly the same code — the
   // two affordances can never drift apart into two behaviours.
-  function runLifecycle(verb: 'restore' | 'unsnooze' | 'show', run: () => Promise<unknown>): void {
+  function runLifecycle(verb: 'restore' | 'show', run: () => Promise<unknown>): void {
     void run().catch((err) => {
       useUiStore.getState().pushError(errorCopy.failed(verb), { detail: err as Error });
     });
@@ -195,22 +172,7 @@ export const ChatRowView = memo(function ChatRowView({
     const next = !archived; // archived rows un-archive; active rows archive.
     if (next && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
     if (next) leaveChats([row.chatId]);
-    void api
-      .archiveChat(row.chatId, next)
-      .then((res) => {
-        const note = next ? archiveCancelledNote(res.cancelled) : null;
-        if (note) useUiStore.getState().pushOk('Archived', note);
-      })
-      .catch((err) => {
-        // A 404 means the server holds no such chat: the row is a ghost drawn
-        // from a stray event (e.g. a chat.error for an id that never existed).
-        // It would stay in the sidebar forever; drop it.
-        if (err instanceof ApiError && err.status === 404) {
-          useChatStore.getState().retractChat(row.chatId);
-          return;
-        }
-        useUiStore.getState().pushError(errorCopy.failed('archive'), { detail: err as Error });
-      });
+    setArchived(row.chatId, next);
   }
 
   function handleArchive(e: ReactMouseEvent): void {
@@ -246,7 +208,7 @@ export const ChatRowView = memo(function ChatRowView({
 
   // spec/04 § Snooze: bring a snoozed chat back now.
   function applyUnsnooze(): void {
-    runLifecycle('unsnooze', () => api.snoozeChat(row.chatId, null));
+    unsnoozeChat(row.chatId);
   }
 
   function handleUnsnooze(e: ReactMouseEvent): void {
@@ -335,22 +297,6 @@ export const ChatRowView = memo(function ChatRowView({
             },
           ]
         : []),
-      ...(isAskOutstanding(row)
-        ? [
-            {
-              id: 'ask-done',
-              label: 'Action done',
-              icon: <Check size={14} aria-hidden />,
-              run: () => pressAskDone(row.chatId),
-            },
-            {
-              id: 'ask-reject',
-              label: 'Reject action',
-              icon: <CloseIcon size={14} aria-hidden />,
-              run: () => pressAskReject(row.chatId),
-            },
-          ]
-        : []),
       {
         id: 'pin',
         label: row.pinned ? 'Unpin' : 'Pin',
@@ -424,7 +370,7 @@ export const ChatRowView = memo(function ChatRowView({
   // hovered (the row tools take the slot), so the full title is always carried
   // as the row's tooltip. That is a VALUE, not an explanation, and it is the
   // only tooltip a row gets.
-  const manualSort = useUiStore((s) => s.chatSort === 'manual');
+  const manualSort = useListViewStore((s) => s.chatSort === 'manual');
   const reorderable = (manualSort || pinned) && !archived && !deleted && !snoozed && !hidden;
   const [dropOver, setDropOver] = useState(false);
   // A manually sorted or pinned row takes drops from its siblings.
@@ -593,7 +539,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         ) : hidden ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{timeLabel(activityAt(row))}</span>
+            <span className="when-time mono">{timeLabel(row.lastActivityAt)}</span>
             <button
               type="button"
               className="restore-btn"
@@ -607,7 +553,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         ) : deleted ? (
           <span className="row-when" data-testid={`row-when-${row.chatId}`}>
-            <span className="when-time mono">{timeLabel(activityAt(row))}</span>
+            <span className="when-time mono">{timeLabel(row.lastActivityAt)}</span>
             <button
               type="button"
               className="restore-btn"
@@ -666,6 +612,7 @@ export const ChatRowView = memo(function ChatRowView({
           </span>
         )}
       </a>
+      <NotSentChanges lane={row.chatId} />
       {/* Rendered as the row's sibling, not its child: a portal still bubbles
           its events through the React tree, so a menu item inside the <a>
           would reach the row's click handler and navigate into the chat. */}
@@ -686,13 +633,8 @@ export const ChatRowView = memo(function ChatRowView({
  */
 export function whenLabel(row: ChatRow, archivedAt?: number): string {
   return archivedAt === undefined
-    ? timeLabel(activityAt(row))
+    ? timeLabel(row.lastActivityAt)
     : `Archived ${formatDateTime(archivedAt)}`;
-}
-
-/** The row's time: when the chat last did something. `lastUpdated` also moves on hide and snooze, so it is only the time for a host that predates `lastActivityAt`. */
-function activityAt(row: ChatRow): number {
-  return row.lastActivityAt ?? row.lastUpdated;
 }
 
 function timeLabel(ms: number): string {

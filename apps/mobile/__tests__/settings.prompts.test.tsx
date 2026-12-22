@@ -24,7 +24,6 @@ mockClientApi({
   settings: vi.fn(),
   setPreferences: vi.fn(),
   models: vi.fn(),
-  managerHome: vi.fn(async () => ({ hostId: null })),
   getChat: vi.fn(async () => ({ session: null })),
   getManagerFinished: vi.fn(async () => ({ waiting: 0, sending: 0, lastSent: null })),
   rotateChat: vi.fn(async () => ({ ok: true })),
@@ -50,7 +49,7 @@ beforeEach(() => {
     }));
   vi.mocked(api.models).mockReset().mockResolvedValue({ models: [] });
   resetHosts();
-  reportHost('home', { hostName: 'laptop', runsManager: true });
+  reportHost('home', { hostName: 'laptop' });
   seedSettings();
 });
 

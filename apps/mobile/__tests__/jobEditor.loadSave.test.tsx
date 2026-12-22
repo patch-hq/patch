@@ -329,15 +329,6 @@ describe('JobEditor — skills-fetch effect', () => {
     expect(api.skills).not.toHaveBeenCalled();
   });
 
-  it('r.skills undefined on a 200 response degrades to an empty list (?? [])', async () => {
-    useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
-    vi.mocked(api.skills).mockResolvedValue({} as { skills: string[] });
-    __setLocalSearchParams({});
-    const r = renderRN(<JobEditor />);
-    await flush();
-    expect(hasText(r.root, 'No skills in this folder.')).toBe(true);
-  });
-
   it('a failed skills fetch degrades to an empty list', async () => {
     useFolderStore.getState().setHostFolders({ hostId: HOST, roots: ['/home/tom/a'], recent: [] });
     vi.mocked(api.skills).mockRejectedValue(new Error('boom'));

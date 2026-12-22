@@ -19,22 +19,20 @@ function AccountChoice({
   selected,
   accounts,
 }: {
-  /** Absent from an older server's settings, which reads as `auto` (the wire default). */
-  selected: string | undefined;
+  selected: string;
   accounts: ReadonlyArray<{ id: string; label: string }>;
 }): React.ReactElement {
-  const current = selected ?? BACKGROUND_ACCOUNT_AUTO;
   const labels = new Map<string, string>([
     [BACKGROUND_ACCOUNT_AUTO, 'Automatic'],
     ...accounts.map((a): [string, string] => [a.id, a.label]),
   ]);
   // A setting naming an account this list no longer holds is shown as it is, never re-read as Automatic.
-  if (!labels.has(current)) labels.set(current, `${current} (not held)`);
+  if (!labels.has(selected)) labels.set(selected, `${selected} (not held)`);
   return (
     <Row title="Account" testID="background-account" stack>
       <Chips
         options={[...labels.keys()]}
-        selected={current}
+        selected={selected}
         labelOf={(id) => labels.get(id) ?? id}
         testIDPrefix="background-account"
         labelPrefix="Account"

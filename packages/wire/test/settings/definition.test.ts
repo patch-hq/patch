@@ -38,35 +38,14 @@ import { limitsAt, schemaAt } from '../../src/settings/schema.js';
 const ids = Object.keys(SETTINGS) as SettingId[];
 const entries = ids.map((id) => [id, SETTINGS[id]] as const);
 
-// Fields that are no longer settings; nothing may describe them. Another change deletes them from the schema.
+// Unread fields stored settings still carry; nothing may describe them.
 const RETIRED = [
-  'experimentalFeatures',
-  'sweepEnabled',
-  'sweepIntervalMinutes',
-  'autoResumeRateLimit',
-  'quietHoursStart',
-  'quietHoursEnd',
-  'harnessClaudeMdEnabled',
-  'harnessBrowserToolsEnabled',
-  'managerPrompt',
-  'managerVoicePrompt',
-  'voiceInstructions',
-  'voiceGuestPrompt',
-  'voiceRelayHandoffAnswer',
-  'voiceRelayChatReply',
-  'voiceRelayUnprompted',
-  'voiceRelayFailure',
-  'voiceDirectCallReply',
-  'goalGuidance',
-  'meetingNowPrompt',
-  'meetingNotesPrompt',
-  'meetingActionsPrompt',
-  'watchCheckInPrompt',
-  'questionExpiredPrompt',
-  'jobAutonomyPrompt',
-  'harnessSystemPrompt',
-  'harnessToolsPrompt',
-  'toolPromptOverrides',
+  'sweepMessagesPerChat',
+  'sweepPrompt',
+  'sweepModel',
+  'sweepSpeak',
+  'chatNameInterval',
+  'linkSummaryPrompt',
 ];
 
 describe('the settings definition', () => {

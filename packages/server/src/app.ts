@@ -5,7 +5,6 @@ import type { SurfaceConnections } from './areas/connections.js';
 import type { FastifyInstance } from 'fastify';
 import { createServer } from './http/create-server.js';
 import { buildAccountsArea } from './areas/accounts.js';
-import { managerFolderProblem, type ManagerFolderCheck } from './manager-folder-check.js';
 import { buildActivityArea } from './areas/activity.js';
 import { buildArtifactsArea } from './areas/artifacts.js';
 import { buildAuthArea } from './areas/auth.js';
@@ -20,6 +19,7 @@ import { buildHubArea } from './areas/hub.js';
 import { buildJobsArea, openJobStore } from './areas/jobs.js';
 import { buildManagerArea } from './areas/manager.js';
 import { buildMoveArea } from './areas/move.js';
+import { buildRehome } from './areas/rehome.js';
 import { buildNotificationsArea } from './areas/notifications.js';
 import { buildSettingsArea } from './areas/settings.js';
 import { buildSupportArea } from './areas/support.js';
@@ -39,6 +39,7 @@ import type { ServerQueue } from './server-queue.js';
 import type { ComposerDraftStore } from './composer-drafts.js';
 import type { ReadMarkStore } from './read-marks.js';
 import type { ViewPositionStore } from './view-position.js';
+import type { ListViewStore } from './list-view.js';
 import type { NewChatDraftStore } from './new-chat-drafts.js';
 import type { TaskStore } from './tasks.js';
 import type { ReportStore } from './reports.js';
@@ -51,6 +52,7 @@ import type { HooksInterface } from './hooks/types.js';
 import type { HookRunner } from './hooks/runner.js';
 import type { CronScheduler } from './jobs/cron.js';
 import type { RecurrenceScheduler } from './jobs/recurrence.js';
+import type { NeedsYouNotifier } from './notifications/needs-you.js';
 import type { NotificationRouter, PushBackend } from './notifications/router.js';
 import type { NotificationLog } from './notifications/log.js';
 import type { CallOrchestrator } from './notifications/call-orchestrator.js';
@@ -118,6 +120,7 @@ export interface BuildOptions {
   /** Inject a composer-draft store (tests); otherwise constructed from dataDir. */
   composerDrafts?: ComposerDraftStore;
   viewPosition?: ViewPositionStore;
+  listView?: ListViewStore;
   /** Inject a new-chat-draft store (tests); otherwise constructed from dataDir. */
   newChatDrafts?: NewChatDraftStore;
   tasks?: TaskStore;
@@ -162,6 +165,7 @@ export interface BuiltApp {
   serverQueue: ServerQueue;
   composerDrafts: ComposerDraftStore;
   viewPosition: ViewPositionStore;
+  listView: ListViewStore;
   newChatDrafts: NewChatDraftStore;
   tasks: TaskStore;
   composerAttachments: DraftAttachmentStore;
@@ -174,6 +178,7 @@ export interface BuiltApp {
   cronScheduler: CronScheduler;
   recurrenceScheduler: RecurrenceScheduler;
   notificationRouter: NotificationRouter;
+  needsYou: NeedsYouNotifier;
   notificationLog: NotificationLog;
   callOrchestrator: CallOrchestrator;
   batchStore: BatchStore;
@@ -227,6 +232,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     web,
   });
   const manager = buildManagerArea(app, core, { settings, notifications, hub });
+  const rehome = buildRehome(core, { hub });
   const hosts = buildHostsArea(app, opts, core, {
     hub,
     serverQueue,
@@ -235,19 +241,9 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
   buildMoveArea(app, opts, core, { hub });
   buildUpdatesArea(app, core, { hub, downloads, web });
   buildServerInfoArea(app, core, buildBackupArea(app, core, settings, notifications.notify));
-  const voice = buildVoiceArea(app, opts, core, { devices, managerHome: manager.managerHome });
-  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts });
-  const checkManagerFolder: ManagerFolderCheck = (path) =>
-    managerFolderProblem(
-      {
-        managerHostId: manager.specialThreadHost,
-        hostName: (id) => core.registry.hostName(id),
-        isOnline: (id) => core.hostLink.isOnline(id),
-        hostFiles: hosts.hostFiles,
-      },
-      path,
-    );
-  buildAccountsArea(app, opts, core, { settings, checkManagerFolder });
+  const voice = buildVoiceArea(app, opts, core, { devices });
+  buildChatsArea(app, opts, core, { hub, serverQueue, settings, drafts, artifacts, rehome });
+  buildAccountsArea(app, opts, core, { settings });
   const issueFiler = buildSupportArea(app, core, logging, {
     deviceLogs: notifications.deviceLogs,
     hostFiles: hosts.hostFiles,
@@ -259,7 +255,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     devices,
     notifications,
     downloadsDir: downloads.dir,
-    checkManagerFolder,
+    rehome,
   });
   const scheduling = buildJobsArea(app, opts, core, { jobs, settings, notifications });
 
@@ -275,6 +271,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     serverQueue,
     composerDrafts: drafts.composerDrafts,
     viewPosition: drafts.viewPosition,
+    listView: drafts.listView,
     newChatDrafts: drafts.newChatDrafts,
     tasks: drafts.tasks,
     composerAttachments: drafts.composerAttachments,
@@ -287,6 +284,7 @@ export async function buildAll(opts: BuildOptions = {}): Promise<BuiltApp> {
     cronScheduler: scheduling.cronScheduler,
     recurrenceScheduler: scheduling.recurrenceScheduler,
     notificationRouter: notifications.router,
+    needsYou: notifications.needsYou,
     notificationLog: core.notificationLog,
     callOrchestrator: notifications.callOrchestrator,
     batchStore: notifications.batchStore,

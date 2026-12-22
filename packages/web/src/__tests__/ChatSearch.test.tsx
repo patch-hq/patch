@@ -2,6 +2,7 @@
 // top band, debounced server search, only the latest query's answer renders,
 // filter chips with counts, and nothing in the sidebar but field, chips and results.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -118,13 +119,13 @@ describe('sidebar chat search', () => {
     window.localStorage.clear();
     useChatStore.getState()._reset();
     useLayoutStore.setState(useLayoutStore.getInitialState(), true);
-    usePresenceStore.setState({ hosts: {} });
+    usePresenceStore.setState({ hosts: {}, connection: 'connected' });
     useUiStore.setState({
       searchOpen: true,
       searchQuery: '',
       searchExclude: CHAT_SEARCH_DEFAULT_EXCLUDE,
     });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     search = vi.spyOn(api, 'searchChats');
   });
 
@@ -270,12 +271,24 @@ describe('sidebar chat search', () => {
     expect(hitIds()).toEqual(['tea1']);
   });
 
-  it('shows a failed search as a visible error row with the message', async () => {
+  it('holds a search while the link is down, calmly, and shows no error', async () => {
+    usePresenceStore.setState({ connection: 'reconnecting' });
+    search.mockReturnValue(new Promise(() => {}));
+    renderSidebar();
+    type('bus');
+    await settle();
+    expect(screen.getByTestId('chat-search-waiting')).toHaveTextContent(
+      'Searches when you’re back online',
+    );
+    expect(screen.queryByTestId('chat-search-error')).toBeNull();
+  });
+
+  it('shows a failed search as a visible error row with the plain sentence', async () => {
     search.mockRejectedValue(new Error('HTTP 502'));
     renderSidebar();
     type('bus');
     await settle();
-    expect(screen.getByTestId('chat-search-error')).toHaveTextContent('HTTP 502');
+    expect(screen.getByTestId('chat-search-error')).toHaveTextContent(/^Search failed$/);
     expect(hitIds()).toEqual([]);
   });
 

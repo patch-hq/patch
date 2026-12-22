@@ -60,8 +60,8 @@ const ALLOWED: Record<string, [number, string]> = {
   ],
   'src/components/chat/SubscribedRows.tsx': [1, "a subscription's filter expression"],
   'src/components/chat/ContextSheet.tsx': [
-    3,
-    "an item's source path, a model and tool list, and the text of what the agent was handed, shown verbatim",
+    2,
+    "an item's source path and the text of what the agent was handed, shown verbatim",
   ],
 };
 

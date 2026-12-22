@@ -58,7 +58,8 @@ export function isUnread(row: Pick<BadgeRow, 'lastMessageSeq' | 'readSeq'>): boo
 /**
  * The badge for a row. What the chat is doing is the server's status alone; the
  * row adds the goal still open, the account's read mark and the quiet work the
- * server reports. A state the user must act on or wait out outranks an unread mark.
+ * server reports. A state the user must act on or wait out, or running
+ * sub-agents, outrank an unread mark.
  */
 export function deriveBadge(row: BadgeRow): DisplayBadge {
   switch (row.chatStatus?.state) {
@@ -74,10 +75,11 @@ export function deriveBadge(row: BadgeRow): DisplayBadge {
   if (isHostAway(row.chatStatus)) return 'away';
   // A chat that does not need the user (settled above) but has a goal still open is still working.
   if (goalSetOpen(row.goalSet)) return 'working';
+  // Only a positive count is work in flight; null is "nobody measured". A chat
+  // whose sub-agents are still going has not finished, so it is not unread yet.
+  if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
   if (isUnread(row)) return 'done';
   if (row.chatStatus?.state === 'paused') return 'paused';
-  // Only a positive count is background work; null is "nobody measured".
-  if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
   if (typeof row.backgroundTasks === 'number' && row.backgroundTasks > 0) return 'background';
   if (row.pendingWake) return 'monitoring';
   return 'read';

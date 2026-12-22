@@ -57,6 +57,7 @@ function seed(): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet: null,
       reminder: null,
       pendingWake: null,
@@ -144,6 +145,12 @@ describe('ChatRoute — agent return row', () => {
       seq: 5,
       role: 'user',
       content: '[from Folk history; agent sub-1] The full result',
+      line: {
+        type: 'agent_returned',
+        title: 'Folk history',
+        id: 'sub-1',
+        reply: 'The full result',
+      },
     } as never);
     renderChat();
     const row = document.querySelector('[data-line-type="agent_returned"]') as HTMLElement;

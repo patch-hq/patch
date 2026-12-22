@@ -12,12 +12,6 @@ describe('resolveSkillEditTarget', () => {
     });
   });
 
-  it('gives a reason when the host answers with no paths at all (an older host)', () => {
-    expect(resolveSkillEditTarget({ skill: 'life-coach', paths: undefined, hostId: 'd1' })).toEqual(
-      { reason: 'host does not report skill files' },
-    );
-  });
-
   // Todoist 6hfrrmrhG6GM3V36 — distinct from "no paths at all" above: the host
   // DID answer (plant resolves), this one skill (e.g. a host-level one
   // like chrome-cdp) just isn't on it. Conflating the two read as the host

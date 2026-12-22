@@ -1,7 +1,7 @@
 // An answer turn draws as a decision record, not a user bubble (spec/14 § Decision cards).
 import { describe, it, expect, afterEach } from 'vitest';
 import { render, screen, cleanup, fireEvent } from '@testing-library/react';
-import { formatDecisionTurn, parseDecisionTurn } from '@patch/wire';
+import { formatDecisionTurn, formatTickTurn, parseDecisionTurn } from '@patch/wire';
 import { DecisionRecordCard } from '../chat/timeline/DecisionRecordCard.js';
 
 afterEach(cleanup);
@@ -19,6 +19,15 @@ describe('DecisionRecordCard', () => {
     expect(rec.textContent).toContain('Yes');
     expect(screen.getByTestId('decision-record-draft').textContent).toBe('b');
     expect(screen.getByTestId('decision-record-note').textContent).toBe('go');
+  });
+
+  it('draws a tick as the item and what is left', () => {
+    const turn = formatTickTurn('Things to do', 'Pay the label', 2);
+    render(<DecisionRecordCard record={parseDecisionTurn(turn)!} sent={turn} />);
+    const rec = screen.getByTestId('decision-record');
+    expect(rec.getAttribute('data-kind')).toBe('ticked');
+    expect(rec.textContent).toContain('Pay the label');
+    expect(rec.textContent).toContain('2 left on: Things to do');
   });
 
   it('labels an acknowledged answer card', () => {

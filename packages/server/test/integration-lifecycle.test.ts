@@ -127,6 +127,7 @@ class WiredHostLink implements HostLink {
     this.send(surfaceId, event);
     return true;
   }
+  moveOwed(): void {}
   onHostStatus(h: (hostId: string, s: 'online' | 'offline') => void): () => void {
     this.hostStatusHandlers.add(h);
     return () => this.hostStatusHandlers.delete(h);
@@ -137,6 +138,8 @@ class WiredHostLink implements HostLink {
   injectHostEvent(event: WireEvent): void {
     this.emit(event);
   }
+  expectSpawn(): void {}
+  forgetSpawn(): void {}
   forget(): boolean {
     return false;
   }

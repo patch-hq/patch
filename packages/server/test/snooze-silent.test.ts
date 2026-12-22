@@ -159,7 +159,6 @@ describe('snoozed chats are silent, end to end', () => {
         type: 'notify',
         chatId: 'c1',
         channel: 'push',
-        kind: 'ask',
         message: 'hi',
       });
       await settle();

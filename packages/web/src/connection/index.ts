@@ -5,11 +5,12 @@ import {
   registerBrowserEvents,
   registerDelivery,
   registerDraftEvents,
-  registerOutage,
   registerPresenceEvents,
   registerTaskEvents,
   registerReportEvents,
   registerViewPositionEvents,
+  registerListViewEvents,
+  usePresenceStore,
 } from '@patch/client';
 import { HistoryLedger } from '@patch/wire';
 import { registerAccountEvents } from './accountEvents.js';
@@ -26,15 +27,18 @@ import { webConnectionPlatform } from './platform.js';
 export function createWebConnection(): Connection {
   configureConnection(webConnectionPlatform);
   const conn = new Connection({ ledger: new HistoryLedger(), readsHistory: true });
+  usePresenceStore.getState().setHasInternet(navigator.onLine);
+  window.addEventListener('online', () => usePresenceStore.getState().setHasInternet(true));
+  window.addEventListener('offline', () => usePresenceStore.getState().setHasInternet(false));
   registerPresenceEvents(conn);
   registerPresenceEffects(conn);
-  registerOutage(conn);
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
   registerTaskEvents(conn);
   registerReportEvents(conn);
   registerViewPositionEvents(conn);
+  registerListViewEvents(conn);
   registerBrowserEvents(conn);
   registerDraftEvents(conn);
   registerHostToolEvents(conn);

@@ -34,6 +34,7 @@ test('a server restart and a host reload never drop a sidebar row', async ({ pag
       pinnedAt: null,
       disabled: false,
       lastUpdated: Date.now(),
+      lastActivityAt: Date.now(),
       ...extra,
     });
     const active = [mk('rc-a'), mk('rc-b')];

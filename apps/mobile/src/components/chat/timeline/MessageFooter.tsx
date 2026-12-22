@@ -204,18 +204,6 @@ export function MessageFooter({
     <>
       {isLogged(entry) ? <SideThreadMarkers chatId={chatId} seq={entry.seq} /> : null}
       <DeliveryState chatId={chatId} entry={entry} hostOnline={hostOnline} />
-      {entry.systemContext && entry.systemContext.length > 0 ? (
-        <View testID="system-context-group" style={{ marginTop: space.xs }}>
-          {entry.systemContext.map((item, i) => (
-            <ContextDisclosure
-              key={i}
-              testID="system-context"
-              summary={item.label}
-              text={item.text}
-            />
-          ))}
-        </View>
-      ) : null}
       {entry.hookAdvise && entry.hookAdvise.length > 0 ? (
         <View testID="hook-advise-group" style={{ marginTop: space.xs }}>
           {entry.hookAdvise.map((a) => (

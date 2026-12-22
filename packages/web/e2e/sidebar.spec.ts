@@ -357,6 +357,7 @@ test.describe('sidebar', () => {
           pinned: false,
           pinnedAt: null,
           lastUpdated: 1000 + i,
+          lastActivityAt: 1000 + i,
         })),
       );
     }, count);

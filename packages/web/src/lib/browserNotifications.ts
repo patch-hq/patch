@@ -7,6 +7,7 @@
 
 import { hostSettingsRef } from './hostPath.js';
 import { openPath, openRef } from './open.js';
+import { playNotificationSound, type NotificationSoundName } from './notificationSoundSynth.js';
 
 export type BrowserNotificationState = 'unsupported' | 'default' | 'granted' | 'denied';
 
@@ -60,10 +61,15 @@ export function showBrowserNotification(payload: BrowserNotifyPayload): void {
   const n = new Notification('Patch', {
     body: payload.body,
     tag: payload.chatId,
-    silent: payload.priority === 'silent',
+    // The browser's own sound is the system's, the same for every rung: Patch plays its own instead.
+    silent: true,
   });
-  const tone = toneFor(payload);
-  if (tone) playTone(tone);
+  const sound = soundFor(payload);
+  if (sound) {
+    playNotificationSound(sound).catch((e: unknown) =>
+      console.error(`notification sound: ${(e as Error).message}`),
+    );
+  }
   n.onclick = (): void => {
     window.focus();
     openTarget(payload);
@@ -71,27 +77,10 @@ export function showBrowserNotification(payload: BrowserNotifyPayload): void {
   };
 }
 
-/** The pitch (Hz) a notification is chimed at: urgent is high, a question a lower one. */
-const TONES = { urgent: 880, question: 660 } as const;
-
-function toneFor(payload: BrowserNotifyPayload): number | undefined {
-  if (payload.priority === 'urgent') return TONES.urgent;
-  if (payload.priority !== 'silent' && payload.kind === 'ask') return TONES.question;
-  return undefined;
-}
-
-/** A web Notification cannot choose its sound, so a notable one is chimed here. */
-function playTone(frequency: number): void {
-  const Ctx = window.AudioContext;
-  if (!Ctx) throw new Error('notification tone: AudioContext unavailable');
-  const ctx = new Ctx();
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.frequency.value = frequency;
-  gain.gain.setValueAtTime(0.3, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + 0.8);
-  osc.onended = () => void ctx.close();
+/** The sound a notification is shown with (spec/09 § Notification sounds); none for a silent one. */
+export function soundFor(payload: BrowserNotifyPayload): NotificationSoundName | undefined {
+  if (payload.priority === 'silent') return undefined;
+  if (payload.priority === 'urgent') return 'urgent';
+  if (payload.kind === 'ask') return 'question';
+  return 'normal';
 }

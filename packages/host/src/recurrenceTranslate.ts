@@ -16,7 +16,7 @@
 import { prompts, type PromptStore } from './promptStore.js';
 import type { SdkBackend } from './sdkBackend.js';
 import { oneShotText } from './oneShotText.js';
-import type { RunOnAccountWithCredit } from './accountFailover.js';
+import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 import { runSmallJob } from './smallJobModels.js';
 import type { Logger } from 'pino';
 

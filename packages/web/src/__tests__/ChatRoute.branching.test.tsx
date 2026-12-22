@@ -56,6 +56,7 @@ function seedChat(chatId: string, timeline: ChatEventEntry[]): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   // Every settled entry here came from a provider that gave it an id, as a

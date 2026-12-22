@@ -62,16 +62,6 @@ export function useLineActions(entry: ChatEventEntry, chatId: string): LineActio
             },
           ];
     }
-    case 'goal':
-      return line.judgeChatId === undefined
-        ? []
-        : [
-            {
-              label: 'Open',
-              testID: 'goal-judge-open',
-              onPress: () => router.push(`/chats/${line.judgeChatId}` as Href),
-            },
-          ];
     default:
       return [];
   }

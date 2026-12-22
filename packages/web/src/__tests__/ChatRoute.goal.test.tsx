@@ -41,6 +41,7 @@ function seed(goalSet: GoalSetView | null, over: Record<string, unknown> = {}): 
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
       goalSet,
       ...over,
     },
@@ -301,20 +302,6 @@ describe('ChatRoute — goals', () => {
       statusItems: ['Video or audio?', 'Cloud or self-hosted?'],
     };
 
-    it('lists each item on its own line and asks for a reply in the composer', () => {
-      seed(SEQUENCE(), asking);
-      renderChat();
-      const items = within(screen.getByTestId('needs-you-bar')).getAllByRole('listitem');
-      expect(items.map((li) => li.textContent)).toEqual([
-        expect.stringContaining('Video or audio?'),
-        expect.stringContaining('Cloud or self-hosted?'),
-      ]);
-      expect(screen.getByTestId('composer-input')).toHaveAttribute(
-        'placeholder',
-        'Answer, or say what to change',
-      );
-    });
-
     it('typing a reply is an ordinary turn', async () => {
       seed(SEQUENCE(), asking);
       const ws = { send: vi.fn(), requestHistory: vi.fn() };
@@ -327,13 +314,6 @@ describe('ChatRoute — goals', () => {
           ),
         ).toBe(true),
       );
-    });
-
-    it('an ask with no items shows its summary as the one line', () => {
-      seed(null, { ...asking, statusItems: undefined, statusSummary: 'Plug it in' });
-      renderChat();
-      expect(within(screen.getByTestId('needs-you-bar')).getAllByRole('listitem')).toHaveLength(1);
-      expect(screen.getByTestId('needs-you-bar')).toHaveTextContent('Plug it in');
     });
   });
 });

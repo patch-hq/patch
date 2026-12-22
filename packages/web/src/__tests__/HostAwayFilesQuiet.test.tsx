@@ -1,4 +1,4 @@
-// An away host already says so once: file listing timeouts add no error toast.
+// A file listing that cannot be read shows in place, never as a toast, whether or not the host is away.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,7 +14,7 @@ describe('FilesPage while the host is away', () => {
   });
   it.each([
     ['away', { state: 'host_offline', away: 'offline', awaySince: 1, hostName: 'Mac' }, 0],
-    ['online', { state: 'idle' }, 1],
+    ['online', { state: 'idle' }, 0],
   ])('host %s -> %i error toasts', async (_n, chatStatus, toasts) => {
     vi.spyOn(api, 'listFilesRecursive').mockRejectedValue(new Error('daemon_timeout'));
     const pushError = vi.fn();

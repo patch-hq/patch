@@ -40,6 +40,7 @@ function seedChat(chatId: string, permissionMode: PermissionMode, running = fals
     pinnedAt: null,
     disabled: false,
     lastUpdated: 0,
+    lastActivityAt: 0,
     lastUserActivity: 0,
     readSeq: -1,
     preview: null,

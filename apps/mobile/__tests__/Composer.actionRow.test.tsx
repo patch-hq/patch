@@ -394,7 +394,7 @@ describe('Composer account menu', () => {
     expect(tick('account-option-c0')).toBe(false);
   });
 
-  it('switching an account mid-chat sends chat.account_request; By strategy sends null', async () => {
+  it('switching an account mid-chat sends chat.account_request; Automatic sends null', async () => {
     seed();
     connect();
     const r = renderRN(<Composer chatId="c1" folder="/home/tom/work" />);
@@ -412,7 +412,7 @@ describe('Composer account menu', () => {
       findHost(r.root, byTestId('chat-account')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('account-option-strategy')).props['onPress']());
+    actSync(() => findHost(r.root, byTestId('account-option-automatic')).props['onPress']());
     expect(wsMock.send).toHaveBeenCalledWith({
       type: 'chat.account_request',
       chatId: 'c1',

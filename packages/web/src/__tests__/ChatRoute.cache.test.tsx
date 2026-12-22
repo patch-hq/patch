@@ -40,6 +40,7 @@ function hydrate(chatId: string): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 1,
+      lastActivityAt: 1,
     },
   ]);
 }

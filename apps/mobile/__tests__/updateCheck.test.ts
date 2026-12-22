@@ -172,6 +172,7 @@ describe('fetchPublishedApk', () => {
     gitSha: 'abc1234',
     builtAt: '2026-08-17T10:00:00.000Z',
     file: 'patch-abc1234.apk',
+    runtimeVersion: '0.1.6',
   };
 
   it('returns null when the box publishes no APK sidecar', async () => {
@@ -308,12 +309,6 @@ describe('fetchPublishedApk', () => {
       serve({ ...sidecar, builtAt: '2000-01-01T00:00:00.000Z', runtimeVersion: '0.1.5' });
       const { fetchPublishedApk } = await import('../src/lib/updateCheck');
       expect(await fetchPublishedApk()).toMatchObject({ needsInstall: false });
-    });
-
-    it('falls back to build time for a release that does not state its runtime', async () => {
-      serve(newerBuild);
-      const { fetchPublishedApk } = await import('../src/lib/updateCheck');
-      expect(await fetchPublishedApk()).toMatchObject({ needsInstall: true });
     });
   });
 });

@@ -21,12 +21,8 @@ export function resolveSkillEditTarget(input: {
   // No skill chosen — there is nothing to link to and nothing to explain.
   if (input.skill === '') return null;
   if (input.hostId.trim() === '') return { reason: 'pick a host first' };
-  // An older host answers without paths at all (the field is optional
-  // precisely so it can) — say so rather than construct a path from the name.
-  // That is a DIFFERENT case from `paths` being present but missing just this
-  // skill's key, which is the normal result for a host-level skill asked
-  // about from a host that genuinely doesn't have it.
-  if (input.paths === undefined) return { reason: 'host does not report skill files' };
+  // The skills have not loaded: there is nothing to link to yet.
+  if (input.paths === undefined) return null;
   const path = input.paths[input.skill];
   if (path === undefined) return { reason: 'skill not found on this host' };
   return { hostId: input.hostId, path };

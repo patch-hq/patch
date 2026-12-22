@@ -46,8 +46,7 @@ export function setCallMode(next: AudioSessionMode): void {
  * Move the call to one of the outputs Android offers it (spec/07 § The call is a
  * phone call). The strip shows the change as pending until Android answers the
  * request; what it shows is what Android reports, never what was asked, so a
- * refusal leaves it as it was and says so. A build that predates the module
- * waiting for Android's answer settles at once, so it shows no pending state.
+ * refusal leaves it as it was and says so.
  */
 export function selectCallOutput(id: string): void {
   const store = useVoiceStore.getState();

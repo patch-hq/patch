@@ -116,6 +116,24 @@ export class HostInbox {
     return this.hosts.get(hostId)?.pending() ?? [];
   }
 
+  /**
+   * A chat's owed entries leave `from` for `to`: each is appended to `to` and its place in `from`'s inbox is
+   * taken by `placeholder`, so numbering stays contiguous and an away host that returns applies none of them.
+   * A `chat.moved` is never carried over. Returns the entries now owed to `to`.
+   */
+  moveChat(from: string, to: string, chatId: string, placeholder: WireEvent): InboxEntry[] {
+    const owed = this.pending(from).filter(
+      (e) => e.event.type !== 'chat.moved' && (e.event as { chatId?: unknown }).chatId === chatId,
+    );
+    this.changes.get(from)?.delete(chatId);
+    return owed.map((e) => {
+      const carried = this.log(to).append((position) => ({ ...e, position }));
+      this.noteChange(to, carried);
+      this.log(from).replace({ ...e, event: placeholder });
+      return carried;
+    });
+  }
+
   /** The host applied every position up to `through` of inbox `epoch`. */
   ack(hostId: string, epoch: string, through: number): void {
     const log = this.hosts.get(hostId);

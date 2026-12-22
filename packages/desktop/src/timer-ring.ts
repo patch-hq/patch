@@ -72,3 +72,33 @@ export class TimerRinger {
     this.deps.show({ id: t.id, ...ringText(t) });
   }
 }
+
+/**
+ * The sound each ringing timer is playing on this computer, one at a time per
+ * timer. The sound is a separate process, so it must be stopped explicitly:
+ * when the timer rings again or stops, when the window comes forward (the page
+ * rings it then), when notifications are switched off and when the app quits.
+ */
+export class TimerSounds {
+  private readonly playing = new Map<string, { kill(): unknown }>();
+
+  /** Stop this timer's sound, then start a new one if `start` gives one. */
+  play(id: string, start: () => { kill(): unknown } | undefined): void {
+    this.silence(id);
+    const player = start();
+    if (player) this.playing.set(id, player);
+  }
+
+  silence(id: string): void {
+    this.playing.get(id)?.kill();
+    this.playing.delete(id);
+  }
+
+  silenceAll(): void {
+    for (const id of [...this.playing.keys()]) this.silence(id);
+  }
+
+  get size(): number {
+    return this.playing.size;
+  }
+}

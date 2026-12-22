@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { WireEvent } from '@patch/wire';
 import type { SdkBackend } from './sdkBackend.js';
-import type { RunOnAccountWithCredit } from './accountFailover.js';
+import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
 import { ElevenLabsScribeBackend, ScribeVoiceMap } from './audio/elevenlabs-stt.js';
 import {
   AssemblyAiMeetingBackend,

@@ -48,7 +48,7 @@ describe('Codex fork', () => {
         thread: { id: 'child', path: '/codex/child.jsonl' },
       });
       const accounts: any = {
-        resolveChosen: async () => ({ accountId: 'a' }),
+        clientFor: async (id: string) => ({ accountId: id }),
         processClient: async () => server,
         releaseClient: async (c: FakeAppServer) => c.close(),
       };
@@ -61,6 +61,7 @@ describe('Codex fork', () => {
           model: 'gpt',
           permissionMode: 'acceptEdits',
           oauthAccessToken: '',
+          accountId: 'a',
           abortController: new AbortController(),
           resumeSessionId: 'codex-parent',
           fork: { throughNativeId: 'a1' },

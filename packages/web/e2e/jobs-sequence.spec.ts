@@ -115,7 +115,7 @@ test('the first failure stops the save, is reported, and the page returns to the
   await page.goto(ROUTE);
   await page.getByTestId('step-down-a').click();
   await page.getByTestId('sequence-save').click();
-  await expect(page.getByText('Save failed')).toBeVisible();
+  await expect(page.getByTestId('not-sent-changes').first()).toContainText('Not sent');
   expect(writes.map((w) => w.id)).toEqual(['b', 'a']);
   expect(await order(page)).toEqual(['head', 'a', 'b', 'c']);
   await expect(page.getByTestId('sequence-save')).toBeDisabled();

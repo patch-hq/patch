@@ -8,8 +8,8 @@
 import React, { useState, type ReactElement } from 'react';
 import { Image, Pressable, Text, TextInput, View } from 'react-native';
 import { Lock, X } from 'lucide-react-native';
-import { useBrowserHandoffStore, type BrowserForm, useNow } from '@patch/client';
-import { driveState, formatElapsed, siteOf, viewedTab } from '../../lib/browserHandoff';
+import { useBrowserHandoffStore, type BrowserForm, formatDuration, useNow } from '@patch/client';
+import { driveState, siteOf, viewedTab } from '../../lib/browserHandoff';
 import { sendDone, sendInput, useBrowserWatch } from '../../lib/browserView';
 import { radii, space, textMin, useTheme } from '../../lib/theme';
 import { DriveAction, DriveChip, SiteTile, TOUCH_TARGET } from './parts';
@@ -97,7 +97,7 @@ function LivePicture({ chatId }: { chatId: string }): ReactElement {
             <Text
               style={{ color: colors.inkFaint, fontSize: textMin, fontVariant: ['tabular-nums'] }}
             >
-              {formatElapsed(now - status.since)}
+              {formatDuration(now - status.since, 'elapsed')}
             </Text>
           ) : null}
         </View>
@@ -156,7 +156,7 @@ export function SignInCard({
       .map((f) => ({ field: f.field, value: values[f.field] ?? '' }))
       .filter((v) => v.value !== '');
     if (filled.length === 0) return;
-    sendInput(chatId, form.tabId, true, handoffId, {
+    sendInput(chatId, form.tabId, {
       kind: 'fill',
       formId: form.formId,
       values: filled,

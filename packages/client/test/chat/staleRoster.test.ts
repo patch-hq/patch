@@ -18,6 +18,7 @@ const ENTRY: RowInput = {
   pinned: false,
   pinnedAt: null,
   lastUpdated: 100,
+  lastActivityAt: 100,
   pendingWake: null,
   snoozedUntil: null,
   hidden: false,
@@ -52,6 +53,7 @@ describe('stale roster after hide / snooze', () => {
       chatStatus: { state: 'idle', since: 0 },
       permissionMode: 'auto',
       lastUpdated: 101,
+      lastActivityAt: 101,
       hidden: true,
     } as WireEvent);
     useChatStore.getState().hydrate([ENTRY]);
@@ -72,6 +74,7 @@ describe('stale roster after hide / snooze', () => {
       chatStatus: { state: 'idle', since: 0 },
       permissionMode: 'auto',
       lastUpdated: 101,
+      lastActivityAt: 101,
       hidden: false,
     } as WireEvent);
     expect(chat().hidden).toBe(false);

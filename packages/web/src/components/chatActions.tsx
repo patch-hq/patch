@@ -1,13 +1,7 @@
 // What can be done to a chat from its bar or its tab: the ⋯ menu's items and the
 // dialogs some of them open. One owner, so the bar and the tab menu cannot drift.
 import { useState, type JSX } from 'react';
-import {
-  SPECIAL_THREAD_IDS,
-  archiveCancelledNote,
-  chatMenuItems,
-  errorCopy,
-  type ChatMenuItemId,
-} from '@patch/wire';
+import { SPECIAL_THREAD_IDS, chatMenuItems, errorCopy, type ChatMenuItemId } from '@patch/wire';
 import {
   ArrowRightLeft,
   Clock,
@@ -25,10 +19,12 @@ import {
   Wrench,
 } from 'lucide-react';
 import { api } from '../api/rest.js';
+import { pinChat, setArchived, unsnoozeChat } from '../lib/chatChanges.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import { useReadAloud } from '../lib/readAloud.js';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 import {
+  submitChange,
   isHidden,
   isSnoozed,
   useChatStore,
@@ -63,19 +59,7 @@ export async function renameChat(chatId: string): Promise<void> {
   if (answer === null) return;
   const name = answer.trim() === '' ? null : answer.trim();
   if (name === row.name) return;
-  const patch = useChatStore.getState().patchRow;
-  patch(chatId, { name });
-  try {
-    await api.renameChat(chatId, name);
-  } catch (err) {
-    patch(chatId, { name: row.name });
-    fail('rename', err);
-  }
-}
-
-/** Pin or unpin: the server shows it at once and tells the host; a refusal is toasted. */
-export function pinChat(chatId: string, pinned: boolean): void {
-  void api.pinChat(chatId, pinned).catch((err: unknown) => fail('pin', err));
+  await submitChange('chat.rename', { chatId, name });
 }
 
 /** A request the server shows at once; a refusal is toasted. */
@@ -172,7 +156,7 @@ export function useChatMenu(row: ChatRow): {
       icon: <Clock size={ICON} aria-hidden />,
       run: snoozed
         ? () => {
-            void ask('unsnooze', () => api.snoozeChat(chatId, null));
+            unsnoozeChat(chatId);
           }
         : () => ui.openSnoozeSheet({ kind: 'chat', chatId }),
     },
@@ -220,10 +204,8 @@ export async function deleteChat(row: ChatRow): Promise<void> {
   });
   if (!ok) return;
   leaveChats([row.chatId]);
-  await change(row, 'delete', { status: 'deleted' }, { status: 'active' }, async () => {
-    await api.deleteChat(row.chatId);
-    clearComposerDraft(row.chatId);
-  });
+  await submitChange('chat.delete', { chatId: row.chatId, deleted: true });
+  clearComposerDraft(row.chatId);
 }
 
 /** Archive or unarchive; archiving closes the chat's tabs. */
@@ -231,9 +213,5 @@ export async function toggleArchive(row: ChatRow): Promise<void> {
   const archive = row.status !== 'archived';
   if (archive && archiveLosesGoal([row]) && !(await confirmArchive([row]))) return;
   if (archive) leaveChats([row.chatId]);
-  await ask(archive ? 'archive' : 'unarchive', async () => {
-    const res = await api.archiveChat(row.chatId, archive);
-    const note = archive ? archiveCancelledNote(res.cancelled) : null;
-    if (note) useUiStore.getState().pushOk('Archived', note);
-  });
+  setArchived(row.chatId, archive);
 }

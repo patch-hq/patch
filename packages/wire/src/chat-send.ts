@@ -64,7 +64,7 @@ export function sendToCall(
  * opens that chat. The `[call] ` prefix is the host's, not part of this text.
  */
 export interface CallReply {
-  /** The chat that answered; null on a line written before the id was carried. */
+  /** The chat that answered; null on a stored line that carries no id. */
   chatId: string | null;
   /** The chat's name when it answered. */
   title: string;
@@ -74,8 +74,6 @@ export interface CallReply {
 }
 
 const CALL_REPLY = /^\[(reply|failed) from (?:([^\n]*?); )?chat ([^\s\]]+)\] ([\s\S]*)$/;
-/** The line before the chat's id was carried: `<- "<chat>": <reply>`. */
-const LEGACY_CALL_REPLY = /^<- "([^"\n]*)": ([\s\S]*)$/;
 
 export function formatCallReply(
   chatId: string,
@@ -92,23 +90,12 @@ export function formatCallReply(
 /** `null` when the line is not a reply from another chat. */
 export function parseCallReply(line: string): CallReply | null {
   const m = CALL_REPLY.exec(line);
-  if (m) {
-    const chatId = m[3] ?? '';
-    return {
-      chatId,
-      title: m[2] ?? chatId,
-      text: (m[4] ?? '').trim(),
-      failed: m[1] === 'failed',
-    };
-  }
-  const legacy = LEGACY_CALL_REPLY.exec(line);
-  if (!legacy) return null;
-  const rest = (legacy[2] ?? '').trim();
-  const failed = rest.startsWith('failed: ');
+  if (!m) return null;
+  const chatId = m[3] ?? '';
   return {
-    chatId: null,
-    title: legacy[1] ?? '',
-    text: failed ? rest.slice('failed: '.length) : rest,
-    failed,
+    chatId,
+    title: m[2] ?? chatId,
+    text: (m[4] ?? '').trim(),
+    failed: m[1] === 'failed',
   };
 }

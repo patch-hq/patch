@@ -13,12 +13,13 @@ import {
   textOf,
 } from './testUtils/render';
 import { routerMock, __resetRouterMock } from './stubs/expo-router';
-import { DictationPill, splitLiveWords } from '../src/components/DictationPill';
+import { DictationPill } from '../src/components/DictationPill';
 import { dictationSession, useDictationSessionStore } from '../src/lib/dictationSession';
 import type { DictationOutcome } from '../src/lib/dictation';
 import type * as dictationModule from '../src/lib/dictation';
 import { registerReveal, registerWordSink } from '../src/lib/dictationWords';
 import { dictationTargetRoute } from '../src/lib/dictationTarget';
+import { splitLiveWords } from '@patch/client';
 
 const st = () => useDictationSessionStore.getState();
 let onPartial: (t: string) => void = () => {};

@@ -1,5 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { hitMeta, searchHitSeq, searchableQuery, shortAge } from '../src/lib/chatSearch.js';
+import {
+  SEARCH_WAITS,
+  hitMeta,
+  searchFailedText,
+  searchHitSeq,
+  searchNote,
+  searchableQuery,
+  shortAge,
+} from '../src/lib/chatSearch.js';
+
+describe('searchNote', () => {
+  it('says a search failed in plain words, never a status code', () => {
+    expect(searchFailedText()).toBe('Search failed');
+    expect(searchNote(searchFailedText(), false, false)).toEqual({
+      text: 'Search failed',
+      failed: true,
+    });
+  });
+  it('holds a pending search calmly while the link is down', () => {
+    expect(searchNote(null, true, true)).toEqual({ text: SEARCH_WAITS, failed: false });
+    expect(SEARCH_WAITS).toBe('Searches when you’re back online');
+  });
+  it('says nothing for a search that is answered or has a link', () => {
+    expect(searchNote(null, true, false)).toBeNull();
+    expect(searchNote(null, false, true)).toBeNull();
+  });
+});
 
 describe('searchableQuery', () => {
   it('trims and refuses anything shorter than the minimum', () => {

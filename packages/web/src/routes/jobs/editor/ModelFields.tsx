@@ -1,6 +1,13 @@
-import { usePreferencesStore, usePreference, loadModels, useModelCatalog } from '@patch/client';
+import {
+  usePreferencesStore,
+  usePresenceStore,
+  usePreference,
+  loadModels,
+  useModelCatalog,
+} from '@patch/client';
 import { useEffect, type JSX } from 'react';
-import { lockableAccounts } from '@patch/wire';
+import { accountChoice, accountRows } from '@patch/wire';
+import { formatReset } from '../../../lib/usage.js';
 import { Field } from './Field.js';
 
 interface Props {
@@ -45,7 +52,7 @@ export function ModelField({ hostId, value, onChange, error }: Props): JSX.Eleme
   );
 }
 
-/** The account the job's chat is locked to: a spent account is waited on, not walked past. */
+/** The account the job's chat is pinned to; Automatic walks the order. */
 export function AccountField({
   hostId,
   model,
@@ -57,11 +64,19 @@ export function AccountField({
   value: string;
   onChange(next: string): void;
 }): JSX.Element | null {
-  const shared = usePreferencesStore((s) => s.shared?.secrets);
-  const accounts = lockableAccounts(shared, model, hostId);
-  const held = value === '' || accounts.some((a) => a.id === value);
-  const options = !held ? [{ id: value, label: `${value} (not held)` }, ...accounts] : accounts;
-  if (accounts.length < 2 && held) return null;
+  const shared = usePreferencesStore((s) => s.shared);
+  const hosts = usePresenceStore((s) => s.hosts);
+  const { options, choosable } = accountChoice({
+    pinnedId: value,
+    ranOnId: null,
+    model,
+    hostId,
+    secrets: shared?.secrets,
+    rows: accountRows(hosts, shared),
+    now: Date.now(),
+    formatAt: formatReset,
+  });
+  if (!choosable) return null;
   return (
     <Field label="Account">
       <select
@@ -69,10 +84,9 @@ export function AccountField({
         onChange={(e) => onChange(e.target.value)}
         data-testid="job-spawn-account"
       >
-        <option value="">Automatic</option>
-        {options.map((a) => (
-          <option key={a.id} value={a.id}>
-            {a.label}
+        {options.map((o) => (
+          <option key={o.id ?? ''} value={o.id ?? ''}>
+            {o.detail ? `${o.label} · ${o.detail}` : o.label}
           </option>
         ))}
       </select>

@@ -73,16 +73,6 @@ export function useLineActions(line: SystemLine, chatId: string): LineAction[] {
             },
           ];
     }
-    case 'goal':
-      return line.judgeChatId === undefined
-        ? []
-        : [
-            {
-              label: 'Open',
-              testid: 'goal-judge-open',
-              opens: { kind: 'chat', chatId: line.judgeChatId },
-            },
-          ];
     default:
       return [];
   }

@@ -160,6 +160,8 @@ export class SettingsStore {
     // A key the file lacks gains its default. A key that is present but wrong, or one this server
     // does not have, is a corrupt file, and that stops the server.
     const raw = JSON.parse(readFileSync(this.settingsPath, 'utf8')) as Record<string, unknown>;
+    // The Manager's folder is on its chat row now; an older file still names it.
+    delete raw.managerFolder;
     const parsed = SharedSettings.partial().strict().safeParse(raw);
     if (!parsed.success) {
       throw new Error(`${this.settingsPath} is not valid settings: ${parsed.error.message}`);

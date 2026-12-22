@@ -3,16 +3,14 @@
 //
 // A clock that opens the Snooze sheet (`SnoozeSheet`), where the wake time is
 // chosen. On a chat that is already
-// snoozed it is a direct Unsnooze, with no sheet. The unsnooze is optimistic
-// and reverts on failure with a toast (NO FALLBACK).
+// snoozed it is a direct Unsnooze, with no sheet.
 
 import type { JSX } from 'react';
 import { Clock } from 'lucide-react';
 import { type ChatRow, isSnoozed } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
-import { api } from '../api/rest.js';
+import { unsnoozeChat } from '../lib/chatChanges.js';
 import { formatWakeAt } from '@patch/wire';
-import { useRowAction } from '../lib/useRowAction.js';
 
 // With `label`, the trigger is a whole-row menu item (icon + text, the same
 // `.head-menu-item` its siblings in the ⋯ / hamburger menus use) so the word
@@ -28,7 +26,6 @@ export function SnoozeMenu({
 }): JSX.Element {
   const openSnoozeSheet = useUiStore((s) => s.openSnoozeSheet);
   const snoozed = isSnoozed(row);
-  const unsnooze = useRowAction('unsnooze', () => api.snoozeChat(row.chatId, null));
 
   return (
     <span className={label ? 'snooze-wrap snooze-wrap-row' : 'snooze-wrap'}>
@@ -40,7 +37,7 @@ export function SnoozeMenu({
         aria-label={snoozed ? 'Unsnooze' : 'Snooze chat'}
         title={snoozed ? `Snoozed until ${formatWakeAt(row.snoozedUntil!)}` : 'Snooze'}
         onClick={() =>
-          snoozed ? unsnooze() : openSnoozeSheet({ kind: 'chat', chatId: row.chatId })
+          snoozed ? unsnoozeChat(row.chatId) : openSnoozeSheet({ kind: 'chat', chatId: row.chatId })
         }
       >
         <Clock size={iconSize} aria-hidden />

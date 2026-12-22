@@ -129,19 +129,3 @@ export function docsRoute(chatId: string, path?: string): Href {
     params: path === undefined || path === '' ? { chatId } : { chatId, path },
   } as unknown as Href;
 }
-
-/**
- * Save-conflict check (web: detectSaveConflict, Zed's model). `baseline` is
- * what the draft was started against, `onDisk` a fresh read, `draft` what Save
- * would write. A conflict is the disk having moved to bytes that are neither.
- */
-export function detectSaveConflict(params: {
-  baseline: string;
-  onDisk: string;
-  draft: string;
-}): boolean {
-  const { baseline, onDisk, draft } = params;
-  if (onDisk === baseline) return false;
-  if (onDisk === draft) return false;
-  return true;
-}

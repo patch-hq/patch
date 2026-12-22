@@ -3,14 +3,16 @@
 // response into the PushBackend contract. Mocks global `fetch` — no real
 // network call is ever made.
 
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   ExpoPushBackend,
   MESSAGES_CHANNEL_ID,
   QUESTION_CHANNEL_ID,
-  QUESTION_SOUND,
+  TIMER_CHANNEL_ID,
   URGENT_CHANNEL_ID,
-  URGENT_SOUND,
 } from '../src/notifications/expo.js';
 
 afterEach(() => {
@@ -60,9 +62,9 @@ describe('ExpoPushBackend.send — request shape', () => {
         to: 'ExponentPushToken[tok-a]',
         title: 'Patch',
         body: 'hello',
-        data: { chatId: 'c1', channelId: 'patch_messages' },
+        data: { chatId: 'c1', channelId: 'patch_messages_v2' },
         priority: 'high',
-        channelId: 'patch_messages',
+        channelId: 'patch_messages_v2',
       },
     ]);
   });
@@ -119,11 +121,12 @@ describe('ExpoPushBackend.send — request shape', () => {
   });
 
   it.each([
-    ['urgent', URGENT_CHANNEL_ID, 'patch_urgent_alert', URGENT_SOUND, 'patch_urgent'],
-    ['question', QUESTION_CHANNEL_ID, 'patch_question', QUESTION_SOUND, 'patch_question'],
+    ['urgent', URGENT_CHANNEL_ID, 'patch_urgent_v2'],
+    ['question', QUESTION_CHANNEL_ID, 'patch_question_v2'],
+    ['timer', TIMER_CHANNEL_ID, 'patch_timer'],
   ] as const)(
     'puts a %s push on its own channel with the default sound',
-    async (sound, channel, channelId, bundled, bundledName) => {
+    async (sound, channel, channelId) => {
       const fetchSpy = vi.fn(async () =>
         jsonResponse({ data: [{ status: 'ok', id: 'ticket-1' }] }),
       );
@@ -142,10 +145,28 @@ describe('ExpoPushBackend.send — request shape', () => {
       }>;
       expect(message.channelId).toBe(channel);
       expect(channel).toBe(channelId);
-      expect(bundled).toBe(bundledName);
       expect(message.sound).toBe('default');
     },
   );
+
+  // The phone makes these channels; a push on a channel it never made plays the default sound.
+  it('names only channels the phone app creates', () => {
+    const app = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../../../apps/mobile/src/lib/push.ts'),
+      'utf8',
+    );
+    for (const id of [URGENT_CHANNEL_ID, QUESTION_CHANNEL_ID, TIMER_CHANNEL_ID, 'patch_quiet']) {
+      expect(app).toContain(`setNotificationChannelAsync('${id}'`);
+    }
+    const responses = readFileSync(
+      join(
+        dirname(fileURLToPath(import.meta.url)),
+        '../../../apps/mobile/src/lib/notificationResponses.ts',
+      ),
+      'utf8',
+    );
+    expect(responses).toContain(`MESSAGES_CHANNEL = '${MESSAGES_CHANNEL_ID}'`);
+  });
 
   it('omits data when not given', async () => {
     const fetchSpy = vi.fn(async () => jsonResponse({ data: [{ status: 'ok', id: 'ticket-1' }] }));
@@ -241,7 +262,7 @@ describe('ExpoPushBackend.send — channels', () => {
     const [, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     const [message] = JSON.parse(init.body as string) as Array<{ channelId?: string }>;
     expect(message?.channelId).toBe(MESSAGES_CHANNEL_ID);
-    expect(MESSAGES_CHANNEL_ID).toBe('patch_messages');
+    expect(MESSAGES_CHANNEL_ID).toBe('patch_messages_v2');
   });
 });
 

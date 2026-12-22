@@ -35,6 +35,7 @@ function seedChat(timeline: ChatEventEntry[]): void {
       pinnedAt: null,
       disabled: false,
       lastUpdated: 0,
+      lastActivityAt: 0,
     },
   ]);
   useChatStore.setState((s) => ({ timelines: { ...s.timelines, c1: timeline } }));

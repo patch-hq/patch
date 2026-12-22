@@ -2,11 +2,10 @@
 // One row per wait: the chat, what it is waiting for (a time, or a trigger
 // firing) and what it will do then. Click a row to open the chat.
 
+import { useJobs } from '../lib/jobs.js';
 import { useMemo } from 'react';
 import type { JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { Job } from '@patch/wire/jobs';
-import { api } from '../api/rest.js';
 import {
   useChatRows,
   useExperimental,
@@ -64,10 +63,7 @@ export function WaitingPage(): JSX.Element {
 function WaitingList(): JSX.Element {
   const chats = useChatRows();
   const now = useNow(true, 1000);
-  const { data, error, isPending } = useQuery({
-    queryKey: ['jobs'],
-    queryFn: async () => (await api.listJobs()) as { jobs: Job[] },
-  });
+  const { data, error, isLoading: isPending } = useJobs<Job>();
   const rows = useMemo(() => deriveWaiting(chats, data?.jobs ?? []), [chats, data]);
   const decisions = useOpenDecisions();
 

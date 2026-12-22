@@ -8,7 +8,7 @@
 import type { JSX } from 'react';
 import { ClipboardList, FilePen, Lock, LockOpen, Sparkles } from 'lucide-react';
 import { PERMISSION_MODE_COPY, type PermissionMode } from '@patch/wire';
-import { permissionModeLabel } from './permissionModeLabel.js';
+import { permissionModeLabel } from '@patch/client';
 
 const WORDS: Record<string, string> = {
   default: 'Ask',

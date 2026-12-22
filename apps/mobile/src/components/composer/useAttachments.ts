@@ -4,7 +4,6 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { errorCopy, type AttachmentRef } from '@patch/wire';
 import type { AnnotatedImage } from '../ImageAnnotatorModal';
-import { pastedTextName } from '../../lib/longPaste';
 import { ensurePermission } from '../../lib/permissionGate';
 import type { OutboxFile } from '@patch/outbox';
 import {
@@ -15,6 +14,7 @@ import {
   type PendingAttachment,
 } from '../../stores/composerAttachmentStore';
 import { useUiStore } from '../../stores/uiStore';
+import { pastedTextName } from '@patch/client';
 
 type NewFile = { uri: string; name: string; mimeType: string; width?: number; height?: number };
 

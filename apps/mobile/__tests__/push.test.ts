@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 
 describe('initPush — happy path', () => {
-  it('the main app on Android says it rings an agent call natively; Patch Voice does not', async () => {
+  it('the main app on Android says it rings an agent call and a timer natively; Patch Voice does not', async () => {
     const rn = await import('react-native');
     rn.Platform.OS = 'android';
     try {
@@ -37,6 +37,7 @@ describe('initPush — happy path', () => {
         'ExponentPushToken[test-token]',
         false,
         true,
+        true,
       );
       vi.resetModules();
       vi.doMock('../src/lib/appVariant', () => ({ isVoiceApp: () => true }));
@@ -45,6 +46,7 @@ describe('initPush — happy path', () => {
       await initVoice();
       expect(voice.api.pushRegister).toHaveBeenLastCalledWith(
         'ExponentPushToken[test-token]',
+        false,
         false,
         false,
       );
@@ -59,20 +61,39 @@ describe('initPush — happy path', () => {
     const Notifications = await import('./stubs/expo-notifications');
     const { api } = await import('../src/api/rest');
     const { initPush } = await import('../src/lib/push');
+    // A phone upgrading from an APK that made the old channels, whose sounds Android has fixed.
+    for (const old of ['patch_urgent', 'patch_urgent_alert', 'patch_question', 'patch_messages']) {
+      await Notifications.setNotificationChannelAsync(old, { name: old });
+    }
     await initPush();
-    expect(Notifications.__getChannel('patch_messages')).toMatchObject({ name: 'Messages' });
+    // spec/09 § Notification sounds — each sounding rung has its own bundled sound.
+    expect(Notifications.__getChannel('patch_messages_v2')).toMatchObject({
+      name: 'Messages',
+      sound: 'patch_normal.wav',
+    });
     expect(Notifications.__getChannel('patch_call')).toMatchObject({ name: 'Manager calls' });
-    // spec/09 § Reaching the user — urgent is normal with the bundled urgent sound.
-    expect(Notifications.__getChannel('patch_urgent_alert')).toMatchObject({
+    expect(Notifications.__getChannel('patch_urgent_v2')).toMatchObject({
       name: 'Urgent',
       sound: 'patch_urgent.wav',
     });
-    expect(Notifications.__getChannel('patch_question')).toMatchObject({
+    expect(Notifications.__getChannel('patch_question_v2')).toMatchObject({
       name: 'Questions',
       sound: 'patch_question.wav',
     });
-    expect(Notifications.__getChannel('patch_urgent')).toBeUndefined();
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[test-token]', false, false);
+    expect(Notifications.__getChannel('patch_timer')).toMatchObject({
+      name: 'Timers',
+      sound: 'patch_timer.wav',
+    });
+    expect(Notifications.__getChannel('patch_quiet')).toMatchObject({ sound: null });
+    for (const old of ['patch_urgent', 'patch_urgent_alert', 'patch_question', 'patch_messages']) {
+      expect(Notifications.__getChannel(old)).toBeUndefined();
+    }
+    expect(api.pushRegister).toHaveBeenCalledWith(
+      'ExponentPushToken[test-token]',
+      false,
+      false,
+      false,
+    );
     // Second call is a no-op (already registered).
     await initPush();
     expect(api.pushRegister).toHaveBeenCalledTimes(1);
@@ -364,7 +385,12 @@ describe('initPush — listeners', () => {
     Notifications.__emitPushToken({ data: 'native-rotated-token' });
     await Promise.resolve();
     await Promise.resolve();
-    expect(api.pushRegister).toHaveBeenCalledWith('ExponentPushToken[rotated]', false, false);
+    expect(api.pushRegister).toHaveBeenCalledWith(
+      'ExponentPushToken[rotated]',
+      false,
+      false,
+      false,
+    );
   });
 
   it('a token-rotation event that re-derives an empty Expo token does nothing', async () => {

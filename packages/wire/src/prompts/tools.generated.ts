@@ -99,8 +99,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_ask_human",
-      "description": "Say you are BLOCKED until the user does something themselves, in the world: grant a permission the OS will only take by hand, plug something in, sign a form, take a photo. Not for a decision (ask a question) and not for approving a tool (that already prompts) — this is for work only they can do. It pushes to their phone, pulls this chat out of Hidden (or Archived), and leaves the task ON the chat's row until they act on it — so a hidden job cannot sit blocked where nobody is looking, and a missed notification does not lose the request. Say the task as an instruction they could follow without reading the chat ('grant Screen Recording to Foreman Observer in System Settings'), and put the consequence in `why` ('until then I am judging your day from window titles alone'). If this chat has a goal, the goal goes to needs-you (not judged impossible) until they reply, and `until` schedules a goal-owned wake for when it resumes. Having called it, decide for yourself whether to wait or carry on with what is still possible. If the result says snoozed:true the chat is snoozed: the user is not watching it, and was still pushed. When you can see the action has happened (the user did it, or you checked), call it again with done:true and no task to clear the request: the chat's row stops waiting and, if it is snoozed, it drops back into its snooze.",
-      "blurb": "Says the agent is blocked until the user does something themselves, in the world.",
+      "description": "Same as a 'todo' card in patch_decide; kept for older instructions. task is the card's title and items its lines (without items, task is the one line); why is its context. done:true withdraws your open todo cards.",
+      "blurb": "Posts a to-do list card for things only the user can do, kept for older instructions.",
       "signature": "task?: string, items?: string[], done?: boolean, why?: string, until?: string",
       "params": [
         {
@@ -109,7 +109,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "until",
-          "description": "ISO time the blocker clears by itself; an armed goal resumes then."
+          "description": "No longer supported: use patch_wake_me."
         }
       ]
     },
@@ -486,14 +486,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_decide",
-      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open; the result says snoozed:true if the chat is snoozed.",
+      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question), 'todo' (a list the user ticks off item by item: pass items, one line each; each tick reaches you as it happens as a '[Ticked]' turn). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. To ask for a review of a Pad, post a 'text' card with the Pad in refs. The user can change the Pad and press Send, or answer with a note; either settles the card. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open.",
       "blurb": "Posts up to ten decision or answer cards the user can settle later without blocking the turn.",
       "signature": "cards: object[]",
       "params": []
     },
     {
       "name": "patch_decisions",
-      "description": "List this chat's decision cards (newest first) with their status: open, answered, acknowledged, dismissed or withdrawn, and the answer you were sent. Pass withdraw with card ids to take back open cards that no longer apply (the situation changed, you found the answer yourself); the user sees them go.",
+      "description": "List this chat's decision cards (newest first) with their status: open, answered, acknowledged, dismissed or withdrawn, and the answer you were sent. Pass withdraw with card ids to take back open cards that no longer apply (the situation changed, you found the answer yourself), or item ids to take back single items. Withdraw the card when you have enough. The user sees them go.",
       "blurb": "Lists this chat’s decision cards and how each was settled, or withdraws open ones.",
       "signature": "withdraw?: string[]",
       "params": []
@@ -651,6 +651,13 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "params": []
     },
     {
+      "name": "patch_hosts",
+      "description": "List every computer registered to the account as { hostId, hostName, online, version?, updateAvailable?, compat? }. `online` is whether it is reachable now; `version` is the Patch build it runs (absent until it has reported since the server started); `updateAvailable` means a newer build is published for it; `compat` is the server's verdict on that version (compatible, too_old or too_new). Use it to see which computers are up and healthy instead of running the patch CLI. To see why one is offline, read its log with patch_host_log.",
+      "blurb": "Lists every computer on the account: whether it is online and what version it runs.",
+      "signature": "(no params)",
+      "params": []
+    },
+    {
       "name": "patch_list_accounts",
       "description": "List the shared Claude and ChatGPT accounts, in the order a chat with no account of its own tries them, with each backend's routing strategy. Each account has an `id` and a `label` — either is accepted as `account` on patch_spawn — and its `state` and, once a host has read it, `usage`: for each window (`session` is the 5-hour pool, `week` the 7-day pool) a `utilization` from 0 to 1 and `resetsAt` in ms-epoch, plus `at` for when it was read. Use it to say how much an account has left. Reordering is a CLI job (`patch accounts order`).",
       "blurb": "Lists the shared Claude and ChatGPT accounts in the order chats try them, with ids, labels, state and remaining usage.",
@@ -717,6 +724,18 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "params": []
     },
     {
+      "name": "patch_manager",
+      "description": "Read the Manager’s state: { autoManager, finished: { mode, intervalMinutes, waiting, sending, lastSent, held? } }. `autoManager` is whether the Manager chat is switched on. `finished.mode` is when finished chats are sent to the Manager (off, each, batched) and `intervalMinutes` the batch interval; `waiting` and `sending` count chats queued and in an unconfirmed delivery, `lastSent` is the last confirmed delivery { at (ms-epoch), chats }, and `held` says why queued chats are not going. Pass `autoManager` to turn the Manager on or off for the user, as Settings → Manager does; only do so when asked, and say you did. The call answers with the state after the change and fails if the Manager’s home host does not confirm it.",
+      "blurb": "Reads the Manager’s settings and status, and turns Auto manager on or off.",
+      "signature": "autoManager?: boolean",
+      "params": [
+        {
+          "path": "autoManager",
+          "description": "true turns the Manager on, false turns it off. Omit to only read."
+        }
+      ]
+    },
+    {
       "name": "patch_meeting_notes",
       "description": "Change the notes of the meeting running in this chat, when the user asks you to. op \"add_point\" adds a point (title is \"<Speaker>: the main thrust\", optional bullets, decided); op \"edit_point\" rewrites a point by topicId (the id in the meeting context); op \"add_research\" appends researched bullets to a point, with source {name,url}; op \"set_summary\" rewrites the summary. Any figure must carry the source you read it from: without one the call is refused. The user sees a chip on your reply saying what changed, so say it in a line too. Fails when this chat has no meeting or the point does not exist.",
       "blurb": "Adds or edits meeting points, research and the summary in this chat.",
@@ -730,7 +749,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_notify",
-      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed the user is not watching its output, but this is still delivered, and the result says {snoozed:true} — so alert them with this for anything they need to see.",
+      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed, nothing reaches the user until the snooze ends.",
       "blurb": "Sends the user a notification they did not ask for, at a chosen importance.",
       "signature": "message: string, importance: string, deepLink?: string, quickReplies?: string[], spoken?: string",
       "params": []

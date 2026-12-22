@@ -7,6 +7,7 @@ import {
   decisionNoticeText,
   decisionSendsTurn,
   formatDecisionTurn,
+  formatTickTurn,
   offerAccepted,
   type DecisionAction,
   type DecisionCardInput,
@@ -17,7 +18,17 @@ import type { ChatState } from '../chatState.js';
 import type { ChatPart } from './context.js';
 
 /** A card as the host keeps it: the view surfaces get, plus how it was settled. */
-export const StoredDecision = DecisionView.extend({
+export const StoredDecision = DecisionView.omit({ items: true }).extend({
+  /** A todo card's items; `withdrawn` ones are the agent's and no longer shown to the user. */
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string(),
+        state: z.enum(['open', 'ticked', 'withdrawn']),
+      }),
+    )
+    .optional(),
   status: z.enum(DECISION_STATUSES),
   settledAt: z.number().int().optional(),
   /** The answer as the agent was told it, for `patch_decisions`. */
@@ -47,7 +58,23 @@ export function hasOpenDecisions(s: Pick<ChatState, 'decisions'>): boolean {
 
 /** What surfaces get on `chat.state`: the open cards, without host bookkeeping. */
 export function decisionViews(s: Pick<ChatState, 'decisions'>): DecisionView[] {
-  return openDecisions(s).map(({ status: _s, settledAt: _t, answer: _a, ...view }) => view);
+  return openDecisions(s).map(({ status: _s, settledAt: _t, answer: _a, items, ...view }) => ({
+    ...view,
+    ...(items ? { items: viewItems(items) } : {}),
+  }));
+}
+
+function answerable(card: StoredDecision): Parameters<typeof decisionAnswerProblem>[0] {
+  const { items, ...rest } = card;
+  return { ...rest, ...(items ? { items: viewItems(items) } : {}) };
+}
+
+function viewItems(
+  items: NonNullable<StoredDecision['items']>,
+): NonNullable<DecisionView['items']> {
+  return items
+    .filter((i) => i.state !== 'withdrawn')
+    .map((i) => ({ id: i.id, text: i.text, done: i.state === 'ticked' }));
 }
 
 export type ChatDecisionsHost = ChatPart<'pump' | 'lifecycle' | 'hostFacts'>;
@@ -60,6 +87,39 @@ export class ChatDecisions {
   private switchOn: OfferSwitch | null = null;
 
   constructor(private readonly host: ChatDecisionsHost) {}
+
+  /** Whether the chat has a card still waiting on the user. */
+  hasOpenCard(chatId: string): boolean {
+    return hasOpenDecisions(this.host.chatState.require(chatId));
+  }
+
+  /** A question declared before questions were cards becomes the same thing as one, so it keeps asking after the upgrade. */
+  adoptDeclaredQuestion(chatId: string): void {
+    const state = this.host.chatState.require(chatId);
+    const declared = state.declaredStatus;
+    if (declared?.kind !== 'question') return;
+    const card: StoredDecision = {
+      id: `question-${declared.at}`,
+      kind: 'todo',
+      title: declared.items ? declared.text : 'Needs you',
+      items: (declared.items ?? [declared.text]).map((text, i) => ({
+        id: `question-${declared.at}-${i}`,
+        text,
+        state: 'open',
+      })),
+      createdAt: declared.at,
+      status: 'open',
+    };
+    state.declaredStatus = null;
+    state.statusKind = null;
+    state.statusSummary = null;
+    state.decisions = [...state.decisions, card];
+    this.host.metaStore.update(chatId, (m) => ({
+      ...m,
+      declaredStatus: null,
+      decisions: state.decisions,
+    }));
+  }
 
   /** Set once the link to the server is assembled: how an accepted offer reaches the account settings. */
   setOfferSwitch(fn: OfferSwitch): void {
@@ -74,9 +134,12 @@ export class ChatDecisions {
     const state = this.host.chatState.require(chatId);
     const createdAt = this.host.now();
     const added: StoredDecision[] = cards.map(({ card, images, offer }) => {
-      const { images: _paths, ...rest } = card;
+      const { images: _paths, items, ...rest } = card;
       return {
         ...rest,
+        ...(items
+          ? { items: items.map((text) => ({ id: randomUUID(), text, state: 'open' as const })) }
+          : {}),
         ...(offer !== undefined ? { offer } : {}),
         id: randomUUID(),
         createdAt,
@@ -96,7 +159,7 @@ export class ChatDecisions {
     const problem =
       action.draft !== undefined && card.draft === undefined
         ? 'this card has no draft to edit'
-        : decisionAnswerProblem(card, action);
+        : decisionAnswerProblem(answerable(card), action);
     if (problem !== null) throw new DecisionError('decision_answer_invalid', problem);
     // An accepted offer switches its feature on before the agent hears yes, so it can use it at once.
     // A switch that fails leaves the card open and says why.
@@ -108,6 +171,9 @@ export class ChatDecisions {
         );
       }
       await this.switchOn(card.offer!);
+    }
+    if (card.kind === 'todo' && action.action !== 'dismiss') {
+      return this.todo(chatId, state, card, action);
     }
     const sends = decisionSendsTurn(card, action);
     const status: DecisionStatus =
@@ -134,6 +200,69 @@ export class ChatDecisions {
     }
   }
 
+  /** A tick settles one item and tells the agent at once; a note tells it too and leaves the card open. */
+  private async todo(
+    chatId: string,
+    state: ChatState,
+    card: StoredDecision,
+    action: DecisionAction,
+  ): Promise<void> {
+    const before = state.decisions;
+    let turn: string;
+    if (action.action === 'tick') {
+      const item = card.items!.find((i) => i.id === action.item)!;
+      const items = card.items!.map((i) => (i === item ? { ...i, state: 'ticked' as const } : i));
+      this.commit(chatId, state, this.withItems(state, card.id, items));
+      turn = formatTickTurn(card.title, item.text, items.filter((i) => i.state === 'open').length);
+    } else {
+      turn = formatDecisionTurn(card, action);
+    }
+    try {
+      await this.host.pump.sendInput({
+        chatId,
+        message: turn,
+        localId: randomUUID(),
+        fromUser: true,
+      });
+    } catch (err) {
+      this.commit(chatId, state, before);
+      throw err;
+    }
+  }
+
+  /** The cards with one card's items replaced; the card is settled once no item is left open. */
+  private withItems(
+    state: ChatState,
+    id: string,
+    items: NonNullable<StoredDecision['items']>,
+  ): StoredDecision[] {
+    return state.decisions.map((d) => {
+      if (d.id !== id) return d;
+      if (items.some((i) => i.state === 'open')) return { ...d, items };
+      const status = items.some((i) => i.state === 'ticked') ? 'answered' : 'withdrawn';
+      return { ...d, items, status, settledAt: this.host.now() };
+    });
+  }
+
+  /** The user sent a Pad's changes: the cards asking for a review of that Pad are answered by them. */
+  settlePad(chatId: string, padId: string): void {
+    const state = this.host.chatState.require(chatId);
+    const asked = openDecisions(state).filter(
+      (d) => d.kind === 'text' && d.refs?.some((r) => r.pad === padId),
+    );
+    if (asked.length === 0) return;
+    const settledAt = this.host.now();
+    this.commit(
+      chatId,
+      state,
+      state.decisions.map((d) =>
+        asked.includes(d)
+          ? { ...d, status: 'answered', settledAt, answer: 'Sent from the Pad' }
+          : d,
+      ),
+    );
+  }
+
   private reopen(chatId: string, id: string): void {
     const state = this.host.chatState.require(chatId);
     this.commit(
@@ -147,28 +276,34 @@ export class ChatDecisions {
     );
   }
 
-  /** The agent withdraws cards that no longer apply; returns the ids that were not open. */
+  /** The agent withdraws cards, or single items of a todo card, that no longer apply; returns the ids that were not open. */
   withdraw(chatId: string, ids: readonly string[]): string[] {
     const state = this.host.chatState.require(chatId);
     const notOpen: string[] = [];
     for (const id of ids) {
       const card = state.decisions.find((d) => d.id === id);
-      if (!card || card.status !== 'open') {
-        notOpen.push(id);
+      if (card?.status === 'open') {
+        this.mark(chatId, state, id, 'withdrawn');
+        this.notice(chatId, 'withdrawn', card.title);
         continue;
       }
-      this.mark(chatId, state, id, 'withdrawn');
-      this.notice(chatId, 'withdrawn', card.title);
+      const holder = openDecisions(state).find((d) =>
+        d.items?.some((i) => i.id === id && i.state === 'open'),
+      );
+      if (!card && holder) {
+        const items = holder.items!.map((i) =>
+          i.id === id ? { ...i, state: 'withdrawn' as const } : i,
+        );
+        this.commit(chatId, state, this.withItems(state, holder.id, items));
+        this.notice(chatId, 'withdrawn', holder.items!.find((i) => i.id === id)!.text);
+      } else {
+        notOpen.push(id);
+      }
     }
     return notOpen;
   }
 
   /** Newest first, for `patch_decisions`. */
-  /** Whether the chat has a needs-you card open. */
-  hasOpenCard(chatId: string): boolean {
-    return hasOpenDecisions(this.host.chatState.require(chatId));
-  }
-
   list(chatId: string): StoredDecision[] {
     return [...this.host.chatState.require(chatId).decisions].reverse();
   }

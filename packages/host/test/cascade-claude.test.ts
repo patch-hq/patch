@@ -13,7 +13,7 @@ import {
   type ModelEvent,
 } from '../src/audio/cascade-model.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import type { RunOnAccountWithCredit } from '../src/accountFailover.js';
+import type { RunOnAccountWithCredit } from '../src/accounts/oneShots.js';
 
 const gate: RunOnAccountWithCredit = (_label, run) => run('token-1');
 

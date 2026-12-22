@@ -45,7 +45,6 @@ const answer = (
     manifest: { provider: 'claude', capturedAt: 1_700_000_000_000, items, ...manifest },
   },
   captures: [{ seq: 5, hash: 'h', capturedAt: 1_700_000_000_000 }],
-  judgeRulings: [],
   ...over,
 });
 
@@ -250,47 +249,5 @@ describe('ContextSheet', () => {
     expect(textOf(get(err, 'context-error'))).toContain(
       'Context details unavailable: no such chat',
     );
-  });
-
-  it('opened from a goal row, it opens the ruling that row came from, with its prompt', async () => {
-    vi.mocked(api.chatContextText).mockResolvedValue('RULE ON THESE GOALS');
-    const ruling = (rulingId: string, seq: number, promptHash: string) => ({
-      chatId: 'c1',
-      seq,
-      rulingId,
-      at: 1_700_000_000_000 + seq,
-      model: 'claude-haiku-5-5',
-      strictness: 'review',
-      promptHash,
-      promptBytes: 19,
-      tools: ['Read', 'Grep'],
-      history: { chatId: 'c1', throughSeq: seq - 1 },
-    });
-    const r = await open(
-      answer([item({ id: 'agent.tools-guidance', label: 'Patch tools guidance' })], {
-        judgeRulings: [ruling('r1', 4, SHA), ruling('r2', 9, 'b'.repeat(64))],
-      } as never),
-      6,
-    );
-    // What the row asked about comes first: the judge's group, led by that row's ruling.
-    const order = (prefix: string): string[] =>
-      r.root
-        .findAll(
-          (n) => typeof n.type === 'string' && String(n.props.testID ?? '').startsWith(prefix),
-        )
-        .map((n) => String(n.props.testID))
-        .filter((id) => /^context-(group|ruling)-[^-]+$/.test(id));
-    expect(order('context-group-')[0]).toBe('context-group-judge');
-    expect(order('context-ruling-')).toEqual(['context-ruling-r1', 'context-ruling-r2']);
-    expect(textOf(get(r, 'context-ruling-r1-text'))).toBe('RULE ON THESE GOALS');
-    expect(textOf(get(r, 'context-ruling-r1-history'))).toContain('3');
-    // The other ruling is listed but stays closed.
-    expect(get(r, 'context-ruling-r2')).toBeTruthy();
-    expect(query(r, 'context-ruling-r2-text')).toBeNull();
-    await actAsync(() => get(r, 'context-ruling-r1-prompt').props.onPress());
-    expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/settings/[page]',
-      params: { page: 'prompts', prompt: 'goal.judge.core' },
-    });
   });
 });

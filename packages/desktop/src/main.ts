@@ -20,7 +20,7 @@
 
 import { notificationClickPath } from './notificationTarget';
 import { parseOpenChat, writeFrontChat } from './front-chat';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { ensureSpotlightIndexed } from './spotlight';
 import { APP_NAME } from './app-id';
 import {
@@ -96,7 +96,6 @@ import {
   shouldRetryLoad,
   type LoadFailure,
 } from './load-diagnostic';
-import { readHostLink, serverLostText, watchServerLink } from './server-watch';
 import {
   ensureHostAnswering,
   hostProcess,
@@ -112,8 +111,14 @@ import { KOKORO_WARM_INTERVAL_MS, LocalTtsController, SherpaKokoroEngine } from 
 import { SystemPresence } from './system-presence';
 import { loadFirstRun, type SetupChoice } from './first-run-api';
 import { NotificationsMaster } from './notificationsMaster';
-import { toastSound, type NotifyPriority } from './toastSound';
-import { RING_REPEAT_MS, TimerRinger, type RingingTimer } from './timer-ring';
+import {
+  soundFile,
+  soundPlayer,
+  toastSound,
+  type NotifyPriority,
+  type ToastSoundName,
+} from './toastSound';
+import { RING_REPEAT_MS, TimerRinger, TimerSounds, type RingingTimer } from './timer-ring';
 import {
   MeetingDetector,
   SystemAudio,
@@ -286,7 +291,6 @@ export interface DesktopEvent {
     | 'meeting:detection-unsupported'
     | 'meeting:prompt-shown'
     | 'meeting:auto-ended'
-    | 'server-watch:error'
     | 'host-watchdog:state'
     | 'host-watchdog:error'
     | 'notification:sound-error';
@@ -592,6 +596,11 @@ export function createMainWindow(): BrowserWindow {
 
   attachWindowLinkPolicy(win);
 
+  // A window on screen rings a timer from the page, so the shell's own timer
+  // sound stops the moment it comes forward: one ring is never heard twice.
+  win.on('show', silenceTimerSounds);
+  win.on('focus', silenceTimerSounds);
+
   // Register as THE singleton main window. Without this, getMainWindow()
   // stays null after a direct createMainWindow() call, and every guarded site
   // (`if (!mainWindow) mainWindow = createMainWindow()` — notification click,
@@ -700,41 +709,6 @@ function showTrayPopover(): void {
   sendPopoverVisibility(true);
 }
 
-/** spec/12 § Server lost: surface a host that has been without its server for a minute. */
-function startServerLostWatch(): void {
-  const patchHome = join(app.getPath('home'), '.patch');
-  let lastError = '';
-  watchServerLink({
-    // Only a Mac that runs a host has a link to watch.
-    read: async () => {
-      if (!localHostStatus(app.getPath('home')).installed) {
-        return { online: true, offlineSince: null };
-      }
-      return readHostLink(patchHome);
-    },
-    onLost: (sinceMs) => {
-      const text = serverLostText(sinceMs);
-      tray?.setToolTip(`Patch: server unreachable`);
-      if (!serverLostNotified) {
-        serverLostNotified = true;
-        if (!notificationsMaster().isOff()) {
-          new Notification({ title: 'Patch server unreachable', body: text }).show();
-        }
-      }
-    },
-    onRestored: () => {
-      serverLostNotified = false;
-      tray?.setToolTip('Patch');
-    },
-    onError: (e) => {
-      if (e.message === lastError) return;
-      lastError = e.message;
-      logDesktopEvent({ type: 'server-watch:error', payload: { message: e.message } });
-    },
-  });
-}
-let serverLostNotified = false;
-
 /** Tell the windows whether this Mac's host answers; restarting it is the person's click. */
 function startHostWatchdog(): void {
   if (process.platform !== 'darwin') return;
@@ -780,6 +754,7 @@ function notificationsMaster(): NotificationsMaster {
       join(app.getPath('userData'), 'notifications.json'),
     );
     notificationsMasterInstance.onChange((off) => {
+      if (off) silenceTimerSounds();
       refreshTrayMenu();
       for (const w of BrowserWindow.getAllWindows()) {
         if (!w.isDestroyed()) w.webContents.send('patch:notifications-off:changed', off);
@@ -1163,8 +1138,9 @@ function showMeetingToast(phase: 'started', appName: string): void {
   const n = new Notification({
     title: `Meeting started — ${appName}`,
     body: 'Click to start a Patch meeting',
-    ...toastSound('normal'),
+    silent: true,
   });
+  playToastSound('normal');
   n.on('click', () => {
     logDesktopEvent({ type: 'notification:click', payload: { kind: `meeting-${phase}` } });
     if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createMainWindow();
@@ -1332,6 +1308,36 @@ function registerGlobalHotkeys(): void {
  * SPA proxies those through the preload bridge.
  */
 let lastNotification: Notification | null = null;
+
+/**
+ * Play one of Patch's notification sounds (build/sounds) from the main process.
+ * A sound that cannot play is logged as `notification:sound-error`, never
+ * swapped for another. Returns the player, so a ringing timer can be silenced.
+ */
+function playToastSound(name: ToastSoundName): ChildProcess | undefined {
+  try {
+    const file = soundFile(name, {
+      packaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      devDir: __dirname,
+    });
+    const { cmd, args } = soundPlayer(process.platform, file);
+    const player = spawn(cmd, args, { stdio: 'ignore' });
+    player.on('error', (err) =>
+      logDesktopEvent({
+        type: 'notification:sound-error',
+        payload: { sound: name, error: err.message },
+      }),
+    );
+    return player;
+  } catch (err) {
+    logDesktopEvent({
+      type: 'notification:sound-error',
+      payload: { sound: name, error: (err as Error).message },
+    });
+    return undefined;
+  }
+}
 const liveToasts = new Set<Notification>();
 
 /** The most recently shown native notification (test/smoke introspection). */
@@ -1364,25 +1370,16 @@ function showNativeNotification(opts: {
   // The master switch is off: raise nothing (the renderer's bell still has it).
   if (notificationsMaster().isOff()) return;
   const extras = buildNotificationExtras(opts.actions, process.platform);
-  const { silent, sound } = toastSound(opts.priority, opts.kind);
+  // Every toast is silent: Patch plays its own sound beside it (spec/09 §
+  // Notification sounds), heard even when Notification Centre mutes the toast.
   const n = new Notification({
     title: opts.title,
     body: opts.body,
-    silent,
-    ...(sound ? { sound } : {}),
+    silent: true,
     ...extras,
   });
-  // The toast's own sound depends on the user's macOS Notification Centre
-  // settings and is silently dropped when they mute it; an urgent one or a
-  // question must be heard, so play the system sound directly as well.
-  if (sound && process.platform === 'darwin') {
-    const player = spawn('afplay', [`/System/Library/Sounds/${sound}.aiff`], {
-      stdio: 'ignore',
-    });
-    player.on('error', (err) =>
-      logDesktopEvent({ type: 'notification:sound-error', payload: { error: err.message } }),
-    );
-  }
+  const sound = toastSound(opts.priority, opts.kind);
+  if (sound) playToastSound(sound);
   n.on('click', () => {
     logDesktopEvent({
       type: 'notification:click',
@@ -1439,12 +1436,19 @@ function showNativeNotification(opts: {
 /**
  * A ringing timer with the window hidden (spec/16 § Timers and alarms): the
  * page's own timers are throttled there, so the ring is raised from here as a
- * native notification with the urgent sound and a Stop button (macOS), raised
- * again every few seconds until the timer stops. The renderer forwards every
+ * native notification with the timer sound and a Stop button (macOS), raised
+ * again every few seconds until the timer stops. The timer's file rings for
+ * about as long as the gap, so the alarm sounds the whole time; stopping the
+ * timer stops the sound. The renderer forwards every
  * `timers.changed` (`patch:timers`); Stop goes back to it (`patch:timer-stop`)
  * because it owns the credential to cancel the timer on the server.
  */
 const timerToasts = new Map<string, Notification>();
+const timerSounds = new TimerSounds();
+/** Stop every timer sound the shell is playing (window forward, notifications off, quitting). */
+function silenceTimerSounds(): void {
+  timerSounds.silenceAll();
+}
 const timerRinger = new TimerRinger({
   windowVisible: () =>
     mainWindow !== null &&
@@ -1452,12 +1456,13 @@ const timerRinger = new TimerRinger({
     mainWindow.isVisible() &&
     !mainWindow.isMinimized(),
   show: ({ id, title, body }) => {
+    timerSounds.silence(id);
     if (notificationsMaster().isOff()) return;
     timerToasts.get(id)?.close();
     const n = new Notification({
       title,
       body,
-      ...toastSound('urgent'),
+      silent: true,
       ...(process.platform === 'darwin'
         ? { actions: [{ type: 'button' as const, text: 'Stop' }] }
         : {}),
@@ -1474,8 +1479,10 @@ const timerRinger = new TimerRinger({
     });
     timerToasts.set(id, n);
     n.show();
+    timerSounds.play(id, () => playToastSound('timer'));
   },
   withdraw: (id) => {
+    timerSounds.silence(id);
     timerToasts.get(id)?.close();
     timerToasts.delete(id);
   },
@@ -2496,7 +2503,6 @@ export function bootstrap(): void {
     }
     registerIpc();
     startMeetingDetection();
-    startServerLostWatch();
     startHostWatchdog();
     registerSystemIpc();
     startUpdater({
@@ -2513,6 +2519,8 @@ export function bootstrap(): void {
 
   app.on('before-quit', () => {
     (app as unknown as { isQuitting: boolean }).isQuitting = true;
+    // A timer's sound is a separate process: it would ring on after Patch has gone.
+    silenceTimerSounds();
   });
 
   app.on('will-quit', (e) => {

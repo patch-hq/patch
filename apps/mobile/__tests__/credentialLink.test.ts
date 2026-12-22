@@ -14,7 +14,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { loadCredential, saveCredential } from '../src/lib/credential';
 import { clearRoute, getRoute, setRoute } from '../src/config';
-import { LINK_CHECK_TIMEOUT_MS, openCredentialLink } from '../src/lib/credentialLink';
+import {
+  LINK_CHECK_TIMEOUT_MS,
+  openCredentialLink,
+  parseCredentialLink,
+} from '../src/lib/credentialLink';
 import { useUiStore } from '../src/stores/uiStore';
 import { resetWs } from '../src/api/ws';
 import { createMobileConnection } from '../src/connection';
@@ -175,15 +179,9 @@ describe('credential link', () => {
     expect(loadCredential()).toBeNull();
   });
 
-  it('older links that put something else, or nothing, before the query still pair', async () => {
-    for (const url of [
-      'patch://x?credential=old.one&server=https%3A%2F%2Fs.test',
-      'patch://?credential=old.two&server=https%3A%2F%2Fs.test',
-    ]) {
-      expect(redirectSystemPath({ path: url, initial: true })).toBe('/');
-      await serverAnswers([{ type: 'auth.ok' }]);
-      expect(loadCredential()).toBe(url.includes('old.one') ? 'old.one' : 'old.two');
-    }
+  it('a link whose host is not pair is not a credential link', () => {
+    for (const url of ['patch://x?credential=a.b.c', 'patch://?credential=a.b.c'])
+      expect(parseCredentialLink(url)).toBeNull();
   });
 
   it('a link that names no server is checked against the server the phone already uses', async () => {

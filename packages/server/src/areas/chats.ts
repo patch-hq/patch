@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { BuildOptions } from '../app.js';
 import { createHostBlobRelay, registerBlobRoutes } from '../blob-routes.js';
 import { registerContextRoutes } from '../context-routes.js';
+import type { ChatMove } from '../chat-rehome.js';
 import { registerChatContinueRoutes } from '../chat-continue-routes.js';
 import { registerChatQueryRoutes } from '../chat-query-routes.js';
 import { registerChatRoutes } from '../chat-routes/index.js';
@@ -28,9 +29,10 @@ export function buildChatsArea(
     settings: SharedSettingsService;
     drafts: DraftsArea;
     artifacts: ArtifactsArea;
+    rehome: (move: ChatMove) => Promise<void>;
   },
 ): void {
-  const { log, registry, accountDir, idGenerator, chatState, hostLink } = core;
+  const { log, registry, idGenerator, chatState, hostLink } = core;
   const { hub, serverQueue, settings, drafts, artifacts } = deps;
   const dropHeld = (chatId: string): void => serverQueue.clear(chatId);
   registerChatRoutes(app, {
@@ -46,6 +48,7 @@ export function buildChatsArea(
     composerAttachments: drafts.composerAttachments,
     attachmentsDir: drafts.attachmentsDir,
     dropHeld,
+    rehome: deps.rehome,
     idGenerator,
     accountReport: (hostId, backendId) => hub.accountReport(hostId, backendId),
     broadcastChatState: (event) => hub.broadcastChatState(event),
@@ -106,7 +109,6 @@ export function buildChatsArea(
   // Provider switch, move, and a session that is gone.
   registerChatContinueRoutes(app, {
     logger: log.child({ component: 'chat-continue-routes' }),
-    accountDir,
     registry,
     hostLink,
     roster: core.store.roster,

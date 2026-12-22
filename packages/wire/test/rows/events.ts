@@ -68,6 +68,7 @@ export const offline = (seq: number, hostName: string, from: number, to: number)
     role: 'system',
     content: '',
     hostOffline: { hostName, from, to },
+    line: { type: 'host_offline', hostName, from, to },
   });
 export const handoff = (seq: number, rowSeq: number, answerSeqs: number[]): WireEvent =>
   ev({

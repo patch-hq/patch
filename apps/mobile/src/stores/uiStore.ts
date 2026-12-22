@@ -9,42 +9,6 @@ import {
   type ErrorTitle,
   type ToastCondition,
 } from '@patch/wire';
-import {
-  CHAT_STATE_FILTERS,
-  DEFAULT_SIDEBAR_GROUPING,
-  SIDEBAR_GROUPINGS,
-  type ChatStateFilter,
-  type SidebarGrouping,
-} from '@patch/client';
-import { store } from '../lib/credential';
-
-// The Chats tab's view dropdown (spec/15 § Chats tab) drives both of these.
-// Persisted in MMKV — the same store `batchStore`'s own `mode` already uses
-// (apps/mobile/src/stores/batchStore.ts) — so picking Unread/Working/Waiting
-// on you/Failed is a standing choice, remembered the same way Batch already is.
-const ATTENTION_ONLY_KEY = 'patch.sidebar.attentionOnly';
-const STATE_FILTER_KEY = 'patch.sidebar.stateFilter';
-
-const GROUPING_KEY = 'patch.sidebar.grouping';
-
-function loadGrouping(): SidebarGrouping {
-  const raw = store().getString(GROUPING_KEY);
-  // Missing or garbled is a first run, not a swallowed error.
-  return SIDEBAR_GROUPINGS.some((o) => o.value === raw)
-    ? (raw as SidebarGrouping)
-    : DEFAULT_SIDEBAR_GROUPING;
-}
-
-function loadAttentionOnly(): boolean {
-  return store().getBoolean(ATTENTION_ONLY_KEY) ?? false;
-}
-
-function loadStateFilter(): ChatStateFilter {
-  const raw = store().getString(STATE_FILTER_KEY);
-  // A missing or garbled value is a legitimate first run — not a swallowed
-  // error — and falls back to 'all'.
-  return CHAT_STATE_FILTERS.includes(raw as ChatStateFilter) ? (raw as ChatStateFilter) : 'all';
-}
 
 /** What can ride with an error title: the raw message, or a named next step. */
 export interface PushErrorOptions {
@@ -91,22 +55,12 @@ interface UiState {
   /** Conditions raised through `pushError` and not yet ended. */
   conditions: ToastCondition[];
   /**
-   * The Chats tab view dropdown's Unread option (spec/15 § Needs attention). Off by default; persisted.
-   */
-  attentionOnly: boolean;
-  /**
-   * The Chats tab view dropdown's Working/Waiting on you/Failed options
-   * (`'all'` — the default — filters
-   * nothing. Persisted.
-   */
-  stateFilter: ChatStateFilter;
-  /**
    * The chat whose task bar the ⋯ menu's "Add tasks" summoned (a chat with no
    * list shows no bar), or null. Cleared when that bar is collapsed empty.
    */
   taskAddChatId: string | null;
   setTaskAddChatId(chatId: string | null): void;
-  /** The "What the agent received" sheet: the chat, and the record `seq` it was opened at (a goal row's ruling). */
+  /** The "What the agent received" sheet: the chat, and the record `seq` it was opened at. */
   contextSheet: { chatId: string; seq?: number } | null;
   openContextSheet(target: { chatId: string; seq?: number } | null): void;
   /** An error toast: a title and an optional detail line. Stays until dismissed. */
@@ -122,11 +76,6 @@ interface UiState {
   dismissError(id: number): void;
   /** The condition is over: forget it and take its toast down. */
   endCondition(condition: ToastCondition): void;
-  setAttentionOnly(v: boolean): void;
-  setStateFilter(v: ChatStateFilter): void;
-  /** How the Chats tab groups its active chats: by project or by status. */
-  grouping: SidebarGrouping;
-  setGrouping(v: SidebarGrouping): void;
 }
 
 let _id = 0;
@@ -141,21 +90,6 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
   setTaskAddChatId(chatId) {
     set({ taskAddChatId: chatId });
-  },
-  attentionOnly: loadAttentionOnly(),
-  stateFilter: loadStateFilter(),
-  grouping: loadGrouping(),
-  setAttentionOnly(v) {
-    store().set(ATTENTION_ONLY_KEY, v);
-    set({ attentionOnly: v });
-  },
-  setStateFilter(v) {
-    store().set(STATE_FILTER_KEY, v);
-    set({ stateFilter: v });
-  },
-  setGrouping(v) {
-    store().set(GROUPING_KEY, v);
-    set({ grouping: v });
   },
   pushError(errorTitle, opts) {
     const msg = errorTitle.text;

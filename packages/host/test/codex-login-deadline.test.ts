@@ -3,6 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CODEX_LOGIN_DEADLINE_MS, CodexAccounts } from '../src/codexAccounts.js';
+import { AccountLedger } from '../src/accounts/ledger.js';
 
 // A stand-in `codex app-server --stdio`: device-code sign-in that the "user"
 // approves FAKE_CODEX_APPROVE_MS after it starts.
@@ -51,6 +52,7 @@ describe('ChatGPT device-code sign-in deadline', () => {
     writeFileSync(executable, FAKE_CODEX);
     chmodSync(executable, 0o755);
     return new CodexAccounts({
+      ledger: new AccountLedger(),
       root: join(dir, 'openai'),
       hostId: 'd1',
       onChange: () => {},

@@ -1,5 +1,4 @@
-// A note row links to the prompt it is, and a goal check carries ONE link, "What the judge
-// received", which opens the context sheet at that ruling.
+// A note row links to the prompt it is.
 
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -17,16 +16,6 @@ const entryOf = (line: DescribableLine, seq = 7): ChatEventEntry =>
   ({ key: 'e1', seq, kind: 'line', line }) as unknown as ChatEventEntry;
 const show = (line: DescribableLine, seq?: number) =>
   renderRN(<LineRow entry={entryOf(line, seq)} line={line} chatId="c1" />);
-const goal = (kind: string): DescribableLine =>
-  ({
-    type: 'goal',
-    kind,
-    index: 0,
-    title: 'Ship it',
-    done: 1,
-    total: 3,
-  }) as unknown as DescribableLine;
-
 beforeEach(() => {
   __resetRouterMock();
   useUiStore.setState({ contextSheet: null });

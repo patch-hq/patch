@@ -8,7 +8,14 @@
 // hear it.
 
 import { lastFailure } from './helpers/errorTitle';
-import { usePresenceStore, type HostPresence } from '@patch/client';
+import {
+  usePresenceStore,
+  useChatStore,
+  type ChatRow,
+  type HostPresence,
+  sinceLabel,
+  platformLabel,
+} from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { act, type ReactTestRenderer } from 'react-test-renderer';
@@ -22,7 +29,7 @@ import {
   actAsync,
   flush,
 } from './testUtils/render';
-import { hostSubtitle, platformLabel, sinceLabel } from '../src/lib/hostLabels';
+import { hostSubtitle } from '../src/lib/hostLabels';
 import { api, ApiError } from '../src/api/rest';
 import { __getLastAlert, __clearLastAlert } from './stubs/react-native';
 import { reportHost, resetHosts, putSettings, currentSettings } from './testUtils/settingsFixtures';
@@ -60,7 +67,6 @@ vi.mock('../src/api/rest', () => {
       hostInstallCommand: vi.fn(),
       hostPairStart: vi.fn(),
       removeHost: vi.fn(),
-      managerHome: vi.fn(),
       addAccount: vi.fn(async () => SHARED),
     },
   };
@@ -147,7 +153,7 @@ describe('mobile Settings → Hosts → the list', () => {
 
   it('subtitles a row with platform, and online or since when it has been offline', () => {
     reportHost('mac', { hostName: 'mac', platform: 'darwin' });
-    reportHost('box', { hostName: 'box', platform: 'linux', runsManager: true }, false);
+    reportHost('box', { hostName: 'box', platform: 'linux' }, false);
     usePresenceStore.setState((s) => ({
       hosts: { ...s.hosts, box: { ...s.hosts.box!, lastSeenAt: Date.now() - 3 * HOUR } },
     }));
@@ -615,12 +621,17 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     });
   });
 
+  function managerOn(hostId: string): void {
+    useChatStore.setState({
+      chats: { thread_manager: { chatId: 'thread_manager', hostId, folder: '/m' } as ChatRow },
+    });
+  }
+
   describe('Remove this host', () => {
     beforeEach(() => {
       reportHost('h1', { hostName: 'laptop' });
       reportHost('h2', { hostName: 'other' });
-      // h2 is the Manager's home, so removing h1 is plain.
-      vi.mocked(api.managerHome).mockResolvedValue({ hostId: 'h2' });
+      managerOn('h2');
     });
 
     async function askToRemove(r: ReactTestRenderer): Promise<void> {
@@ -705,9 +716,8 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       expect(lastFailure()?.message).toBe('Network request failed');
     });
 
-    // spec/06 § Changing home: the Manager never moves by itself.
     it('the Manager home is not removed: it asks for a new home first', async () => {
-      vi.mocked(api.managerHome).mockResolvedValue({ hostId: 'h1' });
+      managerOn('h1');
       const r = render(openHost('h1'));
       await askToRemove(r);
       await flush();
@@ -729,7 +739,6 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       const r = render(openHost('h1'));
       await askToRemove(r);
       expect(__getLastAlert()?.title).toBe('Remove laptop?');
-      expect(api.managerHome).not.toHaveBeenCalled();
     });
   });
 });

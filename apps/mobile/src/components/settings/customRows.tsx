@@ -22,8 +22,7 @@ import { HooksList } from './HooksSection';
 import { IssueReporting } from './IssueReporting';
 import { HostAdd, HostsList } from './HostsSection';
 import { IdentityCloudflare, IdentityStatus } from './AgentIdentitySection';
-import { ManagerFinishedStatus, ManagerSession } from './ManagerRows';
-import { ManagerHome } from './ManagerHomeSection';
+import { ManagerFinishedStatus, ManagerAuto, ManagerHome, ManagerSession } from './ManagerRows';
 import { McpBuiltin, McpServers } from './McpSection';
 import { MeetingEngineKeys } from './MeetingEngineKeys';
 import { MemoriesBrowser } from './MemoriesSection';
@@ -84,6 +83,7 @@ export const CUSTOM_ROWS: { [K in PhoneCustomId]: React.ComponentType } = {
   'read-aloud-rate': ReadAloudSpeed,
   'memories-browser': MemoriesBrowser,
   'prompts-editor': PromptsEditor,
+  'manager-auto': ManagerAuto,
   'manager-home': ManagerHome,
   'manager-finished-status': ManagerFinishedStatus,
   'manager-session': ManagerSession,

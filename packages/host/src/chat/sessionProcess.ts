@@ -210,12 +210,9 @@ export async function readySession(
   const chatDir = chatDirOf(host.metaStore, chatId);
   if (sessionId !== undefined) {
     await traits.prepareSession({
-      chatId,
       folder: host.chatState.require(chatId).folder,
       chatDir,
       sessionId,
-      sessionStoreRoot: host.sessionStoreRoot,
-      logger: host.opts.logger,
     });
   }
   const configDir = traits.configDir(chatDir);

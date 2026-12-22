@@ -7,7 +7,6 @@ import {
   inboundOf,
   inboundSource,
   inboundSummary,
-  lineOf,
   rowsOf,
   type EntryRow,
 } from '../../src/rows/index.js';
@@ -24,6 +23,7 @@ const machine = (seq: number, content: string): WireEvent => ({
   content,
   seq,
   origin: 'machine',
+  line: { type: 'trigger', source: 'automated', detail: content, body: content },
 });
 
 const note = (seq: number, label: string, text: string): WireEvent => ({
@@ -120,6 +120,7 @@ describe('a batch of finished chats', () => {
         chatId: 'c1',
         role: 'system',
         content: 'something Patch said',
+        line: { type: 'notice', text: 'something Patch said' },
         seq: 1,
       },
       note(2, 'Finished · Fix the build', 'Last reply:\nGreen.'),
@@ -192,38 +193,5 @@ describe('a webhook delivery', () => {
     const i = inboundOf({ line: { ...plain, detail: 'x' } });
     expect(i).toMatchObject({ kind: 'automatic', what: 'Job fired' });
     expect(i).not.toHaveProperty('event');
-  });
-});
-
-describe('a webhook delivery stored before the line carried its event', () => {
-  const request = { payload: { subject: 'Hi' }, webhook: { id: 'a_phone', name: 'Phone' } };
-  const stored = (body: string) =>
-    lineOf({
-      type: 'chat.message',
-      chatId: 'c1',
-      role: 'user',
-      content: body,
-      seq: 1,
-      line: {
-        type: 'trigger',
-        source: 'job',
-        detail: 'Work on your own.',
-        webhook: { sender: 'Phone', line: 'Delivery updates' },
-        body,
-      },
-    });
-
-  it('is read from the request in its text', () => {
-    const body = `Work on your own.\n\nTrigger event:\n\`\`\`json\n${JSON.stringify(request, null, 2)}\n\`\`\``;
-    expect(inboundOf({ line: stored(body)! })).toMatchObject({
-      what: 'Delivery updates',
-      detail: 'Hi',
-      event: { sender: 'Phone', subject: 'Hi' },
-    });
-  });
-
-  it('keeps only the sender when the request was cut', () => {
-    const cut = 'x\n\nTrigger event:\n```json\n{"payload": {"a"';
-    expect(inboundOf({ line: stored(cut)! })).toMatchObject({ event: { sender: 'Phone' } });
   });
 });

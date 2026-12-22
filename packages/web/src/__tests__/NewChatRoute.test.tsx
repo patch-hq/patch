@@ -94,6 +94,7 @@ function makeRow(
     disabled: false,
     lastUpdated,
     lastUserActivity: lastUpdated,
+    lastActivityAt: lastUpdated,
     readSeq: -1,
     preview: null,
     goalSet: null,
@@ -163,6 +164,18 @@ function seedProjectFolders(projectFolders: string[]): void {
   });
 }
 
+let spawnedId = '';
+/** The server answering a spawn: it takes the id the device chose. */
+function spawned(init: RequestInit | undefined, folder: string): Response {
+  if (init?.method === 'POST' && typeof init.body === 'string') {
+    spawnedId = (JSON.parse(init.body) as { chatId: string }).chatId;
+  }
+  return new Response(JSON.stringify({ chatId: spawnedId, folder, status: 'pending' }), {
+    status: 202,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
 describe('/chats/new', () => {
   beforeEach(() => {
     usePreferencesStore.setState({
@@ -182,7 +195,7 @@ describe('/chats/new', () => {
     useChatStore.getState().show('c-up');
     useChatStore.getState().show('c-voice');
     useChatStore.getState().show('c-call');
-    useChatStore.getState().show('c-once');
+    useChatStore.getState().show(spawnedId);
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     useLayoutStore.setState(useLayoutStore.getInitialState(), true);
@@ -261,13 +274,7 @@ describe('/chats/new', () => {
   // as a live chat). A new chat has no session yet, so a click must CREATE
   // the chat in the chosen folder first, then run the action (create-then-act).
   it('header Editor action spawns the chat, navigates, and opens the file browser', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ chatId: 'c-act', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -282,20 +289,16 @@ describe('/chats/new', () => {
     fireEvent.click(screen.getByTestId('new-chat-action-editor'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled()); // chat was created before acting
     await waitFor(() =>
-      expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-act' })).toBeDefined(),
+      expect(
+        findTab(useLayoutStore.getState(), { kind: 'files', chatId: spawnedId }),
+      ).toBeDefined(),
     );
   });
 
   // Per-chat model picker (spec/13): the chosen model is forwarded on the
   // POST /api/chats spawn.
   it('spawns the chat with the selected model', async () => {
-    const fetchMock = vi.fn(
-      async (_url: string | URL, _init?: RequestInit) =>
-        new Response(JSON.stringify({ chatId: 'c-model', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
     const ws = { send } as unknown as Connection;
@@ -396,13 +399,7 @@ describe('/chats/new', () => {
   });
 
   it('spawns the chat then delivers the first message, and the tab becomes the chat in place', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ chatId: 'c-new', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
     const ws = { send } as unknown as Connection;
@@ -426,21 +423,25 @@ describe('/chats/new', () => {
     // The new-chat tab itself became the chat: one group, its workspace's subject, no history entry to go back to.
     const layout = useLayoutStore.getState();
     expect(groupsOf(layout.root)).toHaveLength(1);
-    expect(focusedTab(layout).ref).toEqual({ kind: 'chat', chatId: 'c-new' });
-    expect(focusedWorkspace(layout).subject).toEqual({ kind: 'chat', chatId: 'c-new' });
+    expect(focusedTab(layout).ref).toEqual({ kind: 'chat', chatId: spawnedId });
+    expect(focusedWorkspace(layout).subject).toEqual({ kind: 'chat', chatId: spawnedId });
     expect(layout.history.entries.filter((e) => e.ref.kind === 'chat')).toHaveLength(1);
     // Chat was created via REST, then the first turn was delivered over WS.
     expect(fetchMock).toHaveBeenCalled();
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'chat.input', chatId: 'c-new', message: 'first message' }),
+        expect.objectContaining({
+          type: 'chat.input',
+          chatId: spawnedId,
+          message: 'first message',
+        }),
       ),
     );
     // I1-d1: the seq-0 user message is rendered optimistically into the new
     // chat's timeline so the freshly-created transcript shows the user bubble
     // above the assistant reply (not only the assistant). The host never
     // echoes the user's own input live, so without this it would be invisible.
-    const timeline = useChatStore.getState().timelines['c-new'];
+    const timeline = useChatStore.getState().timelines[spawnedId];
     expect(timeline).toBeDefined();
     const userMsg = timeline?.find((e) => e.kind === 'message' && e.role === 'user');
     expect(userMsg?.content).toBe('first message');
@@ -459,16 +460,13 @@ describe('/chats/new', () => {
   // the fix must show the message in the REAL ChatRoute transcript almost
   // immediately, without waiting on that confirmation at all.
   it('shows the sent message in the new chat immediately, without waiting for the host to confirm the spawn', async () => {
-    const fetchMock = vi.fn(async (url: string | URL) =>
+    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) =>
       String(url).endsWith('/artifacts')
         ? new Response(JSON.stringify({ artifacts: [] }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           })
-        : new Response(JSON.stringify({ chatId: 'c-instant', folder: '~/x', status: 'pending' }), {
-            status: 202,
-            headers: { 'content-type': 'application/json' },
-          }),
+        : spawned(init, '~/x'),
     );
     vi.stubGlobal('fetch', fetchMock);
     // No `requestHistory` stub needed for the assertion to hold, but ChatRoute
@@ -509,16 +507,13 @@ describe('/chats/new', () => {
   // has spawned the chat, the setup "moves up" — the folder reads as the live
   // chat's title hover and the in-body setup row is gone.
   it('after the first message the folder moves up into the chat bar', async () => {
-    const fetchMock = vi.fn(async (url: string | URL) =>
+    const fetchMock = vi.fn(async (url: string | URL, init?: RequestInit) =>
       String(url).endsWith('/artifacts')
         ? new Response(JSON.stringify({ artifacts: [] }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
           })
-        : new Response(JSON.stringify({ chatId: 'c-up', folder: '~/x', status: 'pending' }), {
-            status: 202,
-            headers: { 'content-type': 'application/json' },
-          }),
+        : spawned(init, '~/x'),
     );
     vi.stubGlobal('fetch', fetchMock);
     const ws = { send: vi.fn(), requestHistory: vi.fn() } as unknown as Connection;
@@ -539,13 +534,7 @@ describe('/chats/new', () => {
   });
 
   it('the mic dictates in place: no voice note, no navigation, nothing sent', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ chatId: 'c-voice', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     usePresenceStore.getState().setConnection('connected');
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -566,13 +555,7 @@ describe('/chats/new', () => {
   });
 
   it('a call STARTS the chat: creates it, navigates into it, binds the call to the new chatId', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ chatId: 'c-call', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     usePresenceStore.getState().setConnection('connected');
     const opened: string[] = [];
@@ -592,9 +575,9 @@ describe('/chats/new', () => {
     fireEvent.click(screen.getByTestId('call-btn'));
 
     await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
-    await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('c-call'));
-    await waitFor(() => expect(opened).toEqual(['c-call']));
-    expect(useChatStore.getState().chats['c-call']?.folder).toBe('~/x');
+    await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe(spawnedId));
+    await waitFor(() => expect(opened).toEqual([spawnedId]));
+    expect(useChatStore.getState().chats[spawnedId]?.folder).toBe('~/x');
 
     endVoiceCall({ silent: true });
     host.mockRestore();
@@ -613,7 +596,7 @@ describe('/chats/new', () => {
       const u = String(url);
       if (u === '/api/chats' && init?.method === 'POST') {
         await spawnGate;
-        return json({ chatId: 'c-once', folder: '~/x', status: 'pending' }, 202);
+        return spawned(init, '~/x');
       }
       if (u.includes('/new-chat-drafts/') && u.includes('/attachment')) {
         return json({
@@ -673,16 +656,16 @@ describe('/chats/new', () => {
     const inputs = (): ChatInputEvent[] =>
       send.mock.calls.map((c) => c[0]).filter((e) => e.type === 'chat.input');
     await waitFor(() => expect(inputs()).toHaveLength(1));
-    outbox.ack('c-once', inputs()[0]!.localId);
+    outbox.ack(spawnedId, inputs()[0]!.localId);
     await waitFor(() => expect(inputs()).toHaveLength(2));
-    await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe('c-once'));
+    await waitFor(() => expect(useVoiceStore.getState().call?.chatId).toBe(spawnedId));
     const spawns = fetchMock.mock.calls.filter(
       (c) => String(c[0]) === '/api/chats' && (c[1] as RequestInit | undefined)?.method === 'POST',
     );
     expect(spawns).toHaveLength(1);
     expect(inputs().map((e) => [e.chatId, e.message])).toEqual([
-      ['c-once', 'one'],
-      ['c-once', 'two'],
+      [spawnedId, 'one'],
+      [spawnedId, 'two'],
     ]);
     expect(inputs()[0]!.attachments).toEqual([
       expect.objectContaining({ id: 'img1', kind: 'image' }),
@@ -697,13 +680,7 @@ describe('/chats/new', () => {
   it('a meeting STARTS the chat: creates it, navigates into it, starts the meeting on the new chatId', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ chatId: 'c-meet', folder: '~/x', status: 'pending' }), {
-            status: 202,
-            headers: { 'content-type': 'application/json' },
-          }),
-      ),
+      vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x')),
     );
     usePresenceStore.getState().setConnection('connected');
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -720,20 +697,14 @@ describe('/chats/new', () => {
     fireEvent.click(screen.getByTestId('meeting-btn'));
 
     await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
-    await waitFor(() => expect(startMeeting).toHaveBeenCalledWith('c-meet'));
-    expect(useChatStore.getState().chats['c-meet']?.folder).toBe('~/x');
+    await waitFor(() => expect(startMeeting).toHaveBeenCalledWith(spawnedId));
+    expect(useChatStore.getState().chats[spawnedId]?.folder).toBe('~/x');
   });
 
   it('a requested meeting (call toast) starts itself in a fresh chat once a folder is set', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ chatId: 'c-invite', folder: '~/x', status: 'pending' }), {
-            status: 202,
-            headers: { 'content-type': 'application/json' },
-          }),
-      ),
+      vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x')),
     );
     usePresenceStore.getState().setConnection('connected');
     useMeetingStore.getState().requestNewChatMeeting(true);
@@ -743,7 +714,7 @@ describe('/chats/new', () => {
         <NewChatTab start={{ folder: '~/x' }} />
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(startMeeting).toHaveBeenCalledWith('c-invite'));
+    await waitFor(() => expect(startMeeting).toHaveBeenCalledWith(spawnedId));
     expect(useMeetingStore.getState().newChatMeetingRequested).toBe(false);
   });
 
@@ -1375,12 +1346,8 @@ describe('/chats/new', () => {
         c2: makeRow('c2', '/srv/bravo', 200, 'd2'),
       },
     });
-    const fetchMock = vi.fn(
-      async (_path: string, _init?: RequestInit) =>
-        new Response(JSON.stringify({ chatId: 'c-new', folder: '/srv/bravo', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
+    const fetchMock = vi.fn(async (_path: string, init?: RequestInit) =>
+      spawned(init, '/srv/bravo'),
     );
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     renderPicker();
@@ -1717,7 +1684,7 @@ describe('/chats/new', () => {
     expect(bars[1]).toHaveStyle({ width: '100%' });
   });
 
-  it('fades a blocked account, lets a usable card be clicked to select it, and outlines the one that will be used', async () => {
+  it('fades a blocked account; the usage cards only display and the chat stays Automatic', async () => {
     setSharedAccounts({ claude: [{ connected: true }, { connected: true }, { connected: true }] });
     reportAccounts(
       'd1',
@@ -1741,20 +1708,18 @@ describe('/chats/new', () => {
     const card = (id: string): HTMLElement =>
       screen.getByTestId(`new-chat-usage-claude-code:${id}`);
     await screen.findByTestId('new-chat-usage');
-    // Auto: the strategy's pick (the host's active account) is the one outlined.
-    expect(card('c0').dataset.used).toBe('true');
-    expect(card('c1').dataset.used).toBe('false');
-    // Blocked: faded and not selectable.
     expect(card('c2').dataset.blocked).toBe('true');
     expect(card('c2').classList.contains('blocked')).toBe(true);
-    expect(card('c2').getAttribute('role')).toBeNull();
-    fireEvent.click(card('c2'));
-    expect(card('c0').dataset.used).toBe('true');
-    // Clicking a usable card selects it and moves the outline.
+    // Clicking a card pins nothing: Automatic stays chosen and says where it starts.
     fireEvent.click(card('c1'));
-    expect(card('c1').dataset.used).toBe('true');
-    expect(card('c0').dataset.used).toBe('false');
+    expect(screen.getByTestId('new-chat-account-auto').getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByTestId('new-chat-account-starts-on')).toHaveTextContent(
+      'Starts on Claude 0',
+    );
+    // Only an account chip pins.
+    fireEvent.click(screen.getByTestId('new-chat-account-c1'));
     expect(screen.getByTestId('new-chat-account-c1').getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByTestId('new-chat-account-starts-on')).toBeNull();
   });
 
   it('offers a Bedrock account only for its own host, with its spend on the usage card', async () => {
@@ -1802,7 +1767,7 @@ describe('/chats/new', () => {
     expect(screen.getByTestId('new-chat-usage-claude-code:b1-spend')).toHaveTextContent(
       '$18.42 of $100 this month · estimated',
     );
-    fireEvent.click(card);
+    fireEvent.click(screen.getByTestId('new-chat-account-b1'));
     expect(screen.getByTestId('new-chat-account-b1')).toHaveAttribute('aria-checked', 'true');
 
     // Back on d1 the Bedrock choice goes: it cannot run there.
@@ -1811,7 +1776,7 @@ describe('/chats/new', () => {
     expect(screen.getByTestId('new-chat-account-auto')).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('defaults to the account that is in credit when the first one is spent, and keeps a later choice', async () => {
+  it('starts Automatic even when an account is spent, and pins only when a chip is picked', async () => {
     setSharedAccounts({ claude: [{ connected: true }, { connected: true }] });
     reportAccounts('d1', [
       {
@@ -1822,20 +1787,16 @@ describe('/chats/new', () => {
           session: { status: 'rejected', utilization: 1, resetsAt: Date.now() + 3_600_000 },
         },
       },
-      {
-        id: 'c1',
-        label: 'Claude 1',
-        connected: true,
-        usage: { session: { status: 'allowed', utilization: 0.1 } },
-      },
+      { id: 'c1', label: 'Claude 1', connected: true },
     ]);
     stubPickerFetch({ folders: [] });
     renderPicker();
 
     await screen.findByTestId('new-chat-account');
-    await waitFor(() =>
-      expect(screen.getByTestId('new-chat-account-c1')).toHaveAttribute('aria-checked', 'true'),
-    );
+    expect(screen.getByTestId('new-chat-account-auto')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId('new-chat-account-c0')).toHaveTextContent('Claude 0 · back');
+    fireEvent.click(screen.getByTestId('new-chat-account-c1'));
+    expect(screen.getByTestId('new-chat-account-c1')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByTestId('new-chat-account-auto'));
     expect(screen.getByTestId('new-chat-account-auto')).toHaveAttribute('aria-checked', 'true');
   });
@@ -2146,10 +2107,7 @@ describe('/chats/new', () => {
     const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
       const u = String(url);
       if (u === '/api/chats' && init?.method === 'POST') {
-        return new Response(JSON.stringify({ chatId: 'c-att', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        });
+        return spawned(init, '~/x');
       }
       if (u.includes('/new-chat-drafts/') && u.includes('/attachment') && init?.method === 'POST') {
         return new Response(
@@ -2167,7 +2125,7 @@ describe('/chats/new', () => {
         );
       }
       if (u.includes('/new-chat-drafts/') && u.includes('/promote')) {
-        expect(JSON.parse(String(init?.body))).toEqual({ chatId: 'c-att' });
+        expect(JSON.parse(String(init?.body))).toEqual({ chatId: spawnedId });
         return new Response(
           JSON.stringify({
             ok: true,
@@ -2221,13 +2179,13 @@ describe('/chats/new', () => {
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
           type: 'chat.input',
-          chatId: 'c-att',
+          chatId: spawnedId,
           message: 'look at this',
           attachments: [expect.objectContaining({ id: 'att1', kind: 'file' })],
         }),
       ),
     );
-    const timeline = useChatStore.getState().timelines['c-att'];
+    const timeline = useChatStore.getState().timelines[spawnedId];
     const userMsg = timeline?.find((e) => e.kind === 'message' && e.role === 'user');
     expect(userMsg?.attachments?.[0]?.id).toBe('att1');
   });
@@ -2276,119 +2234,6 @@ describe('/chats/new', () => {
     expect(screen.queryByTestId('navigated')).not.toBeInTheDocument();
     // No chat input was delivered.
     expect(send).not.toHaveBeenCalled();
-  });
-
-  it('E1-d6: a refused spawn retracts the ghost row the fanned-out error drew', async () => {
-    // The host's refusal goes out as a chat-scoped `chat.error`, which the hub
-    // fans to every surface. A surface draws a row for any chatId it has not
-    // seen, so the refusal itself manufactures a nameless "New chat" row for a
-    // chat that does not exist and never will (it is absent from GET /api/chats).
-    // The POST's 400 names that id in `retractChatId`; the caller must drop it.
-    const ghostId = '01JGHOSTSPAWN0000000000000';
-    useChatStore.getState().applyEvent({
-      type: 'chat.error',
-      chatId: ghostId,
-      error: { code: 'no_model_catalogue', message: 'no model catalogue on d1' },
-      seq: -1,
-    });
-    expect(useChatStore.getState().chats[ghostId]).toBeDefined();
-
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(
-          JSON.stringify({
-            error: 'no_model_catalogue',
-            message: 'no model catalogue on d1',
-            retractChatId: ghostId,
-          }),
-          { status: 400, headers: { 'content-type': 'application/json' } },
-        ),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    const send = vi.fn();
-    const ws = { send } as unknown as Connection;
-
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab ws={ws}>
-          <ErrorToasts />
-        </NewChatTab>
-      </QueryClientProvider>,
-    );
-    openFolderPicker();
-    typeFolderPath('~/proj');
-    const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'my first message' } });
-    fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
-
-    // The failure is still surfaced (the retraction is not a way to hide it).
-    await waitFor(() => {
-      expect(screen.getByTestId('error-toasts')).toHaveTextContent(/no model catalogue/i);
-    });
-    // …and the row the refusal drew is gone, without a page reload.
-    await waitFor(() => expect(useChatStore.getState().chats[ghostId]).toBeUndefined());
-    expect(useChatStore.getState().timelines[ghostId]).toBeUndefined();
-
-    // A late duplicate of the same refusal cannot resurrect it.
-    act(() => {
-      useChatStore.getState().applyEvent({
-        type: 'chat.error',
-        chatId: ghostId,
-        error: { code: 'no_model_catalogue', message: 'no model catalogue on d1' },
-        seq: -1,
-      });
-    });
-    expect(useChatStore.getState().chats[ghostId]).toBeUndefined();
-    expect(screen.queryByTestId('navigated')).not.toBeInTheDocument();
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it('a refused first send stays as a failed draft with its message and error, and resends', async () => {
-    for (const id of [...useNewChatDraftStore.getState().order])
-      useNewChatDraftStore.getState().remove(id);
-    let creates = 0;
-    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      if (init?.method !== 'POST') {
-        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
-      }
-      creates += 1;
-      return creates === 1
-        ? new Response(
-            JSON.stringify({ error: 'no_model_catalogue', message: 'no model catalogue on d1' }),
-            { status: 400, headers: { 'content-type': 'application/json' } },
-          )
-        : new Response(JSON.stringify({ chatId: '01JRESENT00000000000000000' }), {
-            status: 202,
-            headers: { 'content-type': 'application/json' },
-          });
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const ws = { send: vi.fn() } as unknown as Connection;
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab ws={ws} />
-      </QueryClientProvider>,
-    );
-    openFolderPicker();
-    typeFolderPath('~/proj');
-    const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'a long first message' } });
-    fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
-
-    await waitFor(() => expect(screen.getByTestId('new-chat-failed')).toBeInTheDocument());
-    const kept = Object.values(useNewChatDraftStore.getState().drafts).filter((d) => d.failure);
-    expect(kept).toHaveLength(1);
-    expect(kept[0]!.text).toBe('a long first message');
-    expect(kept[0]!.failure!.detail).toMatch(/no_model_catalogue/);
-
-    fireEvent.click(screen.getByTestId('new-chat-resend'));
-    await waitFor(() => expect(screen.getByTestId('navigated')).toBeInTheDocument());
-    expect(creates).toBe(2);
-    expect(
-      Object.values(useNewChatDraftStore.getState().drafts).filter((d) => d.failure),
-    ).toHaveLength(0);
   });
 
   it('surfaces a plain Error message (not an ApiError) from a failed chat creation', async () => {
@@ -2566,70 +2411,6 @@ describe('/chats/new', () => {
     expect(chosenFolderLabel()).toBe('late-hydrated');
   });
 
-  it('a double-fire send while a chat creation is already in flight is a no-op the second time', async () => {
-    let resolveCreate: ((r: Response) => void) | undefined;
-    const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
-      const u = String(url);
-      if (u === '/api/chats' && init?.method === 'POST') {
-        return new Promise<Response>((resolve) => {
-          resolveCreate = resolve;
-        });
-      }
-      // Settings / folder-browse queries fired on mount / picker-open — not
-      // under test here, so resolve them with harmless empty bodies.
-      return new Response(JSON.stringify({}), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      });
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab />
-      </QueryClientProvider>,
-    );
-    openFolderPicker();
-    typeFolderPath('~/x');
-    const composer = screen.getByTestId('composer-input');
-    fireEvent.change(composer, { target: { value: 'hi' } });
-    // First submit kicks off createChatInFolder, which sets `submitting` and
-    // suspends on the still-pending POST /api/chats. (A second text submit
-    // can't re-trigger this: the composer clears its value synchronously on
-    // send, so a second Enter is a no-op at the composer level before it ever
-    // reaches handleSend. Pressing the mic instead calls
-    // handleStartVoiceNote → createChatInFolder directly, genuinely
-    // re-entering while the first call is still in flight.)
-    fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
-    const postCalls = () =>
-      fetchMock.mock.calls.filter(
-        (c) =>
-          String(c[0]) === '/api/chats' && (c[1] as RequestInit | undefined)?.method === 'POST',
-      ).length;
-    // The send first asks the host whether the typed folder exists.
-    await waitFor(() => expect(postCalls()).toBe(1));
-    const createCallsBefore = postCalls();
-    expect(createCallsBefore).toBe(1);
-    // A second, concurrent creation attempt while the first is still in
-    // flight must bail out via the `if (submitting) return null;` guard
-    // rather than double-firing a second POST.
-    fireEvent.mouseDown(screen.getByTestId('voice-note-btn'));
-    const createCallsAfter = fetchMock.mock.calls.filter(
-      (c) => String(c[0]) === '/api/chats' && (c[1] as RequestInit | undefined)?.method === 'POST',
-    ).length;
-    expect(createCallsAfter).toBe(1);
-
-    resolveCreate?.(
-      new Response(JSON.stringify({ chatId: 'c-race', folder: '~/x', status: 'pending' }), {
-        status: 202,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-    await waitFor(() => {
-      expect(useChatStore.getState().chats['c-race']).toBeDefined();
-    });
-  });
-
   it('keeps body.error as the toast detail when body.message is absent on a failed chat creation', async () => {
     const fetchMock = vi.fn(
       async () =>
@@ -2742,10 +2523,7 @@ describe('/chats/new', () => {
     const fetchMock = vi.fn(async (url: unknown, init?: RequestInit) => {
       const u = String(url);
       if (u === '/api/chats' && init?.method === 'POST') {
-        return new Response(
-          JSON.stringify({ chatId: 'c-pending', folder: '~/x', status: 'pending' }),
-          { status: 202, headers: { 'content-type': 'application/json' } },
-        );
+        return spawned(init, '~/x');
       }
       if (u.includes('/new-chat-drafts/') && u.includes('/attachment') && init?.method === 'POST') {
         await uploadGate;
@@ -2797,7 +2575,7 @@ describe('/chats/new', () => {
     const entry = () =>
       useChatStore
         .getState()
-        .timelines['c-pending']?.find((e) => e.role === 'user' && e.content === 'with a file');
+        .timelines[spawnedId]?.find((e) => e.role === 'user' && e.content === 'with a file');
     expect(entry()?.upload).toEqual({ done: 0, total: 1, failed: false });
     expect(entry()?.localAttachments).toEqual([{ name: 'a.txt', kind: 'file' }]);
 
@@ -2814,13 +2592,7 @@ describe('/chats/new', () => {
   });
 
   it('delivers the first message with no WS connected (ws=null) — delivery is just left pending', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response(JSON.stringify({ chatId: 'c-nows', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -2836,7 +2608,7 @@ describe('/chats/new', () => {
     await waitFor(() => {
       expect(screen.getByTestId('navigated')).toBeInTheDocument();
     });
-    expect(useChatStore.getState().timelines['c-nows']).toBeDefined();
+    expect(useChatStore.getState().timelines[spawnedId]).toBeDefined();
   });
 
   it('starting a voice note with no folder chosen does not create a chat or navigate', async () => {
@@ -2862,111 +2634,6 @@ describe('/chats/new', () => {
           String(c[0]) === '/api/chats' && (c[1] as RequestInit | undefined)?.method === 'POST',
       ),
     ).toBe(false);
-  });
-
-  // The host's own wording for a spawn it refused — written for whoever wrote
-  // the host, which is exactly why the surface must not repeat it verbatim.
-  const HOST_PARAGRAPH =
-    'host dev-daemon-1 has never read a model catalogue, so it has no last-used model; ' +
-    'name a model on the spawn or connect the backend credential on that host';
-
-  // ---- Zombie-chat guard: WS spawn failure after a 202 response ----
-  // When the server accepts the spawn HTTP request (202) but the host then
-  // emits chat.error over WS (e.g. no_model_catalogue, which arrives after the
-  // 5-second synchronous-error window), the web must NOT navigate into the
-  // half-baked chat. Instead it stays on /chats/new, shows the error inline,
-  // preserves the typed message, and leaves no orphan chat row in the store.
-
-  it('WS chat.error after 202 keeps user on /chats/new with message intact (no zombie row)', async () => {
-    // The server returns 202 (spawn accepted at HTTP level), but the host then
-    // emits chat.error over WS before the surface has navigated. This simulates
-    // the race where the host's no_model_catalogue rejection slipped past the
-    // server's 5-second synchronous-error window.
-    const ZOMBIE_CHAT_ID = 'c-zombie';
-
-    // Controlled fetch: resolves only after we call `letFetchComplete()`, so we
-    // can inject the WS error into chatStore BEFORE the surface acts on the 202.
-    let letFetchComplete!: () => void;
-    const fetchControlled = new Promise<Response>((resolve) => {
-      letFetchComplete = () =>
-        resolve(
-          new Response(
-            JSON.stringify({ chatId: ZOMBIE_CHAT_ID, folder: '~/x', status: 'pending' }),
-            { status: 202, headers: { 'content-type': 'application/json' } },
-          ),
-        );
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: unknown) =>
-        String(url) === '/api/chats' ? fetchControlled : new Response('{}', { status: 200 }),
-      ),
-    );
-    const send = vi.fn();
-    const ws = { send } as unknown as Connection;
-
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <NewChatTab ws={ws}>
-          <ErrorToasts />
-        </NewChatTab>
-      </QueryClientProvider>,
-    );
-    openFolderPicker();
-    typeFolderPath('~/x');
-    const composer = screen.getByTestId('composer-input') as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'my important message' } });
-
-    // Fire the send; handleSend is now suspended inside createChatInFolder
-    // awaiting the controlled fetch.
-    fireEvent.keyDown(composer, { key: 'Enter', metaKey: true });
-
-    // Inject the WS chat.error BEFORE the fetch resolves — simulating the
-    // host rejecting the spawn over WS while the HTTP response is in flight.
-    // In production this race occurs when no_model_catalogue fires before the
-    // server's 5-second window closes (or after it closes and the 202 lands).
-    act(() => {
-      useChatStore.getState().show(ZOMBIE_CHAT_ID);
-      useChatStore.getState().applyEvent({
-        type: 'chat.error',
-        chatId: ZOMBIE_CHAT_ID,
-        error: { code: 'no_model_catalogue', message: HOST_PARAGRAPH },
-        seq: -1,
-      });
-    });
-
-    // Now let the fetch resolve with 202. The surface will see the chatId and
-    // immediately check chatStore — the error is already there, so it aborts.
-    await act(async () => {
-      letFetchComplete();
-    });
-
-    // Must stay on /chats/new — no navigation to the zombie chat.
-    expect(screen.queryByTestId('navigated')).not.toBeInTheDocument();
-    expect(screen.getByTestId('new-chat-main')).toBeInTheDocument();
-
-    // The error is shown — once, as the toast (spec/12 § Principles), and as
-    // ONE plain sentence: the host's paragraph is replaced, not passed
-    // through, and its code never reaches the sentence either.
-    await waitFor(() => {
-      expect(document.querySelector('.toast .t-title')?.textContent).toBe('Choose a model');
-    });
-    const sentence = document.querySelector('.toast .t-title')?.textContent ?? '';
-    expect(sentence).not.toContain(HOST_PARAGRAPH);
-    expect(sentence).not.toContain('no_model_catalogue');
-    // Kept, not lost: code and the host's own wording are the detail line.
-    const detail = screen.getByTestId('toast-detail');
-    expect(detail).toHaveTextContent('no_model_catalogue');
-    expect(detail).toHaveTextContent(HOST_PARAGRAPH);
-    expect(screen.queryByTestId('new-chat-error')).not.toBeInTheDocument();
-
-    // The typed message survives (not discarded).
-    expect(composer.value).toBe('my important message');
-
-    // No orphan chat row left in the store from the zombie chatId.
-    expect(useChatStore.getState().chats[ZOMBIE_CHAT_ID]).toBeUndefined();
-    expect(useChatStore.getState().timelines[ZOMBIE_CHAT_ID]).toBeUndefined();
   });
 
   it('the folder browser "Up" button navigates back to the parent directory', async () => {
@@ -3069,7 +2736,7 @@ describe('/chats/new model defaulting', () => {
     useChatStore.getState().show('c-up');
     useChatStore.getState().show('c-voice');
     useChatStore.getState().show('c-call');
-    useChatStore.getState().show('c-once');
+    useChatStore.getState().show(spawnedId);
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
@@ -3128,13 +2795,7 @@ describe('/chats/new model defaulting', () => {
   });
 
   it('spawns with NO model when the user never picked one', async () => {
-    const fetchMock = vi.fn(
-      async (_url: string | URL, _init?: RequestInit) =>
-        new Response(JSON.stringify({ chatId: 'c-lu', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
     renderNewChat({ send } as unknown as Connection);
@@ -3156,13 +2817,7 @@ describe('/chats/new model defaulting', () => {
   });
 
   it('sends the model ONLY when the user explicitly picks one', async () => {
-    const fetchMock = vi.fn(
-      async (_url: string | URL, _init?: RequestInit) =>
-        new Response(JSON.stringify({ chatId: 'c-lu2', folder: '~/x', status: 'pending' }), {
-          status: 202,
-          headers: { 'content-type': 'application/json' },
-        }),
-    );
+    const fetchMock = vi.fn(async (_url: string | URL, init?: RequestInit) => spawned(init, '~/x'));
     vi.stubGlobal('fetch', fetchMock);
     const send = vi.fn();
     renderNewChat({ send } as unknown as Connection);
@@ -3200,7 +2855,7 @@ describe('/chats/new model picker treatment', () => {
     useChatStore.getState().show('c-up');
     useChatStore.getState().show('c-voice');
     useChatStore.getState().show('c-call');
-    useChatStore.getState().show('c-once');
+    useChatStore.getState().show(spawnedId);
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     localStorage.removeItem('patch.newChatDrafts.v1');
@@ -3312,7 +2967,7 @@ describe('/chats/new terminal', () => {
     useChatStore.getState().show('c-up');
     useChatStore.getState().show('c-voice');
     useChatStore.getState().show('c-call');
-    useChatStore.getState().show('c-once');
+    useChatStore.getState().show(spawnedId);
     useComposerAttachmentStore.getState()._reset();
     useUiStore.getState().clearToasts();
     localStorage.removeItem('patch.newChatDrafts.v1');
@@ -3348,7 +3003,7 @@ describe('/chats/new — opens on the last new chat', () => {
     useChatStore.getState().show('c-up');
     useChatStore.getState().show('c-voice');
     useChatStore.getState().show('c-call');
-    useChatStore.getState().show('c-once');
+    useChatStore.getState().show(spawnedId);
     useUiStore.getState().clearToasts();
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);

@@ -384,7 +384,6 @@ export async function makeWorld(opts: WorldOptions = {}): Promise<World> {
             updateAvailable: false,
             permissionModeDefault: 'default',
             permissionOverrides: 0,
-            runsManager: false,
             backends: [],
             components: [],
             voiceLocal: { whisper: false, parakeet: false, kokoro: false },

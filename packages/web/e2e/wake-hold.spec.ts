@@ -33,6 +33,7 @@ async function hold(page: Page, since: number | null): Promise<void> {
       chatStatus: { state: 'idle', since: 0 },
       folder: row.folder,
       lastUpdated: Date.now(),
+      lastActivityAt: Date.now(),
       permissionMode: 'bypassPermissions',
       waitingForWakeSince: s,
     });

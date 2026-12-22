@@ -1,16 +1,14 @@
-import { deriveBadge } from '@patch/wire';
+import { deriveBadge, type ListGrouping } from '@patch/wire';
 import type { ChatRow } from '../chat/row.js';
 
 /** How the sidebar's active chats are grouped: by project, by status, or under the user's tasks. */
-export type SidebarGrouping = 'project' | 'status' | 'tasks';
+export type SidebarGrouping = ListGrouping;
 
 export const SIDEBAR_GROUPINGS: ReadonlyArray<{ value: SidebarGrouping; label: string }> = [
   { value: 'project', label: 'Project' },
   { value: 'status', label: 'Status' },
   { value: 'tasks', label: 'Tasks' },
 ];
-
-export const DEFAULT_SIDEBAR_GROUPING: SidebarGrouping = 'project';
 
 /** One status heading in the by-status grouping. */
 export interface StatusGroup {
@@ -60,7 +58,7 @@ export function groupByStatus(rows: readonly ChatRow[]): StatusGroup[] {
  * An idle chat whose only background work is commands — no sub-agent among
  * them. It has said its piece, so it is Ready to review; a chat with an agent
  * still going is not. Needs a POSITIVE `runningAgents === 0`: unknown
- * (`null`/absent, an older host) stays Working rather than guessing.
+ * (`null`/absent) stays Working rather than guessing.
  */
 function commandsOnlyBackground(row: ChatRow): boolean {
   return deriveBadge(row) === 'background' && row.runningAgents === 0;
@@ -68,15 +66,6 @@ function commandsOnlyBackground(row: ChatRow): boolean {
 
 /** The states the sidebar can be filtered down to (spec/14 § Sidebar). */
 export type ChatStateFilter = 'all' | 'failed' | 'working' | 'waiting' | 'done';
-
-/** Every `ChatStateFilter` value — used to validate a persisted one on load. */
-export const CHAT_STATE_FILTERS: readonly ChatStateFilter[] = [
-  'all',
-  'failed',
-  'working',
-  'waiting',
-  'done',
-];
 
 /**
  * Does this row belong in the list under the chosen state filter?

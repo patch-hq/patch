@@ -64,7 +64,11 @@ export const changeKinds = {
     apply: (row) =>
       row.lastMessageSeq === undefined ? row : { ...row, readSeq: row.lastMessageSeq },
   }),
-  'chat.snooze': kind<{ chatId: string; snoozedUntil: number | null; setId?: string }>({
+  'chat.snooze': kind<{
+    chatId: string;
+    snoozedUntil: number | null;
+    setId?: string;
+  }>({
     lane: (b) => b.chatId,
     replaces: true,
     send: (b, signal) => api.snoozeChat(b.chatId, b.snoozedUntil, b.setId, signal),
@@ -97,6 +101,28 @@ export const changeKinds = {
   'job.patch': kind<{ id: string; body: object }>({
     lane: (b) => b.id,
     send: (b, signal) => api.patchJob(b.id, b.body, signal),
+  }),
+  'job.delete': kind<{ id: string }>({
+    lane: (b) => b.id,
+    send: (b, signal) => api.deleteJob(b.id, signal),
+  }),
+  /** A sequence's re-pointed steps, head outwards, then its removed ones: one change, so the order holds across jobs. */
+  'job.sequence': kind<{
+    head: string;
+    patches: { id: string; body: object }[];
+    deletes: string[];
+  }>({
+    lane: (b) => b.head,
+    send: async (b, signal) => {
+      for (const p of b.patches) await api.patchJob(p.id, p.body, signal);
+      for (const id of b.deletes) {
+        try {
+          await api.deleteJob(id, signal);
+        } catch (e) {
+          if ((e as { status?: number }).status !== 404) throw e;
+        }
+      }
+    },
   }),
   'pad.patch': kind<{
     id: string;

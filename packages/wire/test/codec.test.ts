@@ -145,6 +145,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     title: 'Bristol bus times',
     url: '/api/chats/c1/artifact/d41d8cd98f00b204e9800998ecf8427e',
     path: 'out/buses.html',
+    ref: { kind: 'artifact', chatId: 'c1', artifactId: 'd41d8cd98f00b204e9800998ecf8427e' },
     updatedAt: 1700000000,
     seq: 4,
   },
@@ -354,7 +355,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     updateAvailable: false,
     permissionModeDefault: 'bypassPermissions',
     defaultModel: 'claude-opus-5',
-    runsManager: true,
     backends: [{ id: 'claude-code', label: 'Claude Code', version: '2.1.220', state: 'present' }],
     components: [{ id: 'kokoro', label: 'Kokoro TTS', bytes: 340_000_000, state: 'not-installed' }],
     voiceLocal: { whisper: false, parakeet: false, kokoro: false },
@@ -387,7 +387,13 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     accountEmail: 'tom@anthropic.com',
   },
   'host.rename': { type: 'host.rename', hostId: 'host-a', hostName: 'hetzner' },
-  'host.set_manager': { type: 'host.set_manager', hostId: 'host-a' },
+  'chat.moved': {
+    type: 'chat.moved',
+    chatId: 'thread_manager',
+    toHostId: 'host-a',
+    nextSeq: 7,
+    folder: '/Users/tom/manager',
+  },
   'host.removed': { type: 'host.removed', hostId: 'host-a' },
   'signin.requested': { type: 'signin.requested', id: 'r1', label: 'Chrome on Mac', expiresAt: 1 },
   'signin.resolved': { type: 'signin.resolved', id: 'r1' },
@@ -579,12 +585,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     roots: ['/work/proj'],
     recent: [],
   },
-  'host.handoff': {
-    type: 'host.handoff',
-    hostId: 'host-a',
-    harnessMcpServers: [],
-    claudeSettingsJson: '{"model":"opus"}',
-  },
   'host.memory_sync': { type: 'host.memory_sync', hostId: 'host-a', since: 0, scope: 'account' },
   'host.memory_up': {
     type: 'host.memory_up',
@@ -657,6 +657,14 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'composer_draft.set': { type: 'composer_draft.set', chatId: 'c1', text: 'not sent yet' },
   'composer_draft.clear': { type: 'composer_draft.clear', chatId: 'c1' },
   'view_position.set': { type: 'view_position.set', page: 'chat', id: 'c1', seq: 12 },
+  'list_view.set': { type: 'list_view.set', filter: 'ready' },
+  'list_view.updated': {
+    type: 'list_view.updated',
+    filter: 'ready',
+    grouping: 'status',
+    chatSort: 'name',
+    groupSort: 'same-as-chats',
+  },
   'view_position.updated': {
     type: 'view_position.updated',
     page: 'chat',
@@ -853,7 +861,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     setId: 'set-1',
   },
   'chat.snooze_back_clear_request': { type: 'chat.snooze_back_clear_request', chatId: 'c1' },
-  'chat.ask_done_request': { type: 'chat.ask_done_request', chatId: 'c1' },
   'chat.delete_request': { type: 'chat.delete_request', chatId: 'c1', deleted: true },
   'chat.goal_request': {
     type: 'chat.goal_request',
@@ -1378,6 +1385,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
         title: 't',
         url: '/a',
         path: 'p',
+        ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a' },
         updatedAt: 1,
         seq: 4,
       },
@@ -1424,15 +1432,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'feed.follow': { type: 'feed.follow', follow: [{ chatId: 'c1', after: -1 }] },
   'feed.reset': { type: 'feed.reset', feedPos: 12 },
   'host.reconciled': { type: 'host.reconciled', hostId: 'd1' },
-  'host.manager_handover': {
-    type: 'host.manager_handover',
-    hostId: 'd1',
-    epoch: 2,
-    nextSeqs: { thread_manager: 7 },
-    fromHostName: 'Laptop',
-    toHostName: 'Server',
-    message: 'user: hello',
-  },
   'patch.skills.request': {
     type: 'patch.skills.request',
     requestId: 'sk1',
@@ -1530,21 +1529,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     sessionId: 'term-1',
     cols: 48,
     rows: 20,
-  },
-  'patch.link_summary.request': {
-    type: 'patch.link_summary.request',
-    requestId: 'ls1',
-    hostId: 'host-a',
-    prompt: 'Summarise it.',
-    url: 'https://example.com/a',
-    text: 'Page text.',
-  },
-  'patch.link_summary.response': {
-    type: 'patch.link_summary.response',
-    requestId: 'ls1',
-    hostId: 'host-a',
-    ok: true,
-    summary: 'A page.',
   },
   'patch.host_files.request': {
     type: 'patch.host_files.request',
@@ -1645,29 +1629,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ok: true,
     mime: 'audio/wav',
     data: 'UklGRg==',
-  },
-  'patch.chat_move.request': {
-    type: 'patch.chat_move.request',
-    requestId: 'cm1',
-    hostId: 'host-b',
-    chatId: 'c1',
-    op: 'import',
-    folder: '/home/tom/Unite',
-    bundle: {
-      chatId: 'c1',
-      sourceFolder: '/Users/tom/Unite',
-      files: [{ path: 'chat/meta.json', data: 'e30=' }],
-      attachments: {},
-    },
-  },
-  'patch.chat_move.response': {
-    type: 'patch.chat_move.response',
-    requestId: 'cm1',
-    hostId: 'host-b',
-    chatId: 'c1',
-    op: 'import',
-    ok: false,
-    error: { code: 'folder_not_found', message: '/home/tom/Unite is not a directory' },
   },
   'patch.aws_profile_check.request': {
     type: 'patch.aws_profile_check.request',
@@ -2292,15 +2253,14 @@ describe('codec', () => {
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
-  test('a chat.error outside any stream has no seq, and goes out as -1 for peers below protocol 14', () => {
+  test('a chat.error outside any stream carries no seq', () => {
     const ev: WireEvent = {
       type: 'chat.error',
       chatId: 'pending-spawn',
       error: { code: 'folder_not_found', message: 'folder does not exist: /tmp/nope' },
     };
-    expect(JSON.parse(encode(ev))).toMatchObject({ seq: -1 });
+    expect(JSON.parse(encode(ev))).not.toHaveProperty('seq');
     expect(decode(encode(ev))).toEqual(ev);
-    expect(decode(JSON.stringify({ ...ev, seq: -1 }))).toEqual(ev);
   });
 
   test('chat.message still rejects a seq of -1', () => {
@@ -2320,76 +2280,6 @@ describe('codec', () => {
       seq: -2,
     };
     expect(() => decode(JSON.stringify(tooNegative))).toThrow(WireDecodeError);
-  });
-
-  describe('chat.message systemContext (spec/02 § System-reminder disclosure)', () => {
-    test('round-trips a user turn carrying one captured reminder', () => {
-      const ev: WireEvent = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'carry on',
-        seq: 4,
-        systemContext: [
-          {
-            source: 'patch',
-            label: 'Turn interrupted by restart',
-            text: 'This turn was already running when the host restarted, so it was cut off partway through.',
-          },
-        ],
-      };
-      expect(decode(encode(ev))).toEqual(ev);
-    });
-
-    test('round-trips more than one captured reminder, in order', () => {
-      const ev: WireEvent = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'go',
-        seq: 5,
-        systemContext: [
-          { source: 'patch', label: 'Broadcast digest', text: 'Recent broadcasts…' },
-          { source: 'patch', label: 'Todo list updated', text: 'The user edited…' },
-        ],
-      };
-      const decoded = decode(encode(ev));
-      expect(decoded).toEqual(ev);
-      expect((decoded as typeof ev).systemContext?.map((i) => i.label)).toEqual([
-        'Broadcast digest',
-        'Todo list updated',
-      ]);
-    });
-
-    test('an older chat.message with no systemContext still decodes fine (additive/optional)', () => {
-      const raw = { type: 'chat.message', chatId: 'c1', role: 'user', content: 'hi', seq: 6 };
-      const decoded = decode(JSON.stringify(raw)) as WireEvent & { systemContext?: unknown };
-      expect(decoded.systemContext).toBeUndefined();
-    });
-
-    test('rejects an empty systemContext array rather than an omitted field', () => {
-      const bad = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'hi',
-        seq: 7,
-        systemContext: [],
-      };
-      expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-    });
-
-    test('rejects a systemContext item with an unrecognised source', () => {
-      const bad = {
-        type: 'chat.message',
-        chatId: 'c1',
-        role: 'user',
-        content: 'hi',
-        seq: 8,
-        systemContext: [{ source: 'made-up', label: 'x', text: 'y' }],
-      };
-      expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-    });
   });
 
   test('chat.history_request accepts after=-1 (holds nothing yet) and refuses -2', () => {
@@ -2662,15 +2552,6 @@ describe('codec', () => {
       chatId: 'c1',
       requestId: 'req-1',
       request: { tool: 'Bash', args: {} },
-    };
-    expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
-  });
-
-  test('decode throws on chat.error missing seq', () => {
-    const bad = {
-      type: 'chat.error',
-      chatId: 'c1',
-      error: { code: 'sdk_error', message: 'boom' },
     };
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });

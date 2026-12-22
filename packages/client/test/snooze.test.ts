@@ -154,13 +154,16 @@ describe('chooseSnooze', () => {
 });
 
 describe('snoozeDeps', () => {
-  it('sends the request through the shared api, and errors through the toast', async () => {
+  it('stores the snooze as a change, with or without a set id, and errors through the toast', async () => {
     const snoozeChat = vi.spyOn(api, 'snoozeChat').mockResolvedValue({} as never);
     toasts.reset();
     const surface = { toast: vi.fn(), leave: vi.fn() };
     const deps = snoozeDeps(surface);
-    await deps.request('c', 5, 's');
-    expect(snoozeChat).toHaveBeenCalledWith('c', 5, 's');
+    await deps.request('c1', 5, 's');
+    await deps.request('c2', null, undefined);
+    await vi.waitFor(() => expect(snoozeChat).toHaveBeenCalledTimes(2));
+    expect(snoozeChat).toHaveBeenCalledWith('c1', 5, 's', expect.anything());
+    expect(snoozeChat).toHaveBeenCalledWith('c2', null, undefined, expect.anything());
     expect(deps.toast).toBe(surface.toast);
     expect(deps.leave).toBe(surface.leave);
     deps.error('chooseTime' as never, 'why');

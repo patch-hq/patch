@@ -745,20 +745,20 @@ A paused call is not announced as live to other devices, and an agent's call rin
 
 The device plays each sound itself; none comes from the provider or costs anything. The sounds are defined once (`packages/web/src/lib/callSoundSynth.ts`): the web and desktop app play them from that definition, and the phone plays the same definitions rendered to files.
 
-| State                                                             | Sound                                                  |
-| ----------------------------------------------------------------- | ------------------------------------------------------ |
-| Connecting                                                        | A soft single-note pulse, repeating until connected    |
-| Connected                                                         | A short rising two-note                                |
-| Passed to agent                                                   | A single low tick                                      |
-| Reconnecting                                                      | A muted two-tone, like a line searching, every 5 s     |
-| Reconnected                                                       | The connected sound                                    |
-| Paused                                                            | Two soft descending notes                              |
-| Ended                                                             | A descending three-note                                |
-| Agent calling you                                                 | A rising three-note triplet, repeated while it rings   |
-| Agent working (direct calls only)                                 | Two quiet alternating notes, continuous while it works |
-| Switched over (provider session limit)                            | Two soft notes, a rising fourth                        |
-| Moved to another chat (direct call)                               | The connected sound, once the new chat's line is up    |
-| Failed (the call cannot go on, or a direct call cannot be placed) | A low falling triple                                   |
+| State                                                             | Sound                                                    |
+| ----------------------------------------------------------------- | -------------------------------------------------------- |
+| Connecting                                                        | A soft single-note pulse, repeating until connected      |
+| Connected                                                         | A short rising two-note                                  |
+| Passed to agent                                                   | A single low tick                                        |
+| Reconnecting                                                      | A muted two-tone, like a line searching, every 5 s       |
+| Reconnected                                                       | The connected sound                                      |
+| Paused                                                            | Two soft descending notes                                |
+| Ended                                                             | A descending three-note                                  |
+| Agent calling you                                                 | A rising four-note marimba roll, repeated while it rings |
+| Agent working (direct calls only)                                 | Two quiet alternating notes, continuous while it works   |
+| Switched over (provider session limit)                            | Two soft notes, a rising fourth                          |
+| Moved to another chat (direct call)                               | The connected sound, once the new chat's line is up      |
+| Failed (the call cannot go on, or a direct call cannot be placed) | A low falling triple                                     |
 
 The agent-working sound is the direct call's own, on every surface (web, desktop, phone): silence means the agent is waiting for the user to speak, the sound means it is doing something, and speech is neither. It plays while the chat's agent is running and the call is not speaking, whether or not it has said anything first, and it is off while the call speaks and on again after if the agent is still working. The call decides this from its own line (`agentWorkingSound`, `@patch/wire` direct-call-runtime) and tells the surface to start or stop the sound (`onWorkingSound`); a surface does not derive it from anything else it keeps about the call, and it ends with the call. Each change is written to the call's trace (`working sound on`/`off`) with the device's time, and so is each tool call and result the agent makes (`agent started Bash`, `agent finished Bash`), so a silent stretch can be laid against what the agent was doing.
 
