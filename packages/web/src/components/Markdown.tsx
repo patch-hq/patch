@@ -14,7 +14,7 @@ import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
 import { Check, Copy, X } from 'lucide-react';
-import { appLinkPath, ContentLink } from './ContentLink.js';
+import { appLinkPath, MessageLink } from './ContentLink.js';
 import { SkillRef, SKILL_HREF_PREFIX } from './SkillRef.js';
 import { ServerFile } from './ServerFile.js';
 
@@ -168,9 +168,9 @@ const components = {
     if (href?.startsWith('/') && !href.startsWith('//') && !appLinkPath(href))
       return <PathRef path={href}>{children as JSX.Element}</PathRef>;
     return (
-      <ContentLink href={href} {...props}>
+      <MessageLink href={href} {...props}>
         {children as JSX.Element}
-      </ContentLink>
+      </MessageLink>
     );
   },
   // An image may name a file this server keeps, which needs a link to load.

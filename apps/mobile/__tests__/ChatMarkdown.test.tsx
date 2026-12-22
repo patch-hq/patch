@@ -79,6 +79,27 @@ describe('ChatMarkdown — real output caching', () => {
   });
 });
 
+describe('ChatMarkdown — open-in-browser icon', () => {
+  it.each([
+    ['https://example.com', true],
+    ['mailto:a@b.c', false],
+    ['patch://chats/abc-123', false],
+  ])('a link to %s has the icon: %s', (href, expected) => {
+    renderRN(<ChatMarkdown content="x" color="#111" />);
+    const { rules, style } = __lastRenderer();
+    const { root } = renderRN(
+      rules['link']!(
+        { key: 'l', type: 'link', attributes: { href } } as never,
+        [<Text key="t">label</Text>],
+        [],
+        style as never,
+      ) as React.ReactElement,
+    );
+    expect(hasText(root, 'label')).toBe(true);
+    expect(root.findAll((n) => n.props.testID === 'link-external').length > 0).toBe(expected);
+  });
+});
+
 describe('ChatMarkdown — long-press a link copies it', () => {
   it('long-pressing an http link puts its URL on the clipboard', async () => {
     renderRN(<ChatMarkdown content="x" color="#111" />);
