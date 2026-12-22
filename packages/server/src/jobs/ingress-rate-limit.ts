@@ -27,6 +27,8 @@ export const INGRESS_RATE_LIMIT_WINDOW = '1 minute';
 
 export interface IngressRateLimitDeps {
   logger: Logger;
+  /** Whether an address by this id exists. */
+  isAddress: (addressId: string) => boolean;
 }
 
 function addressIdOf(req: FastifyRequest): string {
@@ -53,7 +55,11 @@ export function ingressRateLimit(deps: IngressRateLimitDeps): {
   return {
     max: INGRESS_RATE_LIMIT_MAX,
     timeWindow: INGRESS_RATE_LIMIT_WINDOW,
-    keyGenerator: (req) => `${addressIdOf(req)}|${limitKey(req.peer)}`,
+    // An id that names nothing is the caller's own invention, so all of them share one bucket.
+    keyGenerator: (req) => {
+      const id = addressIdOf(req);
+      return `${deps.isAddress(id) ? id : ''}|${limitKey(req.peer)}`;
+    },
     errorResponseBuilder: (req, context) => {
       const reason = `rate limited: more than ${INGRESS_RATE_LIMIT_MAX} inbound hits per ${INGRESS_RATE_LIMIT_WINDOW}, retry in ${context.after}`;
       deps.logger.warn(
