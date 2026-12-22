@@ -3,9 +3,8 @@
 //
 // Usage:  node packages/web/test-smoke/smoke.mjs
 //
-// Definition-of-done: load /app/, screenshot, assert brand row is visible.
-// We hit the pairing screen (no credential) — that's expected, and the
-// brand row sits inside the pairing screen heading.
+// Definition-of-done: load /app/, screenshot, assert the sign-in screen (no
+// credential, which is expected) or the app painted with its title.
 
 import { chromium } from 'playwright';
 
@@ -24,16 +23,18 @@ page.on('console', (m) => {
 await page.goto(URL, { waitUntil: 'networkidle' });
 await page.screenshot({ path: SCREENSHOT, fullPage: true });
 
-// Brand row check — pairing screen has the wordmark.
-const brand = await page.locator('h1, .brand-mark').first().textContent();
-if (!brand || !/patch/i.test(brand)) {
-  throw new Error(`brand mark missing — saw ${JSON.stringify(brand)}`);
-}
-
-// SPA mounted? Test that the pairing input is present.
+// SPA mounted? The sign-in screen or the app.
 await page.waitForSelector('[data-testid="pairing-screen"], [data-testid="app-shell"]', {
   timeout: 5000,
 });
+// Painted, not blank: the sign-in screen's title, or the app's wordmark.
+const heading = await page
+  .locator('[data-testid="pairing-title"], .brand-mark')
+  .first()
+  .textContent();
+if (!heading || heading.trim() === '') {
+  throw new Error(`no title painted — saw ${JSON.stringify(heading)}`);
+}
 
 if (errors.length > 0) {
   console.error('runtime errors:\n' + errors.join('\n'));

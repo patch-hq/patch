@@ -1,5 +1,5 @@
 import { type SignInContext } from '@patch/wire';
-import { request, requestUnrenewed } from '../request.js';
+import { ApiError, request, requestUnrenewed } from '../request.js';
 
 export const authApi = {
   me: () =>
@@ -77,4 +77,12 @@ export const authApi = {
       '/api/auth/pair/start',
       short ? { method: 'POST', body: { short: true } } : { method: 'POST' },
     ),
+};
+
+/** The sign-in approval's calls (`useSignInStore`'s `allow` / `deny` / `cancel` / `refresh`). */
+export const signInApi = {
+  signInPending: authApi.signInPending,
+  signInApprove: authApi.signInApprove,
+  signInDeny: authApi.signInDeny,
+  isGone: (e: unknown): boolean => e instanceof ApiError && e.status === 404,
 };

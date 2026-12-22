@@ -1,0 +1,83 @@
+// Two sign-ins stating the same device (spec/10 § Surface linking): the newer
+// one is kept, an older credential coming back never signs out the newer one,
+// and a local credential is not a device at all. Regression: a tool's local
+// credential, run inside the desktop app, stated the Mac's id and revoked the
+// desktop app's own sign-in.
+
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { generateUserKeypair } from '@patch/auth';
+import { Registry } from '../src/registry.js';
+
+describe('Registry.recordDevice', () => {
+  let dir: string;
+  let registry: Registry;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'patch-device-merge-'));
+    registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: generateUserKeypair(() => new Uint8Array(32).fill(7)) });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  const surface = (surfaceId: string, issuedAt: number, deviceId?: string) =>
+    registry.upsertSurface({
+      surfaceId,
+      surfaceKind: 'web',
+      label: surfaceId,
+      issuedAt,
+      ...(deviceId !== undefined ? { deviceId } : {}),
+    });
+  const revoked = (id: string) => registry.isRevoked(id);
+
+  it('a newer sign-in connecting revokes the older row for the same device', () => {
+    surface('old', 100, 'mac');
+    surface('new', 200);
+    expect(registry.recordDevice('new', 'mac', 'Mac')).toEqual({ merged: ['old'], newer: [] });
+    expect(revoked('old')).toBe(true);
+    expect(revoked('new')).toBe(false);
+  });
+
+  it('an older sign-in connecting leaves the newer row signed in', () => {
+    surface('new', 200, 'mac');
+    surface('old', 100);
+    expect(registry.recordDevice('old', 'mac', 'Mac')).toEqual({ merged: [], newer: ['new'] });
+    expect(revoked('new')).toBe(false);
+    expect(revoked('old')).toBe(false);
+  });
+
+  it('a local credential stating a device id revokes nothing and takes no device id', () => {
+    surface('desktop', 200, 'mac');
+    surface('local-mac-cli', 100);
+    expect(registry.recordDevice('local-mac-cli', 'mac', 'Mac')).toEqual({ merged: [], newer: [] });
+    expect(revoked('desktop')).toBe(false);
+    expect(registry.surfaceIdForDevice('mac')).toBe('desktop');
+  });
+
+  it('a local credential reissued later still revokes nothing', () => {
+    surface('desktop', 100, 'mac');
+    surface('local-agent', 300);
+    expect(registry.recordDevice('local-agent', 'mac', 'Mac').merged).toEqual([]);
+    expect(revoked('desktop')).toBe(false);
+  });
+
+  it('a device connecting never revokes a local credential that once stated its id', () => {
+    surface('local-mac-cli', 100, 'mac');
+    surface('desktop', 200);
+    expect(registry.recordDevice('desktop', 'mac', 'Mac')).toEqual({ merged: [], newer: [] });
+    expect(revoked('local-mac-cli')).toBe(false);
+  });
+
+  it('a sign-in for a device never reuses a local credential that once stated its id', () => {
+    surface('local-mac-cli', 100, 'mac');
+    expect(registry.surfaceIdForDevice('mac')).toBeUndefined();
+  });
+
+  it('a revoked row is not merged again', () => {
+    surface('gone', 50, 'mac');
+    registry.revoke('gone');
+    surface('new', 200);
+    expect(registry.recordDevice('new', 'mac', 'Mac').merged).not.toContain('gone');
+  });
+});

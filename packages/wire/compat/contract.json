@@ -4738,6 +4738,7 @@
     "signin.requested:label": {"kind":"string"},
     "signin.resolved:": {"kind":"event"},
     "signin.resolved:id": {"kind":"string"},
+    "signin.resolved:outcome": {"kind":"enum","values":["approved","denied","signed-in","expired","superseded"],"optional":true},
     "surface.backgrounded:": {"kind":"event"},
     "surface.foregrounded:": {"kind":"event"},
     "surface.heartbeat:": {"kind":"event"},
