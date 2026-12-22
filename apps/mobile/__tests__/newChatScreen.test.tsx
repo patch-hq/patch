@@ -423,12 +423,12 @@ describe('NewChat — setup quick picks', () => {
   // thing". The list dropped from under the header, where the chat kebab menu
   // opens, rather than over the composer the way the Permissions list right
   // below it does.
-  it('the model list opens at the pill, not at the screen edge', async () => {
+  it('the model list rises over the composer, not from under the header', async () => {
     const r = await renderReady();
     await press(r, 'composer-model-pill');
     const list = findHost(r.root, byTestId('model-picker-list'));
-    expect(list.props.style.left).toBe(16);
-    expect(list.props.style.right).toBeUndefined();
+    expect(list.props.style.bottom).toBeGreaterThan(0);
+    expect(list.props.style.top).toBeUndefined();
   });
 
   it('Recent leads with the last model the USER chose, not a newer job chat or thread', async () => {

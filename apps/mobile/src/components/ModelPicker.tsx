@@ -8,7 +8,7 @@
 import React from 'react';
 import { compactModelLabel } from '@patch/wire';
 import { useHostModels } from '@patch/client';
-import { useAnchor, usePopoverPlace } from '../lib/popoverPlace';
+import { usePopoverPlace } from '../lib/popoverPlace';
 import { ModelList } from './ModelList';
 import { ModelPill } from './ModelPill';
 import { Popover } from './ui/Popover';
@@ -39,8 +39,8 @@ export function ModelPicker({
   /** Fill the pill solid: a model has been chosen and it should read at a glance. */
   highlighted?: boolean;
 }): React.ReactElement {
-  const { beside } = usePopoverPlace();
-  const pill = useAnchor();
+  const { atEdge } = usePopoverPlace();
+  const [open, setOpen] = React.useState(false);
   const compact = variant === 'compact';
   const [wanted, setWanted] = React.useState(!compact);
   const catalog = useHostModels(wanted ? hostId : null);
@@ -59,7 +59,6 @@ export function ModelPicker({
   return (
     <>
       <ModelPill
-        ref={pill.ref}
         testID={testID}
         label={label}
         compact={compact}
@@ -68,15 +67,15 @@ export function ModelPicker({
         highlighted={highlighted}
         onPress={() => {
           setWanted(true);
-          pill.open();
+          setOpen(true);
         }}
       />
-      {pill.anchor === null ? null : (
+      {!open ? null : (
         <Popover
           testID="model-picker-list"
           name="ModelPicker"
-          onClose={pill.close}
-          place={beside(pill.anchor, 'auto', 360)}
+          onClose={() => setOpen(false)}
+          place={atEdge('bottom', 'full')}
           dismissLabel="Dismiss model list"
         >
           <ModelList
@@ -86,7 +85,7 @@ export function ModelPicker({
             selected={selected}
             {...(note === undefined ? {} : { note })}
             onPick={(id) => {
-              pill.close();
+              setOpen(false);
               onSelect(id);
             }}
           />
