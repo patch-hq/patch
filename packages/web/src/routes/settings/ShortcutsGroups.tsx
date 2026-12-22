@@ -8,16 +8,13 @@ import { usePreference } from '@patch/client';
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useUiStore } from '../../stores/uiStore.js';
-import {
-  chordFromEvent,
-  chordGlyphs,
-  matchesChord as matchesDictate,
-} from '../../lib/dictateChord.js';
+import { chordFromEvent, chordGlyphs } from '../../lib/dictateChord.js';
 import {
   ACTIONS,
   chordFor,
   chordToGlyphs,
   matchesChord,
+  matchesDictate,
   recordChord,
   type ActionId,
 } from '../../lib/keymap.js';

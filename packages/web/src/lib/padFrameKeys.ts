@@ -8,7 +8,7 @@
 //     does anywhere else in the app;
 //   - anything else: ignored, the frame's own shortcuts are its business.
 
-import { matchesChord } from './dictateChord.js';
+import { matchesDictate } from './keymap.js';
 import { useUiStore } from '../stores/uiStore.js';
 
 export interface FrameKey {
@@ -39,7 +39,7 @@ export function forwardFrameKey(d: FrameKey, post: (m: unknown) => void): void {
   };
   if (d.phase === 'down') {
     const down = new KeyboardEvent('keydown', init);
-    if (!matchesChord(down, useUiStore.getState().dictateChord)) return;
+    if (!matchesDictate(down, useUiStore.getState().dictateChord)) return;
     if (d.note) {
       post({ type: 'pad:dictate-toggle' });
       return;

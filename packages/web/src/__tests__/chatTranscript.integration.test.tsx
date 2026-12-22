@@ -44,6 +44,9 @@ import {
 } from '../lib/voiceController.js';
 import { api } from '../api/rest.js';
 import type { VoiceRecording } from '../lib/voiceRecorder.js';
+import { onMacKeyboard } from './helpers/macKeyboard.js';
+
+onMacKeyboard();
 
 const FakeWs = FakeSocket;
 type FakeWs = FakeSocket;

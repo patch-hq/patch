@@ -16,7 +16,7 @@ test.describe('zen mode', () => {
     await expect(page.getByRole('tab')).toHaveCount(1);
     await page.screenshot({ path: test.info().outputPath('normal.png') });
 
-    await page.keyboard.press('Meta+.');
+    await page.keyboard.press('ControlOrMeta+.');
     await expect(page.getByTestId('sidebar')).toHaveCount(0);
     await expect(page.getByRole('tab')).toHaveCount(0);
     await expect(page.getByTestId('chat-head-actions')).toBeHidden();
@@ -24,7 +24,7 @@ test.describe('zen mode', () => {
     await expect(page.getByTestId('composer-input')).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('zen.png') });
 
-    await page.keyboard.press('Meta+.');
+    await page.keyboard.press('ControlOrMeta+.');
     await expect(page.getByTestId('sidebar')).toBeVisible();
     await expect(page.getByRole('tab')).toHaveCount(1);
     await expect(page.getByTestId('permission-mode')).toBeVisible();
@@ -33,7 +33,7 @@ test.describe('zen mode', () => {
   test('Escape leaves it too', async ({ page }) => {
     await page.goto(HARNESS);
     await expect(page.getByTestId('chat-head-actions')).toBeVisible();
-    await page.keyboard.press('Meta+.');
+    await page.keyboard.press('ControlOrMeta+.');
     await expect(page.getByTestId('sidebar')).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('sidebar')).toBeVisible();

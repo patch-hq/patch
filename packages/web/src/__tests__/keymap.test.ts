@@ -10,6 +10,9 @@ import {
   sameChord,
   saveOverrides,
 } from '../lib/keymap.js';
+import { onMacKeyboard } from './helpers/macKeyboard.js';
+
+onMacKeyboard();
 
 function ev(init: KeyboardEventInit): KeyboardEvent {
   return new KeyboardEvent('keydown', init);

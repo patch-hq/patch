@@ -9,6 +9,8 @@
 // Matched on the physical key (`e.code`), so ⇧ and ⌥ can't turn the key into
 // a different character and miss.
 
+import { isMacKeyboard } from './sendChord.js';
+
 export interface DictateChord {
   alt: boolean;
   shift: boolean;
@@ -59,21 +61,15 @@ export function chordGlyphs(chord: DictateChord): string {
   return `⌘${chord.alt ? '⌥' : ''}${chord.shift ? '⇧' : ''}${chordKeyGlyph(chord.code)}`;
 }
 
-/** The chord a keydown spells, or null when it can't be one (no ⌘/Ctrl, or
- *  only modifiers held so far). */
-export function chordFromEvent(e: KeyboardEvent): DictateChord | null {
-  if (!(e.metaKey || e.ctrlKey)) return null;
+/** The chord a keydown spells, or null when it can't be one (not exactly ⌘ —
+ *  Ctrl off-Mac — or only modifiers held so far). */
+export function chordFromEvent(
+  e: KeyboardEvent,
+  mac: boolean = isMacKeyboard(),
+): DictateChord | null {
+  if (!(mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return null;
   if (e.code === '' || MODIFIER_CODES.has(e.code)) return null;
   return { alt: e.altKey, shift: e.shiftKey, code: e.code };
-}
-
-export function matchesChord(e: KeyboardEvent, chord: DictateChord): boolean {
-  return (
-    (e.metaKey || e.ctrlKey) &&
-    e.altKey === chord.alt &&
-    e.shiftKey === chord.shift &&
-    e.code === chord.code
-  );
 }
 
 function isChord(value: unknown): value is DictateChord {

@@ -4,9 +4,9 @@ import {
   chordFromEvent,
   chordGlyphs,
   loadDictateChord,
-  matchesChord,
   saveDictateChord,
 } from '../lib/dictateChord.js';
+import { matchesDictate } from '../lib/keymap.js';
 
 const key = (init: KeyboardEventInit): KeyboardEvent => new KeyboardEvent('keydown', init);
 
@@ -41,16 +41,13 @@ describe('dictateChord', () => {
 
   it('matches on the physical key and the exact modifiers', () => {
     const c = DEFAULT_DICTATE_CHORD;
-    expect(matchesChord(key({ key: 'D', code: 'KeyD', metaKey: true, shiftKey: true }), c)).toBe(
-      true,
-    );
-    expect(matchesChord(key({ key: 'D', code: 'KeyD', ctrlKey: true, shiftKey: true }), c)).toBe(
-      true,
-    );
-    expect(matchesChord(key({ key: 'd', code: 'KeyD', metaKey: true }), c)).toBe(false);
-    expect(
-      matchesChord(key({ key: 'Î', code: 'KeyD', metaKey: true, shiftKey: true, altKey: true }), c),
-    ).toBe(false);
-    expect(matchesChord(key({ key: 'D', code: 'KeyD', shiftKey: true }), c)).toBe(false);
+    const m = (init: KeyboardEventInit): boolean =>
+      matchesDictate(key({ code: 'KeyD', ...init }), c);
+    expect(m({ key: 'D', ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(m({ key: 'D', metaKey: true, shiftKey: true })).toBe(false);
+    expect(m({ key: 'D', ctrlKey: true, metaKey: true, shiftKey: true })).toBe(false);
+    expect(m({ key: 'd', ctrlKey: true })).toBe(false);
+    expect(m({ key: 'Î', ctrlKey: true, shiftKey: true, altKey: true })).toBe(false);
+    expect(m({ key: 'D', shiftKey: true })).toBe(false);
   });
 });

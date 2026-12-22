@@ -215,9 +215,9 @@ test.describe('keyboard', () => {
   test('⌘W closes the active tab; closing the first tab closes the group', async ({ page }) => {
     await page.goto(HARNESS);
     await openInNewTab(page, 'nav-jobs');
-    await page.keyboard.press('Meta+w');
+    await page.keyboard.press('ControlOrMeta+w');
     await expect(tabs(page)).toHaveCount(1);
-    await page.keyboard.press('Meta+w');
+    await page.keyboard.press('ControlOrMeta+w');
     await expect(tabs(page)).toHaveCount(1);
     expect(await shownByGroup(page)).toEqual(['newChat']);
   });
@@ -228,7 +228,7 @@ test.describe('keyboard', () => {
     await tabs(page).first().click();
     await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
 
-    await page.keyboard.press('Meta+Alt+ArrowRight');
+    await page.keyboard.press('ControlOrMeta+Alt+ArrowRight');
     await expect(tabs(page).last()).toHaveAttribute('aria-selected', 'true');
   });
 

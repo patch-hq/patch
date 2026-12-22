@@ -30,8 +30,7 @@ import { useEffect, useRef } from 'react';
 import type { ExperimentalFeatureKey } from '@patch/wire';
 
 import { useUiStore } from '../stores/uiStore.js';
-import { matchesChord } from './dictateChord.js';
-import { actionGlyphs, matchesAction, type ActionId } from './keymap.js';
+import { actionGlyphs, matchesAction, matchesDictate, type ActionId } from './keymap.js';
 import { isMacKeyboard, type KeyboardPlatformProbe } from './sendChord.js';
 import { isEditorFindTarget, type SearchChord } from './searchTarget.js';
 
@@ -382,7 +381,7 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
     function down(e: KeyboardEvent): void {
       // First, so a chord the user picked is never shadowed by a built-in one.
       const dictate = useUiStore.getState().dictateChord;
-      if (matchesChord(e, dictate)) {
+      if (matchesDictate(e, dictate)) {
         e.preventDefault();
         if (dictateHeld.at !== null) return; // key repeat
         // The event's own time, not the handler's: a page busy opening the mic

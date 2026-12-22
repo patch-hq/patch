@@ -16,6 +16,9 @@ import {
 } from '../lib/shortcuts.js';
 import { DEFAULT_DICTATE_CHORD } from '../lib/dictateChord.js';
 import { useUiStore } from '../stores/uiStore.js';
+import { onMacKeyboard } from './helpers/macKeyboard.js';
+
+onMacKeyboard();
 
 function makeHandlers(): ShortcutHandlers {
   return {
@@ -105,7 +108,8 @@ describe('useShortcuts — ⌘F focuses the page search field', () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 
-  it('⌃F works too (Linux/Windows binary swaps ⌘→⌃)', () => {
+  it('⌃F is the chord off a Mac', () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
     (handlers.onSearch as ReturnType<typeof vi.fn>).mockReturnValue(true);
     const ev = pressEvent({ key: 'f', ctrlKey: true });
     expect(handlers.onSearch).toHaveBeenCalledTimes(1);
@@ -201,11 +205,19 @@ describe('useShortcuts — G2 required chords', () => {
     expect(handlers.onToggleArchived).toHaveBeenCalledTimes(1);
   });
 
-  it('Ctrl variants work too (Linux/Windows binary swaps ⌘→⌃)', () => {
+  it('Ctrl is the platform modifier off a Mac, and ⌘ is not', () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('Linux x86_64');
     press({ key: 'n', ctrlKey: true });
     expect(handlers.onNewChat).toHaveBeenCalledTimes(1);
     press({ key: 'j', ctrlKey: true });
     expect(handlers.onJumpOldestUnread).toHaveBeenCalledTimes(1);
+    press({ key: 'n', metaKey: true });
+    expect(handlers.onNewChat).toHaveBeenCalledTimes(1);
+  });
+
+  it('on a Mac, Ctrl does not stand in for ⌘', () => {
+    press({ key: 'n', ctrlKey: true });
+    expect(handlers.onNewChat).not.toHaveBeenCalled();
   });
 });
 
@@ -661,8 +673,21 @@ describe('useShortcuts — quote / voice / editor chords', () => {
     press({ key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     expect(handlers.onArchiveCurrent).toHaveBeenCalledTimes(1);
     // …and on layouts that report a plain 'a'.
-    press({ key: 'a', code: 'KeyA', ctrlKey: true, altKey: true });
+    press({ key: 'a', code: 'KeyA', metaKey: true, altKey: true });
     expect(handlers.onArchiveCurrent).toHaveBeenCalledTimes(2);
+  });
+
+  it('a chord fires only on its exact modifiers: an extra one held is a different chord', () => {
+    press({ key: 'A', code: 'KeyA', metaKey: true, shiftKey: true });
+    expect(handlers.onToggleArchived).toHaveBeenCalledTimes(1);
+    press({ key: 'Å', code: 'KeyA', metaKey: true, altKey: true, shiftKey: true });
+    press({ key: 'å', code: 'KeyA', metaKey: true, ctrlKey: true, altKey: true });
+    press({ key: 'A', code: 'KeyA', ctrlKey: true, shiftKey: true });
+    press({ key: 'N', code: 'KeyN', metaKey: true, altKey: true });
+    expect(handlers.onArchiveCurrent).not.toHaveBeenCalled();
+    expect(handlers.onToggleArchived).toHaveBeenCalledTimes(1);
+    expect(handlers.onNewChat).not.toHaveBeenCalled();
+    expect(handlers.onNewChatPicker).not.toHaveBeenCalled();
   });
 
   it('removes both keydown and keyup listeners on unmount', () => {

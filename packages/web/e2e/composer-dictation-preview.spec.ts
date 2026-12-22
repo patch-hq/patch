@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fakeMicScript } from './support/fakeMic.js';
+import { tapModChord } from './support/keyboard.js';
 
 // Real-browser e2e for the live dictation preview (spec/07 § Dictation into the
 // composer): while the mic runs, the host's interim transcript is painted
@@ -124,29 +125,14 @@ async function tapMic(mic: Locator): Promise<void> {
   });
 }
 
-/**
- * Tap a chord as a person does: down, then up 50 ms later BY THE EVENTS' OWN
- * CLOCK. `keyboard.press` sends the keyup only once the page has handled the
- * keydown, so on a loaded runner the two were seconds apart and the tap read
- * as a hold (which commits on release). The app times a hold by the events'
- * `timeStamp`, and this sets them.
- */
 async function tapChord(
   page: Page,
   code: 'KeyD' | 'KeyM',
-  mods: { meta?: boolean; shift?: boolean; alt?: boolean },
+  mods: { shift?: boolean; alt?: boolean },
 ): Promise<void> {
   // The chord reaches the composer's mic, which ignores it while disabled.
   await expect(page.getByTestId('voice-note-btn')).toBeEnabled();
-  const cdp = await page.context().newCDPSession(page);
-  const modifiers = (mods.alt ? 1 : 0) | (mods.meta ? 4 : 0) | (mods.shift ? 8 : 0);
-  const letter = code.slice(3);
-  const key = mods.shift ? letter : letter.toLowerCase();
-  const base = { modifiers, key, code, windowsVirtualKeyCode: letter.charCodeAt(0) };
-  const at = Date.now() / 1000;
-  await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base, timestamp: at });
-  await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base, timestamp: at + 0.05 });
-  await cdp.detach();
+  await tapModChord(page, code, mods);
 }
 
 test.describe('composer dictation — live preview', () => {
@@ -168,18 +154,18 @@ test.describe('composer dictation — live preview', () => {
     await input.click();
     // Start and cancel once first, so the run below is not also the mic's
     // first ever start.
-    await tapChord(page, 'KeyD', { meta: true, shift: true });
+    await tapChord(page, 'KeyD', { shift: true });
     await expect(page.getByTestId('voice-note-btn')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('voice-note-btn')).toHaveAttribute('aria-pressed', 'false');
     await expect(input).toHaveValue('');
 
-    await tapChord(page, 'KeyD', { meta: true, shift: true });
+    await tapChord(page, 'KeyD', { shift: true });
     await expect(input).toHaveValue('remind me to water the');
     // Not the voice-note overlay: the words are in the box, not above it.
     await expect(page.getByTestId('voice-note-overlay')).toHaveCount(0);
 
-    await tapChord(page, 'KeyD', { meta: true, shift: true });
+    await tapChord(page, 'KeyD', { shift: true });
     await expect(input).toHaveValue('water the ferns');
     // Nothing was SENT as a message. The draft sync (`composer_draft.set`)
     // rightly carries the text to other surfaces — it is what is in the box —
@@ -207,9 +193,9 @@ test.describe('composer dictation — live preview', () => {
     await stubVoiceRoutes(page);
     await page.goto(`${CHAT}&ws=fake`);
     await page.getByTestId('composer-input').click();
-    await tapChord(page, 'KeyD', { meta: true, shift: true });
+    await tapChord(page, 'KeyD', { shift: true });
     await expect(page.getByTestId('voice-note-btn')).toHaveAttribute('aria-pressed', 'false');
-    await tapChord(page, 'KeyM', { meta: true, alt: true });
+    await tapChord(page, 'KeyM', { alt: true });
     await expect(page.getByTestId('voice-note-btn')).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('voice-note-btn')).toHaveAttribute('aria-pressed', 'false');

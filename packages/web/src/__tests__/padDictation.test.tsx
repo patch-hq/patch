@@ -19,6 +19,9 @@ import { useDictationSessionStore } from '../stores/dictationSessionStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { composerHotkeyDown } from '../lib/composerMic.js';
 import { intersect } from './setup.js';
+import { onMacKeyboard } from './helpers/macKeyboard.js';
+
+onMacKeyboard();
 
 const pad = (): PadView => ({
   id: 'care',

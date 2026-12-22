@@ -35,7 +35,7 @@ export async function openRowMenu(page: Page, testId: string): Promise<void> {
 /** Split the focused tab to the right with ⌘\ and wait for the second group. */
 export async function splitRight(page: Page): Promise<void> {
   const before = await groups(page).count();
-  await page.keyboard.press('Meta+Backslash');
+  await page.keyboard.press('ControlOrMeta+Backslash');
   await expect(groups(page)).toHaveCount(before + 1);
 }
 
