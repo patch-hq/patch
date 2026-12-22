@@ -77,6 +77,11 @@ export async function mcpHttpHeaders(
   }
 }
 
+/** Whether Patch holds a token or a sign-in for this address. */
+export function mcpCredentialHeld(url: string): boolean {
+  return tokens[url] !== undefined || oauthCredentials[url] !== undefined;
+}
+
 /** Identifies one connection: the same key is the same server, so one client serves it. */
 export function mcpConnectionKey(spec: McpServerConfig): string {
   return 'url' in spec
@@ -170,6 +175,9 @@ function rejectionOf(spec: Extract<McpServerConfig, { url: string }>): McpCreden
   );
 }
 
+/** A server answered 401 and Patch holds no credential for it: it needs a person to sign in. Nothing is remembered, so signing in is enough. */
+export class McpNeedsAuthError extends Error {}
+
 /** A connected client; `onToolsChanged` fires when the server says its tool list changed. */
 export async function connectMcpClient(
   spec: McpServerConfig,
@@ -198,6 +206,9 @@ export async function connectMcpClient(
     await client.connect(transport, { timeout: opts.timeoutMs });
   } catch (err) {
     if (!('url' in spec) || !isRefusedCredential(err)) throw err;
+    if (!mcpCredentialHeld(spec.url)) {
+      throw new McpNeedsAuthError(`MCP server "${spec.name}" needs sign-in`);
+    }
     const error = rejectionOf(spec);
     rejections.set(rejectionKey, fingerprint(key));
     saveRejections();

@@ -41,7 +41,7 @@ describe('useHostAwayItem', () => {
     expect(
       renderHook(() => useHostAwayItem(row('host_restarting', { ...away, away: 'restarting' })))
         ?.summary,
-    ).toBe('Mac is updating · Back in about a minute');
+    ).toBe('Mac is restarting · Back in about a minute');
   });
 
   it('is null for any other status, whatever presence says', () => {

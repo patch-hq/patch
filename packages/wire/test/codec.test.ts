@@ -361,7 +361,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     questionExpiry: true,
     questionExpirySeconds: 60,
     harnessMemoryEnabled: true,
-    unsupportedMcpEntries: [],
+    claudeMcp: [],
     keepAwakeOnAc: false,
     mcpTools: {},
     voiceUsage: {
@@ -438,6 +438,19 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
   'host.stage': { type: 'host.stage', hostId: 'host-a', version: '0.1.5' },
   'host.folder_add': { type: 'host.folder_add', hostId: 'host-a', path: '/work/new' },
   'host.folder_remove': { type: 'host.folder_remove', hostId: 'host-a', path: '/work/old' },
+  'host.claude_mcp_save': {
+    type: 'host.claude_mcp_save',
+    hostId: 'host-a',
+    name: 'notes',
+    origin: { file: 'project', folder: '/work/app' },
+    server: { command: 'npx', args: ['-y', 'notes-mcp'], env: {} },
+  },
+  'host.claude_mcp_remove': {
+    type: 'host.claude_mcp_remove',
+    hostId: 'host-a',
+    name: 'notes',
+    origin: { file: 'claude' },
+  },
   'host.backend_add_account': {
     type: 'host.backend_add_account',
     hostId: 'host-a',
@@ -2610,7 +2623,7 @@ describe('codec', () => {
     expect(() => decode(JSON.stringify(bad))).toThrow(WireDecodeError);
   });
 
-  // `jobId` is server-populated only (packages/server/src/jobs/chat-links.ts) —
+  // `jobId` is server-populated only (the server tags it when a job's spawn lands) —
   // an old host that has never heard of it must still decode fine, so it's
   // optional and its absence must not throw.
   test('decode accepts chat.spawned with no jobId (old-daemon back-compat)', () => {

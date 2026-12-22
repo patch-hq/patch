@@ -37,6 +37,7 @@ export const NEVER_SENT_TO_SURFACES: Readonly<Record<string, string>> = {
   'host.component_install': 'sent by surfaces to a host',
   'host.component_remove': 'sent by surfaces to a host',
   'host.backend_*': 'sent by surfaces to a host',
+  'host.claude_mcp_*': 'sent by surfaces to a host',
   'host.voice_catalog_refresh': 'sent by surfaces to a host',
   'host.stage': 'server to host only',
   'host.restarting': 'host to server only: the server announces the restart on host.offline',

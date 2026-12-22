@@ -33,6 +33,7 @@
     "onnxruntime-node": "^1.26.0",
     "pino": "^9.5.0",
     "playwright": "^1.61.1",
+    "proper-lockfile": "^4.1.2",
     "qrcode-terminal": "^0.12.0",
     "rehype-stringify": "^10.0.1",
     "remark-gfm": "^4.0.1",
@@ -49,6 +50,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.9.0",
+    "@types/proper-lockfile": "^4.1.4",
     "@types/qrcode-terminal": "^0.12.2",
     "@types/ws": "^8.5.13",
     "tsx": "^4.19.2",
