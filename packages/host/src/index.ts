@@ -126,14 +126,15 @@ async function startHost(
   // (spec/02 § Provider keys): no key file, no environment variable.
   const providerKeys = new ProviderKeyStore();
 
-  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger);
-  const relayEnv = relayBridgeEnv(process.env);
   const endpoint = await ServerEndpoint.open({
     patchHome: config.patchHome,
-    http: config.serverUrl,
-    ws: config.serverWsUrl,
-    relay: relayEnv,
+    ...config.configuredServer,
+    env: process.env,
+    relay: relayBridgeEnv(process.env),
   });
+  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger, () =>
+    endpoint.http(),
+  );
   const serverMove = createServerMove({
     hostId: selfHostId,
     hostName: config.hostName,
@@ -205,6 +206,7 @@ async function startHost(
 
   const voice = createVoiceHost({
     config,
+    serverUrl: () => endpoint.http(),
     logger,
     lifecycle,
     settings,
@@ -324,7 +326,7 @@ async function startHost(
   });
   const remote = createRemoteHost({
     hostId: selfHostId,
-    serverUrl: config.serverUrl,
+    configuredServerUrl: config.configuredServer.http,
     logger,
     ...port,
   });
@@ -727,7 +729,6 @@ async function startHost(
   link.start();
   void serverMove.mover.resume();
   sessions.adopt();
-  logger.info({ url: config.serverWsUrl }, 'patch-daemon: dialing patch-server WS');
 
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
   // closure is defined below. Until then the endpoint 503s.
@@ -749,6 +750,7 @@ async function startHost(
     lifecycle,
     settings,
     localKey,
+    serverRefusal: () => endpoint.refusal(),
     daemon,
     emit,
     serverLink: link,

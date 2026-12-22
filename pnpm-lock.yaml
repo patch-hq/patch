@@ -329,7 +329,7 @@ importers:
         version: link:../wire
       react-querybuilder:
         specifier: ^8.24.1
-        version: 8.24.1(@types/react@19.3.3)(jsonata@2.1.0)(react@19.3.0)(redux@5.0.1)
+        version: 8.24.1(@types/react@19.3.3)(jsonata@2.3.3)(react@19.3.0)(redux@5.0.1)
     devDependencies:
       '@types/node':
         specifier: ^22.9.0
@@ -344,8 +344,8 @@ importers:
         specifier: 2.1.9
         version: 2.1.9(vitest@2.1.9(@types/node@22.19.17)(jsdom@29.1.1(@noble/hashes@1.8.0))(lightningcss@1.32.0)(terser@5.46.2))
       jsonata:
-        specifier: ^2.1.0
-        version: 2.1.0
+        specifier: ^2.3.3
+        version: 2.3.3
       react:
         specifier: ^19.0.0
         version: 19.3.0
@@ -670,8 +670,8 @@ importers:
         specifier: ^5.1.0
         version: 5.8.5
       jsonata:
-        specifier: ^2.1.0
-        version: 2.1.0
+        specifier: ^2.3.3
+        version: 2.3.3
       mustache:
         specifier: ^4.2.0
         version: 4.2.0
@@ -776,8 +776,8 @@ importers:
         specifier: ^11.11.1
         version: 11.11.1
       jsonata:
-        specifier: ^2.1.0
-        version: 2.1.0
+        specifier: ^2.3.3
+        version: 2.3.3
       lucide-react:
         specifier: ^1.14.0
         version: 1.14.0(react@19.2.5)
@@ -798,7 +798,7 @@ importers:
         version: 10.1.0(@types/react@19.2.14)(react@19.2.5)
       react-querybuilder:
         specifier: ^8.24.1
-        version: 8.24.1(@types/react@19.2.14)(jsonata@2.1.0)(react@19.2.5)(redux@5.0.1)
+        version: 8.24.1(@types/react@19.2.14)(jsonata@2.3.3)(react@19.2.5)(redux@5.0.1)
       react-router-dom:
         specifier: ^7.0.1
         version: 7.14.2(react-dom@19.2.5(react@19.2.5))(react@19.2.5)
@@ -6588,8 +6588,8 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
-  jsonata@2.1.0:
-    resolution: {integrity: sha512-OCzaRMK8HobtX8fp37uIVmL8CY1IGc/a6gLsDqz3quExFR09/U78HUzWYr7T31UEB6+Eu0/8dkVD5fFDOl9a8w==}
+  jsonata@2.3.3:
+    resolution: {integrity: sha512-F7YHWbFEsv0ar9Azybz7H//PnFeLxlTSPaHymY+UkH1CrF/KxDDFMogQuuTPzdkrn9fku/NI9K0K6rk3gb0tVQ==}
     engines: {node: '>= 8'}
 
   jsonfile@4.0.0:
@@ -12170,7 +12170,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@react-querybuilder/core@8.24.1(jsonata@2.1.0)':
+  '@react-querybuilder/core@8.24.1(jsonata@2.3.3)':
     dependencies:
       '@ts-jison/lexer': 0.4.1-alpha.4
       '@ts-jison/parser': 0.4.1-alpha.4
@@ -12178,7 +12178,7 @@ snapshots:
       immer: 11.1.18
       numeric-quantity: 3.3.3
     optionalDependencies:
-      jsonata: 2.1.0
+      jsonata: 2.3.3
 
   '@reduxjs/toolkit@2.12.0(react-redux@9.3.0(@types/react@19.2.14)(react@19.2.5)(redux@5.0.1))(react@19.2.5)':
     dependencies:
@@ -15663,7 +15663,7 @@ snapshots:
 
   json5@2.2.3: {}
 
-  jsonata@2.1.0: {}
+  jsonata@2.3.3: {}
 
   jsonfile@4.0.0:
     optionalDependencies:
@@ -17548,9 +17548,9 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  react-querybuilder@8.24.1(@types/react@19.2.14)(jsonata@2.1.0)(react@19.2.5)(redux@5.0.1):
+  react-querybuilder@8.24.1(@types/react@19.2.14)(jsonata@2.3.3)(react@19.2.5)(redux@5.0.1):
     dependencies:
-      '@react-querybuilder/core': 8.24.1(jsonata@2.1.0)
+      '@react-querybuilder/core': 8.24.1(jsonata@2.3.3)
       '@reduxjs/toolkit': 2.12.0(react-redux@9.3.0(@types/react@19.2.14)(react@19.2.5)(redux@5.0.1))(react@19.2.5)
       react: 19.2.5
       react-redux: 9.3.0(@types/react@19.2.14)(react@19.2.5)(redux@5.0.1)
@@ -17566,9 +17566,9 @@ snapshots:
       - sequelize
       - spel2js
 
-  react-querybuilder@8.24.1(@types/react@19.3.3)(jsonata@2.1.0)(react@19.3.0)(redux@5.0.1):
+  react-querybuilder@8.24.1(@types/react@19.3.3)(jsonata@2.3.3)(react@19.3.0)(redux@5.0.1):
     dependencies:
-      '@react-querybuilder/core': 8.24.1(jsonata@2.1.0)
+      '@react-querybuilder/core': 8.24.1(jsonata@2.3.3)
       '@reduxjs/toolkit': 2.12.0(react-redux@9.3.0(@types/react@19.3.3)(react@19.3.0)(redux@5.0.1))(react@19.3.0)
       react: 19.3.0
       react-redux: 9.3.0(@types/react@19.3.3)(react@19.3.0)(redux@5.0.1)

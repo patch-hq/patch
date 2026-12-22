@@ -129,11 +129,17 @@ export class SocketMessageParts {
 
   constructor(private readonly maxBytes: number) {}
 
+  /** Bytes held of a message that is not whole yet. */
+  get size(): number {
+    return this.bytes;
+  }
+
   /** Hold a leading part. False when the message has grown past `maxBytes`. */
   add(part: Uint8Array): boolean {
     this.bytes += part.length;
     if (this.bytes > this.maxBytes) {
       this.parts = [];
+      this.bytes = 0;
       return false;
     }
     this.parts.push(part.slice());
@@ -171,11 +177,18 @@ const HOP_BY_HOP = new Set([
   'accept-encoding',
 ]);
 
+/**
+ * Headers a proxy adds to say who the caller is. Whoever ends the tunnel is the
+ * caller's only witness, so what the caller says of itself in these is dropped.
+ */
+const FORWARDING =
+  /^(forwarded|via|x-forwarded-.*|x-real-ip|x-client-ip|x-cluster-client-ip|true-client-ip|cf-.*|fastly-client-ip|fly-client-ip|x-envoy-.*)$/;
+
 export function carriedHeaders(headers: Iterable<[string, string]>): HeaderMap {
   const out: HeaderMap = {};
   for (const [k, v] of headers) {
     const name = k.toLowerCase();
-    if (!HOP_BY_HOP.has(name)) out[name] = v;
+    if (!HOP_BY_HOP.has(name) && !FORWARDING.test(name)) out[name] = v;
   }
   return out;
 }
