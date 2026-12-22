@@ -1,18 +1,23 @@
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text } from 'react-native';
 import { CloudOff } from 'lucide-react-native';
-import { useOfflineLabel, useQueueStats } from '@patch/client';
+import { useRouter, type Href } from 'expo-router';
+import { CANT_REACH_LABEL, useOfflineLabel, useQueueStats } from '@patch/client';
 import { space, typography, useTheme } from '../lib/theme';
 
 /** The one line the phone shows while the link is down, saying which of the reasons it is. */
 export function OfflineLine(): React.ReactElement | null {
   const colors = useTheme();
+  const router = useRouter();
   const label = useOfflineLabel();
   const { waiting } = useQueueStats();
   if (label === null) return null;
   return (
-    <View
+    <Pressable
       testID="offline-line"
+      disabled={label !== CANT_REACH_LABEL}
+      accessibilityRole={label === CANT_REACH_LABEL ? 'button' : undefined}
+      onPress={() => router.push('/settings/connection' as Href)}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -34,6 +39,6 @@ export function OfflineLine(): React.ReactElement | null {
           {`${waiting} waiting to send`}
         </Text>
       ) : null}
-    </View>
+    </Pressable>
   );
 }

@@ -32,6 +32,51 @@ export interface ReachProbes {
   probeServer(): Promise<ServerProbe>;
 }
 
+const PROXY_DOWN = new Set([502, 503, 504]);
+
+const FAILURES: ReadonlyArray<readonly [RegExp, string, string]> = [
+  [
+    /unknownhost|unable to resolve host|enotfound|eai_again|could not be found|dns/i,
+    'the server’s address could not be looked up (DNS)',
+    'Check the server address in settings.',
+  ],
+  [
+    /econnrefused|connection refused/i,
+    'the server refused the connection',
+    'Check the server is running.',
+  ],
+  [
+    /timeout|timed out|etimedout|aborted/i,
+    'the server did not answer in time',
+    'Check the server is running and reachable.',
+  ],
+  [
+    /\bssl\b|tls|handshake|certificate/i,
+    'a secure connection to the server could not be made (TLS)',
+    'Check the server’s certificate.',
+  ],
+];
+
+/** Why a server probe got an HTTP answer that is not a healthy one, in plain words. */
+export function probeStatusFailure(status: number): Extract<ServerProbe, { ok: false }> {
+  return PROXY_DOWN.has(status)
+    ? {
+        ok: false,
+        reason: `the proxy in front of Patch says the server is down (HTTP ${status})`,
+        fix: 'The server may be restarting; try again shortly.',
+      }
+    : { ok: false, reason: `the server answered HTTP ${status}` };
+}
+
+/** Why a server probe got no HTTP answer at all, in plain words. */
+export function probeErrorFailure(e: unknown): Extract<ServerProbe, { ok: false }> {
+  const [name, message] = e instanceof Error ? [e.name, e.message] : ['', String(e)];
+  const hit = FAILURES.find(([pattern]) => pattern.test(`${name} ${message}`));
+  return hit
+    ? { ok: false, reason: hit[1], fix: hit[2] }
+    : { ok: false, reason: message, fix: 'Check the server is running.' };
+}
+
 function hostNode(id: string, host: HostPresence, serverUp: boolean): ReachNode {
   const label = host.host?.hostName ?? host.registeredName ?? id;
   if (!serverUp) return { id, label, state: { kind: 'cantCheck', lastSeenAt: host.lastSeenAt } };

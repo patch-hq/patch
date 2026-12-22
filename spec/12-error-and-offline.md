@@ -198,7 +198,7 @@ Having no network, or a poor one, is a normal state, not an error. The work of a
 
 ### Connection page
 
-Reachability is a chain: this phone → the Patch server → each host. Each node reads reachable, not answering (with the reason it gave) or can't check from here, because a link before it is broken, with when it was last seen. The server is probed once; hosts are read from what the server reports. The page is opened from Settings, never taken over the app and never offered from the Offline line. Retry dials at once and probes again; Report copies the chain and the surface's build.
+Reachability is a chain: this phone → the Patch server → each host. Each node reads reachable, not answering (with the reason it gave) or can't check from here, because a link before it is broken, with when it was last seen. The server is probed once; hosts are read from what the server reports. The page is opened from Settings and never taken over the app. The one line offers it only as "Can’t reach Patch" (the device is online and the server does not answer), where it is worth reading; "Offline" and a restart the server announced are not tappable. The server node says why in plain words: the address could not be looked up, refused, timed out, a proxy says the server is down (502/503/504), or TLS; hosts past it read can't check, with when each was last seen. Retry dials at once and probes again; Report copies the chain and the surface's build.
 
 ### Hosts fail independently
 
