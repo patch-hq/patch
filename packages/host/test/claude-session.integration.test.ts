@@ -173,6 +173,42 @@ const newSeen = () => ({
   cutOff: [] as string[][],
 });
 
+describe('a turn the provider refuses for want of credit', () => {
+  it('stays owed in the ledger, handed back to its owner, and is not cancelled', async () => {
+    writeFileSync(join(cwd, 'credits-error'), '');
+    const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());
+    const seen = newSeen();
+    let admits = 0;
+    const session = new ChatSession({
+      chatId: 'chat1',
+      ledger,
+      // The first go starts the process; after the refusal the turn waits and starts nothing.
+      admit: () => Promise.resolve(++admits === 1 ? { accountId: undefined } : undefined),
+      start: async () => ({ provider: await ClaudeSession.start(runOptions()), spec, live: {} }),
+      wantedSpec: () => spec,
+      wantedLive: () => ({}),
+      inLog: () => false,
+      observer: {
+        ...observer(seen),
+        failed: (f) => {
+          seen.failed.push(f);
+          return true;
+        },
+      },
+      now: () => Date.now(),
+      keepWarm: () => true,
+    });
+    await session.send({ localId: 'a', content: 'Reply with just the word OK.' });
+    await until(() => seen.failed.length === 1, 'the refusal');
+    await until(() => admits >= 2, 'the turn asked to go again');
+    await sleep(200);
+    expect((seen.failed[0] as { error: Error }).error.message).toContain('requires usage credits');
+    expect(ledger.in('cancelled')).toEqual([]);
+    expect(ledger.in('accepted').map((e) => e.localId)).toEqual(['a']);
+    expect(received()).toHaveLength(1);
+  }, 30_000);
+});
+
 describe('a chat session over a real runner', () => {
   it('runs three messages sent milliseconds apart in one process and settles once', async () => {
     const ledger = new Ledger(join(root, 'session.json'), 'b0', () => Date.now());

@@ -473,7 +473,6 @@ describe('ChatSession', () => {
       type: 'failed',
       failure: {
         error: new Error('Claude Code process terminated by signal SIGKILL'),
-        startedUuids: [uuidOf('a')],
       },
     });
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));
@@ -542,7 +541,7 @@ describe('ChatSession', () => {
     h.procs[0]!.emit({ type: 'started', uuid: uuidOf('a') });
     h.procs[0]!.emit({
       type: 'failed',
-      failure: { error: new Error('limit'), startedUuids: [uuidOf('a')] },
+      failure: { error: new Error('limit') },
     });
     expect(h.procs[0]!.closed).toBe(true);
     await vi.waitFor(() => expect(h.procs).toHaveLength(2));

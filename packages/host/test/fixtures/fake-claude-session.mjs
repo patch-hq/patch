@@ -62,6 +62,34 @@ function next() {
     session_id: SESSION,
   });
   const word = text(m).split(' ')[0];
+  // With a file `credits-error` in the cwd the model is refused for want of credit, as Claude Code words it:
+  // a rejected rate-limit event, the error result, and the message cancelled.
+  if (existsSync('credits-error')) {
+    say({
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1798761600 },
+      session_id: SESSION,
+      uuid: id(),
+    });
+    say({
+      type: 'result',
+      subtype: 'success',
+      is_error: true,
+      result: 'Fable 5.2 requires usage credits. Switch to another model to continue.',
+      session_id: SESSION,
+      total_cost_usd: 0,
+      usage: {},
+    });
+    say({
+      type: 'command_lifecycle',
+      command_uuid: m.uuid,
+      state: 'cancelled',
+      uuid: id(),
+      session_id: SESSION,
+    });
+    working = false;
+    return;
+  }
   timer = setInterval(() => {
     if (!existsSync(`release-${word}`)) return;
     clearInterval(timer);

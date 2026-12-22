@@ -312,7 +312,6 @@ export class CodexSession implements ProviderSession {
             codexLimitOf(done.error),
             codexPassing(done.error),
           ),
-          ended?.taken,
         );
       return;
     }
@@ -394,7 +393,7 @@ export class CodexSession implements ProviderSession {
   };
 
   /** The chat is told once; what the turn had taken goes with it, and the chat closes the process. */
-  private fail(error: unknown, taken: string[] | undefined = this.turn?.taken): void {
+  private fail(error: unknown): void {
     if (this.failed) return;
     this.failed = true;
     const failure = error instanceof Error ? error : new Error(String(error));
@@ -402,7 +401,7 @@ export class CodexSession implements ProviderSession {
       this.deps.accountExhausted(failure.message, failure.limit);
     this.turn?.end();
     this.wakeIdle();
-    this.handler({ type: 'failed', failure: { error: failure, startedUuids: taken ?? [] } });
+    this.handler({ type: 'failed', failure: { error: failure } });
   }
 
   private exit(): void {
