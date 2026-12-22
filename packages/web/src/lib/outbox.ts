@@ -3,7 +3,7 @@
 // the page's own: the bytes, their previews and uploads in flight, and the hook check of a turn held across a reload.
 
 import { attachmentFile } from './attachmentFile.js';
-import { type OutboxEntry, type OutboxFile, type OutboxTurn } from '@patch/outbox';
+import { filesOnChat, type OutboxEntry, type OutboxFile, type OutboxTurn } from '@patch/outbox';
 import type { HookRunResult } from '@patch/wire/hooks';
 import { errorCopy, type AttachmentRef } from '@patch/wire';
 import { outbox, sendTurn, useChatStore, type OutboxPlatform } from '@patch/client';
@@ -184,7 +184,7 @@ export async function resumeOutbox(): Promise<void> {
         ...(f.ref ? { ref: f.ref } : {}),
       });
     }
-    if (entry.files.some((f) => f.source && !f.ref)) {
+    if (!filesOnChat(entry)) {
       useChatStore.getState().patchLocalMessage(entry.chatId, entry.localId, {
         localAttachments: webOutboxPlatform.localAttachments(entry),
       });

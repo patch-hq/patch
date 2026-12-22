@@ -60,6 +60,8 @@ export interface LinkHooks {
   }): void;
   restarting?(restart: { version: string | null; at: number } | null): void;
   retryAt?(at: number | null): void;
+  /** The open socket answered `proveLink`. */
+  proven?(): void;
   /** The server greeted us: the connection has started the heartbeat, announced the open chat and resumed the feed. */
   authenticated?(ok: AuthOk): void;
   /** The feed holds nothing this device can continue from: reload the chat index. */
@@ -120,6 +122,7 @@ export class Connection {
     this.liveness = new Liveness({
       ...link,
       dead: () => this.forceReconnect('no traffic from the server'),
+      alive: () => this.emit('proven'),
     });
     this.redial = new Redial({
       dial: () => this.dial(),
@@ -235,23 +238,27 @@ export class Connection {
   reconnectNow(): void {
     if (this.closed) return;
     this.redial.redialNow();
-    this.liveness.stop();
-    const existing = this.ws;
-    this.ws = null;
-    try {
-      existing?.close();
-    } catch {
-      // Closing a socket that already died can throw; it is being replaced either way.
-    }
+    this.abandonSocket();
     this.dial();
   }
 
-  /** The socket looks open but nothing is coming back: redial, which re-registers this surface and redelivers what is pending. */
+  /** Something suggests the link is gone (a request got no answer): it must answer a heartbeat or be dropped. */
+  proveLink(): void {
+    this.liveness.probe();
+  }
+
+  /**
+   * The socket looks open but nothing is coming back: drop it and redial after the backoff, which re-registers
+   * this surface and redelivers what is pending. Waiting matters: a server too slow to answer is not helped by a
+   * fresh dial and everything that follows it.
+   */
   forceReconnect(reason: string): boolean {
     if (!this.isOpen) return false;
     console.warn(`[patch] forcing WS reconnect: ${reason}`);
     this.setState('reconnecting');
-    this.reconnectNow();
+    this.abandonSocket();
+    this.options.ledger.socketClosed();
+    this.redial.schedule();
     return true;
   }
 
@@ -298,6 +305,17 @@ export class Connection {
     if (this.state === state) return;
     this.state = state;
     this.emit('state', state);
+  }
+
+  private abandonSocket(): void {
+    this.liveness.stop();
+    const existing = this.ws;
+    this.ws = null;
+    try {
+      existing?.close();
+    } catch {
+      // Closing a socket that already died can throw; it is being replaced either way.
+    }
   }
 
   private emit<K extends keyof LinkHooks>(
@@ -443,7 +461,7 @@ export class Connection {
   private route(event: WireEvent): void {
     switch (event.type) {
       case 'surface.heartbeat_ack':
-        return this.liveness.acked();
+        return;
       case 'auth.ok':
         return this.authenticated(event);
       case 'auth.revoked':

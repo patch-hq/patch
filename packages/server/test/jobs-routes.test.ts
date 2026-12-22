@@ -428,7 +428,7 @@ describe('jobs REST routes', () => {
         headers: auth,
       });
       expect(idle.statusCode).toBe(200);
-      expect(idle.json()).toEqual({ concurrency: 1, inFlight: [], queued: [] });
+      expect(idle.json()).toEqual({ concurrency: 1, inFlight: [], queued: [], queuedTotal: 0 });
 
       // One fire goes out and takes the only slot; the next waits behind it.
       expect((await built.jobDispatcher.dispatch(job, { n: 1 }, 'webhook')).status).toBe('sent');
@@ -529,7 +529,7 @@ describe('jobs REST routes', () => {
       expect(res.statusCode).toBe(200);
       // No limit → no slot is taken and nothing can ever queue, so the fire
       // that just went out is NOT in flight as far as the gate is concerned.
-      expect(res.json()).toEqual({ concurrency: null, inFlight: [], queued: [] });
+      expect(res.json()).toEqual({ concurrency: null, inFlight: [], queued: [], queuedTotal: 0 });
     } finally {
       await built.app.close();
     }

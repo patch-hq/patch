@@ -1,0 +1,24 @@
+{
+  "screens": [
+    {
+      "id": "chat",
+      "name": "Chat",
+      "path": "index.html"
+    },
+    {
+      "id": "one-way",
+      "name": "One-way call",
+      "path": "one-way.html"
+    },
+    {
+      "id": "page",
+      "name": "Page",
+      "path": "page.html"
+    },
+    {
+      "id": "timer",
+      "name": "Timer",
+      "path": "timer.html"
+    }
+  ]
+}

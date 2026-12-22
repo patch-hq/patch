@@ -453,6 +453,14 @@ export function registerDeviceControlRoute(
                   send(socket, { type: 'error', message: `no page ${frame.pageId}` });
                 }
                 return;
+              case 'screen_state':
+                if (
+                  !isScreenKind(kind) ||
+                  !deps.screens?.saveState(deviceId, frame.pageId, frame.state)
+                ) {
+                  send(socket, { type: 'error', message: `no page ${frame.pageId}` });
+                }
+                return;
               case 'card_dismissed':
                 if (!isScreenKind(kind) || !deps.screens?.dismissCard(frame.cardId)) {
                   send(socket, { type: 'error', message: `no card ${frame.cardId}` });

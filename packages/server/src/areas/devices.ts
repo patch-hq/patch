@@ -142,6 +142,7 @@ export function buildDevicesArea(
     logger: log.child({ component: 'screens' }),
     timeZone,
     file: join(accountDir, 'screens.json'),
+    statesFile: join(accountDir, 'screen-states.json'),
     screens: () =>
       registry
         .listSurfaces()

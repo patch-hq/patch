@@ -9,6 +9,7 @@ import {
   NOT_SENT_IN_AN_HOUR,
   chatInputEvent,
   expiresAt,
+  filesOnChat,
   isExpired,
   Refused,
   TryLater,
@@ -478,7 +479,7 @@ export class Outbox {
 
 function isReady(entry: QueueEntry): boolean {
   if (entry.kind === 'change') return true;
-  return entry.promoted && entry.files.every((f) => f.ref) && !entry.held;
+  return filesOnChat(entry) && !entry.held;
 }
 
 function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {

@@ -27,8 +27,6 @@ export interface ChatStateOptions {
   roster: Roster;
   logger: Pick<Logger, 'warn' | 'error'>;
   now?: () => number;
-  /** The server-owned chat to job map, which tags a job-spawned chat's row. */
-  jobChatLinks?: { get(chatId: string): string | null };
 }
 
 export class LiveChatState implements ChatState {
@@ -41,7 +39,14 @@ export class LiveChatState implements ChatState {
   private readonly hosts: HostGroup;
   private readonly edits: ServerEdits;
   private stopping = false;
-  private look: StatusLookups = NO_LOOKUPS;
+  /** Spawns sent and not yet landed or refused, with the job each is for. */
+  private readonly spawning = new Map<string, string | null>();
+  /** Chats whose spawn carries a first turn the host has not yet shown. */
+  private readonly starting = new Set<string>();
+  /** Chats whose host said it does not hold them, until it next speaks of them. */
+  private readonly lost = new Set<string>();
+  private readonly syncedListeners = new Set<(hostId: string) => void>();
+  private look: StatusLookups = this.owingStarts(NO_LOOKUPS);
   private readMarks: ReadMarkLookup | null = null;
   private readonly now: () => number;
 
@@ -68,7 +73,11 @@ export class LiveChatState implements ChatState {
       look: () => this.look,
       now: this.now,
       logger: o.logger,
-      jobChatLinks: o.jobChatLinks,
+      takeSpawnJob: (id) => {
+        const jobId = this.spawning.get(id) ?? null;
+        this.spawning.delete(id);
+        return jobId;
+      },
     });
     this.hosts = new HostGroup({
       roster: o.roster,
@@ -81,13 +90,40 @@ export class LiveChatState implements ChatState {
       owed: (id) => this.look.owed(id),
       awayOf: (hostId) => this.look.awayOf(hostId),
       onHostFacts: (chatId, hostId) => this.hostFactsListeners.forEach((l) => l(chatId, hostId)),
+      heard: (chatId, busy) => {
+        this.lost.delete(chatId);
+        if (busy) this.starting.delete(chatId);
+      },
+      synced: (hostId) => this.syncedListeners.forEach((l) => l(hostId)),
     });
   }
 
   /** Where status reads the queue, the accounts and the hosts; set once those exist. */
   connect(look: Partial<StatusLookups>, readMarks?: ReadMarkLookup): void {
-    this.look = { ...this.look, ...look };
+    this.look = this.owingStarts({ ...this.look, ...look });
     if (readMarks) this.readMarks = readMarks;
+  }
+
+  private owingStarts(look: StatusLookups): StatusLookups {
+    return { ...look, owed: (id) => this.starting.has(id) || look.owed(id) };
+  }
+
+  expectSpawn(chatId: string, spawn: { jobId: string | null; owesFirstTurn: boolean }): void {
+    this.spawning.set(chatId, spawn.jobId);
+    if (spawn.owesFirstTurn) this.starting.add(chatId);
+  }
+
+  hostLacks(chatId: string, hostId: string): void {
+    if (this.held(chatId)?.hostId === hostId) this.lost.add(chatId);
+  }
+
+  lostOnHost(chatId: string): boolean {
+    return this.lost.has(chatId);
+  }
+
+  onHostSynced(listener: (hostId: string) => void): () => void {
+    this.syncedListeners.add(listener);
+    return () => this.syncedListeners.delete(listener);
   }
 
   // Rows
@@ -139,6 +175,12 @@ export class LiveChatState implements ChatState {
   // What hosts report
 
   observe(event: WireEvent): Promise<void> {
+    if (event.type === 'chat.state' || event.type === 'chat.spawned')
+      this.lost.delete(event.chatId);
+    if (event.type === 'chat.error') {
+      this.starting.delete(event.chatId);
+      this.spawning.delete(event.chatId);
+    }
     return this.frames.observe(event);
   }
 
