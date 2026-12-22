@@ -7,7 +7,7 @@
 //
 //   node scripts/gen-editor-assets.mjs
 
-import { writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -15,11 +15,38 @@ import { build } from 'esbuild';
 const APP_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const OUT_FILE = resolve(APP_DIR, 'vendor/editorAssets.ts');
 
+// The grammars in editor-page/languages.ts are dependencies of @codemirror/language-data, which pnpm
+// keeps beside it rather than where this app can see them.
+const LANGUAGE_PACKAGES = resolve(
+  realpathSync(resolve(APP_DIR, '../../packages/editor/node_modules/@codemirror/language-data')),
+  '..',
+);
+const languagePackages = {
+  name: 'language-packages',
+  setup(b) {
+    b.onResolve(
+      { filter: /^@codemirror\/(lang-(javascript|json|css|html|python|yaml)|language)$/ },
+      (args) =>
+        args.pluginData
+          ? undefined
+          : b.resolve(args.path, {
+              kind: args.kind,
+              resolveDir: LANGUAGE_PACKAGES,
+              pluginData: true,
+            }),
+    );
+  },
+};
+
 /** The file's full text, from the sources. */
 export async function render() {
   const { outputFiles } = await build({
     entryPoints: [resolve(APP_DIR, 'editor-page/page.ts')],
-    alias: { '@patch/editor': resolve(APP_DIR, '../../packages/editor/src/index.ts') },
+    alias: {
+      '@patch/editor': resolve(APP_DIR, '../../packages/editor/src/index.ts'),
+      '@codemirror/language-data': resolve(APP_DIR, 'editor-page/languages.ts'),
+    },
+    plugins: [languagePackages],
     bundle: true,
     write: false,
     minify: true,
