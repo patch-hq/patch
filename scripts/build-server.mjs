@@ -55,29 +55,14 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
 
-  // The SPA and the server both resolve @patch/wire (and the server @patch/auth)
-  // through their dist, which a fresh checkout does not have.
-  // The server imports @patch/relay (and its /host entry) too, and tsc needs its
-  // built declarations; a deploy builds everything first and so never noticed
-  // that this script, run on its own, did not.
-  log(
-    'release → building @patch/wire + @patch/auth + @patch/relay + @patch/outbox + @patch/client',
-  );
+  // The SPA and the server resolve their workspace packages through each one's
+  // dist, which a fresh checkout does not have. Build every package either of
+  // them depends on, taken from their package.json files, so a new one is never
+  // left out (a hand-kept list missed @patch/editor and failed every release).
+  log('release → building the packages the SPA and the server depend on');
   sh(
     'pnpm',
-    [
-      '--filter',
-      '@patch/wire',
-      '--filter',
-      '@patch/auth',
-      '--filter',
-      '@patch/relay',
-      '--filter',
-      '@patch/outbox',
-      '--filter',
-      '@patch/client',
-      'build',
-    ],
+    ['--filter-prod', '@patch/web^...', '--filter-prod', '@patch/server^...', 'build'],
     { cwd: root },
   );
   // Every surface's direct call runs Smart Turn and Silero VAD on the device, from
