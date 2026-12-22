@@ -76,6 +76,8 @@ import { boundedStop } from './bounded';
 import { buildContextMenuTemplate } from './context-menu';
 import { buildAppMenuTemplate } from './app-menu';
 import { saveDownload } from './downloads-save';
+import { openableFile } from './open-policy';
+import { ifConfirmed } from './local-host-confirm';
 import { AGENT_PROFILE_PARTITION, AgentBrowser, agentBrowserEndpointFile } from './agent-browser';
 import { blurPasswordFocus } from './secure-input-guard';
 import { routeLink, routeWindowOpen } from './link-policy';
@@ -1682,6 +1684,7 @@ function registerIpc(): void {
   // file sits on disk, and this runs on the host the host runs on. The
   // renderer only offers these when this Mac's own host owns the chat. A path
   // that is not absolute, or that no longer exists, throws back to the card.
+  // "Open file" on anything but an inert document shows it in its folder.
   ipc.handle('patch:open-path', 'app', async (_e, payload: { path?: unknown; mode?: unknown }) => {
     const path = payload?.path;
     const mode = payload?.mode;
@@ -1690,11 +1693,12 @@ function registerIpc(): void {
     }
     if (mode !== 'file' && mode !== 'folder') throw new Error('open-path: mode is file or folder');
     if (!existsSync(path)) throw new Error(`open-path: ${path} no longer exists`);
-    if (mode === 'folder') {
+    const file = mode === 'file' ? openableFile(path) : null;
+    if (file === null) {
       shell.showItemInFolder(path);
       return;
     }
-    const failure = await shell.openPath(path);
+    const failure = await shell.openPath(file);
     if (failure !== '') throw new Error(`open-path: ${failure}`);
   });
   // spec/14 § New windows — the renderer's explicit "open in new window"
@@ -1976,11 +1980,16 @@ function registerSystemIpc(): void {
   ipc.handle('patch:local-host:status', 'app', () => localHostStatus(app.getPath('home')));
   // Restart host: kill the host process on this computer and start a fresh one.
   // The way back from a host that hung, with no terminal and no log-out.
-  ipc.handle('patch:local-host:restart', 'app', async () => {
+  const askOver = (sender: Electron.WebContents) => (options: Electron.MessageBoxOptions) => {
+    const win = BrowserWindow.fromWebContents(sender);
+    if (!win) throw new Error('local-host: the calling window has gone');
+    return dialog.showMessageBox(win, options);
+  };
+  ipc.handle('patch:local-host:restart', 'app', async (e) => {
     if (!localHostStatus(app.getPath('home')).installed) {
       throw new Error('This computer does not run a Patch host.');
     }
-    await localHostProcess().restart();
+    await ifConfirmed('restart', askOver(e.sender), () => localHostProcess().restart(), undefined);
   });
   ipc.handle('patch:local-host:default-name', 'app', () => machineName());
   // The page states this computer's identity on every connect (spec/10 § Surface
@@ -1996,14 +2005,22 @@ function registerSystemIpc(): void {
       return { error: (err as Error).message };
     }
   });
-  ipc.handle('patch:local-host:install', 'app', (_e, payload: { code?: unknown; name?: unknown }) =>
-    installLocalHost({
-      serverUrl: serverOrigin(upstreamUrl()),
-      code: typeof payload?.code === 'string' ? payload.code : '',
-      name:
-        typeof payload?.name === 'string' && payload.name.trim() ? payload.name.trim() : undefined,
-      home: app.getPath('home'),
-    }),
+  ipc.handle('patch:local-host:install', 'app', (e, payload: { code?: unknown; name?: unknown }) =>
+    ifConfirmed(
+      'install',
+      askOver(e.sender),
+      () =>
+        installLocalHost({
+          serverUrl: serverOrigin(upstreamUrl()),
+          code: typeof payload?.code === 'string' ? payload.code : '',
+          name:
+            typeof payload?.name === 'string' && payload.name.trim()
+              ? payload.name.trim()
+              : undefined,
+          home: app.getPath('home'),
+        }),
+      { ok: false, exitCode: null, output: 'Install cancelled.' },
+    ),
   );
 }
 

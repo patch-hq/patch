@@ -249,6 +249,11 @@ There are two rules. `app` is the top frame of a window the app opened to show i
 
 A refused call is never silent: a request is rejected with an error naming the channel, a one-way message is dropped, a synchronous read is answered `null`, and each is logged with the channel and the caller's address.
 
+A call from the app's own page is not proof the person asked for it, since a script running in that page can make it too. So no call runs native code on the page's word alone:
+
+- **Open file** hands the operating system only a document that cannot run code: raster images, audio, video, PDF, plain text, Markdown, CSV and the macro-free Office formats (`docx`, `xlsx`, `pptx`). The list is `packages/desktop/src/open-policy.ts`, and it judges the real file a link points at. Everything else, including SVG, HTML, macro-capable Office files, folders and app bundles, is shown in the file manager instead.
+- **Installing or restarting this computer's host** first asks in a dialog the main process owns, in its own words. Cancel does nothing. The first-run window installs on the person's click there and asks no second time.
+
 #### Runtime invariants
 
 The shell's runtime invariants — window singleton ownership, the menu-bar
