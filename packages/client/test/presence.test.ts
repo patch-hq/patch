@@ -216,7 +216,7 @@ describe('the link', () => {
     expect(hostLinkState(presence())).toBe('unknown');
     presence().noteWsClose({ code: 1006, reason: 'x', at: 1 });
     presence().noteWsClose({ code: 1006, reason: 'x', at: 2 });
-    expect(presence()).toMatchObject({ failedAttempts: 2, lastClose: { at: 2 } });
+    expect(presence()).toMatchObject({ failedAttempts: 2, dialFailed: true, lastClose: { at: 2 } });
     presence().setRestarting({ version: '1', at: 1 });
     presence().setNextRetryAt(5);
     presence().noteWsOpen('ws://x');

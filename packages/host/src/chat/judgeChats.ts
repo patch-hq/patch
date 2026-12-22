@@ -10,7 +10,7 @@ import { currentGoal } from './goalSet.js';
 import { JUDGE_LIMITS, JUDGE_NATIVE_TOOLS } from './judgeLimits.js';
 
 export type JudgeChatsHost = ChatPart<
-  'delegates' | 'lifecycle' | 'pump' | 'settings' | 'spawner',
+  'delegates' | 'lifecycle' | 'intake' | 'settings' | 'spawner',
   'goalModel'
 >;
 
@@ -61,7 +61,7 @@ export class JudgeChats {
 
   /** The check: the agent's last message, as one machine message to the judge. */
   send(judgeChatId: string, statement: string): Promise<void> {
-    return this.host.pump.sendInput({
+    return this.host.intake.sendInput({
       chatId: judgeChatId,
       message: prompts.render('goal.judge.statement', { statement }),
       localId: randomUUID(),

@@ -350,7 +350,7 @@
 .ge-more {
   padding: 0;
   border: 0;
-  background: transparent;
+  background-color: transparent;
   font: inherit;
   color: var(--ink-3);
   cursor: pointer;
@@ -458,10 +458,4 @@
 .goal-open {
   color: var(--accent);
   text-decoration: underline;
-}
-.goal-judge-modal {
-  width: 90%;
-  max-width: 640px;
-  max-height: 86vh;
-  overflow: auto;
 }

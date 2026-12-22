@@ -7,7 +7,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { lastFacts } from './serverView.js';
 import { AUTH, setup } from './helpers/decisionRig.js';
 
@@ -16,7 +16,7 @@ describe('the Christmas shopping list', () => {
     const t = await setup();
     try {
       await t.daemon.snooze.set(t.chatId, Date.now() + 3_600_000);
-      const sent = vi.spyOn(t.daemon.pump, 'sendInput').mockResolvedValue(undefined as never);
+      const sent = vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
       const asking = (): boolean => lastFacts(t.events, t.chatId)!.declaredQuestion;
       const open = () => t.daemon.stateEvent.build(t.chatId)!.decisions!;
       const withdraw = (ids: string[]) =>
@@ -89,7 +89,7 @@ describe('the Christmas shopping list', () => {
         hostId: 'd1',
         metaStore: createMetaStore(t.home),
         sdkBackend: createMockSdkBackend(),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: () => undefined,
         logger: pino({ level: 'silent' }),
         now: () => 1_700_000_000_000,

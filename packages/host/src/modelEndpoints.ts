@@ -61,6 +61,11 @@ export class ModelEndpointRegistry {
     this.keys = { ...(keys ?? {}) };
   }
 
+  /** Changes when the endpoint or its key does. */
+  version(endpoint: ModelEndpoint): string {
+    return JSON.stringify([endpoint, this.keys[endpoint.id] ?? null]);
+  }
+
   list(api?: ModelEndpointApi): ModelEndpoint[] {
     return this.endpoints.filter((e) => api === undefined || e.api === api);
   }

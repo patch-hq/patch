@@ -11,62 +11,154 @@
   -webkit-app-region: drag;
 }
 
+/* The sign-in screen (spec/14 § Pairing screen): one centred column, a title
+   that says where things stand, then one kind of content. */
 .pairing-screen {
-  /* A phone is narrower than the card: keep a margin either side rather than
-     letting its border and corners sit on the screen edge. */
   box-sizing: border-box;
-  width: calc(100% - 32px);
-  max-width: 420px;
-  margin: 80px auto;
-  padding: var(--space-xxl);
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: var(--space-xl) var(--space-lg);
+  background: var(--bg-app);
+}
+.si-col {
+  width: 100%;
+  max-width: 380px;
+}
+.si-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+  margin: 0 0 var(--space-xl);
+}
+.si-col > .si-head:only-child {
+  margin: 0;
+}
+.si-head h1 {
+  font-family: var(--font-display);
+  font-weight: 500;
+  font-size: 26px;
+  line-height: 1.2;
+  color: var(--ink);
+  margin: 0;
+}
+.si-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.si-x {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.si-x:hover {
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+.si-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.si-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 14px var(--space-lg);
   background: var(--bg-panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.pairing-error {
-  color: var(--danger);
-  font-size: max(0.9em, var(--text-min));
-  margin: var(--space-sm) 0 0;
+.si-row:hover {
+  border-color: var(--line);
+  background: var(--bg-elevated);
 }
-.pairing-screen h1 {
-  font-size: 32px;
-  color: var(--accent-strong);
-  margin: 0 0 var(--space-md);
-}
-.pairing-screen p {
-  margin: 0 0 var(--space-md);
-}
-@media (max-width: 600px) {
-  .pairing-screen {
-    margin-top: var(--space-xxxl);
-    padding: var(--space-xl);
-  }
-}
-.pairing-screen ol {
-  list-style: decimal outside;
-  padding-left: 1.4em;
-  margin: var(--space-md) 0 var(--space-lg);
-}
-.pairing-screen ol li {
-  margin-bottom: 6px;
+.si-row svg {
+  color: var(--ink-3);
 }
 .pairing-input {
   width: 100%;
-  resize: vertical;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 10px;
+  box-sizing: border-box;
   font-family: var(--font-mono);
   font-size: var(--text-min);
-  margin: var(--space-sm) 0;
-}
-.pairing-screen button {
-  background: var(--accent);
-  color: var(--on-accent);
-  border: 0;
-  padding: 10px 18px;
+  padding: var(--space-md);
+  background: var(--bg-panel);
+  color: var(--ink);
+  border: 1px solid var(--line-soft);
   border-radius: var(--radius);
-  cursor: pointer;
+  resize: none;
+}
+.pairing-input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+/* A six-digit code as six boxes, the same on both devices (CodeCells). */
+.code-cells {
+  position: relative;
+  display: flex;
+  gap: var(--space-sm);
+}
+.code-cells .cell {
+  width: 44px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--bg-panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.code-cells .cell:nth-child(4) {
+  margin-left: var(--space-md);
+}
+
+.code-cells .cell.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.code-cells.bad .cell {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.code-cells.readonly .cell {
+  background: var(--bg-elevated);
+  border-color: transparent;
+  user-select: all;
+}
+.code-cells-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  font-size: var(--text-md); /* 16px: no zoom on focus in mobile browsers */
+  caret-color: transparent;
+  cursor: text;
+}
+@media (max-width: 380px) {
+  .code-cells .cell {
+    width: 40px;
+    height: 52px;
+  }
 }
 .set-qr {
   display: flex;
@@ -86,23 +178,6 @@
 .set-qr canvas {
   border-radius: var(--radius-sm);
   background: var(--white);
-}
-.pairing-code-input {
-  width: 100%;
-  text-align: center;
-  letter-spacing: 0.3em;
-  font-size: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 10px;
-  margin: var(--space-sm) 0;
-  font-family: var(--font-mono);
-}
-.pairing-alt {
-  margin-top: 20px;
-}
-.pairing-alt summary {
-  cursor: pointer;
 }
 .machine-muted {
   margin: 0;

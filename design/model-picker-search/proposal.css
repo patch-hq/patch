@@ -1,0 +1,16 @@
+/* Only what the redesigned model popup adds to the real stylesheet. */
+.sb, .sidebar-backdrop, .set-nav { }
+@media (max-width: 760px) { .sb, .sidebar-backdrop, .set-nav { display: none !important; } }
+
+.model-popup.model-popup-v2 { padding: 0; display: flex; flex-direction: column; width: 300px; max-height: 410px; bottom: 432px !important; overflow: hidden; }
+.model-popup-v2 .model-search { padding: var(--space-sm); }
+.model-popup-v2 .model-search-input { width: 100%; box-sizing: border-box; padding: 6px var(--space-sm); border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: var(--bg-elevated); color: var(--ink); font: inherit; font-size: var(--text-min); outline: none; }
+.model-popup-v2 .model-search-input::placeholder { color: var(--ink-3); }
+.model-popup-v2 .model-search-input:focus { border-color: var(--accent); }
+.model-popup-v2 .model-scroll { overflow-y: auto; padding: 0 var(--space-sm) var(--space-sm); }
+.model-popup-v2 .model-popup-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.model-popup-v2 .model-retry { border: 0; background: none; padding: 0; font: inherit; font-size: var(--text-min); font-weight: 600; color: var(--ink-2); cursor: pointer; }
+@media (max-width: 760px) {
+  .model-popup.model-popup-v2 { left: 16px !important; right: 16px; bottom: 381px !important; width: auto; max-width: none; }
+}

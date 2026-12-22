@@ -30,6 +30,7 @@ import { ContextPanel } from './components/ContextPanel.js';
 import { SideThreadsPanel, SideThreadsReconciler } from './components/SideThreadsPanel.js';
 import { useSideThreadsStore } from './stores/sideThreadsStore.js';
 import { ConfirmModal } from './components/ConfirmModal.js';
+import { SignInApprovalPrompt } from './components/SignInApprovalPrompt.js';
 import { PromptModal } from './components/PromptModal.js';
 import { ChoiceModal } from './components/ChoiceModal.js';
 import { DevErrorOverlay } from './components/DevErrorOverlay.js';
@@ -70,9 +71,10 @@ import {
   useBatchStore,
   useBatchView,
   usePreferencesStore,
-  setModelCatalog,
+  setHostModels,
   requirePreferences,
   useBatchWatcher,
+  useSignInStore,
 } from '@patch/client';
 import { resumeOutbox } from './lib/outbox.js';
 import { useUiStore, SIDEBAR_MINI_WIDTH } from './stores/uiStore.js';
@@ -161,6 +163,13 @@ const openingUnloadedFixture =
 // (spec/14 § Sidebar §8). Scoped to the param for the same reason as
 // `openingJobTriggerFixture` — a `jobId` fills the Automations group.
 const hostRecencyFixture = new URLSearchParams(window.location.search).get('recency') === 'host';
+
+/** The agents chat_status runs: id, label, and what the host says about each. */
+const STATUS_AGENTS = [
+  ['a-1', 'OpenNext review and repair', 'running'],
+  ['a-2', 'Check PR 412 against the Unite rules', 'awaiting-permission'],
+  ['a-3', 'Draft the release notes', 'paused'],
+] as const;
 
 // Hydrate the real chat store with the three special threads plus a regular
 // chat, exactly as the host would emit them.
@@ -1641,6 +1650,24 @@ useChatStore.getState().hydrate([
     lastActivityAt: 0,
   },
   ...GOAL_ROWS,
+  // The agents of chat_status: ordinary chats, in no list, opened from the agent row.
+  ...(new URLSearchParams(window.location.search).get('chat') === 'chat_status'
+    ? STATUS_AGENTS.map(([id, name]) => ({
+        chatId: id,
+        hostId: 'd1',
+        permissionMode: 'auto' as const,
+        name,
+        folder: '/home/tom/projects/bus',
+        chatStatus: { state: 'running', since: 0 },
+        status: 'active' as const,
+        pinned: false,
+        pinnedAt: null,
+        disabled: false,
+        lastUpdated: 0,
+        lastActivityAt: 0,
+        subagentOf: 'chat_status',
+      }))
+    : []),
 ]);
 
 // The server stamps every row with the account's read mark: a fixture starts with one unread message unless a fixture says otherwise.
@@ -2416,19 +2443,36 @@ useChatStore.setState((s) => ({
     },
     chat_status: {
       items: [
-        ['a-1', 'OpenNext review and repair', 19, 'claude-opus-5-5'],
-        ['a-2', 'Check PR 412 against the Unite rules', 6, undefined],
-        ['a-3', 'Draft the release notes', 1, undefined],
-      ].map(([id, label, minutes, model]) => ({
-        kind: 'agent' as const,
-        id: id as string,
-        label: label as string,
-        status: 'running' as const,
-        startedAt: Date.now() - (minutes as number) * 60_000,
-        lastActivityAt: Date.now() - 20_000,
-        canStop: true,
-        ...(model ? { model: model as string } : {}),
-      })),
+        ...STATUS_AGENTS.map(([id, label, status], n) => ({
+          kind: 'agent' as const,
+          id,
+          label,
+          status,
+          startedAt: Date.now() - (n + 1) * 60_000,
+          lastActivityAt: Date.now() - 20_000,
+          canStop: true,
+        })),
+        {
+          kind: 'watch' as const,
+          id: 'w-1',
+          label: 'Build the web package',
+          command: 'pnpm build',
+          outputFile: '/data/chats/chat_status/watch/w-1.output',
+          status: 'running' as const,
+          startedAt: Date.now() - 300_000,
+          canStop: true,
+        },
+        {
+          kind: 'process' as const,
+          id: 'p-1',
+          label: 'node',
+          command: 'node server.js',
+          pid: 4242,
+          status: 'running' as const,
+          startedAt: Date.now() - 120_000,
+          canStop: true,
+        },
+      ],
     },
     chat_bgtask: {
       items: [
@@ -2458,20 +2502,45 @@ useChatStore.setState((s) => ({
     chat_perm_mode_auto: permissionModeAutomaticEntries,
     chat_tools: toolRunEntries,
     chat_tools_failed: toolRunFailedEntries,
-    chat_status: [
-      'Cadence: two products, one platform',
-      'Flow test report',
-      'Marketplace audit',
-    ].map((title, i) => ({
-      seq: i + 1,
-      kind: 'artifact' as const,
-      artifactId: `art-${i}`,
-      artifactTitle: title,
-      artifactUrl: `/api/chats/chat_status/artifact/art-${i}`,
-      artifactRef: { kind: 'artifact' as const, chatId: 'chat_status', artifactId: `art-${i}` },
-      artifactPath: `out/art-${i}.html`,
-      at: Date.now() - (3 - i) * 20 * 60_000,
-    })),
+    chat_status: ['Cadence: two products, one platform', 'Flow test report', 'Marketplace audit']
+      .map((title, i) => ({
+        seq: i + 1,
+        kind: 'artifact' as const,
+        artifactId: `art-${i}`,
+        artifactTitle: title,
+        artifactUrl: `/api/chats/chat_status/artifact/art-${i}`,
+        artifactRef: { kind: 'artifact' as const, chatId: 'chat_status', artifactId: `art-${i}` },
+        artifactPath: `out/art-${i}.html`,
+        at: Date.now() - (3 - i) * 20 * 60_000,
+      }))
+      .concat([
+        {
+          seq: 4,
+          kind: 'artifact' as const,
+          artifactId: 'pad-1',
+          artifactTitle: 'Top bar redesign',
+          artifactUrl: '/pads/pad-1',
+          artifactRef: { kind: 'pad' as const, padId: 'pad-1' } as never,
+          artifactPath: '',
+          at: Date.now() - 5 * 60_000,
+        },
+      ]),
+    'a-1': [
+      {
+        seq: 0,
+        kind: 'message',
+        role: 'user',
+        content: 'Review and repair the OpenNext setup.',
+        at: 0,
+      },
+      {
+        seq: 1,
+        kind: 'message',
+        role: 'assistant',
+        content: 'Reading the build config first.',
+        at: 1,
+      },
+    ],
     chat_delegate: [
       { seq: 0, kind: 'message', role: 'user', content: 'run the job', at: 0 },
       {
@@ -3382,6 +3451,9 @@ Object.assign(window, { __startVoiceNote: startVoiceNote, __cancelVoiceNote: can
   usePresenceStore;
 (window as unknown as { __serverMoveStore?: typeof useServerMoveStore }).__serverMoveStore =
   useServerMoveStore;
+// Exposed so specs can play `signin.requested` / `signin.resolved` (spec/10 §
+// Sign-in by approval) the way the server pushes them.
+(window as unknown as { __signInStore?: typeof useSignInStore }).__signInStore = useSignInStore;
 // Exposed so specs can play a `settings.changed` (spec/03 § Settings) the way
 // the server pushes one, without a live server.
 (window as unknown as { __preferencesStore?: typeof usePreferencesStore }).__preferencesStore =
@@ -3611,13 +3683,18 @@ void resumeOutbox();
 // harness has no backend, and the chat header's model crumb is a live control —
 // it opens this list and sends a `chat.model_request` for the chosen row
 // (spec/04 § Model). Without a seed the pop-up could only show its error state.
-setModelCatalog({
-  status: 'ready',
-  models: [
-    { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
-    { id: 'claude-opus-4-1', label: 'Opus 4.1' },
-  ],
-});
+// `&models=route` leaves the catalogue to the spec's own `page.route`.
+for (const hostId of new URLSearchParams(window.location.search).get('models') === 'route'
+  ? []
+  : ['d1', 'd2']) {
+  setHostModels(hostId, {
+    status: 'ready',
+    models: [
+      { id: 'claude-sonnet-4-6', label: 'Sonnet 4.6' },
+      { id: 'claude-opus-4-1', label: 'Opus 4.1' },
+    ],
+  });
+}
 // The forked chat's track graph (spec/04 § Branching): the root track plus one
 // fork at seq 2, with the FORK active — so the switcher reads 2/2 and ‹ goes
 // back to the original.
@@ -5338,6 +5415,7 @@ function Harness(): JSX.Element {
         <SideThreadsReconciler />
         <SideThreadsPanel floating />
         <ConfirmModal />
+        <SignInApprovalPrompt />
         <PromptModal />
         <ChoiceModal />
         {/* Mirrors AppShell: the toast queue is the app's ONE error surface

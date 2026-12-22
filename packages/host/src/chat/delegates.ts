@@ -78,16 +78,15 @@ const DISALLOWED_PATCH_TOOLS = [
 export const SUBAGENT_REPLY_INSTRUCTION = PROMPT_CATALOGUE.get('agent.subagent-reply').default;
 
 export type DelegatesHost = ChatPart<
-  | 'recovery'
+  | 'sessionTurns'
   | 'accounts'
-  | 'parks'
   | 'pending'
   | 'startup'
   | 'turnControl'
   | 'spawner'
   | 'lifecycle'
   | 'stopChat'
-  | 'pump'
+  | 'intake'
   | 'running'
   | 'goals',
   'generateChatId' | 'agentDefaultModel' | 'accountService'
@@ -105,6 +104,8 @@ export class Delegates {
   private readonly waiters = new Map<string, Array<(r: DelegateResult) => void>>();
   /** Host epoch ms of the last event each subagent produced. */
   private readonly lastActivity = new Map<string, number>();
+  /** The wait each subagent's parent was last told of, so a wait is announced once. */
+  private readonly announced = new Map<string, number>();
 
   constructor(private readonly host: DelegatesHost) {}
 
@@ -162,12 +163,11 @@ export class Delegates {
 
   /** Whether anything is still carrying the subagent's work: a turn, a queued or owed one, a pause, or work it armed. */
   private isCarried(s: ChatState): boolean {
-    const { recovery, turnControl, pump, pending } = this.host;
+    const { turnControl, intake, pending, sessionTurns } = this.host;
     return (
       turnControl.isRunning(s.chatId) ||
-      pump.pumping.has(s.chatId) ||
-      recovery.isOwed(s.chatId) ||
-      recovery.isSending(s.chatId) ||
+      intake.pumping.has(s.chatId) ||
+      sessionTurns.owes(s.chatId) ||
       s.subagent!.userPaused === true ||
       pending.hasScheduledWork(s.chatId)
     );
@@ -232,7 +232,8 @@ export class Delegates {
       const live = status === 'running' || status === 'awaiting-permission';
       const startedAt = sub.runStartedAt ?? s.createdAt;
       const seen = this.lastActivity.get(s.chatId);
-      const block = live ? this.host.recovery.parked(s.chatId)?.limit : undefined;
+      const wait = live ? this.host.sessionTurns.waitOf(s.chatId) : undefined;
+      const block = wait?.reason.kind === 'limit' ? wait.reason.limit : undefined;
       return {
         kind: 'agent',
         id: s.chatId,
@@ -247,7 +248,7 @@ export class Delegates {
         ...(s.model !== undefined ? { model: s.model } : {}),
         ...(sub.callId !== undefined ? { callId: sub.callId } : {}),
         ...(sub.followUp ? { followUp: true } : {}),
-        ...(live && this.host.recovery.parkedOnCredit(s.chatId)
+        ...(block !== undefined
           ? { outOfCredit: block?.resetsAt !== undefined ? { resetsAt: block.resetsAt } : {} }
           : {}),
       };
@@ -287,6 +288,7 @@ export class Delegates {
       await this.host.spawner.spawn({
         chatId,
         folder: opts.folder ?? parent.folder,
+        name: label,
         ...(model !== undefined ? { model } : {}),
         permissionMode: parent.permissionMode,
         ...(preferredAccountId !== undefined ? { preferredAccountId } : {}),
@@ -319,7 +321,7 @@ export class Delegates {
     const result = opts.wait ? this.wait(opts.id) : undefined;
     this.rearm(opts.id);
     try {
-      await this.host.pump.sendInput({
+      await this.host.intake.sendInput({
         chatId: opts.id,
         message: opts.message,
         localId: randomUUID(),
@@ -374,7 +376,7 @@ export class Delegates {
     const sub = this.own(parentChatId, id);
     if (!sub || sub.outcome !== undefined || !sub.userPaused) return false;
     // Not awaited: the call settles with the turn it starts, the agent's whole next run.
-    void this.host.pump
+    void this.host.intake
       .sendInput({
         chatId: id,
         message: 'You were paused. Carry on from where you stopped.',
@@ -392,20 +394,17 @@ export class Delegates {
     const sub = this.own(parentChatId, id);
     const state = this.host.chatState.get(id);
     if (!sub || !state) return undefined;
-    const { label } = sub;
     this.host.metaStore.update(id, (m) => {
       const { subagent: _s, ...rest } = m;
       return {
         ...rest,
         spawnedByChatId: parentChatId,
-        name: m.name ?? label,
         updatedAt: this.host.now(),
       };
     });
     delete state.subagent;
     this.host.chatState.reindex(id);
     state.spawnedByChatId = parentChatId;
-    state.name = state.name ?? label;
     this.lastActivity.delete(id);
     this.settleWaiters(id, {
       status: 'stopped',
@@ -473,18 +472,22 @@ export class Delegates {
     const sub = state?.subagent;
     if (!state || !sub || sub.outcome !== undefined) return;
     if (sub.judge !== undefined) return this.host.goals.judgeSettled(chatId);
-    const { recovery } = this.host;
+    const wait = this.host.sessionTurns.waitOf(chatId);
     if (sub.userPaused) {
       // The stop that ended this turn is not a settle: it stays alive and unreported.
       this.changed(chatId);
     } else if (this.host.turnControl.endedBy(chatId) !== undefined) {
       this.finish(chatId, 'stopped');
-    } else if (recovery.parkedOnConnection(chatId)) {
+    } else if (wait !== undefined && wait.reason.kind !== 'limit') {
       // Waiting for its provider is not an end: the turn goes on when the connection is back.
       this.changed(chatId);
-    } else if (recovery.parkedOnCredit(chatId)) {
+    } else if (wait !== undefined) {
       // Out of credit is a wait, not an end: the chat settles when the turn has run.
-      this.announceOutOfCredit(chatId, sub);
+      if (this.announced.get(chatId) === wait.since) this.changed(chatId);
+      else {
+        this.announced.set(chatId, wait.since);
+        this.announceOutOfCredit(chatId, sub);
+      }
     } else if (state.activity === 'idle') {
       // A turn that ends with its own watch or wake pending is a progress note,
       // not the result; settling would hand the parent the note as the report.
@@ -539,6 +542,7 @@ export class Delegates {
     if (!state?.subagent || state.subagent.outcome !== undefined) return;
     const { parentChatId, label } = state.subagent;
     this.lastActivity.delete(chatId);
+    this.announced.delete(chatId);
     const finishedAt = this.host.now();
     this.patch(chatId, (sub) => ({ ...sub, outcome, finishedAt }), finishedAt);
     const reply =
@@ -566,7 +570,8 @@ export class Delegates {
   }
 
   private announceOutOfCredit(chatId: string, sub: ChatSubagentInfo): void {
-    const block = this.host.recovery.parked(chatId)?.limit;
+    const wait = this.host.sessionTurns.waitOf(chatId);
+    const block = wait?.reason.kind === 'limit' ? wait.reason.limit : undefined;
     this.changed(chatId);
     // A caller blocked on `wait: true` keeps waiting for the real result.
     if (this.waiters.get(chatId)?.length) return;
@@ -594,7 +599,7 @@ export class Delegates {
       );
       return;
     }
-    void this.host.pump
+    void this.host.intake
       .sendInput({ chatId: parentChatId, message, localId: randomUUID(), origin: 'machine' })
       .catch((err: unknown) =>
         this.host.events.backgroundFailure(

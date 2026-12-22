@@ -4,6 +4,7 @@ import type { ChatRow } from '../chat/row.js';
 import {
   phaseOf,
   notSentReason,
+  notSentDetail,
   type OutboxPhase,
   type QueueEntry,
   type QueueStats,
@@ -40,6 +41,8 @@ export interface ChangeView {
   phase: OutboxPhase;
   /** Why it is not sent: the server's refusal, or that its hour ran out. */
   reason: string | null;
+  /** What the server said, for a Details line; never the reason. */
+  detail: string | null;
 }
 
 /** What is waiting or not sent in one lane (a chat, a job, a view), oldest first. */
@@ -52,7 +55,12 @@ export function useLaneChanges(lane: string): ChangeView[] {
       .list()
       .filter((e) => (e.kind === 'turn' ? e.chatId : e.lane) === lane)
       .sort((a, b) => a.at - b.at)
-      .map((entry) => ({ entry, phase: phaseOf(entry, now), reason: notSentReason(entry, now) }));
+      .map((entry) => ({
+        entry,
+        phase: phaseOf(entry, now),
+        reason: notSentReason(entry, now),
+        detail: notSentDetail(entry),
+      }));
   }, [v, lane, stats]);
 }
 

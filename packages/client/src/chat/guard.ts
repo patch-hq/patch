@@ -15,7 +15,9 @@ export function shouldIgnore(d: Draft, event: WireEvent): boolean {
   const unknown = d.hydrated && !rostered && d.chats[id] === undefined;
   if (event.type === 'chat.state' && unknown) {
     // Only a chat-index entry (it carries a feed position) is the account's word that the chat is listed; a host replay is not.
-    if (event.feedPos === undefined || event.status !== 'active') return true;
+    // A subagent is in no list: the server sends its state only to a surface that opened it, which is word enough.
+    const opened = event.subagentOf !== undefined;
+    if (!opened && (event.feedPos === undefined || event.status !== 'active')) return true;
     ledgerAdd(d, 'rostered', id);
   } else if (event.type !== 'chat.spawned' && unknown) {
     return true;

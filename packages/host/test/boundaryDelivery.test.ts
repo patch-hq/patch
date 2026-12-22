@@ -11,7 +11,7 @@ import { type HostOptions } from '../src/hostOptions.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -46,7 +46,7 @@ function setup(backend: SdkBackend, extra: Partial<HostOptions> = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -69,7 +69,7 @@ describe('the host log and the server (spec/01 § Message log)', () => {
   it('says how far its own log reaches on every state frame', async () => {
     const { daemon, events, folder } = setup(echo);
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'a', localId: 'A' });
+    await daemon.intake.sendInput({ chatId, message: 'a', localId: 'A' });
     const states = asServerSees(events).filter((e) => e.type === 'chat.state') as Array<{
       lastSeq?: number;
     }>;
@@ -108,7 +108,7 @@ describe('a message from one chat to another (submitInput)', () => {
     const b = boundaryBackend();
     const { daemon, folder } = setup(b.backend);
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'work', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'work', localId: 'L1' });
     await tick();
 
     await daemon.admission.submitInput({

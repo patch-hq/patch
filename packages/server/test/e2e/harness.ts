@@ -67,7 +67,7 @@ import {
 } from '../../../host/src/link/files.js';
 import { buildAll, type BuiltApp } from '../../src/app.js';
 import { Registry } from '../../src/registry.js';
-import { fakeAccountService } from '../../../host/src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../../../host/src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const unwiredPeek = (): never => {
@@ -186,7 +186,7 @@ export interface E2EHarness {
   /**
    * Simulate an in-transit LOSS of the next inbound `chat.input` carrying this
    * `localId` — the frame reaches the host's serverLink but is swallowed
-   * before `daemon.pump.sendInput`, so the host never records or runs it. Models
+   * before `daemon.intake.sendInput`, so the host never records or runs it. Models
    * the two holes spec/12 § Guaranteed input delivery closes: a link FLAP (a
    * frame handed to a socket that dies before the host reads it — never
    * buffered) and a SERVER RESTART (the buffered copy flushed to the host but
@@ -319,7 +319,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<E2EHarnes
       metaStore,
       sdkBackend: opts.wrapSdk && id === hostId ? withSessions(opts.wrapSdk(hostSdk)) : hostSdk,
       sdkBackendKind: 'mock',
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       sessionProbe: createClaudeSessionProbe({ claudeProjectsRoot: hostClaudeRoot }),
       emit,
       logger: silent,
@@ -628,7 +628,7 @@ async function handleServerEvent(
         return;
       case 'chat.input':
         // The host's own frame conversion, so a queued turn keeps its trigger and origin.
-        await daemon.pump.sendInput(chatInputToSendOptions(event));
+        await daemon.intake.sendInput(chatInputToSendOptions(event));
         return;
       case 'chat.stop_request':
         await daemon.stopChat(event.chatId, 'user');

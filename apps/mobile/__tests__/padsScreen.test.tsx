@@ -263,7 +263,7 @@ describe('Pad screen', () => {
     await press(r, 'pad-name');
     await actAsync(() => get(r, 'pad-name-input').props['onChangeText']('X'));
     await actAsync(() => get(r, 'pad-name-input').props['onSubmitEditing']());
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('nope'));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.detail).toContain('nope'));
     expect(useUiStore.getState().errors).toEqual([]);
   });
 

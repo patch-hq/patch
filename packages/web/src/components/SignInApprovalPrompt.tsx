@@ -1,220 +1,168 @@
-// SignInApprovalPrompt — the signed-in half of "sign in from another device".
-// A new device asks; this pops up on every signed-in surface. Allow reveals a
-// six-digit code to type on the new device, Deny turns it away.
+// SignInApprovalPrompt — the signed-in half of "sign in from another device"
+// (spec/14 § Pairing screen). A new device asks; this opens on every signed-in
+// surface as the app's own dialog: "<device> wants to sign in" with Deny and
+// Allow, then the code in the same boxes the new device types into, then
+// "<device> is signed in", which closes by itself. The flow is the shared one
+// in `useSignInStore`; this only draws it.
 
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
+import { CircleCheck, X } from 'lucide-react';
 import { signInPrompt } from '@patch/wire';
-import { api, ApiError } from '../api/rest.js';
-import { usePresenceStore, useSignInStore } from '@patch/client';
+import {
+  approvalView,
+  requestsLackingContext,
+  signInApi,
+  usePresenceStore,
+  useSignInStore,
+} from '@patch/client';
+import { CodeCells } from './CodeCells.js';
+import { Modal } from './Modal.js';
+
+/** How often the dialog re-reads the clock, so a request or code that runs out goes. */
+const TICK_MS = 5000;
+/** What was asked while this surface was away is re-read this often. */
+const RECHECK_MS = 30_000;
 
 export function SignInApprovalPrompt(): JSX.Element | null {
-  const requests = useSignInStore((s) => s.requests);
+  const store = useSignInStore();
   const surfaceId = usePresenceStore((s) => s.surfaceId);
   const [now, setNow] = useState(() => Date.now());
-  const [shown, setShown] = useState<{ id: string; label: string; code: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const lacking = requestsLackingContext(store.requests);
 
-  // A live event names the request but not where it came from.
-  const lacking = requests
-    .filter((r) => r.context === undefined)
-    .map((r) => r.id)
-    .join(',');
-
-  // What was asked while this surface was away: the live event is gone, the list is not.
-  // Re-checks every 30s. A failed check is logged, not popped up: the connection
-  // banner already says the server is unreachable, and the next check recovers.
+  // The live event is gone for a surface that was away; the list is not.
   useEffect(() => {
     if (surfaceId === null) return;
-    let cancelled = false;
-    const check = (): void => {
-      const since = useSignInStore.getState().seq;
-      api
-        .signInPending()
-        .then((r) => {
-          if (cancelled) return;
-          useSignInStore.getState().replace(r.requests, since);
-        })
-        .catch((e: unknown) => {
-          if (!cancelled)
-            console.error(`Could not check for sign-in requests: ${(e as Error).message}`);
-        });
-    };
-    check();
-    const t = setInterval(check, 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
+    void useSignInStore.getState().refresh(signInApi);
+    const t = setInterval(() => void useSignInStore.getState().refresh(signInApi), RECHECK_MS);
+    return () => clearInterval(t);
   }, [surfaceId]);
 
-  // Fetches once when one appears.
+  // A live event names the request but not where it came from: fetch once when one appears.
   useEffect(() => {
     if (surfaceId === null || lacking === '') return;
-    let cancelled = false;
-    const since = useSignInStore.getState().seq;
-    api
-      .signInPending()
-      .then((r) => {
-        if (cancelled) return;
-        useSignInStore.getState().replace(r.requests, since);
-      })
-      .catch((e: unknown) => {
-        if (!cancelled)
-          console.error(
-            `Could not load where the sign-in request came from: ${(e as Error).message}`,
-          );
-      });
-    return () => {
-      cancelled = true;
-    };
+    void useSignInStore.getState().refresh(signInApi);
   }, [surfaceId, lacking]);
 
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 5000);
+    const t = setInterval(() => setNow(Date.now()), TICK_MS);
     return () => clearInterval(t);
   }, []);
 
-  const current = requests.find((r) => r.expiresAt > now);
+  const view = approvalView(store, now);
+  if (view === null && store.error === null) return null;
 
-  async function answer(id: string, allow: boolean): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      if (allow) {
-        const r = await api.signInApprove(id);
-        setShown({ id, label: r.label, code: r.code });
-      } else {
-        await api.signInDeny(id);
-      }
-      useSignInStore.getState().remove(id);
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 404) {
-        // Gone for good (expired, or superseded by the device's newer request): drop it
-        // and show whatever the server still has waiting.
-        useSignInStore.getState().remove(id);
-        const since = useSignInStore.getState().seq;
-        api
-          .signInPending()
-          .then((r) => useSignInStore.getState().replace(r.requests, since))
-          .catch((err: unknown) =>
-            console.error(`Could not check for sign-in requests: ${(err as Error).message}`),
-          );
-      } else {
-        setError((e as Error).message);
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
+  const close = (onClick: () => void): JSX.Element => (
+    <button
+      type="button"
+      className="si-x"
+      aria-label="Cancel"
+      data-testid="signin-cancel"
+      disabled={store.busy}
+      onClick={onClick}
+    >
+      <X size={20} aria-hidden="true" />
+    </button>
+  );
 
-  // Withdraws an approval: the code stops working and the asking device is told it was denied.
-  async function cancel(id: string): Promise<void> {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.signInDeny(id);
-      setShown(null);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (shown !== null) {
+  if (store.error !== null) {
     return (
-      <div
-        className="signin-prompt"
-        data-testid="signin-code"
-        role="dialog"
-        aria-label="sign-in code"
+      <Modal
+        testId="signin-prompt"
+        label="Sign-in"
+        className="modal-card si-modal"
+        onClose={() => store.dismissError()}
       >
-        <p>
-          Type this code on <strong>{shown.label}</strong>
-        </p>
-        <div className="signin-code" data-testid="signin-code-value">
-          {shown.code}
+        <div className="si-head">
+          <h2 className="modal-title warn" data-testid="signin-error" role="alert">
+            {store.error}
+          </h2>
+          {close(() => store.dismissError())}
         </div>
-        {error !== null ? (
-          <p className="signin-error" data-testid="signin-error" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <div className="signin-buttons">
-          <button
-            type="button"
-            className="quiet"
-            data-testid="signin-cancel"
-            disabled={busy}
-            onClick={() => void cancel(shown.id)}
-          >
-            Cancel sign-in
-          </button>
-          <button type="button" data-testid="signin-done" onClick={() => setShown(null)}>
-            Done
-          </button>
-        </div>
-      </div>
+      </Modal>
     );
   }
-  if (current === undefined && error === null) return null;
-  const prompt =
-    current === undefined ? undefined : signInPrompt(current.label, current.context, now);
-  return (
-    <div
-      className={prompt?.warning === true ? 'signin-prompt warning' : 'signin-prompt'}
-      data-testid="signin-prompt"
-      role="dialog"
-      aria-label="sign-in request"
+
+  if (view?.kind === 'signed-in') {
+    return (
+      <Modal
+        testId="signin-done"
+        label={`${view.label} is signed in`}
+        className="modal-card si-modal done"
+        onClose={null}
+      >
+        <div className="si-head">
+          <CircleCheck className="tick" size={22} aria-hidden="true" />
+          <h2 className="modal-title">{view.label} is signed in</h2>
+        </div>
+      </Modal>
+    );
+  }
+
+  if (view?.kind === 'code') {
+    const title = `Code for ${view.shown.label}`;
+    return (
+      <Modal
+        testId="signin-code"
+        label={title}
+        className="modal-card si-modal"
+        onClose={() => void store.cancel(signInApi)}
+      >
+        <div className="si-head">
+          <h2 className="modal-title">{title}</h2>
+          {close(() => void store.cancel(signInApi))}
+        </div>
+        <CodeCells value={view.shown.code} testId="signin-code-value" label={title} />
+      </Modal>
+    );
+  }
+
+  if (view?.kind !== 'request') return null;
+  const { request } = view;
+  const prompt = signInPrompt(request.label, request.context);
+  const deny = (
+    <button
+      type="button"
+      className={prompt.warning ? 'btn btn-lg btn-danger' : 'btn btn-lg'}
+      data-testid="signin-deny"
+      autoFocus={prompt.warning}
+      disabled={store.busy}
+      onClick={() => void store.deny(signInApi, request.id)}
     >
-      {current !== undefined && prompt !== undefined ? (
-        <>
-          <p data-testid="signin-title">{prompt.title}</p>
-          <p className="signin-detail" data-testid="signin-detail">
-            {prompt.detail}
-          </p>
-          <div className="signin-buttons">
-            <button
-              type="button"
-              className={prompt.warning ? undefined : 'quiet'}
-              data-testid="signin-deny"
-              disabled={busy}
-              onClick={() => void answer(current.id, false)}
-            >
-              Deny
-            </button>
-            <button
-              type="button"
-              className={prompt.warning ? 'quiet' : undefined}
-              data-testid="signin-allow"
-              disabled={busy}
-              onClick={() => void answer(current.id, true)}
-            >
-              Allow
-            </button>
-          </div>
-        </>
-      ) : null}
-      {error !== null ? (
-        <>
-          <p className="signin-error" data-testid="signin-error" role="alert">
-            {error}
-          </p>
-          <div className="signin-buttons">
-            <button
-              type="button"
-              data-testid="signin-error-dismiss"
-              onClick={() => {
-                setError(null);
-              }}
-            >
-              Dismiss
-            </button>
-          </div>
-        </>
-      ) : null}
-    </div>
+      Deny
+    </button>
+  );
+  const allow = (
+    <button
+      type="button"
+      className={prompt.warning ? 'btn btn-lg' : 'btn btn-lg btn-primary'}
+      data-testid="signin-allow"
+      autoFocus={!prompt.warning}
+      disabled={store.busy}
+      onClick={() => void store.allow(signInApi, request)}
+    >
+      Allow
+    </button>
+  );
+  return (
+    <Modal
+      testId="signin-prompt"
+      label={prompt.title}
+      className="modal-card si-modal"
+      onClose={null}
+    >
+      <div className="si-head">
+        <h2
+          className={prompt.warning ? 'modal-title warn' : 'modal-title'}
+          data-testid="signin-title"
+        >
+          {prompt.title}
+        </h2>
+      </div>
+      <div className="modal-actions">
+        {prompt.warning ? allow : deny}
+        {prompt.warning ? deny : allow}
+      </div>
+    </Modal>
   );
 }

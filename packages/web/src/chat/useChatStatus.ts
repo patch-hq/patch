@@ -7,7 +7,7 @@ import {
   type ArtifactRef,
   type LiveItem,
   type ServerArtifact,
-  type StatusEntry,
+  type ChatStatusView,
 } from '@patch/wire';
 import type { ChatJobTick } from '@patch/wire/jobs';
 import { loggedOf } from '@patch/wire/rows';
@@ -23,7 +23,7 @@ export function useOffListLive(chatId: string): { browsing: boolean; jobs: ChatJ
 }
 
 export interface ChatStatus {
-  entries: StatusEntry[];
+  status: ChatStatusView;
   artifacts: ArtifactRef[];
   archiveArtifact: (artifactId: string) => void;
 }
@@ -66,7 +66,7 @@ export function useChatStatus(row: ChatRow): ChatStatus {
     () => mergeArtifacts(live, served, archivedIds),
     [live, served, archivedIds],
   );
-  const entries = useMemo(
+  const status = useMemo(
     () => describeChatStatus({ ...row, running, artifacts }, Date.now()),
     [row, running, artifacts],
   );
@@ -76,5 +76,5 @@ export function useChatStatus(row: ChatRow): ChatStatus {
       .then(() => setReload((n) => n + 1))
       .catch((err) => console.error('chat status: could not archive the artifact', err));
   };
-  return { entries, artifacts, archiveArtifact };
+  return { status, artifacts, archiveArtifact };
 }

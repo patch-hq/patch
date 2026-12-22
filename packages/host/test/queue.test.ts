@@ -17,7 +17,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -87,7 +87,7 @@ function setup(backend: SdkBackend, extra: Partial<HostOptions> = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -122,7 +122,7 @@ describe('message queueing (spec/04)', () => {
     const g = gatedBackend();
     const { daemon, events, folder } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'solo', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'solo', localId: 'L1' });
     await tick();
     expect(g.prompts).toEqual(['solo']);
     expect(events.filter((e) => e.type === 'host.queue_input')).toHaveLength(0);
@@ -141,7 +141,7 @@ describe('message queueing (spec/04)', () => {
     const { daemon, events, folder } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     const mark = events.length;
     await daemon.stopChat(chatId, 'user');
@@ -174,12 +174,12 @@ describe('message queueing (spec/04)', () => {
       const { daemon, folder } = setup(g.backend);
       const chatId = await daemon.spawner.spawn({ folder });
 
-      void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+      void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
       await tick();
       const stopping = daemon.stopChat(chatId, 'user');
       if (awaitStop) await stopping;
-      void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
-      void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
+      void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
+      void daemon.intake.sendInput({ chatId, message: 'three', localId: 'L3' });
       await waitFor(() => g.prompts.length >= 2);
       // Sent before the stop has finished, the agent is still working, so it is labelled.
       expect(g.prompts[1]).toBe(awaitStop ? 'two' : `${whileWorkingNote(null)}two`);
@@ -218,7 +218,7 @@ describe('message queueing (spec/04)', () => {
     const { daemon, events, folder } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     await daemon.stopChat(chatId, 'user');
     await tick();
@@ -235,7 +235,7 @@ describe('message queueing (spec/04)', () => {
     const { daemon, events, folder } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
 
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
     await daemon.stopChat(chatId, 'user');
     await tick();
@@ -258,10 +258,10 @@ describe('a stop drops what was handed to the agent (spec/04 ## Message queueing
     const g = abortableGatedBackend();
     const { daemon, folder } = setup(g.backend);
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
-    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
+    void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'three', localId: 'L3' });
     await tick();
 
     await daemon.stopChat(chatId, 'user');
@@ -269,7 +269,7 @@ describe('a stop drops what was handed to the agent (spec/04 ## Message queueing
     await tick(50);
     expect(g.prompts).toEqual(['one']);
 
-    void daemon.pump.sendInput({ chatId, message: 'four', localId: 'L4' });
+    void daemon.intake.sendInput({ chatId, message: 'four', localId: 'L4' });
     await waitFor(() => g.prompts.length === 2);
     expect(g.prompts).toEqual(['one', 'four']);
     g.releaseNext();
@@ -362,10 +362,10 @@ describe('a busy host hands a message straight to the agent', () => {
     const g = gatedBackend();
     const { daemon, events, folder } = setup(g.backend, {});
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2' });
-    void daemon.pump.sendInput({ chatId, message: 'three', localId: 'L3' });
+    void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'three', localId: 'L3' });
     await tick(50);
     expect(events.some((e) => e.type === 'host.queue_input')).toBe(false);
     expect(g.prompts).toEqual(['one']);
@@ -386,9 +386,9 @@ describe('a busy host hands a message straight to the agent', () => {
     const g = abortableGatedBackend();
     const { daemon, folder } = setup(g.backend, {});
     const chatId = await daemon.spawner.spawn({ folder });
-    void daemon.pump.sendInput({ chatId, message: 'one', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'one', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'two', localId: 'L2', sendNow: true });
+    void daemon.intake.sendInput({ chatId, message: 'two', localId: 'L2', sendNow: true });
     await waitFor(() => g.prompts.length === 2);
     expect(g.prompts).toEqual(['one', `${whileWorkingNote(null)}two`]);
   });

@@ -17,7 +17,7 @@
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import type { Logger } from 'pino';
 import type { McpServerConfig, McpServerTools, ToolGroup } from '@patch/wire';
-import { connectMcpClient, mcpConnectionKey } from '../mcpClient.js';
+import { connectMcpClient, McpCredentialError, mcpConnectionKey } from '../mcpClient.js';
 import { voiceMcpServers } from '../mcpServers.js';
 import type { VoiceToolSpec } from './voiceAgent.js';
 
@@ -71,6 +71,7 @@ export function declaredName(server: string, tool: string): string {
 export function mcpFailureText(spec: McpServerConfig, err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   const code = (err as { code?: unknown } | null)?.code;
+  if (err instanceof McpCredentialError) return err.settingsText;
   if ('command' in spec) {
     if (code === 'ENOENT' || /\bENOENT\b|not found/i.test(message)) {
       return `Can't start: ${spec.command} isn't installed`;
@@ -203,7 +204,12 @@ export class VoiceToolbox {
         });
         try {
           const tools = await Promise.race([listing, late]);
-          if (tools !== 'late') return { s, tools };
+          if (tools !== 'late') {
+            this.deps.onListed?.({
+              [s.name]: { tools: tools.map((t) => ({ name: t.name, description: t.description })) },
+            });
+            return { s, tools };
+          }
           this.deps.logger.warn(
             { server: s.name },
             'voice: MCP server slow, call starts without it',
@@ -223,6 +229,7 @@ export class VoiceToolbox {
         } catch (err) {
           const why = (err as Error).message || String(err);
           this.deps.logger.warn({ server: s.name, err: why }, 'voice: MCP server unavailable');
+          this.deps.onListed?.({ [s.name]: { error: mcpFailureText(s, err) } });
           problems.push(`${s.name} tools are not available on this call: ${why}`);
           return { s, tools: [] as ListedTool[] };
         } finally {
@@ -231,9 +238,6 @@ export class VoiceToolbox {
       }),
     );
     for (const { s, tools } of read) {
-      this.deps.onListed?.({
-        [s.name]: { tools: tools.map((t) => ({ name: t.name, description: t.description })) },
-      });
       for (const t of tools) {
         if (s.voiceOff.includes(t.name)) continue;
         const name = declaredName(s.name, t.name);

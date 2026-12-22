@@ -14,7 +14,7 @@ async function withTodo(t: Rig, items = ['Pay the label', 'Post the parcel', 'Re
     ids: string[];
   };
   const view = () => t.daemon.stateEvent.build(t.chatId)!.decisions![0]!;
-  const sent = vi.spyOn(t.daemon.pump, 'sendInput').mockResolvedValue(undefined as never);
+  const sent = vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
   const messages = () => sent.mock.calls.map(([req]) => req.message);
   return { id: ids[0]!, view, sent, messages };
 }

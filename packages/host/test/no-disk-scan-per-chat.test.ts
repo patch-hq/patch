@@ -13,7 +13,7 @@ import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -36,7 +36,7 @@ describe('per-chat paths do not scan every chat on disk', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -46,7 +46,7 @@ describe('per-chat paths do not scan every chat on disk', () => {
     const child = await daemon.spawner.spawn({ folder });
     daemon.chatState.get(child)!.subagent = { parentChatId: parent, label: 'worker' };
     daemon.chatState.reindex(child);
-    daemon.pump.pumping.add(child);
+    daemon.intake.pumping.add(child);
 
     listCalls = 0;
     const delegates = daemon.delegates.list(parent);

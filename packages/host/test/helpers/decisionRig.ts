@@ -9,7 +9,7 @@ import { Daemon } from '../../src/chatRunner.js';
 import { buildControl } from '../../src/control/app.js';
 import { createMetaStore } from '../../src/meta.js';
 import { createMockSdkBackend } from '../../src/providers/claude/mock.js';
-import { fakeAccountService } from '../../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../../src/testingAccountService.js';
 import { testControlDeps } from './controlDeps.js';
 
 export const AUTH = { authorization: 'Bearer local-secret' };
@@ -27,7 +27,7 @@ export async function setup(over: { agentsCanCall?: () => boolean } = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

@@ -4,12 +4,9 @@ import type { Logger } from 'pino';
 import { prompts } from './promptStore.js';
 import type { HostConfig } from './config.js';
 import type { HostSettings } from './hostSettings.js';
-import type { AcpRegistry } from './acpRegistry.js';
 import type { ChatVoice } from './audio/chatVoice.js';
 import type { createChatLookup } from './audio/chatLookup.js';
-import { CodexAccounts } from './codexAccounts.js';
 import { discoverClaudeMcpServers, unsupportedClaudeMcpEntries } from './claudeConfigMcp.js';
-import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { resolveDurableTurns, resolveMcpServer } from './bootResolve.js';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -44,15 +41,13 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   hostState: Pick<HostStateStore, 'get' | 'update'>;
   metaStore: DaemonOptions['metaStore'];
   accountService: DaemonOptions['accountService'];
+  availability: DaemonOptions['availability'];
   sleepGuard: DaemonOptions['sleepGuard'];
   darkWake: DaemonOptions['darkWake'];
   userEnv: DaemonOptions['userEnv'];
   routedBackend: SdkBackend;
   codexSessions: SessionProbe;
   modelCatalog: ModelCatalog;
-  codexAccounts: CodexAccounts;
-  modelEndpoints: ModelEndpointRegistry;
-  acpRegistry: AcpRegistry;
   claudeAccounts: Pick<ClaudeAccounts, 'usage'>;
   aiJobs: ReturnType<typeof createAiJobs>;
   voiceReplies: Pick<ReturnType<typeof createVoiceReplyBridge>, 'turnStarted'>;
@@ -64,8 +59,8 @@ export interface DaemonHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
 
 export function createDaemon(d: DaemonHostDeps): Daemon {
   const { hostId, config, logger, localKey, settings, hostState, metaStore, accountService } = d;
-  const { routedBackend, codexSessions, modelCatalog, codexAccounts } = d;
-  const { modelEndpoints, acpRegistry, claudeAccounts, aiJobs } = d;
+  const { routedBackend, codexSessions, modelCatalog } = d;
+  const { claudeAccounts, aiJobs } = d;
   const mcpBin = resolveMcpServer(logger);
   const durableTurns = resolveDurableTurns(config);
   const daemon: Daemon = new Daemon({
@@ -82,20 +77,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
         accountService.heldAccounts(model).map((a) => a.id),
       ),
     // A mid-chat model change is checked against the model list this host offers.
-    knownModelIds: async () => {
-      const results = await Promise.allSettled([
-        modelCatalog.get().then((r) => r.models),
-        codexAccounts.models(),
-        ...modelEndpoints.list().map((e) => modelEndpoints.models(e)),
-        acpRegistry.models().then((r) => r.models),
-      ]);
-      const models = results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-      if (!models.length)
-        throw new Error(
-          results.map((r) => (r.status === 'rejected' ? String(r.reason) : '')).join('; '),
-        );
-      return new Set(models.map((m) => m.id));
-    },
+    knownModelIds: () => modelCatalog.ids(),
     ...(hostState.get().permissionModeDefault !== undefined
       ? { permissionModeDefault: hostState.get().permissionModeDefault }
       : {}),
@@ -103,7 +85,20 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     sdkBackend: routedBackend,
     sdkBackendKind: config.sdkBackend,
     ...(config.sdkBackend === 'real'
-      ? { sharedMcp: new SharedMcpPool({ stateFile: join(config.patchHome, 'shared-mcp.json') }) }
+      ? {
+          sharedMcp: new SharedMcpPool({
+            stateFile: join(config.patchHome, 'shared-mcp.json'),
+            // Told once per run of failures, like a refused credential (`harness.ts`).
+            onFailed: (_name, message) =>
+              d.emit({
+                type: 'notify',
+                chatId: MANAGER_CHAT_ID,
+                message,
+                priority: 'normal',
+                needsYou: true,
+              }),
+          }),
+        }
       : {}),
     // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
@@ -123,6 +118,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     })(),
     // OAuth gate: a no-op under SDK_BACKEND=mock; routed through the account with credit.
     accountService,
+    availability: d.availability,
     generateTitle: aiJobs.generateTitle,
     goalModel: () => settings.goalModel,
     draftGoal: aiJobs.draftGoal,

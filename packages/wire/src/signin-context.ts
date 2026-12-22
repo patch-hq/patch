@@ -40,47 +40,20 @@ export function signInDeviceName(label: string): string {
 }
 
 export interface SignInPrompt {
+  /** The whole prompt: a short title, nothing under it but Deny and Allow. */
   title: string;
-  detail: string;
   /** Someone from a country none of the account's devices are in: Deny leads. */
   warning: boolean;
 }
 
-function ago(requestedAt: number, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - requestedAt) / 60_000));
-  return minutes === 0 ? 'just now' : `${minutes} min ago`;
-}
-
-/** The words every surface shows for a waiting request; `context` is undefined until it has loaded. */
-export function signInPrompt(
-  label: string,
-  context: SignInContext | undefined,
-  now: number,
-): SignInPrompt {
-  const title = `Sign in on ${signInDeviceName(label)}?`;
-  if (context === undefined) {
-    return { title, detail: 'Loading where this came from…', warning: false };
+/**
+ * The title every surface shows for a waiting request, and in its push.
+ * `context` is undefined until it has loaded; only a country none of the
+ * account's devices are in changes it.
+ */
+export function signInPrompt(label: string, context: SignInContext | undefined): SignInPrompt {
+  if (context?.relation === 'unfamiliar-country') {
+    return { title: `Sign-in from ${context.country}`, warning: true };
   }
-  switch (context.relation) {
-    case 'same-network':
-      return {
-        title,
-        detail: `On your home network · ${ago(context.requestedAt, now)}`,
-        warning: false,
-      };
-    case 'same-country':
-      return {
-        title,
-        detail: `Different network · ${context.country} · ${ago(context.requestedAt, now)}`,
-        warning: false,
-      };
-    case 'unfamiliar-country':
-      return {
-        title: `Someone is trying to sign in from ${context.country}`,
-        detail: "None of your devices are there. If this isn't you, deny it.",
-        warning: true,
-      };
-    case 'unknown':
-      return { title, detail: context.note, warning: false };
-  }
+  return { title: `${label} wants to sign in`, warning: false };
 }

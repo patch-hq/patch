@@ -17,7 +17,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { RateLimiter } from '../src/rate-limit.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 // The control socket is gated as a whole (spec/02 § Control IPC): every
@@ -37,7 +37,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -116,7 +116,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend({ turnDelayMs: 300 }),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
     });

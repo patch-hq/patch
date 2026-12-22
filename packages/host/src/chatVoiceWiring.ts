@@ -140,8 +140,8 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
       get stateEvent() {
         return daemon().stateEvent;
       },
-      get pump() {
-        return daemon().pump;
+      get intake() {
+        return daemon().intake;
       },
       get permissions() {
         return daemon().permissions;

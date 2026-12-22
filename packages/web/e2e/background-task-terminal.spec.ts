@@ -13,9 +13,10 @@ import { shownByGroup } from './support/layout';
 // the module.
 const BG = '/app/dev-harness.html?chat=chat_bgtask&ws=fake';
 
-/** The harness seeds two watches, each its own chip; press one to open its row. */
-async function openTask(page: import('@playwright/test').Page, label: string): Promise<void> {
-  await page.getByTestId('running-chip').filter({ hasText: label }).click();
+/** The harness seeds two watches; open the background list and return the row of one. */
+async function openTask(page: import('@playwright/test').Page, label: string) {
+  await page.getByTestId('background-chip').click();
+  return page.getByTestId('running-item').filter({ hasText: label });
 }
 
 /** Every frame the page has sent, in order. */
@@ -35,8 +36,7 @@ async function inputs(page: import('@playwright/test').Page): Promise<string[]> 
 test.describe('background task → terminal', () => {
   test('clicking a task opens the terminal tab and tails that task output', async ({ page }) => {
     await page.goto(BG);
-    await openTask(page, 'Build web package to compile CSS');
-    const rows = page.getByTestId('running-item');
+    const rows = await openTask(page, 'Build web package to compile CSS');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Build web package to compile CSS');
     // The transcript is what is on screen before the click.
@@ -66,8 +66,7 @@ test.describe('background task → terminal', () => {
 
   test('the row is reachable and openable from the keyboard', async ({ page }) => {
     await page.goto(BG);
-    await openTask(page, 'Build web package to compile CSS');
-    const row = page.getByTestId('running-item');
+    const row = await openTask(page, 'Build web package to compile CSS');
     await expect(row).toHaveAttribute('aria-label', 'Show Build web package to compile CSS');
     await row.focus();
     await expect(row).toBeFocused();
@@ -78,8 +77,7 @@ test.describe('background task → terminal', () => {
 
   test('each task opens the terminal on its own output file', async ({ page }) => {
     await page.goto(BG);
-    await openTask(page, 'Diagnose 25045 test failures');
-    const row = page.getByTestId('running-item');
+    const row = await openTask(page, 'Diagnose 25045 test failures');
     await expect(row).toContainText('Diagnose 25045 test failures');
     await row.click();
 

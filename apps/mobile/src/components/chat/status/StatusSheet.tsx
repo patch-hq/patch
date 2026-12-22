@@ -1,6 +1,6 @@
 import React, { useRef, useState, type ReactElement } from 'react';
 import { Pressable, Text, View, type ScrollViewInstance } from 'react-native';
-import { STATUS_ORDER, isLiveKind, type ArtifactRef } from '@patch/wire';
+import type { ArtifactRef } from '@patch/wire';
 import { fonts, typography, useTheme } from '../../../lib/theme';
 import { Sheet } from '../../ui/Sheet';
 import { Group } from '../../ui/Group';
@@ -9,6 +9,7 @@ import { ArtifactsSection } from './ArtifactsSection';
 import { Paged } from './Paged';
 import { SheetProvider } from './sheetContext';
 import { StatusRow } from './StatusRow';
+import { ARTIFACTS, BACKGROUND } from './StatusStrip';
 import type { StatusItem } from './types';
 import { useNow } from '@patch/client';
 
@@ -34,12 +35,6 @@ function sectionsOf(items: StatusItem[]): Array<{ title: string; items: StatusIt
   return out;
 }
 
-const ARTIFACT_RANK = STATUS_ORDER.indexOf('artifact');
-const ranksBeforeArtifacts = (item: StatusItem): boolean => {
-  const rank = (STATUS_ORDER as readonly string[]).indexOf(item.id);
-  return rank >= 0 && rank < ARTIFACT_RANK;
-};
-
 /** One section of the sheet; the one the sheet was opened at is scrolled to the top. */
 function Section({
   scrollTo,
@@ -55,7 +50,7 @@ function Section({
   );
 }
 
-/** Everything the strip summarises, in full, one section per thing in `STATUS_ORDER`. */
+/** Everything the strip summarises, in full, the running things, what the chat is about, then the artifacts. */
 export function StatusSheet({
   running,
   about,
@@ -67,7 +62,7 @@ export function StatusSheet({
   running: StatusItem[];
   about: StatusItem[];
   artifacts: ArtifactRef[];
-  /** The kind of the chip that opened the sheet; an about item of that id starts expanded. */
+  /** What opened the sheet: `BACKGROUND`, `ARTIFACTS`, or the id of an about item, which starts expanded. */
   focus: string;
   onOpenArtifact: (a: ArtifactRef) => void;
   onClose: () => void;
@@ -110,7 +105,7 @@ export function StatusSheet({
     <Sheet testID="status-sheet" onClose={onClose} scrollRef={scroll}>
       <SheetProvider value={{ close: onClose }}>
         {shown.length > 0 ? (
-          <Section scrollTo={scrollTo} focused={isLiveKind(focus)}>
+          <Section scrollTo={scrollTo} focused={focus === BACKGROUND}>
             <SectionHeader
               title="Running"
               meta={String(live.length)}
@@ -150,10 +145,10 @@ export function StatusSheet({
             </Text>
           </Pressable>
         ) : null}
-        {renderAbout(about.filter(ranksBeforeArtifacts))}
+        {renderAbout(about)}
         {artifacts.length > 0 ? (
-          <Section scrollTo={scrollTo} focused={focus === 'artifact'}>
-            <SectionHeader title="Artifacts" meta={String(artifacts.length)} />
+          <Section scrollTo={scrollTo} focused={focus === ARTIFACTS}>
+            <SectionHeader title="Artifacts and pads" meta={String(artifacts.length)} />
             <ArtifactsSection
               artifacts={artifacts}
               onOpen={(a) => {
@@ -163,7 +158,6 @@ export function StatusSheet({
             />
           </Section>
         ) : null}
-        {renderAbout(about.filter((i) => !ranksBeforeArtifacts(i)))}
       </SheetProvider>
     </Sheet>
   );

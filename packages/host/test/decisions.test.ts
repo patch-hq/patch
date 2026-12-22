@@ -103,7 +103,7 @@ describe('settling a decision', () => {
           },
         ])
       ).json() as { ids: string[] };
-      const send = vi.spyOn(t.daemon.pump, 'sendInput').mockResolvedValue(undefined as never);
+      const send = vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
       await t.daemon.decisions.settle(t.chatId, ids[0]!, {
         action: 'answer',
         picks: ['Send'],
@@ -136,7 +136,7 @@ describe('settling a decision', () => {
           { kind: 'answer', title: 'Watcher emails are live' },
         ])
       ).json() as { ids: string[] };
-      const send = vi.spyOn(t.daemon.pump, 'sendInput');
+      const send = vi.spyOn(t.daemon.intake, 'sendInput');
       await t.daemon.decisions.settle(t.chatId, ids[0]!, { action: 'dismiss' });
       await t.daemon.decisions.settle(t.chatId, ids[1]!, { action: 'answer' });
       expect(send).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe('settling a decision', () => {
       const { ids } = (await t.post([{ kind: 'text', title: 'Name?' }])).json() as {
         ids: string[];
       };
-      vi.spyOn(t.daemon.pump, 'sendInput').mockRejectedValue(new Error('queue failed'));
+      vi.spyOn(t.daemon.intake, 'sendInput').mockRejectedValue(new Error('queue failed'));
       await expect(
         t.daemon.decisions.settle(t.chatId, ids[0]!, { action: 'answer', text: 'Bob' }),
       ).rejects.toThrow(/queue failed/);
@@ -194,7 +194,7 @@ describe('settling a decision', () => {
           draft: 'x',
         }),
       ).rejects.toThrow(/no draft/);
-      vi.spyOn(t.daemon.pump, 'sendInput').mockResolvedValue(undefined as never);
+      vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
       await t.daemon.decisions.settle(t.chatId, ids[0]!, { action: 'answer', picks: ['A'] });
       await expect(
         t.daemon.decisions.settle(t.chatId, ids[0]!, { action: 'dismiss' }),
@@ -261,7 +261,7 @@ describe('offering a feature that is off (spec/09 § Offering a feature that is 
         order.push('switch');
       });
       t.daemon.decisions.setOfferSwitch(switchOn);
-      vi.spyOn(t.daemon.pump, 'sendInput').mockImplementation(async () => {
+      vi.spyOn(t.daemon.intake, 'sendInput').mockImplementation(async () => {
         order.push('turn');
         return undefined as never;
       });
@@ -280,7 +280,7 @@ describe('offering a feature that is off (spec/09 § Offering a feature that is 
       const { id } = (await offer(t)).json() as { id: string };
       const switchOn = vi.fn(async () => undefined);
       t.daemon.decisions.setOfferSwitch(switchOn);
-      vi.spyOn(t.daemon.pump, 'sendInput').mockResolvedValue(undefined as never);
+      vi.spyOn(t.daemon.intake, 'sendInput').mockResolvedValue(undefined as never);
       await t.daemon.decisions.settle(t.chatId, id, { action: 'answer', picks: ['Not now'] });
       expect(switchOn).not.toHaveBeenCalled();
     } finally {

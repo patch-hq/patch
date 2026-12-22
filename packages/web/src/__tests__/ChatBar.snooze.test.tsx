@@ -12,7 +12,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 import type { JSX } from 'react';
 import { render as rtlRender, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
-import { ChatBar } from '../components/ChatBar.js';
+import { QuietBar } from './helpers/QuietBar.js';
 import { SnoozeSheet } from '../components/SnoozeSheet.js';
 import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -117,7 +117,7 @@ describe('ChatBar — snooze', () => {
 
   it('is one list — the times, Pick a time — with no slider, run panel or confirm', () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     const sheet = screen.getByTestId('snooze-sheet');
     for (const label of ['30 minutes', '1 hour', 'Tomorrow morning', 'Next week', 'Pick a time…']) {
@@ -133,7 +133,7 @@ describe('ChatBar — snooze', () => {
 
   it('choosing "1 hour" posts an absolute now+1h, closes and toasts with Undo', async () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('1-hour');
     await waitFor(() =>
@@ -159,7 +159,7 @@ describe('ChatBar — snooze', () => {
     });
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 7, 25, 12, 0, 0).getTime());
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('tomorrow-morning');
     await waitFor(() =>
@@ -176,14 +176,14 @@ describe('ChatBar — snooze', () => {
   it('hides This evening once the evening hour has passed', () => {
     vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 7, 25, 18, 30, 0).getTime());
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     expect(screen.queryByTestId('snooze-sheet-preset-evening')).toBeNull();
   });
 
   it('Pick a time… snoozes to the picked date and time with one button naming it', async () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('custom');
     expect(screen.getByTestId('snooze-sheet-title')).toHaveTextContent('Pick a time');
@@ -199,7 +199,7 @@ describe('ChatBar — snooze', () => {
 
   it('a past time is refused without posting', async () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     pick('custom');
     fireEvent.click(dayCell(NOW - 2 * DAY));
@@ -210,7 +210,7 @@ describe('ChatBar — snooze', () => {
 
   it('the cog closes the sheet and asks Settings to open on Chats', () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     fireEvent.click(screen.getByTestId('snooze-sheet-settings'));
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
@@ -220,7 +220,7 @@ describe('ChatBar — snooze', () => {
   it('a snoozed chat’s Snooze row is a direct Unsnooze, with no sheet', async () => {
     const r = row({ snoozedUntil: NOW + 60_000 });
     seed(r);
-    render(<ChatBar row={r} />);
+    render(<QuietBar row={r} />);
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.getByTestId('head-menu-snooze')).toHaveTextContent('Unsnooze');
     fireEvent.click(screen.getByTestId('head-menu-snooze'));
@@ -230,7 +230,7 @@ describe('ChatBar — snooze', () => {
 
   it('Esc and the scrim close the sheet without snoozing', () => {
     seed(row());
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     open();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('snooze-sheet')).toBeNull();
@@ -243,7 +243,7 @@ describe('ChatBar — snooze', () => {
   it('special threads cannot be snoozed', () => {
     const r = row({ chatId: 'thread_manager' });
     seed(r);
-    render(<ChatBar row={r} />);
+    render(<QuietBar row={r} />);
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.queryByTestId('head-menu-snooze')).toBeNull();
   });

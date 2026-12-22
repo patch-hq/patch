@@ -46,10 +46,13 @@ export function createChatCommands(
     /** False when the chat's provider cannot interrupt: the refusal is already on the chat. */
     async stop(id: string, opts: StopOptions): Promise<boolean> {
       const chatId = target(id);
-      if (daemon.refusals.refuseUnlessCapable(chatId, 'interrupt')) return false;
-      if (opts.branchId !== undefined) await daemon.sideTurns.stop(chatId, opts.branchId, opts.by);
-      else if (opts.withBranches) await daemon.sideTurns.stopAll(chatId, opts.by);
-      else await daemon.stopChat(chatId, opts.by);
+      if (daemon.refuseUnlessCapable(chatId, 'interrupt')) return false;
+      if (opts.branchId !== undefined)
+        await daemon.sessionTurns.stopBranch(chatId, opts.branchId, opts.by);
+      else if (opts.withBranches) {
+        await daemon.sessionTurns.stopOthers(chatId, opts.by);
+        await daemon.stopChat(chatId, opts.by);
+      } else await daemon.stopChat(chatId, opts.by);
       return true;
     },
     /** Stop one item of the chat's running list, whatever it is. */
@@ -57,7 +60,7 @@ export function createChatCommands(
     /** True when a usage-limit pause was waiting. Logged either way, so "I pressed it and nothing happened" is answerable. */
     resumeNow(id: string): boolean {
       const chatId = target(id);
-      const resumed = daemon.parks.resumeNow(chatId);
+      const resumed = daemon.sessionTurns.resumeNow(chatId);
       logger.info({ chatId, resumed }, 'manual resume from a usage-limit pause');
       return resumed;
     },

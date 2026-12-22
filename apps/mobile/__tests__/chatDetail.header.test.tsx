@@ -176,6 +176,26 @@ describe('chat-detail header', () => {
     expect(crumb.props.numberOfLines).toBe(1);
   });
 
+  it('a subagent’s crumb names the chat it reports to, and its title is the agent’s label', () => {
+    const base = {
+      folder: '~/project',
+      chatStatus: { state: 'idle' as const, since: 0 },
+      status: 'active' as const,
+      pinned: false,
+      pinnedAt: null,
+      lastUpdated: 1,
+    };
+    useChatStore.getState().hydrate([
+      { ...base, chatId: 'parent', name: 'Refactor offline' },
+      { ...base, chatId: 'c1', name: 'Offline core: plan', subagentOf: 'parent' },
+    ]);
+    __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('chat-folder')))).toBe('Refactor offline');
+    expect(hasText(r.root, 'Offline core: plan')).toBe(true);
+  });
+
   it('crumb omits the host segment when the chat has no host yet', () => {
     seedChat('c1');
     __setLocalSearchParams({ chatId: 'c1' });

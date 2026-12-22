@@ -48,7 +48,7 @@ interface Queued {
   /** When the user sent it again: the hour counts from here instead of from `at`. */
   sentAgainAt?: number;
   /** Terminal until the user sends it again or discards it; `message` is what to show. */
-  failure?: { stage: 'upload' | 'send' | 'blocked'; message: string };
+  failure?: { stage: 'upload' | 'send' | 'blocked'; message: string; detail?: string };
 }
 
 /** A chat turn, sent over the socket and removed when the host acknowledges it. */
@@ -93,6 +93,30 @@ export function phaseOf(entry: QueueEntry, now = Date.now()): OutboxPhase {
   if (entry.kind === 'change') return 'sending';
   if (!entry.promoted || entry.files.some((f) => !f.ref)) return 'uploading';
   return entry.held ? 'held' : 'sending';
+}
+
+/** What the server said, kept for a Details line; never the reason itself. */
+export function notSentDetail(entry: QueueEntry): string | null {
+  return entry.failure?.detail ?? null;
+}
+
+/** A port rejects with this when the other end refused the change: `message` is the sentence to show, `detail` the raw cause. */
+export class Refused extends Error {
+  constructor(
+    message: string,
+    readonly detail?: string,
+  ) {
+    super(message);
+    this.name = 'Refused';
+  }
+}
+
+/** A port rejects with this when the change was not refused, only could not be taken now: it is held and sent when the link or its host next changes. */
+export class TryLater extends Error {
+  constructor(message = 'try later') {
+    super(message);
+    this.name = 'TryLater';
+  }
 }
 
 /** The reason to show beside a not-sent entry. */

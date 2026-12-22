@@ -19,86 +19,10 @@ import {
   HarnessId,
   PermissionMode,
   rootBranch,
-  GoalTriggerKind,
   ReminderEvery,
   SnoozeRecord,
   TodoItem,
-  TurnLimit,
-  TurnOrigin,
 } from '@patch/wire';
-
-/** A turn the host owes a chat: running, parked or accepted and not yet started. */
-const OwedTurn = z
-  .object({
-    message: z.string(),
-    /** The surface's id for the turn; absent for daemon-originated turns. */
-    localId: z.string().min(1).optional(),
-    /**
-     * Present when the turn opens a new track (spec/04 § Branching).
-     * Carried so a resumed fork turn still lands in its own session
-     * rather than being replayed into the parent's.
-     */
-    fork: z.object({ throughNativeId: z.string().nullable() }).strict().optional(),
-    /**
-     * Who started the turn (spec/09 § Whose turn it was). Persisted so a
-     * turn re-sent after a restart is still attributed to whoever
-     * started it — a self-wake killed mid-tick must not come back as a
-     * user turn and ring the doorbell for a loop nobody asked about.
-     * Absent means `user`, matching the wire field.
-     */
-    origin: TurnOrigin.optional(),
-    /**
-     * The seq of the ORIGINAL user message for this turn, once the turn
-     * has been persisted as a bubble at least once (spec/12 § A turn is
-     * owed until it settles). Carried so a re-send emits its
-     * `chat.message` with `retryOfSeq` set and every surface folds it
-     * into the bubble already on screen rather than drawing a second
-     * one. Absent on a turn that died BEFORE its `chat.message` landed
-     * — there is no bubble to fold into, so the re-send is the first.
-     */
-    retryOfSeq: z.number().int().nonnegative().optional(),
-    /**
-     * This turn is a job's own fire into the chat (spec/08 § Action), not
-     * something the user typed. Persisted so a turn re-sent after a
-     * restart still carries the quiet transcript-furniture treatment
-     * (spec/14 § Job trigger turn) instead of coming back as a plain user
-     * bubble just because the host that remembered why died.
-     */
-    jobTrigger: z.literal(true).optional(),
-    /** Like `jobTrigger`, for a turn the goal runner started: it comes back from a restart as the same row. */
-    goalTrigger: z
-      .object({ kind: GoalTriggerKind.optional(), reason: z.string() })
-      .strict()
-      .optional(),
-    /**
-     * Why this turn is still owed after its last attempt ended. Absent
-     * means it was genuinely running/queued when the process died.
-     * A credit wait is released only by the account-credit machinery,
-     * never merely because the host restarted. A connection wait is
-     * released when the provider can be reached again.
-     */
-    waitingFor: z.enum(['credit', 'connection']).optional(),
-    /**
-     * The provider's own records showed it took this turn's message before the turn
-     * stopped (`TurnLoop.feed`). Kept with a wait so that when it ends, the turn is
-     * carried on with Continue rather than its message sent a second time.
-     */
-    taken: z.literal(true).optional(),
-    /**
-     * For a credit wait, what releases it (spec/10 § When an account
-     * hits a limit): the host by itself at a reset or on another
-     * account, or only the user. Kept so a restart cannot turn a turn
-     * that was waiting for the user into one that runs on its own.
-     */
-    limitNext: z.enum(['resume_at_reset', 'other_account', 'switch_provider', 'ask']).optional(),
-    /**
-     * For a credit wait, the limit the turn met: the account, the pool,
-     * the stated reset and the provider's words. Kept so a restart can
-     * re-arm the reset and report the same hold as before it.
-     */
-    limit: TurnLimit.optional(),
-  })
-  .strict();
 
 export const ChatMeta = z
   .object({
@@ -365,26 +289,6 @@ export const ChatMeta = z
       })
       .nullable()
       .optional(),
-    /**
-     * Turns this chat owes the agent, oldest first: index 0 is the turn that is
-     * RUNNING right now, the rest are queued behind it (spec/04 ## Message
-     * queueing). Written as the pump's contents change and emptied as it drains,
-     * so on a clean shutdown this is absent or `[]`.
-     *
-     * It exists to survive an UNclean one. A host restart — every deploy does
-     * one — kills the SDK query mid-turn; `runQuery`'s finally never runs, so
-     * this file is left holding exactly the turns that died. `hydrate` re-sends
-     * them (chatRunner `resumeInterruptedTurns`), which is the only reason a
-     * killed chat can carry on instead of sitting `errored` with
-     * "Connection to the host was lost. Message will resend."
-     */
-    pendingTurn: OwedTurn.optional(),
-    /**
-     * Side branches' turns waiting to go again (spec/12 § Continue), by branch id, in the owed turn's own
-     * shape: `message` is what is sent on that branch when the wait ends, `waitingFor` is `connection`.
-     * Kept so a restart finds the wait and carries on; removed when the wait ends or the branch is stopped.
-     */
-    branchWaits: z.record(z.string().min(1), OwedTurn).optional(),
     /**
      * A status the AGENT declared for itself (spec/04 § Current status): the
      * chat is blocked on the user (`question` — `patch_ask_human`), or it has

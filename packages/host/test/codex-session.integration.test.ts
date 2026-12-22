@@ -184,14 +184,12 @@ function observer(into: ReturnType<typeof newSeen>): SessionObserver {
     settle: () => {
       into.settles++;
     },
-    cutOff: (es) => {
-      into.cutOff.push(es.map((e) => e.localId));
-    },
+    died: () => true,
     failed: (f) => {
       into.failed.push(f);
       return false;
     },
-    gaveUp: () => undefined,
+    failureSettled: () => undefined,
     requiresAction: () => undefined,
     startFailed: (_es, err) => {
       throw err;
@@ -207,6 +205,7 @@ function chat(
   return new ChatSession({
     chatId: 'chat1',
     ledger,
+    admit: () => Promise.resolve({ accountId: undefined }),
     start: async () => {
       const provider = await backend.openChatSession(runOptions(attach));
       noteRunner();
@@ -442,7 +441,6 @@ describe('a Codex chat session over a real runner', () => {
     const ledger2 = ledgerAt();
     const s2 = chat(ledger2, second);
     await s2.resume(undefined);
-    expect(second.cutOff).toEqual([]);
     await until(() => methods().length >= 1, 'the first message at the new app-server');
     // This provider never named a session, so it holds nothing of "a": it is sent, once, under its own uuid.
     expect(received()[0]?.params['clientUserMessageId']).toBe(messageUuid('a'));

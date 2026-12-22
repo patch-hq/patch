@@ -6,6 +6,7 @@
   align-items: center;
   gap: var(--space-md);
   min-height: 44px;
+  font-size: var(--text-min);
   padding: 0 var(--space-md) 0 20px;
   border-bottom: 1px solid var(--line);
 }

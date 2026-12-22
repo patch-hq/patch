@@ -1,0 +1,14 @@
+{
+ "screens": [
+  { "id": "phone-open", "name": "Phone · open", "path": "phone-open.html" },
+  { "id": "phone-search", "name": "Phone · search", "path": "phone-search.html" },
+  { "id": "desktop-open", "name": "Desktop · open", "path": "desktop-open.html" },
+  { "id": "desktop-search", "name": "Desktop · search", "path": "desktop-search.html" },
+  { "id": "phone-loading", "name": "Phone · loading", "path": "phone-loading.html" },
+  { "id": "phone-error", "name": "Phone · couldn't load", "path": "phone-error.html" },
+  { "id": "phone-empty", "name": "Phone · no match", "path": "phone-empty.html" },
+  { "id": "desktop-loading", "name": "Desktop · loading", "path": "desktop-loading.html" },
+  { "id": "desktop-error", "name": "Desktop · couldn't load", "path": "desktop-error.html" },
+  { "id": "desktop-empty", "name": "Desktop · no match", "path": "desktop-empty.html" }
+ ]
+}

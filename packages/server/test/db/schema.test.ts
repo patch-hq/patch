@@ -234,3 +234,35 @@ describe('message search', () => {
     expect(db.prepare('SELECT count(*) AS n FROM msg_key').get()).toEqual({ n: 0 });
   });
 });
+
+describe('the migration that takes subagents out of every section', () => {
+  it('moves an existing subagent row out of `normal` and keeps the indexes on `state`', () => {
+    const db = openWriter(dir.file());
+    SCHEMA.baseline(db);
+    // The database as the build before had it: `state` knew nothing of a subagent.
+    const indexes = db
+      .prepare(
+        "SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND sql LIKE '%state%' AND name LIKE 'chats_%'",
+      )
+      .all();
+    for (const { name } of indexes) db.exec(`DROP INDEX ${name}`);
+    db.exec(`ALTER TABLE chats DROP COLUMN state;
+      ALTER TABLE chats ADD COLUMN state TEXT GENERATED ALWAYS AS (CASE
+        WHEN json_extract(row_json, '$.status') = 'deleted' THEN 'deleted' ELSE 'normal' END) VIRTUAL;
+      PRAGMA user_version = 5;`);
+    for (const { sql } of indexes) db.exec(String(sql));
+    db.prepare('INSERT INTO chats (chat_id, row_json) VALUES (?, ?)').run(
+      'kid',
+      JSON.stringify({ status: 'active', subagentOf: 'parent' }),
+    );
+    const stateOf = () => db.prepare("SELECT state FROM chats WHERE chat_id = 'kid'").get();
+    expect(stateOf()).toEqual({ state: 'normal' });
+    migrate(db, SCHEMA);
+    expect(stateOf()).toEqual({ state: 'subagent' });
+    const after = db
+      .prepare("SELECT name FROM sqlite_schema WHERE type = 'index' AND name LIKE 'chats_%'")
+      .all()
+      .map((r) => String(r.name));
+    expect(after).toEqual(expect.arrayContaining(indexes.map((i) => String(i.name))));
+  });
+});

@@ -130,9 +130,6 @@ export function hostTurnFailureReport(event: WireEvent, from: string | null): Is
   // A turn sent in the seconds after a host starts, while it reads the login shell's PATH
   // (HostEnv.refusal): the turn is refused on purpose and a retry works, so it is not a defect.
   if (/^still reading your shell’s PATH/.test(message)) return null;
-  // An owed turn that recovery refuses on purpose (its session is gone, or its message was
-  // empty): the chat says so and nothing was sent, so there is nothing to file (#2442).
-  if (/^This turn can't be continued: /.test(message)) return null;
   return { kind: 'server-error', message, surface: 'host' };
 }
 

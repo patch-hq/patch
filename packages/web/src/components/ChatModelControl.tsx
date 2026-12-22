@@ -3,7 +3,7 @@
 // approval mode: both are standing settings for the NEXT turn, so they belong
 // with the message about to be sent rather than in the header.
 
-import { useEffect, useRef, useState, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
 import {
   accountChoice,
   accountRows,
@@ -23,7 +23,6 @@ import {
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
-  loadModels,
   usePreference,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
@@ -160,11 +159,6 @@ export function ModelControl({
     },
   });
   const modelAnchorRef = useRef<HTMLDivElement | null>(null);
-  // The catalogue is per HOST — offering this surface's last-loaded list for
-  // a chat on another host would show models that host cannot run. Loaded on
-  // mount, not on open, because the pill itself reads the catalogue's name.
-  // With no model reported there is no name to read, so the catalogue waits
-  // for the pop-up to open instead.
   // A Manager or Speakers thread that has not reported a model yet (its host
   // puts it on the account's Manager model as soon as it can) reads that
   // model, not an empty "Choose a model…": it is the one its next turn starts on.
@@ -172,11 +166,6 @@ export function ModelControl({
   const shownModel =
     row.model ??
     (isReservedSpecialThread(row.chatId) && specialThreadModel ? specialThreadModel : null);
-  const wantsCatalogue = shownModel != null || modelOpen;
-  useEffect(() => {
-    if (!wantsCatalogue) return;
-    void loadModels(row.hostId === '' ? null : row.hostId);
-  }, [row.hostId, wantsCatalogue]);
   // spec/04 § Provider switches — a chat keeps one provider for its life.
   // Choosing another provider's model starts a new chat linked to this one: the
   // server drafts it and it opens on the new-chat screen, its first message
@@ -223,6 +212,7 @@ export function ModelControl({
   return (
     <>
       <ModelPicker
+        hostId={row.hostId === '' ? null : row.hostId}
         selected={pendingModel.shown(shownModel)}
         lockedAccountId={row.preferredAccountId ?? null}
         pending={pendingModel.pending}

@@ -17,7 +17,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { chatDirOf, createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -47,7 +47,7 @@ function setup(backend: SdkBackend, home = mkdtempSync(join(tmpdir(), 'patch-job
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(backend),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => Date.now(),
@@ -71,7 +71,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'plan the veg beds', localId: 'u1' });
     await tick();
 
     expect(userMessages(events, chatId).map((m) => m.jobTrigger)).toEqual([undefined]);
@@ -84,12 +84,16 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     await tick();
 
     // Turn 1: the user's own message — the chat is not fresh.
-    await daemon.pump.sendInput({ chatId, message: 'watch this bus route for me', localId: 'u1' });
+    await daemon.intake.sendInput({
+      chatId,
+      message: 'watch this bus route for me',
+      localId: 'u1',
+    });
     await tick();
     // Turn 2: the job dispatcher's `continue` action firing a later tick into
     // the SAME chat — exactly what index.ts does for `chat.input.source.kind
     // === 'job'`.
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: '{"route":"36","etaMinutes":4}',
       localId: 'j1',
@@ -112,7 +116,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
     const event = { payload: { subject: 'Hi' }, webhook: { id: 'a', name: 'Phone' } };
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'Delivery updates',
       localId: 'j1',
@@ -165,9 +169,9 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    const first = daemon.pump.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
+    const first = daemon.intake.sendInput({ chatId, message: 'from Tom', localId: 'u1' });
     await tick();
-    const second = daemon.pump.sendInput({
+    const second = daemon.intake.sendInput({
       chatId,
       message: 'a later job tick',
       localId: 'j1',
@@ -205,7 +209,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
         // This backend has no session to open: every turn fails for good, as the host that is dying would.
         openChatSession: () => Promise.reject(refused('the host is going down')),
       },
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => Date.now(),
@@ -213,9 +217,9 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
     });
     const chatId = await dying.spawner.spawn({ folder });
     await tick();
-    await dying.pump.sendInput({ chatId, message: 'watch this for me', localId: 'u1' });
+    await dying.intake.sendInput({ chatId, message: 'watch this for me', localId: 'u1' });
     await tick();
-    void dying.pump.sendInput({
+    void dying.intake.sendInput({
       chatId,
       message: 'a job tick killed mid-turn',
       localId: 'j1',
@@ -233,7 +237,7 @@ describe('job trigger turn (spec/08 § Action, spec/14 § Job trigger turn)', ()
       hostId: 'd1',
       metaStore,
       sdkBackend: withSessions(backend),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => Date.now(),

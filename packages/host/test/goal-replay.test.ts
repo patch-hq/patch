@@ -20,7 +20,7 @@ describe('a goal turn that is owed', () => {
     const gate = new Promise<void>((r) => (release = r));
     const { daemon, folder } = goalHarness(() => null, { backend: async () => void (await gate) });
     const chatId = await daemon.spawner.spawn({ folder });
-    const sent = daemon.pump.sendInput({
+    const sent = daemon.intake.sendInput({
       chatId,
       message: 'carry on',
       localId: 'L1',
@@ -53,7 +53,7 @@ describe('goal rows, live and replayed', () => {
     );
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(chatId, 'ship it');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(
       () => daemon.chatState.require(chatId).goalSet?.endedAt !== undefined,
       'the goal to be complete',

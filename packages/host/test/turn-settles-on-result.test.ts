@@ -9,7 +9,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 describe('a finished reply settles the chat', () => {
@@ -33,7 +33,7 @@ describe('a finished reply settles the chat', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
@@ -41,7 +41,7 @@ describe('a finished reply settles the chat', () => {
       discoverClaudeMcpServers: () => [],
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'hi', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId, message: 'hi', localId: 'L1' });
     const idle = () =>
       asServerSees(events).some(
         (e) =>

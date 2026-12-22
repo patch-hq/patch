@@ -18,6 +18,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { isLocalSurfaceId } from './local-admin.js';
 import {
   generateUserKeypair,
   SURFACE_KINDS,
@@ -313,26 +314,46 @@ export class Registry implements RevocationStoreInterface {
     return undefined;
   }
 
-  /** The live row a device already has, by its fixed identity; revoked rows do not count. */
+  /**
+   * The live row a device already has, by its fixed identity; revoked rows and
+   * local credentials (which are not devices) do not count.
+   */
   surfaceIdForDevice(deviceId: string): string | undefined {
-    return this.state.surfaces.find((s) => s.revoked !== true && s.deviceId === deviceId)
-      ?.surfaceId;
+    return this.state.surfaces.find(
+      (s) => s.revoked !== true && s.deviceId === deviceId && !isLocalSurfaceId(s.surfaceId),
+    )?.surfaceId;
   }
 
   /**
    * A surface states who it is (its fixed device id and its device name) every
-   * time it connects. The row is updated in place. Any other live row holding
-   * the same device id is the same device listed twice: the one connecting now
-   * is kept and the others are revoked. Returns the ids revoked.
+   * time it connects. The row is updated in place. Another live row holding the
+   * same device id is the same device listed twice, and is revoked only when it
+   * is no newer than the one connecting: an old credential coming back never
+   * signs out the device's newer sign-in. A local credential (`local-*`, a tool
+   * on the server's machine, spec/10 § Local credentials) is not a device: it
+   * runs wherever its tool does, so its row takes no device id, never revokes a
+   * row and is never revoked as a duplicate. Returns the ids revoked, and the
+   * newer rows left alone.
    */
-  recordDevice(surfaceId: string, deviceId: string, name: string): string[] {
+  recordDevice(
+    surfaceId: string,
+    deviceId: string,
+    name: string,
+  ): { merged: string[]; newer: string[] } {
     const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
     const surface = this.state.surfaces[idx];
     if (surface === undefined)
       throw new Error(`Registry.recordDevice: unknown surface ${surfaceId}`);
     const merged: string[] = [];
+    const newer: string[] = [];
+    if (isLocalSurfaceId(surfaceId)) return { merged, newer };
     this.state.surfaces.forEach((s, i) => {
       if (s.surfaceId === surfaceId || s.revoked === true || s.deviceId !== deviceId) return;
+      if (isLocalSurfaceId(s.surfaceId)) return;
+      if (s.issuedAt > surface.issuedAt) {
+        newer.push(s.surfaceId);
+        return;
+      }
       this.state.surfaces[i] = { ...s, revoked: true };
       merged.push(s.surfaceId);
     });
@@ -340,7 +361,7 @@ export class Registry implements RevocationStoreInterface {
       this.state.surfaces[idx] = { ...surface, deviceId, label: name };
       this.flush();
     }
-    return merged;
+    return { merged, newer };
   }
 
   /**

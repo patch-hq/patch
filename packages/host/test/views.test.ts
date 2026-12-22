@@ -15,7 +15,7 @@ import { buildControl } from '../src/control/app.js';
 import { testControlDeps } from './helpers/controlDeps.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import type { ServerApiCall, ServerApiAnswer } from '../src/accountsClient.js';
 
 const LOCAL_KEY = 'local-secret';
@@ -30,7 +30,7 @@ async function setup(answer: (c: ServerApiCall) => ServerApiAnswer | Promise<Ser
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,

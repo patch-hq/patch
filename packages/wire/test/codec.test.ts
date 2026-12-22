@@ -1392,11 +1392,6 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     ],
     done: true,
   },
-  'host.delegate_entry': {
-    type: 'host.delegate_entry',
-    parentChatId: 'c1',
-    event: { type: 'chat.message', chatId: 'd1', role: 'assistant', content: 'done', seq: 0 },
-  },
   'host.record_import_ack': { type: 'host.record_import_ack', chatId: 'c1' },
   'host.outbox': {
     type: 'host.outbox',

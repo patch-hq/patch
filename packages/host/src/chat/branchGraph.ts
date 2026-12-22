@@ -12,7 +12,7 @@ import type { SendInputOptions } from '../sendOptions.js';
 import type { ForkRun } from './turnRequest.js';
 import type { ChatMeta } from '../meta.js';
 import { noteFor } from '../notes.js';
-import { ChatNotFoundError } from './errors.js';
+import { ChatNotFoundError, refuseUnlessCapable } from './errors.js';
 import type { ChatPart } from './context.js';
 
 type PersistedBranch = NonNullable<ChatMeta['branches']>[number];
@@ -37,7 +37,7 @@ export function sendBackNote(
 }
 
 export type BranchGraphHost = ChatPart<
-  'chatLog' | 'turnControl' | 'sideTurns' | 'autoJobs' | 'refusals' | 'pump',
+  'chatLog' | 'turnControl' | 'sessionTurns' | 'autoJobs' | 'chatEvents' | 'intake',
   'generateTitle' | 'summarizeBranchSendBack'
 >;
 
@@ -150,7 +150,7 @@ export class BranchGraph {
   }): Promise<void> {
     const { chatId } = req;
     this.host.chatState.require(chatId);
-    if (this.host.refusals.refuseUnlessCapable(chatId, 'editAtMessage')) return;
+    if (refuseUnlessCapable(this.host, chatId, 'editAtMessage')) return;
     if (req.message.trim().length === 0 && (req.attachments ?? []).length === 0) {
       return this.refuse(
         chatId,
@@ -181,7 +181,7 @@ export class BranchGraph {
       true,
     );
     this.emit(chatId);
-    await this.host.pump.sendInput({
+    await this.host.intake.sendInput({
       chatId,
       message: req.message,
       localId: req.localId,
@@ -208,7 +208,7 @@ export class BranchGraph {
   }): Promise<void> {
     const { chatId } = req;
     this.host.chatState.require(chatId);
-    if (this.host.refusals.refuseUnlessCapable(chatId, 'branchAtTurn')) return;
+    if (refuseUnlessCapable(this.host, chatId, 'branchAtTurn')) return;
     const graph = this.graph(chatId);
     const fromBranchId = req.branchId ?? graph.activeBranchId;
     if (!graph.branches.some((b) => b.branchId === fromBranchId)) {
@@ -232,7 +232,7 @@ export class BranchGraph {
       sideThread: true,
     });
     this.emit(chatId);
-    await this.host.sideTurns.send({
+    await this.host.intake.sendToBranch({
       chatId,
       branchId,
       message: req.message,

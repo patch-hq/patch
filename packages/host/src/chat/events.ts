@@ -1,6 +1,5 @@
 import {
   LOGGED_EVENT_TYPES,
-  isOutboxEvent,
   type ArtifactTabRef,
   type ChatMessageEvent,
   type LoggedEvent,
@@ -231,7 +230,8 @@ export class ChatEvents {
   backgroundFailure(chatId: string, what: string, err: unknown): void {
     const message = `${what}: ${err instanceof Error ? err.message : String(err)}`;
     this.host.logger.warn({ chatId, err }, message);
-    if (!this.host.chatState.has(chatId)) return;
+    // A chat removed while it ran has nowhere to show it.
+    if (!this.host.chatState.has(chatId) || !this.host.metaStore.read(chatId)) return;
     this.emit({
       type: 'chat.error',
       chatId,
@@ -351,21 +351,10 @@ export class ChatEvents {
         ...(nativeRef !== undefined ? { nativeRef } : {}),
         ...(branchId !== undefined ? { branchId } : {}),
       }) as WireEvent;
-    // spec/02 § Background work: a subagent's entries reach the server only wrapped with their parent.
     const subagent =
-      typeof chatId === 'string' ? this.host.chatState.get(chatId)?.subagent : undefined;
-    if (subagent) {
-      this.host.delegates.noteActivity(chatId as string);
-      if (isOutboxEvent(event)) {
-        this.host.opts.emit({
-          type: 'host.delegate_entry',
-          parentChatId: subagent.parentChatId,
-          event: stamped(event),
-        } as WireEvent);
-      }
-    } else {
-      this.host.opts.emit(stamped(event));
-    }
+      typeof chatId === 'string' && this.host.chatState.get(chatId)?.subagent !== undefined;
+    if (subagent) this.host.delegates.noteActivity(chatId as string);
+    this.host.opts.emit(stamped(event));
     if (!skipHistory) this.host.toolRuns.track(event);
     if (subagent) return;
     if (event.type === 'chat.tool_call')

@@ -7,12 +7,14 @@
 //     reports a failed load in place of the options — NO FALLBACK, never a
 //     stand-in set of model names
 //   - `Loading models…` while the catalogue is in flight
+//   - one search field filters live; Recent leads (frozen at open) and hides
+//     while searching; rows read the compact name; the list is virtualised
 //   - choosing closes the list and reports the id; the backdrop dismisses it
 //     and changes nothing
 //   - a host that has not been resolved yet is not asked for a catalogue
 
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { FlatList, StyleSheet } from 'react-native';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   renderRN,
@@ -21,6 +23,7 @@ import {
   queryHost,
   byTestId,
   byLabel,
+  findAllHost,
   hasText,
   textOf,
   actAsync,
@@ -29,6 +32,7 @@ import {
 } from './testUtils/render';
 import { ModelPicker } from '../src/components/ModelPicker';
 import { mockClientApi } from './testUtils/mockClientApi';
+import { useChatStore, type ChatRow } from '@patch/client';
 
 const { modelsSpy } = vi.hoisted(() => ({ modelsSpy: vi.fn() }));
 
@@ -147,7 +151,8 @@ describe('ModelPicker — the list', () => {
     const r = await renderPicker();
     actSync(() => findHost(r.root, byTestId('new-chat-model-pill')).props.onPress());
     const err = findHost(r.root, byTestId('new-chat-model-error'));
-    expect(textOf(err)).toContain('oauth_unavailable');
+    expect(textOf(err)).toBe('Not signed in');
+    expect(textOf(err)).not.toContain('oauth_unavailable');
     // Nothing selectable is offered — an error must not read as a short list.
     expect(queryHost(r.root, byTestId('new-chat-model-option-claude-opus-5'))).toBeNull();
     expect(hasText(r.root, 'Loading models…')).toBe(false);
@@ -159,9 +164,7 @@ describe('ModelPicker — a failed load', () => {
     modelsSpy.mockRejectedValueOnce(new Error('daemon_timeout'));
     const r = await renderPicker({ note: 'Applies to your next message' });
     actSync(() => findHost(r.root, byTestId('new-chat-model-pill')).props.onPress());
-    expect(textOf(findHost(r.root, byTestId('new-chat-model-error')))).toContain(
-      "Couldn't load models",
-    );
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-error')))).toBe('Host not answering');
     expect(queryHost(r.root, byTestId('model-picker-note'))).toBeNull();
     modelsSpy.mockResolvedValue({ models: [{ id: 'claude-opus-5', label: 'Opus 5' }] });
     await actAsync(async () => {
@@ -209,5 +212,89 @@ describe('ModelPicker — the complete list', () => {
     for (const m of models) {
       expect(queryHost(r.root, byTestId(`new-chat-model-option-${m.id}`))).toBeTruthy();
     }
+  });
+});
+
+const open = (r: ReturnType<typeof renderRN>): void =>
+  actSync(() => findHost(r.root, byTestId('new-chat-model-pill')).props.onPress());
+
+const optionIds = (r: ReturnType<typeof renderRN>, prefix: string): string[] =>
+  findAllHost(r.root, (i) => String(i.props['testID'] ?? '').startsWith(prefix)).map((i) =>
+    String(i.props.testID).slice(prefix.length),
+  );
+
+function chatOn(chatId: string, model: string, lastUserActivity: number): ChatRow {
+  return { chatId, hostId: HOST, model, lastUserActivity, status: 'idle', jobId: null } as ChatRow;
+}
+
+describe('ModelPicker — search and sections', () => {
+  const models = [
+    { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+    { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5' },
+    { id: 'openai/gpt-5-codex', label: 'GPT-5 Codex' },
+  ];
+
+  it('groups by provider under headers and reads the compact name', async () => {
+    modelsSpy.mockResolvedValue({ models });
+    const r = await renderPicker();
+    open(r);
+    expect(hasText(r.root, 'Claude')).toBe(true);
+    expect(hasText(r.root, 'ChatGPT')).toBe(true);
+    expect(textOf(findHost(r.root, byTestId('new-chat-model-option-claude-opus-5-5')))).toContain(
+      'Opus 5.5',
+    );
+  });
+
+  it('filters as you type and says when nothing matches', async () => {
+    modelsSpy.mockResolvedValue({ models });
+    const r = await renderPicker();
+    open(r);
+    actSync(() => findHost(r.root, byTestId('model-picker-search')).props.onChangeText('codex'));
+    expect(optionIds(r, 'new-chat-model-option-')).toEqual(['openai/gpt-5-codex']);
+    actSync(() => findHost(r.root, byTestId('model-picker-search')).props.onChangeText('zzz'));
+    expect(queryHost(r.root, byTestId('new-chat-model-empty'))).not.toBeNull();
+  });
+
+  it('leads with Recent, and drops it while searching', async () => {
+    modelsSpy.mockResolvedValue({ models });
+    useChatStore.setState({ chats: { a: chatOn('a', 'claude-haiku-4-5', 5) } });
+    const r = await renderPicker();
+    open(r);
+    expect(optionIds(r, 'model-recent-option-')).toEqual(['claude-haiku-4-5']);
+    actSync(() => findHost(r.root, byTestId('model-picker-search')).props.onChangeText('haiku'));
+    expect(optionIds(r, 'model-recent-option-')).toEqual([]);
+  });
+
+  it('keeps Recent as it was at open while chats change', async () => {
+    modelsSpy.mockResolvedValue({ models });
+    useChatStore.setState({ chats: { a: chatOn('a', 'claude-haiku-4-5', 5) } });
+    const r = await renderPicker();
+    open(r);
+    actSync(() =>
+      useChatStore.setState({
+        chats: { a: chatOn('a', 'claude-haiku-4-5', 5), b: chatOn('b', 'claude-opus-5-5', 9) },
+      }),
+    );
+    expect(optionIds(r, 'model-recent-option-')).toEqual(['claude-haiku-4-5']);
+  });
+
+  it('virtualises: a thousand models go to a FlatList, not a mounted row each', async () => {
+    modelsSpy.mockResolvedValue({
+      models: Array.from({ length: 1000 }, (_, i) => ({ id: `claude-m-${i}`, label: `M ${i}` })),
+    });
+    const r = await renderPicker();
+    open(r);
+    const list = r.root.findByType(FlatList);
+    expect((list.props.data as unknown[]).length).toBeGreaterThanOrEqual(1000);
+    expect(list.props.initialNumToRender).toBeLessThan(50);
+  });
+});
+
+describe('ModelPicker — a malformed catalogue', () => {
+  it('a response without a models list is an error, not a crash', async () => {
+    modelsSpy.mockResolvedValue({});
+    const r = await renderPicker();
+    open(r);
+    expect(queryHost(r.root, byTestId('new-chat-model-error'))).not.toBeNull();
   });
 });

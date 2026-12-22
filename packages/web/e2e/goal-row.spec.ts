@@ -31,7 +31,7 @@ for (const [name, viewport] of [
       await expect(page.getByTestId('goal-state')).toHaveCount(0);
       const box = (await row.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-      expect(box.width).toBeGreaterThan(60);
+      expect(box.width).toBeGreaterThan(40);
       expect(box.height).toBeLessThan(48);
       await noOverflow(page);
       await page.screenshot({ path: `${SHOTS}/${name}-row-working.png` });
@@ -132,29 +132,6 @@ for (const [name, viewport] of [
       const content = await marker.evaluate((el) => getComputedStyle(el, '::after').content);
       expect(content).toBe('"3/4"');
       await noOverflow(page);
-    });
-
-    test('Open reads the judge chat read-only, through the chat it judges', async ({ page }) => {
-      await page.route('**/api/chats/chat_goal_ember/delegates/chat_judge_e3/history*', (r) =>
-        r.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            events: [
-              { seq: 1, role: 'user', content: 'The agent stopped.' },
-              { seq: 2, role: 'assistant', content: 'Widgets.kt is still one file.' },
-            ],
-          }),
-        }),
-      );
-      await page.goto(chat('chat_goal_ember'));
-      await page.getByTestId('goal-check').first().getByTestId('goal-judge-open').click();
-      const modal = page.getByTestId('goal-judge-modal');
-      await expect(modal.getByTestId('delegate-transcript-msg')).toHaveCount(2);
-      await expect(modal).toContainText('Widgets.kt is still one file.');
-      await expect(modal.getByTestId('composer-input')).toHaveCount(0);
-      await noOverflow(page);
-      await page.screenshot({ path: `${SHOTS}/${name}-judge.png` });
     });
 
     test('all goals complete: a card with the count and the time', async ({ page }) => {

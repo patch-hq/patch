@@ -76,7 +76,6 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     reports,
     terminals,
     history,
-    chatRelay,
     calls,
     hostAway: deps.hostAway,
     hostOfflineReason: deps.hostOfflineReason,

@@ -19,7 +19,7 @@ import { buildPatchToolsServer } from '../src/mcp.js';
 import { createMetaStore } from '../src/meta.js';
 import { PromptStore, prompts } from '../src/promptStore.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { editPrompts, resetPrompts } from './helpers/promptEdits.js';
 import { withSessions } from './support/sessions.js';
 
@@ -72,7 +72,7 @@ describe('a note on a turn', () => {
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-override-meta-'))),
       sdkBackend: withSessions(backend),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
@@ -80,7 +80,7 @@ describe('a note on a turn', () => {
     });
     const chatId = await daemon.spawner.spawn({ folder });
     await daemon.goals.setProse(chatId, 'Ship the release');
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     await new Promise((r) => setTimeout(r, 40));
     expect(turns[0]).toContain(
       '[Note: Goal set]\nEDITED: the goal is Ship the release.\n[End note]',
@@ -146,14 +146,14 @@ describe('a tool description', () => {
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-override-meta-'))),
       sdkBackend: withSessions(backend),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => void events.push(e),
       logger: pino({ level: 'silent' }),
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
+    await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1', origin: 'machine' });
     const refused = events.find((e) => e.type === 'chat.error') as
       | { error: { message: string } }
       | undefined;

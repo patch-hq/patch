@@ -18,7 +18,7 @@ const entryOf = (line: DescribableLine, seq = 7): ChatEventEntry =>
 const show = (line: DescribableLine, seq?: number) =>
   renderRN(<LineRow entry={entryOf(line, seq)} line={line} chatId="c1" />);
 beforeEach(() => {
-  mockClientApi({ getDelegateHistory: vi.fn(async () => ({ events: [] })) });
+  mockClientApi({});
   __resetRouterMock();
   useUiStore.setState({ contextSheet: null });
 });
@@ -61,11 +61,11 @@ const goal = (kind: string): DescribableLine =>
   }) as unknown as DescribableLine;
 
 describe('goal rows', () => {
-  it('a check with a judge chat has one link, Open, which reads that chat read-only', async () => {
+  it('a check with a judge chat has one link, Open, which goes to that chat', async () => {
     const line = { ...goal('checked'), verdict: 'waiting', judgeChatId: 'j1' } as DescribableLine;
     const r = show(line, 12);
     await actAsync(() => findHost(r.root, byTestId('goal-judge-open')).props.onPress());
-    expect(findHost(r.root, byTestId('goal-judge-sheet'))).toBeTruthy();
+    expect(routerMock.push).toHaveBeenCalledWith('/chats/j1');
   });
 
   it('the started line has no judge to open', () => {

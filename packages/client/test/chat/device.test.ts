@@ -189,6 +189,28 @@ describe('reading events about chats the roster does not hold', () => {
     expect(store().chats['stranger']).toBeUndefined();
   });
 
+  it('rosters a subagent whose state arrives with no feed position, for the surface that opened it', () => {
+    store().applyEvent(state({ subagentOf: 'parent' }));
+    expect(store().chats['new']?.subagentOf).toBe('parent');
+  });
+
+  it('drops the parent once a state frame stops naming it, as a spun-off subagent does', () => {
+    store().applyEvent(state({ subagentOf: 'parent', lastUpdated: 1 }));
+    store().applyEvent(state({ feedPos: 4, status: 'active', lastUpdated: 2 }));
+    expect(store().chats['new']?.subagentOf).toBeUndefined();
+  });
+
+  it('carries the parent of a subagent from its spawn', () => {
+    store().applyEvent({
+      type: 'chat.spawned',
+      chatId: 'kid',
+      hostId: 'h',
+      folder: '/f',
+      subagentOf: 'parent',
+    } as unknown as WireEvent);
+    expect(store().chats['kid']?.subagentOf).toBe('parent');
+  });
+
   it('merges the preview and sequence a state carries, and never moves back', () => {
     store().applyEvent(
       state({

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const settle = (ms = 100) => new Promise((r) => setTimeout(r, ms));
@@ -26,7 +26,7 @@ function setup() {
         });
       },
     }),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: () => {},
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,
@@ -46,8 +46,8 @@ describe('a user Stop', () => {
     const other = await daemon.spawner.spawn({ folder });
     daemon.wakes.schedule(chatId, { in: '1h', message: 'check again' });
     daemon.watches.start(chatId, { command: 'sleep 30', description: 'slow', timeoutSec: 600 });
-    const turn = daemon.pump.sendInput({ chatId, message: 'work', localId: 'A' });
-    const otherTurn = daemon.pump.sendInput({ chatId: other, message: 'work', localId: 'B' });
+    const turn = daemon.intake.sendInput({ chatId, message: 'work', localId: 'A' });
+    const otherTurn = daemon.intake.sendInput({ chatId: other, message: 'work', localId: 'B' });
     await settle();
 
     await daemon.stopChat(chatId, 'user');

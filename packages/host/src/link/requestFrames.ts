@@ -1,6 +1,3 @@
-import { AcpRegistry } from '../acpRegistry.js';
-import { CodexAccounts } from '../codexAccounts.js';
-import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { Daemon } from '../chatRunner.js';
 import { type SdkBackend } from '../sdkBackend.js';
 import { checkAwsProfile } from '../bedrockAccounts.js';
@@ -54,9 +51,6 @@ export interface RequestFramesDeps {
   daemon: Daemon;
   watchDeps: WatchRequestsDeps;
   modelCatalog: ModelCatalog;
-  codexAccounts: CodexAccounts;
-  modelEndpoints: ModelEndpointRegistry;
-  acpRegistry: AcpRegistry;
   claudeAccounts: ClaudeAccounts;
   accountService: Pick<AccountService, 'resolveCredential'>;
   aiJobs: Pick<ReturnType<typeof createAiJobs>, 'translateRecurrenceRule'>;
@@ -67,8 +61,8 @@ export interface RequestFramesDeps {
 }
 
 export function createRequestFrames(d: RequestFramesDeps): FrameTables {
-  const { logger, daemon, watchDeps, modelCatalog, codexAccounts, modelEndpoints } = d;
-  const { acpRegistry, claudeAccounts, accountService, aiJobs, folderRegistry, mcpApps } = d;
+  const { logger, daemon, watchDeps, modelCatalog } = d;
+  const { claudeAccounts, accountService, aiJobs, folderRegistry, mcpApps } = d;
   const { routedBackend, describeHost, patchHome } = d;
   const selfHostId = d.hostId;
   /** What Settings → Computer use shows for this host: the browser, Screen control and anything that failed. */
@@ -144,16 +138,7 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
           ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
         }),
       'patch.models.request': (event, sender) =>
-        void handleModelsRequest(
-          event,
-          modelCatalog,
-          sender,
-          logger,
-          selfHostId,
-          codexAccounts,
-          modelEndpoints,
-          acpRegistry,
-        ),
+        void handleModelsRequest(event, modelCatalog, sender, logger, selfHostId),
       'patch.recurrence.translate.request': (event, sender) =>
         void handleRecurrenceTranslateRequest(
           event,

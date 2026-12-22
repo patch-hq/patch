@@ -25,6 +25,7 @@ import type { ProviderAdapters } from '../src/providerAdapters.js';
 import { AcpRegistry } from '../src/acpRegistry.js';
 import { Daemon } from '../src/chatRunner.js';
 import { type DurableTurnConfig } from '../src/durableTurn.js';
+import { withAvailability } from '../src/testingAccountService.js';
 import { createMetaStore } from '../src/meta.js';
 import { harnessTraitsForModel } from '../src/harnesses.js';
 import { fakeAgent } from './fixtures/acpFake.js';
@@ -189,6 +190,21 @@ function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {
   const known = new Set<string>();
   const events: WireEvent[] = [];
   const ranOn: Array<string | undefined> = [];
+  const acpAdapters = {
+    acp: acpProvider({
+      acpBackend: backend,
+      acpRegistry: registry,
+      acpAccounts: accounts,
+      state,
+    }),
+  } as unknown as ProviderAdapters;
+  const acpService = createAccountService({
+    adapters: acpAdapters,
+    state,
+    claude: { limitInfo: () => undefined } as never,
+    codex: { limitInfo: () => undefined },
+    logger: pino({ level: 'silent' }),
+  });
   const daemon: Daemon = new Daemon({
     hostId: 'd1',
     metaStore: createMetaStore(join(root, 'patch-home')),
@@ -206,20 +222,7 @@ function setup(accountList: SharedAcpAccount[], opts: { preferred?: string } = {
     },
     sessionProbe: { hasSession: (o: { sessionId: string }) => known.has(o.sessionId) },
     sessionStoreRoot: join(root, 'projects'),
-    accountService: createAccountService({
-      adapters: {
-        acp: acpProvider({
-          acpBackend: backend,
-          acpRegistry: registry,
-          acpAccounts: accounts,
-          state,
-        }),
-      } as unknown as ProviderAdapters,
-      state,
-      claude: { limitInfo: () => undefined } as never,
-      codex: { limitInfo: () => undefined },
-      logger: pino({ level: 'silent' }),
-    }),
+    ...withAvailability(acpService, { state, adapters: acpAdapters }),
 
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
@@ -276,7 +279,7 @@ describe('a chat on an ACP agent with two accounts', () => {
   it('continues on the second account when the first hits a limit, and reports the limit', async () => {
     const t = setup([account('first', SPENT), account('second', GOOD)]);
     const chatId = await t.spawn();
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l1' });
     // The re-run is started by the failover, not awaited by the first send.
     await t.settle(() => t.replies(chatId).length > 0);
     expect(t.ranOn).toEqual(['first', 'second']);
@@ -288,7 +291,7 @@ describe('a chat on an ACP agent with two accounts', () => {
     expect(last.accounts?.find((a) => a.id === 'first')?.refusal).toMatchObject({ kind: 'limit' });
     expect(last.accounts?.find((a) => a.id === 'second')?.usage?.at).toBeTypeOf('number');
     // The next turn starts straight on the second account.
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l2' });
     expect(t.ranOn.at(-1)).toBe('second');
     await t.end();
   }, 60_000);
@@ -298,23 +301,23 @@ describe('a chat on an ACP agent with two accounts', () => {
       preferred: 'second',
     });
     const chatId = await t.spawn();
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l1' });
     await t.settle(() => t.errors(chatId).length > 0);
     // Locked, and the user did not choose another account: no move to `first`.
     expect(t.ranOn).toEqual(['second']);
     expect(t.replies(chatId)).toEqual([]);
-    // The refused turn is owed as a limit, which the one limit path reports; the
-    // agent states no reset, and none is made up.
+    // The refused turn is owed as a limit, which the one limit path reports. The agent states no reset, so
+    // the time shown is when the account is next tried: the hold the provider adapter puts on it.
     const owed = lastOwed(t.events, chatId);
     expect(owed).toMatchObject({ accountId: 'second' });
-    expect(owed?.resetsAt).toBeUndefined();
+    expect(Math.abs(owed!.resetsAt! - (Date.now() + ACP_REFUSAL_HOLD_MS))).toBeLessThan(60_000);
     await t.end();
   }, 60_000);
 
   it('a key the provider rejects is signed out: skipped, and reported as needing a sign-in', async () => {
     const t = setup([account('bad', BAD), account('good', GOOD)]);
     const chatId = await t.spawn();
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l1' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l1' });
     await t.settle(() => t.reports.some((r) => r.accounts?.some((a) => a.needsSignIn)));
     expect(t.ranOn).toEqual(['bad']);
     expect(t.state.ledger.get('bad') !== undefined).toBe(true);
@@ -322,7 +325,7 @@ describe('a chat on an ACP agent with two accounts', () => {
     expect(bad).toMatchObject({ needsSignIn: true });
     expect(bad?.error).toMatch(/refused its API key: API key not valid/);
     // The next turn skips it.
-    await t.daemon.pump.sendInput({ chatId, message: 'echo', localId: 'l2' });
+    await t.daemon.intake.sendInput({ chatId, message: 'echo', localId: 'l2' });
     await t.settle(() => t.replies(chatId).length > 0);
     expect(t.ranOn.at(-1)).toBe('good');
     expect(t.replies(chatId).at(-1)).toMatch(/^heard:/);

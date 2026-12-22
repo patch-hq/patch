@@ -345,6 +345,7 @@ test('the top row does not move when a banner appears or goes', async ({ page })
     const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
     p.noteWsOpen('ws://harness');
     p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
+    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
     p.setConnection('reconnecting');
   });
   await expect(page.getByTestId('offline-line')).toBeVisible();
@@ -374,11 +375,11 @@ test('the signed-out desktop keeps a full-width drag strip and usable sign-in co
   expect(box!.y).toBe(0);
   expect(box!.width).toBe(1280);
   expect(box!.height).toBeGreaterThanOrEqual(44);
-  await page.getByText('Use a credential token instead').click();
+  await page.getByTestId('signin-token').click();
   const input = page.getByTestId('pairing-input');
   await input.fill('not-a-token');
-  await page.getByTestId('pairing-submit').click();
-  await expect(page.getByTestId('pairing-error')).toBeVisible();
+  await input.press('ControlOrMeta+Enter');
+  await expect(page.getByTestId('pairing-title')).toHaveText('Not a credential token');
 });
 
 test('the browser sign-in screen adds no desktop drag strip', async ({ page }) => {

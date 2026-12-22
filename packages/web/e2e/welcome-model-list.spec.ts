@@ -24,7 +24,7 @@ test('the expanded model list is never cut off; the last model and Continue can 
   await stubSettingsApi(page, {
     secrets: { claude: [{ id: 'c1', label: 'Claude 1', connected: true }] } as never,
   });
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   await page.getByTestId('welcome-next').click();
   await page.getByTestId('welcome-next').click();
   await page.getByTestId('welcome-model-more').click();

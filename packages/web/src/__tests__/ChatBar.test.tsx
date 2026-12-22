@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { SPECIAL_THREAD_IDS } from '@patch/wire';
-import { ChatBar } from '../components/ChatBar.js';
+import { QuietBar } from './helpers/QuietBar.js';
 import { focusedRef } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
@@ -52,21 +52,21 @@ afterEach(cleanup);
 
 describe('the bar’s actions', () => {
   it('the Manager has a settings button that opens its page', () => {
-    render(<ChatBar row={row({ chatId: SPECIAL_THREAD_IDS.manager })} />);
+    render(<QuietBar row={row({ chatId: SPECIAL_THREAD_IDS.manager })} />);
     fireEvent.click(screen.getByTestId('action-manager-settings'));
     expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'settings', page: 'manager' });
   });
 
   it('an ordinary chat offers archive; the Manager does not', () => {
-    const { unmount } = render(<ChatBar row={row()} />);
+    const { unmount } = render(<QuietBar row={row()} />);
     expect(screen.getByTestId('action-archive')).toBeInTheDocument();
     unmount();
-    render(<ChatBar row={row({ chatId: SPECIAL_THREAD_IDS.manager })} />);
+    render(<QuietBar row={row({ chatId: SPECIAL_THREAD_IDS.manager })} />);
     expect(screen.queryByTestId('action-archive')).toBeNull();
   });
 
   it('reading aloud is in the ⋯ menu, not on the bar', () => {
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     expect(screen.queryByTestId('action-read-all')).toBeNull();
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.getByTestId('head-menu-read-all')).toBeInTheDocument();
@@ -74,18 +74,18 @@ describe('the bar’s actions', () => {
 
   it('Pin in the ⋯ menu pins the chat; once pinned it offers Unpin', async () => {
     pinChat.mockResolvedValue(undefined);
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     fireEvent.click(screen.getByTestId('head-menu-pin'));
     await waitFor(() => expect(pinChat).toHaveBeenCalledWith('c1', true, expect.anything()));
     cleanup();
-    render(<ChatBar row={row({ pinned: true })} />);
+    render(<QuietBar row={row({ pinned: true })} />);
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.getByTestId('head-menu-pin')).toHaveTextContent('Unpin');
   });
 
   it('the ⋯ button opens the chat menu', () => {
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     fireEvent.click(screen.getByTestId('action-more'));
     expect(screen.getByTestId('head-menu')).toBeInTheDocument();
   });
@@ -99,7 +99,7 @@ describe('the call button', () => {
   });
 
   it('sits in the bar, and a press starts a call on this chat', () => {
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     const bar = screen.getByTestId('chat-head-actions');
     expect(bar).toContainElement(screen.getByTestId('call-btn'));
     fireEvent.click(screen.getByTestId('call-btn'));
@@ -107,7 +107,7 @@ describe('the call button', () => {
   });
 
   it('right-click opens Call, Hands-free and Voice settings', () => {
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     fireEvent.contextMenu(screen.getByTestId('call-btn'));
     expect(screen.getByTestId('call-menu').textContent).toMatch(/Call.*Hands-free.*Voice settings/);
     fireEvent.click(screen.getByText('Hands-free'));
@@ -116,7 +116,7 @@ describe('the call button', () => {
 
   it('is lit while a call is on this chat, and a press ends it', () => {
     useVoiceStore.setState({ call: { chatId: 'c1', paused: null } as never });
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     const btn = screen.getByTestId('call-btn');
     expect(btn).toHaveAttribute('data-live', 'true');
     fireEvent.click(btn);
@@ -126,7 +126,7 @@ describe('the call button', () => {
 
   it('while a call is live on another chat it says it will switch the call here, with no menu', () => {
     useVoiceStore.setState({ call: { chatId: 'other', paused: null } as never });
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     const btn = screen.getByTestId('call-btn');
     expect(btn).toHaveAttribute('aria-label', 'switch call here');
     expect(btn).not.toHaveAttribute('data-live');
@@ -138,7 +138,7 @@ describe('the call button', () => {
 
   it('is disabled while the host is offline', () => {
     usePresenceStore.setState({ hostOnline: false });
-    render(<ChatBar row={row()} />);
+    render(<QuietBar row={row()} />);
     expect(screen.getByTestId('call-btn')).toBeDisabled();
   });
 });
@@ -157,18 +157,18 @@ describe('a chat that needs the user', () => {
     }) as ChatRow['goalSet'];
 
   it('without a goal shows the pill', () => {
-    render(<ChatBar row={row({ chatStatus: waiting })} />);
+    render(<QuietBar row={row({ chatStatus: waiting })} />);
     expect(screen.getByTestId('waiting-on-you')).toHaveTextContent('Needs your answer');
   });
 
   it('with an open goal shows one indicator: the goal row says Needs you, and there is no pill', () => {
-    render(<ChatBar row={row({ chatStatus: waiting, goalSet: set('working') })} />);
+    render(<QuietBar row={row({ chatStatus: waiting, goalSet: set('working') })} />);
     expect(screen.getByTestId('goal-state')).toHaveTextContent('Needs you');
     expect(screen.queryByTestId('waiting-on-you')).toBeNull();
   });
 
   it('with a complete goal the chip says Complete, so the pill stays', () => {
-    render(<ChatBar row={row({ chatStatus: waiting, goalSet: set('complete') })} />);
+    render(<QuietBar row={row({ chatStatus: waiting, goalSet: set('complete') })} />);
     expect(screen.getByTestId('goal-state')).toHaveTextContent('Complete');
     expect(screen.getByTestId('waiting-on-you')).toBeInTheDocument();
   });

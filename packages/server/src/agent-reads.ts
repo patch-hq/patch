@@ -19,7 +19,7 @@ export const LAST_MESSAGES = 20;
 
 export interface AgentReadDeps {
   chatState: Pick<ChatState, 'open'>;
-  records: Pick<RecordStore, 'page' | 'lastMessages' | 'facts' | 'openRequests'>;
+  records: Pick<RecordStore, 'page' | 'lastMessages' | 'openRequests'>;
 }
 
 export type ReadOutcome<T> =
@@ -38,19 +38,6 @@ function trackOf(row: ChatSummary): { track: TrackAsk } {
 
 const clamp = (limit: number | undefined, fallback: number): number =>
   Math.min(Math.max(Math.trunc(limit ?? fallback), 1), READ_HARD_CAP);
-
-/**
- * A `patch_agent` subagent is never in the roster (spec/02 § Native subagent
- * dispatch) but its record is kept against its parent. It is readable by
- * anyone who could read the parent: the parent row must be a known chat.
- */
-async function subagentParent(
-  deps: AgentReadDeps,
-  chatId: string,
-): Promise<ChatSummary | undefined> {
-  const { parent } = await deps.records.facts(chatId);
-  return parent === null ? undefined : deps.chatState.open(parent);
-}
 
 /** The chat's latest user and assistant messages, so an agent sees at a glance what it has been saying. */
 async function latestMessages(deps: AgentReadDeps, chatId: string, track?: TrackAsk) {
@@ -73,43 +60,13 @@ type Peek = {
   pending: WireEvent[];
 };
 
-async function peekSubagent(
-  deps: AgentReadDeps,
-  chatId: string,
-  limit?: number,
-): Promise<ReadOutcome<Peek>> {
-  const parent = await subagentParent(deps, chatId);
-  if (!parent) return notFound(chatId);
-  const [page, lastMessages, pending] = await Promise.all([
-    deps.records.page(chatId, { limit: clamp(limit, PEEK_DEFAULT_LIMIT) }),
-    latestMessages(deps, chatId),
-    pendingRequests(deps.records, chatId, undefined),
-  ]);
-  return {
-    ok: true,
-    result: stripBinaryPayloads({
-      chat_state: {
-        chatId,
-        subagentOf: parent.chatId,
-        folder: parent.folder,
-        lastMessages,
-        lastMessage: lastAssistant(lastMessages),
-        eventCount: page.through + 1,
-      },
-      events: page.entries,
-      truncated: page.more,
-      pending,
-    }),
-  };
-}
-
 export async function peekChat(
   deps: AgentReadDeps,
   chatId: string,
   limit?: number,
 ): Promise<ReadOutcome<Peek>> {
   const row = await deps.chatState.open(chatId);
-  if (!row) return peekSubagent(deps, chatId, limit);
+  if (!row) return notFound(chatId);
   const [page, lastMessages, pending] = await Promise.all([
     deps.records.page(chatId, { limit: clamp(limit, PEEK_DEFAULT_LIMIT), ...trackOf(row) }),
     latestMessages(deps, chatId, trackOf(row).track),
@@ -121,6 +78,7 @@ export async function peekChat(
     folder: row.folder,
     chatStatus: row.chatStatus ?? null,
     status: row.status,
+    ...(row.subagentOf !== undefined ? { subagentOf: row.subagentOf } : {}),
     // Where the chat says it stands: its one-line status, goals and to-dos.
     statusSummary: row.statusSummary,
     statusItems: row.statusItems,
@@ -158,15 +116,15 @@ export async function chatHistory(
   limit?: number,
 ): Promise<ReadOutcome<{ events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number }>> {
   const row = await deps.chatState.open(chatId);
-  if (!row && !(await subagentParent(deps, chatId))) return notFound(chatId);
+  if (!row) return notFound(chatId);
   const from = fromSeq ?? 0;
   const [page, pending] = await Promise.all([
     deps.records.page(chatId, {
       after: from - 1,
       limit: clamp(limit, HISTORY_DEFAULT_LIMIT),
-      ...(row ? trackOf(row) : {}),
+      ...trackOf(row),
     }),
-    pendingRequests(deps.records, chatId, row, row?.activeBranchId),
+    pendingRequests(deps.records, chatId, row, row.activeBranchId),
   ]);
   const result: { events: WireEvent[]; pending: WireEvent[]; nextFromSeq?: number } = {
     events: page.entries,

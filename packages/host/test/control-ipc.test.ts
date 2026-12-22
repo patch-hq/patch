@@ -23,7 +23,7 @@ import { RateLimiter } from '../src/rate-limit.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { ChatStateMap, type ChatState } from '../src/chatState.js';
 import { memoryInbox, memoryOutbox } from './helpers/memoryOutbox.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 /**
@@ -39,7 +39,7 @@ function fakeHost(overrides: Record<string, unknown>): Daemon {
   return {
     chatState: new ChatStateMap(),
     // Every provider these fakes stand in for declares every capability.
-    refusals: { refuseUnlessCapable: () => false },
+    refuseUnlessCapable: () => false,
     stateEvent: { activity: () => null },
     ...overrides,
   } as unknown as Daemon;
@@ -120,7 +120,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -645,7 +645,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
         { type: 'assistant', content: 'first' },
         { type: 'result', sessionId: 'sess-resume-diag' },
       ]);
-      await daemon.pump.sendInput({ chatId, message: 'one', localId: 'r-1' });
+      await daemon.intake.sendInput({ chatId, message: 'one', localId: 'r-1' });
       const fresh = await app.inject({
         method: 'GET',
         url: `/internal/diag/resume/${chatId}`,
@@ -659,7 +659,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
         { type: 'assistant', content: 'second' },
         { type: 'result', sessionId: 'sess-resume-diag' },
       ]);
-      await daemon.pump.sendInput({ chatId, message: 'two', localId: 'r-2' });
+      await daemon.intake.sendInput({ chatId, message: 'two', localId: 'r-2' });
       const same = await app.inject({
         method: 'GET',
         url: `/internal/diag/resume/${chatId}`,
@@ -673,7 +673,7 @@ describe('C1 Control IPC: link + resume diagnostics (spec/12 ## Observability)',
         { type: 'assistant', content: 'third' },
         { type: 'result', sessionId: 'sess-resume-diag' },
       ]);
-      await daemon.pump.sendInput({ chatId, message: 'three', localId: 'r-3' });
+      await daemon.intake.sendInput({ chatId, message: 'three', localId: 'r-3' });
       const resumed = await app.inject({
         method: 'GET',
         url: `/internal/diag/resume/${chatId}`,
@@ -900,7 +900,7 @@ describe('control.ts error handler', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -938,7 +938,7 @@ describe('control.ts error handler', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1356,9 +1356,7 @@ describe('C1 Control IPC: POST /stop-chat — guards + error mapping', () => {
     let stopped = false;
     const daemon = fakeHost({
       chatState: chatStateWith('c1'),
-      refusals: {
-        refuseUnlessCapable: (_chatId: string, capability: string) => capability === 'interrupt',
-      },
+      refuseUnlessCapable: (_chatId: string, capability: string) => capability === 'interrupt',
       stopChat: async () => {
         stopped = true;
       },
@@ -3525,7 +3523,7 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
     });
     const daemon = {
       chatState,
-      refusals: { refuseUnlessCapable: () => false },
+      refuseUnlessCapable: () => false,
       stopChat: async () => {
         throw 'plain stop failure';
       },

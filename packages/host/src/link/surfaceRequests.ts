@@ -1,11 +1,6 @@
-import { AcpRegistry } from '../acpRegistry.js';
-import { CodexAccounts } from '../codexAccounts.js';
-import { ModelEndpointRegistry } from '../modelEndpoints.js';
 import { Daemon } from '../chatRunner.js';
 import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
-import { CLAUDE_BACKEND_ID } from '../host.js';
-import { collectModels } from '../link/hostOps.js';
 import { FolderRegistry } from '../folders.js';
 import { draftGoalFor } from '../goalDraft.js';
 import { ModelCatalog } from '../modelCatalog.js';
@@ -98,60 +93,25 @@ export async function handleSkillsRequest(
   }
 }
 
-// Answers the model-picker request from the host catalogue; a credential or upstream failure is `ok:false`.
+// Answers the model-picker request from the host catalogue; a backend that cannot answer is an error against it beside the others' models.
 export async function handleModelsRequest(
   event: import('@patch/wire').PatchModelsRequestEvent,
   catalog: ModelCatalog,
   sender: (e: WireEvent) => void,
   logger: Logger,
   hostId: string,
-  codex?: CodexAccounts,
-  endpoints?: ModelEndpointRegistry,
-  acp?: AcpRegistry,
 ): Promise<void> {
-  // Each entry names its backend; a failed backend is an error against it beside the others' models.
-  if (codex) {
-    const { models, errors } = await collectModels({ catalog, codex, endpoints, acp });
-    sender({
-      type: 'patch.models.response',
-      requestId: event.requestId,
-      hostId,
-      models,
-      errors,
-      fetchedAt: new Date().toISOString(),
-      ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
-    });
-    return;
-  }
-  try {
-    const snapshot = await catalog.get();
-    sender({
-      type: 'patch.models.response',
-      requestId: event.requestId,
-      hostId,
-      models: snapshot.models.map((m) => ({ ...m, backend: CLAUDE_BACKEND_ID })),
-      errors: [],
-      fetchedAt: snapshot.fetchedAt,
-      ...(event.forSurfaceId !== undefined ? { forSurfaceId: event.forSurfaceId } : {}),
-    });
-  } catch (err) {
-    const message = (err as Error).message;
-    logger.warn({ err: message }, 'patch.models.request: catalogue read failed');
-    sender({
-      type: 'patch.models.response',
-      requestId: event.requestId,
-      hostId,
-      models: [],
-      errors: [
-        {
-          backend: CLAUDE_BACKEND_ID,
-          code: /oauth/i.test(message) ? 'oauth_unavailable' : 'upstream',
-          message,
-        },
-      ],
-      ...(event.forSurfaceId !== undefined ? { forSurfaceId: event.forSurfaceId } : {}),
-    });
-  }
+  const { models, errors, fetchedAt } = await catalog.read();
+  for (const e of errors) logger.warn({ backend: e.backend, err: e.message }, 'model list failed');
+  sender({
+    type: 'patch.models.response',
+    requestId: event.requestId,
+    hostId,
+    models,
+    errors,
+    fetchedAt,
+    ...(event.forSurfaceId ? { forSurfaceId: event.forSurfaceId } : {}),
+  });
 }
 
 /** Translates natural-language schedule input; a null from the translator is `ok:false`, never a guessed RRULE. */

@@ -13,6 +13,7 @@ import { getActiveWs } from './api/ws.js';
 import { refreshArtifact } from './lib/artifactRefresh.js';
 import { webCredentialPlatform, webRestPlatform } from './lib/restPlatform.js';
 import { webChatPersistence } from './lib/chatPersistence.js';
+import { watchInternet } from './lib/network.js';
 import { serverUrl } from './lib/serverOrigin.js';
 import { visibleChatIds } from './model/select.js';
 import { useLayoutStore } from './stores/layoutStore.js';
@@ -55,3 +56,5 @@ configureDrafts(webDraftsPlatform);
 usePreferencesStore.subscribe((s) => {
   if (s.preferences) setAutoUpdateHosts(s.preferences.autoUpdateHosts);
 });
+
+watchInternet();

@@ -342,6 +342,13 @@ test.describe('Tasks grouping', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('tasks-list')).toHaveCount(0);
     await expect(page.locator('[data-testid^="folder-collapse-"]').first()).toBeVisible();
+    // Bring the row into view and let the scroll event it fires land first: a
+    // scroll that moves the opener closes a context menu, and Playwright's own
+    // scroll-into-view can deliver that event after the right-click.
+    await page.getByTestId('chat-row-chat_furniture').scrollIntoViewIfNeeded();
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
     await page.getByTestId('chat-row-chat_furniture').click({ button: 'right' });
     await expect(page.getByTestId('chat-context-menu-chat_furniture-rename')).toBeVisible();
     await expect(page.getByTestId('chat-context-menu-chat_furniture-move-to-task')).toHaveCount(0);

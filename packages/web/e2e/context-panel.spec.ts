@@ -6,7 +6,6 @@ import { stubSettingsApi } from './settingsHarness.js';
 
 const FURNITURE = '/app/dev-harness.html?chat=chat_furniture';
 const PLAIN = '/app/dev-harness.html?chat=chat_md';
-const SHA = 'a'.repeat(64);
 
 async function serveContext(page: Page, chatId: string, body: unknown): Promise<void> {
   await page.route(`**/api/chats/${chatId}/context**`, (route) => {

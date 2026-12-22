@@ -24,7 +24,7 @@ export type GoalRunnerHost = ChatPart<
   | 'delegates'
   | 'lifecycle'
   | 'pending'
-  | 'pump'
+  | 'intake'
   | 'turnControl'
   | 'events'
   | 'running'
@@ -323,7 +323,7 @@ export class GoalRunner {
     message: string,
     reason: string,
   ): void {
-    void this.host.pump
+    void this.host.intake
       .sendInput({
         chatId,
         message,

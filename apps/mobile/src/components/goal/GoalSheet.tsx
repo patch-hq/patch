@@ -10,7 +10,7 @@ import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/th
 import { Sheet } from '../ui/Sheet';
 import { SheetHeader } from '../ui/SheetHeader';
 import { showGoalEditor } from './GoalEditorSheet';
-import { JudgeSheet } from './JudgeSheet';
+import { useRouter, type Href } from 'expo-router';
 
 const CHECK_LABEL = {
   complete: 'Complete',
@@ -29,7 +29,7 @@ export function GoalSheet({
   onClose: () => void;
 }): React.ReactElement {
   const colors = useTheme();
-  const [judging, setJudging] = React.useState(false);
+  const router = useRouter();
   const current = set.goals[Math.min(set.current, set.goals.length - 1)]!;
   const check = set.lastCheck;
   return (
@@ -138,7 +138,10 @@ export function GoalSheet({
                 testID="goal-judge-open"
                 accessibilityRole="button"
                 hitSlop={8}
-                onPress={() => setJudging(true)}
+                onPress={() => {
+                  onClose();
+                  router.push(`/chats/${current.judgeChatId}` as Href);
+                }}
               >
                 <Text style={{ ...typography.label, color: colors.leaf }}>Open</Text>
               </Pressable>
@@ -162,13 +165,6 @@ export function GoalSheet({
       >
         <Text style={{ ...typography.label, color: colors.red }}>Clear goal</Text>
       </Pressable>
-      {judging && current.judgeChatId ? (
-        <JudgeSheet
-          chatId={row.chatId}
-          judgeChatId={current.judgeChatId}
-          onClose={() => setJudging(false)}
-        />
-      ) : null}
     </Sheet>
   );
 }

@@ -8,8 +8,7 @@
 
 import { anyProviderConnected, usePreferencesStore } from './preferencesStore.js';
 import { catalogueHostId, usePresenceStore } from './presenceStore.js';
-import { loadModels, useModelCatalog } from './modelCatalogStore.js';
-import { useEffect } from 'react';
+import { useHostModels } from './modelCatalogStore.js';
 import { errorCopy } from '@patch/wire';
 
 export type ModelListProblem =
@@ -29,12 +28,7 @@ export function useModelOptions(value: string): {
   // (`upstream`) is not news: the list arrives with the first sign-in.
   const noProvider = usePreferencesStore((s) => anyProviderConnected(s.shared)) === false;
   const catalogueHost = catalogueHostId(hosts);
-  const catalogue = useModelCatalog();
-
-  useEffect(() => {
-    if (catalogueHost === null) return;
-    void loadModels(catalogueHost);
-  }, [catalogueHost]);
+  const catalogue = useHostModels(catalogueHost);
 
   const ids = catalogue.models.map((m) => m.id);
   const extra = value && !ids.includes(value) ? [{ id: value, label: value }] : [];

@@ -25,7 +25,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
 import { RecordImport } from '../src/recordImport.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -42,7 +42,7 @@ function setup(extra: Record<string, unknown> = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -205,7 +205,7 @@ describe('patch_delegate', () => {
     );
   });
 
-  it("delivers the subagent's FULL final reply to the parent as [from <label>], and is never on the wire itself", async () => {
+  it("delivers the subagent's FULL final reply to the parent as [from <label>], and is an ordinary chat on the wire that names its parent", async () => {
     const { daemon, sdk, events, folder } = setup();
     const parentChatId = await daemon.spawner.spawn({ folder });
     const fullReply =
@@ -228,29 +228,22 @@ describe('patch_delegate', () => {
     const delivered = messagesOn(events, parentChatId).find((m) => m.content.includes(fullReply))!;
     expect(delivered.content).toBe(`[from ${label}; agent ${id}] ${fullReply}`);
 
-    // Invisible to the user: NOTHING addressed to the subagent's own chatId
-    // ever reached the outbound relay — no chat.spawned, no chat.state, no
-    // chat.message (spec/02 § Native subagent dispatch).
-    expect(events.some((e) => (e as { chatId?: string }).chatId === id)).toBe(false);
-    // Its entries go to the server's record only wrapped with their parent,
-    // for the parent's read-only transcript.
-    const wrapped = events.filter(
-      (e): e is Extract<WireEvent, { type: 'host.delegate_entry' }> =>
-        e.type === 'host.delegate_entry',
-    );
-    expect(wrapped.length).toBeGreaterThan(0);
-    for (const w of wrapped) {
-      expect(w.parentChatId).toBe(parentChatId);
-      expect((w.event as { chatId?: string }).chatId).toBe(id);
-    }
+    // The subagent is a chat of its own on the wire: announced with its parent, then its entries.
+    const own = events.filter((e) => (e as { chatId?: string }).chatId === id);
+    expect(own.find((e) => e.type === 'chat.spawned')).toMatchObject({ subagentOf: parentChatId });
+    expect(own.find((e) => e.type === 'chat.state')).toMatchObject({
+      subagentOf: parentChatId,
+      name: label,
+    });
     expect(
-      wrapped.some(
-        (w) =>
-          w.event.type === 'chat.message' &&
-          (w.event as { role?: string; content?: string }).role === 'assistant' &&
-          (w.event as { content?: string }).content === fullReply,
+      own.some(
+        (e) =>
+          e.type === 'chat.message' &&
+          (e as { role?: string; content?: string }).role === 'assistant' &&
+          (e as { content?: string }).content === fullReply,
       ),
     ).toBe(true);
+    expect(events.some((e) => e.type.startsWith('host.delegate'))).toBe(false);
 
     const delegates = daemon.delegates.list(parentChatId);
     expect(delegates).toHaveLength(1);
@@ -271,7 +264,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -286,13 +279,12 @@ describe('patch_delegate', () => {
       logger: silent,
       listChats: () => later.delegates.ids(),
       recordOf: (chatId) => later.chatEvents.delegateRecordForImport(chatId),
-      parentOf: (chatId) => later.delegates.parentOf(chatId),
       send: (e) => sent.push(e),
       defer: (fn) => fn(),
     });
     imp.start();
     const frame = sent[0] as Extract<WireEvent, { type: 'host.record_import' }>;
-    expect(frame).toMatchObject({ chatId: id, parentChatId, done: true });
+    expect(frame).toMatchObject({ chatId: id, done: true });
     expect(
       frame.events.some(
         (e) =>
@@ -327,7 +319,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -373,7 +365,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(failing),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -415,7 +407,7 @@ describe('patch_delegate', () => {
 
     // A background job the child started finishes and wakes it; it posts the final report.
     sdk.enqueue([{ type: 'assistant', content: 'FINAL REPORT' }, { type: 'result' }]);
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId: id,
       message: 'job finished',
       localId: 'wake-1',
@@ -443,7 +435,12 @@ describe('patch_delegate', () => {
 
     spy.mockReturnValue(null);
     sdk.enqueue([{ type: 'assistant', content: 'FINAL REPORT' }, { type: 'result' }]);
-    await daemon.pump.sendInput({ chatId: id, message: 'wake', localId: 'w1', origin: 'machine' });
+    await daemon.intake.sendInput({
+      chatId: id,
+      message: 'wake',
+      localId: 'w1',
+      origin: 'machine',
+    });
     await flushUntil(() =>
       messagesOn(events, parentChatId).some((m) => m.content.includes('FINAL REPORT')),
     );
@@ -461,7 +458,7 @@ describe('patch_delegate', () => {
 
     // Something wakes the finished child; its turn adds no assistant message.
     sdk.enqueue([{ type: 'result' }]);
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId: id,
       message: 'ping',
       localId: 'wake-x',
@@ -528,7 +525,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: hangingBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -550,7 +547,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-delegate-act-'))),
       sdkBackend: hangingBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => clock,
@@ -599,6 +596,19 @@ describe('patch_delegate', () => {
     expect(await daemon.delegates.stop(parentChatId, id)).toBe(false);
   });
 
+  it("stopping a subagent's own chat, as its Stop button does, settles it as stopped once and reports nothing", async () => {
+    const { daemon, events, folder } = setupHanging();
+    const parentChatId = await daemon.spawner.spawn({ folder });
+    const { id } = await daemon.delegates.create({ parentChatId, prompt: 'a slow task' });
+    await new Promise((r) => setTimeout(r, 20));
+
+    await daemon.stopChat(id, 'user');
+    await flushUntil(() => daemon.delegates.list(parentChatId)[0]?.status === 'stopped');
+
+    expect(messagesOn(events, parentChatId)).toHaveLength(0);
+    expect(await daemon.delegates.stop(parentChatId, id)).toBe(false);
+  });
+
   it('stopping a subagent also ends the wake it armed, so it never resumes later', async () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
@@ -622,11 +632,30 @@ describe('patch_delegate', () => {
 
     const d = daemon as unknown as {
       turnControl: { abandon(id: string): void };
-      pump: { pumping: Set<string> };
+      intake: { pumping: Set<string> };
+      sessionTurns: {
+        registry: {
+          of(id: string): {
+            session: {
+              deps: {
+                ledger: {
+                  in(...s: string[]): { uuid: string }[];
+                  advance(u: string, s: string): void;
+                };
+              };
+            };
+          }[];
+        };
+      };
       chatState: { setActivity(id: string, a: string): void };
     };
     d.turnControl.abandon(id);
-    d.pump.pumping.delete(id);
+    d.intake.pumping.delete(id);
+    for (const { session } of d.sessionTurns.registry.of(id)) {
+      const { ledger } = session.deps;
+      for (const e of ledger.in('accepted', 'handed', 'started'))
+        ledger.advance(e.uuid, 'cancelled');
+    }
     d.chatState.setActivity(id, 'idle');
     expect(daemon.delegates.list(parentChatId)[0]).toMatchObject({ id, status: 'failed' });
   });
@@ -742,6 +771,7 @@ describe('patch_delegate', () => {
     expect(daemon.delegates.parentOf(id)).toBeUndefined();
     expect(daemon.listWithFilter({}).map((c) => c.chatId)).toContain(id);
     expect(daemon.delegates.list(parentChatId)).toEqual([]);
+    expect(daemon.listWithFilter({}).find((c) => c.chatId === id)?.name).toBe('slow one');
     expect(
       events.some(
         (e) => e.type === 'chat.spawned' && e.chatId === id && e.parentChatId === parentChatId,
@@ -807,7 +837,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: hangingBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => {},
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -863,7 +893,7 @@ describe('patch_delegate', () => {
     const { daemon, folder } = setupHanging();
     const parentChatId = await daemon.spawner.spawn({ folder });
     const { id } = await daemon.delegates.create({ parentChatId, prompt: 'task' });
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(daemon.sessionTurns.isWorking(id)).toBe(true));
 
     await daemon.lifecycle.setArchived(parentChatId, true);
 
@@ -903,7 +933,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(capturingBackend),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -962,7 +992,7 @@ describe('patch_delegate', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(askingBackend),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1016,7 +1046,7 @@ describe('patch_delegate', () => {
         hostId: 'd1',
         metaStore: createMetaStore(home),
         sdkBackend: withSessions(failing),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1046,7 +1076,7 @@ describe('patch_delegate', () => {
         hostId: 'd1',
         metaStore: createMetaStore(home),
         sdkBackend: withSessions(backend),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: () => undefined,
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -1132,7 +1162,7 @@ describe('patch_delegate across a host restart', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -1151,7 +1181,7 @@ describe('patch_delegate across a host restart', () => {
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend,
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,

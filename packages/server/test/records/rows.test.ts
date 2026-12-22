@@ -92,7 +92,6 @@ describe('toRow', () => {
     });
     expect(toRow({ answer: response }, 'c')).toMatchObject({ kind: 'answer' });
     expect(toRow({ reach: 12 }, 'c')).toEqual({ kind: 'reach', chatId: 'c', seq: 12 });
-    expect(toRow({ parent: 'p' }, 'c')).toEqual({ kind: 'parent', chatId: 'c', parent: 'p' });
   });
 
   it('takes live permission events: a question is kept, any other request is not', () => {

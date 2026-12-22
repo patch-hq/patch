@@ -31,7 +31,7 @@ import {
 } from '../src/chat/permissionPolicy.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 
@@ -45,7 +45,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -107,7 +107,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     expect(daemon.chatState.get(chatId)?.activity).toBe('awaiting-permission');
     expect(permissionResponses(events)).toHaveLength(0);
 
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     // The question was resolved by the host, not by the user's hand: one
@@ -144,7 +144,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
       prompt: '[[ask-user-question]][[late-ask]]',
     });
     await tick(20);
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick(400);
 
     expect(toolResult(events, 'AskUserQuestion')).toBe(QUESTION_SUPERSEDED_MESSAGE);
@@ -164,7 +164,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     await tick();
     permissionRequest(events);
 
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     const result = toolResult(events, 'AskUserQuestion');
@@ -208,7 +208,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     expect(a).toBeDefined();
     expect(b).toBeDefined();
 
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     expect(
@@ -224,7 +224,7 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     const chatId = await daemon.spawner.spawn({ folder });
     await tick();
 
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(0);
@@ -237,12 +237,12 @@ describe('sending a message cancels the outstanding AskUserQuestion (spec/02)', 
     await tick();
     permissionRequest(events);
 
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
     // spec/12 § Guaranteed input delivery — the surface's blind retry. It must
     // stay the no-op it already was: the turn it re-acks has run, and there is
     // no second question for it to answer.
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     expect(permissionResponses(events)).toHaveLength(1);
@@ -261,7 +261,7 @@ describe('typing does NOT decide a tool approval (spec/02)', () => {
     const req = permissionRequest(events);
     expect(req.request.tool).toBe('Bash');
 
-    await daemon.pump.sendInput({ chatId, message: TYPED, localId: 'local-1' });
+    await daemon.intake.sendInput({ chatId, message: TYPED, localId: 'local-1' });
     await tick();
 
     // Nothing was decided on the user's behalf. An approval left waiting is a
@@ -291,7 +291,7 @@ describe("only a person's message answers a question (spec/02)", () => {
     await tick();
     const req = permissionRequest(events);
 
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: 'automated nudge',
       localId: 'local-1',

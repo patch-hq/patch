@@ -8,7 +8,7 @@ async function chatWith(messages: string[]) {
   const h = goalHarness(() => verdict('complete'));
   const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
   for (const [n, message] of messages.entries()) {
-    await h.daemon.pump.sendInput({ chatId, message, localId: `L${n}` });
+    await h.daemon.intake.sendInput({ chatId, message, localId: `L${n}` });
   }
   return { ...h, chatId, reads: h.daemon.goals.reads };
 }

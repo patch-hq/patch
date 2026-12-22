@@ -6,6 +6,7 @@ import { ChatFindBar } from '../../src/components/ChatFindBar';
 import { ChatHeader } from '../../src/components/chat/ChatHeader';
 import { ChatNotFound } from '../../src/components/ChatNotFound';
 import { ChatStatus } from '../../src/components/chat/status/ChatStatus';
+import { useChatStatus } from '../../src/components/chat/status/useChatStatus';
 import { ComposerArea } from '../../src/components/chat/ComposerArea';
 import { SubscribedRows } from '../../src/components/chat/SubscribedRows';
 import { MessageActionsHost } from '../../src/components/MessageActions';
@@ -89,6 +90,7 @@ function ChatDetailBody(): React.ReactElement {
     },
     [pageAttempt, jumpToSeq],
   );
+  const status = useChatStatus(chatId, row, scroll.goToNewest);
   const find = useChatFind(chatId, transcript.timeline, scroll.jumpToSeq);
 
   // The AI-generated name; until it lands, the folder basename, then "New chat" (spec/04 § Name).
@@ -98,7 +100,7 @@ function ChatDetailBody(): React.ReactElement {
     <View testID="chat-surface" style={{ flex: 1, backgroundColor: colors.paper }}>
       <ChatHeader chatId={chatId} row={row} title={title} onToggleFind={find.toggle} />
       {find.open ? <ChatFindBar {...find.barProps} /> : null}
-      <ChatStatus chatId={chatId} row={row} onReviewPending={scroll.goToNewest} />
+      <ChatStatus chatId={chatId} status={status} />
       <SubscribedRows chatId={chatId} />
       {/* The Android window is adjustResize, so only iOS pads (spec/15 § Composer). */}
       <KeyboardAvoidingView
@@ -117,7 +119,7 @@ function ChatDetailBody(): React.ReactElement {
           onAttemptAt={onAttemptAt}
           scroll={scroll}
         />
-        <ComposerArea chatId={chatId} folder={row?.folder} />
+        <ComposerArea chatId={chatId} folder={row?.folder} agents={status.agents} />
       </KeyboardAvoidingView>
       <MessageActionsHost />
       <ArtifactViewerHost chatId={chatId} />

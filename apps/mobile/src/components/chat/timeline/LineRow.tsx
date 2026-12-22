@@ -38,7 +38,7 @@ export function LineRow(props: {
 }): React.ReactElement {
   const { line } = props;
   return line.type === 'goal' && goalLineIsEvent(line) ? (
-    <GoalLine line={line} chatId={props.chatId} />
+    <GoalLine line={line} />
   ) : (
     <QuietLine {...props} />
   );

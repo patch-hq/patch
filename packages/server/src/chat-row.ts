@@ -13,7 +13,7 @@ type Spawned = Extract<WireEvent, { type: 'chat.spawned' }>;
 
 /** The row of a chat only `chat.spawned` has reported: nothing but where it lives. */
 export function spawnedRow(
-  event: Pick<Spawned, 'chatId' | 'hostId' | 'folder'> & { model?: string },
+  event: Pick<Spawned, 'chatId' | 'hostId' | 'folder' | 'subagentOf'> & { model?: string },
   jobId: string | null,
   now: number,
 ): ChatSummary {
@@ -54,6 +54,7 @@ export function spawnedRow(
     branches: [rootBranch(event.chatId, now)],
     activeBranchId: rootBranchId(event.chatId),
     chatStatus: { state: 'idle', since: now },
+    ...(event.subagentOf !== undefined ? { subagentOf: event.subagentOf } : {}),
   };
 }
 
@@ -129,9 +130,9 @@ export function rowOnState(
   const lastMessageSeq = Math.max(was.lastMessageSeq ?? -1, e.lastMessageSeq ?? -1);
   const lastActivityAt = e.lastActivityAt ?? was.lastActivityAt;
   const createdAt = e.createdAt ?? was.createdAt;
-  const { archivedAt: _archived, deletedAt: _deleted, ...kept } = was;
-  void _archived;
-  void _deleted;
+  // A subagent that was spun off stops saying so: the frame names its parent while it still is one.
+  const { archivedAt: _archived, deletedAt: _deleted, subagentOf: _agent, ...kept } = was;
+  void [_archived, _deleted, _agent];
   return {
     ...kept,
     name: e.name ?? was.name,
@@ -182,6 +183,7 @@ export function rowOnState(
     runningAgents: e.runningAgents !== undefined ? e.runningAgents : was.runningAgents,
     context: e.context !== undefined ? e.context : was.context,
     ...(e.session !== undefined ? { session: e.session } : {}),
+    ...(e.subagentOf !== undefined ? { subagentOf: e.subagentOf } : {}),
   };
 }
 
@@ -216,6 +218,7 @@ export function stateEventOf(
     hidden: row.hidden,
     ...(row.chatStatus ? { chatStatus: row.chatStatus } : {}),
     ...(row.feedPos !== undefined ? { feedPos: row.feedPos } : {}),
+    ...(row.subagentOf !== undefined ? { subagentOf: row.subagentOf } : {}),
     goalSet: row.goalSet,
     reminder: row.reminder,
     statusSummary: row.statusSummary,

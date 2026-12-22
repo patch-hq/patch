@@ -97,6 +97,7 @@ function serve(jobs: Job[], extra: (c: Call) => Response | undefined = () => und
         return json({ hosts: [{ hostId: 'h1', roots: ['/work'], recent: [] }] });
       }
       if (call.url.includes('/api/skills')) return json({ skills: ['digest'] });
+      if (call.url.includes('/api/models')) return json({ models: [] });
       return json({});
     }),
   );

@@ -77,7 +77,7 @@ function viewItems(
     .map((i) => ({ id: i.id, text: i.text, done: i.state === 'ticked' }));
 }
 
-export type ChatDecisionsHost = ChatPart<'pump' | 'lifecycle' | 'hostFacts'>;
+export type ChatDecisionsHost = ChatPart<'intake' | 'lifecycle' | 'hostFacts'>;
 
 /** Switches a feature on for the account when its offer is accepted (spec/09 § Offering a feature that is off). */
 export type OfferSwitch = (feature: string) => Promise<void>;
@@ -187,7 +187,7 @@ export class ChatDecisions {
     }
     try {
       // The user's own reply: a person turn, queued behind a running one like any message.
-      await this.host.pump.sendInput({
+      await this.host.intake.sendInput({
         chatId,
         message: turn,
         localId: randomUUID(),
@@ -218,7 +218,7 @@ export class ChatDecisions {
       turn = formatDecisionTurn(card, action);
     }
     try {
-      await this.host.pump.sendInput({
+      await this.host.intake.sendInput({
         chatId,
         message: turn,
         localId: randomUUID(),

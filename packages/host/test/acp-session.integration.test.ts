@@ -147,14 +147,12 @@ function observer(into: ReturnType<typeof newSeen>): SessionObserver {
     settle: () => {
       into.settles++;
     },
-    cutOff: (es) => {
-      into.cutOff.push(es.map((e) => e.localId));
-    },
+    died: () => true,
     failed: (f) => {
       into.failed.push(f);
       return false;
     },
-    gaveUp: () => undefined,
+    failureSettled: () => undefined,
     requiresAction: () => undefined,
     startFailed: (_es, err) => {
       throw err;
@@ -166,6 +164,7 @@ function chat(ledger: Ledger, seen: ReturnType<typeof newSeen>, attach?: { consu
   return new ChatSession({
     chatId: 'chat1',
     ledger,
+    admit: () => Promise.resolve({ accountId: undefined }),
     start: async () => ({
       provider: await backend.openChatSession(runOptions(attach)),
       spec,

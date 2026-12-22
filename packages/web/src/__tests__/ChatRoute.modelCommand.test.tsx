@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
-import { useChatStore, usePresenceStore, setModelCatalog, resetModelCatalog } from '@patch/client';
+import { useChatStore, usePresenceStore, setHostModels, resetModelCatalog } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { setActiveWs } from '../api/ws.js';
@@ -82,7 +82,7 @@ describe('ChatRoute — /model command (spec/04 § Model)', () => {
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
-    setModelCatalog({
+    setHostModels('d1', {
       models: [
         { id: 'claude-opus-5-5', label: 'Opus 5.5' },
         { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },

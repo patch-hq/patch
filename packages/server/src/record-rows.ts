@@ -2,7 +2,7 @@
 // jsonl file, so the importer and the running server cannot disagree about what a chat holds.
 //
 // A line is one of: an entry (an event with a numeric `seq`, carrying its `nativeRef` and `branchId`), or one of
-// the side records `{turn}`, `{question, branchId?}`, `{answer}`, `{reach}` and `{parent}`. A live permission
+// the side records `{turn}`, `{question, branchId?}`, `{answer}` and `{reach}`. A live permission
 // request or response, and a live event the server keeps nothing of but whose seq says how far a host reaches,
 // become the same rows.
 
@@ -52,8 +52,7 @@ export type Row =
   | { kind: 'turn'; chatId: string; boundary: TurnBoundary }
   | { kind: 'question'; chatId: string; request: PermissionRequest; branchId: string }
   | { kind: 'answer'; chatId: string; response: PermissionResponse }
-  | { kind: 'reach'; chatId: string; seq: number }
-  | { kind: 'parent'; chatId: string; parent: string };
+  | { kind: 'reach'; chatId: string; seq: number };
 
 /** The events a chat's history is made of: the transcript, as opposed to live-only frames. */
 export function isTranscriptEvent(event: WireEvent): boolean {
@@ -108,12 +107,11 @@ function externalized(event: Record<string, unknown>): { body: string; blob: Blo
 
 /** The row an entry becomes, or null when the record keeps nothing of it. `chatId` is the chat the entry is in. */
 export function toRow(entry: Record<string, unknown>, chatId: string): Row | null {
-  const { turn, question, answer, reach, parent } = entry as {
+  const { turn, question, answer, reach } = entry as {
     turn?: WireEvent;
     question?: PermissionRequest;
     answer?: PermissionResponse;
     reach?: unknown;
-    parent?: unknown;
   };
   if (turn !== undefined) {
     return TURN_BOUNDARY_TYPES.has(turn.type) ? turnRow(turn, chatId) : null;
@@ -123,7 +121,6 @@ export function toRow(entry: Record<string, unknown>, chatId: string): Row | nul
   }
   if (answer?.type === 'chat.permission_response') return answerRow(answer, chatId);
   if (typeof reach === 'number') return { kind: 'reach', chatId, seq: reach };
-  if (typeof parent === 'string') return { kind: 'parent', chatId, parent };
 
   const event = entry as unknown as WireEvent;
   if (TURN_BOUNDARY_TYPES.has(event.type)) return turnRow(event, chatId);

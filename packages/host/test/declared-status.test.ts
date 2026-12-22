@@ -17,7 +17,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const silent = pino({ level: 'silent' });
 const NOW = 1_700_000_000_000;
@@ -28,7 +28,7 @@ function makeHost(home: string, events: WireEvent[]) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => NOW,
@@ -68,7 +68,7 @@ describe('a declared status survives what would erase a generated one', () => {
     daemon.decisions.post(chatId, [
       { card: { kind: 'todo', title: 'Needs you', items: ['sign the form'] }, images: [] },
     ]);
-    await daemon.pump.sendInput({
+    await daemon.intake.sendInput({
       chatId,
       message: '[wake] checking again',
       localId: 'm1',
@@ -82,7 +82,7 @@ describe('a declared status survives what would erase a generated one', () => {
   it('IS cleared by a user turn — that is the one thing that means they saw it', async () => {
     const { daemon, chatId } = await setup();
     await daemon.lifecycle.declareReport(chatId, 'the backup has been failing since Tuesday');
-    await daemon.pump.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
+    await daemon.intake.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
     const state = daemon.chatState.get(chatId);
     expect(state?.declaredStatus).toBeNull();
     expect(state?.statusKind).toBeNull();
@@ -93,7 +93,7 @@ describe('a declared status survives what would erase a generated one', () => {
     daemon.decisions.post(chatId, [
       { card: { kind: 'todo', title: 'Needs you', items: ['sign the form'] }, images: [] },
     ]);
-    await daemon.pump.sendInput({ chatId, message: 'side remark', localId: 'u2' });
+    await daemon.intake.sendInput({ chatId, message: 'side remark', localId: 'u2' });
     expect(daemon.decisions.hasOpenCard(chatId)).toBe(true);
   });
 

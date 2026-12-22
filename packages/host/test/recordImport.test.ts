@@ -88,26 +88,18 @@ describe('RecordImport', () => {
     });
   });
 
-  it('names each subagent’s parent, so the server keeps its record against it', () => {
+  it('announces a chat before its record, so the server has a row to put the record in', () => {
     const imp = new RecordImport({
       path,
       logger: silent,
       listChats: () => ['sub-1'],
       recordOf: () => [say('sub-1', 0)],
-      parentOf: (chatId) => (chatId === 'sub-1' ? 'parent-1' : undefined),
+      announce: (chatId) => sent.push({ type: 'chat.spawned', chatId } as WireEvent),
       send: (e) => sent.push(e),
       defer: (fn) => fn(),
     });
     imp.start();
-    expect(sent).toEqual([
-      {
-        type: 'host.record_import',
-        chatId: 'sub-1',
-        parentChatId: 'parent-1',
-        events: [say('sub-1', 0)],
-        done: true,
-      },
-    ]);
+    expect(sent.map((e) => e.type)).toEqual(['chat.spawned', 'host.record_import']);
   });
 
   it('waits pauseMs between chats', async () => {

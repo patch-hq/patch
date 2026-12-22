@@ -14,7 +14,7 @@ import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -27,7 +27,7 @@ function makeHost(home: string, sdk = createMockSdkBackend()) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -91,7 +91,7 @@ describe('C1 sequence durability', () => {
     expect(sdk.lastOptions()).toBeUndefined();
 
     sdk.enqueue([{ type: 'assistant', content: 'c', sessionId: 'S' }]);
-    await daemon.pump.sendInput({ chatId: 'restart-chat', message: 'again', localId: 'L1' });
+    await daemon.intake.sendInput({ chatId: 'restart-chat', message: 'again', localId: 'L1' });
 
     const seqs = events
       .filter((e) => e.type === 'chat.message')

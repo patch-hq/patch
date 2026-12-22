@@ -109,13 +109,11 @@ describe('meta store', () => {
       folder: home,
       sessionId: 'sess-1',
       sessionAccountId: 'acct-a',
-      pendingTurn: { message: 'edit', fork: { throughNativeId: 'u-7' } },
     });
     store.write(m);
     const path = join(home, 'chats', 'named', 'meta.json');
     const onDisk = JSON.parse(readFileSync(path, 'utf8')) as Record<string, any>;
     expect(onDisk).toMatchObject({ sessionId: 'sess-1', sessionAccountId: 'acct-a' });
-    expect(onDisk.pendingTurn.fork).toEqual({ throughNativeId: 'u-7' });
     expect(store.read('named')).toEqual(m);
   });
 

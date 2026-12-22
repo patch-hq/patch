@@ -15,7 +15,7 @@
 import type { VoiceBridge } from '../chat/voiceBridge.js';
 import type { StateEventBuilder } from '../chat/stateEvent.js';
 import type { ChatPermissions } from '../chat/permissions.js';
-import type { TurnPump } from '../chat/turnPump.js';
+import type { Intake } from '../chat/intake.js';
 import { randomUUID } from 'node:crypto';
 import type { Logger } from 'pino';
 import type {
@@ -98,7 +98,7 @@ export interface ChatVoiceHost {
   >;
   stateEvent: Pick<StateEventBuilder, 'activity'>;
   /** Queue a turn for the chat's agent; rejects when it could not be given to the agent. */
-  pump: Pick<TurnPump, 'sendInput'>;
+  intake: Pick<Intake, 'sendInput'>;
   /** The permission the chat is waiting on, and the way to answer it. */
   permissions: Pick<ChatPermissions, 'pendingFor' | 'respond'>;
 }
@@ -535,7 +535,7 @@ export function createChatVoice(deps: {
       content: `${voicePrefix}${req.message}`,
       owed: false,
     });
-    const done = daemon.pump.sendInput({
+    const done = daemon.intake.sendInput({
       chatId: req.chatId,
       message: req.message,
       localId,
@@ -734,7 +734,7 @@ export function createChatVoice(deps: {
       return;
     }
     note(to.chatId, arrived);
-    daemon.pump
+    daemon.intake
       .sendInput({
         chatId: to.chatId,
         message: `[call] The user's call switched here from "${fromName}". The user says: ${said}`,
@@ -966,7 +966,7 @@ export function createChatVoice(deps: {
       // `sendInput` awaits the whole turn. If it THROWS the turn never ran: fail
       // the waiter loudly rather than leave the session waiting forever.
       try {
-        await daemon.pump.sendInput({ chatId, message, localId, voicePrefix, fromUser: true });
+        await daemon.intake.sendInput({ chatId, message, localId, voicePrefix, fromUser: true });
       } catch (err) {
         deps.replies.abandon(chatId, err as Error);
         throw err;

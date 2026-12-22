@@ -238,6 +238,7 @@ function makeFetch(chats: ChatRow[] = []): ReturnType<typeof vi.fn> {
       return json({ hidden: 0, archived: 0, snoozed: 0, deleted: 0, automations: 0 });
     }
     if (u.endsWith('/artifacts')) return json({ artifacts: [] });
+    if (u.startsWith('/api/models')) return json({ models: [] });
     if (u === '/api/notifications') return json({ items: [], unread: 0 });
     // No batch running — a running batch owns the sidebar, so the catch-all `{}` must not stand in for one.
     if (u === '/api/batch') return json({ batch: null, carryover: [] });

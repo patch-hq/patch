@@ -254,7 +254,7 @@ describe('JobList — job rows', () => {
       findAllHost(r.root, byType('Switch'))[0]!.props.onValueChange(false);
       await flush();
     });
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('server rejected'));
+    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.detail).toContain('server rejected'));
     expect(__getLastAlert()).toBeNull();
   });
 

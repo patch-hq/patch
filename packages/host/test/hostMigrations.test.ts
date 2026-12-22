@@ -9,7 +9,7 @@ import { runHostMigrations } from '../src/hostMigrations.js';
 import { createMetaStore, type ChatMeta } from '../src/meta.js';
 import { rootBranch, rootBranchId, type WireEvent } from '@patch/wire';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const account = (id: string, auto: boolean) => ({ id, label: id, connected: true, auto });
 
@@ -21,7 +21,7 @@ async function setup(emitted: WireEvent[] = []) {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: createMockSdkBackend(),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => void emitted.push(e),
     logger: pino({ level: 'silent' }),
     now: () => 1_700_000_000_000,

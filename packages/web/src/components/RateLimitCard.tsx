@@ -21,8 +21,7 @@ import {
   usePreferencesStore,
   draftLinkedChat,
   linkedChatError,
-  getModelCatalog,
-  loadModels,
+  useHostModels,
 } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { getActiveWs } from '../api/ws.js';
@@ -45,6 +44,7 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
   const shared = usePreferencesStore((s) => s.shared);
   const hosts = usePresenceStore((s) => s.hosts);
   const pushError = useUiStore((s) => s.pushError);
+  const catalogue = useHostModels(row.hostId === '' ? null : row.hostId);
 
   const [now, setNow] = useState(() => Date.now());
   const providerId = harnessForModel(row.model);
@@ -91,8 +91,7 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
   // spec/04 § Provider switches — another provider is a new chat linked to this one, its first message
   // carrying the request that met the limit, for the user to read, edit and send.
   const moveToProvider = (target: string): void => {
-    if (row.hostId !== '') void loadModels(row.hostId);
-    const model = getModelCatalog().models.find((m) => harnessForModel(m.id) === target);
+    const model = catalogue.models.find((m) => harnessForModel(m.id) === target);
     if (!model) {
       pushError(errorCopy.title('noModelAvailable'), { detail: target });
       return;

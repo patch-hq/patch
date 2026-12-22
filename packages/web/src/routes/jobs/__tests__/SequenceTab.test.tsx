@@ -99,7 +99,9 @@ describe('SequenceTab', () => {
     open();
     fireEvent.click(await screen.findByTestId('step-down-a'));
     fireEvent.click(screen.getByTestId('sequence-save'));
-    expect(await screen.findByTestId('delivery-failed')).toHaveTextContent('Not sent: refused');
+    expect(await screen.findByTestId('delivery-failed')).toHaveTextContent(
+      'Not sent: Host refused',
+    );
     expect(patch).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('delivery-retry')).toBeInTheDocument();
     expect(screen.getByTestId('delivery-discard')).toBeInTheDocument();

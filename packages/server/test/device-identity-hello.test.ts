@@ -1,7 +1,7 @@
 // A surface states its device identity every time it connects (spec/10 §
 // Surface linking): one that was paired before devices had an identity gets its
-// id and name from its next connect, and a second surface holding the same id
-// is merged into the one connecting.
+// id and name from its next connect, and of two surfaces holding the same id
+// the newer sign-in is kept: an older one connecting never signs it out.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -79,7 +79,7 @@ describe('device identity on connect', () => {
     }
   });
 
-  it('a second surface with the same device id is merged: the connecting one is kept, the other revoked', async () => {
+  it('an older sign-in connecting with the same device id leaves the newer one signed in', async () => {
     const h = await setup();
     try {
       const client = await h.connect('phone-old', {
@@ -93,30 +93,32 @@ describe('device identity on connect', () => {
         label: 'Fairphone 4',
       });
       expect(h.registry.getSurface('phone-old')?.revoked).toBeUndefined();
-      expect(h.registry.getSurface('phone-new')?.revoked).toBe(true);
+      expect(h.registry.getSurface('phone-new')?.revoked).toBeUndefined();
       await client.close();
     } finally {
       await h.app.close();
     }
   });
 
-  it('a merged surface that is connected is sent away', async () => {
+  it('the newer sign-in connecting merges the older one, and sends it away if connected', async () => {
     const h = await setup();
     try {
-      const other = await h.connect('phone-new', {
+      const old = await h.connect('phone-old', {
         deviceId: 'android-1',
         deviceName: 'Fairphone 4',
       });
-      await other.connect();
-      await other.waitFor('auth.ok');
-      const revoked = other.waitFor('auth.revoked');
-      const mine = await h.connect('phone-old', {
+      await old.connect();
+      await old.waitFor('auth.ok');
+      const revoked = old.waitFor('auth.revoked');
+      const mine = await h.connect('phone-new', {
         deviceId: 'android-1',
         deviceName: 'Fairphone 4',
       });
       await mine.connect();
       await mine.waitFor('auth.ok');
       await revoked;
+      expect(h.registry.getSurface('phone-old')?.revoked).toBe(true);
+      expect(h.registry.getSurface('phone-new')?.revoked).toBeUndefined();
       await mine.close();
     } finally {
       await h.app.close();

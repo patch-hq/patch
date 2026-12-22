@@ -13,7 +13,7 @@ import { HIDDEN_IDLE_CLOSE_MS } from '../src/session/ChatSession.js';
 import { createMetaStore } from '../src/meta.js';
 import type { SdkBackend } from '../src/sdkBackend.js';
 import type { ProviderSession, SessionEvent, SessionMessage } from '../src/providers/session.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 /** An agent process the test speaks for: it says what it is told to, and answers a stop only when told to. */
 function agent(over: { stopHangs?: boolean } = {}) {
@@ -40,8 +40,9 @@ function agent(over: { stopHangs?: boolean } = {}) {
     },
   };
   const say = (event: SessionEvent): unknown => handler(event);
-  const speak = (...envelopes: Array<{ type: string; content?: string; sessionId?: string }>) =>
-    say({ type: 'output', output: { envelopes } });
+  const speak = (
+    ...envelopes: Array<{ type: string; content?: string; sessionId?: string; raw?: unknown }>
+  ) => say({ type: 'output', output: { envelopes } });
   return { session, sent, say, speak, closed: () => closes };
 }
 
@@ -59,7 +60,7 @@ async function setup(over: { stopHangs?: boolean; hidden?: boolean } = {}) {
     hostId: 'd1',
     metaStore: createMetaStore(mkdtempSync(join(tmpdir(), 'patch-stuck-'))),
     sdkBackend: backend,
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: pino({ level: 'silent' }),
     generateChatId: () => 'chat-1',
@@ -67,7 +68,7 @@ async function setup(over: { stopHangs?: boolean; hidden?: boolean } = {}) {
   });
   const chatId = await daemon.spawner.spawn({ folder, ...(over.hidden ? { hidden: true } : {}) });
   // A first turn, answered and settled, so the agent is idle.
-  const first = daemon.pump.sendInput({ chatId, message: 'hello', localId: 'l1' });
+  const first = daemon.intake.sendInput({ chatId, message: 'hello', localId: 'l1' });
   await vi.waitFor(() => expect(a.sent).toHaveLength(1));
   const uuid = a.sent[0]!.uuid;
   await a.say({ type: 'started', uuid });
@@ -93,6 +94,14 @@ describe('the agent speaking with nothing asked of it', () => {
       [],
     );
     expect(userRows(t.events)).toHaveLength(1);
+    t.daemon.shutdown();
+  });
+
+  it('is not opened by housekeeping the agent says while idle, which nothing would ever end', async () => {
+    const t = await setup();
+    await t.speak({ type: 'system', raw: { type: 'system', subtype: 'commands_changed' } });
+    expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('running');
+    expect(t.daemon.hostFacts.snapshot().chats.find((c) => c.chatId === t.chatId)).toBeUndefined();
     t.daemon.shutdown();
   });
 

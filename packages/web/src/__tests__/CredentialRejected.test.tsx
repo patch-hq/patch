@@ -99,19 +99,20 @@ describe('a rejected credential', () => {
   });
 
   it.each([
-    ['surface revoked', 'Signed out. This device was removed from your linked devices.'],
-    ['session expired', 'Signed out. Its sign-in ran out and could not be renewed.'],
-    ['no account', 'Signed out. Patch was reset on your computer.'],
-    ['invalid credential', 'Signed out. Patch on your computer no longer recognises it.'],
-    ['unauthenticated', 'Signed out. Patch refused its sign-in.'],
-  ])('the sign-in screen says why it was signed out: %s', (reason, said) => {
+    ['surface revoked', 'This device was removed'],
+    ['surface merged into the same device', 'Replaced by a newer sign\u2011in'],
+    ['session expired', 'Sign\u2011in expired'],
+    ['no account', 'Patch was reset'],
+    ['invalid credential', 'Sign\u2011in not recognised'],
+    ['unauthenticated', 'Signed out'],
+  ])("the sign-in screen's title says why it was signed out: %s", (reason, said) => {
     render(<PairingScreen onPaired={() => {}} rejectedReason={reason} />);
-    expect(screen.getByTestId('pairing-signed-out')).toHaveTextContent(said);
+    expect(screen.getByTestId('pairing-title')).toHaveTextContent(said);
   });
 
-  it('a first-ever sign-in shows no signed-out notice', () => {
+  it('a first-ever sign-in is titled Sign in', () => {
     render(<PairingScreen onPaired={() => {}} />);
-    expect(screen.queryByTestId('pairing-signed-out')).toBeNull();
+    expect(screen.getByTestId('pairing-title')).toHaveTextContent('Sign in');
   });
 });
 

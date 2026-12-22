@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Check } from 'lucide-react';
 import { formatGoalDuration, goalOrdinal, type SystemLineOf } from '@patch/wire';
 import { describeLine, type LineFormat } from '@patch/wire/rows';
-import { JudgeTranscript } from '../../components/goal/JudgeTranscript.js';
+import { openRef } from '../../lib/open.js';
 
 type GoalLineProps = { line: SystemLineOf<'goal'>; chatId: string; format: LineFormat };
 
@@ -54,7 +54,6 @@ export function GoalLine({ line, chatId, format }: GoalLineProps): JSX.Element {
       </>
     );
   }
-  const [open, setOpen] = useState(false);
   const view = describeLine(line, format);
   const text = view.body && 'text' in view.body ? view.body.text : '';
   return (
@@ -66,17 +65,10 @@ export function GoalLine({ line, chatId, format }: GoalLineProps): JSX.Element {
           type="button"
           className="goal-open status-link"
           data-testid="goal-judge-open"
-          onClick={() => setOpen(true)}
+          onClick={() => openRef({ kind: 'chat', chatId: line.judgeChatId! })}
         >
           Open
         </button>
-      ) : null}
-      {open && line.judgeChatId ? (
-        <JudgeTranscript
-          chatId={chatId}
-          judgeChatId={line.judgeChatId}
-          onClose={() => setOpen(false)}
-        />
       ) : null}
     </div>
   );

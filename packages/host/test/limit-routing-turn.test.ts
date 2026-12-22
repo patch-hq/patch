@@ -19,7 +19,7 @@ import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
 import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { lastOwed } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const NOW = 1_700_000_000_000;
@@ -52,21 +52,24 @@ function setup(opts: { err: () => Error; accountBlocked?: boolean }) {
     hostId: 'd1',
     metaStore,
     sdkBackend: failingBackend(runs, opts.err),
-    accountService: fakeAccountService({
-      resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      // The probe's reading of the account the turn ran on; absent when it is not blocked.
-      limitInfo: () =>
-        opts.accountBlocked === false
-          ? undefined
-          : { label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT },
-      routing: () => ({
-        strategy: 'round-robin' as const,
-        accounts: 3,
-        exhausted: 3,
-        nextResetsAt: RESETS_AT,
-        nextLabel: 'personal',
+    ...withAvailability(
+      fakeAccountService({
+        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
+        // The probe's reading of the account the turn ran on; absent when it is not blocked.
+        limitInfo: () =>
+          opts.accountBlocked === false
+            ? undefined
+            : { label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT },
+        routing: () => ({
+          strategy: 'round-robin' as const,
+          accounts: 3,
+          exhausted: 3,
+          nextResetsAt: RESETS_AT,
+          nextLabel: 'personal',
+        }),
       }),
-    }),
+      { accounts: ['a1'], now: () => NOW },
+    ),
     emit: (e) => events.push(e),
     logger: pino({ level: 'trace' }, { write: (s: string) => logs.push(s) }),
     now: () => NOW,
@@ -81,7 +84,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
       err: () => new TurnFailedError('Something unrecognised went wrong', { resetsAt: RESETS_AT }),
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt).toBe(RESETS_AT);
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
@@ -95,7 +98,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
       accountBlocked: false,
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.resumeAt ?? null).not.toBe(RESETS_AT);
     daemon.shutdown();
   });
@@ -105,7 +108,7 @@ describe('a failure that states its reset in wording patch does not list', () =>
       err: () => new TurnFailedError('Something unrecognised went wrong', { resetsAt: RESETS_AT }),
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(logs.join('\n')).not.toContain('scheduling retry');
     expect(runs.n).toBe(1);
     daemon.shutdown();
@@ -118,7 +121,7 @@ describe('the block says how the host routes', () => {
       err: () => new TurnFailedError('limit', { status: 'rejected', resetsAt: RESETS_AT }),
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'go' });
+    await daemon.intake.sendInput({ chatId, message: 'go' });
     expect(lastOwed(events)?.routing).toEqual({
       strategy: 'round-robin',
       accounts: 3,

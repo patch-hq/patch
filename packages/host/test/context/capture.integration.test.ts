@@ -13,7 +13,7 @@ import { Daemon } from '../../src/chatRunner.js';
 import { joinAppended } from '../../src/chat/appendedPrompt.js';
 import { createMetaStore } from '../../src/meta.js';
 import { createMockSdkBackend } from '../../src/providers/claude/mock.js';
-import { fakeAccountService } from '../../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../../src/testingAccountService.js';
 import { editPrompts, resetPrompts } from '../helpers/promptEdits.js';
 import { INIT_MESSAGE } from './fixtures.js';
 import { withSessions } from '../support/sessions.js';
@@ -49,7 +49,7 @@ function setup() {
     hostId: 'd1',
     metaStore: createMetaStore(home),
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: () => 1_700_000_000_000,
@@ -67,7 +67,7 @@ async function turn(t: ReturnType<typeof setup>, chatId: string, withInit = true
     ...(withInit ? [{ type: 'system' as const, raw: INIT_MESSAGE }] : []),
     { type: 'assistant', content: `reply ${n}`, sessionId: 'native' },
   ]);
-  await t.daemon.pump.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
+  await t.daemon.intake.sendInput({ chatId, message: `msg ${n}`, localId: `L${n}` });
   await tick();
 }
 
@@ -158,7 +158,7 @@ describe('a turn on the mock Claude process', () => {
       { type: 'system', raw: { type: 'system', subtype: 'init' } },
       { type: 'assistant', content: 'ok', sessionId: 'native' },
     ]);
-    await t.daemon.pump.sendInput({ chatId: chat, message: 'hi', localId: 'L0' });
+    await t.daemon.intake.sendInput({ chatId: chat, message: 'hi', localId: 'L0' });
     await tick();
     const item = t
       .contexts()[0]!

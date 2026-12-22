@@ -34,10 +34,8 @@ import type { SendInputOptions } from '../sendOptions.js';
 import { askedOf, modeOf, requestOf, turnMetaOf } from './turnMeta.js';
 import { triggerRecord, type TurnTrigger } from './triggerRecord.js';
 import { TurnContinuedError } from '../turnStopped.js';
-import { turnKey } from '../turnControl.js';
+import { statedEndOf, turnKey, type StopActor } from '../turnControl.js';
 import {
-  LimitRefused,
-  StartRefused,
   startProcess,
   wantedSpec,
   type ProcessBranch,
@@ -46,12 +44,16 @@ import {
 import { chatAtRest, settleChat, TurnLoop, type SettleHost } from '../session/settle.js';
 import type { TurnCapture } from '../context/capture.js';
 import { SESSION_TURN_POLICY, SIDE_TRACK_POLICY, TurnRun } from './turnRun.js';
+import { Runners } from './runner/runners.js';
+import { TrackRunner } from './runner/trackRunner.js';
 
 export type SessionTurnsHost = ProcessHost & SettleHost;
 
 /** One branch's session, and the turn open on it. */
 interface BranchTurns {
   readonly branchId: string;
+  /** The one thing that starts this branch's turns; made with its session. */
+  runner: TrackRunner | undefined;
   /** Whether the branch is a side one, as it was when it took its work: its turns settle by that, not by a look at the graph after the chat may be gone. */
   side: boolean;
   /** What the branch's first message holds open until the session is at rest: the chat's drain, or a side branch's line. */
@@ -73,16 +75,27 @@ interface BranchTurns {
   queueSeq: number;
 }
 
-/** The side track a branch's turns are logged to: none while it is the chat's own. */
-function trackOf(turns: BranchTurns): string | undefined {
-  return turns.side ? turns.branchId : undefined;
-}
+/** What the provider says only once it has the message in hand. */
+const TAKEN_BY: ReadonlySet<string> = new Set([
+  'assistant',
+  'assistant_delta',
+  'tool_use',
+  'tool_result',
+  'permission',
+  'result',
+]);
+
+/** The agent doing something (it spoke, called a tool, thought, or a notice for the chat came), as against housekeeping. */
+const doesWork = (env: SdkEnvelope): boolean =>
+  TAKEN_BY.has(env.type) || env.thinking !== undefined || env.content !== undefined;
 
 export class SessionTurns {
   private readonly registry: SessionRegistry;
   private readonly branches = new Map<string, BranchTurns>();
+  readonly runners: Runners;
 
   constructor(private readonly host: SessionTurnsHost) {
+    this.runners = new Runners(host.availability);
     this.registry = new SessionRegistry((chatId, branchId) => this.create(chatId, branchId));
   }
 
@@ -105,7 +118,6 @@ export class SessionTurns {
     if (
       req.branchId === undefined &&
       req.fork === undefined &&
-      !host.admission.forkWaiting.has(chatId) &&
       this.registry.get(chatId, this.activeBranch(chatId)) === undefined
     )
       host.preflight.reactivateUnrunTrack(chatId);
@@ -114,7 +126,8 @@ export class SessionTurns {
     const session = this.registry.open(chatId, branchId);
     const turns = this.turnsOf(chatId, branchId);
     const side = (turns.side = this.isSide(chatId, branchId));
-    const working = session.state === 'busy' || session.state === 'starting';
+    const working =
+      session.state === 'busy' || session.state === 'starting' || session.launchInFlight;
     const mode = modeOf(req);
     const taken = session.accept({ localId: req.localId, content: message }, mode, turnMetaOf(req));
     if (taken === 'duplicate') {
@@ -136,7 +149,7 @@ export class SessionTurns {
   private hold(chatId: string, turns: BranchTurns, side: boolean): void {
     const { host } = this;
     if (!side) {
-      host.pump.beginDrain(chatId);
+      if (turns.holds === undefined) host.intake.beginDrain(chatId);
       turns.holds ??= 'drain';
     } else if (turns.holds === undefined) {
       host.turnControl.openLane(chatId, turns.branchId);
@@ -152,12 +165,80 @@ export class SessionTurns {
     await this.endOpenTurn(this.turnsOf(chatId, branchId), undefined);
   }
 
+  /**
+   * Carry on the chat's newest failed turn from its own record (spec/12 § Continue): one Continue when the provider's
+   * session holds it, the original when not. With no failed turn, a plain Continue.
+   */
+  async carryOn(chatId: string): Promise<boolean> {
+    const branchId = this.activeBranch(chatId);
+    const session = this.registry.open(chatId, branchId);
+    const turns = this.turnsOf(chatId, branchId);
+    this.hold(chatId, turns, false);
+    if (await session.carryOn()) return true;
+    this.release(chatId, turns);
+    return false;
+  }
+
+  /** Whether the chat's own agent is working: starting a process or busy with a turn. */
+  isWorking(chatId: string): boolean {
+    // A chat whose record is gone (deleted, or its home removed) has nothing working.
+    const branchId = this.host.metaStore.read(chatId)?.activeBranchId;
+    if (branchId === undefined) return false;
+    const state = this.registry.get(chatId, branchId)?.state;
+    // A turn open on the chat is work, even one the agent opened itself.
+    return (
+      state === 'busy' ||
+      state === 'starting' ||
+      this.branches.get(turnKey(chatId, branchId))?.loop !== undefined
+    );
+  }
+
+  /** Why the chat's own turn waits to go, while it does. */
+  waitOf(chatId: string, branchId?: string): TrackRunner['wait'] {
+    // A chat whose record is gone waits for nothing.
+    const track = branchId ?? this.host.metaStore.read(chatId)?.activeBranchId;
+    return track === undefined ? undefined : this.turnsOf(chatId, track).runner?.wait;
+  }
+
+  /** A person pressed resume: the chat's waiting turns try once more. Whether any waited. */
+  resumeNow(chatId: string): boolean {
+    let waited = false;
+    if (this.host.chatState.get(chatId) === undefined) return false;
+    for (const { branchId } of this.host.branches.graph(chatId).branches) {
+      const runner = this.branches.get(turnKey(chatId, branchId))?.runner;
+      if (runner?.wait !== undefined) {
+        runner.resumeNow();
+        waited = true;
+      }
+    }
+    return waited;
+  }
+
+  /** Stop one branch's running turn, or do nothing if it has none. */
+  async stopBranch(chatId: string, branchId: string, by: StopActor): Promise<void> {
+    const stopped = this.stop(chatId, branchId);
+    // Stated before the turn can end, so the end it makes already carries it.
+    this.host.turnControl.end(chatId, statedEndOf(by), branchId);
+    await stopped;
+  }
+
+  /** Stop every branch but the chat's own. */
+  async stopOthers(chatId: string, by: StopActor): Promise<void> {
+    const { branches, activeBranchId } = this.host.branches.graph(chatId);
+    await Promise.all(
+      branches
+        .filter((b) => b.branchId !== activeBranchId)
+        .map((b) => this.stopBranch(chatId, b.branchId, by)),
+    );
+  }
+
   /** Withdraw everything the branch's agent has not started and interrupt what it has; the active branch unless one is named. */
   async stop(chatId: string, branchId = this.activeBranch(chatId)): Promise<number> {
+    this.branches.get(turnKey(chatId, branchId))?.runner?.withdraw();
     const withdrawn = (await this.registry.get(chatId, branchId)?.stop()) ?? [];
     const turns = this.turnsOf(chatId, branchId);
     // Stop always ends the turn: one the agent is no longer there to end (its process gone) is ended here.
-    await this.endOpenTurn(turns, undefined);
+    if (await this.endOpenTurn(turns, undefined)) this.release(chatId, turns);
     for (const entry of withdrawn) this.dequeued(chatId, turns, entry.localId, 'cancelled');
     return withdrawn.length;
   }
@@ -247,7 +328,7 @@ export class SessionTurns {
       return;
     }
     const req = { ...shown.req, message };
-    const built = await this.host.pump.sessionMessage(req);
+    const built = await this.host.intake.sessionMessage(req);
     if (!(await held.session.edit(localId, built, askedOf(req)))) {
       this.refuse(chatId, localId, 'edit', 'delivered', forSurfaceId);
       return;
@@ -397,7 +478,10 @@ export class SessionTurns {
     }
     if (!turns.side)
       abandonPendingDecisions(chatDirOf(host.metaStore, chatId), chatId, (e) => host.opts.emit(e));
-    await session.resume(undefined);
+    // Not awaited: the runners open once every chat has resumed, and what is owed waits on them.
+    session.resume(undefined).catch((err: unknown) => {
+      host.opts.logger.error({ chatId, branchId, err }, 'a chat could not carry on what it owed');
+    });
     return false;
   }
 
@@ -412,10 +496,11 @@ export class SessionTurns {
     await session.takeOver(async () => {
       const survivor = await startProcess(
         this.host,
-        chatId,
+        turns.runner!.request(),
         this.processBranch(chatId, branchId, turns.side),
         { uuid: '', fork: undefined },
         new AbortController(),
+        undefined,
         survivorId,
       );
       turns.newSessionId = survivor.newSessionId;
@@ -475,6 +560,7 @@ export class SessionTurns {
     if (turns === undefined) {
       turns = {
         branchId,
+        runner: undefined,
         side: false,
         holds: undefined,
         loop: undefined,
@@ -496,17 +582,46 @@ export class SessionTurns {
     const { host } = this;
     const turns = this.turnsOf(chatId, branchId);
     const ledger = new Ledger(this.ledgerPathOf(chatId, branchId), branchId, () => host.now());
-    return new ChatSession({
+    const runner = (turns.runner = new TrackRunner(host, {
+      chatId,
+      branchId,
+      side: () => turns.side,
+      ledger,
+      deliver: () => session.deliverOwed(),
+      refuse: (err) => session.refuse(err),
+      rest: () => {
+        if (turns.holds !== undefined) this.release(chatId, turns, true);
+      },
+      // Nothing starts until start-up has reconciled what the last host left and the shell's PATH is known.
+      ready: async () => {
+        await this.runners.ready();
+        await host.opts.userEnv?.untilRead();
+      },
+      watch: (r, on) => this.runners.watch(r, on),
+    }));
+    const session: ChatSession = new ChatSession({
       chatId,
       ledger,
-      start: async (abort) => {
+      admit: async () => {
+        const go = await runner.admit();
+        // Stopped while it was asked: nothing is left to start.
+        if (go !== undefined && ledger.in('accepted').length === 0) {
+          this.release(chatId, turns, true);
+          return undefined;
+        }
+        // A turn that waited gave its hold on the chat up; going again takes it back.
+        if (go !== undefined) this.hold(chatId, turns, turns.side);
+        return go;
+      },
+      start: async (abort, go) => {
         const [first] = ledger.in('accepted');
         const started = await startProcess(
           host,
-          chatId,
+          turns.runner!.request(),
           this.processBranch(chatId, branchId, turns.side),
           { uuid: first!.uuid, fork: first!.turn.fork },
           abort,
+          go.accountId,
         );
         turns.newSessionId = started.newSessionId;
         turns.capture = started.capture;
@@ -540,6 +655,7 @@ export class SessionTurns {
         : {}),
       observer: this.observerFor(chatId, turns),
     });
+    return session;
   }
 
   /**
@@ -563,11 +679,12 @@ export class SessionTurns {
       started: (entry) => this.started(chatId, turns, entry),
       output: (output) => this.output(chatId, turns, (output as ClaudeOutput).envelopes),
       settle: () => this.settle(chatId, turns),
-      cutOff: async (entries) => {
+      died: async (entries, exit) => {
         // What the agent had begun is carried on by a new process. A turn it opened itself had no message to
         // carry on: with its process gone it has said all it will, so it ends, and the chat is at rest.
         if (entries.length > 0) await this.endOpenTurn(turns, new TurnContinuedError());
         else if (turns.loop !== undefined) await this.settle(chatId, turns);
+        return this.runnerOf(turns).died(exit);
       },
       survivorLost: (error) =>
         this.host.opts.logger.error(
@@ -575,24 +692,14 @@ export class SessionTurns {
           'the runner a previous host left could not be reached: carrying its work on in a new process',
         ),
       failed: (failure) => this.failed(chatId, turns, failure),
-      gaveUp: (_entries, exit) => {
-        this.host.preflight.failOn(
-          chatId,
-          trackOf(turns),
-          'sdk_error',
-          `The agent process exited (${exit.code ?? exit.signal ?? 'unknown'}) before starting the message.${
-            exit.detail === undefined ? '' : ` It said: ${exit.detail}`
-          }`,
-        );
-        this.release(chatId, turns, true);
-      },
+      // What is still owed is a turn that goes round again; its runner decides whether it goes or waits.
+      failureSettled: () => this.release(chatId, turns),
       requiresAction: () => undefined,
       startFailed: (entries, error) => this.startFailed(chatId, turns, entries, error),
     };
   }
 
   private started(chatId: string, turns: BranchTurns, entry: LedgerEntry): void {
-    if (!turns.side) this.host.recovery.turnStarted(chatId);
     if (turns.loop !== undefined) {
       this.recordMerged(chatId, turns.loop.run, entry);
       this.dequeued(chatId, turns, entry.localId, 'running', true);
@@ -629,10 +736,14 @@ export class SessionTurns {
     );
     // The branch's own session decides where its turn writes, even if a fork has since made another one active.
     run.branchId = turns.branchId;
+    run.runner = this.runnerOf(turns);
     if (host.preflight.beginSessionTurn(run) === false) {
       void this.registry.get(chatId, turns.branchId)?.stop();
       return;
     }
+    // Drawn once: a go round again delivers the same bubble.
+    if (run.userMessageSeq !== undefined)
+      this.registry.get(chatId, turns.branchId)?.noteDrawn(entry.uuid, run.userMessageSeq);
     if (turns.capture !== undefined) host.contextCapture.turnStarted(run, turns.capture);
     turns.capture = undefined;
     turns.last = run;
@@ -690,11 +801,17 @@ export class SessionTurns {
     turns: BranchTurns,
     envelopes: SdkEnvelope[],
   ): Promise<void> {
+    if (envelopes.some((env) => env.type !== 'error')) this.runnerOf(turns).answered();
+    // The provider took the message once it did something with it: housekeeping before that says nothing.
+    if (envelopes.some((env) => TAKEN_BY.has(env.type)))
+      this.registry.get(chatId, turns.branchId)?.tookOutput();
     for (const env of envelopes) {
       if (env.type === 'result' && env.sessionId !== undefined)
         this.registry.get(chatId, turns.branchId)?.continuesSession(env.sessionId);
-      // The agent speaking with nothing asked of it (a background task finished) is a turn of its own.
-      if (turns.loop === undefined && env.type !== 'result') this.beginUnprompted(chatId, turns);
+      // The agent doing something with nothing asked of it (a background task finished) is a turn of its own.
+      // Housekeeping (a command list reloaded) is not: no result would ever close the turn it opened.
+      if (turns.loop === undefined && env.type !== 'result' && doesWork(env))
+        this.beginUnprompted(chatId, turns);
       if (turns.loop !== undefined) await this.feed(turns, env);
     }
   }
@@ -745,7 +862,7 @@ export class SessionTurns {
     } else {
       if (turns.last?.naturalEnd === 'completed') settleChat(host, turns.last);
       else if (!closed) host.emitState(chatId);
-      host.pump.announceStopped(chatId);
+      host.intake.announceStopped(chatId);
     }
     this.release(chatId, turns);
   }
@@ -766,50 +883,45 @@ export class SessionTurns {
     turns: BranchTurns,
     failure: SessionFailure,
   ): Promise<boolean> {
-    const { side } = turns;
     await this.endOpenTurn(turns, failure.error);
-    if (!side) this.host.pump.announceStopped(chatId);
-    const parked = !side && this.host.recovery.parked(chatId) !== undefined;
-    this.release(chatId, turns, parked);
-    return parked;
+    if (!turns.side) this.host.intake.announceStopped(chatId);
+    return this.runnerOf(turns).takeAgain();
   }
 
-  /** A start that failed: the gate said why already, or the first message meets the failure like any turn's. */
+  /** The turn could not go: it meets the refusal like any turn's failure, so it is said once, in one place. */
   private async startFailed(
     chatId: string,
     turns: BranchTurns,
     entries: LedgerEntry[],
     error: Error,
   ): Promise<void> {
-    const { host } = this;
-    const track = trackOf(turns);
-    if (error instanceof StartRefused) {
-      // The gate said why while the message was still owed; the chat's state is stated again now it is not.
-      if (track === undefined) host.emitState(chatId);
-    } else if (entries[0] !== undefined) {
-      // The turn the start refused is still on the record, under a session the provider never made, and
-      // its failure is decided like any other's.
+    if (entries[0] !== undefined) {
       turns.newSessionId ??= randomUUID();
       this.started(chatId, turns, entries[0]);
-      await this.endOpenTurn(turns, error instanceof LimitRefused ? error.failure : error);
+      await this.endOpenTurn(turns, error);
     } else {
-      host.opts.logger.error({ chatId, err: error }, 'a start failed with no message to fail');
+      this.host.opts.logger.error({ chatId, err: error }, 'a start failed with no message to fail');
     }
     this.release(chatId, turns);
   }
 
+  private runnerOf(turns: BranchTurns): TrackRunner {
+    if (turns.runner === undefined) throw new Error(`branch ${turns.branchId} has no runner`);
+    return turns.runner;
+  }
+
   /** Nothing more is coming for what callers sent: the branch is at rest, and the chat too once nothing else of it runs. */
-  private release(chatId: string, turns: BranchTurns, kept = false): void {
+  private release(chatId: string, turns: BranchTurns, resting = false): void {
     const { host } = this;
-    // A failover re-run or a retry the failure just wrote down is work still to come.
-    if (!kept && this.registry.get(chatId, turns.branchId)?.owes() === true) return;
+    // What is still owed is work to come, unless its turn waits.
+    if (!resting && this.registry.get(chatId, turns.branchId)?.owes() === true) return;
     if (turns.holds === 'line' || (turns.holds === undefined && turns.side)) {
       host.turnControl.closeLane(chatId, turns.branchId);
       if (!host.turnControl.isRunning(chatId) && !host.turnControl.sideTurnRunning(chatId))
         host.browser.closeForChat(chatId);
     } else {
       chatAtRest(host, chatId);
-      host.pump.endDrain(chatId);
+      host.intake.endDrain(chatId);
     }
     turns.holds = undefined;
     for (const resolve of turns.waiting.splice(0)) resolve();

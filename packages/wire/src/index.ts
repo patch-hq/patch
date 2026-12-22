@@ -15,7 +15,8 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * The protocol hosts, the server and surfaces speak. A host takes a message straight into
  * the agent it is running and reports what it holds waiting; the server renews surface
  * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
- * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`. A peer below
+ * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
+ * ordinary chat that names its parent (`subagentOf`). A peer below
  * the minimum is told to update and dropped.
  */
 export const WIRE_PROTOCOL_VERSION = 18;

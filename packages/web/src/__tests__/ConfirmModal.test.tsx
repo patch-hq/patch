@@ -4,7 +4,7 @@ import type { MockInstance } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ConfirmModal } from '../components/ConfirmModal.js';
-import { ChatBar } from '../components/ChatBar.js';
+import { QuietBar } from './helpers/QuietBar.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { type ChatRow, useChatStore } from '@patch/client';
 
@@ -177,7 +177,7 @@ describe('ConfirmModal + uiStore.confirm', () => {
       .applyEvent({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '~/p' });
     render(
       <MemoryRouter>
-        <ChatBar row={row()} />
+        <QuietBar row={row()} />
         <ConfirmModal />
       </MemoryRouter>,
     );
@@ -198,7 +198,7 @@ describe('ConfirmModal + uiStore.confirm', () => {
   it('ChatBar delete does nothing when the modal is cancelled', async () => {
     render(
       <MemoryRouter>
-        <ChatBar row={row()} />
+        <QuietBar row={row()} />
         <ConfirmModal />
       </MemoryRouter>,
     );

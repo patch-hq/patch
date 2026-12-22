@@ -16,7 +16,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { createClaudeSessionProbe } from '../src/history.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -34,7 +34,7 @@ function setup(opts: { now?: () => number } = {}) {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(sdk),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e) => events.push(e),
     logger: silent,
     now: opts.now ?? (() => 1_700_000_000_000),
@@ -65,10 +65,10 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
     const chatId = await daemon.spawner.spawn({ folder });
     events.length = 0;
 
-    await daemon.pump.sendInput({ chatId, message: '/goal', localId: 'G0' });
+    await daemon.intake.sendInput({ chatId, message: '/goal', localId: 'G0' });
     expect(metaStore.read(chatId)?.goalSet ?? null).toBe(null);
 
-    await daemon.pump.sendInput({ chatId, message: '/goal wipe the device', localId: 'G1' });
+    await daemon.intake.sendInput({ chatId, message: '/goal wipe the device', localId: 'G1' });
     expect(metaStore.read(chatId)?.goalSet?.goals[0]?.title).toBe('wipe the device');
     const sent = events
       .filter((e) => e.type === 'chat.message')
@@ -100,7 +100,7 @@ describe('Host setGoal (patch/todo.md — /goal)', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,

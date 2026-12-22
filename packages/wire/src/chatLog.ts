@@ -236,12 +236,10 @@ export function isOutboxEvent(event: { type: string }): boolean {
 }
 
 /**
- * What the server keeps that is not an entry of a listed chat — host-wide facts,
- * and a subagent's entries wrapped with their parent — sent through the outbox
+ * What the server keeps that is not an entry of a chat — host-wide facts — sent through the outbox
  * so a dropped link or a restart loses none of them.
  */
 export const HOST_OUTBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
-  'host.delegate_entry',
   // What a run on a Bedrock account cost: lost, the cap would let turns past it.
   'host.account_spend',
 ]);

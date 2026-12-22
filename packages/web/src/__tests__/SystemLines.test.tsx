@@ -152,9 +152,7 @@ describe('SystemLines', () => {
       ]);
       expect(screen.getByTestId('goal-check')).toHaveTextContent('Not complete');
       expect(screen.getByTestId('goal-check')).toHaveTextContent('Tests still fail');
-      fireEvent.click(screen.getByTestId('goal-judge-open'));
-      expect(screen.getByTestId('goal-judge-modal')).toBeInTheDocument();
-      expect(screen.getByTestId('delegate-transcript-stream')).toBeInTheDocument();
+      expect(screen.getByTestId('goal-judge-open')).toBeInTheDocument();
     });
 
     it('a failed check says the judge stopped and will run again', () => {

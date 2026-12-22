@@ -17,7 +17,7 @@ import { createMetaStore } from '../src/meta.js';
 import { buildPatchToolsServer } from '../src/mcp.js';
 import { WEBHOOK_TOOL_TEXT } from '../src/mcp/webhookToolText.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { RemoteWebhooks, WebhooksError, type WebhooksClient } from '../src/webhooksRemote.js';
 import { withSessions } from './support/sessions.js';
 
@@ -38,7 +38,7 @@ describe('webhook tools', () => {
     hostId: 'd1',
     metaStore,
     sdkBackend: withSessions(createMockSdkBackend()),
-    accountService: fakeAccountService(),
+    ...withAvailability(fakeAccountService()),
     emit: (e: WireEvent) => events.push(e),
     logger: silent,
   });

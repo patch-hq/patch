@@ -18,10 +18,7 @@ export type LifecycleHost = ChatPart<
   | 'watch'
   | 'wake'
   | 'browser'
-  | 'parks'
   | 'goals'
-  | 'recovery'
-  | 'sideTurns'
   | 'stopChat'
   | 'delegates'
   | 'sessionTurns'
@@ -31,7 +28,7 @@ export type LifecycleHost = ChatPart<
   | 'startup'
   | 'admission'
   | 'turnControl'
-  | 'pump'
+  | 'intake'
 >;
 
 export class ChatLifecycle {
@@ -144,9 +141,9 @@ export class ChatLifecycle {
   async setDeleted(chatId: string, deleted: boolean): Promise<void> {
     if (!this.moveTo(chatId, deleted ? 'deleted' : 'active', false)) return;
     if (deleted) {
+      await this.host.sessionTurns.close(chatId, 'delete');
       await this.stopAllWork(chatId);
       await this.host.goals.retire(chatId);
-      await this.host.sessionTurns.close(chatId, 'delete');
       this.host.browser.closeForChat(chatId);
     }
     this.host.emitState(chatId);
@@ -197,10 +194,7 @@ export class ChatLifecycle {
     for (const rec of host.watch.list(chatId)) {
       if (rec.status === 'running') host.watch.stop(chatId, rec.taskId);
     }
-    host.parks.clear(chatId);
-    host.recovery.unpark(chatId);
-    host.pump.persistPendingTurn(chatId);
-    await host.sideTurns.cancelAll(chatId);
+    await host.sessionTurns.stopOthers(chatId, 'other');
   }
 
   private workToStop(chatId: string): string[] {
@@ -290,11 +284,13 @@ export class ChatLifecycle {
   /**
    * The chat lives on another host now. Everything running for it stops and its runner is ended before its
    * directory is set aside, so a host that restarts part-way still holds the chat and is told to leave it again.
-   * Works mid-turn: the move is the user's choice to leave.
+   * Works mid-turn: the move is the user's choice to leave, so the agent is ended outright rather than asked to
+   * stop, and nothing more is said of the chat from here on (see `Daemon.opts.emit`).
    */
   async leaveChat(chatId: string): Promise<void> {
     if (!this.host.chatState.get(chatId)) return;
     this.movingOut.add(chatId);
+    await this.host.sessionTurns.close(chatId, 'delete');
     await this.stopAllWork(chatId);
     await this.host.sessionTurns.endRunners(chatId);
     this.host.browser.closeForChat(chatId);
@@ -305,7 +301,6 @@ export class ChatLifecycle {
     this.host.contextCapture.forget(chatId);
     this.host.branches.forget(chatId);
     this.host.startup.hydratedFromDisk.delete(chatId);
-    this.host.admission.forget(chatId);
     this.movingOut.delete(chatId);
     this.host.logger.info({ chatId, keptAt }, 'chat moved to another host; left here');
   }

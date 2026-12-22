@@ -175,6 +175,8 @@ export interface ChatRow {
   parentChatId?: string;
   /** The parent's name as the host knew it at spawn; used when the parent is not in the local store. */
   parentChatName?: string;
+  /** The chat this is a `patch_agent` subagent of, from `chat.spawned` and `chat.state`; no list shows such a chat. */
+  subagentOf?: string;
   /**
    * The model this chat is running on: what it spawned with (`chat.spawned`),
    * then whatever a later change made it (`chat.state`, spec/04 § Model). Shown

@@ -19,7 +19,11 @@ import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { resetDurableTurnsForTest, type DurableTurnConfig } from '../src/durableTurn.js';
 import { createRealSdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService, okCredential } from '../src/testingAccountService.js';
+import {
+  fakeAccountService,
+  withAvailability,
+  okCredential,
+} from '../src/testingAccountService.js';
 import { sideAt } from './forkPointFromLog.js';
 import { endRunners } from './helpers/runners.js';
 import { readBack } from './helpers/readBack.js';
@@ -68,7 +72,7 @@ describe(`branches on their own sessions, real claude${realClaudeEnabled() ? '' 
         hostId: 'd1',
         metaStore: createMetaStore(home),
         sdkBackend: createRealSdkBackend(),
-        accountService: fakeAccountService({ resolveCredential: okCredential(tok!) }),
+        ...withAvailability(fakeAccountService({ resolveCredential: okCredential(tok!) })),
         durableTurns: cfg,
         emit: (e) => void events.push(e),
         logger: pino({ level: 'silent' }),
@@ -105,7 +109,7 @@ describe(`branches on their own sessions, real claude${realClaudeEnabled() ? '' 
           message: 'What was the codeword? Reply with just the word.',
           localId: 'S1',
         });
-        const main = daemon.pump.sendInput({
+        const main = daemon.intake.sendInput({
           chatId,
           message: 'What is 2+2? Reply with just the number.',
           localId: 'M2',

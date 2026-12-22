@@ -19,14 +19,9 @@ import {
 import {
   creditPause,
   creditPauseText,
-  describeChatStatus,
   describeReminderEvery,
-  isLiveKind,
-  liveKindCount,
-  STATUS_ORDER,
-  type ArtifactRef,
-  type LiveItem,
-  type StatusEntry,
+  type AboutKind,
+  type ChatStatusView,
 } from '@patch/wire';
 import { type ChatRow, type ProviderContextEntry, formatWakeCountdown } from '@patch/client';
 import { cancelWake, writeReminder } from '../../../lib/chatMeta';
@@ -51,66 +46,32 @@ export interface AboutContext {
   navigate: (path: string) => void;
 }
 
-type Kind = StatusEntry['kind'] | 'context';
-export type AboutEntry = Omit<StatusEntry, 'kind'> & { kind: Kind };
-
-/** Where the phone's own entry sits among the wire's. */
-const ORDER: readonly Kind[] = STATUS_ORDER.flatMap((k) =>
-  k === 'job' ? [k, 'context' as const] : [k],
-);
-
-/** The strip is one row of small chips, so each kind of live thing is one chip counting its items; the sheet lists them. */
-function countLive(entries: StatusEntry[]): StatusEntry[] {
-  return entries.flatMap((e, n) => {
-    if (!isLiveKind(e.kind)) return [e];
-    if (entries.findIndex((o) => o.kind === e.kind) !== n) return [];
-    const total = entries.filter((o) => o.kind === e.kind).length;
-    return [{ id: e.kind, kind: e.kind, text: liveKindCount(e.kind, total), chip: true }];
-  });
+type Kind = AboutKind | 'context';
+/** One row the strip and sheet draw: the wire's entries plus the phone's own. */
+export interface StatusEntry {
+  kind: Kind;
+  text: string;
+  /** Beside the text: the goal's position, or tasks done of all. */
+  count?: string | undefined;
+  warn?: boolean | undefined;
 }
 
-const own = (kind: Kind, text: string, count?: string): AboutEntry => ({
-  id: kind,
-  kind,
-  text,
-  chip: true,
-  ...(count !== undefined ? { count } : {}),
-});
+const own = (kind: Kind, text: string, count?: string): StatusEntry => ({ kind, text, count });
 
-/** The wire's entries plus the phone's own, in one order. */
-export function aboutEntries(
-  ctx: AboutContext,
-  artifacts: ArtifactRef[],
-  running: LiveItem[],
-  now: number,
-): AboutEntry[] {
-  const { row, queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
-  const wire: AboutEntry[] = countLive(
-    describeChatStatus(
-      {
-        ...row,
-        reminder: row.reminder ?? null,
-        jobId: row.jobId ?? null,
-        parentName: ctx.parentName ?? row.parentChatName,
-        jobName: ctx.jobName,
-        running,
-        artifacts,
-      },
-      now,
-    ),
-  );
-  const has = (kind: Kind): boolean => wire.some((e) => e.kind === kind);
+/** The chat's about entries (its goal has the header's own button), then what only the phone adds: the task list to summon and provider context. */
+export function aboutEntries(ctx: AboutContext, view: ChatStatusView): StatusEntry[] {
+  const { queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
   const queued = queuedTasks ? ` · ${queuedTasks} queued` : '';
-  const entries: AboutEntry[] = wire.map((e) =>
-    e.kind === 'tasks' ? { ...e, text: e.text + queued } : e,
-  );
-  if (!has('tasks') && (tasksSummoned || queuedTasks !== undefined)) {
-    entries.push(own('tasks', `Add tasks${queued}`));
+  const entries: StatusEntry[] = [
+    ...view.about.map((e) => (e.kind === 'tasks' ? { ...e, text: e.text + queued } : e)),
+  ];
+  if (!entries.some((e) => e.kind === 'tasks') && (tasksSummoned || queuedTasks !== undefined)) {
+    entries.splice(0, 0, own('tasks', `Add tasks${queued}`));
   }
   if (providerContext && contextVerbosity !== 'off') {
     entries.push(own('context', 'Provider context', String(Object.keys(providerContext).length)));
   }
-  return entries.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+  return entries;
 }
 
 type Dress = Pick<StatusItem, 'icon'> &
@@ -122,8 +83,7 @@ const dress = (icon: LucideIcon, testID: string, rest: Partial<Dress> = {}): Dre
   ...rest,
 });
 
-/** Keyed by the entry id each dresses. */
-const DRESS: Record<string, (ctx: AboutContext) => Dress> = {
+const DRESS: Record<Kind, (ctx: AboutContext) => Dress> = {
   tasks: ({ row }) =>
     dress(ListChecks, 'status-tasks', { detail: React.createElement(TasksDetail, { row }) }),
   reminder: ({ row }) => {
@@ -207,20 +167,14 @@ const DRESS: Record<string, (ctx: AboutContext) => Dress> = {
     }),
 };
 
-/** The entries that open a row in the sheet; running and artifacts have their own sections. */
-export function aboutItems(entries: AboutEntry[], ctx: AboutContext): StatusItem[] {
-  return entries.flatMap((e) => {
-    const build = DRESS[e.id];
-    if (!build) return [];
-    return [
-      {
-        ...build(ctx),
-        id: e.id,
-        tier: 'about' as const,
-        summary: e.text,
-        count: e.count,
-        warn: e.warn,
-      },
-    ];
-  });
+/** The sheet's row for each entry. */
+export function aboutItems(entries: StatusEntry[], ctx: AboutContext): StatusItem[] {
+  return entries.map((e) => ({
+    ...DRESS[e.kind](ctx),
+    id: e.kind,
+    tier: 'about' as const,
+    summary: e.text,
+    count: e.count,
+    warn: e.warn,
+  }));
 }

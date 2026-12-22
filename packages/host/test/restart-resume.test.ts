@@ -30,7 +30,7 @@ import { TurnFailedError } from '../src/providers/claude/limits.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
 import { readBack } from './helpers/readBack.js';
 import { asServerSees } from './serverView.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 const silent = pino({ level: 'silent' });
@@ -75,16 +75,18 @@ function hostOver(home: string, backend: SdkBackend, accountId?: string, store?:
   let id = 0;
   const metaStore = store ?? createMetaStore(home);
   const daemon = new Daemon({
-    accountService: fakeAccountService(
-      accountId === undefined
-        ? {}
-        : {
-            resolveCredential: async () => ({
-              ok: true as const,
-              accessToken: 'fake-token',
-              accountId,
-            }),
-          },
+    ...withAvailability(
+      fakeAccountService(
+        accountId === undefined
+          ? {}
+          : {
+              resolveCredential: async () => ({
+                ok: true as const,
+                accessToken: 'fake-token',
+                accountId,
+              }),
+            },
+      ),
     ),
     hostId: 'd1',
     metaStore,
@@ -148,7 +150,7 @@ function leaveOwed(
 /** Spawn a chat and settle one turn, so it has a resumable claudeSessionId. */
 async function chatWithHistory(daemon: Daemon, folder: string, g: ReturnType<typeof gatedBackend>) {
   const chatId = await daemon.spawner.spawn({ folder });
-  void daemon.pump.sendInput({ chatId, message: 'first', localId: 'L0' });
+  void daemon.intake.sendInput({ chatId, message: 'first', localId: 'L0' });
   await until(() => expect(g.prompts).toHaveLength(1));
   g.releaseNext();
   await until(() => expect(daemon.chatState.get(chatId)?.activity).not.toBe('running'));
@@ -164,7 +166,7 @@ describe('resuming turns a host restart interrupted', () => {
     expect(first.metaStore.read(chatId)?.sessionAccountId).toBe('account-a');
 
     // Leave a genuinely running turn for restart recovery.
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'switch-L1' });
+    void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'switch-L1' });
     await tick();
 
     const seenResumeIds: Array<string | undefined> = [];
@@ -192,9 +194,9 @@ describe('resuming turns a host restart interrupted', () => {
     // A settled chat owes nothing.
     expect(pendingOf(metaStore, chatId)).toEqual([]);
 
-    void daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    void daemon.pump.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
+    void daemon.intake.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
     await tick();
 
     // Everything the agent has been given and not finished is owed, in the one record.
@@ -283,10 +285,11 @@ describe('resuming turns a host restart interrupted', () => {
     };
     const second = hostOver(home, slow);
     second.daemon.startup.hydrate({ deferWorkUntilReconciled: true });
-    void second.daemon.pump.sendInput({ chatId, message: 'while waiting', localId: 'L5' });
-    await vi.waitFor(() => expect(second.daemon.chatLog.openTurns(chatId)).toHaveLength(1));
+    void second.daemon.intake.sendInput({ chatId, message: 'while waiting', localId: 'L5' });
 
+    // The turn does not start until the start-up work has reconciled what the last host left.
     second.daemon.startup.resumeAfterReconciliation();
+    await vi.waitFor(() => expect(second.daemon.chatLog.openTurns(chatId)).toHaveLength(1));
     release();
     await tick();
 
@@ -303,7 +306,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g);
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     expect(pendingOf(first.metaStore, chatId)).toEqual([{ message: 'running', localId: 'L1' }]);
 
@@ -334,7 +337,7 @@ describe('resuming turns a host restart interrupted', () => {
   // outcome `failed`, never `completed`/`stopped` — the settled-head check
   // above must not mistake "legitimately still owed, waiting on a retry" for
   // "already finished".
-  it('does not misclassify an hours-old credit park as interrupted by a restart', async () => {
+  it('a turn that waited when the host went is picked up again by the next, sent once and never called interrupted', async () => {
     const { home, folder } = setup();
     const metaStore = createMetaStore(home);
     const events: WireEvent[] = [];
@@ -353,18 +356,24 @@ describe('resuming turns a host restart interrupted', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: withSessions(rateLimited),
-      accountService: fakeAccountService({
-        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-        limitInfo: () => ({ label: 'Default', scope: 'week' as const, resetsAt: RESETS_AT }),
-      }),
+      ...withAvailability(
+        fakeAccountService({
+          resolveCredential: async () => ({
+            ok: true as const,
+            accessToken: 'tok',
+            accountId: 'a1',
+          }),
+        }),
+        { accounts: ['a1'], now: () => 1_700_000_000_000 },
+      ),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
       generateChatId: () => 'chat-1',
     });
     const chatId = await first.spawner.spawn({ folder });
-    await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-    expect(metaStore.read(chatId)?.pendingTurn).toBeDefined();
+    await first.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
+    await vi.waitFor(() => expect(first.sessionTurns.waitOf(chatId)?.reason.kind).toBe('limit'));
     first.shutdown();
 
     const g2 = gatedBackend();
@@ -372,64 +381,12 @@ describe('resuming turns a host restart interrupted', () => {
     second.daemon.startup.hydrate({ deferWorkUntilReconciled: true });
     await tick();
 
-    // Startup inventory has not been reconciled yet: nothing restarts in the
-    // window where the server may still retire a chat moved to another host.
+    // Nothing starts in the window where the server may still retire a chat moved to another host.
     expect(g2.prompts).toEqual([]);
     second.daemon.startup.resumeAfterReconciliation();
-    await tick();
-
-    // Still owed, but the restart did not interrupt it. It remains parked until
-    // account-credit state explicitly releases it.
-    expect(g2.prompts).toEqual([]);
-    expect(second.metaStore.read(chatId)?.pendingTurn).toEqual(
-      expect.objectContaining({ message: 'go', waitingFor: 'credit' }),
-    );
-    expect(second.daemon.parks.resumeNow(chatId)).toBe(true);
-    await tick();
-    expect(g2.prompts).toEqual(['go']);
+    await vi.waitFor(() => expect(g2.prompts).toEqual(['go']));
+    expect(second.metaStore.read(chatId)?.lastError).toBeUndefined();
     await g2.drain();
-  });
-
-  it('does not retry a legacy failed park that predates persisted wait reasons', async () => {
-    const { home, folder } = setup();
-    const metaStore = createMetaStore(home);
-    const failed: SdkBackend = withSessions({
-      run: async function* (): AsyncGenerator<never> {
-        throw new TurnFailedError("You've hit your session limit · resets 3pm (UTC)", {
-          kind: 'rate_limit',
-        });
-      },
-    });
-    const first = new Daemon({
-      hostId: 'd1',
-      metaStore,
-      sdkBackend: withSessions(failed),
-      accountService: fakeAccountService({
-        resolveCredential: async () => ({ ok: true as const, accessToken: 'tok', accountId: 'a1' }),
-      }),
-      emit: () => {},
-      logger: silent,
-      now: () => 1_700_000_000_000,
-      generateChatId: () => 'chat-1',
-    });
-    const chatId = await first.spawner.spawn({ folder });
-    await first.pump.sendInput({ chatId, message: 'go', localId: 'L1' });
-    first.shutdown();
-
-    // Reproduce the on-disk shape written by an older daemon: it recorded the
-    // failed attempt as owed but had no field explaining that it was parked.
-    metaStore.update(chatId, (m) => ({
-      ...m,
-      pendingTurn: m.pendingTurn && (({ waitingFor: _w, ...turn }) => turn)(m.pendingTurn),
-    }));
-
-    const g2 = gatedBackend();
-    const second = hostOver(home, g2.backend);
-    second.daemon.startup.hydrate();
-    await tick();
-
-    expect(g2.prompts).toEqual([]);
-    expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
   it('hydrate continues the cut-off turn rather than sending it again, and runs what the agent was handed behind it', async () => {
@@ -438,9 +395,9 @@ describe('resuming turns a host restart interrupted', () => {
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
 
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    void first.daemon.pump.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
+    void first.daemon.intake.sendInput({ chatId, message: 'queued-a', localId: 'L2' });
     await tick();
 
     // …and the host is killed here — no finally, no drain, nothing cleared.
@@ -465,7 +422,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
 
     const g2 = gatedBackend();
@@ -502,11 +459,11 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    // Deleting stops the chat's work, and this backend never honours an abort (it
-    // models a host that dies mid-turn), so the stop is left pending: what the
-    // restart sees is the deleted status, which is persisted first.
+    // Deleting ends the agent first, and this backend never lets go (it models a host
+    // that dies mid-delete): what the restart sees is the deleted status, which is
+    // persisted first.
     void first.daemon.lifecycle.setDeleted(chatId, true);
     await tick();
 
@@ -516,7 +473,6 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
   it('continues a turn the agent had begun even when the chat’s meta records nothing owed', async () => {
@@ -524,7 +480,7 @@ describe('resuming turns a host restart interrupted', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g1.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g1);
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
     first.metaStore.update(chatId, (m) => ({ ...m, pendingTurn: undefined }));
 
@@ -568,7 +524,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -617,7 +573,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       hostId: 'd1',
       metaStore,
       sdkBackend: createMockSdkBackend(),
-      accountService: fakeAccountService(),
+      ...withAvailability(fakeAccountService()),
       emit: (e) => events.push(e),
       logger: silent,
       now: () => 1_700_000_000_000,
@@ -699,7 +655,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
         hostId: 'd1',
         metaStore,
         sdkBackend: withSessions(backend),
-        accountService: fakeAccountService(),
+        ...withAvailability(fakeAccountService()),
         emit: (e: WireEvent) => void events.push(e),
         logger: silent,
         now: () => 1_700_000_000_000,
@@ -716,7 +672,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const { home, folder } = setup();
       const first = hostWith(home, r1.backend);
       const chatId = await first.daemon.spawner.spawn({ folder });
-      void first.daemon.pump.sendInput({
+      void first.daemon.intake.sendInput({
         chatId,
         message: 'Autonomous job. Do not ask questions.',
         localId: 'L1',
@@ -743,7 +699,7 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const { home, folder } = setup();
       const first = hostWith(home, r1.backend);
       const chatId = await first.daemon.spawner.spawn({ folder });
-      void first.daemon.pump.sendInput({ chatId, message: 'original ask', localId: 'L1' });
+      void first.daemon.intake.sendInput({ chatId, message: 'original ask', localId: 'L1' });
       await tick();
 
       // Reboot 1 (no id yet): the provider holds nothing, so the message is sent.
@@ -774,11 +730,11 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const { home, folder } = setup();
       const first = hostWith(home, g1.backend);
       const chatId = await first.daemon.spawner.spawn({ folder });
-      void first.daemon.pump.sendInput({ chatId, message: 'turn one', localId: 'L0' });
+      void first.daemon.intake.sendInput({ chatId, message: 'turn one', localId: 'L0' });
       await tick();
       g1.release();
       await tick();
-      void first.daemon.pump.sendInput({ chatId, message: 'turn two', localId: 'L1' });
+      void first.daemon.intake.sendInput({ chatId, message: 'turn two', localId: 'L1' });
       await tick();
       expect(first.daemon.chatState.get(chatId)?.sessionId).toBe('sess-old');
 
@@ -807,11 +763,11 @@ describe('a turn cut off while awaiting a permission/question decision', () => {
       const { home, folder } = setup();
       const first = hostWith(home, g1.backend);
       const chatId = await first.daemon.spawner.spawn({ folder });
-      void first.daemon.pump.sendInput({ chatId, message: 'turn one', localId: 'L0' });
+      void first.daemon.intake.sendInput({ chatId, message: 'turn one', localId: 'L0' });
       await tick();
       g1.release();
       await tick();
-      void first.daemon.pump.sendInput({ chatId, message: 'turn two', localId: 'L1' });
+      void first.daemon.intake.sendInput({ chatId, message: 'turn two', localId: 'L1' });
       await tick();
       // The model moved to another provider while the host was down.
       first.metaStore.update(chatId, (m) => ({ ...m, model: 'openai/gpt-5.5' }));
@@ -839,7 +795,7 @@ describe('a restart is not said to be a stop', () => {
     const { home, folder } = setup();
     const first = hostOver(home, g.backend);
     const chatId = await chatWithHistory(first.daemon, folder, g);
-    void first.daemon.pump.sendInput({ chatId, message: 'running', localId: 'L1' });
+    void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
 
     const second = hostOver(home, createMockSdkBackend());

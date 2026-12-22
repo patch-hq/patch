@@ -79,18 +79,17 @@ test.describe('new chat header', () => {
         }),
       }),
     );
-    await page.goto(NEW);
+    await page.goto(`${NEW}&models=route`);
     const model = page.getByTestId('new-chat-model');
     await expect(model).toBeVisible();
     await model.click();
     const popup = page.getByTestId('model-popup');
-    await expect(popup.getByRole('option')).toHaveCount(3);
-    const options = await popup.getByRole('option').allInnerTexts();
-    // No synthetic "Default model" row — every option is a concrete model.
-    expect(options.map((t) => t.replace('✓', '').trim())).toEqual([
-      'Claude Opus 5',
-      'Claude Sonnet 5',
-      'Claude Haiku 4.5',
+    const options = popup.locator('[data-testid^="model-option-"]');
+    await expect(options).toHaveCount(3);
+    expect((await options.allInnerTexts()).map((t) => t.replace('✓', '').trim())).toEqual([
+      'Opus 5',
+      'Sonnet 5',
+      'Haiku 4.5',
     ]);
     // Nothing chosen yet, so the picker preselects the HOST's last-used model
     // (spec/14 § Model selector) — Opus 5 in the harness greeting. The surface
@@ -111,7 +110,7 @@ test.describe('new chat header', () => {
         body: JSON.stringify({ error: 'oauth_unavailable' }),
       }),
     );
-    await page.goto(NEW);
+    await page.goto(`${NEW}&models=route`);
     await page.getByTestId('new-chat-model').click();
     const popup = page.getByTestId('model-popup');
     await expect(popup.getByTestId('model-popup-error')).toBeVisible();
@@ -132,7 +131,7 @@ test.describe('new chat header', () => {
         body: JSON.stringify({ error: 'upstream' }),
       }),
     );
-    await page.goto(NEW);
+    await page.goto(`${NEW}&models=route`);
     await page.getByTestId('new-chat-model').click();
     const box = page.getByTestId('model-popup-error');
     await expect(box.locator('span').first()).toHaveText('Couldn’t load models');
@@ -193,8 +192,9 @@ test.describe('new chat header', () => {
     const popup = page.getByTestId('model-popup');
     await expect(popup).toBeVisible();
     const popRadius = await popup.evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
-    await page.getByTestId('new-chat-folder-pill').click();
+    await page.keyboard.press('Escape');
     await expect(popup).toBeHidden();
+    await page.getByTestId('new-chat-folder-pill').click();
     const folderPopRadius = await page
       .getByTestId('folder-popup')
       .evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
@@ -444,7 +444,7 @@ test.describe('new chat header', () => {
   });
 
   // A refused spawn is a change the server answered with a refusal: it stays
-  // on the chat it belongs to as one "Not sent" line with the host's reason, and
+  // on the chat it belongs to as one "Not sent" line with a plain reason (the host's words under Details), and
   // does not also raise a toast.
   test('a refused spawn shows the reason once, on the chat, with no toast', async ({ page }) => {
     const MESSAGE = 'folder does not exist on the host: /home/tom/projects/portfolio';
@@ -465,7 +465,8 @@ test.describe('new chat header', () => {
     await composer.press('Enter');
 
     await expect(page.getByTestId('delivery-failed')).toHaveCount(1);
-    await expect(page.getByTestId('delivery-failed')).toContainText(`Not sent: ${MESSAGE}`);
+    await expect(page.getByTestId('delivery-failed')).toContainText('Not sent: Folder not found');
+    await expect(page.getByTestId('delivery-details')).toContainText(MESSAGE);
     const line = await page.getByTestId('delivery-failed').boundingBox();
     const row = await page.locator('.sb-row', { hasText: 'New chat' }).boundingBox();
     expect(line!.x).toBeGreaterThanOrEqual(row!.x);

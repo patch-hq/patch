@@ -1,11 +1,10 @@
 import { providerLabelForModel, type HostChatFacts, type HostChatFactsEvent } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import { hasOpenDecisions } from './decisions.js';
-import { RETRY_POLICY } from '../retryPolicy.js';
-import type { Wait } from './park.js';
+import type { Waiting } from './runner/trackRunner.js';
 
 export type HostFactsHost = ChatPart<
-  'chatLog' | 'turnControl' | 'recovery' | 'refusals' | 'accounts' | 'parks' | 'sessionTurns',
+  'chatLog' | 'turnControl' | 'accounts' | 'sessionTurns',
   'hostId' | 'emit'
 >;
 
@@ -23,15 +22,33 @@ function isAtRest(f: HostChatFacts): boolean {
   );
 }
 
-function retryingOf(wait: Wait | undefined, model: string | undefined): HostChatFacts['retrying'] {
-  if (wait === undefined || wait.cause === 'network') return null;
+/** A wait for the provider to answer again, and when the owner will look. */
+function retryingOf(
+  wait: Waiting | undefined,
+  model: string | undefined,
+): HostChatFacts['retrying'] {
+  if (wait?.reason.kind !== 'outage') return null;
   return {
-    cause: wait.cause,
-    ...(wait.unreachable ? { unreachable: true, provider: providerLabelForModel(model) } : {}),
-    attempt: wait.attempt,
-    ...(wait.cause === 'broken' ? { of: RETRY_POLICY.broken.tries } : {}),
-    ...(wait.retryAt !== undefined ? { retryAt: wait.retryAt } : {}),
+    cause: 'outage',
+    provider: providerLabelForModel(model),
+    ...(wait.until !== undefined ? { retryAt: wait.until } : {}),
+    attempt: wait.reason.attempt,
+    ...(wait.reason.unreachable ? { unreachable: true } : {}),
   };
+}
+
+/** What a turn owed on a limit (or a sign-in) shows. */
+function owedOf(wait: Waiting | undefined): HostChatFacts['owed'] {
+  const { reason } = wait ?? {};
+  if (reason?.kind === 'limit')
+    return {
+      ...reason.limit,
+      next: 'resume_at_reset',
+      ...(wait!.until !== undefined ? { resumeAt: wait!.until } : {}),
+    };
+  if (reason?.kind === 'signedOut')
+    return { scope: 'unknown', message: reason.text, next: 'resume_at_reset' };
+  return null;
 }
 
 /**
@@ -74,9 +91,9 @@ export class HostFacts {
   }
 
   private of(chatId: string): HostChatFacts | undefined {
-    const { chatState, chatLog, turnControl, recovery } = this.host;
+    const { chatState, chatLog, turnControl, sessionTurns } = this.host;
     const s = chatState.get(chatId);
-    if (!s || s.subagent) return undefined;
+    if (!s) return undefined;
     const requests = turnControl.blockers(chatId).map((b) => ({
       id: b.id,
       kind: b.kind,
@@ -85,7 +102,7 @@ export class HostFacts {
       ...(b.label !== undefined ? { label: b.label } : {}),
     }));
     const lastEnd = turnControl.lastEnd(chatId);
-    const park = recovery.parkedOnCredit(chatId) ? recovery.parked(chatId) : undefined;
+    const wait = sessionTurns.waitOf(chatId);
     return {
       chatId,
       turns: chatLog.openTurns(chatId),
@@ -98,25 +115,16 @@ export class HostFacts {
               ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
             }
           : null,
-      pending: recovery.isSending(chatId) || this.host.sessionTurns.owes(chatId) ? 1 : 0,
-      owed: park
-        ? {
-            ...(park.limit ?? { scope: 'unknown', message: '' }),
-            next: 'resume_at_reset' as const,
-            ...recovery.parkState(chatId),
-          }
-        : null,
-      retrying: retryingOf(this.host.parks.waitOf(chatId), s.model),
-      ...(this.host.parks.waitOf(chatId)?.cause === 'network'
-        ? { waitingForConnection: true }
-        : {}),
+      pending: wait === undefined && sessionTurns.owes(chatId) ? 1 : 0,
+      owed: owedOf(wait),
+      retrying: retryingOf(wait, s.model),
+      ...(wait?.reason.kind === 'network' ? { waitingForConnection: true } : {}),
       declaredQuestion: hasOpenDecisions(s),
       toolSince: this.oldestToolInFlight(chatId),
       failed:
-        this.host.refusals.refused.get(chatId) ??
-        (s.activity === 'errored' && s.lastError
+        s.activity === 'errored' && s.lastError
           ? { code: s.lastError.code, message: s.lastError.message }
-          : null),
+          : null,
       accountId: this.host.accounts.ranOn.get(chatId) ?? null,
     };
   }

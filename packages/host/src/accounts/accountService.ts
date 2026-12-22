@@ -3,13 +3,11 @@ import {
   adapterForModel,
   type AccountRouting,
   type AccountService,
-  type ChatAccountAsk,
   type ProviderAdapters,
 } from '../providerAdapters.js';
 import type { CodexAccounts } from '../codexAccounts.js';
 import type { AccountState } from './accountState.js';
 import type { ClaudeAccounts } from './claudeAccounts.js';
-import { recordRefusal } from './refusal.js';
 
 export function createAccountService(o: {
   adapters: ProviderAdapters;
@@ -18,15 +16,8 @@ export function createAccountService(o: {
   codex: Pick<CodexAccounts, 'limitInfo'>;
   logger: Logger;
 }): AccountService {
-  const { directory, ledger, chooser } = o.state;
+  const { directory, ledger } = o.state;
   const adapter = (model: string | undefined) => adapterForModel(o.adapters, model);
-  const choose = (chat: ChatAccountAsk, starting = false) =>
-    chooser.choose({
-      scope: adapter(chat.model).accountScope(chat.model),
-      pin: chat.preferredAccountId,
-      sessionAccount: chat.sessionAccountId,
-      starting,
-    });
   return {
     heldAccounts: (model) =>
       directory.held(adapter(model).accountScope(model)).map((a) => ({ id: a.id, label: a.label })),
@@ -37,22 +28,6 @@ export function createAccountService(o: {
         spent: entry !== undefined,
         ...(entry?.until !== undefined ? { until: entry.until } : {}),
       };
-    },
-    nextAfterExhausted: (chat, spentAccountId, message, limit) => {
-      const provider = adapter(chat.model);
-      if (
-        spentAccountId !== undefined &&
-        recordRefusal(ledger, spentAccountId, message, limit, provider.unstatedResetHoldMs)
-      ) {
-        provider.refused?.(spentAccountId);
-      }
-      const choice = choose(chat);
-      if ('account' in choice) return choice.account.id;
-      o.logger.warn(
-        { chatId: chat.chatId, failed: spentAccountId ?? null, choice },
-        'account failover: no account to move to',
-      );
-      return undefined;
     },
     routing: (model): AccountRouting | undefined => {
       const scope = adapter(model).accountScope(model);
@@ -75,7 +50,6 @@ export function createAccountService(o: {
       };
     },
     resolveCredential: (model, turn) => adapter(model).resolveCredential(model, turn),
-    hostOutOfCredit: (chat) => 'waitingOn' in choose(chat),
     // Codex's own reading first; otherwise the Claude probe.
     limitInfo: (accountId) =>
       accountId === undefined

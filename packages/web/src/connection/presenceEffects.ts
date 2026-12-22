@@ -5,14 +5,6 @@ import { providerDescriptor, providerForBackendId } from '@patch/wire';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { takeSignInConfirm } from '../lib/signInConfirm.js';
 
-type AccountFacts = {
-  connected?: boolean;
-  accounts?: Array<{ id: string; kind?: string; connected: boolean }>;
-};
-
-const accountFingerprint = (account: AccountFacts | undefined): string =>
-  JSON.stringify([account?.connected, account?.accounts?.map((a) => [a.id, a.kind, a.connected])]);
-
 export function registerPresenceEffects(conn: Connection): void {
   conn.own('folders.list', (event) =>
     usePresenceStore.getState().setHostFolders(event.hostId, event.roots, event.recent),
@@ -22,9 +14,6 @@ export function registerPresenceEffects(conn: Connection): void {
   );
 
   conn.listen(hostAccountChanged, ({ previous, report }) => {
-    // Models are re-read when the accounts change; loaded on demand so the REST client stays out of the chat store's imports.
-    if (accountFingerprint(previous) !== accountFingerprint(report))
-      void import('@patch/client').then((m) => m.refreshModelsForHost(report.hostId));
     // A sign-in this app started finishes in the user's browser: confirm it with a toast. A restarting host also goes from signed-out to signed-in, which says nothing.
     if (
       previous !== undefined &&

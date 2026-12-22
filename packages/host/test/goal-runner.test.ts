@@ -18,7 +18,7 @@ async function started(judge: Parameters<typeof goalHarness>[0], goals: string[]
 }
 
 const stop = (h: Awaited<ReturnType<typeof started>>, message = 'go', localId = 'L1') =>
-  h.daemon.pump.sendInput({ chatId: h.chatId, message, localId });
+  h.daemon.intake.sendInput({ chatId: h.chatId, message, localId });
 
 describe('a check', () => {
   it('asks the goal’s hidden judge chat once the chat stops, and completes the goal on its verdict', async () => {
@@ -101,7 +101,9 @@ describe('a check', () => {
     });
     const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
     await h.daemon.goals.setProse(chatId, 'ship it');
-    await h.daemon.pump.sendInput({ chatId, message: 'go', localId: 'L1' }).catch(() => undefined);
+    await h.daemon.intake
+      .sendInput({ chatId, message: 'go', localId: 'L1' })
+      .catch(() => undefined);
     await tick(150);
     expect(h.judged).toHaveLength(0);
   });

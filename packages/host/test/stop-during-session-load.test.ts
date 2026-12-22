@@ -14,7 +14,7 @@ import { createClaudeSessionProbe } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { type SdkBackend } from '../src/sdkBackend.js';
-import { fakeAccountService } from '../src/testingAccountService.js';
+import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
 describe('stop while a resumed turn is getting ready', () => {
@@ -37,12 +37,14 @@ describe('stop while a resumed turn is getting ready', () => {
     let releaseLoad!: () => void;
     const loadHeld = new Promise<void>((r) => (releaseLoad = r));
     const daemon = new Daemon({
-      accountService: fakeAccountService({
-        resolveCredential: async () => {
-          if (holdNext) await loadHeld;
-          return { ok: true as const, accessToken: 'tok' };
-        },
-      }),
+      ...withAvailability(
+        fakeAccountService({
+          resolveCredential: async () => {
+            if (holdNext) await loadHeld;
+            return { ok: true as const, accessToken: 'tok' };
+          },
+        }),
+      ),
       hostId: 'd1',
       metaStore: createMetaStore(home),
       sdkBackend: withSessions(sdk),
@@ -55,7 +57,7 @@ describe('stop while a resumed turn is getting ready', () => {
       generateChatId: () => `chat-${++id}`,
     });
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.pump.sendInput({ chatId, message: 'first', localId: 'l1' });
+    await daemon.intake.sendInput({ chatId, message: 'first', localId: 'l1' });
     const runsBefore = runs;
     // The next message needs a process started, which is where the credential is resolved.
     await daemon.sessionTurns.close(chatId, 'settings');
@@ -66,7 +68,7 @@ describe('stop while a resumed turn is getting ready', () => {
     ).chatState.get(chatId)!;
     state.sessionId ??= 'sess-1';
 
-    const turn = daemon.pump.sendInput({ chatId, message: 'second', localId: 'l2' });
+    const turn = daemon.intake.sendInput({ chatId, message: 'second', localId: 'l2' });
     await new Promise((r) => setTimeout(r, 20));
     const stop = daemon.stopChat(chatId, 'user');
     releaseLoad();

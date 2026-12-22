@@ -19,21 +19,16 @@ import type { Logger } from 'pino';
 import { backRecord } from '@patch/wire';
 import type { ChatMeta } from './meta.js';
 
-/** What a chat's own meta says about owed work. Wakes and watches live in their own files. */
+/** What a chat's own meta says about live work. What it owes lives in its ledger, and wakes and watches in their own files. */
 export function metaHasLiveWork(m: ChatMeta): boolean {
-  if (m.pendingTurn !== undefined) return true;
-  if (m.branchWaits !== undefined && Object.keys(m.branchWaits).length > 0) return true;
   if (m.status === 'deleted') return false;
   if (m.snoozedUntil !== undefined && m.snoozedUntil !== null) return true;
   // A snooze that came back stays one set until its first interaction clears
   // it (spec/04 § Snooze → Back): every member must be loaded to clear together.
   if (backRecord(m.snoozeRecords) !== null) return true;
   if (m.subagent !== undefined && m.subagent.outcome === undefined) return true;
-  // A turn parked on exhausted credit re-sends when the account resets.
-  if (m.lastError?.outOfCredit === true) return true;
   // A chat waiting on the user is a fact the server reads its status from, so the host must hold it from the first frame.
   if (m.decisions?.some((d) => d.status === 'open') === true) return true;
-  if (m.declaredStatus?.kind === 'question') return true;
   return false;
 }
 

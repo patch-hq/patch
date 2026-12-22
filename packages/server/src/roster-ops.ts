@@ -194,10 +194,15 @@ function phaseRows(
     .slice(0, need);
 }
 
-/** Writes the row at the next position of the account feed and returns it as stored. */
+/** Writes the row at the next position of the account feed and returns it as stored. A subagent's row has none: no device that catches up from the feed hears of it. */
 function put(tx: Tx, row: Row): Row {
-  const feedPos = tx.get(S.nextFeed, {})!.n as number;
-  const json = stored({ ...row, feedPos });
+  const { feedPos: _was, ...unplaced } = row;
+  void _was;
+  const json = stored(
+    row.subagentOf === undefined
+      ? { ...unplaced, feedPos: tx.get(S.nextFeed, {})!.n as number }
+      : unplaced,
+  );
   tx.run(S.put, { chatId: row.chatId, json });
   return readRow(json);
 }
