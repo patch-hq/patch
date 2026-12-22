@@ -101,7 +101,7 @@ describe('PairingScreen', () => {
     expect(screen.getByTestId('signin-ask')).toBeTruthy();
   });
 
-  it('a failure to reach the server is said and logged', async () => {
+  it('a failure to ask is said and logged', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(api.signInRequest).mockRejectedValue(new Error('offline'));
     render(<PairingScreen onPaired={() => {}} />);
@@ -125,12 +125,82 @@ describe('PairingScreen', () => {
     await waitFor(() => expect(title()).toBe(said));
   });
 
-  it('× goes back to the first title', async () => {
+  it('× goes back to the first title and withdraws the request', async () => {
+    vi.spyOn(api, 'signInCancel').mockResolvedValue({ ok: true });
     render(<PairingScreen onPaired={() => {}} rejectedReason="surface revoked" />);
     fireEvent.click(screen.getByTestId('signin-ask'));
     await waitFor(() => expect(title()).toBe('Tap Allow on another device'));
     fireEvent.click(screen.getByTestId('signin-cancel'));
     expect(title()).toBe('This device was removed');
+    expect(api.signInCancel).toHaveBeenCalledWith('r1', 's1');
+  });
+
+  it('a withdrawal that fails is logged', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'signInCancel').mockRejectedValue(new Error('offline'));
+    render(<PairingScreen onPaired={() => {}} />);
+    await toCode();
+    fireEvent.click(screen.getByTestId('signin-cancel'));
+    await waitFor(() =>
+      expect(log).toHaveBeenCalledWith('Could not cancel the sign-in request: offline'),
+    );
+    expect(title()).toBe('Sign in');
+  });
+
+  it('a dropped poll keeps waiting; three in a row say Patch cannot be reached', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.signInState).mockRejectedValue(new Error('offline'));
+    render(<PairingScreen onPaired={() => {}} />);
+    fireEvent.click(screen.getByTestId('signin-ask'));
+    await waitFor(() => expect(title()).toBe('Tap Allow on another device'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(title()).toBe('Tap Allow on another device');
+    expect(log).toHaveBeenCalledWith('Could not check the sign-in request: offline');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await waitFor(() => expect(title()).toBe('Couldn’t reach Patch'));
+  });
+
+  it('a request the server no longer knows has timed out', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.mocked(api.signInState).mockRejectedValue(new ApiError(404, 'gone', {}));
+    render(<PairingScreen onPaired={() => {}} />);
+    fireEvent.click(screen.getByTestId('signin-ask'));
+    await waitFor(() => expect(title()).toBe('Tap Allow on another device'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    await waitFor(() => expect(title()).toBe('Request timed out'));
+  });
+
+  it('a code that cannot reach the server stays on the code, and typing again retries', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(api, 'signInRedeem').mockRejectedValueOnce(new Error('offline'));
+    render(<PairingScreen onPaired={() => {}} />);
+    await toCode();
+    typeCode('123456');
+    await waitFor(() => expect(title()).toBe('Couldn’t reach Patch'));
+    expect(log).toHaveBeenCalledWith('Could not sign in: offline');
+    expect((screen.getByTestId('signin-code-input') as HTMLInputElement).value).toBe('');
+    typeCode('1');
+    expect(title()).toBe('Enter the code');
+  });
+
+  it('a code pasted over a wrong one replaces it', async () => {
+    vi.spyOn(api, 'signInRedeem')
+      .mockRejectedValueOnce(new ApiError(403, 'wrong', { error: 'wrong_code' }))
+      .mockResolvedValue({ credential: jwt({ surface_id: 'web-3' }) });
+    render(<PairingScreen onPaired={() => {}} />);
+    await toCode();
+    typeCode('000000');
+    await waitFor(() => expect(title()).toBe('Wrong code'));
+    expect(screen.getByTestId('signin-code-input')).toHaveAttribute('maxLength', '12');
+    typeCode('000000482913');
+    await waitFor(() => expect(api.signInRedeem).toHaveBeenLastCalledWith('r1', 's1', '482913'));
   });
 
   it('with no account on the server, goes straight to the token', async () => {

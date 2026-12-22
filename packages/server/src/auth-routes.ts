@@ -171,6 +171,8 @@ const SignInRedeemBody = z
   })
   .strict();
 
+const SignInCancelBody = z.object({ secret: z.string().min(1) }).strict();
+
 const RevokeBody = z
   .object({
     id: z.string().min(1),
@@ -886,6 +888,26 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const state = signInStore.stateFor(id, secret, now());
       if (state === undefined) return reply.code(404).send({ error: 'unknown sign-in request' });
       return reply.code(200).send({ state });
+    },
+  );
+
+  // POST /api/auth/signin/:id/cancel — the asking device gives up, so a prompt
+  // or code still showing on another device closes.
+  app.post(
+    '/api/auth/signin/:id/cancel',
+    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    async (req, reply) => {
+      const { id } = req.params as { id: string };
+      const parsed = SignInCancelBody.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      if (!signInStore.withdraw(id, parsed.data.secret, now())) {
+        return reply.code(404).send({ error: 'unknown sign-in request' });
+      }
+      deps.logger.info(SIGNIN_LOG_FIELDS(id), 'sign-in cancelled by the asking device');
+      deps.broadcast?.({ type: 'signin.resolved', id, outcome: 'denied' });
+      return reply.code(200).send({ ok: true });
     },
   );
 

@@ -27,10 +27,12 @@ type Step =
   | { kind: 'choose'; title: string }
   | { kind: 'asking' }
   | { kind: 'waiting'; id: string; secret: string }
-  | { kind: 'code'; id: string; secret: string; wrong: boolean }
+  | { kind: 'code'; id: string; secret: string; wrong: boolean; error?: string }
   | { kind: 'token'; title: string };
 
 const POLL_MS = 2000;
+/** Polls in a row that may fail before the screen says Patch can't be reached. */
+const POLL_FAILURES_SHOWN = 3;
 
 function errorOf(e: unknown): string | undefined {
   return e instanceof ApiError && typeof e.body === 'object' && e.body !== null
@@ -89,10 +91,12 @@ export function PairingScreen({
   const followSecret = step.kind === 'waiting' || step.kind === 'code' ? step.secret : null;
   useEffect(() => {
     if (followId === null || followSecret === null) return;
+    let failures = 0;
     const t = setInterval(() => {
       api
         .signInState(followId, followSecret)
         .then((r) => {
+          failures = 0;
           if (r.state === 'approved') {
             setStep((s) =>
               s.kind === 'waiting' && s.id === followId
@@ -103,8 +107,14 @@ export function PairingScreen({
           else if (r.state === 'expired') choose('Request timed out');
         })
         .catch((e: unknown) => {
-          console.error(`Lost the sign-in request: ${(e as Error).message}`);
-          choose('Request timed out');
+          if (e instanceof ApiError && e.status === 404) {
+            choose('Request timed out');
+            return;
+          }
+          // One dropped poll is not the end of a request that is still live.
+          failures += 1;
+          console.error(`Could not check the sign-in request: ${(e as Error).message}`);
+          if (failures >= POLL_FAILURES_SHOWN) choose('Couldn’t reach Patch');
         });
     }, POLL_MS);
     return () => clearInterval(t);
@@ -125,8 +135,10 @@ export function PairingScreen({
       } else if (reason === 'expired' || reason === 'unknown') {
         choose('Request timed out');
       } else {
+        // The request may still be live: stay on the code so typing it again retries.
         console.error(`Could not sign in: ${(e as Error).message}`);
-        choose('Couldn’t reach Patch');
+        setCode('');
+        setStep({ kind: 'code', id, secret, wrong: false, error: 'Couldn’t reach Patch' });
       }
     } finally {
       setRedeeming(false);
@@ -136,8 +148,8 @@ export function PairingScreen({
   function typeCode(value: string): void {
     if (step.kind !== 'code') return;
     setCode(value);
-    if (step.wrong && value.length < CODE_LENGTH) {
-      setStep({ ...step, wrong: false });
+    if ((step.wrong || step.error !== undefined) && value.length < CODE_LENGTH) {
+      setStep({ kind: 'code', id: step.id, secret: step.secret, wrong: false });
     }
     if (value.length === CODE_LENGTH) void redeem(step.id, step.secret, value);
   }
@@ -168,6 +180,12 @@ export function PairingScreen({
         aria-label="Cancel"
         data-testid="signin-cancel"
         onClick={() => {
+          if (step.kind === 'waiting' || step.kind === 'code') {
+            // Tell the server, so the prompt or code on the other device closes too.
+            api.signInCancel(step.id, step.secret).catch((e: unknown) => {
+              console.error(`Could not cancel the sign-in request: ${(e as Error).message}`);
+            });
+          }
           setJwt('');
           choose(first);
         }}
@@ -180,9 +198,11 @@ export function PairingScreen({
     step.kind === 'choose' || step.kind === 'token'
       ? step.title
       : step.kind === 'code'
-        ? step.wrong
-          ? 'Wrong code'
-          : 'Enter the code'
+        ? step.error !== undefined
+          ? step.error
+          : step.wrong
+            ? 'Wrong code'
+            : 'Enter the code'
         : 'Tap Allow on another device';
 
   return (

@@ -1709,10 +1709,16 @@ helper text.
   the ×. Once the request reads `approved` it becomes `Enter the code`: six boxes
   (the same code boxes the approving device shows, `CodeCells`), signing in on
   the sixth digit with no button. A refused code turns the boxes red and the
-  title to `Wrong code`; the next digit starts a new code. A denied, lapsed or
-  locked request comes back to the first step with the title saying so
-  (`Sign-in denied`, `Request timed out`, `Too many wrong codes`); a server that
-  cannot be reached is `Couldn't reach Patch`, and its message is logged.
+  title to `Wrong code`; the next digit, or a pasted code, starts a new code. A
+  denied, lapsed or locked request comes back to the first step with the title
+  saying so (`Sign-in denied`, `Request timed out`, `Too many wrong codes`). A
+  server that cannot be reached is `Couldn't reach Patch`, and its message is
+  logged: when asking, or after three checks of the request fail in a row (one
+  dropped check keeps waiting), it comes back to the first step; when a typed
+  code cannot be sent it stays on the code, emptied, so typing it again retries.
+  × on either step withdraws the request (`POST /api/auth/signin/<id>/cancel`
+  with its secret), so the prompt or code on the other device closes too; a
+  withdrawal that fails is logged.
 - Paste a token is for the very first sign-in of an account that has no
   signed-in device (`patch auth bootstrap`), and is where asking lands when the
   server has no account. Titled `Paste a token`, with the box. A well-formed
