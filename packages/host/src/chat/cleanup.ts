@@ -34,6 +34,12 @@ export class ChatCleanup {
     host.startup.hydratedFromDisk.delete(chatId);
   }
 
+  /** Not at rest (a turn running, starting or owed) or with a watch or wake that will run one. */
+  private inUse(chatId: string): boolean {
+    const { pending } = this.host;
+    return !pending.atRest(chatId) || pending.hasScheduledWork(chatId);
+  }
+
   /**
    * `patch host clean` (spec/02-host.md ## CLI, spec/13 § Subcommands): remove the chats Claude Code
    * has lost — one that captured a session id whose transcript no longer exists, so it can never
@@ -44,7 +50,7 @@ export class ChatCleanup {
     const { host } = this;
     const removed: string[] = [];
     for (const state of host.listAll()) {
-      if (!host.pending.stopped(state.chatId) || !state.sessionId) continue;
+      if (this.inUse(state.chatId) || !state.sessionId) continue;
       const found = host.sessionProbe.hasSession({
         folder: state.folder,
         sessionId: state.sessionId,
@@ -75,7 +81,7 @@ export class ChatCleanup {
     const chats: string[] = [];
     for (const state of all) {
       if (special.has(state.chatId) || state.pinned) continue;
-      if (!host.pending.stopped(state.chatId) || state.lastUpdated > cutoff) continue;
+      if (this.inUse(state.chatId) || state.lastUpdated > cutoff) continue;
       await this.remove(state.chatId);
       chats.push(state.chatId);
     }
@@ -87,7 +93,7 @@ export class ChatCleanup {
     const worktrees = await sweepAgentWorktrees({
       folders: remaining.map((s) => s.folder),
       inUse: remaining
-        .filter((s) => !host.pending.stopped(s.chatId) || s.lastUpdated > wtCutoff)
+        .filter((s) => this.inUse(s.chatId) || s.lastUpdated > wtCutoff)
         .map((s) => s.folder),
       cutoff: wtCutoff,
       logger: host.logger,
