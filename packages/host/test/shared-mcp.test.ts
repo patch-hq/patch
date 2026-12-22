@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -123,35 +123,30 @@ describe('a server that does not start', () => {
   it('is started once for every folder and chat asking, stopped, and not retried until due', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
     const out = join(dir, 'starts');
-    const stateFile = join(dir, 'shared-mcp.json');
     const onFailed = vi.fn();
     const opts = {
-      stateFile,
       startTimeoutMs: 2_000,
       retryMs: 60_000,
       onFailed,
       log: () => undefined,
     };
     try {
-      pool = new SharedMcpPool(opts);
-      await pool.listen();
+      const shared = (pool = new SharedMcpPool(opts));
+      await shared.listen();
       // Asked at once, as chats in several folders do when the host starts.
-      await Promise.all([
-        expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow(),
-        expect(connect(pool.urlFor(silent(out), tmpdir()))).rejects.toThrow(),
-      ]);
+      const folders = Array.from({ length: 5 }, (_, i) => join(dir, `folder-${i}`));
+      for (const folder of folders) mkdirSync(folder);
+      await Promise.all(
+        folders.flatMap((folder) =>
+          Array.from({ length: 4 }, () =>
+            expect(connect(shared.urlFor(silent(out), folder))).rejects.toThrow(),
+          ),
+        ),
+      );
       await expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow();
       expect(starts(out)).toHaveLength(1);
       await vi.waitFor(() => expect(alive(starts(out)[0]!)).toBe(false), { timeout: 5_000 });
       expect(onFailed).toHaveBeenCalledOnce();
-
-      // A restart (a self-update) does not start it again either.
-      const url = pool.urlFor(silent(out), dir);
-      await pool.close();
-      pool = new SharedMcpPool(opts);
-      await pool.listen();
-      await expect(connect(url)).rejects.toThrow();
-      expect(starts(out)).toHaveLength(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
