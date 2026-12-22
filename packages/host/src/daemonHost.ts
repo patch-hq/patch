@@ -103,7 +103,20 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     sdkBackend: routedBackend,
     sdkBackendKind: config.sdkBackend,
     ...(config.sdkBackend === 'real'
-      ? { sharedMcp: new SharedMcpPool({ stateFile: join(config.patchHome, 'shared-mcp.json') }) }
+      ? {
+          sharedMcp: new SharedMcpPool({
+            stateFile: join(config.patchHome, 'shared-mcp.json'),
+            // Told once per run of failures, like a refused credential (`harness.ts`).
+            onFailed: (_name, message) =>
+              d.emit({
+                type: 'notify',
+                chatId: MANAGER_CHAT_ID,
+                message,
+                priority: 'normal',
+                needsYou: true,
+              }),
+          }),
+        }
       : {}),
     // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
