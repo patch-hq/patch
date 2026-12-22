@@ -161,6 +161,17 @@ jobs:
           echo "--- SIGKILLs, sender first (kernel signal_generate; comm-pid is the sender, comm= pid= the target)"; grep -v -E 'comm=(sleep|sh|head|yes) ' /tmp/sigtrace.log | tail -n 80 || true; echo "--- SIGKILLs not sent by a vitest worker"; grep -v -E 'vitest|comm=(sleep|sh|head|yes) ' /tmp/sigtrace.log | tail -n 40 || true
           echo "--- kernel"; (sudo dmesg || sudo journalctl -k --no-pager) 2>&1 | grep -i -E "out of memory|oom|killed process|cgroup" | tail -n 20 || true
 
+  # The system installer's ownership rules, which only hold under a real root.
+  root-install:
+    if: github.repository == 'patch-hq/patch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo env "PATH=$PATH" PATCH_ROOT_INSTALL_TEST=1 node --import ./scripts/test-isolation/register.mjs --test scripts/install-system.test.mjs
+
   # The Patch TV app's own unit tests (apps/tv): bedtime, PIN and update logic.
   tv:
     if: github.repository == 'patch-hq/patch'
@@ -195,7 +206,7 @@ jobs:
   # when the plan and every slice are, and on main the first run too. Reports on
   # forks too, where the plan is skipped, so it is failed rather than absent there.
   tests:
-    needs: [plan, verify, tv, first-run]
+    needs: [plan, verify, tv, first-run, root-install]
     if: always()
     runs-on: ubuntu-latest
     steps:

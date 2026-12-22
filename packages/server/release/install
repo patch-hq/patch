@@ -72,8 +72,40 @@ done
 die() { echo "install: $*" >&2; exit 1; }
 if [ "${SYSTEM}" = 1 ] && [ "$(id -u)" != 0 ]; then die "--system needs root"; fi
 
+# A --system server runs as a user that must not be able to change anything root
+# runs: the home, the releases and the Node are root's, and that user owns only
+# the folders it writes. A server already running carries on through this.
+if [ "${SYSTEM}" = 1 ]; then
+  umask 022
+  RUN_GROUP=$(id -gn "${RUN_USER}")
+  mkdir -p "${HOME_DIR}"
+  HOME_DIR=$(cd "${HOME_DIR}" && pwd -P)
+  [ ! -h "${HOME_DIR}/versions" ] || die "${HOME_DIR}/versions is a link; root will not install through it"
+  mkdir -p "${HOME_DIR}/versions"
+  chown "root:${RUN_GROUP}" "${HOME_DIR}"
+  chmod 750 "${HOME_DIR}"
+  chown -h root:root "${HOME_DIR}/versions"
+  for d in data downloads logs keys .cache .config .local .pki; do
+    if [ ! -e "${HOME_DIR}/$d" ] && [ ! -h "${HOME_DIR}/$d" ]; then mkdir "${HOME_DIR}/$d"; fi
+    chown -R "${RUN_USER}" "${HOME_DIR}/$d"
+  done
+  case "${REL}/" in
+    "${HOME_DIR}"/*) [ -O "${REL}/install" ] || die "${REL} is inside the server's home and is not root's: run install.sh again" ;;
+  esac
+  [ ! -h "${HOME_DIR}/server.env" ] || die "${HOME_DIR}/server.env is a link; root will not write through it"
+  if [ -f "${HOME_DIR}/server.env" ]; then
+    chown "root:${RUN_GROUP}" "${HOME_DIR}/server.env"
+    chmod 640 "${HOME_DIR}/server.env"
+  fi
+fi
+
 # A Node the installer provisioned inside the home wins over whatever is on PATH.
-if [ -x "${HOME_DIR}/node/bin/node" ]; then NODE="${HOME_DIR}/node/bin/node"; else NODE=$(command -v node || true); fi
+# As root, only one root put there is ever run.
+home_node() {
+  [ -x "${HOME_DIR}/node/bin/node" ] || return 1
+  [ "${SYSTEM}" = 0 ] || { [ -O "${HOME_DIR}/node" ] && [ -O "${HOME_DIR}/node/bin/node" ]; }
+}
+if home_node; then NODE="${HOME_DIR}/node/bin/node"; else NODE=$(command -v node || true); fi
 [ -n "${NODE}" ] || die "node is not on PATH — install Node 22.13 or newer"
 # node:sqlite, which the search index uses, is unflagged from Node 22.13.
 [ "$("${NODE}" -p 'const [a, b] = process.versions.node.split(".").map(Number); a > 22 || (a === 22 && b >= 13)')" = true ] \
@@ -101,6 +133,7 @@ if [ ! -f "${ENV_FILE}" ]; then
     sed -i.bak "s|^# PATCH_PUBLIC_URL=\$|PATCH_PUBLIC_URL=${PUBLIC_URL}|" "${ENV_TMP}" && rm -f "${ENV_TMP}.bak"
   fi
   chmod 600 "${ENV_TMP}"
+  if [ "${SYSTEM}" = 1 ]; then chown "root:${RUN_GROUP}" "${ENV_TMP}" && chmod 640 "${ENV_TMP}"; fi
   if ln "${ENV_TMP}" "${ENV_FILE}" 2>/dev/null; then
     echo "Wrote ${ENV_FILE}."
   fi
@@ -112,6 +145,8 @@ if [ -n "${SOCKET}" ]; then
   sed -i.bak '/^#\{0,1\} \{0,1\}PATCH_SOCKET=/d' "${ENV_FILE}" && rm -f "${ENV_FILE}.bak"
   printf 'PATCH_SOCKET=%s\n' "${SOCKET}" >> "${ENV_FILE}"
 fi
+
+if [ "${SYSTEM}" = 1 ]; then chown "root:${RUN_GROUP}" "${ENV_FILE}" && chmod 640 "${ENV_FILE}"; fi
 
 # Never install half a release: `current` must only ever point at a tree the
 # launcher will accept (the same check patch-server makes).
@@ -218,9 +253,6 @@ if [ -f "${PW_CLI}" ]; then
       || echo "WARNING: playwright chromium install failed — pad pictures and thumbnails will not work" >&2
   fi
 fi
-
-# A server that runs as someone else owns its home.
-if [ "${SYSTEM}" = 1 ]; then chown -R "${RUN_USER}" "${HOME_DIR}"; fi
 
 # Run a command line as the user the server runs as.
 as_run_user() {
