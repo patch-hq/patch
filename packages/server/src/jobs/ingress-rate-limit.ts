@@ -18,6 +18,7 @@
 //      account's data dir: that would let an anonymous caller grow it.
 
 import type { FastifyRequest } from 'fastify';
+import { limitKey } from '../edge/index.js';
 import type { Logger } from 'pino';
 
 /** Max inbound hits per job per source IP, per window. */
@@ -52,7 +53,7 @@ export function ingressRateLimit(deps: IngressRateLimitDeps): {
   return {
     max: INGRESS_RATE_LIMIT_MAX,
     timeWindow: INGRESS_RATE_LIMIT_WINDOW,
-    keyGenerator: (req) => `${addressIdOf(req)}|${req.peer.address}`,
+    keyGenerator: (req) => `${addressIdOf(req)}|${limitKey(req.peer)}`,
     errorResponseBuilder: (req, context) => {
       const reason = `rate limited: more than ${INGRESS_RATE_LIMIT_MAX} inbound hits per ${INGRESS_RATE_LIMIT_WINDOW}, retry in ${context.after}`;
       deps.logger.warn(

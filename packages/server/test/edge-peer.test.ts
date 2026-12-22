@@ -110,6 +110,14 @@ describe('the edge on a server', () => {
     expect(codes).toEqual([200, 200, 429, 429]);
   });
 
+  it('a proxied caller using up a limit leaves a program on this machine its own', async () => {
+    const server = await serverWith();
+    const proxied = { remoteAddress: '127.0.0.1', headers: { 'x-forwarded-for': '192.0.2.1' } };
+    for (let i = 0; i < 3; i++) await server.inject({ url: '/who', ...proxied });
+    expect((await server.inject({ url: '/who', ...proxied })).statusCode).toBe(429);
+    expect((await server.inject({ url: '/who', remoteAddress: '127.0.0.1' })).statusCode).toBe(200);
+  });
+
   it('counts each proxied caller separately once the proxy is trusted', async () => {
     const server = await serverWith('x-forwarded-for');
     for (let i = 0; i < 4; i++) {

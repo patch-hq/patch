@@ -5,13 +5,13 @@
 
 import type { FastifyInstance } from 'fastify';
 import rateLimitPlugin from '@fastify/rate-limit';
-import { peerOf, RELAY_MARKER, type Peer, type TrustedProxy } from './peer.js';
+import { limitKey, peerOf, RELAY_MARKER, type Peer, type TrustedProxy } from './peer.js';
 import { refuseOversizedFrames } from './frames.js';
 import { RATE_LIMIT_KEYS, SOCKETS_PER_ADDRESS, UPGRADES_PER_MINUTE } from './limits.js';
 import type { TrustedProxySetting } from './trusted-proxy.js';
 
 export * from './limits.js';
-export { peerIsHere, peerOf, RELAY_MARKER, TRUSTED_PROXIES } from './peer.js';
+export { limitKey, peerIsHere, peerOf, RELAY_MARKER, TRUSTED_PROXIES } from './peer.js';
 export type { Peer, TrustedProxy } from './peer.js';
 export { allowFrames, CLOSE_FRAME_TOO_BIG } from './frames.js';
 export { loadTrustedProxy, type TrustedProxySetting } from './trusted-proxy.js';
@@ -52,18 +52,19 @@ export async function registerEdge(
       );
     }
     if (!req.ws) return;
-    const open = sockets.get(peer.address) ?? 0;
+    const key = limitKey(peer);
+    const open = sockets.get(key) ?? 0;
     if (open >= SOCKETS_PER_ADDRESS) {
       req.log.warn({ address: peer.address, open }, 'edge: refused a socket, address at its cap');
       return reply.code(429).send({
         error: `too many connections: ${peer.address} already holds ${SOCKETS_PER_ADDRESS} open sockets`,
       });
     }
-    sockets.set(peer.address, open + 1);
+    sockets.set(key, open + 1);
     req.raw.socket.once('close', () => {
-      const left = (sockets.get(peer.address) ?? 1) - 1;
-      if (left === 0) sockets.delete(peer.address);
-      else sockets.set(peer.address, left);
+      const left = (sockets.get(key) ?? 1) - 1;
+      if (left === 0) sockets.delete(key);
+      else sockets.set(key, left);
     });
   });
 
@@ -80,6 +81,6 @@ export async function registerEdge(
   await app.register(rateLimitPlugin, {
     global: false,
     cache: RATE_LIMIT_KEYS,
-    keyGenerator: (req) => req.peer.address,
+    keyGenerator: (req) => limitKey(req.peer),
   });
 }
