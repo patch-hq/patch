@@ -562,7 +562,6 @@ async function startHost(
   });
   // Apply persisted harness config (Task 3; spec/14 § Agent behavior) before hydrate.
   harness.apply();
-  void harness.refreshMcpTools();
   daemon.startup.hydrate({ deferWorkUntilReconciled: true });
   // The host owns the folder registry: project roots first, then folders of recent chats.
   folderRegistry = new FolderRegistry({

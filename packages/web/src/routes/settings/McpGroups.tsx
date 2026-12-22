@@ -4,8 +4,9 @@
 // The list is the account's (`harnessMcpServers` in the shared settings, spec/01
 // § Settings): every edit sends the WHOLE list to the server, checked against
 // the wire's own `McpServerList` first so a bad name or a duplicate is refused
-// here, in the wire's words. Hosts report what they read from each server; a
-// host that cannot run one is named, as a problem, and is never a place to edit.
+// here, in the wire's words. Hosts report what they read from each server; why
+// one could not be read is said on its own row, naming the hosts only when
+// another host read it.
 
 import {
   type HostPresence,
@@ -24,13 +25,15 @@ import {
   McpServerList,
   groupsInUse,
   offeredToolGroups,
+  mcpServerProblem,
   mcpServerSummary,
   mcpToolsAcrossHosts,
   voiceToolCount,
   voiceToolCountNote,
   withVoiceToolSwitch,
   type McpServerConfig,
-  type McpServerTools,
+  type McpServerReading,
+  type McpToolInfo,
   errorCopy,
 } from '@patch/wire';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -123,27 +126,15 @@ export function mcpListProblem(list: McpServerConfig[]): string | null {
 const labelled = (hosts: HostPresence[]) =>
   sortHosts(hosts).map((h) => ({ label: hostLabel(h), mcpTools: h.host?.mcpTools }));
 
-/** Only when something is wrong: a host that could not run a server, or skipped one of Claude's own. */
-function HostProblems(): JSX.Element | null {
+/** Entries in a host's Claude Code config that Patch could not load; only when there are some. */
+function SkippedClaudeEntries(): JSX.Element | null {
   const hosts = usePresenceStore((s) => s.hosts);
-  const all = Object.values(hosts);
-  const { problems } = mcpToolsAcrossHosts(labelled(all));
-  const skipped = sortHosts(all).flatMap((h) =>
+  const skipped = sortHosts(Object.values(hosts)).flatMap((h) =>
     (h.host?.unsupportedMcpEntries ?? []).map((u) => ({ host: hostLabel(h), ...u })),
   );
-  if (problems.length === 0 && skipped.length === 0) return null;
+  if (skipped.length === 0) return null;
   return (
     <Group label="Needs attention" testid="mcp-problems">
-      {problems
-        .filter((p, i) => problems.findIndex((q) => q.name === p.name && q.error === p.error) === i)
-        .map((p) => (
-          <Row
-            key={`${p.host}/${p.name}`}
-            title={p.name}
-            sub={p.error}
-            testid={`mcp-problem-${p.name}`}
-          />
-        ))}
       {skipped.map((u) => (
         <Row
           key={`${u.host}/${u.name}`}
@@ -245,7 +236,7 @@ export function McpServersGroup(): JSX.Element {
   const servers = preferences.harnessMcpServers;
   const tokened = usePreferencesStore((s) => s.shared?.secrets.mcpTokens) ?? [];
   const groupsOff = preferences.voiceToolGroupsOff;
-  const { read } = mcpToolsAcrossHosts(labelled(Object.values(hosts)));
+  const readings = mcpToolsAcrossHosts(labelled(Object.values(hosts)));
   const screensOn = useExperimental('experimentalScreens');
 
   /** Validate and send the whole list; returns why it was not sent, or null. */
@@ -268,7 +259,8 @@ export function McpServersGroup(): JSX.Element {
             <ServerEditor
               key={s.name}
               initial={s}
-              tools={read[s.name]}
+              tools={readings[s.name]?.tools}
+              problem={mcpServerProblem(readings[s.name])}
               onCancel={() => setEditing(null)}
               onSave={(next) => {
                 const problem = save(servers.map((x, j) => (j === i ? next : x)));
@@ -294,14 +286,7 @@ export function McpServersGroup(): JSX.Element {
               title={s.name}
               sub={
                 <>
-                  {mcpServerSummary(s, read[s.name]) !== '' ? (
-                    <>
-                      <span data-testid={`mcp-server-${s.name}-summary`}>
-                        {mcpServerSummary(s, read[s.name])}
-                      </span>
-                      {' · '}
-                    </>
-                  ) : null}
+                  <ServerState server={s} reading={readings[s.name]} />
                   <span className="mono">{serverTarget(s)}</span>
                 </>
               }
@@ -356,10 +341,35 @@ export function McpServersGroup(): JSX.Element {
           </button>
         </Row>
         <Note testid="mcp-voice-count">
-          {voiceToolCountNote(voiceToolCount(servers, groupsInUse(groupsOff, screensOn), read))}
+          {voiceToolCountNote(voiceToolCount(servers, groupsInUse(groupsOff, screensOn), readings))}
         </Note>
       </Group>
-      <HostProblems />
+      <SkippedClaudeEntries />
+    </>
+  );
+}
+
+/** What a server's row says before its address: why it cannot be read, else its tools. */
+function ServerState({
+  server,
+  reading,
+}: {
+  server: McpServerConfig;
+  reading: McpServerReading | undefined;
+}): JSX.Element | null {
+  const problem = mcpServerProblem(reading);
+  const summary = mcpServerSummary(server, reading);
+  if (problem === null && summary === '') return null;
+  return (
+    <>
+      {problem !== null ? (
+        <span className="set-error" data-testid={`mcp-server-${server.name}-problem`}>
+          {problem}
+        </span>
+      ) : (
+        <span data-testid={`mcp-server-${server.name}-summary`}>{summary}</span>
+      )}
+      {' · '}
     </>
   );
 }
@@ -469,13 +479,16 @@ type Transport = 'command' | 'url';
 function ServerEditor({
   initial,
   tools,
+  problem: readProblem = null,
   onSave,
   onCancel,
   onRemove,
 }: {
   initial: McpServerConfig;
   /** What a host last read from this server. */
-  tools: McpServerTools | undefined;
+  tools: McpToolInfo[] | undefined;
+  /** Why some host could not read it. */
+  problem?: string | null;
   /** Returns the reason it was not saved, or null. */
   onSave: (next: McpServerConfig) => string | null;
   onCancel: () => void;
@@ -593,10 +606,15 @@ function ServerEditor({
           </label>
         </>
       )}
-      {tools !== undefined && 'tools' in tools && tools.tools.length > 0 ? (
+      {readProblem !== null ? (
+        <p className="set-error" data-testid="mcp-editor-read-problem">
+          {readProblem}
+        </p>
+      ) : null}
+      {tools !== undefined && tools.length > 0 ? (
         <div className="set-field" data-testid="mcp-editor-tools">
           <span className="set-row-title">Tools for the voice</span>
-          {tools.tools.map((t) => (
+          {tools.map((t) => (
             <Row key={t.name} title={t.name} sub={t.description} testid={`mcp-tool-${t.name}`}>
               <Toggle
                 checked={!voiceOff.includes(t.name)}

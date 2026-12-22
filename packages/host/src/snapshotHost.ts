@@ -71,6 +71,7 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
   const { webBotAuth, setDefaultModel, specialThreads, harness, voice } = d;
   let endpointKeys: Record<string, string> | undefined;
   let cleanupRan = false;
+  let mcpCredentialsHeld: string | undefined;
   let voiceGapsLogged = false;
 
   /** Apply one `settings.snapshot`: each part on its own, failures named in the returned error. */
@@ -202,6 +203,12 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
     await part('MCP sign-ins', () => {
       setMcpOAuthCredentials(snapshot.secrets.mcpOAuth ?? {});
       setMcpTokens(snapshot.secrets.mcpTokens ?? {});
+      // Servers are first read once their credentials are known, and again whenever those change.
+      const held = JSON.stringify([snapshot.secrets.mcpOAuth, snapshot.secrets.mcpTokens]);
+      if (held !== mcpCredentialsHeld) {
+        mcpCredentialsHeld = held;
+        void harness.refreshMcpTools();
+      }
     });
     await part('ACP accounts', () => {
       if (acpAccounts.apply(snapshot.secrets.acp ?? [])) d.onAcpChange();
