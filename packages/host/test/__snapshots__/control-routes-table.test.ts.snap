@@ -5,6 +5,7 @@ exports[`control route table > a wired host answers every route the same way 1`]
   "DELETE /internal/jobs/j1": {
     "body": {
       "error": "job_not_found",
+      "message": "job not found: j1",
     },
     "status": 404,
   },
@@ -104,16 +105,17 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/diag/link": {
     "body": {
-      "connected": true,
+      "error": "host_only",
+      "message": "GET /internal/diag/link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
     },
-    "status": 200,
+    "status": 403,
   },
   "GET /internal/diag/resume/x": {
     "body": {
-      "error": "no_query_run",
-      "message": "no query has run for this chat",
+      "error": "agents_control_chats_off",
+      "message": "GET /internal/diag/resume/:id on chat x, which this chat did not start and which did not start it, needs a person to turn on Settings → Agent → Let agents reach other chats, folders and computers on a Patch surface. An agent cannot turn it on.",
     },
-    "status": 404,
+    "status": 403,
   },
   "GET /internal/files/c1": {
     "body": {
@@ -150,9 +152,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/jobs/j1/runs": {
     "body": {
-      "runs": [],
+      "error": "job_not_found",
+      "message": "job not found: j1",
     },
-    "status": 200,
+    "status": 404,
   },
   "GET /internal/jobs/j1/runs?limit=abc": {
     "body": {
@@ -163,9 +166,10 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "GET /internal/jobs/j1/webhooks": {
     "body": {
-      "webhooks": [],
+      "error": "job_not_found",
+      "message": "job not found: j1",
     },
-    "status": 200,
+    "status": 404,
   },
   "GET /internal/peek/x": {
     "body": {
@@ -760,15 +764,17 @@ exports[`control route table > a wired host answers every route the same way 1`]
   },
   "POST /internal/diag/drop-link empty": {
     "body": {
-      "dropped": true,
+      "error": "host_only",
+      "message": "POST /internal/diag/drop-link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
     },
-    "status": 200,
+    "status": 403,
   },
   "POST /internal/diag/drop-link junk": {
     "body": {
-      "dropped": true,
+      "error": "host_only",
+      "message": "POST /internal/diag/drop-link is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.",
     },
-    "status": 200,
+    "status": 403,
   },
   "POST /internal/diag/flood-buffer empty": {
     "body": {
@@ -2298,8 +2304,8 @@ exports[`control route table > a wired host answers the routes with real handler
     "status": 404,
   },
   "22 POST /internal/spawn": {
-    "body": "{"chatId":"<id>","host":"d1"}",
-    "status": 200,
+    "body": "{"error":"start_exceeds_parent","message":"patch_spawn: a chat cannot start a hidden chat; what it starts is shown to the person."}",
+    "status": 403,
   },
   "23 POST /internal/spawn": {
     "body": "{"chatId":"<id>","host":"d1"}",
