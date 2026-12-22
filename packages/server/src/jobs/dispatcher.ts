@@ -52,6 +52,7 @@
 //   - Mustache reference to a missing payload key → empty string (this is
 //     mustache's standard behaviour). Logged at debug.
 
+import { needsRestrictingHost, RESTRICTING_PROTOCOL, withGrant } from './outside-access.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FireDir } from './fire-dir.js';
@@ -1775,6 +1776,18 @@ export class JobDispatcher {
    * messages rather than working chats.
    */
   private send(entry: PendingEntry, opts?: { takeSlot?: boolean; isRetry?: boolean }): void {
+    if (entry.event.type === 'chat.input' || entry.event.type === 'chat.spawn_request') {
+      const granted = this.jobs?.get(entry.jobId)?.outsideAccess !== undefined;
+      entry.event = withGrant(entry.event, granted);
+      if (
+        needsRestrictingHost(entry.event) &&
+        entry.hostId !== null &&
+        this.hostLink.protocolOf(entry.hostId) < RESTRICTING_PROTOCOL
+      ) {
+        this.refuseOldHost(entry);
+        return;
+      }
+    }
     // A job's model belongs to the job: editing it must reach the durable
     // chats it already owns, not only the next one it creates (spec/08 ##
     // Action). The switch rides ahead of the input so the input's turn runs
@@ -1825,6 +1838,28 @@ export class JobDispatcher {
       entry.event.type === 'job.exec_request'
         ? entry.event.timeoutMs + this.ackTimeoutMs
         : undefined,
+    );
+  }
+
+  /** An older host would run it unrestricted, so it is not sent. */
+  private refuseOldHost(entry: PendingEntry): void {
+    const error = `host ${entry.hostId} is too old to restrict a run started by outside content: update it, or give the job full access`;
+    this.logs.appendRun({
+      ts: this.nowMs(),
+      jobId: entry.jobId,
+      status: 'dispatch-error',
+      trigger: entry.trigger,
+      payloadDigest: entry.payloadDigest,
+      error,
+      action: {
+        type: entry.actionType,
+        ...(entry.hostId !== null ? { hostId: entry.hostId } : {}),
+        ...(entry.folder !== undefined ? { folder: entry.folder } : {}),
+      },
+    });
+    this.logger.error(
+      { jobId: entry.jobId, fireId: entry.fireId, err: error },
+      'jobs: refused a fire',
     );
   }
 
@@ -2207,7 +2242,9 @@ export class JobDispatcher {
         hostId: action.hostId,
         folder: action.folder,
         chatId,
-        ...(rendered ? { prompt: rendered, source } : {}),
+        ...(rendered ? { prompt: rendered } : {}),
+        // A goal or loop starts turns with no prompt, and the host still has to know where this came from.
+        ...(rendered || mark ? { source } : {}),
         localId,
         // spec/08 § Action. The job's own model where it names one, otherwise
         // the ACCOUNT's `defaultModel` — never left off. Omitting the field
@@ -2318,7 +2355,8 @@ export class JobDispatcher {
           hostId: action.hostId,
           folder: action.folder,
           chatId,
-          ...(rendered ? { prompt: rendered, source } : {}),
+          ...(rendered ? { prompt: rendered } : {}),
+          ...(rendered || mark ? { source } : {}),
           localId,
           // Only on this branch: the model is fixed when the durable chat is
           // created, and every later fire is a plain `chat.input` into it.

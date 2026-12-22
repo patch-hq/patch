@@ -255,6 +255,7 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   // from other apps" prompt, blamed on the host. Off, `op` fails fast (service
   // account tokens, which need no desktop app, are unaffected).
   env['OP_BIOMETRIC_UNLOCK_ENABLED'] = 'false';
+  if (opts.repoPlugin !== undefined) env['CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD'] = '1';
   // The chat's own shell commands learn which chat they are in (e.g. `pad
   // publish` sends the user's edits back here). Only this run's id: never one
   // inherited from whatever launched the host.

@@ -5,6 +5,8 @@
 // An input for a host that is away is held in the outbox and sent when it is back; one the host
 // does not answer is sent again. Nothing is dropped without being said.
 
+import type { WireEvent } from '@patch/wire';
+import { needsRestrictingHost, RESTRICTING_PROTOCOL, withGrant } from '../outside-access.js';
 import { randomBytes } from 'node:crypto';
 import { ulid } from 'ulid';
 import type { Logger } from 'pino';
@@ -24,6 +26,8 @@ export interface SubscriptionDeliveryOptions {
   /** The host a chat lives on; null when the registry does not know the chat. */
   chatHost: (chatId: string) => Promise<string | null>;
   timeZone: () => string;
+  /** Whether a person gave the subscription full access. */
+  granted: (subscriptionId: string) => boolean;
   nowMs?: () => number;
   ackTimeoutMs?: number;
 }
@@ -121,7 +125,17 @@ export class SubscriptionDelivery {
   }
 
   private transmit(entry: OutEntry): boolean {
-    const sent = this.o.hostLink.sendTo(entry.hostId as string, SURFACE_ID, entry.event);
+    const hostId = entry.hostId as string;
+    const event = withGrant(entry.event as WireEvent, this.o.granted(entry.jobId));
+    // Held until the host is updated, or a person gives the subscription full access.
+    if (needsRestrictingHost(event) && this.o.hostLink.protocolOf(hostId) < RESTRICTING_PROTOCOL) {
+      this.o.logger.warn(
+        { subscription: entry.jobId, hostId },
+        'webhook: the host is too old to restrict this run, holding it',
+      );
+      return false;
+    }
+    const sent = this.o.hostLink.sendTo(hostId, SURFACE_ID, event);
     if (sent) this.outbox.await(entry);
     return sent;
   }

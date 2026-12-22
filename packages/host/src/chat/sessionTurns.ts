@@ -22,7 +22,7 @@ import {
   type CloseReason,
   type SessionObserver,
 } from '../session/ChatSession.js';
-import { Ledger, ledgerPath, type LedgerEntry } from '../session/ledger.js';
+import { isRestrictedEntry, Ledger, ledgerPath, type LedgerEntry } from '../session/ledger.js';
 import { SessionRegistry } from '../session/registry.js';
 import { recordedUserContent } from '../history.js';
 import { inspectTurn, retireTurn, turnDirFor } from '../durableTurn.js';
@@ -499,7 +499,7 @@ export class SessionTurns {
         this.host,
         turns.runner!.request(),
         this.processBranch(chatId, branchId, turns.side),
-        { uuid: '', fork: undefined },
+        { uuid: '', fork: undefined, restricted: session.startedEntries().some(isRestrictedEntry) },
         new AbortController(),
         undefined,
         survivorId,
@@ -621,7 +621,7 @@ export class SessionTurns {
           host,
           turns.runner!.request(),
           this.processBranch(chatId, branchId, turns.side),
-          { uuid: first!.uuid, fork: first!.turn.fork },
+          { uuid: first!.uuid, fork: first!.turn.fork, restricted: isRestrictedEntry(first!) },
           abort,
           go.accountId,
         );
@@ -630,11 +630,16 @@ export class SessionTurns {
         turns.accessToken = started.accessToken;
         return started;
       },
-      wantedLive: () => {
+      wantedLive: (entry) => {
         const state = host.chatState.require(chatId);
         return {
           ...(state.model !== undefined ? { model: state.model } : {}),
-          permissionMode: host.permissionMode.forTurn(chatId, state.model, turns.accessToken),
+          permissionMode: host.permissionMode.forTurn(
+            chatId,
+            state.model,
+            turns.accessToken,
+            isRestrictedEntry(entry),
+          ),
         };
       },
       wantedSpec: (entry) =>
@@ -680,7 +685,10 @@ export class SessionTurns {
     return {
       started: (entry) => this.started(chatId, turns, entry),
       output: (output) => this.output(chatId, turns, (output as ClaudeOutput).envelopes),
-      settle: () => this.settle(chatId, turns),
+      settle: () => {
+        this.host.permissionMode.turnSettled(chatId);
+        return this.settle(chatId, turns);
+      },
       died: async (entries, exit) => {
         // What the agent had begun is carried on by a new process. A turn it opened itself had no message to
         // carry on: with its process gone it has said all it will, so it ends, and the chat is at rest.

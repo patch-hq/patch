@@ -11,7 +11,12 @@ import { AddressStore, type NewAddress } from './webhook/addresses.js';
 import type { Delivery } from './webhook/deliveries.js';
 import { GroupStore } from './webhook/groups.js';
 import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
-import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
+import type {
+  OutsideAccess,
+  WebhookAddressPatch,
+  WebhookAddressView,
+  WebhookGroupView,
+} from '@patch/wire/jobs';
 import {
   closeSync,
   existsSync,
@@ -314,10 +319,11 @@ export class JobStore implements JobsInterface {
     return job;
   }
 
-  patch(id: string, body: JobPatchBody): Job {
+  patch(id: string, body: JobPatchBody, by = { person: false }): Job {
     const before = this.cache.get(id);
     const { job: next, apply } = this.merge(id, body);
     apply();
+    if (before && !by.person && runsDifferently(before, next)) delete next.outsideAccess;
     this.writeAtomic(next);
     this.cache.set(id, next);
     if (before) this.dropIfUnused(addressOf(before));
@@ -578,15 +584,56 @@ export class JobStore implements JobsInterface {
     return sub;
   }
 
-  resubscribe(sub: Subscription, change: { filter?: string; line?: string }): Subscription {
+  resubscribe(
+    sub: Subscription,
+    change: { filter?: string; line?: string },
+    by = { person: false },
+  ): Subscription {
     if (change.filter !== undefined) assertValidJobBody({ filter: change.filter });
     const next = {
       ...sub,
       ...(change.filter !== undefined ? { filter: change.filter } : {}),
       ...(change.line !== undefined ? { line: change.line } : {}),
     };
+    if (!by.person && (next.filter !== sub.filter || next.line !== sub.line)) {
+      delete next.outsideAccess;
+    }
     this.subscriptions.put(next);
     return next;
+  }
+
+  /** A person's grant or revocation, for a job or a subscription. False when there is neither. */
+  setOutsideAccess(id: string, access: OutsideAccess | null): boolean {
+    const subscription = this.subscriptions.get(id);
+    if (subscription) {
+      const { outsideAccess: _was, ...rest } = subscription;
+      this.subscriptions.put(access ? { ...rest, outsideAccess: access } : rest);
+      return true;
+    }
+    const job = this.cache.get(id);
+    if (!job) return false;
+    const { outsideAccess: _was, ...rest } = job;
+    const next: Job = access ? { ...rest, outsideAccess: access } : rest;
+    this.writeAtomic(next);
+    this.cache.set(id, next);
+    this.emit({ type: 'updated', job: next });
+    return true;
+  }
+
+  /**
+   * Once, at the update that began restricting: every webhook job, subscription and watch that
+   * exists keeps what it could do. The marker stops anything made later being granted.
+   */
+  grantAtUpgrade(dataDir: string): void {
+    const marker = join(dataDir, 'outside-access-upgrade');
+    if (existsSync(marker)) return;
+    const jobs = this.list().filter(
+      (j) => j.trigger.type === 'webhook' && j.action.type !== 'script',
+    );
+    for (const { id } of [...jobs, ...this.subscriptions.list()]) {
+      this.setOutsideAccess(id, 'upgrade');
+    }
+    writeFileSync(marker, `${new Date(this.nowMs()).toISOString()}\n`, 'utf8');
   }
 
   /** Ends a subscription; an address made for it goes too, unless it was made on its own. */
@@ -836,4 +883,10 @@ export class JobStore implements JobsInterface {
       this.watcher = null;
     }
   }
+}
+
+/** Whether an edit changes what a fire runs, or what reaches it. */
+function runsDifferently(before: Job, after: Job): boolean {
+  const what = (j: Job): string => JSON.stringify([j.action, j.trigger, j.filter, j.gate ?? null]);
+  return what(before) !== what(after);
 }

@@ -3,6 +3,7 @@
 // the chat access list and a chat's pending subscription. The user's own
 // surfaces call these; a chat's tools reach the same service through the host.
 
+import { PERSONS_APP } from '../outside-access.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import {
@@ -33,12 +34,6 @@ const STATUS: Record<WebhookServiceError['code'], number> = {
   forbidden: 403,
   conflict: 409,
 };
-
-/**
- * The surfaces only a person drives. A terminal's credential is the one an
- * agent's CLI calls with, so it is not one of them.
- */
-const PERSONS_APP: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', 'screen']);
 
 /** The service's refusals as the status they mean; anything else is a bug and is thrown. */
 function send(reply: FastifyReply, run: () => unknown): unknown {
@@ -239,6 +234,7 @@ export function registerWebhookManagementRoutes(
         subscriptions: deps.jobs.subscriptions.list().map((s) => ({
           ...service.viewSubscription(s),
           chatId: s.chatId,
+          ...(s.outsideAccess !== undefined ? { outsideAccess: s.outsideAccess } : {}),
           ...(s.expiresAt !== undefined ? { expiresAt: s.expiresAt } : {}),
         })),
       })),

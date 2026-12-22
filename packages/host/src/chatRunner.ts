@@ -395,9 +395,9 @@ export class Daemon implements ChatContext {
   }
 
   /** What the next turn starts with besides the chat's own settings: the host's extra MCP servers, shared or remote. */
-  extraMcpServers(folder: string): Promise<ExtraMcpServer[]> {
+  extraMcpServers(folder: string, from = { repo: true }): Promise<ExtraMcpServer[]> {
     return this.shareMcp(
-      [...this.opts.discoverMcpServers(folder), ...(this.harnessConfig.mcpServers ?? [])],
+      [...this.opts.discoverMcpServers(folder, from), ...(this.harnessConfig.mcpServers ?? [])],
       folder,
     );
   }

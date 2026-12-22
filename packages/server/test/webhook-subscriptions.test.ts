@@ -126,6 +126,7 @@ describe('delivering to a subscribed chat', () => {
   function setup(chatHost: string | null = 'd1') {
     const link = new InProcessHostLink();
     const delivery = new SubscriptionDelivery({
+      granted: () => false,
       dir: join(dir, 'outbox'),
       hostLink: link,
       logger,

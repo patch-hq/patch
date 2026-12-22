@@ -101,11 +101,11 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
       : {}),
     // Whether a chat's provider session can still be resumed, asked of its provider.
     sessionStoreRoot: config.claudeProjectsRoot,
-    discoverMcpServers: (folder) => {
+    discoverMcpServers: (folder, from) => {
       for (const u of unsupportedClaudeMcpEntries(folder)) {
         logger.warn({ server: u.name, reason: u.reason }, 'Claude MCP entry not loaded by Patch');
       }
-      return discoverClaudeMcpServers(folder);
+      return discoverClaudeMcpServers(folder, undefined, from?.repo);
     },
     sessionProbe: (() => {
       const probes: Record<ProviderId, SessionProbe> = {

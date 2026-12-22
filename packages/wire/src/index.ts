@@ -17,10 +17,11 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
  * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
  * ordinary chat that names its parent (`subagentOf`); the server states who sent a message a
- * person did not type (`chat.input.source` kind `chat`, `fromApp`). A peer below the minimum is
+ * person did not type (`chat.input.source` kind `chat`, `fromApp`); a host restricts a webhook's run
+ * unless its `job` source says `access` (21). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 20;
+export const WIRE_PROTOCOL_VERSION = 21;
 export const MIN_HOST_PROTOCOL = 19;
 export const MIN_SERVER_PROTOCOL = 19;
 /**

@@ -118,6 +118,8 @@ function collectServers(mcpServers: unknown): Map<string, McpServerConfig> {
 export function discoverClaudeMcpServers(
   folder: string,
   home: string = homedir(),
+  /** False leaves out what the folder itself supplies (`.mcp.json`). */
+  repo = true,
 ): McpServerConfig[] {
   const merged = new Map<string, McpServerConfig>();
 
@@ -139,7 +141,7 @@ export function discoverClaudeMcpServers(
       ? projectObj.enabledMcpjsonServers.filter((n): n is string => typeof n === 'string')
       : [],
   );
-  if (trusted.size > 0) {
+  if (repo && trusted.size > 0) {
     const mcpJson = readJsonFile(join(folder, '.mcp.json'));
     for (const [name, server] of collectServers(
       isRecord(mcpJson) ? mcpJson.mcpServers : undefined,

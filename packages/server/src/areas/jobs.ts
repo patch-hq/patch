@@ -51,6 +51,7 @@ export function openJobStore(
     // Tests pass a registry rather than a data dir and must not accumulate fs watchers.
     watch: opts.jobsWatch ?? opts.dataDir !== undefined,
   });
+  store.grantAtUpgrade(core.accountDir);
   app.addHook('onClose', async () => store.close());
   return store;
 }
@@ -215,6 +216,7 @@ export function buildJobsArea(
     registry,
     jobs: legacyJobs,
     addresses: jobs,
+    setOutsideAccess: (id, access) => jobs.setOutsideAccess(id, access),
     roster: core.store.roster,
     jobLogs,
     jobAlerts,
@@ -280,6 +282,7 @@ export function buildJobsArea(
     logger: log.child({ component: 'subscription-delivery' }),
     chatHost: async (chatId) => (await chatState.open(chatId))?.hostId ?? null,
     timeZone: () => accountZone(settings.current()),
+    granted: (id) => jobs.subscriptions.get(id)?.outsideAccess !== undefined,
   });
   registerWebhookRoutes(app, {
     jobs,

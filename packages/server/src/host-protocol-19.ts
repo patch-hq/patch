@@ -2,6 +2,7 @@
 // source and both writes and reads who sent a cross-chat message in its text. All of it goes when
 // MIN_HOST_PROTOCOL reaches 20.
 
+import { RESTRICTING_PROTOCOL } from './jobs/outside-access.js';
 import type { ChatSender, WireEvent } from '@patch/wire';
 
 /** The first protocol on which a host reads a `chat` or `mcp-app` source and sends a message bare. */
@@ -20,6 +21,16 @@ function tagged(sender: ChatSender, message: string): string {
  * cross-chat message only from the text, so the sender the server verified is written there.
  */
 export function readableByHost(event: WireEvent, protocol: number): WireEvent {
+  if (
+    protocol < RESTRICTING_PROTOCOL &&
+    (event.type === 'chat.input' || event.type === 'chat.spawn_request') &&
+    event.source?.kind === 'job' &&
+    event.source.access !== undefined
+  ) {
+    // Its strict schema would refuse the field; it gives full access anyway.
+    const { access: _access, ...source } = event.source;
+    return readableByHost({ ...event, source }, protocol);
+  }
   if (protocol >= TYPED_SENDER_PROTOCOL) return event;
   if (event.type === 'patch.send_to' && event.source !== undefined) {
     const { source, ...readable } = event;

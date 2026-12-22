@@ -70,6 +70,8 @@ export interface HostLink {
   onlineHostIds(): string[];
   /** Is this host's link live? */
   isOnline(hostId: string): boolean;
+  /** The wire protocol the host said when it last connected. */
+  protocolOf(hostId: string): number;
   /**
    * Send an event to ONE named host. An inbox event (`isInboxEvent`) is written
    * to the server's disk first and throws if that fails; any other event is sent
@@ -279,6 +281,10 @@ export class InboundHostLink implements HostLink {
 
   onlineHostIds(): string[] {
     return [...this.hosts.entries()].filter(([, l]) => l.status === 'online').map(([id]) => id);
+  }
+
+  protocolOf(hostId: string): number {
+    return this.linkFor(hostId).protocol;
   }
 
   isOnline(hostId: string): boolean {

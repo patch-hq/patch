@@ -4711,6 +4711,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
        * `event` (`markWebhookText`). The host says what it means and records the message without it.
        */
       mark: z.string().min(1).optional(),
+      /** A person gave this job or subscription full access. Absent on a marked fire: the run is restricted. */
+      access: z.literal('full').optional(),
     })
     .strict(),
   /**

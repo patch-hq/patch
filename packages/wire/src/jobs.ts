@@ -795,8 +795,16 @@ export const Queueing = z.discriminatedUnion('mode', [
 ]);
 export type Queueing = z.infer<typeof Queueing>;
 
+/**
+ * A person's grant of full access to what outside content starts: given by them, or kept from
+ * before runs were restricted. Absent: restricted.
+ */
+export const OutsideAccess = z.enum(['granted', 'upgrade']);
+export type OutsideAccess = z.infer<typeof OutsideAccess>;
+
 export const Job = z
   .object({
+    outsideAccess: OutsideAccess.optional(),
     id: z.string().min(1),
     name: z.string().min(1),
     enabled: z.boolean(),
@@ -1141,7 +1149,8 @@ export interface JobsInterface {
   list(): Job[];
   get(id: string): Job | null;
   create(body: JobCreateBody): Job;
-  patch(id: string, body: JobPatchBody): Job;
+  /** `person`: a person on a surface made the change. Anyone else's edit of what runs drops the grant. */
+  patch(id: string, body: JobPatchBody, by?: { person: boolean }): Job;
   delete(id: string): boolean;
   enable(id: string): Job;
   disable(id: string): Job;

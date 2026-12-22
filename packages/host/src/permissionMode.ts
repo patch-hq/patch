@@ -12,6 +12,7 @@ import { harnessModesInclude } from './harnesses.js';
 import type { ChatPart } from './chat/context.js';
 import { setLiveRunPermissionMode } from './providers/claude/permissions.js';
 import type { SdkPermissionMode } from './chatState.js';
+import { restriction } from './chat/restriction.js';
 
 /**
  * The mode ids ARE the words shown, everywhere the choice is offered, because
@@ -36,6 +37,8 @@ export type PermissionModeHost = ChatPart<never, 'permissionModeDefault'>;
 export class ChatPermissionMode {
   private hostDefault: SdkPermissionMode;
   private readonly announcedDegrades = new Set<string>();
+  /** Chats whose turn in hand is a restricted one. */
+  private readonly restricted = new Set<string>();
 
   constructor(private readonly host: PermissionModeHost) {
     this.hostDefault = host.opts.permissionModeDefault ?? 'auto';
@@ -48,6 +51,20 @@ export class ChatPermissionMode {
       throw new Error(`chat ${chatId} carries no permission mode`);
     }
     return state.permissionMode;
+  }
+
+  /** The chat's mode, held to the restriction while a restricted turn runs. */
+  running(chatId: string): SdkPermissionMode {
+    const mode = this.of(chatId);
+    return this.restricted.has(chatId) ? restriction(mode).permissionMode : mode;
+  }
+
+  inRestrictedTurn(chatId: string): boolean {
+    return this.restricted.has(chatId);
+  }
+
+  turnSettled(chatId: string): void {
+    this.restricted.delete(chatId);
   }
 
   /** The host-wide default currently in force. */
@@ -73,7 +90,7 @@ export class ChatPermissionMode {
   set(chatId: string, mode: SdkPermissionMode): void {
     const previous = this.host.chatState.require(chatId).permissionMode;
     this.apply(chatId, mode);
-    void setLiveRunPermissionMode(chatId, mode).catch((err: unknown) =>
+    void setLiveRunPermissionMode(chatId, this.running(chatId)).catch((err: unknown) =>
       this.host.events.backgroundFailure(
         chatId,
         'could not move the running turn to the new permission mode',
@@ -98,8 +115,15 @@ export class ChatPermissionMode {
    * the degrade patch's own decision, announced once in the chat. `auto` is also a classifier billed
    * per call, so it is not run on an API-key account on its own.
    */
-  forTurn(chatId: string, model: string | undefined, accessToken: string): SdkPermissionMode {
-    const configured = this.of(chatId);
+  forTurn(
+    chatId: string,
+    model: string | undefined,
+    accessToken: string,
+    restricted = false,
+  ): SdkPermissionMode {
+    if (restricted) this.restricted.add(chatId);
+    else this.restricted.delete(chatId);
+    const configured = this.running(chatId);
     const resolved =
       model === undefined ? { mode: configured } : resolvePermissionModeForModel(configured, model);
     if (resolved.mode === 'auto' && isAnthropicApiKey(accessToken)) {

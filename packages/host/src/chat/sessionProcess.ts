@@ -71,7 +71,7 @@ export async function startProcess(
   host: ProcessHost,
   req: RunRequest,
   branch: ProcessBranch,
-  first: { uuid: string; fork: LedgerEntry['turn']['fork'] },
+  first: { uuid: string; fork: LedgerEntry['turn']['fork']; restricted: boolean },
   abort: AbortController,
   accountId: string | undefined,
   survivorId?: string,
@@ -115,7 +115,12 @@ export async function startProcess(
       captured = input;
     },
   };
-  const permissionMode = host.permissionMode.forTurn(chatId, state.model, oauth.accessToken);
+  const permissionMode = host.permissionMode.forTurn(
+    chatId,
+    state.model,
+    oauth.accessToken,
+    first.restricted,
+  );
   const opts: SdkRunOptions = await buildSdkOptions(host, subject, {
     state,
     oauth,

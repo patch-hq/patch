@@ -24,6 +24,8 @@ import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from '../host-addressing.js'
 import { ADDRESS_ID_REGEX, type AddressBook } from './webhook/addresses.js';
 import { WebhookAddressPatch } from '@patch/wire/jobs';
 import { JobCreateBody, JobPatchBody, jobFires, type JobsInterface } from './types.js';
+import type { OutsideAccess } from '@patch/wire/jobs';
+import { PERSONS_APP } from './outside-access.js';
 import { JobLogs } from './logs.js';
 import { JOB_ID_REGEX, JOB_LOG_MAX_LIMIT } from './logs.js';
 import type { JobAlerts } from './alerts.js';
@@ -33,12 +35,19 @@ import { authed } from '../http/authed.js';
 
 const { RRule } = rrulePkg;
 
+const needsPersonBody = (action: string): { error: 'needs_person'; message: string } => ({
+  error: 'needs_person',
+  message: `${action} needs a person in the app: a terminal, a host or an agent cannot do this`,
+});
+
 export interface JobRoutesDeps {
   logger: Logger;
   registry: Registry;
   jobs: JobsInterface;
   /** The addresses webhook jobs listen on; absent in wiring with no job store. */
   addresses?: AddressBook;
+  /** Grants or revokes full access for a job or subscription; false when there is none. */
+  setOutsideAccess?: (id: string, access: OutsideAccess | null) => boolean;
   /** Used to validate `action.message.chatId` at create/patch time (DX-M3). */
   roster: Roster;
   /** Used by /api/jobs/:id/runs and /webhooks (DX-M4). */
@@ -297,7 +306,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   app.patch(
     '/api/jobs/:id',
     rl,
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
       if (!deps.jobs.get(req.params.id)) {
         return reply.code(404).send({ error: 'job not found' });
       }
@@ -311,7 +320,9 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       }
       let job;
       try {
-        job = deps.jobs.patch(req.params.id, parsed.data);
+        job = deps.jobs.patch(req.params.id, parsed.data, {
+          person: PERSONS_APP.has(auth.surfaceKind),
+        });
       } catch (err) {
         if (err instanceof JobValidationError) {
           return reply.code(400).send({
@@ -371,7 +382,7 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
   app.post(
     '/api/jobs/:id/run',
     rl,
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply) => {
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
       const saved = deps.jobs.get(req.params.id);
       if (!saved) return reply.code(404).send({ error: 'job not found' });
       // Optional `{ draft }`: a patch body fired in place of the saved job,
@@ -379,6 +390,12 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
       let job = saved;
       const rawBody = req.body as { draft?: unknown } | undefined | null;
       if (rawBody && rawBody.draft !== undefined) {
+        // The draft would run under the saved job's grant, which only a person's words may.
+        if (saved.outsideAccess !== undefined && !PERSONS_APP.has(auth.surfaceKind)) {
+          return reply
+            .code(403)
+            .send(needsPersonBody(`POST /api/jobs/${saved.id}/run with a draft`));
+        }
         const parsed = JobPatchBody.safeParse(rawBody.draft);
         if (!parsed.success) {
           return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -422,6 +439,24 @@ export function registerJobRoutes(app: FastifyInstance, deps: JobRoutesDeps): vo
         );
         return reply.code(502).send({ error: 'dispatch failed', message: (err as Error).message });
       }
+    }),
+  );
+
+  app.put(
+    '/api/jobs/:id/outside-access',
+    rl,
+    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+      if (!PERSONS_APP.has(auth.surfaceKind)) {
+        return reply.code(403).send(needsPersonBody('PUT /api/jobs/:id/outside-access'));
+      }
+      const parsed = z.object({ full: z.boolean() }).strict().safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      if (!deps.setOutsideAccess?.(req.params.id, parsed.data.full ? 'granted' : null)) {
+        return reply.code(404).send({ error: 'job not found' });
+      }
+      return reply.code(200).send({ full: parsed.data.full });
     }),
   );
 

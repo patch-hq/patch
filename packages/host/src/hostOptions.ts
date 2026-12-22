@@ -161,7 +161,7 @@ export interface HostOptions {
    * none, so a suite's result never depends on the ambient config of whatever
    * host runs it.
    */
-  discoverMcpServers?: (folder: string) => McpServerConfig[];
+  discoverMcpServers?: (folder: string, from?: { repo: boolean }) => McpServerConfig[];
   /**
    * Shares each MCP server across chats instead of starting one per chat
    * (`sharedMcp.ts`). Defaults to a pool on a real backend; absent on a mock

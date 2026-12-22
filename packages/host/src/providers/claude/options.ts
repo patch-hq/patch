@@ -17,6 +17,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 
 import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
+import { REPO_PLUGIN } from '../../chat/repoConfig.js';
 
 import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
@@ -330,6 +331,22 @@ export function systemPromptOption(opts: SdkRunOptions): { systemPrompt?: SdkSys
   return { systemPrompt: { type: 'preset', preset: 'claude_code', append: toolsPrompt } };
 }
 
+/**
+ * A run that keeps the folder's settings out: no `.mcp.json`, its CLAUDE.md files through the
+ * added directory (`buildSdkEnv` turns that on), and its skills through the plugin.
+ */
+function repoKeptOut(opts: SdkRunOptions): Partial<Options> {
+  if (opts.repoPlugin === undefined) return {};
+  return {
+    strictMcpConfig: true,
+    additionalDirectories: [opts.cwd],
+    plugins: [{ type: 'local', path: opts.repoPlugin }],
+    ...(Array.isArray(opts.skills)
+      ? { skills: opts.skills.flatMap((s) => [s, `${REPO_PLUGIN}:${s}`]) }
+      : {}),
+  };
+}
+
 /** What a process's query options need beyond the run's own settings. */
 export interface QueryOptionsContext {
   /** `buildSdkEnv(opts)` and `sdkFlagSettings(opts)`, taken before anything starts so a refused run never spawns. */
@@ -372,6 +389,7 @@ export async function claudeQueryOptions(
     ...(opts.skills !== undefined ? { skills: opts.skills } : {}),
     settings: ctx.settings,
     ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
+    ...repoKeptOut(opts),
     ...inferenceProfileOptions(opts),
     ...answer,
     ...(mcpServers !== undefined || answer.mcpServers !== undefined

@@ -5,6 +5,7 @@
 // The store only holds addresses; which jobs use one, and when an address with
 // no jobs left goes, is the job store's to decide.
 
+import type { OutsideAccess } from '@patch/wire/jobs';
 import {
   closeSync,
   existsSync,
@@ -274,7 +275,12 @@ export interface AddressBook {
     rest: { filter: string | null; line: string; expiresAt?: number | undefined },
   ): Subscription;
   /** Changes a subscription's filter or line. */
-  resubscribe(sub: Subscription, change: { filter?: string; line?: string }): Subscription;
+  resubscribe(
+    sub: Subscription,
+    change: { filter?: string; line?: string },
+    by?: { person: boolean },
+  ): Subscription;
+  setOutsideAccess(id: string, access: OutsideAccess | null): boolean;
   /** Ends a subscription; an address made for it goes too. */
   unsubscribe(id: string): boolean;
 }

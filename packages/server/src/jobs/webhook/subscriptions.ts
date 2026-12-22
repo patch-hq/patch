@@ -7,6 +7,7 @@
 // listens on goes. The store learns the first from the chat registry, which says when chats move,
 // and keeps one timer, for the nearest end time.
 
+import type { OutsideAccess } from '@patch/wire/jobs';
 import type { Logger } from 'pino';
 import { FireDir } from '../fire-dir.js';
 
@@ -21,6 +22,7 @@ export interface Subscription {
   line: string;
   expiresAt?: number;
   createdAt: number;
+  outsideAccess?: OutsideAccess;
 }
 
 export type ChatStatus = 'active' | 'archived' | 'errored' | 'deleted';

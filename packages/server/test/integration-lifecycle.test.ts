@@ -2,6 +2,7 @@
 // calls the Host's actions directly. Exercises spawn → message → pin →
 // archive → resume → replay.
 
+import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -120,6 +121,12 @@ class WiredHostLink implements HostLink {
   onlineHostIds(): string[] {
     return ['d1'];
   }
+  /** The protocol every fake host speaks; a test of an older host sets it. */
+  hostProtocol: number = WIRE_PROTOCOL_VERSION;
+  protocolOf(_hostId: string): number {
+    return this.hostProtocol;
+  }
+
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
   }
