@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pruneStaged, stageUpdate, stagedBuild } from '../../src/update/stage.js';
-import { release } from './helpers.js';
+import { TEST_KEY, release } from './helpers.js';
 
 let dir: string;
 let home: string;
@@ -22,9 +22,20 @@ const base = () => ({
   currentVersion: '0.1.0',
   target: 'linux-x64',
   patchHome: home,
+  releasePublicKey: TEST_KEY.publicKey,
 });
 
 describe('stageUpdate', () => {
+  it('refuses a version that is not one before it is used as a folder name', async () => {
+    mkdirSync(join(dir, 'outside'));
+    const res = await stageUpdate({ ...base(), version: '../../outside', fetchImpl: fetch });
+    expect(res).toEqual({
+      staged: false,
+      message: 'staging refused: ../../outside is not a version',
+    });
+    expect(existsSync(join(dir, 'outside'))).toBe(true);
+  });
+
   it('downloads and verifies the build and keeps it without installing', async () => {
     const res = await stageUpdate({
       ...base(),
@@ -41,10 +52,23 @@ describe('stageUpdate', () => {
     const res = await stageUpdate({
       ...base(),
       version: '0.2.0',
-      fetchImpl: release(dir, '0.2.0', { tamper: true }),
+      fetchImpl: release(dir, '0.2.0', { tamper: 'tarball' }),
     });
     expect(res.staged).toBe(false);
-    expect(res.message).toMatch(/does not match/);
+    expect(res.message).toMatch(/does not match release 0\.2\.0/);
+    expect(stagedBuild(home, '0.2.0')).toBeNull();
+    expect(existsSync(join(home, 'staged', '0.2.0'))).toBe(false);
+  });
+
+  it('refuses a release at or below the running version, however validly signed', async () => {
+    const res = await stageUpdate({
+      ...base(),
+      currentVersion: '0.2.0',
+      version: '0.2.0',
+      fetchImpl: release(dir, '0.2.0'),
+    });
+    expect(res.staged).toBe(false);
+    expect(res.message).toMatch(/not newer than the running 0\.2\.0/);
     expect(stagedBuild(home, '0.2.0')).toBeNull();
   });
 

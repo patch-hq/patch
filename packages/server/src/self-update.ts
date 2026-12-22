@@ -7,6 +7,11 @@
 // shell — copies the release in, swaps `current`, restarts the unit and waits
 // for /api/healthz to report the new commit.
 //
+// What is installed is decided by the signed manifest in downloads/ alone: its
+// signature is checked on every read, and the tarball is unpacked only once it
+// hashes to what that manifest says. A tarball no signed manifest names is
+// never installed, whoever put it there.
+//
 // The installer restarts this process, so it cannot run inside it: systemd
 // would stop it with the rest of the unit halfway through. It runs as a
 // transient unit of its own (`systemd-run --user`), whose output is in
@@ -23,7 +28,8 @@ import { mkdir, readdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { readMirrorState } from './release-mirror.js';
+import { checkReleaseFile, compareVersions, RELEASE_PUBLIC_KEY } from '@patch/auth';
+import { readServedRelease, sha256File } from './release-mirror.js';
 
 /** How often a deferral that is still going is logged as an error, so a stuck update is never quiet. */
 export const DEFER_ALERT_EVERY_MS = 30 * 60 * 1000;
@@ -31,19 +37,7 @@ export const DEFER_ALERT_EVERY_MS = 30 * 60 * 1000;
 /** Between attempts at the same release, so a failing install is not a loop. */
 export const RETRY_AFTER_MS = 30 * 60 * 1000;
 
-function parse(v: string): [number, number, number] | null {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
-  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-/** Is `candidate` a newer release than `running`? Unparseable is never newer. */
-export function isNewer(candidate: string, running: string): boolean {
-  const a = parse(candidate);
-  const b = parse(running);
-  if (!a || !b) return false;
-  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i]! > b[i]!;
-  return false;
-}
+const SERVER_TARBALL = 'patch-server.tar.gz';
 
 export type SelfUpdatePlan =
   | { kind: 'current' }
@@ -54,6 +48,7 @@ export type SelfUpdatePlan =
 /** What to do about a mirrored release. Pure, so the decisions can be tested. */
 export function planSelfUpdate(opts: {
   running: string;
+  /** The signed version of the mirrored release; a running version it cannot be compared with is never updated. */
   mirrored: string | null;
   tarballPresent: boolean;
   userUnit: boolean;
@@ -61,7 +56,7 @@ export function planSelfUpdate(opts: {
   rejected?: string | null;
 }): SelfUpdatePlan {
   const { running, mirrored } = opts;
-  if (!mirrored || !isNewer(mirrored, running)) return { kind: 'current' };
+  if (!mirrored || (compareVersions(mirrored, running) ?? 0) <= 0) return { kind: 'current' };
   if (opts.rejected === mirrored) return { kind: 'rejected', to: mirrored };
   if (!opts.tarballPresent) {
     return { kind: 'manual', to: mirrored, why: 'the mirrored release carries no server tarball' };
@@ -88,6 +83,8 @@ export interface SelfUpdaterOptions {
   now?: () => number;
   /** Starts the installer as the transient unit `unit`. Replaced in tests. */
   launch?: (installer: string, home: string, unit: string) => Promise<void>;
+  /** The key releases must be signed with; the project's by default. Replaced in tests. */
+  publicKey?: string;
 }
 
 const execFileAsync = promisify(execFile);
@@ -164,18 +161,20 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
   const told = new Set<string>();
   // Per release waiting on a call: when it first waited, and when it was last said.
   const deferred = new Map<string, { since: number; alertedAt: number }>();
-  const tarball = join(opts.downloadsDir, 'server-release', 'patch-server.tar.gz');
+  const publicKey = opts.publicKey ?? RELEASE_PUBLIC_KEY;
+  const tarball = join(opts.downloadsDir, 'server-release', SERVER_TARBALL);
 
   const rejectedAlertedAt = new Map<string, number>();
   let starting = false;
 
   return async () => {
     if (starting) return;
-    const mirrored = readMirrorState(opts.downloadsDir, opts.log)?.version ?? null;
+    const release = await readServedRelease(opts.downloadsDir, publicKey);
+    if (!release) return;
     const rejected = readRejected(opts.home, opts.logError);
     const plan = planSelfUpdate({
       running: opts.running,
-      mirrored,
+      mirrored: release.version,
       tarballPresent: existsSync(tarball),
       userUnit: runsAsUserUnit(),
       rejected: rejected?.release ?? null,
@@ -222,6 +221,7 @@ export function createSelfUpdater(opts: SelfUpdaterOptions): () => Promise<void>
     const updates = join(opts.home, 'updates');
     starting = true;
     try {
+      checkReleaseFile(release, SERVER_TARBALL, await sha256File(tarball));
       await rm(updates, { recursive: true, force: true });
       await mkdir(updates, { recursive: true });
       await execFileAsync('tar', ['-xzf', tarball, '-C', updates]);

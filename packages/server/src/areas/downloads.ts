@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { RELEASE_MANIFEST, RELEASE_SIGNATURE } from '@patch/auth';
 import { processLoopLag } from '@patch/wire/loop-lag';
 import type { HealthzResponse } from '@patch/wire';
 import type { BuildOptions } from '../app.js';
@@ -16,6 +17,11 @@ import type { CoreArea } from './core.js';
 import type { NotificationsArea } from './notifications.js';
 
 const APK_NAME = /^patch[A-Za-z0-9._-]*\.apk$/;
+/** The signed manifest every updater and install script checks a release against, and its signature. */
+const SIGNED_RELEASE: Record<string, string> = {
+  [RELEASE_MANIFEST]: 'application/json',
+  [RELEASE_SIGNATURE]: 'text/plain; charset=utf-8',
+};
 /** A shell asks every minute while it waits for the desktop build; GitHub is asked at most that often. */
 const RELEASE_RUN_TTL_MS = 60_000;
 
@@ -156,6 +162,8 @@ export function buildDownloadsArea(
     async (req, reply) => {
       const name = req.params.name;
       const allowed =
+        Object.hasOwn(SIGNED_RELEASE, name) ||
+        name === 'web-bundle.json' ||
         name === 'latest-mac.yml' ||
         name === 'latest-linux.yml' ||
         name === 'desktop-latest.json' ||
@@ -166,11 +174,13 @@ export function buildDownloadsArea(
       if (!existsSync(artifact)) {
         return reply.code(404).send({ error: 'no such desktop artifact published' });
       }
-      const contentType = name.endsWith('.yml')
-        ? 'text/yaml'
-        : name.endsWith('.json')
-          ? 'application/json'
-          : 'application/octet-stream';
+      const contentType = Object.hasOwn(SIGNED_RELEASE, name)
+        ? SIGNED_RELEASE[name]!
+        : name.endsWith('.yml')
+          ? 'text/yaml'
+          : name.endsWith('.json')
+            ? 'application/json'
+            : 'application/octet-stream';
       // A differential update asks for the changed blocks of the zip in ONE
       // multi-range request, which it only accepts as 206 multipart/byteranges.
       const size = statSync(artifact).size;
@@ -211,9 +221,14 @@ export function buildDownloadsArea(
     app.get<{ Params: { name: string } }>(path, { logLevel: 'warn' }, async (req, reply) => {
       const { name } = req.params;
       const isScript = name === 'install.sh';
-      const isManifest = name === 'host-latest.json';
+      const manifestType =
+        name === 'host-latest.json'
+          ? 'application/json'
+          : Object.hasOwn(SIGNED_RELEASE, name)
+            ? SIGNED_RELEASE[name]
+            : undefined;
       const isArtifact = /^patch-(host|voice)-[A-Za-z0-9._-]+\.tar\.gz(\.sig)?$/.test(name);
-      if (!isScript && !isManifest && !isArtifact) {
+      if (!isScript && !manifestType && !isArtifact) {
         return reply.code(404).send({ error: 'not found' });
       }
       const artifact = join(dir, name);
@@ -234,13 +249,15 @@ export function buildDownloadsArea(
       }
       return reply
         .code(200)
-        .header('content-type', isManifest ? 'application/json' : 'application/gzip')
+        .header('content-type', manifestType ?? 'application/gzip')
         .header('content-length', String(statSync(artifact).size))
         .send(createReadStream(artifact));
     });
 
   // What `curl <url>/install.sh | sudo sh` fetches: the installer, the release
-  // tarball under a stable name, and its checksum, as the release mirror published them.
+  // tarball under a stable name, and the signed manifest it is checked against,
+  // as the release mirror published them. The checksum is for installers that
+  // predate the signed manifest.
   app.get<{ Params: { name: string } }>(
     '/api/server-release/:name',
     { logLevel: 'warn' },
@@ -250,10 +267,14 @@ export function buildDownloadsArea(
         'install.sh': 'text/x-shellscript; charset=utf-8',
         'patch-server.tar.gz': 'application/gzip',
         'patch-server.tar.gz.sha256': 'text/plain; charset=utf-8',
+        ...SIGNED_RELEASE,
       };
       const contentType = Object.hasOwn(types, name) ? types[name] : undefined;
       if (!contentType) return reply.code(404).send({ error: 'not found' });
-      const artifact = join(dir, 'server-release', name);
+      // The signed manifest covers the whole release, so it lives beside the other manifests.
+      const artifact = Object.hasOwn(SIGNED_RELEASE, name)
+        ? join(dir, name)
+        : join(dir, 'server-release', name);
       if (!existsSync(artifact)) {
         return reply.code(404).send({ error: 'no such server release published' });
       }

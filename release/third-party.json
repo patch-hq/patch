@@ -1,0 +1,18 @@
+{
+  "node-linux-x64": {
+    "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-x64.tar.gz",
+    "sha256": "041b90ba23e6cdf953295aa9eb437e4eba1e161eb492d52b63c1860ae428a463"
+  },
+  "node-linux-arm64": {
+    "url": "https://nodejs.org/dist/v22.24.0/node-v22.24.0-linux-arm64.tar.gz",
+    "sha256": "c43161714546e5d65752727747aa2cec49248b03429bc26d406a8c1b097cee85"
+  },
+  "caddy-linux-amd64": {
+    "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_amd64.tar.gz",
+    "sha256": "5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb"
+  },
+  "caddy-linux-arm64": {
+    "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_arm64.tar.gz",
+    "sha256": "5e377cff994fc9362a6fcf695c53f226cfca3a3ef85bd3a3687cf252d6310165"
+  }
+}

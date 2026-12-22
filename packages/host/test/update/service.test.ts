@@ -1,17 +1,27 @@
 // The update service end to end against a real record on disk and a faked installer: what it
 // writes at each step, what it reports, and when it declines to act.
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UPDATE_STUCK_AFTER_MS } from '@patch/wire';
+import { verifyRelease } from '@patch/auth';
+import { UPDATE_STUCK_AFTER_MS, describeUpdateStatus } from '@patch/wire';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EXIT } from '../../src/installer/exitCodes.js';
 import type { InstallerExit } from '../../src/update/apply.js';
+import { fetchBuild } from '../../src/update/fetch.js';
 import { afterFailure } from '../../src/update/policy.js';
 import { readRecord, updateRecord } from '../../src/update/record.js';
 import { UpdateService, type UpdateServiceDeps } from '../../src/update/service.js';
-import { quietLogger, release } from './helpers.js';
+import {
+  TEST_KEY,
+  quietLogger,
+  release,
+  releaseFiles,
+  serving,
+  signedRelease,
+  type Tamper,
+} from './helpers.js';
 
 let dir: string;
 let home: string;
@@ -52,7 +62,8 @@ function service(
     lifecycle: { own: () => undefined } as never,
     fetchImpl: build
       ? release(dir, build)
-      : ((async () => new Response('{"version":"1.0.0","artifacts":[]}')) as never),
+      : serving(signedRelease({ version: '1.0.0', files: {}, hosts: [] })),
+    releasePublicKey: TEST_KEY.publicKey,
     startWatchdog: () => undefined,
     runInstaller: async (o) => {
       ran(o);
@@ -129,11 +140,48 @@ describe('an unattended update', () => {
     expect(rec().outcome?.message).toContain('could not be rolled back');
   });
 
-  it('a build that fails verification never reaches the installer', async () => {
-    const { svc, ran } = service({ fetchImpl: release(dir, '1.0.1', { tamper: true }) });
-    await svc.update();
-    expect(ran).not.toHaveBeenCalled();
-    expect(rec().outcome).toMatchObject({ result: 'failed', code: 'signature' });
+  it.each<[Tamper, RegExp]>([
+    ['tarball', /patch-host-1\.0\.1-linux-x64\.tar\.gz does not match release 1\.0\.1 \(sha256 /],
+    ['unnamed', /release 1\.0\.1 does not include patch-host-1\.0\.1-linux-x64\.tar\.gz/],
+  ])(
+    'a download that is not the file the release signed (%s) is rejected for that version and never unpacked',
+    async (tamper, message) => {
+      const { svc, ran } = service({ fetchImpl: release(dir, '1.0.1', { tamper }) });
+      const res = await svc.update();
+      expect(res.message).toMatch(message);
+      expect(ran).not.toHaveBeenCalled();
+      expect(rec().outcome).toMatchObject({
+        result: 'failed',
+        code: 'signature',
+        kind: 'permanent',
+      });
+      expect(rec().outcome?.message).toMatch(message);
+      expect(readdirSync(join(home, 'update-work'))).toEqual([]);
+    },
+  );
+
+  it('a download that stalls part-way is a timeout to retry, with nothing left on disk', async () => {
+    const files = releaseFiles(dir, '1.0.1');
+    const stalled = new Response(
+      new ReadableStream({ start: (c) => c.enqueue(new Uint8Array([1, 2, 3])) }),
+    );
+    const work = join(dir, 'work');
+    const err = await fetchBuild({
+      serverUrl: 'http://s',
+      release: {
+        manifest: verifyRelease(
+          files['release.json']!,
+          files['release.json.sig']!.toString(),
+          TEST_KEY.publicKey,
+        ),
+        host: { target: 'linux-x64', file: 'patch-host-1.0.1-linux-x64.tar.gz' },
+      },
+      work,
+      timeoutMs: 100,
+      fetchImpl: (async () => stalled) as never,
+    }).catch((e: unknown) => e);
+    expect(err).toMatchObject({ code: 'timeout' });
+    expect(readdirSync(work)).toEqual([]);
   });
 
   it('a server that cannot be reached is not an attempt', async () => {
@@ -145,6 +193,116 @@ describe('an unattended update', () => {
     const res = await svc.update();
     expect(res.applied).toBe(false);
     expect(rec().attempts).toBe(0);
+  });
+});
+
+describe('a server that does not serve a release signed by the trusted key', () => {
+  const scheduledCheck = (svc: UpdateService) =>
+    (svc as unknown as { run(manual: boolean): Promise<{ message: string }> }).run(false);
+
+  it.each<[Tamper, RegExp]>([
+    ['manifest', /release\.json is not signed by the Patch release key/],
+    ['other-key', /release\.json is not signed by the Patch release key/],
+  ])('%s: says why on the status, downloads no build and installs nothing', async (tamper, why) => {
+    const asked: string[] = [];
+    const { svc, ran } = service({
+      fetchImpl: serving(releaseFiles(dir, '1.0.1', { tamper }), asked),
+    });
+    const res = await svc.update();
+    expect(res).toMatchObject({ applied: false });
+    expect(res.message).toMatch(why);
+    expect(ran).not.toHaveBeenCalled();
+    expect(asked).toEqual(['release.json', 'release.json.sig']);
+    expect(rec().wanted).toBeUndefined();
+    expect(svc.report().update?.outcome).toMatchObject({ result: 'failed', code: 'signature' });
+    expect(svc.report().updateRefused).toMatch(why);
+  });
+
+  it('a server with no release.json yet: the reason is on the status, then it updates by itself once the release is served', async () => {
+    let now = 1_000;
+    const files: Record<string, Buffer> = {
+      // What a server from before release.json serves. Nothing here may read it.
+      'host-latest.json': Buffer.from(JSON.stringify({ version: '1.0.1', artifacts: [] })),
+    };
+    const asked: string[] = [];
+    const { svc, ran } = service({ fetchImpl: serving(files, asked), now: () => now });
+
+    await scheduledCheck(svc);
+    expect(ran).not.toHaveBeenCalled();
+    expect(asked).toEqual(['release.json']);
+    const why =
+      'the server did not give release.json (HTTP 404), so there is no signed release to install';
+    expect(svc.report()).toMatchObject({
+      updateAvailable: false,
+      updateRefused: `Update failed: ${why}`,
+      update: {
+        outcome: { result: 'failed', code: 'signature', message: why, at: 1_000 },
+        since: 1_000,
+      },
+    });
+    expect(svc.report().update?.stuck).toBeUndefined();
+
+    now += UPDATE_STUCK_AFTER_MS;
+    await scheduledCheck(svc);
+    const stuck = svc.report().update!;
+    expect(stuck).toMatchObject({ stuck: true, since: 1_000 });
+    expect(describeUpdateStatus('box', '1.0.0', stuck)).toContain(why);
+
+    Object.assign(files, releaseFiles(dir, '1.0.1'));
+    await scheduledCheck(svc);
+    expect(ran).toHaveBeenCalledOnce();
+    expect(asked).not.toContain('host-latest.json');
+    const after = svc.report();
+    expect(after.updateRefused).toBeUndefined();
+    expect(after.update).toMatchObject({ wanted: '1.0.1', phase: 'activate' });
+    expect(after.update?.outcome).toBeUndefined();
+    expect(after.update?.stuck).toBeUndefined();
+  });
+
+  it('an unreachable server leaves a standing refusal as it was', async () => {
+    let online = true;
+    const { svc } = service({
+      fetchImpl: (async () => {
+        if (!online) throw new Error('offline');
+        return new Response('not found', { status: 404 });
+      }) as never,
+    });
+    await scheduledCheck(svc);
+    online = false;
+    await scheduledCheck(svc);
+    expect(svc.report().update?.outcome).toMatchObject({ code: 'signature' });
+  });
+});
+
+describe('a validly signed release that is not newer than the running build (a replay)', () => {
+  it.each([
+    ['an older development build', '1.1.9', '1.1.10'],
+    ['the same development build', '1.1.10', '1.1.10'],
+    ['an older stable release', '1.9.0', '2.0.0'],
+    ['the same stable release', '2.0.0', '2.0.0'],
+  ])('%s is not downloaded or installed', async (_what, served, running) => {
+    mkdirSync(join(home, 'versions', running), { recursive: true });
+    const asked: string[] = [];
+    const { svc, ran } = service({
+      version: running,
+      fetchImpl: serving(releaseFiles(dir, served), asked),
+    });
+    const res = await svc.update();
+    expect(res).toEqual({
+      applied: false,
+      message: `release ${served} is not newer than the running ${running}: refusing it`,
+    });
+    expect(ran).not.toHaveBeenCalled();
+    expect(asked).toEqual(['release.json', 'release.json.sig']);
+    expect(rec().wanted).toBeUndefined();
+    expect(svc.report().updateRefused).toBeUndefined();
+  });
+
+  it('installs 1.1.10 over 1.1.9', async () => {
+    mkdirSync(join(home, 'versions', '1.1.9'), { recursive: true });
+    const { svc, ran } = service({ version: '1.1.9', build: '1.1.10' });
+    expect(await svc.update()).toMatchObject({ applied: true });
+    expect(ran).toHaveBeenCalledOnce();
   });
 });
 

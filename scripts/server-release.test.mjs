@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -21,11 +22,14 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { writeWebBundle } from './build-server.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TEMPLATE = join(here, '..', 'packages/server/release');
@@ -367,4 +371,33 @@ test('the launcher refuses to run outside the unit (no home, no node)', () => {
   const r = spawnSync(join(home, 'current/patch-server'), [], { encoding: 'utf8', env });
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /PATCH_SERVER_HOME is not set/);
+});
+
+test('the build describes the web files the release serves, as its own server lists them', async () => {
+  const built = join(here, '..', 'packages/server');
+  assert.ok(existsSync(join(built, 'dist/web-bundle.js')), 'build @patch/server before this test');
+  const { root } = scratch();
+  const dir = join(root, 'patch-server-1.1.42');
+  mkdirSync(join(dir, 'web/assets'), { recursive: true });
+  symlinkSync(built, join(dir, 'server'));
+  const files = {
+    'assets/index-abc.js': 'console.log(1)',
+    'index.html': '<script src="assets/index-abc.js"></script>',
+    'version.json': JSON.stringify({ version: '1.1.42', gitSha: 'abc1234', builtAt: 'now' }),
+  };
+  for (const [path, body] of Object.entries(files)) writeFileSync(join(dir, 'web', path), body);
+
+  const file = await writeWebBundle({ dir, out: root });
+  assert.equal(file, join(root, 'web-bundle.json'));
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), {
+    version: '1.1.42',
+    files: Object.entries(files).map(([path, body]) => ({
+      path,
+      bytes: Buffer.byteLength(body),
+      sha256: createHash('sha256').update(body).digest('hex'),
+    })),
+  });
+
+  rmSync(join(dir, 'web/version.json'));
+  await assert.rejects(writeWebBundle({ dir, out: root }), /no stamped web build/);
 });

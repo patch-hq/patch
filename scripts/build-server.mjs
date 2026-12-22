@@ -13,6 +13,9 @@
 //     web/                the SPA (packages/web/dist)
 //     build-info.json     { release, version, gitSha, builtAt, serverSha, web }
 //
+// Beside the tarball it writes `web-bundle.json`, the release file the desktop app
+// installs its screens from: `{ version, files: [{ path, bytes, sha256 }] }`.
+//
 // Pure JavaScript — no native addons — so one release runs on any OS/arch with
 // Node 22.13+. Install it with `<release>/install`; that is how the live box is
 // installed by every server from its release (src/self-update.ts), so self-hosting and production are one path.
@@ -39,7 +42,7 @@ import {
 } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMain } from './lib/is-main.mjs';
 
 const sh = (cmd, args, opts) => execFileSync(cmd, args, { stdio: 'inherit', ...opts });
@@ -181,6 +184,22 @@ export function writeInstallChannel({ root, out, tarball }) {
   return { stable, sum, installer: join(out, 'install.sh') };
 }
 
+/**
+ * `web-bundle.json` for the release in `dir`, written to `out`. The listing is made by
+ * the release's own server, the code that will serve those files, so the two cannot disagree.
+ */
+export async function writeWebBundle({ dir, out }) {
+  const { describeReleaseWebBundle, RELEASE_WEB_BUNDLE } = await import(
+    pathToFileURL(join(dir, 'server/dist/web-bundle.js')).href
+  );
+  if (!describeReleaseWebBundle) {
+    throw new Error(`the server in ${dir} cannot describe its web bundle: build it from this tree`);
+  }
+  const file = join(out, RELEASE_WEB_BUNDLE);
+  writeFileSync(file, `${JSON.stringify(await describeReleaseWebBundle(join(dir, 'web')))}\n`);
+  return file;
+}
+
 if (isMain(import.meta.url)) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const args = process.argv.slice(2);
@@ -199,6 +218,7 @@ if (isMain(import.meta.url)) {
     console.log(`release → ${tarball}`);
     const { stable, installer } = writeInstallChannel({ root, out, tarball });
     console.log(`install channel → ${stable} (+ .sha256) and ${installer}`);
+    console.log(`web bundle → ${await writeWebBundle({ dir, out })}`);
   }
   console.log(`\nInstall it with:  ${dir}/install`);
 }
