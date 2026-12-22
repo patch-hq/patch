@@ -48,7 +48,7 @@ describe('the route table', () => {
 
   it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
     expect(accessOf('GET', '/app/assets/index.js')).toBe('public');
-    expect(accessOf('GET', '/api/padx/:id/:sig/f/deep/file.png')).toBe('public');
+    expect(accessOf('GET', '/api/padx/:id/:link/f/deep/file.png')).toBe('public');
     expect(accessOf('POST', '/app/assets/index.js')).toBeUndefined();
     expect(accessOf('GET', '/nowhere')).toBeUndefined();
     expect(accessOf('GET', '/nowhere/at/all')).toBeUndefined();
