@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useChatStore } from '@patch/client';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
 import { ExternalLink, FileText, FolderOpen } from 'lucide-react';
+import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
 import { serverUrl } from '../../../lib/serverOrigin.js';
 
@@ -108,6 +109,12 @@ export function LinkFileCard({
             {formatBytes(link.size)}
           </span>
         ) : null}
+        <OpenInFiles
+          chatId={chatId}
+          path={link.absPath}
+          isDirectory={link.isDirectory}
+          testId="link-file-in-files"
+        />
         {canOpen ? (
           <>
             <button

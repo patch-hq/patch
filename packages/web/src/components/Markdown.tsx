@@ -7,6 +7,7 @@
 // language detection + the `hljs` class scope. The highlight.js theme is loaded
 // once in index.css.
 
+import { PathRef } from '../files/PathRef.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
@@ -182,9 +183,11 @@ const components = {
     const isBlock = match !== null || text.includes('\n');
     if (!isBlock) {
       return (
-        <code className="md-inline-code" {...props}>
-          {children as JSX.Element}
-        </code>
+        <PathRef path={text}>
+          <code className="md-inline-code" {...props}>
+            {children as JSX.Element}
+          </code>
+        </PathRef>
       );
     }
     const lang = match?.[1];
@@ -223,7 +226,7 @@ const components = {
       return APP_ROUTE.test(href) ? (
         <ChatLink path={href}>{children}</ChatLink>
       ) : (
-        <span>{children as JSX.Element}</span>
+        <PathRef path={href}>{children as JSX.Element}</PathRef>
       );
     }
     return (

@@ -122,7 +122,10 @@ export function ChipMirror({ body, chips, providerCommands, skillData }: Props):
                     ? BUILTIN_COMMANDS.find((c) => c.name === preview.name)?.description
                     : skillData.descriptions[preview.name],
                 }}
+                paths={skillData.paths}
                 frontmatter={skillData.frontmatter}
+                hostId={skillData.hostId}
+                folder={skillData.folder}
               />
             </div>,
             document.body,

@@ -1,14 +1,18 @@
 import type { JSX } from 'react';
+import { SquarePen } from 'lucide-react';
+import { openEdited } from '../../../files/openFile.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 
 // File-edit tool-call row: a summary plus a chevron that toggles the inline diff preview.
 export function EditToolCall({
+  chatId,
   filePath,
   oldStr,
   newStr,
   summary,
   time,
 }: {
+  chatId: string;
   filePath: string;
   oldStr: string;
   newStr: string;
@@ -28,6 +32,15 @@ export function EditToolCall({
         <>
           <div className="diff-head">
             <span className="diff-path">{filePath}</span>
+            <button
+              type="button"
+              className="diff-open-btn"
+              data-testid="tool-call-open-file"
+              onClick={() => void openEdited(chatId, filePath, newStr)}
+            >
+              <SquarePen size={14} aria-hidden />
+              Open file
+            </button>
           </div>
           <InlineDiff filePath={filePath} oldStr={oldStr} newStr={newStr} />
         </>

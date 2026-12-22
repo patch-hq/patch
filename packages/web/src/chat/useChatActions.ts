@@ -79,9 +79,6 @@ export function useChatActions(
         // Optimistic: badge and waiting-pill drop now; `answers` ride along so a
         // resolved question card still shows its picks after a remount.
         resolvePermission(chatId, requestId, approve ? 'approve' : 'deny', answers);
-        // The right-rail DiffPanel shows the same request; resolving from either
-        // must tear down the other or its stale Approve throws a Monaco error.
-        useUiStore.getState().clearPendingDiffForChat(chatId, requestId);
       } catch (err) {
         pushError(errorCopy.failed('permission'), { detail: err as Error });
       }

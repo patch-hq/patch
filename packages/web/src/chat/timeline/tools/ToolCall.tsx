@@ -65,13 +65,14 @@ export function ToolCall({
   const card = renderer?.card?.({ entry, result, chatId, args, summary, time: box.time });
   if (card) return card;
 
-  // The summary opens the docked diff editor for every file in the same edit; the chevron toggles an inline read-only diff.
+  // The chevron toggles an inline read-only diff; Open file opens the file at the change.
   if (isEdit) {
     const filePath = String(args.file_path);
     const oldStr = typeof args.old_string === 'string' ? args.old_string : '';
     const newStr = typeof args.new_string === 'string' ? args.new_string : '';
     return (
       <EditToolCall
+        chatId={chatId}
         filePath={filePath}
         oldStr={oldStr}
         newStr={newStr}

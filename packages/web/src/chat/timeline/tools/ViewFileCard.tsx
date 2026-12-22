@@ -7,6 +7,7 @@ import { ImageLightbox } from '../../../components/ImageLightbox.js';
 import { thumbUrl } from '../../../lib/thumbUrl.js';
 import { CopyImageButton } from '../messageParts.js';
 import { ChatVideo } from './ChatVideo.js';
+import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
 import { serverUrl } from '../../../lib/serverOrigin.js';
 
@@ -160,6 +161,9 @@ export function ViewFileCard({
             <span className="view-file-size" data-testid="view-file-size">
               {formatBytes(view.size)}
             </span>
+          ) : null}
+          {view.absPath !== undefined ? (
+            <OpenInFiles chatId={chatId} path={view.absPath} testId="view-file-in-files" />
           ) : null}
           {canOpen ? (
             <>

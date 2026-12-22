@@ -3,6 +3,7 @@
 // first; one tap on a yes/no button or a single-choice row answers with it. Multi-choice and text
 // cards answer with Send. Settling a card steps to the next.
 
+import { openChatFile } from '../files/openFile.js';
 import type { JSX, KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
@@ -191,7 +192,13 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
   );
 }
 
-function RefChip({ r }: { r: NonNullable<DecisionView['refs']>[number] }): JSX.Element {
+function RefChip({
+  chatId,
+  r,
+}: {
+  chatId: string;
+  r: NonNullable<DecisionView['refs']>[number];
+}): JSX.Element {
   if (r.url !== undefined && !isWebLink(r.url)) {
     return (
       <span className="dc-ref" data-testid="decision-ref">
@@ -227,11 +234,25 @@ function RefChip({ r }: { r: NonNullable<DecisionView['refs']>[number] }): JSX.E
       </OpenableLink>
     );
   }
+  const path = r.path;
+  if (path === undefined) {
+    return (
+      <span className="dc-ref" data-testid="decision-ref">
+        <FileText size={14} aria-hidden />
+        {r.label}
+      </span>
+    );
+  }
   return (
-    <span className="dc-ref" data-testid="decision-ref">
+    <button
+      type="button"
+      className="dc-ref"
+      data-testid="decision-ref"
+      onClick={() => openChatFile(chatId, path)}
+    >
       <FileText size={14} aria-hidden />
       {r.label}
-    </span>
+    </button>
   );
 }
 
@@ -567,7 +588,7 @@ function DecisionCard({
             {card.refs
               .filter((r) => r.pad === undefined)
               .map((r, i) => (
-                <RefChip key={`${r.label}-${i}`} r={r} />
+                <RefChip key={`${r.label}-${i}`} chatId={chatId} r={r} />
               ))}
           </div>
         ) : null}
