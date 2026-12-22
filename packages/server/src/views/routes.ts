@@ -200,7 +200,7 @@ export function registerViewRoutes(app: FastifyInstance, deps: ViewRoutesDeps): 
         chatId: v.chatId,
         message: marksMessage(v, sent),
         localId: deps.idGenerator(),
-        source: { kind: 'view', viewId: v.id },
+        source: { kind: 'view', viewId: v.id, name: v.title },
       });
       store.takeUnsent(v.id, true);
       return { sent: sent.length, view: viewJson(store.mustGet(v.id)) };

@@ -1,6 +1,5 @@
 import type { SystemLine, TriggerSource } from '../line.js';
 import { parseAgentReturn } from '../agent-return.js';
-import { parseChatSend } from '../chat-send.js';
 import {
   hasTaskNotification,
   parseBackgroundTaskNotice,
@@ -12,8 +11,6 @@ const TAGGED: readonly [prefix: string, source: TriggerSource][] = [
   ['[wake]', 'wake'],
   ['[watch]', 'watch'],
   ['[todo]', 'todo'],
-  ['The user says they have done this:', 'user_done'],
-  ['Rejected: ', 'user_rejected'],
 ];
 const FINISHED = /^[^\n]+ finished(?: in the last [^\n.]+)?\.$/;
 
@@ -30,9 +27,6 @@ function triggerFromText(content: string, fallback: TriggerSource): SystemLine {
       };
     }
   }
-  const pad = /^\[Pad\][^\n]*/.exec(text)?.[0];
-  if (pad)
-    return { type: 'trigger', source: 'pad', detail: pad.slice('[Pad]'.length), body: content };
   const finished = FINISHED.exec(text.trim())?.[0];
   if (finished)
     return { type: 'trigger', source: 'finished_chats', detail: finished, body: content };
@@ -52,9 +46,9 @@ function backgroundTask(summary: string): SystemLine | null {
 }
 
 /**
- * The line of a user turn Patch sent, read from its own wording: a tagged wake, watch, todo or Pad
+ * The line of a user turn Patch sent, read from its own wording: a tagged wake, watch or todo
  * turn, a batch of finished chats, a background task's end, an agent's return. Null for a person's
- * message and for another chat's `patch_send_to`, which is a "From" card.
+ * message.
  */
 export function userTurnLine(turn: {
   content: string;
@@ -76,7 +70,6 @@ export function userTurnLine(turn: {
   const returned = parseAgentReturn(content);
   if (returned) return { type: 'agent_returned', ...returned };
   if (turn.jobTrigger) return triggerFromText(content, 'job');
-  if (parseChatSend(content)) return null;
   if (turn.origin === 'machine') return triggerFromText(content, 'automated');
   return null;
 }

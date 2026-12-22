@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { ulid } from 'ulid';
 import {
   KEEP_OLD_FOR_MS,
+  replayOf,
   webhookPreset,
   type KeepOldFor,
   type WebhookAccess,
@@ -84,6 +85,10 @@ export interface WebhookInfo {
   /** How a request proves it is genuine. */
   check: WebhookCheck;
   handshake?: WebhookHandshake;
+  /** Until when the handshake may set the secret, while that window is open. */
+  handshakeUntil?: string;
+  /** Whether a delivery sent again is told from a new one (`replayOf`). */
+  replay: 'remembered' | 'undetectable';
   /** The latest request turned away, and why. The signatures compared come only with the secrets. */
   lastRejection?: {
     at: number;
@@ -180,6 +185,10 @@ export class WebhookService {
       requestsToday: this.deps.requests.countSince(a.id, startOfDay(this.nowMs())),
       check: a.check,
       ...(a.handshake ? { handshake: a.handshake } : {}),
+      ...(a.handshakeUntil !== undefined && a.handshakeUntil > this.nowMs()
+        ? { handshakeUntil: new Date(a.handshakeUntil).toISOString() }
+        : {}),
+      replay: replayOf(a.check),
       ...(rejected?.rejected
         ? {
             lastRejection: {
@@ -315,6 +324,16 @@ export class WebhookService {
         keep > 0 ? this.nowMs() + keep : null,
       );
       return { address, secret };
+    } catch (err) {
+      throw asServiceError(err);
+    }
+  }
+
+  /** Drop the secret and let the sender's handshake set it again, for a while from now. */
+  armHandshake(id: string): WebhookAddressView {
+    const current = this.resolveAddress(id);
+    try {
+      return this.deps.jobs.armHandshake(current.id);
     } catch (err) {
       throw asServiceError(err);
     }

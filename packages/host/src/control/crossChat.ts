@@ -91,7 +91,7 @@ export function registerCrossChat(app: FastifyInstance, kit: RouteKit, deps: Cro
   const { limit } = kit;
   const sendToChat = createSendTo({
     daemon,
-    deliver: createChatDelivery({ daemon, sendToViaServer: deps.sendToViaServer }),
+    deliver: createChatDelivery({ sendToViaServer: deps.sendToViaServer }),
   });
 
   registerCrossChatReads(app, kit, deps);

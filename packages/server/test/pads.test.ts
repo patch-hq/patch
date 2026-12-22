@@ -306,7 +306,11 @@ describe('pads', () => {
         { type: 'chat.input' }
       >;
       expect(input.chatId).toBe('c1');
-      expect(input.source).toEqual({ kind: 'pad', padId: expect.any(String) });
+      expect(input.source).toEqual({
+        kind: 'pad',
+        padId: expect.any(String),
+        name: 'Care screens',
+      });
       expect(input.message).toContain('[Pad] The user sent 2 changes on "Care screens"');
       expect(input.message).toContain('Moved h1 "Credit" 30px right, 12px down');
       expect(input.message).toContain('Note on h1 "Credit": "Make it bigger"');

@@ -6,23 +6,26 @@
 // not from the person), so neither the person nor the agent mistakes it for
 // something the person wrote.
 
-import { parseChatSend } from '../chat-send.js';
-import type { SystemLine, SystemLineOf, TriggerSource } from '../line.js';
+import type { ChatSend } from '../chat-send.js';
+import type { Panel, SystemLine, SystemLineOf, TriggerSource } from '../line.js';
 import { describeTrigger, type LineIcon } from './describeLine.js';
 import { firstLine } from './lineText.js';
 
-/** Sources a person started with a control of their own (Send on a Pad, Done, Reject): theirs, not Patch's. */
-const PERSON_STARTED: ReadonlySet<TriggerSource> = new Set(['pad', 'user_done', 'user_rejected']);
+/** A button the person pressed that sends fixed words (Done, Reject): theirs, not Patch's. */
+const PERSON_STARTED: ReadonlySet<TriggerSource> = new Set(['user_done', 'user_rejected']);
+
+/**
+ * A Pad, a view or an MCP app that wrote a turn: how its row is named, and what the agent is told
+ * its text is. The person may have pressed Send there, but typed none of it in the chat.
+ */
+const PANELS: Partial<Record<string, { icon: LineIcon; label: string; made: string }>> = {
+  pad: { icon: 'pad', label: 'Pad', made: 'changes and notes made in the Pad' },
+  view: { icon: 'list', label: 'View', made: 'marks and notes made in the view' },
+  mcp_app: { icon: 'zap', label: 'App', made: 'text the app wrote' },
+};
 
 export type Inbound =
-  | {
-      kind: 'from';
-      /** The sending chat, which the row opens. */
-      chatId: string;
-      /** The sending chat's name when it sent; null when it had none. */
-      title: string | null;
-      message: string;
-    }
+  | ({ kind: 'from' } & ChatSend)
   | {
       kind: 'automatic';
       /** What it is, in the words its line uses: "Scheduled wake", "Chats finished". */
@@ -34,6 +37,8 @@ export type Inbound =
       body: string;
       /** The generic machine turn, with nothing more specific to say. */
       generic: boolean;
+      /** Set when a Pad, a view or an MCP app wrote it: what its text is. */
+      madeIn?: string;
       /** The webhook request that fired it (spec/08 § Subscriptions). */
       event?: InboundEvent;
     };
@@ -87,20 +92,15 @@ function senderName(from: string): string {
 
 /** What a message is when it did not come from the person, or null when it did. */
 export function inboundOf(e: {
-  kind?: string;
-  role?: string;
-  content?: string;
+  from?: ChatSend;
   line?: SystemLine;
+  panel?: Panel;
 }): Inbound | null {
-  const { line } = e;
-  if (line !== undefined) return line.type === 'trigger' ? automaticOf(line) : null;
-  if (e.kind !== undefined && e.kind !== 'message') return null;
-  if (e.role !== 'user') return null;
-  const send = parseChatSend(e.content ?? '');
-  return send ? { kind: 'from', ...send } : null;
+  if (e.from !== undefined) return { kind: 'from', ...e.from };
+  return e.line?.type === 'trigger' ? automaticOf(e.line, e.panel) : null;
 }
 
-function automaticOf(line: SystemLineOf<'trigger'>): Inbound | null {
+function automaticOf(line: SystemLineOf<'trigger'>, by: Panel | undefined): Inbound | null {
   if (PERSON_STARTED.has(line.source)) return null;
   if (line.event !== undefined) {
     const event = eventOf(line.event);
@@ -118,19 +118,21 @@ function automaticOf(line: SystemLineOf<'trigger'>): Inbound | null {
     };
   }
   const view = describeTrigger(line);
+  const panel = by === undefined ? undefined : PANELS[by];
   return {
     kind: 'automatic',
-    what: view.label,
-    icon: view.icon,
+    what: panel?.label ?? view.label,
+    icon: panel?.icon ?? view.icon,
     ...(view.detail !== undefined ? { detail: view.detail } : {}),
     body: line.body,
     generic: line.source === 'automated',
+    ...(panel !== undefined ? { madeIn: panel.made } : {}),
   };
 }
 
-/** The row's chip: "From" for another chat, "Automatic" for Patch. */
+/** The row's chip: "From" for another chat, a Pad, a view or an app; "Automatic" for Patch. */
 export function inboundChip(i: Inbound): 'From' | 'Automatic' {
-  return i.kind === 'from' ? 'From' : 'Automatic';
+  return i.kind === 'from' || i.madeIn !== undefined ? 'From' : 'Automatic';
 }
 
 /** The one-line summary a collapsed row shows after its name. */
@@ -140,11 +142,19 @@ export function inboundSummary(i: Inbound): string {
 }
 
 /**
- * The source as the agent is told it, chip and name together: `From: <chat>`, or what Patch
- * started it with. Null for a machine turn with nothing more specific to say.
+ * The source as the agent is told it: the sending chat's name and id, or what Patch started it
+ * with. Null for a machine turn with nothing more specific to say.
  */
 export function inboundSource(i: Inbound): string | null {
-  if (i.kind === 'from') return `From: ${i.title ?? `chat ${i.chatId}`}`;
+  if (i.kind === 'from') {
+    // One line whatever the chat is called: the name must not read as part of the message.
+    const title = i.title?.replace(/\s+/g, ' ').trim() ?? '';
+    return title === '' ? `from chat ${i.chatId}` : `from chat ${title}, id ${i.chatId}`;
+  }
+  if (i.madeIn !== undefined) {
+    const name = i.detail === undefined ? '' : ` ${i.detail}`;
+    return `from ${i.what}${name}: ${i.madeIn}, not typed by the user`;
+  }
   if (i.event?.sender !== undefined) return `${i.event.sender} webhook`;
   return i.generic ? null : i.what;
 }

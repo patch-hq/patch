@@ -469,7 +469,7 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       chatId: pad.chatId,
       message,
       localId: deps.idGenerator(),
-      source: { kind: 'pad', padId: pad.id },
+      source: { kind: 'pad', padId: pad.id, name: pad.name },
     });
     // Not sent, so not marked sent: the changes stay pending for the next Send.
     if (!sent) {

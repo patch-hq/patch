@@ -1715,7 +1715,8 @@ describe('messages exchanged with other agents', () => {
       chatId: 'c1',
       seq: 1,
       role: 'user',
-      content: '[from Release notes; chat c-sender] Rebased, tests green.\n\nDetails below.',
+      from: { chatId: 'c-sender', title: 'Release notes' },
+      content: 'Rebased, tests green.\n\nDetails below.',
     });
     const r = renderRN(<ChatDetailScreen />);
     const row = findHost(r.root, byTestId('inbound-row'));

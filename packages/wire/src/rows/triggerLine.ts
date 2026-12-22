@@ -1,12 +1,24 @@
-import type { ChatMessageEvent } from '../events.js';
-import type { SystemLineOf } from '../line.js';
+import type { ChatMessageEvent, ChatSender, PanelSource } from '../events.js';
+import type { Panel, SystemLineOf } from '../line.js';
 
-/** What started a turn: a job's source as the sender stamped it, a hook's block, or a goal's follow-up. */
+/** What started a turn: a job's source as the sender stamped it, a hook's block, a goal's follow-up, or another chat as the server stamped it. */
 export interface TriggerFacts {
+  from?: ChatSender | undefined;
+  /** The Pad, view or MCP app whose text this is, as the server stamped it. */
+  panel?: PanelSource | undefined;
   job?: { name?: string | undefined; event?: Record<string, unknown> | undefined } | undefined;
   hookTrigger?: ChatMessageEvent['hookTrigger'];
   goalTrigger?: ChatMessageEvent['goalTrigger'];
 }
+
+const PANEL: Record<PanelSource['kind'], Panel> = {
+  pad: 'pad',
+  view: 'view',
+  'mcp-app': 'mcp_app',
+};
+
+/** What a message records about the Pad, view or MCP app that wrote it. */
+export const panelOf = (source: PanelSource): Panel => PANEL[source.kind];
 
 /** The one place a turn's trigger becomes its line; every path that records a turn calls it. Undefined for a turn nothing typed started. */
 export function triggerLineOf(t: TriggerFacts, body: string): SystemLineOf<'trigger'> | undefined {
@@ -34,6 +46,26 @@ export function triggerLineOf(t: TriggerFacts, body: string): SystemLineOf<'trig
       source: 'job',
       detail: t.job.name,
       ...(t.job.event !== undefined ? { event: t.job.event } : {}),
+      body,
+    };
+  }
+  if (t.panel) {
+    // The line a surface from before `chat.message.panel` draws; `panel` beside it says which it was.
+    const detail =
+      t.panel.kind === 'mcp-app' ? `${t.panel.server} · ${t.panel.tool}` : t.panel.name;
+    return {
+      type: 'trigger',
+      source: t.panel.kind === 'pad' ? 'pad' : 'automated',
+      ...(detail !== undefined ? { detail } : {}),
+      body,
+    };
+  }
+  if (t.from) {
+    // The line a surface from before `chat.message.from` draws; `from` beside it is who sent it.
+    return {
+      type: 'trigger',
+      source: 'automated',
+      ...(t.from.title !== null ? { detail: t.from.title } : {}),
       body,
     };
   }

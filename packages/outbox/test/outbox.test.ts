@@ -409,6 +409,13 @@ describe('outbox', () => {
       afterTurn: true,
     });
   });
+
+  it('says on the wire that an MCP app wrote the turn', async () => {
+    const box = world().make();
+    const fromApp = { server: 'weather', tool: 'forecast' };
+    const id = await box.enqueue({ ...turn('c1', 'x'), fromApp });
+    expect(chatInputEvent(box.turn('c1', id)!)).toMatchObject({ message: 'x', fromApp });
+  });
 });
 
 describe('ensureDraftChat', () => {

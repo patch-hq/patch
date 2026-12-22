@@ -109,6 +109,93 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
     return { built, link, api, send, rpc, spawns, makeAddress, bearer, notices };
   }
 
+  describe('re-arming a handshake', () => {
+    const notion = { type: 'saveSecret', field: 'verification_token' } as const;
+    const check = { type: 'token', from: { in: 'header', name: 'x-k' } } as const;
+    /** A credential for a surface of this kind, signed as `setup` signs its own. */
+    const signedIn = async (surfaceKind: 'web' | 'terminal') => ({
+      authorization: `Bearer ${await mintSurfaceCredential({
+        userPrivateKey: generateUserKeypair(() => new Uint8Array(32).fill(21)).privateKey,
+        surfaceId: `srf-${surfaceKind}`,
+        surfaceKind,
+        label: surfaceKind,
+      })}`,
+    });
+
+    it('is a person’s in the app: a terminal, a caller with no credential and a chat’s tools are refused', async () => {
+      const { built, api, rpc, send } = await setup();
+      try {
+        const made = await api('POST', '/api/addresses', {
+          name: 'Notion',
+          check,
+          handshake: notion,
+        });
+        const { id } = made.body.address;
+        const url = `/api/addresses/${id}/arm-handshake`;
+        const offer = { verification_token: 'first' };
+        expect((await send(`/api/webhooks/${id}`, offer)).json()).toEqual({ status: 'handshake' });
+
+        expect(await api('POST', url)).toEqual({
+          status: 403,
+          body: {
+            error: 'needs_person',
+            message: expect.stringContaining('needs a person in the app'),
+          },
+        });
+        expect((await built.app.inject({ method: 'POST', url })).statusCode).toBe(401);
+        // A chat's tools have no such operation: the request is not one the server answers as done.
+        const tool = await rpc('c1', 'arm_handshake', { webhook: 'Notion' }).catch(() => null);
+        expect(tool?.ok ?? false).toBe(false);
+        expect(built.jobs.getAddress(id)?.secret).toBe('first');
+
+        const web = await built.app.inject({ method: 'POST', url, headers: await signedIn('web') });
+        expect(web.statusCode).toBe(200);
+        expect(web.json()).not.toHaveProperty('secret');
+        expect(web.json().handshakeUntil).toBeGreaterThan(Date.now());
+        const again = { verification_token: 'second' };
+        expect((await send(`/api/webhooks/${id}`, again)).json()).toEqual({ status: 'handshake' });
+        expect(built.jobs.getAddress(id)?.secret).toBe('second');
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('answers 400 for an address with no handshake to re-arm, and 404 for none', async () => {
+      const { built, makeAddress } = await setup();
+      try {
+        const { address } = await makeAddress('Phone');
+        const headers = await signedIn('web');
+        const arm = (id: string) =>
+          built.app.inject({ method: 'POST', url: `/api/addresses/${id}/arm-handshake`, headers });
+        expect((await arm(address.id)).statusCode).toBe(400);
+        expect((await arm('a_missing')).statusCode).toBe(404);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('is described with the address: whether a copy is told from a new delivery, and the open window', async () => {
+      const { built, api, rpc } = await setup();
+      try {
+        await api('POST', '/api/addresses', { name: 'Notion', check, handshake: notion });
+        await api('POST', '/api/addresses', { name: 'Slack', preset: 'slack' });
+        const notionInfo = (await rpc('c1', 'get', { webhook: 'Notion' })).result as {
+          replay: string;
+          handshakeUntil: string;
+        };
+        expect(notionInfo.replay).toBe('undetectable');
+        expect(Date.parse(notionInfo.handshakeUntil)).toBeGreaterThan(Date.now());
+        const slackInfo = (await rpc('c1', 'get', { webhook: 'Slack' })).result as {
+          replay: string;
+        };
+        expect(slackInfo.replay).toBe('remembered');
+        expect(slackInfo).not.toHaveProperty('handshakeUntil');
+      } finally {
+        await built.app.close();
+      }
+    });
+  });
+
   describe('addresses made on their own', () => {
     it('are created with a generated secret, take requests with no job, and survive their jobs', async () => {
       const { built, api, send, makeAddress, bearer } = await setup();

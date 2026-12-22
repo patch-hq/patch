@@ -155,9 +155,12 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
       }
       // `source` is the voice-device hook's alone: a surface that set it could steer
       // the reply router to a voice device of its choosing. The same goes for what
-      // only the host sets when it sends a turn back.
+      // only the host sets when it sends a turn back. `fromApp` is the one thing a
+      // surface may state, since it only says the text is not the person's; the
+      // record of it is built here.
       const {
         source: _spoofGuard,
+        fromApp,
         trigger: _trigger,
         fork: _fork,
         voicePrefix: _prefix,
@@ -166,11 +169,13 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
         ...sanitized
       } = event;
       void [_spoofGuard, _trigger, _fork, _prefix, _reveal, _drawn];
-      const sanitizedEvent = sanitized as typeof event;
+      const sanitizedEvent: typeof event = fromApp
+        ? { ...sanitized, source: { kind: 'mcp-app', ...fromApp } }
+        : sanitized;
       if (!deps.serverQueue?.enqueue(conn.surfaceId, sanitizedEvent)) {
         relayToHost(conn, sanitizedEvent, log);
       }
-      void deps.onUserInput?.(event.chatId);
+      if (!fromApp) void deps.onUserInput?.(event.chatId);
     },
     'chat.spawn_request': (event, conn) => {
       // The ChatId is allocated here and the host honours it.
@@ -231,6 +236,8 @@ export function chatFrames(deps: ChatFrameDeps): FrameTable {
     },
     // Builds before the per-command cancel was removed still send it; a type with no entry closes the socket.
     'chat.tool_cancel_request': () => {},
+    // Who sent a message is the server relay's to state, from a host's own connection.
+    'patch.send_to': ({ source: _source, ...event }, conn) => relayChatRequest(event, conn),
     ...rows(CHAT_REQUEST_TYPES, relayChatRequest),
   };
 }
@@ -268,9 +275,8 @@ const CHAT_REQUEST_TYPES = [
   'chat.handoff_recover_request',
   'chat.account_request',
   'patch.peek.request',
-  'patch.send_to',
   'patch.spawn',
   'ack',
 ] as const;
 
-type ChatRequestType = (typeof CHAT_REQUEST_TYPES)[number] | 'chat.stop_request';
+type ChatRequestType = (typeof CHAT_REQUEST_TYPES)[number] | 'chat.stop_request' | 'patch.send_to';

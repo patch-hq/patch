@@ -45,6 +45,7 @@ vi.mock('node:fs', async (importOriginal) => {
 // bindings (vi.mock is hoisted above imports by vitest regardless of
 // declaration order, but importing dynamically here keeps intent explicit).
 const { JobDispatcher } = await import('../src/jobs/dispatcher.js');
+const { renderPrompt } = await import('../src/jobs/fire-prompt.js');
 
 // A dispatcher keeps retry timers and queued pumps alive until closed; one a
 // test never closed would scan its data dir after afterEach has deleted it.
@@ -86,7 +87,7 @@ describe('JobDispatcher', () => {
   });
 
   it('mustache-substitutes prompt with payload values', async () => {
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       {
         type: 'spawn',
         hostId: 'd1',
@@ -107,7 +108,7 @@ describe('JobDispatcher', () => {
   it('renders a prompt unescaped WITHOUT mutating the shared Mustache module', async () => {
     const Mustache = (await import('mustache')).default;
     const before = Mustache.escape;
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       {
         type: 'spawn',
         hostId: 'd1',
@@ -124,7 +125,7 @@ describe('JobDispatcher', () => {
   });
 
   it('skill action turns into /skill\\n\\n<json-payload>', async () => {
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       { type: 'spawn', hostId: 'd1', folder: '/x', skill: 'todoist-handler' },
       { payload: { task: { id: 1 } } },
     );
@@ -134,7 +135,7 @@ describe('JobDispatcher', () => {
   });
 
   it('skill + prompt → /skill\\n\\n<rendered prompt> (prompt is the skill body, payload via mustache)', async () => {
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       {
         type: 'spawn',
         hostId: 'd1',
@@ -186,6 +187,7 @@ describe('JobDispatcher', () => {
         name: 'test',
         autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
         event: payload,
+        mark: expect.stringMatching(/^[0-9a-f]{16}$/),
       });
     });
 
@@ -224,7 +226,7 @@ describe('JobDispatcher', () => {
 
     it('a script action renders nothing', async () => {
       const script = { type: 'script', hostId: 'd1', folder: '/x', command: 'true' } as const;
-      expect(JobDispatcher.renderPrompt(script, payload)).toBeUndefined();
+      expect(renderPrompt(script, payload)).toBeUndefined();
     });
   });
 
@@ -851,6 +853,7 @@ describe('JobDispatcher', () => {
       name: 'Delivery updates',
       autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
       event: request,
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
     disp.close();
   });

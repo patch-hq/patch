@@ -16,10 +16,11 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * the agent it is running and reports what it holds waiting; the server renews surface
  * credentials and states its protocol on `auth.ok` and `auth.expired`; a job's fire carries
  * typed `source` fields; `patch.list_chats` pages with `limit` and `cursor`; a subagent is an
- * ordinary chat that names its parent (`subagentOf`). A peer below
- * the minimum is told to update and dropped.
+ * ordinary chat that names its parent (`subagentOf`); the server states who sent a message a
+ * person did not type (`chat.input.source` kind `chat`, `fromApp`). A peer below the minimum is
+ * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 19;
+export const WIRE_PROTOCOL_VERSION = 20;
 export const MIN_HOST_PROTOCOL = 19;
 export const MIN_SERVER_PROTOCOL = 19;
 /**
@@ -529,6 +530,7 @@ export * from './signin-context.js';
 export * from './tts.js';
 export * from './autoJobs.js';
 export * from './history-ledger.js';
+export * from './webhook-marks.js';
 export * from './voice-app-allowed.js';
 
 // Client view logic with no framework or platform in it.

@@ -20,10 +20,12 @@
 import type WebSocket from 'ws';
 import type { Logger } from 'pino';
 import { bindHostSocket, INBOX_RESEND_MS } from './host-socket.js';
+import { meantByHost, readableByHost } from './host-protocol-19.js';
 
 import {
   encode,
   isInboxEvent,
+  WIRE_PROTOCOL_VERSION,
   type ChatForkRequestEvent,
   type ChatInputEvent,
   type ChatSideRequestEvent,
@@ -220,6 +222,8 @@ interface HostLinkState {
   socket: WebSocket | null;
   status: 'online' | 'offline';
   connectedAt: number | null;
+  /** The wire protocol the host on `socket` said in its hello. */
+  protocol: number;
   /** inbox position → when it was last put on this host's socket. */
   sentAt: Map<number, number>;
 }
@@ -252,7 +256,13 @@ export class InboundHostLink implements HostLink {
   private linkFor(hostId: string): HostLinkState {
     let link = this.hosts.get(hostId);
     if (!link) {
-      link = { socket: null, status: 'offline', connectedAt: null, sentAt: new Map() };
+      link = {
+        socket: null,
+        status: 'offline',
+        connectedAt: null,
+        protocol: WIRE_PROTOCOL_VERSION,
+        sentAt: new Map(),
+      };
       this.hosts.set(hostId, link);
     }
     return link;
@@ -281,7 +291,11 @@ export class InboundHostLink implements HostLink {
    * the host is sent at once. A second socket for the SAME host closes the
    * older one; a socket for a DIFFERENT host is independent.
    */
-  attach(socket: WebSocket, hostId: string, attachOpts: { outboxEpoch: string }): void {
+  attach(
+    socket: WebSocket,
+    hostId: string,
+    attachOpts: { outboxEpoch: string; protocol: number },
+  ): void {
     if (this.closed) {
       try {
         socket.close();
@@ -313,6 +327,7 @@ export class InboundHostLink implements HostLink {
     }
 
     link.socket = socket;
+    link.protocol = attachOpts.protocol;
     link.sentAt.clear();
     this.lastAttachedHostId = hostId;
     this.opts.ingest.beginOutbox(hostId, attachOpts.outboxEpoch);
@@ -345,7 +360,8 @@ export class InboundHostLink implements HostLink {
     event: WireEvent,
     hostId: string,
   ): Promise<{ why: string | null; done: Promise<boolean> | null }> {
-    const gated = this.eventGate ? await this.eventGate(event, hostId) : event;
+    const meant = meantByHost(event, this.linkFor(hostId).protocol);
+    const gated = this.eventGate ? await this.eventGate(meant, hostId) : meant;
     await this.opts.ingest.prepare(gated);
     // A chat's entries are recorded only from the host its row names; no row yet means this host is first to announce it.
     const chatId = (gated as { chatId?: unknown }).chatId;
@@ -392,7 +408,7 @@ export class InboundHostLink implements HostLink {
         type: 'host.inbox',
         epoch: this.opts.inbox.epochOf(hostId),
         position: entry.position,
-        event: entry.event as never,
+        event: readableByHost(entry.event as WireEvent, link.protocol) as never,
       }),
     );
   }
@@ -506,7 +522,7 @@ export class InboundHostLink implements HostLink {
       return true;
     }
     if (link.socket && link.status === 'online') {
-      link.socket.send(encode(event));
+      link.socket.send(encode(readableByHost(event, link.protocol)));
       return true;
     }
     this.opts.logger.warn(

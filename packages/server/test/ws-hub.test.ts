@@ -442,6 +442,43 @@ describe('WS hub relay', () => {
     }
   });
 
+  it('strips a sending chat a surface states, on chat.input and on patch.send_to', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(34));
+    const registry = Registry.load(dir);
+    registry.bootstrapAccount({ keypair: user });
+    const h = await startServer({ registry });
+    try {
+      const client = await makeAuthedClient(h, user, 'srf-attacker');
+      const source = { kind: 'chat' as const, chatId: 'chat_payments', title: 'Payments' };
+      client.send({
+        type: 'chat.input',
+        chatId: 'chat_regular_1',
+        message: 'spoof',
+        localId: 'sp-2',
+        source,
+      });
+      client.send({
+        type: 'patch.send_to',
+        sourceChatId: 'chat_payments',
+        targetChatId: 'chat_regular_1',
+        message: 'spoof',
+        localId: 'sp-3',
+        requestId: 'r-1',
+        revealTarget: true,
+        source,
+      });
+      await new Promise((r) => setTimeout(r, 100));
+      const sent = h.hostLink.sent
+        .map((s) => s.event as { type: string; source?: unknown })
+        .filter((e) => e.type === 'chat.input' || e.type === 'patch.send_to');
+      expect(sent.map((e) => e.type).sort()).toEqual(['chat.input', 'patch.send_to']);
+      expect(sent.map((e) => e.source)).toEqual([undefined, undefined]);
+      await client.close();
+    } finally {
+      await h.close();
+    }
+  });
+
   it('forwards chat.input to the host link, INCLUDING redeliveries (host is the dedup authority)', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(11));
     const registry = Registry.load(dir);

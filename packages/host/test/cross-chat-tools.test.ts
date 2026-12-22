@@ -164,7 +164,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
     }
   });
 
-  it('tags the delivered turn with the sending chat, so the recipient knows who to answer', async () => {
+  it('records the delivered turn as from the sending chat, so the recipient knows who to answer', async () => {
     const { daemon, jobs, folder, events } = setup();
     const chatId = await daemon.spawner.spawn({ folder });
     const callerChatId = await daemon.spawner.spawn({ folder });
@@ -183,15 +183,17 @@ describe('UDS internal endpoints — patch_send_to', () => {
         (e) => e.type === 'chat.message' && e.chatId === chatId && e.role === 'user',
       );
       expect(turn).toMatchObject({
-        content: `[from Release notes; chat ${callerChatId}] go`,
+        content: 'go',
         origin: 'machine',
+        from: { chatId: callerChatId, title: 'Release notes' },
+        line: { type: 'trigger', source: 'automated', detail: 'Release notes', body: 'go' },
       });
     } finally {
       await app.close();
     }
   });
 
-  it('relays the tagged text to a chat on another host', async () => {
+  it('relays the message as it was written to a chat on another host', async () => {
     const { daemon, jobs } = setup();
     const sent: { message: string }[] = [];
     const app = await buildControl(
@@ -213,7 +215,7 @@ describe('UDS internal endpoints — patch_send_to', () => {
         payload: { chatId: 'elsewhere', message: 'go', callerChatId: 'unknown-caller' },
       });
       expect(res.statusCode).toBe(200);
-      expect(sent[0]?.message).toBe('[from chat unknown-caller] go');
+      expect(sent[0]).toMatchObject({ sourceChatId: 'unknown-caller', message: 'go' });
     } finally {
       await app.close();
     }

@@ -29,6 +29,7 @@ export class QueueTracker {
           queueSeq: event.queueSeq,
           ...(event.ownTurn ? { ownTurn: true } : {}),
           ...(event.delivery ? { delivery: event.delivery } : {}),
+          ...(event.from ? { from: event.from } : {}),
         });
         return;
       }
