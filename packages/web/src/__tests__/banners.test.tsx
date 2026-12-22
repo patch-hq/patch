@@ -19,6 +19,7 @@ afterEach(() => {
     hostsSeeded: false,
     restarting: null,
     hasInternet: true,
+    dialFailed: false,
   });
 });
 
@@ -49,7 +50,11 @@ describe('OfflineLine', () => {
   });
 
   it('opens the connection page from Can’t reach Patch, and from nothing else', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      everConnected: true,
+      dialFailed: true,
+    });
     const { rerender } = render(<OfflineLine />);
     fireEvent.click(screen.getByTestId('offline-diagnose'));
     expect(openPath).toHaveBeenCalledWith('/settings/server');
@@ -64,8 +69,18 @@ describe('OfflineLine', () => {
     expect(screen.getByTestId('offline-line').textContent).toBe('Restarting');
   });
 
-  it('says it cannot reach Patch when the device is online but the link is down', () => {
+  it('says nothing while a redial is in flight and none has failed', () => {
     usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
+    const { container } = render(<OfflineLine />);
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('says it cannot reach Patch when the device is online but the dial failed', () => {
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      everConnected: true,
+      dialFailed: true,
+    });
     render(<OfflineLine />);
     expect(screen.getByTestId('offline-line').textContent).toBe('Can’t reach Patch');
   });

@@ -544,7 +544,7 @@ describe('RootLayout — notification tap deep-link (spec/15 § Push notificatio
 // The Offline line is mounted once, in the root layout, so every screen has it and none draws its own.
 describe('RootLayout — the Offline line', () => {
   it('shows while the link is down, with what is waiting to send', async () => {
-    actSync(() => usePresenceStore.setState({ connection: 'offline' }));
+    actSync(() => usePresenceStore.setState({ connection: 'offline', dialFailed: true }));
     const r = renderRN(<RootLayout />);
     await flush();
     expect(queryHost(r.root, byTestId('offline-line'))).not.toBeNull();

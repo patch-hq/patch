@@ -21,15 +21,20 @@ test('a message sent offline is held and says so, with no toast', async ({ page 
   await expect(page.getByTestId('offline-line')).toHaveCount(0);
 
   await page.evaluate(() => {
-    (
+    const p = (
       window as unknown as {
-        __presenceStore: { getState: () => { setConnection: (s: string) => void } };
+        __presenceStore: {
+          getState: () => {
+            setConnection: (s: string) => void;
+            noteWsClose: (i: { code: number; reason: string; at: number }) => void;
+          };
+        };
       }
-    ).__presenceStore
-      .getState()
-      .setConnection('reconnecting');
+    ).__presenceStore.getState();
+    p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
+    p.setConnection('reconnecting');
   });
-  await expect(page.getByTestId('offline-line')).toContainText('Offline');
+  await expect(page.getByTestId('offline-line')).toContainText('Can’t reach Patch');
 
   await page.getByTestId('composer-input').fill('sent while offline');
   await page.getByTestId('composer-input').press('Enter');
