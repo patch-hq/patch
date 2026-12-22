@@ -102,10 +102,11 @@ describe('a pad design is sandboxed', () => {
   };
   const state = async (
     frameUrl: string,
-  ): Promise<{ changes: { kind: string }[]; batches: unknown[] }> =>
+  ): Promise<{ changes: { kind: string }[]; batches: unknown[]; screens: { id: string }[] }> =>
     (await (await fetch(`${frameUrl}api`)).json()) as {
       changes: { kind: string }[];
       batches: unknown[];
+      screens: { id: string }[];
     };
   const open = async (html: string): Promise<{ page: Page; frameUrl: string }> => {
     const frameUrl = await newPad(html);
@@ -149,6 +150,7 @@ describe('a pad design is sandboxed', () => {
 
   it('a design’s script has an opaque origin and gets nothing of Patch’s', async () => {
     const frameUrl = await newPad(PROBE);
+    const before = await state(frameUrl);
     const page = await (await browser.newContext()).newPage();
     // What the old same-origin frame could read: the app's credential, in the editor's origin.
     await page.goto(frameUrl);

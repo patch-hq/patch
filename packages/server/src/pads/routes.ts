@@ -137,6 +137,15 @@ const EDITOR_ASSETS = [
 ] as const;
 type EditorAsset = (typeof EDITOR_ASSETS)[number];
 
+/** Whether a request carries no `Origin` (not a browser page) or its own host's. A sandboxed design's is `null`. */
+function fromOwnPage(req: FastifyRequest): boolean {
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  if (!URL.canParse(origin)) return false;
+  const host = new URL(origin).host;
+  return host === req.headers.host || host === req.headers['x-forwarded-host'];
+}
+
 /**
  * Trusted, so it runs in the app's origin: no sandbox. `frame-src` keeps the
  * frame these pages hold a design in on this server's pages: a design that
@@ -691,6 +700,11 @@ export function registerPadRoutes(app: FastifyInstance, deps: PadRoutesDeps): Pa
       const { id, sig } = req.params as { id: string; sig: string };
       if (!validId(id) || !sigOk(id, sig))
         return reply.code(401).send({ error: 'unauthenticated' });
+      // The design knows this URL and can post to it without reading the answer.
+      // A browser names the page a write comes from: only the editor's own may write.
+      if (req.method !== 'GET' && req.method !== 'HEAD' && !fromOwnPage(req)) {
+        return reply.code(403).send({ error: 'writes come from the editor only' });
+      }
       try {
         return await handler(req, reply, store.mustGet(id));
       } catch (err) {
