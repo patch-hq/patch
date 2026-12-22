@@ -716,7 +716,6 @@ export function mockSession(
   let handler: (event: SessionEvent) => unknown = () => undefined;
   const waiting: SessionMessage[] = [];
   let running: { abort: AbortController } | undefined;
-  let unfinished: string | undefined;
   let working = false;
   let closed = false;
   let sessionId = opts.resumeSessionId;
@@ -728,7 +727,6 @@ export function mockSession(
   async function runOne(message: SessionMessage): Promise<void> {
     const abort = new AbortController();
     running = { abort };
-    unfinished = message.uuid;
     emit({ type: 'started', uuid: message.uuid });
     const forkedFrom = firstMessage ? opts.fork : undefined;
     firstMessage = false;
@@ -776,12 +774,10 @@ export function mockSession(
       // An interrupt is answered over a pipe: what follows it (the next message starting) comes after the asker has heard.
       if (abort.signal.aborted) await new Promise<void>((resolve) => setImmediate(resolve));
       emit({ type: abort.signal.aborted ? 'cancelled' : 'completed', uuid: message.uuid });
-      unfinished = undefined;
     } catch (error) {
       // An interrupt ends the message, as the real CLI's does; it is not the provider failing.
       if (!abort.signal.aborted) throw error;
       emit({ type: 'cancelled', uuid: message.uuid });
-      unfinished = undefined;
     } finally {
       running = undefined;
     }
@@ -806,7 +802,6 @@ export function mockSession(
         type: 'failed',
         failure: {
           error: error instanceof Error ? error : new Error(String(error)),
-          startedUuids: unfinished === undefined ? [] : [unfinished],
         },
       });
       closed = true;

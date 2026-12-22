@@ -159,7 +159,7 @@ describe('CodexSession messages', () => {
     await until(() => events.some((e) => e.type === 'failed'), 'a failure');
     const failed = events.find((e) => e.type === 'failed');
     expect(failed).toMatchObject({
-      failure: { error: { message: expect.stringContaining('cannot steer') }, startedUuids: ['a'] },
+      failure: { error: { message: expect.stringContaining('cannot steer') } },
     });
   });
 
@@ -263,7 +263,6 @@ describe('CodexSession failures', () => {
       codexErrorInfo: 'usageLimitExceeded',
     });
     const failed = events.find((e) => e.type === 'failed');
-    expect(failed).toMatchObject({ failure: { startedUuids: ['a'] } });
     const error = (failed as unknown as { failure: { error: CodexTurnError } }).failure.error;
     expect(error).toBeInstanceOf(CodexTurnError);
     expect(error.retrySafe).toBe(true);
@@ -302,9 +301,7 @@ describe('CodexSession failures', () => {
     server.refuse['turn/start'] = 'ChatGPT RPC -32600: no';
     session.send(message('a'));
     await until(() => events.some((e) => e.type === 'failed'), 'a failure');
-    expect(events.find((e) => e.type === 'failed')).toMatchObject({
-      failure: { startedUuids: [] },
-    });
+    expect(events.find((e) => e.type === 'failed')).toBeDefined();
   });
 
   it('exits when the process goes, and refuses a message after', async () => {

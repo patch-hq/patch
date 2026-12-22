@@ -16,8 +16,6 @@ export interface SessionMessage {
 /** A provider failure the chat layer decides how to handle (a limit, a refused credential). */
 export interface SessionFailure {
   error: Error;
-  /** The messages the failed run had started, so the owner can re-send them elsewhere. */
-  startedUuids: string[];
 }
 
 /**
