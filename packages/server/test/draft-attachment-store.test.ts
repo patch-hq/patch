@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +27,22 @@ describe('DraftAttachmentStore', () => {
       dataDir: dir,
       ...(nowMs ? { nowMs } : {}),
     });
+
+  it('a write that fails keeps the list in memory and still tells every surface', () => {
+    writeFileSync(join(dir, 'blocker'), 'x');
+    const warn = vi.fn();
+    const store = new DraftAttachmentStore({
+      fileName: 'att.json',
+      dataDir: join(dir, 'blocker', 'sub'),
+      logger: { warn },
+    });
+    const seen: DraftAttachmentsChange[] = [];
+    store.onChange((c) => seen.push(c));
+    store.set('c1', [REF]);
+    expect(store.get('c1')).toEqual([REF]);
+    expect(seen).toHaveLength(1);
+    expect(warn).toHaveBeenCalledOnce();
+  });
 
   it('holds the whole list per key and emits every set, stamped by the injected clock', () => {
     const store = make(() => 42);
