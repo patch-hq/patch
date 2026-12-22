@@ -218,12 +218,53 @@ describe('PairingScreen', () => {
       return { onPaired, box: screen.getByTestId('pairing-input') };
     }
 
-    it('signs in as soon as a well-formed one is in the box', () => {
+    it('signs in as soon as a well-formed one the server accepts is in the box', async () => {
+      vi.spyOn(api, 'credentialStatus').mockResolvedValue(200);
       const token = jwt({ surface_id: 'web-1' });
       const { onPaired, box } = openToken();
       fireEvent.change(box, { target: { value: `  ${token}  ` } });
-      expect(onPaired).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(onPaired).toHaveBeenCalledTimes(1));
+      expect(api.credentialStatus).toHaveBeenCalledWith(token);
       expect(loadCredential()).toBe(token);
+    });
+
+    it('one the server refuses is named, and nothing is stored', async () => {
+      vi.spyOn(api, 'credentialStatus').mockResolvedValue(401);
+      const { onPaired, box } = openToken();
+      fireEvent.change(box, { target: { value: jwt({ surface_id: 'elsewhere' }) } });
+      await waitFor(() => expect(title()).toBe('Token not recognised'));
+      expect(onPaired).not.toHaveBeenCalled();
+      expect(loadCredential()).toBeNull();
+    });
+
+    it.each([
+      ['an unexpected answer', () => Promise.resolve(500), 'Could not check the token: HTTP 500'],
+      [
+        'no answer',
+        () => Promise.reject(new Error('offline')),
+        'Could not check the token: offline',
+      ],
+    ])('%s says Patch cannot be reached, and is logged', async (_, answer, logged) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.spyOn(api, 'credentialStatus').mockImplementation(answer);
+      const { onPaired, box } = openToken();
+      fireEvent.change(box, { target: { value: jwt({ surface_id: 'web-1' }) } });
+      await waitFor(() => expect(title()).toBe('Couldn’t reach Patch'));
+      expect(log).toHaveBeenCalledWith(logged);
+      expect(onPaired).not.toHaveBeenCalled();
+    });
+
+    it('an answer for a token no longer in the box is ignored', async () => {
+      let accept: (s: number) => void = () => {};
+      vi.spyOn(api, 'credentialStatus').mockImplementation(
+        () => new Promise<number>((r) => (accept = r)),
+      );
+      const { onPaired, box } = openToken();
+      fireEvent.change(box, { target: { value: jwt({ surface_id: 'web-1' }) } });
+      fireEvent.click(screen.getByTestId('signin-cancel'));
+      await act(async () => accept(200));
+      expect(onPaired).not.toHaveBeenCalled();
+      expect(title()).toBe('Sign in');
     });
 
     it('typing part of one waits quietly', () => {

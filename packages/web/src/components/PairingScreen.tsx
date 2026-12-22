@@ -58,6 +58,8 @@ export function PairingScreen({
   const [jwt, setJwt] = useState('');
   const [redeeming, setRedeeming] = useState(false);
   const asking = useRef(false);
+  /** The token being checked; an answer for any other is stale. */
+  const checkingToken = useRef<string | null>(null);
 
   const choose = (title: string): void => setStep({ kind: 'choose', title });
 
@@ -154,14 +156,35 @@ export function PairingScreen({
     if (value.length === CODE_LENGTH) void redeem(step.id, step.secret, value);
   }
 
-  /** A well-formed token in the box signs in at once. */
+  /**
+   * A well-formed token in the box signs in at once, once the server accepts it: one it
+   * refuses (another server's, or revoked) would otherwise be stored and leave the app
+   * unable to load anything.
+   */
   function tokenTyped(value: string): void {
     setJwt(value);
     const v = value.trim();
-    if (isWellFormedCredential(v)) {
-      saveCredential(v);
-      onPaired();
-    }
+    if (!isWellFormedCredential(v)) return;
+    checkingToken.current = v;
+    api
+      .credentialStatus(v)
+      .then((status) => {
+        if (checkingToken.current !== v) return;
+        if (status === 200) {
+          saveCredential(v);
+          onPaired();
+        } else if (status === 401) {
+          setStep({ kind: 'token', title: 'Token not recognised' });
+        } else {
+          console.error(`Could not check the token: HTTP ${status}`);
+          setStep({ kind: 'token', title: 'Couldn’t reach Patch' });
+        }
+      })
+      .catch((e: unknown) => {
+        if (checkingToken.current !== v) return;
+        console.error(`Could not check the token: ${(e as Error).message}`);
+        setStep({ kind: 'token', title: 'Couldn’t reach Patch' });
+      });
   }
 
   /** A finished value (pasted, or ⌘↵) that is not a token is named as not one. */
@@ -180,6 +203,7 @@ export function PairingScreen({
         aria-label="Cancel"
         data-testid="signin-cancel"
         onClick={() => {
+          checkingToken.current = null;
           if (step.kind === 'waiting' || step.kind === 'code') {
             // Tell the server, so the prompt or code on the other device closes too.
             api.signInCancel(step.id, step.secret).catch((e: unknown) => {
