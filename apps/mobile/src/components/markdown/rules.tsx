@@ -1,10 +1,11 @@
 // How each markdown node of a message is drawn, where the library's own rule does not do.
 
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View, type TextStyle } from 'react-native';
+import { ExternalLink } from 'lucide-react-native';
 import { type ASTNode, type RenderRules } from 'react-native-markdown-display';
 import { useRouter } from 'expo-router';
-import { chatLinkRoute } from '../../lib/linkRouter';
+import { chatLinkRoute, routeLink } from '../../lib/linkRouter';
 import { openLink } from '../../lib/openLink';
 import { ChatHostContext, fileLinkTarget } from '../../lib/fileLink';
 import { useOpenFile, type FileAt } from '../../lib/workspace';
@@ -141,9 +142,8 @@ export function leafRules(selectable: boolean): RenderRules {
         {children}
       </View>
     ),
-    // The link's own text opens the page, as the library's default rule does;
-    // an http(s) link also gets the preview toggle and open-in-browser icons
-    // after it (spec/14 § Message links).
+    // A link that opens the browser ends in an icon that says so, inside the
+    // same tap target (spec/14 § Message links).
     link: (node: ASTNode, children, _parent, styles) => {
       const href = String(node.attributes['href']);
       // A skill named in a sent message (spec/15 § Skill chips in sent messages).
@@ -173,6 +173,14 @@ export function leafRules(selectable: boolean): RenderRules {
           onLongPress={() => void copyMessageText(href)}
         >
           {children}
+          {routeLink(href).kind === 'browser' ? (
+            <ExternalLink
+              testID="link-external"
+              size={13}
+              color={StyleSheet.flatten<TextStyle>(styles['link'])?.color}
+              style={{ marginLeft: 2 }}
+            />
+          ) : null}
         </Text>
       );
     },

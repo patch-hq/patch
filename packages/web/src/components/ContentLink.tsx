@@ -1,5 +1,6 @@
 // A link someone wrote into content: a message, a card, a notification (spec/14 § Message links).
 import type { AnchorHTMLAttributes, JSX } from 'react';
+import { ExternalLink } from 'lucide-react';
 import { appPath } from '@patch/wire';
 import { openLink } from '../lib/open.js';
 import { serverOrigin } from '../lib/serverOrigin.js';
@@ -36,5 +37,34 @@ export function ContentLink({
         openLink(path);
       }}
     />
+  );
+}
+
+/** A link in a message. One to a web page is followed by an icon that always opens the real browser. */
+export function MessageLink({
+  href,
+  children,
+  ...props
+}: AnchorHTMLAttributes<HTMLAnchorElement>): JSX.Element {
+  const link = (
+    <ContentLink href={href} {...props}>
+      {children}
+    </ContentLink>
+  );
+  if (href === undefined || !/^https?:\/\//i.test(href) || appLinkPath(href) !== null) return link;
+  return (
+    <>
+      {link}
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="md-link-external"
+        aria-label="Open in browser"
+        title="Open in browser"
+      >
+        <ExternalLink size={13} aria-hidden />
+      </a>
+    </>
   );
 }
