@@ -54,8 +54,6 @@ export interface FirstRunApi extends ReleaseVerifier {
   appPolicy(server: string): string;
   /** The name the person gave this computer. */
   machineName(): string;
-  /** The headers the app's own relay bridge wants on a request to `url`; none for any other address. */
-  bridgeHeaders(url: string, patchHome: string): Record<string, string>;
   /** Adds those headers to every request the session makes. */
   keyBridgeRequests(session: Session, patchHome: string): void;
   welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;

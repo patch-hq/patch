@@ -1998,12 +1998,12 @@ function registerSystemIpc(): void {
   });
   ipc.handle('patch:local-host:install', 'app', (_e, payload: { code?: unknown; name?: unknown }) =>
     installLocalHost({
-      bridgeHeaders: (url, dir) => loadFirstRun().bridgeHeaders(url, dir),
       serverUrl: serverOrigin(upstreamUrl()),
       code: typeof payload?.code === 'string' ? payload.code : '',
       name:
         typeof payload?.name === 'string' && payload.name.trim() ? payload.name.trim() : undefined,
       home: app.getPath('home'),
+      hostDir: join(process.resourcesPath, 'host'),
     }),
   );
 }
@@ -2170,11 +2170,11 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       ui,
       installHost: (origin, code, name) =>
         installLocalHost({
-          bridgeHeaders: (url, dir) => loadFirstRun().bridgeHeaders(url, dir),
           serverUrl: origin,
           code,
           name,
           home: app.getPath('home'),
+          hostDir: join(process.resourcesPath, 'host'),
         }),
       // Where sudo works the installer runs the host as a system job and leaves
       // no LaunchAgent plist, so the plist alone would send setup to pair it a
