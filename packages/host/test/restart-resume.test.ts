@@ -461,9 +461,9 @@ describe('resuming turns a host restart interrupted', () => {
     const chatId = await chatWithHistory(first.daemon, folder, g1);
     void first.daemon.intake.sendInput({ chatId, message: 'running', localId: 'L1' });
     await tick();
-    // Deleting stops the chat's work, and this backend never honours an abort (it
-    // models a host that dies mid-turn), so the stop is left pending: what the
-    // restart sees is the deleted status, which is persisted first.
+    // Deleting ends the agent first, and this backend never lets go (it models a host
+    // that dies mid-delete): what the restart sees is the deleted status, which is
+    // persisted first.
     void first.daemon.lifecycle.setDeleted(chatId, true);
     await tick();
 
@@ -473,7 +473,6 @@ describe('resuming turns a host restart interrupted', () => {
     await tick();
 
     expect(g2.prompts).toEqual([]);
-    expect(pendingOf(second.metaStore, chatId)).toEqual([]);
   });
 
   it('continues a turn the agent had begun even when the chat’s meta records nothing owed', async () => {

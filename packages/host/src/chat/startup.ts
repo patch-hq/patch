@@ -17,6 +17,7 @@ export type StartupHost = ChatPart<
   | 'chatLog'
   | 'liveChats'
   | 'running'
+  | 'lifecycle'
   | 'pending'
   | 'turnControl'
   | 'runs'
@@ -388,10 +389,13 @@ export class Startup {
     const { host } = this;
     return Promise.all(
       metas.map(({ chatId }) =>
-        host.sessionTurns
-          .resume(chatId)
-          .then((carried) => this.closeOpenSessionTurns(chatId, carried))
-          .catch((err: unknown) => this.resumeFailed(chatId, err)),
+        // A host that went down part-way through deleting a chat finishes deleting it; it does not carry on its turn.
+        (host.chatState.get(chatId)?.status === 'deleted'
+          ? host.lifecycle.stopAllWork(chatId).then(() => host.sessionTurns.endRunners(chatId))
+          : host.sessionTurns
+              .resume(chatId)
+              .then((carried) => this.closeOpenSessionTurns(chatId, carried))
+        ).catch((err: unknown) => this.resumeFailed(chatId, err)),
       ),
     );
   }
