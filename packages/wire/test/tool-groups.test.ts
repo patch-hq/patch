@@ -208,16 +208,20 @@ describe('Claude Code server rows', () => {
   });
 
   it('states why a server is unusable before anything else', () => {
-    expect(claudeMcpState({ problem: 'sends custom headers' }, ok, true)).toEqual({
+    expect(claudeMcpState({ problem: 'sends custom headers', on: true }, ok, true)).toEqual({
       text: 'sends custom headers',
       error: true,
     });
-    expect(claudeMcpState({}, refused, false)).toEqual({ text: 'Needs sign-in', error: false });
-    expect(claudeMcpState({}, ok, false)).toEqual({ text: '1 tool', error: false });
-    expect(claudeMcpState({}, undefined, false).text).toBe('Reading tools…');
+    expect(claudeMcpState({ on: true }, refused, false)).toEqual({
+      text: 'Needs sign-in',
+      error: false,
+    });
+    expect(claudeMcpState({ on: true }, ok, false)).toEqual({ text: '1 tool', error: false });
+    expect(claudeMcpState({ on: true }, undefined, false).text).toBe('Reading tools…');
+    expect(claudeMcpState({ on: false }, undefined, false).text).toBe('Off');
     expect(
       claudeMcpState(
-        {},
+        { on: true },
         mcpToolsAcrossHosts([{ label: 'a', mcpTools: { x: { error: 'no npx' } } }])['x'],
         false,
       ),

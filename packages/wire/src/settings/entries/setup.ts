@@ -35,7 +35,8 @@ export const SETUP_ENTRIES = {
   'provider-keys': custom({ label: 'Keys' }),
 
   'mcp-builtin': custom({ label: 'Patch tools' }),
-  'mcp-servers': custom({ label: 'Servers' }),
+  'mcp-servers': custom({ label: 'Patch MCP servers' }),
+  'mcp-claude': custom({ label: 'Claude Code servers' }),
 
   'notifications-master': custom({ label: 'Notifications' }),
   'notifications-devices': custom({ label: 'Per device' }),

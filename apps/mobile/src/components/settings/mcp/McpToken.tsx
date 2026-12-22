@@ -1,13 +1,13 @@
 // The bearer token of a remote MCP server (Settings → Tools): a field of the server's form.
 // The account holds the token, by the server's address, and every host uses it. Write-only:
 // the form shows whether one is set, never the token. Saving the form with the field filled
-// stores it (McpSection); empty keeps the one already set. Remove clears it at once.
+// stores it (McpServerEditor); empty keeps the one already set. Remove clears it at once.
 
 import { usePreferencesStore } from '@patch/client';
 import React from 'react';
-import { api } from '../../api/rest';
+import { api } from '../../../api/rest';
 import { writeShared } from '@patch/client';
-import { ButtonRow, Field, FieldLabel, RowValue, SettingsButton } from './ui';
+import { ButtonRow, Field, FieldLabel, RowValue, SettingsButton } from '../ui';
 
 export function McpToken(props: {
   url: string;

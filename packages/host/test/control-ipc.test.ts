@@ -3634,6 +3634,15 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
       calls,
       host: {
         describe: () => hostReport,
+        claudeMcp: {
+          save: async (_origin: unknown, name: string) => {
+            if (name === 'refused') throw new Error('refused');
+            calls.push(`save:${name}`);
+          },
+          remove: async (_origin: unknown, name: string) => {
+            calls.push(`remove:${name}`);
+          },
+        },
         folders: {
           snapshot: () => ({ roots: ['/r'], recent: ['/x'] }),
           add: (p: string) => calls.push(`add:${p}`),
@@ -3669,6 +3678,8 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
     ['GET', '/folders'],
     ['POST', '/folders/add'],
     ['POST', '/folders/remove'],
+    ['POST', '/claude-mcp/save'],
+    ['POST', '/claude-mcp/remove'],
     ['GET', '/backends'],
     ['GET', '/models'],
     ['POST', '/components/install'],
@@ -3739,6 +3750,36 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
           usage: { week: { status: 'allowed_warning', utilization: 0.99 }, at: 7 },
         },
       ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("changes and removes one of Claude Code's MCP servers, and says why a change was refused", async () => {
+    const { daemon } = setup();
+    const hooks = hostHooks();
+    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, ...hooks }));
+    try {
+      const origin = { file: 'claude' };
+      const save = (name: string) =>
+        app.inject({
+          method: 'POST',
+          url: '/claude-mcp/save',
+          headers: AUTH,
+          payload: { name, origin, server: { url: 'https://example.com/mcp' } },
+        });
+      expect((await save('notes')).json()).toEqual({ ok: true });
+      const refused = await save('refused');
+      expect(refused.statusCode).toBe(400);
+      expect(refused.json().error).toBe('claude_mcp_failed');
+      const removed = await app.inject({
+        method: 'POST',
+        url: '/claude-mcp/remove',
+        headers: AUTH,
+        payload: { name: 'notes', origin },
+      });
+      expect(removed.json()).toEqual({ ok: true });
+      expect(hooks.calls).toEqual(['save:notes', 'remove:notes']);
     } finally {
       await app.close();
     }

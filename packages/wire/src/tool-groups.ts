@@ -196,7 +196,7 @@ export function mcpNeedsSignIn(
 
 /** What Settings says under one of Claude Code's servers: why it is unusable, else how many tools it has. */
 export function claudeMcpState(
-  entry: Pick<ClaudeMcpEntry, 'problem'>,
+  entry: Pick<ClaudeMcpEntry, 'problem' | 'on'>,
   reading: McpServerReading | undefined,
   credentialed: boolean,
 ): { text: string; error: boolean } {
@@ -204,10 +204,8 @@ export function claudeMcpState(
   if (mcpNeedsSignIn(reading, credentialed)) return { text: 'Needs sign-in', error: false };
   const problem = mcpServerProblem(reading);
   if (problem !== null) return { text: problem, error: true };
-  return {
-    text: reading?.tools ? count(reading.tools.length, 'tool') : 'Reading tools…',
-    error: false,
-  };
+  if (reading?.tools) return { text: count(reading.tools.length, 'tool'), error: false };
+  return { text: entry.on ? 'Reading tools…' : 'Off', error: false };
 }
 
 /** Where one of Claude Code's servers lives, for its row: the user's, or a project's by folder name. */
