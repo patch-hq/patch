@@ -145,6 +145,18 @@ describe('Chat Move screen', () => {
     expect(findHost(r.root, byTestId('move-folder')).props.value).toBe('/home/tom/projects');
   });
 
+  it("a fixed-id chat is offered the target's own folder for it, not the old host's path", () => {
+    usePresenceStore.getState().setHostReport({
+      ...usePresenceStore.getState().hosts['box']!.host!,
+      type: 'host.host',
+      chatFolders: { c1: '/home/tom/.patch/threads/c1' },
+    });
+    const r = renderRN(<ChatMove />);
+    expect(findHost(r.root, byTestId('move-folder')).props.value).toBe(
+      '/home/tom/.patch/threads/c1',
+    );
+  });
+
   it('a chat whose own host is offline is moved the same way, its same-named folder filled in', async () => {
     usePresenceStore.getState().setHostOnline('mac', false);
     const r = renderRN(<ChatMove />);

@@ -26,10 +26,16 @@ export function suggestMoveFolder(
   return [...matches].sort((a, b) => a.length - b.length || a.localeCompare(b))[0]!;
 }
 
-/** The folder to preselect on the target: the same-named one, else the first it offers, else `null`. */
+/**
+ * The folder to preselect on the target: the folder the target itself runs this chat in by default (for a chat
+ * with a fixed id, its own home there, never the path on the old host), else the same-named one, else the first
+ * it offers, else `null`.
+ */
 export function defaultMoveFolder(
   sourceFolder: string,
   targetFolders: readonly string[],
+  targetOwnFolder?: string,
 ): string | null {
+  if (targetOwnFolder !== undefined && targetOwnFolder !== sourceFolder) return targetOwnFolder;
   return suggestMoveFolder(sourceFolder, targetFolders) ?? targetFolders[0] ?? null;
 }

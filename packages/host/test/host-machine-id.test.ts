@@ -18,4 +18,12 @@ describe('describeHost machineId', () => {
   it('omits it when the machine id could not be read', () => {
     expect('machineId' in describeHost(base)).toBe(false);
   });
+  it('reports where each fixed-id chat runs by default', () => {
+    expect(
+      describeHost({ ...base, chatFolders: { thread_manager: '/h/.patch/threads/manager' } })
+        .chatFolders,
+    ).toEqual({
+      thread_manager: '/h/.patch/threads/manager',
+    });
+  });
 });

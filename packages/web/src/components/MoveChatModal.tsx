@@ -51,6 +51,7 @@ export function MoveChatModal({
     return hostId === row.hostId ? all.filter((x) => x !== row.folder) : all;
   }, [hosts, hostId, row.hostId, row.folder]);
   const current = hosts[row.hostId];
+  const ownFolder = hostId ? hosts[hostId]?.host?.chatFolders?.[row.chatId] : undefined;
   const [folder, setFolder] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -65,14 +66,15 @@ export function MoveChatModal({
   // A new host offers its own folder — never the path typed for another one.
   useEffect(() => {
     typed.current = false;
-    setFolder(defaultMoveFolder(row.folder, foldersRef.current) ?? '');
+    setFolder(defaultMoveFolder(row.folder, foldersRef.current, ownFolder) ?? '');
     setError(null);
-  }, [hostId, row.folder]);
+  }, [hostId, row.folder, ownFolder]);
 
   // A folder list that arrives or changes refines the offer, until someone types.
   useEffect(() => {
-    if (!typed.current) setFolder(defaultMoveFolder(row.folder, foldersRef.current) ?? '');
-  }, [foldersKey, row.folder]);
+    if (!typed.current)
+      setFolder(defaultMoveFolder(row.folder, foldersRef.current, ownFolder) ?? '');
+  }, [foldersKey, row.folder, ownFolder]);
 
   async function move(): Promise<void> {
     if (!hostId || folder.trim().length === 0) return;

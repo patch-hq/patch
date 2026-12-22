@@ -44,6 +44,7 @@ import { assembleAccounts } from './assemble/accounts.js';
 import { assembleAvailability } from './assemble/availability.js';
 import { HostStateStore } from './hostState.js';
 import { createHarness } from './harness.js';
+import { SPECIAL_THREAD_IDS, specialThreadFolder } from './specialThreads.js';
 import { createSpecialThreadsHost } from './specialThreadsHost.js';
 import { assembleLink } from './assemble/link.js';
 import { ServerEndpoint } from './server-move/endpoint.js';
@@ -115,6 +116,10 @@ async function startHost(
   });
   // The per-home lock was acquired by main before any state was read.
   mkdirSync(config.patchHome, { recursive: true });
+  // The folder `chatFolders` offers for a move here must already exist for a surface to browse it.
+  for (const id of SPECIAL_THREAD_IDS) {
+    mkdirSync(specialThreadFolder(config.patchHome, id), { recursive: true });
+  }
   // settings.json sits one level above the transcript-history root, so PATCH_CLAUDE_PROJECTS_ROOT sandboxes it too.
   const claudeHome = claudeHomeFromProjectsRoot(config.claudeProjectsRoot);
   // Every provider key is the account's, held in memory from the latest snapshot
@@ -280,6 +285,7 @@ async function startHost(
   });
   const { describe: describeHost, publish: publishHost } = createHostDescription(settings, () => ({
     hostId: selfHostId,
+    patchHome: config.patchHome,
     link,
     daemon,
     claudeAccounts,
