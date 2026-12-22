@@ -1,6 +1,7 @@
 // Sidebar — the Tasks grouping and Move to task (spec/14 § Tasks view),
 // against the real Sidebar with the tasks store fed as `tasks.state` would.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import {
@@ -75,7 +76,7 @@ function setup(tasksOn = true, grouping: 'tasks' | 'project' = 'tasks'): void {
   usePreferencesStore.setState({
     preferences: { ...DEFAULT_SHARED_SETTINGS, experimentalTasks: tasksOn },
   });
-  useUiStore.setState({ grouping });
+  useListViewStore.setState({ grouping });
   render(
     <MemoryRouter initialEntries={['/chats/new']}>
       <Sidebar />
@@ -146,7 +147,7 @@ describe('Sidebar — Tasks grouping', () => {
     setup(false, 'tasks');
     expect(screen.queryByTestId('tasks-list')).toBeNull();
     expect(screen.queryByTestId('sidebar-grouping-tasks')).toBeNull();
-    expect(useUiStore.getState().grouping).toBe('tasks');
+    expect(useListViewStore.getState().grouping).toBe('tasks');
     expect(screen.getByTestId('chat-row-c1')).toBeInTheDocument();
   });
 

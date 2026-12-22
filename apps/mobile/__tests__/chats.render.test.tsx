@@ -13,6 +13,7 @@
 // collapse defaults and counts) are covered in the sibling chats.search.test.tsx
 // / chats.sections.test.tsx files to keep each file focused.
 
+import { useListViewStore } from '@patch/client';
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { FlatList as RNFlatList } from 'react-native';
@@ -30,11 +31,11 @@ import ChatsScreen from '../app/(tabs)/chats';
 import { useChatStore, usePresenceStore, usePreferencesStore } from '@patch/client';
 import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { routerMock, __resetRouterMock, __setLocalSearchParams } from './stubs/expo-router';
-import { useUiStore } from '../src/stores/uiStore';
 import { __clearAllMmkv } from './stubs/mmkv';
 import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
 import { seedSettings } from './testUtils/settingsFixtures';
 import { EXPERIMENTAL_ON } from './testUtils/experimentalOn';
+import '../src/lib/outbox';
 
 const { startVoiceNoteSpy, releaseVoiceNoteIfHeldSpy } = vi.hoisted(() => ({
   startVoiceNoteSpy: vi.fn(),
@@ -78,13 +79,13 @@ beforeEach(() => {
 
 describe('ChatsScreen — Unread link', () => {
   it('opens on the Unread view when a link says view=unread, then drops the param', () => {
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     __setLocalSearchParams({ view: 'unread' });
     renderRN(<ChatsScreen />);
-    expect(useUiStore.getState().attentionOnly).toBe(true);
+    expect(useListViewStore.getState().filter).toBe('unread');
     expect(routerMock.setParams).toHaveBeenCalledWith({ view: undefined });
     __setLocalSearchParams({});
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
   });
 });
 

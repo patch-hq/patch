@@ -23,7 +23,6 @@ import { ParentChatBar } from '../components/ParentChatBar.js';
 import { RunningProblemsBanner } from '../components/RunningProblemsBanner.js';
 import { TaskBar } from '../components/TaskBar.js';
 import { ReminderBanner } from '../components/ReminderBanner.js';
-import { ManagerBar } from '../components/ManagerBar.js';
 import { WakeBar } from '../components/WakeBar.js';
 import { JobTickBar } from '../components/JobTickBar.js';
 import { api } from '../api/rest.js';
@@ -204,7 +203,6 @@ export function ChatRoute({
         />
       ) : null}
       <RunningProblemsBanner chatId={chatId} />
-      {chatId === SPECIAL_THREAD_IDS.manager ? <ManagerBar row={row} /> : null}
       <ReminderBanner row={row} />
       <ProviderContextPanel chatId={chatId} />
       <WakeBar row={row} />

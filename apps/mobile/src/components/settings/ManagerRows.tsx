@@ -2,6 +2,7 @@
 // (spec/06 § Finished chats, § Bounded context).
 
 import React from 'react';
+import { Switch } from 'react-native';
 import { useRouter } from 'expo-router';
 import { hostNameOf, useChatRow, usePresenceStore } from '@patch/client';
 import { SPECIAL_THREAD_IDS, count, finishedStatusLine } from '@patch/wire';
@@ -9,6 +10,31 @@ import { api } from '../../api/rest';
 import { Row } from '../ui/Row';
 import { SettingsButton } from './ui';
 import { reportFailure } from '../../lib/dialogs';
+import { toggleDisabled } from '../../lib/chatMeta';
+import { useTheme } from '../../lib/theme';
+
+/** Auto manager is the Manager's `disabled` flag turned the other way round (spec/06 § Auto manager). */
+export function ManagerAuto(): React.ReactElement {
+  const colors = useTheme();
+  const row = useChatRow(SPECIAL_THREAD_IDS.manager);
+  const auto = row !== undefined && !row.disabled;
+  return (
+    <Row
+      title="Auto manager"
+      right={
+        <Switch
+          testID="manager-auto"
+          accessibilityLabel="Auto manager"
+          value={auto}
+          disabled={!row}
+          onValueChange={() => void toggleDisabled(SPECIAL_THREAD_IDS.manager)}
+          trackColor={{ false: colors.divider, true: colors.leafSoft }}
+          thumbColor={auto ? colors.leaf : colors.paper}
+        />
+      }
+    />
+  );
+}
 
 /** Home → the host and folder the Manager chat lives in; Move is the ordinary chat move. */
 export function ManagerHome(): React.ReactElement {

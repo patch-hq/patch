@@ -1,19 +1,13 @@
-// The sidebar's single view dropdown (spec/14 § Sidebar §1b). Previously three
-// controls — the Chats/Batch tabs, the state-filter select and the Needs
-// attention toggle — each owned a slice of what the sidebar shows; this is the
-// one combined choice between them, so picking one option always clears the
-// others rather than leaving two filters silently stacked.
-//
-// It is a pure VIEW over three independently-stored pieces (spec/14 §1b):
-// `batchStore`'s `mode`, and `uiStore`'s `attentionOnly` + `stateFilter`. Kept
-// separate rather than merged into one persisted enum because `batchStore.mode`
-// is already driven from elsewhere — a clicked batch check-in notification
-// (`lib/batchNotifier.ts`'s `showBatch`) switches straight to Batch without
-// going through this dropdown, and that has to keep working.
+// The sidebar's single view dropdown (spec/14 § Sidebar §1b): one choice
+// between Batch and the list's filter, so picking one option always clears the
+// other. Batch is this surface's own start picker (`batchStore`'s `mode`, also
+// switched on by a clicked batch check-in notification); the filter is the
+// account's list view (`listViewStore`), the same on every surface.
 
+import type { ListFilter } from '@patch/wire';
 import type { ChatStateFilter } from './chatStates.js';
 
-export type SidebarView = 'all' | 'unread' | 'ready' | 'working' | 'waiting' | 'failed' | 'batch';
+export type SidebarView = ListFilter | 'batch';
 
 export const SIDEBAR_VIEW_OPTIONS: ReadonlyArray<{ value: SidebarView; label: string }> = [
   { value: 'all', label: 'All' },
@@ -34,44 +28,27 @@ export function sidebarViewTriggerLabel(view: SidebarView): string {
   return view === 'all' ? 'All chats' : SIDEBAR_VIEW_LABELS[view];
 }
 
-/**
- * Combine the three underlying pieces of state into the one dropdown
- * selection. Precedence: batch mode first — it replaces the whole sidebar
- * body, so it wins over a state filter or Unread left selected from before —
- * then Unread, then the state filter.
- */
-export function sidebarViewFrom(
-  batchMode: boolean,
-  attentionOnly: boolean,
-  stateFilter: ChatStateFilter,
-): SidebarView {
-  if (batchMode) return 'batch';
-  if (attentionOnly) return 'unread';
-  if (stateFilter === 'done') return 'ready';
-  if (stateFilter === 'working' || stateFilter === 'waiting' || stateFilter === 'failed') {
-    return stateFilter;
-  }
-  return 'all';
+/** Batch replaces the whole sidebar body, so it wins over the filter left selected from before. */
+export function sidebarViewFrom(batchMode: boolean, filter: ListFilter): SidebarView {
+  return batchMode ? 'batch' : filter;
 }
 
-/** The setters `applySidebarView` drives — one call site, so picking an option
- *  can never leave two of the three pieces disagreeing with the third. */
 export interface SidebarViewActions {
   setBatchMode(on: boolean): void;
-  setAttentionOnly(v: boolean): void;
-  setStateFilter(v: ChatStateFilter): void;
+  setFilter(v: ListFilter): void;
 }
 
-/** Apply a chosen dropdown option to the three underlying stores, keeping them
- *  mutually exclusive. */
+/** Apply a chosen dropdown option, keeping Batch and the filter mutually exclusive. */
 export function applySidebarView(view: SidebarView, actions: SidebarViewActions): void {
   actions.setBatchMode(view === 'batch');
-  actions.setAttentionOnly(view === 'unread');
-  actions.setStateFilter(
-    view === 'ready'
-      ? 'done'
-      : view === 'working' || view === 'waiting' || view === 'failed'
-        ? view
-        : 'all',
-  );
+  actions.setFilter(view === 'batch' ? 'all' : view);
+}
+
+/** What a list filter asks of the rows: the Unread queue, or one state. */
+export function listFilterParts(filter: ListFilter): {
+  attentionOnly: boolean;
+  stateFilter: ChatStateFilter;
+} {
+  if (filter === 'unread') return { attentionOnly: true, stateFilter: 'all' };
+  return { attentionOnly: false, stateFilter: filter === 'ready' ? 'done' : filter };
 }

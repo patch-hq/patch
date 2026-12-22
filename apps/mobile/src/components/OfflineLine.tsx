@@ -1,20 +1,15 @@
 import React from 'react';
 import { Text, View } from 'react-native';
 import { CloudOff } from 'lucide-react-native';
-import { useLinkDown, usePreference, usePresenceStore, useQueueStats } from '@patch/client';
+import { useOfflineLabel, useQueueStats } from '@patch/client';
 import { space, typography, useTheme } from '../lib/theme';
 
-/** The one line the phone shows while the link is down: Offline, or the restart the server announced. */
+/** The one line the phone shows while the link is down, saying which of the reasons it is. */
 export function OfflineLine(): React.ReactElement | null {
   const colors = useTheme();
-  const down = useLinkDown();
-  const restarting = usePresenceStore((s) => s.restarting);
-  const autoUpdate = usePreference((p) => p.autoUpdateHosts !== false);
+  const label = useOfflineLabel();
   const { waiting } = useQueueStats();
-  if (!down) return null;
-  const label = restarting
-    ? `Restarting${autoUpdate && restarting.version ? ` into ${restarting.version}` : ''}`
-    : 'Offline';
+  if (label === null) return null;
   return (
     <View
       testID="offline-line"

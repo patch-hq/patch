@@ -2,8 +2,8 @@ import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { Clock } from 'lucide-react-native';
+import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import {
-  accountRows,
   errorCopy,
   formatWakeAt,
   harnessForModel,
@@ -15,12 +15,12 @@ import { getWs } from '../../../api/ws';
 import { fonts, space, useTheme } from '../../../lib/theme';
 import {
   type ChatRow,
-  usePresenceStore,
   draftLinkedChat,
   linkedChatError,
-  usePreferencesStore,
+  usePendingConfirm,
   useNow,
 } from '@patch/client';
+import { useAccountChoice } from '../../../lib/useAccountChoice';
 import { useUiStore } from '../../../stores/uiStore';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -35,24 +35,35 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
   const colors = useTheme();
   const router = useRouter();
   const now = useNow(true, 10_000);
-  const secrets = usePreferencesStore((s) => s.shared?.secrets);
-  const hosts = usePresenceStore((s) => s.hosts);
+  const pinned = row.preferredAccountId ?? null;
+  const { choice, rows } = useAccountChoice({
+    pinnedId: pinned,
+    ranOnId: row.account?.id,
+    model: row.model,
+    hostId: row.hostId,
+  });
   const view = limitCardView({
     limit,
+    choice,
     now,
     formatAt: (at) => formatWakeAt(at, now),
-    pinnedAccountId: row.preferredAccountId ?? null,
     currentProviderId: harnessForModel(row.model),
-    rows: accountRows(hosts, secrets ? { secrets } : null),
+    rows,
   });
-
-  // The person is choosing another account for this chat: the host carries on at once if it has credit.
-  const moveTo = (accountId: string): void =>
+  // The card goes when the host stops owing the turn; until it says so the buttons wait.
+  const choosing = usePendingConfirm<string | null>({
+    settled: (value) => pinned === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => useUiStore.getState().pushError(errorCopy.title('accountNotSwitched')),
+  });
+  const choose = (accountId: string | null): void => {
+    choosing.request(accountId);
     getWs().send({
       type: 'chat.account_request',
       chatId: row.chatId,
       preferredAccountId: accountId,
     });
+  };
   // spec/04 § Provider switches: another provider is a new chat linked to this one.
   const chooseProvider = (providerId: string): void => {
     const fail = (detail: string, title: 'noModelAvailable' | 'linkedChatFailed'): void =>
@@ -77,12 +88,14 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
         subtitleTestID="rate-limit-countdown"
       />
       <Row dense testID="rate-limit-next" title={view.next} />
-      {view.moves.map((m) => (
+      {view.moves.map((m, i) => (
         <ActionRow
-          key={m.id}
-          testID={`rate-limit-account-${m.id}`}
-          label={m.text}
-          onPress={() => moveTo(m.id)}
+          key={m.id ?? 'auto'}
+          testID={`rate-limit-account-${m.id ?? 'auto'}`}
+          label={`Use ${m.label}`}
+          primary={i === 0}
+          disabled={choosing.pending}
+          onPress={() => choose(m.id)}
         />
       ))}
       {view.providers.map((p) => (
@@ -101,10 +114,14 @@ function Card({ row, limit }: { row: ChatRow; limit: OwedLimit }): React.ReactEl
 function ActionRow({
   label,
   testID,
+  primary = false,
+  disabled = false,
   onPress,
 }: {
   label: string;
   testID: string;
+  primary?: boolean;
+  disabled?: boolean;
   onPress: () => void;
 }): React.ReactElement {
   const colors = useTheme();
@@ -112,17 +129,27 @@ function ActionRow({
     <Pressable
       testID={testID}
       accessibilityRole="button"
+      disabled={disabled}
       onPress={onPress}
       style={{
+        opacity: disabled ? 0.5 : 1,
         marginHorizontal: space.md,
         marginBottom: space.sm,
         paddingVertical: space.sm,
         borderRadius: 8,
         alignItems: 'center',
-        backgroundColor: colors.leaf,
+        ...(primary
+          ? { backgroundColor: colors.leaf }
+          : { borderWidth: 1, borderColor: colors.divider }),
       }}
     >
-      <Text style={{ fontFamily: fonts.bodyMedium, fontSize: 15, color: colors.onAccent }}>
+      <Text
+        style={{
+          fontFamily: fonts.bodyMedium,
+          fontSize: 15,
+          color: primary ? colors.onAccent : colors.ink,
+        }}
+      >
         {label}
       </Text>
     </Pressable>

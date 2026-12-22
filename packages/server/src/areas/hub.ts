@@ -190,6 +190,7 @@ export function buildHubArea(
       composerDrafts: drafts.composerDrafts,
       onUserInput: artifacts.sendPendingPads,
       viewPosition: drafts.viewPosition,
+      listView: drafts.listView,
       readMarks: core.readMarks,
       speechEngines: devices.speechEngines,
       newChatDrafts: drafts.newChatDrafts,

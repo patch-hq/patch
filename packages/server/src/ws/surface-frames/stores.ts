@@ -9,11 +9,13 @@ import type { HostLink } from '../../host-link.js';
 import type { NewChatDraftStore } from '../../new-chat-drafts.js';
 import { TaskOpError, type TaskStore } from '../../tasks.js';
 import type { ViewPositionStore } from '../../view-position.js';
+import type { ListViewStore } from '../../list-view.js';
 import { sendControlError, type FrameTable } from './table.js';
 
 export interface StoreFrameDeps {
   composerDrafts?: Pick<ComposerDraftStore, 'set' | 'clear'>;
   viewPosition?: Pick<ViewPositionStore, 'set'>;
+  listView?: Pick<ListViewStore, 'set'>;
   newChatDrafts?: Pick<NewChatDraftStore, 'set' | 'remove'>;
   tasks?: Pick<TaskStore, 'apply'>;
   hostLink: Pick<HostLink, 'send'>;
@@ -59,6 +61,10 @@ export function storeFrames(deps: StoreFrameDeps): FrameTable {
         { surfaceId: conn.surfaceId, page: pos.page, id: pos.id, seq: pos.seq, changed },
         changed ? 'view-position: set' : 'view-position: ignored, unchanged',
       );
+    },
+    'list_view.set': (event) => {
+      const { type: _t, ...patch } = event;
+      deps.listView?.set(patch);
     },
     'new_chat_draft.set': (event) => {
       deps.newChatDrafts?.set(event.draft);

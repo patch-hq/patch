@@ -2,6 +2,7 @@ import { api as sharedApi } from '@patch/client';
 // Putting a chat away (archive, snooze, delete), from whichever control did
 // it: the tab you are on moves to the next chat, the others showing it close.
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -105,7 +106,7 @@ describe('putting the open chat away moves on', () => {
     useChatStore.getState().show('gone');
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.getState().setAttentionOnly(false);
+    useListViewStore.setState({ filter: 'all', owed: {} });
     useUiStore.setState({ errors: [], snoozeSheet: null });
     useUiStore.getState().setSearchQuery('');
     useSelectionStore.setState({ order: [], anchor: null, selected: [] });

@@ -4,12 +4,11 @@
 // grouped (Project · Status · Tasks). Replaces the two boxed dropdowns, which
 // were too big for the row and cut their own labels off.
 
-import { useExperimental, useBatchStore, useBatchView } from '@patch/client';
+import { useExperimental, useBatchStore, useBatchView, useListViewStore } from '@patch/client';
 import React from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Layers } from 'lucide-react-native';
-import { useUiStore } from '../stores/uiStore';
 import {
   applySidebarView,
   sidebarViewFrom,
@@ -29,7 +28,7 @@ const ICON_HEIGHT = 36;
 
 /** The grouping the list is actually drawn with: Tasks falls back to Project while its switch is off. */
 export function useEffectiveGrouping(): SidebarGrouping {
-  const grouping = useUiStore((s) => s.grouping);
+  const grouping = useListViewStore((s) => s.grouping);
   const tasksOn = useExperimental('experimentalTasks');
   return grouping === 'tasks' && !tasksOn ? 'project' : grouping;
 }
@@ -41,13 +40,10 @@ export function SidebarViewRow(): React.ReactElement {
   const tasksOn = useExperimental('experimentalTasks');
   const { shown: batchShown } = useBatchView();
   const setMode = useBatchStore((s) => s.setMode);
-  const attentionOnly = useUiStore((s) => s.attentionOnly);
-  const setAttentionOnly = useUiStore((s) => s.setAttentionOnly);
-  const stateFilter = useUiStore((s) => s.stateFilter);
-  const setStateFilter = useUiStore((s) => s.setStateFilter);
-  const setGrouping = useUiStore((s) => s.setGrouping);
+  const filter = useListViewStore((s) => s.filter);
+  const setList = useListViewStore((s) => s.set);
   const grouping = useEffectiveGrouping();
-  const view = sidebarViewFrom(batchShown, attentionOnly, stateFilter);
+  const view = sidebarViewFrom(batchShown, filter);
 
   const icon = useAnchor();
 
@@ -82,8 +78,7 @@ export function SidebarViewRow(): React.ReactElement {
                 onPress={() =>
                   applySidebarView(o.value as SidebarView, {
                     setBatchMode: (on) => setMode(on ? 'batch' : 'regular'),
-                    setAttentionOnly,
-                    setStateFilter,
+                    setFilter: (f) => setList({ filter: f }),
                   })
                 }
                 style={{
@@ -157,7 +152,7 @@ export function SidebarViewRow(): React.ReactElement {
               current={o.value === grouping}
               onPress={() => {
                 icon.close();
-                setGrouping(o.value);
+                setList({ grouping: o.value });
               }}
             />
           ))}

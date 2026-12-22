@@ -1,13 +1,13 @@
 // Nothing reorders while the pointer is over the chat list; the order catches
 // up when it leaves (spec/14 § Sidebar ordering).
 
+import { useListViewStore } from '@patch/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { Sidebar } from '../components/Sidebar.js';
 import { type ChatRow, useChatStore, usePresenceStore } from '@patch/client';
 import { useVoiceStore } from '../stores/voiceStore.js';
-import { useUiStore } from '../stores/uiStore.js';
 
 function rowFixture(overrides: Partial<ChatRow>): ChatRow {
   return {
@@ -34,7 +34,7 @@ describe('Sidebar — hover freezes the order', () => {
     useChatStore.getState()._reset();
     usePresenceStore.getState().setConnection('connected');
     useVoiceStore.setState({ activeDevices: {} });
-    useUiStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats' });
+    useListViewStore.setState({ chatSort: 'recent', groupSort: 'same-as-chats' });
   });
   afterEach(() => {
     vi.restoreAllMocks();

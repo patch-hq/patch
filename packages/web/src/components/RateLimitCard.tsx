@@ -6,14 +6,17 @@
 import { CardActions } from './CardActions.js';
 import { useEffect, useState, type JSX } from 'react';
 import {
+  accountChoice,
   accountRows,
   harnessForModel,
   errorCopy,
   limitCardView,
   type OwedLimit,
 } from '@patch/wire';
+import { CONFIRM_TIMEOUT_MS } from '@patch/wire/pending-confirm';
 import {
   type ChatRow,
+  usePendingConfirm,
   usePresenceStore,
   usePreferencesStore,
   draftLinkedChat,
@@ -45,13 +48,30 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
 
   const [now, setNow] = useState(() => Date.now());
   const providerId = harnessForModel(row.model);
+  const rows = accountRows(hosts, shared);
+  const pinned = row.preferredAccountId ?? null;
   const view = limitCardView({
     limit: block,
+    choice: accountChoice({
+      pinnedId: pinned,
+      ranOnId: row.account?.id,
+      model: row.model,
+      hostId: row.hostId,
+      secrets: shared?.secrets,
+      rows,
+      now,
+      formatAt: (at) => formatReset(at, now),
+    }),
     now,
     formatAt: (at) => formatReset(at, now),
-    pinnedAccountId: row.preferredAccountId ?? null,
     currentProviderId: providerId,
-    rows: accountRows(hosts, shared),
+    rows,
+  });
+  // The card goes when the host stops owing the turn; until it says so the buttons wait.
+  const choosing = usePendingConfirm<string | null>({
+    settled: (value) => pinned === value,
+    timeoutMs: CONFIRM_TIMEOUT_MS,
+    onFail: () => pushError(errorCopy.title('accountNotSwitched')),
   });
   const resetsAt = block.resetsAt ?? block.resumeAt ?? null;
   useEffect(() => {
@@ -60,8 +80,8 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
     return () => window.clearInterval(id);
   }, [resetsAt]);
 
-  // The person is choosing another account for this chat: the host carries on at once if it has credit.
-  const moveTo = (accountId: string): void => {
+  const choose = (accountId: string | null): void => {
+    choosing.request(accountId);
     getActiveWs()?.send({
       type: 'chat.account_request',
       chatId: row.chatId,
@@ -107,13 +127,14 @@ function RateLimitCardBody({ row, block }: { row: ChatRow; block: OwedLimit }): 
           <CardActions>
             {view.moves.map((m, i) => (
               <button
-                key={m.id}
+                key={m.id ?? 'auto'}
                 type="button"
                 className={`btn btn-lg${i === 0 ? ' btn-primary' : ''}`}
-                data-testid={`rate-limit-account-${m.id}`}
-                onClick={() => moveTo(m.id)}
+                data-testid={`rate-limit-account-${m.id ?? 'auto'}`}
+                disabled={choosing.pending}
+                onClick={() => choose(m.id)}
               >
-                {m.text}
+                Use {m.label}
               </button>
             ))}
             {view.providers.map((p, i) => (

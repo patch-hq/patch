@@ -40,7 +40,12 @@ export class ChatSpawner {
     beforeFirstTurn?: (chatId: string) => Promise<void>,
   ): Promise<string> {
     const created = await this.create(req);
-    if (!created.fresh) return created.chatId;
+    if (!created.fresh) {
+      // A repeat is confirmed again: the first answer may never have reached the server.
+      this.emitSpawned(created.chatId);
+      this.host.emitState(created.chatId);
+      return created.chatId;
+    }
     const { chatId } = created;
     await beforeFirstTurn?.(chatId);
     if (req.prompt !== undefined && req.prompt.length > 0) {

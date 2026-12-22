@@ -188,3 +188,51 @@ describe('view position: repeats are not moves', () => {
     }
   });
 });
+
+describe('list view', () => {
+  it('a change on one surface reaches every other, and a surface connecting later opens on it', async () => {
+    const ctx = await setUp();
+    try {
+      const a = await ctx.clientFor('srf-a');
+      const b = await ctx.clientFor('srf-b');
+      try {
+        const got = b.waitFor('list_view.updated', (e) => e.filter === 'ready');
+        a.send({ type: 'list_view.set', filter: 'ready', grouping: 'status' });
+        expect(await got).toEqual({
+          type: 'list_view.updated',
+          filter: 'ready',
+          grouping: 'status',
+          chatSort: 'recent',
+          groupSort: 'same-as-chats',
+        });
+        const echo = a.waitFor('list_view.updated', (e) => e.chatSort === 'name');
+        b.send({ type: 'list_view.set', chatSort: 'name' });
+        expect(await echo).toMatchObject({ filter: 'ready', grouping: 'status', chatSort: 'name' });
+
+        const jwtC = await mintSurfaceCredential({
+          userPrivateKey: ctx.user.privateKey,
+          surfaceId: 'srf-c',
+          surfaceKind: 'mobile',
+          label: 'srf-c',
+        });
+        const c = new WireTestClient({ url: ctx.url, auth: jwtC });
+        const greeted = c.waitFor('list_view.updated');
+        await c.connect();
+        try {
+          expect(await greeted).toMatchObject({
+            filter: 'ready',
+            grouping: 'status',
+            chatSort: 'name',
+          });
+        } finally {
+          await c.close();
+        }
+      } finally {
+        await a.close();
+        await b.close();
+      }
+    } finally {
+      await cleanUp(ctx);
+    }
+  });
+});

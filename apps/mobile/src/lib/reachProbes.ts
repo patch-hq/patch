@@ -5,6 +5,7 @@
 import * as Network from 'expo-network';
 import { diagnoseReachability, type Reachability, type ServerProbe } from '@patch/client';
 import { apiUrl } from '../config';
+import { hasInternet } from './network';
 
 const PROBE_MS = 8000;
 
@@ -25,6 +26,5 @@ async function probeServer(): Promise<ServerProbe> {
 /** The chain as it stands. Whether the phone has a network is the OS's answer, not a request to anyone. */
 export async function diagnosePhone(): Promise<Reachability> {
   const net = await Network.getNetworkStateAsync();
-  const internet = net.isConnected === true && net.isInternetReachable !== false;
-  return diagnoseReachability({ hasInternet: () => internet, probeServer });
+  return diagnoseReachability({ hasInternet: () => hasInternet(net), probeServer });
 }

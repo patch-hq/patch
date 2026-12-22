@@ -138,6 +138,8 @@ class WiredHostLink implements HostLink {
   injectHostEvent(event: WireEvent): void {
     this.emit(event);
   }
+  expectSpawn(): void {}
+  forgetSpawn(): void {}
   forget(): boolean {
     return false;
   }

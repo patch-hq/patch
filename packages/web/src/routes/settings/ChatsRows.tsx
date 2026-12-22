@@ -1,7 +1,7 @@
 // The Chats rows no generic row can draw: the account the automatic jobs run on,
 // the models of the small jobs, and the sidebar's project order (a device preference).
 
-import { saveSettings, usePreference, usePreferencesStore } from '@patch/client';
+import { saveSettings, useListViewStore, usePreference, usePreferencesStore } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { CHAT_SORTS, type GroupSort } from '../../lib/chatGroups.js';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -80,15 +80,15 @@ export function BackgroundAccountRow(): JSX.Element {
 }
 
 export function GroupSortRow(): JSX.Element {
-  const groupSort = useUiStore((s) => s.groupSort);
-  const setGroupSort = useUiStore((s) => s.setGroupSort);
+  const groupSort = useListViewStore((s) => s.groupSort);
+  const setList = useListViewStore((s) => s.set);
   return (
     <Row title="Order projects by" testid="group-sort">
       <select
         aria-label="Order projects by"
         value={groupSort}
         data-testid="group-sort-select"
-        onChange={(e) => setGroupSort(e.target.value as GroupSort)}
+        onChange={(e) => setList({ groupSort: e.target.value as GroupSort })}
       >
         <option value="same-as-chats">Same as chats</option>
         {CHAT_SORTS.map((o) => (

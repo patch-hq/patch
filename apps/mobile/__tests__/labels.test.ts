@@ -5,7 +5,6 @@ import {
   CHATS_SEARCH_INDEXING,
   CHATS_SEARCH_PLACEHOLDER,
   CHATS_SEARCHING,
-  chatSearchFailed,
   LINKED_DEVICES_TITLE,
   deriveChatTitle,
   friendlyDeviceName,
@@ -37,9 +36,6 @@ describe('chats server search copy (spec/03 § Chat search)', () => {
   it("uses web's words for the pending and indexing lines", () => {
     expect(CHATS_SEARCHING).toBe('Searching…');
     expect(CHATS_SEARCH_INDEXING).toBe('Still indexing: some messages not searched yet');
-  });
-  it('names a failed search and carries its message', () => {
-    expect(chatSearchFailed('internal: boom')).toBe('Search failed: internal: boom');
   });
 });
 

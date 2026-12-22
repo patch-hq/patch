@@ -17,6 +17,7 @@ afterEach(() => {
     everConnected: false,
     hostsSeeded: false,
     restarting: null,
+    hasInternet: true,
   });
 });
 
@@ -33,11 +34,21 @@ describe('OfflineLine', () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it('says Offline once the link is down, with nothing to press', () => {
-    usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
+  it('says Offline when the link is down and the device has no internet, with nothing to press', () => {
+    usePresenceStore.setState({
+      connection: 'reconnecting',
+      everConnected: true,
+      hasInternet: false,
+    });
     render(<OfflineLine />);
     expect(screen.getByTestId('offline-line').textContent).toBe('Offline');
     expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('says it cannot reach Patch when the device is online but the link is down', () => {
+    usePresenceStore.setState({ connection: 'reconnecting', everConnected: true });
+    render(<OfflineLine />);
+    expect(screen.getByTestId('offline-line').textContent).toBe('Can’t reach Patch');
   });
 
   it('reads a server restart on the same line', () => {
@@ -111,5 +122,16 @@ describe('ColumnDivider', () => {
     render(<ColumnDivider side="left" width={100} onResize={() => {}} />);
     const el = screen.getByRole('separator');
     expect(el.getAttribute('aria-orientation')).toBe('vertical');
+  });
+});
+
+describe('the device network fact', () => {
+  it('follows the browser going offline and online', async () => {
+    const { createWebConnection } = await import('../connection/index.js');
+    createWebConnection();
+    window.dispatchEvent(new Event('offline'));
+    expect(usePresenceStore.getState().hasInternet).toBe(false);
+    window.dispatchEvent(new Event('online'));
+    expect(usePresenceStore.getState().hasInternet).toBe(true);
   });
 });

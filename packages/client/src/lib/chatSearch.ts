@@ -4,6 +4,7 @@
 
 import {
   CHAT_SEARCH_MIN_QUERY,
+  errorCopy,
   searchFilterOf,
   type ChatSearchFilter,
   type ChatSearchHit,
@@ -13,6 +14,21 @@ import {
 export function searchableQuery(raw: string): string | null {
   const q = raw.trim();
   return q.length >= CHAT_SEARCH_MIN_QUERY ? q : null;
+}
+
+export const SEARCH_WAITS = 'Searches when you’re back online';
+
+/** What a search failure says: the server answered with an error, so it is the plain sentence, never a status code. */
+export const searchFailedText = (): string => errorCopy.failed('search').text;
+
+/** The line a search shows in place of its results, and whether it is a failure: a held search is calm, an error is not. */
+export function searchNote(
+  error: string | null,
+  linkDown: boolean,
+  pending: boolean,
+): { text: string; failed: boolean } | null {
+  if (error !== null) return { text: error, failed: true };
+  return linkDown && pending ? { text: SEARCH_WAITS, failed: false } : null;
 }
 
 export const SEARCH_FILTERS: readonly { filter: ChatSearchFilter; label: string }[] = [
