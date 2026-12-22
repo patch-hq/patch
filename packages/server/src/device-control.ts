@@ -248,7 +248,7 @@ export function registerDeviceControlRoute(
     if (!isDeviceSurfaceKind(claims.surface_kind)) {
       throw new DeviceRefused(`${claims.surface_kind} is not a device`);
     }
-    if (deps.registry.isRevoked(claims.surface_id)) throw new DeviceRefused('device revoked');
+    if (deps.registry.surfaceCredentialRefusal(claims)) throw new DeviceRefused('device revoked');
     return {
       deviceId: claims.surface_id,
       label: claims.label,
@@ -498,7 +498,8 @@ export function registerDeviceControlRoute(
   // A revoked token cuts the device off within a minute, even mid-connection.
   const sweep = setInterval(() => {
     for (const [deviceId, entry] of live) {
-      if (deps.registry.isRevoked(deviceId)) entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
+      if (deps.registry.isSurfaceRevoked(deviceId))
+        entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
     }
   }, 60_000);
   sweep.unref();

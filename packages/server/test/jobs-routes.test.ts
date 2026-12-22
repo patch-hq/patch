@@ -793,7 +793,7 @@ describe('jobs REST routes', () => {
         headers: { authorization: `Bearer ${jwt}` },
       });
       expect(before.statusCode).toBe(200);
-      registry.revoke('srf-revoked');
+      registry.revokeSurface('srf-revoked');
       const after = await built.app.inject({
         method: 'GET',
         url: '/api/jobs',

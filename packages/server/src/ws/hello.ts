@@ -25,7 +25,10 @@ import type { TooOldLog } from './too-old-log.js';
 
 export interface HelloGateDeps extends GreetingDeps {
   logger: Logger;
-  registry: Pick<Registry, 'getAccount' | 'isRevoked' | 'recordDevice' | 'touchSurface'>;
+  registry: Pick<
+    Registry,
+    'getAccount' | 'surfaceCredentialRefusal' | 'recordDevice' | 'touchSurface'
+  >;
   presence: Pick<PresenceTracker, 'online'>;
   connections: Pick<SurfaceConnections, 'addConn' | 'terminateSurface'>;
   hostHello: Pick<HostHello, 'hello'>;
@@ -104,8 +107,9 @@ export async function authenticate(
     return null;
   }
 
-  if (deps.registry.isRevoked(claims.surface_id)) {
-    log.warn({ surfaceId: claims.surface_id }, 'hello rejected: revoked');
+  const refusal = deps.registry.surfaceCredentialRefusal(claims);
+  if (refusal) {
+    log.warn({ surfaceId: claims.surface_id, refusal }, 'hello rejected: revoked');
     socket.send(encode({ type: 'auth.revoked', reason: 'surface revoked' }));
     serverClose(socket, CLOSE_AUTH_FAILED, 'revoked');
     return null;

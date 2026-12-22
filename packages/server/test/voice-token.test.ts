@@ -302,7 +302,7 @@ describe('POST /api/voice/token', () => {
 
   it('rejects a revoked surface with 401', async () => {
     const { built, credential, registry } = await makeApp();
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     try {
       const res = await built.app.inject({
         method: 'POST',

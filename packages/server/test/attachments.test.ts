@@ -492,7 +492,7 @@ describe('composer attachments', () => {
 
   it('rejects a revoked surface', async () => {
     const { built, credential, registry } = await makeApp();
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     try {
       const mp = multipart('shot.png', 'image/png', PNG);
       const res = await built.app.inject({

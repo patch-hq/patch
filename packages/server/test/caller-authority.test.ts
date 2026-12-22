@@ -96,7 +96,7 @@ describe('each kind of caller', () => {
 
   it('a revoked surface is nobody', async () => {
     const web = await rig.surface('web', 'srf-gone');
-    rig.registry.revoke('srf-gone');
+    rig.registry.revokeSurface('srf-gone');
     expect((await call(web, 'GET', '/api/chats')).statusCode).toBe(401);
   });
 
@@ -124,7 +124,7 @@ describe('each kind of caller', () => {
       expect(refused.statusCode, `${method} ${url}`).toBe(403);
       expect(refused.json()).toEqual({ error: 'forbidden' });
     }
-    expect(rig.registry.isRevoked('srf-other')).toBe(false);
+    expect(rig.registry.isSurfaceRevoked('srf-other')).toBe(false);
   });
 
   it('a voice device or a TV: its own endpoints only', async () => {
@@ -182,7 +182,7 @@ describe('each kind of caller', () => {
 
   it('a host that was removed is nobody', async () => {
     const host = await rig.host('host-gone');
-    rig.registry.revoke('host-gone');
+    rig.registry.revokeHost('host-gone');
     expect((await call(host, 'GET', '/api/hosts')).statusCode).toBe(401);
   });
 

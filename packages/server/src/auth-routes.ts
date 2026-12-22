@@ -215,7 +215,7 @@ const HOST_REGISTER_SLOT_KEEP_MS = 60 * 60 * 1000;
 
 /** Awaiter for a `register/await` long-poll, resolved when complete posts. */
 interface HostRegisterAwaiter {
-  resolve: (daemonKey: string) => void;
+  resolve: (daemonKey: string | null) => void;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -233,6 +233,9 @@ interface HostRegisterEntry {
    */
   hostId: string | null;
   expiresAt: number;
+  /** A host has registered with this code. It registers no other, whatever happens to the key. */
+  redeemed?: true;
+  /** The registered host's key, until that host collects it: it is handed over once. */
   daemonKey?: string;
   awaiters: HostRegisterAwaiter[];
 }
@@ -287,17 +290,32 @@ class HostRegisterStore {
     this.entries.set(nonce, entry);
   }
 
-  /** Stash the relayed credential, collectable for one TTL from now, and wake any waiters. */
+  /**
+   * The host has registered: hand its key to the request already waiting for it,
+   * or keep it for one TTL for the host to collect. Either way it leaves once.
+   */
   complete(nonce: string, entry: HostRegisterEntry, daemonKey: string, nowMs: number): void {
-    entry.daemonKey = daemonKey;
+    entry.redeemed = true;
     entry.expiresAt = nowMs + HOST_REGISTER_NONCE_TTL_MS;
-    // The taken slot was removed by `take`; re-insert it so the long-polling
-    // `await` (and any already-parked awaiters) can pick up the credential.
     this.entries.set(nonce, entry);
-    for (const a of entry.awaiters.splice(0, entry.awaiters.length)) {
-      clearTimeout(a.timer);
-      a.resolve(daemonKey);
+    const [first, ...others] = entry.awaiters.splice(0, entry.awaiters.length);
+    if (first === undefined) {
+      entry.daemonKey = daemonKey;
+      return;
     }
+    clearTimeout(first.timer);
+    first.resolve(daemonKey);
+    for (const a of others) {
+      clearTimeout(a.timer);
+      a.resolve(null);
+    }
+  }
+
+  /** The registered host's key, the one time it is asked for. */
+  collect(entry: HostRegisterEntry): string | undefined {
+    const key = entry.daemonKey;
+    delete entry.daemonKey;
+    return key;
   }
 
   addAwaiter(nonce: string, awaiter: HostRegisterAwaiter): void {
@@ -514,7 +532,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         label,
         now: Math.floor(now() / 1000),
       });
-      deps.registry.upsertSurface({
+      deps.registry.pairSurface({
         surfaceId,
         surfaceKind,
         label,
@@ -641,7 +659,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       throw e;
     }
     onPaired?.();
-    deps.registry.upsertSurface({
+    deps.registry.pairSurface({
       surfaceId: result.surfaceId,
       surfaceKind,
       label,
@@ -695,15 +713,16 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         ...parsed.data,
         userPublicKey: account.userPublicKey,
         userPrivateKey: accountPrivateKey,
-        // A surface the registry no longer holds was removed: as final as a revocation.
-        isRevoked: (id) =>
-          deps.registry.getSurface(id) === undefined || deps.registry.isRevoked(id),
+        refused: (claims) =>
+          deps.registry.surfaceCredentialRefusal(claims) !== null ||
+          !deps.registry.surfaceKeyAllows(claims.surface_id, claims.surface_pubkey),
         now: Math.floor(now() / 1000),
       });
       if (!result.ok) {
         deps.logger.warn({ reason: result.reason }, 'credential renewal refused');
         return reply.code(403).send({ error: result.reason });
       }
+      deps.registry.recordSurfaceKey(result.surfaceId, result.surfacePubkey);
       deps.logger.info({ surfaceId: result.surfaceId }, 'surface credential renewed');
       return reply.code(200).send({ credential: result.credential });
     },
@@ -731,6 +750,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       const accountPrivateKey = deps.registry.getAccountPrivateKey();
       const account = deps.registry.getAccount();
       if (!account || !accountPrivateKey) return reply.code(403).send({ error: 'no account' });
+      if (!deps.registry.surfaceKeyAllows(auth.surfaceId, parsed.data.publicKey)) {
+        deps.logger.warn({ surfaceId: auth.surfaceId }, 'device key refused: another key is bound');
+        return reply.code(403).send({ error: 'another key is bound' });
+      }
       const result = await bindDeviceKey({
         ...parsed.data,
         credential: (req.headers.authorization ?? '').slice('Bearer '.length).trim(),
@@ -745,6 +768,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         );
         return reply.code(403).send({ error: result.reason });
       }
+      deps.registry.recordSurfaceKey(result.surfaceId, parsed.data.publicKey);
       deps.logger.info({ surfaceId: result.surfaceId }, 'device key bound');
       return reply.code(200).send({ credential: result.credential });
     }),
@@ -945,7 +969,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         label: surfaceLabel,
         now: Math.floor(now() / 1000),
       });
-      deps.registry.upsertSurface({
+      deps.registry.pairSurface({
         surfaceId,
         surfaceKind: 'web',
         label: surfaceLabel,
@@ -982,7 +1006,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       } catch (e) {
         return reply.code(400).send({ error: (e as Error).message });
       }
-      if (deps.registry.isRevoked(surfaceId)) {
+      if (deps.registry.isSurfaceRevoked(surfaceId)) {
         return reply.code(409).send({
           error: `"${parsed.data.label}" was removed from Linked devices; issue one under another label`,
         });
@@ -1066,31 +1090,30 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (parsed.data.id !== auth.surfaceId && !auth.scopes.includes('mint')) {
         return replyForbidden(req, reply);
       }
+      // A surface when there is one of that id, else a host: a host can never register under a surface's id.
+      const isSurface = deps.registry.getSurface(parsed.data.id) !== undefined;
       // The Manager's host is not revoked while another host remains.
-      const refusal = deps.registry.isRegisteredHost(parsed.data.id)
-        ? await deps.removalRefusal?.(parsed.data.id)
-        : null;
+      const refusal =
+        !isSurface && deps.registry.isRegisteredHost(parsed.data.id)
+          ? await deps.removalRefusal?.(parsed.data.id)
+          : null;
       if (refusal) {
         return reply
           .code(409)
           .send({ error: 'manager_home', message: refusal, hostId: parsed.data.id });
       }
-      try {
-        deps.registry.revoke(parsed.data.id);
-      } catch (e) {
-        return reply.code(404).send({ error: (e as Error).message });
+      const revoked = isSurface
+        ? deps.registry.revokeSurface(parsed.data.id)
+        : deps.registry.revokeHost(parsed.data.id);
+      if (!revoked) {
+        return reply.code(404).send({ error: `no surface or host with id=${parsed.data.id}` });
       }
-      // spec/10: invalidate the JWT (registry.revoke, above) AND terminate the
-      // corresponding live WebSocket so the revoked client stops relaying
-      // immediately rather than at its next reconnect. The id may be a surface
-      // OR the host — revoking the host decommissions the install.
-      const daemon = deps.registry.getDaemonKey(parsed.data.id);
-      let terminated: boolean;
-      if (daemon) {
-        terminated = deps.terminateHost ? deps.terminateHost(daemon.hostId) : false;
-      } else {
-        terminated = deps.terminateSurface ? deps.terminateSurface(parsed.data.id) : false;
-      }
+      // The credential is dead above; its live socket goes too, so it stops now
+      // and not at its next reconnect.
+      const terminated =
+        (isSurface
+          ? deps.terminateSurface?.(parsed.data.id)
+          : deps.terminateHost?.(parsed.data.id)) ?? false;
       deps.logger.info(
         { revokedBy: auth.surfaceId, target: parsed.data.id, terminated },
         'surface/daemon revoked',
@@ -1470,6 +1493,9 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
           .code(409)
           .send({ error: `a host is already registered as ${parsed.data.hostId}` });
       }
+      if (deps.registry.getSurface(parsed.data.hostId) !== undefined) {
+        return reply.code(409).send({ error: `${parsed.data.hostId} is not free to register as` });
+      }
       if (!isValidEd25519PublicKey(parsed.data.publicKey)) {
         return reply.code(400).send({ error: 'invalid publicKey' });
       }
@@ -1486,7 +1512,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       // here explicitly — otherwise a second host could redeem one code.
       // Checked before expiry: "already used" is the truer answer for a code
       // that was used and has since also aged out.
-      if (peek.daemonKey !== undefined) {
+      if (peek.redeemed) {
         return reply.code(400).send({ error: 'code already used', code: 'nonce_used' });
       }
       if (peek.expiresAt <= now()) {
@@ -1557,10 +1583,11 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     if (!entry) {
       return reply.code(404).send({ error: 'unknown nonce' });
     }
-    if (entry.daemonKey) {
-      // The credential is collectable only within its window, not for the life of the process.
-      if (entry.expiresAt <= now()) return reply.code(410).send({ error: 'code expired' });
-      return reply.code(200).send({ daemonKey: entry.daemonKey });
+    if (entry.redeemed) {
+      const collected = entry.expiresAt > now() ? hostRegisterStore.collect(entry) : undefined;
+      return collected === undefined
+        ? reply.code(410).send({ error: 'code already used or expired' })
+        : reply.code(200).send({ daemonKey: collected });
     }
     // Long-poll until complete relays the credential or the nonce TTL elapses.
     const waitMs = Math.max(0, entry.expiresAt - now());

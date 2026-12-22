@@ -89,7 +89,7 @@ describe('POST /api/auth/renew', () => {
   });
 
   it('refuses a revoked surface', async () => {
-    registry.revoke('phone-1');
+    registry.revokeSurface('phone-1');
     const res = await post(proof(credential));
     expect(res.statusCode).toBe(403);
     expect(res.json()).toEqual({ error: 'revoked' });
@@ -185,7 +185,7 @@ describe('POST /api/auth/device-key', () => {
   });
 
   it('refuses a revoked surface', async () => {
-    registry.revoke('phone-1');
+    registry.revokeSurface('phone-1');
     expect((await inject('/api/auth/device-key', keyProof(live), live)).statusCode).toBe(401);
   });
 

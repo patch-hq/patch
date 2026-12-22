@@ -335,7 +335,7 @@ describe('voice device control on the server', () => {
       label: 'gone',
       issuedAt: 1,
     });
-    registry.revoke('dev-gone');
+    registry.revokeSurface('dev-gone');
     const { log } = connect(await deviceJwt('dev-gone'));
     await log.waitFor(() => log.closeCode !== null);
     expect(log.closeCode).toBe(4401);
@@ -740,7 +740,7 @@ describe('voice device control on the server', () => {
     await start({ managerChat: true });
     const screen = await addScreen('Hall');
     screen.ws.close();
-    registry.revoke(screen.surfaceId);
+    registry.revokeSurface(screen.surfaceId);
     const again = new WebSocket(`${url}/device/control`, ['patch.device', screen.token]);
     const log = new Log(again);
     await log.waitFor(() => log.closeCode !== null);

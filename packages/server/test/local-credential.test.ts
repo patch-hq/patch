@@ -88,10 +88,10 @@ describe('POST /api/auth/local/credential', () => {
   it('keeps a removed device removed', async () => {
     const { registry, issue } = await makeApp();
     await issue('Agent checks');
-    registry.revoke('local-agent-checks');
+    registry.revokeSurface('local-agent-checks');
     const again = await issue('Agent checks');
     expect(again.statusCode).toBe(409);
-    expect(registry.isRevoked('local-agent-checks')).toBe(true);
+    expect(registry.isSurfaceRevoked('local-agent-checks')).toBe(true);
   });
 
   it('keeps the same secret across restarts', async () => {

@@ -201,7 +201,7 @@ describe('timer routes', () => {
       expect(
         (await post(screen, { action: 'update', timer: 'pasta', addSeconds: 60 })).statusCode,
       ).toBe(200);
-      registry.revoke('scr-1');
+      registry.revokeSurface('scr-1');
       expect((await post(screen, { action: 'list' })).statusCode).toBe(401);
     } finally {
       await built.app.close();

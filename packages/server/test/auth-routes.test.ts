@@ -269,7 +269,7 @@ describe('auth REST routes', () => {
       });
       expect(no.statusCode).toBe(403);
       // Revoking the screen ends it.
-      registry.revoke('scr-1');
+      registry.revokeSurface('scr-1');
       const gone = await app.inject({
         method: 'GET',
         url: '/api/auth/me',
@@ -303,7 +303,7 @@ describe('auth REST routes', () => {
       label: 'old Mac',
       issuedAt: 3,
     });
-    registry.revoke('srf-old');
+    registry.revokeSurface('srf-old');
     registry.registerPushToken({
       surfaceId: 'srf-mob',
       accountId: registry.getAccount()!.accountId,
@@ -532,7 +532,7 @@ describe('auth REST routes', () => {
         payload: { id: 'srf-target' },
       });
       expect(noAuth.statusCode).toBe(401);
-      expect(registry.isRevoked('srf-target')).toBe(false);
+      expect(registry.isSurfaceRevoked('srf-target')).toBe(false);
 
       const jwt = await surfaceBearer(user, 'srf-revoker');
       const ok = await app.inject({
@@ -542,7 +542,7 @@ describe('auth REST routes', () => {
         payload: { id: 'srf-target' },
       });
       expect(ok.statusCode).toBe(200);
-      expect(registry.isRevoked('srf-target')).toBe(true);
+      expect(registry.isSurfaceRevoked('srf-target')).toBe(true);
 
       const missing = await app.inject({
         method: 'POST',
@@ -697,7 +697,7 @@ describe('auth REST routes', () => {
       label: 'browser',
       issuedAt: 1,
     });
-    registry.revoke('srf-revoked');
+    registry.revokeSurface('srf-revoked');
     const jwt = await surfaceBearer(user, 'srf-revoked');
     const { app } = await makeApp(registry);
     try {
@@ -935,7 +935,7 @@ describe('auth REST routes', () => {
         payload: { id: 'daemon-1' },
       });
       expect(res.statusCode).toBe(200);
-      expect(registry.isRevoked('daemon-1')).toBe(true);
+      expect(registry.isHostRevoked('daemon-1')).toBe(true);
     } finally {
       await app.close();
     }
@@ -1207,7 +1207,7 @@ describe('registerAuthRoutes: direct deps injection (branches buildAll never exe
         payload: { id: 'srf-target' },
       });
       expect(res.statusCode).toBe(200);
-      expect(registry.isRevoked('srf-target')).toBe(true);
+      expect(registry.isSurfaceRevoked('srf-target')).toBe(true);
     } finally {
       await app.close();
     }

@@ -585,7 +585,7 @@ describe('app.ts — /api/daemon/healthz auth edge cases', () => {
   it('401s for a revoked surface JWT', async () => {
     const registry = Registry.load(dir);
     const jwt = await authFor(registry);
-    registry.revoke('srf-web-1');
+    registry.revokeSurface('srf-web-1');
     const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
     try {
       const res = await app.inject({

@@ -4,7 +4,7 @@
 // atomically via temp + rename. fsync before rename so a crash mid-write
 // doesn't leave partial data.
 //
-// Implements `RevocationStoreInterface` from @patch/auth so the server's
+// Holds what `@patch/auth` checks credentials against, so the server's
 // auth gate can plug straight in.
 
 import {
@@ -19,12 +19,7 @@ import {
 import { join } from 'node:path';
 import { z } from 'zod';
 import { isLocalSurfaceId } from './local-admin.js';
-import {
-  generateUserKeypair,
-  SURFACE_KINDS,
-  type RevocationStoreInterface,
-  type UserKeypair,
-} from '@patch/auth';
+import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
 import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 
 const SurfaceRecord = z
@@ -48,6 +43,17 @@ const SurfaceRecord = z
      * a new one; a new token clears this (spec/09 § Delivery failure).
      */
     pushDead: z.object({ token: z.string(), reason: z.string(), at: z.number().int() }).optional(),
+    /**
+     * Unix seconds of the device's latest pairing. A credential issued before it
+     * belongs to an earlier pairing and is dead. Absent on a row paired before
+     * this was kept: every credential of that row stands until it is paired again.
+     */
+    credentialsFrom: z.number().int().optional(),
+    /**
+     * The device key this surface has proved it holds (by renewing, or by binding
+     * it). Once set, no other key renews or binds this surface until it pairs again.
+     */
+    devicePublicKey: z.string().min(1).optional(),
   })
   .strict();
 export type SurfaceRecord = z.infer<typeof SurfaceRecord>;
@@ -182,7 +188,7 @@ const EMPTY: RegistryFile = {
   daemonKeys: [],
 };
 
-export class Registry implements RevocationStoreInterface {
+export class Registry {
   private state: RegistryFile;
   private readonly path: string;
   /** Original `dataDir` arg from `load()` — used by other server subsystems
@@ -408,12 +414,60 @@ export class Registry implements RevocationStoreInterface {
       issuedAt: input.issuedAt,
       ...(input.deviceId !== undefined ? { deviceId: input.deviceId } : {}),
       ...(prior?.lastSeenAt !== undefined ? { lastSeenAt: prior.lastSeenAt } : {}),
+      ...(prior?.credentialsFrom !== undefined ? { credentialsFrom: prior.credentialsFrom } : {}),
+      ...(prior?.devicePublicKey !== undefined ? { devicePublicKey: prior.devicePublicKey } : {}),
     };
     if (existing >= 0) {
       this.state.surfaces[existing] = record;
     } else {
       this.state.surfaces.push(record);
     }
+    this.flush();
+    return record;
+  }
+
+  /**
+   * A device has just paired or signed in (`issuedAt` is its new credential's).
+   * On a row it already had, every credential from before is dead and the key
+   * it proved is forgotten: the new pairing proves its own.
+   */
+  pairSurface(input: Parameters<Registry['upsertSurface']>[0]): SurfaceRecord {
+    const { devicePublicKey: _forgotten, ...record } = this.upsertSurface(input);
+    return this.replaceSurface({ ...record, credentialsFrom: input.issuedAt });
+  }
+
+  /**
+   * Why the server does not stand behind a correctly signed surface credential,
+   * or null when it does: it must be the credential of a row that exists, is
+   * not revoked, and has not been paired again since it was issued.
+   */
+  surfaceCredentialRefusal(claims: {
+    surface_id: string;
+    iat: number;
+  }): 'unknown' | 'revoked' | 'superseded' | null {
+    const row = this.getSurface(claims.surface_id);
+    if (!row) return 'unknown';
+    if (row.revoked === true) return 'revoked';
+    if (row.credentialsFrom !== undefined && claims.iat < row.credentialsFrom) return 'superseded';
+    return null;
+  }
+
+  /** Whether `publicKey` may renew or be bound to this surface: it has proved no other. */
+  surfaceKeyAllows(surfaceId: string, publicKey: string): boolean {
+    const proved = this.getSurface(surfaceId)?.devicePublicKey;
+    return proved === undefined || proved === publicKey;
+  }
+
+  /** The surface has proved it holds `publicKey` (the caller checked `surfaceKeyAllows`). */
+  recordSurfaceKey(surfaceId: string, publicKey: string): void {
+    const row = this.getSurface(surfaceId);
+    if (!row || row.devicePublicKey === publicKey) return;
+    this.replaceSurface({ ...row, devicePublicKey: publicKey });
+  }
+
+  private replaceSurface(record: SurfaceRecord): SurfaceRecord {
+    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === record.surfaceId);
+    this.state.surfaces[idx] = record;
     this.flush();
     return record;
   }
@@ -590,44 +644,37 @@ export class Registry implements RevocationStoreInterface {
     this.flush();
   }
 
-  // --- revocation (RevocationStoreInterface) ---
+  // --- revocation ---
+  // Surfaces and hosts are named separately: an id is only ever looked up among
+  // the kind the caller means, so a host cannot stand in front of a surface.
 
-  revoke(id: string): void {
-    if (!id || typeof id !== 'string') {
-      throw new Error('Registry.revoke: id required');
-    }
-    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === id);
-    if (idx >= 0) {
-      const surface = this.state.surfaces[idx];
-      // idx >= 0 comes straight from findIndex on this same array with no
-      // intervening await, so surfaces[idx] is always defined here —
-      // unreachable via the public API; defensive-only against a future
-      // refactor that adds concurrency to this method.
-      /* v8 ignore next */
-      if (!surface) throw new Error('Registry.revoke: lost surface mid-update');
-      this.state.surfaces[idx] = { ...surface, revoked: true };
-      this.removePushTokenForSurface(id);
-      this.flush();
-      return;
-    }
-    const dIdx = this.state.daemonKeys.findIndex((d) => d.hostId === id);
-    if (dIdx >= 0) {
-      const rec = this.state.daemonKeys[dIdx] as DaemonKeyRecord;
-      this.state.daemonKeys[dIdx] = { ...rec, revoked: true };
-      this.flush();
-      return;
-    }
-    throw new Error(`Registry.revoke: no surface or host with id=${id}`);
+  /** Returns false when there is no such surface. */
+  revokeSurface(surfaceId: string): boolean {
+    const idx = this.state.surfaces.findIndex((s) => s.surfaceId === surfaceId);
+    const surface = this.state.surfaces[idx];
+    if (!surface) return false;
+    this.state.surfaces[idx] = { ...surface, revoked: true };
+    this.removePushTokenForSurface(surfaceId);
+    this.flush();
+    return true;
   }
 
-  isRevoked(id: string): boolean {
-    const surface = this.state.surfaces.find((s) => s.surfaceId === id);
-    if (surface) return surface.revoked === true;
-    const daemon = this.state.daemonKeys.find((d) => d.hostId === id);
-    if (daemon) return daemon.revoked === true;
-    // Unknown id: not revoked, but also not authoritative — caller should
-    // pair this with a "do we know this id at all?" check via getSurface.
-    return false;
+  /** Returns false when there is no such host. */
+  revokeHost(hostId: string): boolean {
+    const idx = this.state.daemonKeys.findIndex((d) => d.hostId === hostId);
+    const rec = this.state.daemonKeys[idx];
+    if (!rec) return false;
+    this.state.daemonKeys[idx] = { ...rec, revoked: true };
+    this.flush();
+    return true;
+  }
+
+  isSurfaceRevoked(surfaceId: string): boolean {
+    return this.getSurface(surfaceId)?.revoked === true;
+  }
+
+  isHostRevoked(hostId: string): boolean {
+    return this.state.daemonKeys.find((d) => d.hostId === hostId)?.revoked === true;
   }
 
   // --- Expo push tokens (group 11) ---
