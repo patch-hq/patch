@@ -120,7 +120,10 @@ export function registerArtifacts(app: FastifyInstance, kit: RouteKit, deps: Art
       path: relPath,
       ref: { kind: 'artifact', chatId: callerChatId, artifactId },
     });
-    return { ok: true, artifactId, url, title: resolvedTitle, path: relPath };
+    // The agent passes its link on to people, so it gets the bare address, which
+    // needs sign-in; the in-app signature stays on the card (spec/14 § Artifacts).
+    const address = new URL(url, 'http://server').pathname;
+    return { ok: true, artifactId, url: address, title: resolvedTitle, path: relPath };
   });
 
   // The server owns the list and the archived state; these relay its REST routes for the caller's own chat.

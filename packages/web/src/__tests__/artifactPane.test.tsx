@@ -63,12 +63,12 @@ describe('ArtifactPane', () => {
     expect(frame.getAttribute('aria-label')).toBe('Bus times');
   });
 
-  it('opens in the real browser', async () => {
+  it('opens in the real browser at the address that needs sign-in', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(pane);
     await screen.findByTestId('artifact-pane-frame');
     fireEvent.click(screen.getByTestId('artifact-pane-external'));
-    expect(String(open.mock.calls[0]![0])).toContain(url);
+    expect(String(open.mock.calls[0]![0])).toMatch(/\/api\/chats\/chat_a\/artifact\/abc$/);
     open.mockRestore();
   });
 

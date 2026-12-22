@@ -615,7 +615,7 @@ describe('artifacts', () => {
         expect(browser.headers['content-type']).toContain('text/html');
         expect(browser.body).toContain('Sign in to Patch');
         expect(browser.body).toContain('patch.credential.v1');
-        expect(browser.body).toContain(`${base}/share`);
+        expect(browser.body).toContain(`${base}/view`);
         expect(browser.headers['content-security-policy']).toBeDefined();
         // API clients still get the JSON error.
         const api = await built.app.inject({ method: 'GET', url: base });
@@ -699,54 +699,24 @@ describe('artifacts', () => {
       }
     });
 
-    it('mints an expiring share link only for an authenticated caller', async () => {
+    it('mints an expiring view link only for an authenticated caller', async () => {
       const { built, hostLink, user } = await makeApp();
       try {
         await publish(hostLink, publishRequest());
-        const share = '/api/chats/c1/artifact/a1/share';
-        expect((await built.app.inject({ method: 'POST', url: share })).statusCode).toBe(401);
+        const view = '/api/chats/c1/artifact/a1/view';
+        expect((await built.app.inject({ method: 'POST', url: view })).statusCode).toBe(401);
         const headers = { authorization: `Bearer ${await bearerFor(user)}` };
-        const minted = await built.app.inject({
-          method: 'POST',
-          url: share,
-          headers,
-          payload: { ttlSeconds: 3600 },
-        });
+        const minted = await built.app.inject({ method: 'POST', url: view, headers });
         expect(minted.statusCode).toBe(200);
-        const { url, expiresAt } = minted.json() as { url: string; expiresAt: number };
-        expect(expiresAt).toBeGreaterThan(Date.now());
+        const { url } = minted.json() as { url: string };
         const get = await built.app.inject({ method: 'GET', url });
         expect(get.statusCode).toBe(200);
         expect(unshimmed(get.body)).toBe(PAGE);
         // Extending the expiry by hand invalidates the signature.
-        const forged = url.replace(/exp=\d+/, `exp=${expiresAt + 1000}`);
+        const forged = url.replace(/exp=(\d+)/, (_m, e: string) => `exp=${Number(e) + 1000}`);
         expect((await built.app.inject({ method: 'GET', url: forged })).statusCode).toBe(401);
-        const bad = await built.app.inject({
-          method: 'POST',
-          url: share,
-          headers,
-          payload: { ttlSeconds: 5 },
-        });
-        expect(bad.statusCode).toBe(400);
-      } finally {
-        await built.app.close();
-      }
-    });
-
-    it('refuses an expired share link', async () => {
-      const { built, hostLink, user } = await makeApp();
-      try {
-        await publish(hostLink, publishRequest());
-        const headers = { authorization: `Bearer ${await bearerFor(user)}` };
-        const minted = await built.app.inject({
-          method: 'POST',
-          url: '/api/chats/c1/artifact/a1/share',
-          headers,
-          payload: { ttlSeconds: 60 },
-        });
-        const { url } = minted.json() as { url: string };
         const realNow = Date.now;
-        Date.now = () => realNow() + 61_000;
+        Date.now = () => realNow() + 8 * 24 * 3600 * 1000;
         try {
           expect((await built.app.inject({ method: 'GET', url })).statusCode).toBe(401);
         } finally {
@@ -757,50 +727,66 @@ describe('artifacts', () => {
       }
     });
 
-    it('revoking shares kills share links but not the in-app link', async () => {
+    it('shares with anyone holding the link until sharing is turned off', async () => {
       const { built, hostLink, user } = await makeApp();
       try {
         const published = await publish(hostLink, publishRequest());
         const headers = { authorization: `Bearer ${await bearerFor(user)}` };
         const share = '/api/chats/c1/artifact/a1/share';
-        const { url } = (
-          await built.app.inject({ method: 'POST', url: share, headers })
-        ).json() as {
+        for (const method of ['GET', 'PUT', 'DELETE'] as const) {
+          expect((await built.app.inject({ method, url: share })).statusCode).toBe(401);
+        }
+        expect((await built.app.inject({ method: 'GET', url: share, headers })).json()).toEqual({
+          url: null,
+        });
+        const on = (await built.app.inject({ method: 'PUT', url: share, headers })).json() as {
           url: string;
         };
-        expect((await built.app.inject({ method: 'DELETE', url: share })).statusCode).toBe(401);
-        expect((await built.app.inject({ method: 'DELETE', url: share, headers })).statusCode).toBe(
-          204,
-        );
-        expect((await built.app.inject({ method: 'GET', url })).statusCode).toBe(401);
+        expect(on.url).toMatch(/^\/api\/chats\/c1\/artifact\/a1\?share=[0-9a-f]{64}$/);
+        expect((await built.app.inject({ method: 'GET', url: on.url })).statusCode).toBe(200);
+        // Turning it on again keeps the link already handed out.
+        const again = (await built.app.inject({ method: 'PUT', url: share, headers })).json();
+        expect(again).toEqual(on);
+        expect((await built.app.inject({ method: 'GET', url: share, headers })).json()).toEqual(on);
+        const tampered = on.url.replace(/.$/, (c) => (c === '0' ? '1' : '0'));
+        expect((await built.app.inject({ method: 'GET', url: tampered })).statusCode).toBe(401);
+
+        expect((await built.app.inject({ method: 'DELETE', url: share, headers })).json()).toEqual({
+          url: null,
+        });
+        expect((await built.app.inject({ method: 'GET', url: on.url })).statusCode).toBe(401);
         expect((await built.app.inject({ method: 'GET', url: published.url! })).statusCode).toBe(
           200,
         );
-        // A link minted after revocation works again.
-        const fresh = (await built.app.inject({ method: 'POST', url: share, headers })).json() as {
+        const fresh = (await built.app.inject({ method: 'PUT', url: share, headers })).json() as {
           url: string;
         };
-        expect((await built.app.inject({ method: 'GET', url: fresh.url })).statusCode).toBe(200);
+        expect(fresh.url).not.toBe(on.url);
       } finally {
         await built.app.close();
       }
     });
 
-    it('a revocation torn by a crash does not bring revoked links back', async () => {
-      // The epoch was written in place and read with Number(): a crash mid-write
-      // left an empty file, Number('') is 0, and every link revoked since
-      // verified again.
+    it('a torn share token refuses the link loudly instead of opening it', async () => {
       const { built, hostLink, user } = await makeApp();
       try {
         await publish(hostLink, publishRequest());
         const headers = { authorization: `Bearer ${await bearerFor(user)}` };
         const share = '/api/chats/c1/artifact/a1/share';
-        const { url } = (
-          await built.app.inject({ method: 'POST', url: share, headers })
-        ).json() as { url: string };
+        const { url } = (await built.app.inject({ method: 'PUT', url: share, headers })).json() as {
+          url: string;
+        };
+        writeFileSync(join(dir, 'artifacts', 'c1', 'a1.share'), '');
+        expect((await built.app.inject({ method: 'GET', url })).statusCode).toBe(500);
+        expect(
+          (await built.app.inject({ method: 'GET', url: `${share.replace('/share', '')}?share=` }))
+            .statusCode,
+        ).toBe(500);
+        // Turning sharing off mends it.
         await built.app.inject({ method: 'DELETE', url: share, headers });
-        writeFileSync(join(dir, 'artifacts', 'c1', 'a1.share-epoch'), '');
-        expect((await built.app.inject({ method: 'GET', url })).statusCode).not.toBe(200);
+        expect((await built.app.inject({ method: 'GET', url: share, headers })).json()).toEqual({
+          url: null,
+        });
       } finally {
         await built.app.close();
       }
@@ -809,12 +795,14 @@ describe('artifacts', () => {
     it('404s a share request for an artifact that does not exist', async () => {
       const { built, user } = await makeApp();
       try {
-        const res = await built.app.inject({
-          method: 'POST',
-          url: '/api/chats/c1/artifact/dead/share',
-          headers: { authorization: `Bearer ${await bearerFor(user)}` },
-        });
-        expect(res.statusCode).toBe(404);
+        const headers = { authorization: `Bearer ${await bearerFor(user)}` };
+        for (const url of [
+          '/api/chats/c1/artifact/dead/share',
+          '/api/chats/c1/artifact/dead/view',
+        ]) {
+          const method = url.endsWith('view') ? 'POST' : 'PUT';
+          expect((await built.app.inject({ method, url, headers })).statusCode).toBe(404);
+        }
       } finally {
         await built.app.close();
       }

@@ -74,6 +74,8 @@ describe('the options an endpoint takes', () => {
     await api.surfacePairStart();
     await api.getChatArtifacts('c', true);
     await api.getChatArtifacts('c');
+    await api.setArtifactShare('c', 'a', true);
+    await api.setArtifactShare('c', 'a', false);
     await api.chatContext('c', 7);
     await api.chatContext('c');
     await api.listDoneReports();

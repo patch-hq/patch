@@ -79,6 +79,7 @@
 @import './styles/features/files/files.css';
 @import './styles/features/files/terminal.css';
 
+@import './styles/features/artifacts.css';
 @import './styles/features/pads.css';
 @import './styles/features/views.css';
 @import './styles/features/jobs/list.css';

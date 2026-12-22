@@ -61,7 +61,10 @@ describe('pads helpers', () => {
     expect(pushRoute).toHaveBeenCalledWith('/pads/p1');
     expect(viewer).not.toHaveBeenCalled();
     openArtifactTarget('/api/x', 'Doc', { pushRoute, viewer }, abs);
-    expect(viewer).toHaveBeenCalledWith('https://s/api/x', 'Doc');
+    expect(viewer).toHaveBeenCalledWith('https://s/api/x', 'Doc', undefined);
+    const key = { kind: 'artifact' as const, chatId: 'c', artifactId: 'a' };
+    openArtifactTarget('/api/x', 'Doc', { pushRoute, viewer }, abs, key);
+    expect(viewer).toHaveBeenLastCalledWith('https://s/api/x', 'Doc', key);
   });
 });
 

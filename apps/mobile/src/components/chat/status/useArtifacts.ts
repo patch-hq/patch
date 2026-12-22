@@ -13,7 +13,7 @@ import {
 import { apiUrl } from '../../../config';
 import { api } from '../../../api/rest';
 import { useChatStore } from '@patch/client';
-import { openArtifactTarget } from '../../../lib/pads';
+import { artifactKey, openArtifactTarget } from '../../../lib/pads';
 import { openArtifactViewer } from '../../ArtifactViewer';
 
 export function useArtifacts(chatId: string): ArtifactRef[] {
@@ -46,5 +46,6 @@ export function useOpenArtifact(): (a: ArtifactRef) => void {
       a.title,
       { pushRoute: (r) => router.push(r as Href), viewer: openArtifactViewer },
       apiUrl,
+      artifactKey(a.ref),
     );
 }

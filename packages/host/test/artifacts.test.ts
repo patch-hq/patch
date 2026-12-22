@@ -62,7 +62,7 @@ async function setup(opts: { publishFails?: boolean } = {}) {
       publishArtifact: async (req: PublishCall) => {
         published.push(req);
         if (opts.publishFails) throw new Error('host link offline');
-        return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}` };
+        return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}?sig=s` };
       },
     }),
   );
@@ -85,6 +85,7 @@ describe('POST /internal/artifact (patch_artifact)', () => {
       const body = res.json() as { ok: boolean; url: string; artifactId: string; title: string };
       expect(body.ok).toBe(true);
       expect(body.title).toBe('Report');
+      // The agent gets the address that needs sign-in; the card keeps the in-app link.
       expect(body.url).toBe(`/api/chats/${chatId}/artifact/${body.artifactId}`);
 
       expect(published).toHaveLength(1);
@@ -94,7 +95,7 @@ describe('POST /internal/artifact (patch_artifact)', () => {
         | Extract<WireEvent, { type: 'chat.artifact' }>
         | undefined;
       expect(ev).toBeDefined();
-      expect(ev!.url).toBe(body.url);
+      expect(ev!.url).toBe(`${body.url}?sig=s`);
       expect(ev!.title).toBe('Report');
       expect(ev!.path).toBe('report.html');
       expect(ev!.ref).toEqual({

@@ -2,7 +2,15 @@
 // route. A Pad card is a `chat.artifact` whose url is the Pad's own route
 // (`/pads/<id>`); it opens the Pad screen, never the artifact viewer.
 
-import { count, type PadView } from '@patch/wire';
+import { count, type ArtifactTabRef, type PadView } from '@patch/wire';
+
+/** An artifact the viewer can offer to share; other served pages have none. */
+export type ArtifactKey = Extract<ArtifactTabRef, { kind: 'artifact' }>;
+
+/** The shareable artifact a card's tab ref names, if it is one. */
+export function artifactKey(ref: ArtifactTabRef | undefined): ArtifactKey | undefined {
+  return ref?.kind === 'artifact' ? ref : undefined;
+}
 
 const PAD_URL = /^\/pads\/([^/?#]+)$/;
 
@@ -49,13 +57,14 @@ export function openArtifactTarget(
   title: string,
   actions: {
     pushRoute: (route: string) => void;
-    viewer: (absoluteUrl: string, title: string) => void;
+    viewer: (absoluteUrl: string, title: string, key?: ArtifactKey) => void;
   },
   absolute: (path: string) => string,
+  key?: ArtifactKey,
 ): void {
   const padId = padIdFromArtifactUrl(url);
   if (padId !== null) actions.pushRoute(padRoute(padId));
-  else actions.viewer(absolute(url), title);
+  else actions.viewer(absolute(url), title, key);
 }
 
 /**
