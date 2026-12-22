@@ -84,6 +84,7 @@ export function harness(
     closed: vi.fn(),
     restarting: vi.fn(),
     retryAt: vi.fn(),
+    proven: vi.fn(),
     authenticated: vi.fn(),
     feedReset: vi.fn(),
     foregrounded: vi.fn(),

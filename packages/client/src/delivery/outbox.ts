@@ -5,6 +5,7 @@
 
 import {
   Outbox,
+  filesOnChat,
   phaseOf,
   Refused,
   TryLater,
@@ -139,7 +140,7 @@ export function echo(entry: OutboxEntry): void {
   }
   const shown = chats.timelines[chatId]?.some((e) => e.localId === localId);
   if (!shown) {
-    const resolved = entry.files.every((f) => f.ref);
+    const resolved = filesOnChat(entry);
     chats.addLocalMessage(
       chatId,
       entry.text,

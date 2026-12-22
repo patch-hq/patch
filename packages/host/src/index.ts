@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ServerApiClient } from './accountsClient.js';
 import { createDarkWake } from './darkWake.js';
-import { discoverClaudeMcpServers } from './claudeConfigMcp.js';
 import { relayBridgeEnv, startRelayBridgeFromEnv } from './relayBridge.js';
 import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
@@ -232,6 +231,7 @@ async function startHost(
   const harness = createHarness({
     logger,
     settings,
+    hostState: hostStateStore,
     daemon: () => daemon,
     announce: () => emit(describeHost()),
     rejectionsPath: join(config.patchHome, 'mcp-rejections.json'),
@@ -246,11 +246,12 @@ async function startHost(
       }),
   });
   lifecycle.own('voice MCP clients', 'edges', () => harness.close());
+  lifecycle.own('Claude config watcher', 'edges', harness.claudeMcp.watch());
   // MCP Apps: the servers a chat's agent sees are the ones its UI may talk to.
   const mcpApps = new McpApps({
     logger,
     serversFor: (folder) =>
-      mcpAppServers(discoverClaudeMcpServers(folder), settings.harnessMcpServers),
+      mcpAppServers(harness.claudeMcp.activeFor(folder), settings.harnessMcpServers),
     folderOf: (chatId) => daemon.chatState.get(chatId)?.folder,
     connect: mcpAppConnector(logger),
   });
@@ -510,6 +511,7 @@ async function startHost(
     config,
     logger,
     settings,
+    harness,
     hostState: hostStateStore,
     metaStore,
     accountService,
@@ -610,6 +612,7 @@ async function startHost(
     hostId: selfHostId,
     folderRegistry,
     hostStateStore,
+    claudeMcp: harness.claudeMcp,
     logger,
   });
   const specialThreads = createSpecialThreadsHost({

@@ -34,10 +34,10 @@ describe('ChatHostBanner', () => {
     expect(banner).toHaveTextContent('Last seen 16:41');
   });
 
-  it('says the host is updating on host_restarting', () => {
+  it('says the host is restarting on host_restarting', () => {
     render(<ChatHostBanner row={row('host_restarting')} />);
     const banner = screen.getByTestId('host-banner');
-    expect(banner).toHaveTextContent('Mac is updating');
+    expect(banner).toHaveTextContent('Mac is restarting');
     expect(banner).toHaveTextContent('Back in about a minute');
   });
 
