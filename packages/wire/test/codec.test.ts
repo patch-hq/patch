@@ -2046,7 +2046,7 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     type: 'credential.usage_reading',
     hostId: 'host-a',
     accountId: 'acct-1',
-    reading: { windows: [], blocked: false, at: 1700000000 },
+    reading: { windows: {}, blocked: false, at: 1700000000 },
   },
   'auth.revoked': { type: 'auth.revoked', reason: 'user-action' },
   'auth.expired': { type: 'auth.expired', reason: 'credential expired', protocol: 15 },

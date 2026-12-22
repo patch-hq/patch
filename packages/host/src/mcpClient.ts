@@ -79,7 +79,7 @@ export async function mcpHttpHeaders(
 
 /** Whether Patch holds a token or a sign-in for this address. */
 export function mcpCredentialHeld(url: string): boolean {
-  return tokens[url] !== undefined || oauthCredentials[url] !== undefined;
+  return held.has(url);
 }
 
 /** Identifies one connection: the same key is the same server, so one client serves it. */
