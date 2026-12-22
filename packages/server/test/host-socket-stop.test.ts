@@ -13,7 +13,7 @@ class FakeSocket extends EventEmitter {
   readyState = 1;
   send(): void {}
   close(): void {
-    this.emit('close');
+    this.emit('close', 1011, Buffer.from(''));
   }
 }
 
