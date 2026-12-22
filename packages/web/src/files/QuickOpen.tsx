@@ -1,6 +1,6 @@
 import { api, useNavStore, usePlacesStore, useSearchStore } from '@patch/client';
 import { FileText, Folder, Server } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { hostNameOf, usePresenceStore } from '@patch/client';
 import { useFilesUiStore } from './filesUiStore.js';
@@ -33,8 +33,14 @@ async function openTyped(hostId: string, typed: string, home: string): Promise<v
   }
 }
 
-function useHits(hostId: string, root: string, query: string, lines: boolean): Hit[] {
-  const search = useSearchStore();
+interface Hits {
+  recent: Hit[];
+  names: Hit[];
+  lines: Hit[];
+}
+
+function useHits(hostId: string, root: string, query: string): Hits {
+  const { names, content } = useSearchStore();
   const recents = useNavStore((s) => s.recents[hostId]);
   const indexId = useRef(`quick-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
@@ -42,14 +48,10 @@ function useHits(hostId: string, root: string, query: string, lines: boolean): H
       useSearchStore.getState().cancel();
       return;
     }
-    useSearchStore.getState().start({
-      hostId,
-      root,
-      kind: lines ? 'content' : 'names',
-      query,
-      ...(lines ? {} : { indexId: indexId.current }),
-    });
-  }, [hostId, root, query, lines]);
+    const search = useSearchStore.getState();
+    search.start({ hostId, root, kind: 'names', query, indexId: indexId.current });
+    search.start({ hostId, root, kind: 'content', query });
+  }, [hostId, root, query]);
   useEffect(() => {
     const id = indexId.current;
     return () => {
@@ -58,26 +60,28 @@ function useHits(hostId: string, root: string, query: string, lines: boolean): H
     };
   }, [hostId]);
 
-  return useMemo(() => {
-    if (query === '') {
-      return (recents ?? []).map((path) => ({ key: path, path, title: base(path), sub: path }));
-    }
-    if (lines) {
-      return search.matches.slice(0, SHOWN).map((m) => ({
+  return useMemo(
+    () => ({
+      recent:
+        query === ''
+          ? (recents ?? []).map((path) => ({ key: path, path, title: base(path), sub: path }))
+          : [],
+      names: names.files.slice(0, SHOWN).map((rel) => ({
+        key: rel,
+        path: absolute(root, rel),
+        title: base(rel),
+        sub: rel,
+      })),
+      lines: content.matches.slice(0, SHOWN).map((m) => ({
         key: `${m.path}:${m.line}:${m.column}`,
         path: absolute(root, m.path),
         title: m.preview.trim(),
         sub: `${m.path}:${m.line}`,
         line: m.line,
-      }));
-    }
-    return search.files.slice(0, SHOWN).map((rel) => ({
-      key: rel,
-      path: absolute(root, rel),
-      title: base(rel),
-      sub: rel,
-    }));
-  }, [query, lines, recents, search.matches, search.files, root]);
+      })),
+    }),
+    [query, recents, names.files, content.matches, root],
+  );
 }
 
 function Box({
@@ -90,12 +94,19 @@ function Box({
   close: () => void;
 }): JSX.Element {
   const [query, setQuery] = useState('');
-  const [lines, setLines] = useState(false);
   const [at, setAt] = useState(0);
   const home = usePlacesStore((s) => s.byHost[hostId]?.home ?? '/');
   const hostName = usePresenceStore((s) => hostNameOf(s.hosts[hostId], hostId));
-  const { truncated, error } = useSearchStore();
-  const hits = useHits(hostId, root, query, lines);
+  const { names, content } = useSearchStore();
+  const truncated = names.truncated || content.truncated;
+  const error = names.error ?? content.error;
+  const { recent, names: nameHits, lines } = useHits(hostId, root, query);
+  const sections: [string, Hit[]][] = [
+    ['Recent', recent],
+    ['Files', nameHits],
+    ['Lines', lines],
+  ];
+  const hits = sections.flatMap(([, group]) => group);
   const typedPath = query.startsWith('/') || query.startsWith('~');
 
   const choose = (hit: Hit | undefined): void => {
@@ -129,20 +140,8 @@ function Box({
               else if (e.key === 'Enter') choose(hits[at]);
               else if (e.key === 'ArrowDown') setAt((n) => Math.min(n + 1, hits.length - 1));
               else if (e.key === 'ArrowUp') setAt((n) => Math.max(n - 1, 0));
-              else if (e.key === 'Tab') {
-                e.preventDefault();
-                setLines((v) => !v);
-              }
             }}
           />
-          <button
-            type="button"
-            className="scope"
-            data-testid="quick-open-mode"
-            onClick={() => setLines((v) => !v)}
-          >
-            {lines ? 'Lines' : 'Names'}
-          </button>
           <span className="scope" data-testid="quick-open-scope">
             <Server size={12} aria-hidden />
             {hostName}
@@ -162,20 +161,26 @@ function Box({
           </div>
         ) : (
           <div className="fx-pal-list">
-            <div className="fx-pal-sec">{query === '' ? 'Recent' : lines ? 'Lines' : 'Files'}</div>
-            {hits.map((hit, i) => (
-              <button
-                key={hit.key}
-                type="button"
-                className={`fx-pal-row${i === at ? ' on' : ''}`}
-                data-testid="quick-open-hit"
-                onClick={() => choose(hit)}
-              >
-                <FileText size={14} aria-hidden />
-                <span>{hit.title}</span>
-                <span className="sub">{hit.sub}</span>
-              </button>
-            ))}
+            {sections.map(([title, group]) =>
+              group.length === 0 ? null : (
+                <Fragment key={title}>
+                  <div className="fx-pal-sec">{title}</div>
+                  {group.map((hit) => (
+                    <button
+                      key={hit.key}
+                      type="button"
+                      className={`fx-pal-row${hits.indexOf(hit) === at ? ' on' : ''}`}
+                      data-testid="quick-open-hit"
+                      onClick={() => choose(hit)}
+                    >
+                      <FileText size={14} aria-hidden />
+                      <span>{hit.title}</span>
+                      <span className="sub">{hit.sub}</span>
+                    </button>
+                  ))}
+                </Fragment>
+              ),
+            )}
             {truncated ? (
               <div className="fx-pal-sec" data-testid="quick-open-more">
                 More results than shown — narrow the search

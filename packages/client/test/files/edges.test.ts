@@ -190,8 +190,8 @@ describe('search end', () => {
   it('says why a failed search failed, or that it did not say', () => {
     const s = useSearchStore.getState();
     s.start({ hostId: 'h', root: '/r', kind: 'content', query: 'q' });
-    const { searchId } = useSearchStore.getState();
+    const { searchId } = useSearchStore.getState().content;
     s.ingest({ type: 'patch.host_search.done', searchId: searchId!, ok: false });
-    expect(useSearchStore.getState().error).toBe('search failed');
+    expect(useSearchStore.getState().content.error).toBe('search failed');
   });
 });

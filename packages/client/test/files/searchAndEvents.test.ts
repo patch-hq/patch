@@ -34,9 +34,9 @@ describe('search', () => {
     const hit = (line: number) => ({ path: 'a.ts', line, column: 1, preview: 'needle' });
     search().ingest({ type: 'patch.host_search.result', searchId, matches: [hit(1)] });
     search().ingest({ type: 'patch.host_search.result', searchId, matches: [hit(2)] });
-    expect(search().matches.map((m) => m.line)).toEqual([1, 2]);
+    expect(search().content.matches.map((m) => m.line)).toEqual([1, 2]);
     search().ingest({ type: 'patch.host_search.done', searchId, ok: true, truncated: true });
-    expect(search()).toMatchObject({ done: true, truncated: true, error: null });
+    expect(search().content).toMatchObject({ done: true, truncated: true, error: null });
   });
 
   it('a name search replaces its list with each answer', () => {
@@ -44,10 +44,25 @@ describe('search', () => {
     const searchId = (wire.sent[0] as { searchId: string }).searchId;
     search().ingest({ type: 'patch.host_search.result', searchId, files: ['a', 'b'] });
     search().ingest({ type: 'patch.host_search.result', searchId, files: ['b'] });
-    expect(search().files).toEqual(['b']);
+    expect(search().names.files).toEqual(['b']);
   });
 
-  it('starting another cancels the running one and forgets its answers', () => {
+  it('a name search and a content search run side by side', () => {
+    search().start(request);
+    search().start({ ...request, kind: 'names', indexId: 'ix' });
+    expect(wire.sent).toHaveLength(2);
+    const [content, names] = wire.sent.map((m) => (m as { searchId: string }).searchId);
+    search().ingest({ type: 'patch.host_search.result', searchId: names!, files: ['a'] });
+    search().ingest({
+      type: 'patch.host_search.result',
+      searchId: content!,
+      matches: [{ path: 'a', line: 1, column: 1, preview: '' }],
+    });
+    expect(search().names.files).toEqual(['a']);
+    expect(search().content.matches).toHaveLength(1);
+  });
+
+  it('starting another of the same kind cancels the running one and forgets its answers', () => {
     search().start(request);
     const first = (wire.sent[0] as { searchId: string }).searchId;
     search().start({ ...request, query: 'other' });
@@ -57,7 +72,7 @@ describe('search', () => {
       searchId: first,
       matches: [{ path: 'old.ts', line: 1, column: 1, preview: '' }],
     });
-    expect(search().matches).toEqual([]);
+    expect(search().content.matches).toEqual([]);
   });
 
   it('does not cancel a search that is finished, and says why one failed', () => {
@@ -69,7 +84,7 @@ describe('search', () => {
       ok: false,
       error: { code: 'not_found', message: 'nothing at /r' },
     });
-    expect(search().error).toBe('nothing at /r');
+    expect(search().content.error).toBe('nothing at /r');
     search().cancel();
     expect(wire.sent).toHaveLength(1);
   });
@@ -156,8 +171,8 @@ describe('file events', () => {
       matches: [{ path: 'a.ts', line: 3, column: 2, preview: 'x' }],
     });
     socket.receive({ type: 'patch.host_search.done', searchId, ok: true });
-    expect(search()).toMatchObject({ done: true });
-    expect(search().matches).toHaveLength(1);
+    expect(search().content).toMatchObject({ done: true });
+    expect(search().content.matches).toHaveLength(1);
   });
 
   it('after the link returns, held files and folders are read again', async () => {
