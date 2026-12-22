@@ -19,7 +19,7 @@ test('Home host → pick a host → draft → send continues thread_manager', as
         draft: {
           id: 'draft-manager-move',
           hostId: 'd2',
-          folder: '/Users/dev/manager',
+          folder: '/Users/dev/.patch/threads/manager',
           text: 'This continues "manager" — carry on',
           continuedFrom: 'thread_manager',
           updatedAt: 1,
@@ -27,6 +27,11 @@ test('Home host → pick a host → draft → send continues thread_manager', as
       },
     });
   });
+  await page.route('**/api/folders/browse*', (route) =>
+    route.fulfill({
+      json: { hostId: 'd2', dir: '/Users/dev/.patch/threads/manager', parent: null, entries: [] },
+    }),
+  );
   await page.route('**/api/chats', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     spawned = route.request().postDataJSON() as Record<string, unknown>;
@@ -35,7 +40,9 @@ test('Home host → pick a host → draft → send continues thread_manager', as
     });
   });
   await page.goto(settingsUrl('manager'));
-  await addSecondHost(page);
+  await addSecondHost(page, {
+    chatFolders: { thread_manager: '/Users/dev/.patch/threads/manager' },
+  });
   await page.evaluate(() =>
     (
       window as unknown as {
@@ -45,14 +52,19 @@ test('Home host → pick a host → draft → send continues thread_manager', as
       }
     ).__presenceStore
       .getState()
-      .setHostFolders('d2', ['/Users/dev/manager'], []),
+      .setHostFolders('d2', ['/Users/dev/projects/other'], []),
   );
 
   await expect(page.getByTestId('manager-home')).toContainText('dev-host');
   await page.getByTestId('manager-home-move').click();
   await page.getByTestId('move-chat-host-d2').click();
+  await expect(page.getByTestId('move-chat-folder')).toHaveValue(
+    '/Users/dev/.patch/threads/manager',
+  );
   await page.getByTestId('move-chat-confirm').click();
-  await expect.poll(() => moved).toEqual({ hostId: 'd2', folder: '/Users/dev/manager' });
+  await expect
+    .poll(() => moved)
+    .toEqual({ hostId: 'd2', folder: '/Users/dev/.patch/threads/manager' });
 
   await expect(page.getByTestId('new-chat-continues')).toBeVisible();
   await expect(page.getByTestId('composer-input')).toHaveValue(/carry on/);

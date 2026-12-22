@@ -127,6 +127,8 @@ export interface HostDescriptionInput {
   mcpTools: Record<string, McpServerTools>;
   /** The AWS profiles this host has, names and regions only (spec/10 § Backend credentials). */
   awsProfiles?: AwsProfileInfo[] | undefined;
+  /** Where each fixed-id chat runs on this host by default. */
+  chatFolders?: Record<string, string> | undefined;
 }
 
 /** Assemble this host's `host.host` self-description. */
@@ -205,6 +207,7 @@ export function describeHost(input: HostDescriptionInput): HostInfoEvent {
     mcpTools: input.mcpTools,
     // Present, even empty, says this host runs Claude on Amazon Bedrock accounts.
     ...(input.awsProfiles !== undefined ? { awsProfiles: input.awsProfiles } : {}),
+    ...(input.chatFolders !== undefined ? { chatFolders: input.chatFolders } : {}),
   };
 }
 

@@ -32,6 +32,18 @@ describe('defaultMoveFolder (spec/04 § Moving a chat to another host)', () => {
       '/home/tom/portfolio',
     );
   });
+  it("takes the target's own folder for the chat over the old host's path and every listed folder", () => {
+    expect(
+      defaultMoveFolder(
+        '/Users/tom/.patch/threads/manager',
+        ['/home/tom/manager'],
+        '/home/ann/.patch/threads/manager',
+      ),
+    ).toBe('/home/ann/.patch/threads/manager');
+  });
+  it("ignores the target's own folder when it is the one the chat is already in", () => {
+    expect(defaultMoveFolder('/a/manager', ['/b/x'], '/a/manager')).toBe('/b/x');
+  });
   it('is null only when the host offers no folder at all', () => {
     expect(defaultMoveFolder('/Users/tom/Unite', [])).toBeNull();
   });
