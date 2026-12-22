@@ -11,13 +11,13 @@ const MODES: { mode: SidebarMode; label: string; Icon: typeof Folder }[] = [
 export function SidebarModeSwitch(): JSX.Element {
   const current = useFilesUiStore((s) => s.mode);
   return (
-    <div className="fx-mode" role="tablist" data-testid="sidebar-mode">
+    <div className="fx-mode" role="radiogroup" aria-label="Sidebar" data-testid="sidebar-mode">
       {MODES.map(({ mode, label, Icon }) => (
         <button
           key={mode}
           type="button"
-          role="tab"
-          aria-selected={current === mode}
+          role="radio"
+          aria-checked={current === mode}
           className={current === mode ? 'on' : ''}
           data-testid={`sidebar-mode-${mode}`}
           onClick={() => useFilesUiStore.getState().setMode(mode)}

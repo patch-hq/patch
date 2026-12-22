@@ -75,7 +75,8 @@ test('the sidebar page links fit the default sidebar width in rows that do not o
   });
   const nav = page.getByTestId('bottom-nav');
   const links = nav.locator('.nav-row');
-  await expect(links).toHaveCount(7);
+  // Files left the nav for the sidebar's Chats/Files switch.
+  await expect(links).toHaveCount(6);
   const boxes = await links.evaluateAll((els) =>
     els.map((el) => {
       const b = el.getBoundingClientRect();

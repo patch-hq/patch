@@ -7,6 +7,7 @@ import {
   usePins,
   usePlacesStore,
 } from '@patch/client';
+import type { HostFilePlace } from '@patch/wire';
 import { ChevronDown, Folder, FolderPlus, X } from 'lucide-react';
 import { useState, type JSX } from 'react';
 import { MenuButton } from '../../components/MenuButton.js';
@@ -96,10 +97,12 @@ function GoToFolder({
   );
 }
 
+const NO_PLACES: readonly HostFilePlace[] = [];
+
 /** Beside the path: go to a folder, This chat, Places and pins, Hosts. */
 export function FolderMenu({ hostId, root }: { hostId: string; root: string }): JSX.Element {
   const home = usePlacesStore((s) => s.byHost[hostId]?.home ?? '/');
-  const places = usePlacesStore((s) => s.byHost[hostId]?.places ?? []);
+  const places = usePlacesStore((s) => s.byHost[hostId]?.places ?? NO_PLACES);
   const pins = usePins(hostId);
   const chat = useChatStore((s) => {
     const id = focusedChatId(useLayoutStore.getState());

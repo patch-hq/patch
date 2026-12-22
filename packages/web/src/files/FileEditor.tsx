@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type JSX } from 'react';
 import { useSaveHotkey } from '../lib/useSaveHotkey.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { FileStatus } from './FileStatus.js';
+import { report } from './report.js';
 
 export interface FileEditorProps {
   hostId: string;
@@ -75,11 +76,11 @@ export function FileEditor({ hostId, path, line, tabId, focused }: FileEditorPro
 
   const version = file?.version;
   useEffect(() => {
-    if (version) void useBaselineStore.getState().load(hostId, path);
+    if (version) report(useBaselineStore.getState().load(hostId, path));
   }, [hostId, path, version]);
   useEffect(() => {
     if (!focused) return;
-    const reload = (): void => void useBaselineStore.getState().load(hostId, path);
+    const reload = (): void => report(useBaselineStore.getState().load(hostId, path));
     reload();
     window.addEventListener('focus', reload);
     return () => window.removeEventListener('focus', reload);

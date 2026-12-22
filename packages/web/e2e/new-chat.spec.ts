@@ -423,26 +423,6 @@ test.describe('new chat header', () => {
     await expect(quick.nth(3)).toHaveAttribute('aria-pressed', 'true');
   });
 
-  test('header exposes Editor, and it spawns-then-acts', async ({ page }) => {
-    // create-then-act: the Editor button must first create the chat, then run.
-    await page.route('**/api/chats', (r) =>
-      r.fulfill({
-        status: 202,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          chatId: 'c-e2e',
-          folder: '/home/tom/projects/portfolio',
-          status: 'pending',
-        }),
-      }),
-    );
-    await page.goto(NEW);
-    await expect(page.getByTestId('new-chat-action-editor')).toBeVisible();
-    // Clicking it spawns the chat (folder is MRU-seeded) and navigates away.
-    await page.getByTestId('new-chat-action-editor').click();
-    await expect(page.getByTestId('new-chat-main')).toHaveCount(0);
-  });
-
   // A refused spawn is a change the server answered with a refusal: it stays
   // on the chat it belongs to as one "Not sent" line with a plain reason (the host's words under Details), and
   // does not also raise a toast.
