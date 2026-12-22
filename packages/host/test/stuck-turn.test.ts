@@ -40,8 +40,9 @@ function agent(over: { stopHangs?: boolean } = {}) {
     },
   };
   const say = (event: SessionEvent): unknown => handler(event);
-  const speak = (...envelopes: Array<{ type: string; content?: string; sessionId?: string }>) =>
-    say({ type: 'output', output: { envelopes } });
+  const speak = (
+    ...envelopes: Array<{ type: string; content?: string; sessionId?: string; raw?: unknown }>
+  ) => say({ type: 'output', output: { envelopes } });
   return { session, sent, say, speak, closed: () => closes };
 }
 
@@ -93,6 +94,14 @@ describe('the agent speaking with nothing asked of it', () => {
       [],
     );
     expect(userRows(t.events)).toHaveLength(1);
+    t.daemon.shutdown();
+  });
+
+  it('is not opened by housekeeping the agent says while idle, which nothing would ever end', async () => {
+    const t = await setup();
+    await t.speak({ type: 'system', raw: { type: 'system', subtype: 'commands_changed' } });
+    expect(t.daemon.chatState.get(t.chatId)?.activity).not.toBe('running');
+    expect(t.daemon.hostFacts.snapshot().chats.find((c) => c.chatId === t.chatId)).toBeUndefined();
     t.daemon.shutdown();
   });
 
