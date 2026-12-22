@@ -15,7 +15,7 @@ import {
 import { create } from 'zustand';
 import { useRouter, type Href } from 'expo-router';
 import { padRoute } from '../../lib/pads';
-import { Check, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react-native';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react-native';
 import {
   decisionAnswerProblem,
   decisionLabels,
@@ -28,6 +28,8 @@ import { api } from '../../api/rest';
 import { ensurePermission } from '../../lib/permissionGate';
 import { apiUrl } from '../../config';
 import { useChatStore } from '@patch/client';
+import { useAnchor } from '../../lib/popoverPlace';
+import { AnchoredMenu } from '../AnchoredMenu';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ServedImage } from './timeline/FileCards';
@@ -81,9 +83,9 @@ export function DecisionCards({
       chatId={chatId}
       {...(chatName !== undefined ? { chatName } : {})}
       card={cards[at]!}
-      position={at + 1}
-      total={cards.length}
-      onStep={(d) => setIndex(Math.max(0, Math.min(cards.length - 1, at + d)))}
+      deck={cards}
+      index={at}
+      onGo={setIndex}
     />
   );
 }
@@ -192,16 +194,16 @@ function DecisionCard({
   chatId,
   chatName,
   card,
-  position,
-  total,
-  onStep,
+  deck,
+  index,
+  onGo,
 }: {
   chatId: string;
   chatName?: string;
   card: DecisionView;
-  position: number;
-  total: number;
-  onStep: (delta: number) => void;
+  deck: DecisionView[];
+  index: number;
+  onGo: (index: number) => void;
 }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
@@ -213,6 +215,7 @@ function DecisionCard({
   const [error, setError] = React.useState<string | null>(null);
   const [ticking, setTicking] = React.useState<ReadonlySet<string>>(new Set());
   const [viewer, setViewer] = React.useState<{ url: string; name: string } | null>(null);
+  const jump = useAnchor();
 
   const isAnswer = card.kind === 'answer';
   const draftText = pending.draft ?? card.draft?.text;
@@ -324,24 +327,54 @@ function DecisionCard({
   const header = (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg }}>
       <Text style={{ ...typography.label, color: colors.permission }}>Needs you</Text>
-      <Text
-        testID="decision-position"
-        style={{ color: colors.ink3, fontSize: textMin, marginLeft: space.sm, flex: 1 }}
-      >
-        {`${position} of ${total}`}
-      </Text>
+      <View style={{ flex: 1, flexDirection: 'row' }}>
+        <Pressable
+          ref={jump.ref}
+          testID="decision-position"
+          accessibilityRole="button"
+          accessibilityLabel={`Card ${index + 1} of ${deck.length}, go to another`}
+          disabled={deck.length === 1}
+          onPress={jump.open}
+          style={{
+            minHeight: 44,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 2,
+            paddingHorizontal: space.sm,
+          }}
+        >
+          <Text style={{ color: colors.ink3, fontSize: textMin }}>
+            {`${index + 1} of ${deck.length}`}
+          </Text>
+          {deck.length > 1 ? <ChevronDown size={14} color={colors.ink3} /> : null}
+        </Pressable>
+      </View>
+      {jump.anchor !== null ? (
+        <AnchoredMenu
+          visible
+          anchorTo={jump.anchor}
+          onDismiss={jump.close}
+          onSelect={(id) => onGo(deck.findIndex((c) => c.id === id))}
+          items={deck.map((c, i) => ({
+            id: c.id,
+            label: `${i + 1}. ${c.title}`,
+            selected: i === index,
+            testID: 'decision-jump-option',
+          }))}
+        />
+      ) : null}
       <Pressable
         testID="decision-prev"
         accessibilityRole="button"
         accessibilityLabel="Previous card"
-        disabled={position === 1}
-        onPress={() => onStep(-1)}
+        disabled={index === 0}
+        onPress={() => onGo(index - 1)}
         style={{
           width: 44,
           height: 44,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: position === 1 ? 0.35 : 1,
+          opacity: index === 0 ? 0.35 : 1,
         }}
       >
         <ChevronLeft size={20} color={colors.ink2} />
@@ -350,14 +383,14 @@ function DecisionCard({
         testID="decision-next"
         accessibilityRole="button"
         accessibilityLabel="Next card"
-        disabled={position === total}
-        onPress={() => onStep(1)}
+        disabled={index === deck.length - 1}
+        onPress={() => onGo(index + 1)}
         style={{
           width: 44,
           height: 44,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: position === total ? 0.35 : 1,
+          opacity: index === deck.length - 1 ? 0.35 : 1,
         }}
       >
         <ChevronRight size={20} color={colors.ink2} />

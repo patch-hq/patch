@@ -75,6 +75,18 @@ describe('ChatDecisionCards', () => {
     expect(container.innerHTML).toBe('');
   });
 
+  it('the position lists every card and jumps to the one picked', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[yesno, choice, text]} />);
+    fireEvent.click(screen.getByTestId('decision-position'));
+    const options = screen.getAllByTestId('decision-jump-option');
+    expect(options.map((o) => o.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+    expect(options[2]!.textContent).toContain('Budget?');
+    fireEvent.click(options[2]!);
+    expect(screen.queryByTestId('decision-jump')).toBeNull();
+    expect(screen.getByTestId('decision-title').textContent).toBe('Budget?');
+    expect(screen.getByTestId('decision-position').textContent).toBe('3 of 3');
+  });
+
   it('shows one card at a time and steps with the arrows', () => {
     render(<ChatDecisionCards chatId="c1" decisions={[yesno, choice, text]} />);
     expect(screen.getAllByTestId('decision-card')).toHaveLength(1);

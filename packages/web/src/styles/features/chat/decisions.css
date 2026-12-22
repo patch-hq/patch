@@ -38,6 +38,64 @@
   font-variant-numeric: tabular-nums;
   margin-right: auto;
 }
+.dc-pos-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dc-pos-trigger:hover,
+.dc-pos-trigger[aria-expanded='true'] {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+}
+.dc-jump {
+  width: 360px;
+  max-width: calc(100vw - 32px);
+}
+.dc-jump-option {
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  font-size: var(--text-min);
+  color: var(--ink-2);
+  text-align: left;
+}
+.dc-jump-option.selected {
+  color: var(--accent-strong);
+}
+.dc-jump-num {
+  flex: 0 0 auto;
+  min-width: 1.5em;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.dc-jump-option.selected .dc-jump-num {
+  color: inherit;
+}
+.dc-jump-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dc-jump-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-jump-chat {
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .dc-icon {
   --icon-btn-size: 32px;
 }

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import {
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   FileText,
@@ -32,6 +33,7 @@ import { OpenableLink } from './OpenableLink.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 import { isPlainEnter, isSubmitChord } from '../lib/submitChord.js';
 import { TodoItems } from './TodoItems.js';
+import { MenuButton } from './MenuButton.js';
 
 /** What the user has typed on a card but not sent, kept across chat switches. Keyed by card id. */
 interface DecisionDraft {
@@ -201,9 +203,9 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
       <DecisionCard
         key={entry.card.id}
         entry={entry}
-        position={{ index, count: visible.length }}
-        onPrev={() => go(index - 1)}
-        onNext={() => go(index + 1)}
+        deck={visible}
+        index={index}
+        onGo={go}
         onSettle={(a) => void settle(a)}
         ticking={ticking}
         error={errors[entry.card.id]}
@@ -317,19 +319,83 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
 const isTyping = (t: EventTarget): boolean =>
   t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement;
 
+/** Where the card sits in the deck; opens a list of every card so any one is a pick away. */
+function DeckPosition({
+  deck,
+  index,
+  onGo,
+}: {
+  deck: DeckEntry[];
+  index: number;
+  onGo(i: number): void;
+}): JSX.Element {
+  const position = `${index + 1} of ${deck.length}`;
+  if (deck.length === 1) {
+    return (
+      <span className="dc-pos" data-testid="decision-position">
+        {position}
+      </span>
+    );
+  }
+  return (
+    <MenuButton
+      className="dc-pos"
+      triggerProps={{
+        className: 'dc-pos-trigger',
+        'data-testid': 'decision-position',
+        'aria-label': `Card ${position}, go to another`,
+      }}
+      popup="listbox"
+      popupClassName="dc-jump"
+      popupTestId="decision-jump"
+      popupLabel="Go to card"
+      maxHeight={360}
+      trigger={
+        <>
+          {position}
+          <ChevronDown size={14} aria-hidden />
+        </>
+      }
+    >
+      {(close) =>
+        deck.map((e, i) => (
+          <button
+            key={e.card.id}
+            type="button"
+            role="option"
+            aria-selected={i === index}
+            className={`menu-item dc-jump-option${i === index ? ' selected' : ''}`}
+            data-testid="decision-jump-option"
+            onClick={() => {
+              close();
+              onGo(i);
+            }}
+          >
+            <span className="dc-jump-num">{i + 1}</span>
+            <span className="dc-jump-text">
+              <span className="dc-jump-title">{e.card.title}</span>
+              {e.chatName !== undefined ? <span className="dc-jump-chat">{e.chatName}</span> : null}
+            </span>
+          </button>
+        ))
+      }
+    </MenuButton>
+  );
+}
+
 function DecisionCard({
   entry,
-  position,
-  onPrev,
-  onNext,
+  deck,
+  index,
+  onGo,
   onSettle,
   ticking,
   error,
 }: {
   entry: DeckEntry;
-  position: { index: number; count: number };
-  onPrev(): void;
-  onNext(): void;
+  deck: DeckEntry[];
+  index: number;
+  onGo(i: number): void;
   onSettle(a: DecisionAction): void;
   ticking: ReadonlySet<string>;
   error: string | undefined;
@@ -412,8 +478,8 @@ function DecisionCard({
   const cardKey = (key: string, shift: boolean, from: Element | null): boolean => {
     if (shift) {
       // ⇧← / ⇧→ step the cards.
-      if (key === 'ArrowLeft' && position.index > 0) onPrev();
-      else if (key === 'ArrowRight' && position.index < position.count - 1) onNext();
+      if (key === 'ArrowLeft' && index > 0) onGo(index - 1);
+      else if (key === 'ArrowRight' && index < deck.length - 1) onGo(index + 1);
       else return false;
       return true;
     }
@@ -532,9 +598,7 @@ function DecisionCard({
     >
       <div className="dc-head">
         <span>{label}</span>
-        <span className="dc-pos" data-testid="decision-position">
-          {position.index + 1} of {position.count}
-        </span>
+        <DeckPosition deck={deck} index={index} onGo={onGo} />
         <button
           type="button"
           className="dc-dismiss"
@@ -549,8 +613,8 @@ function DecisionCard({
           className="icon-btn dc-icon"
           aria-label="Previous decision"
           data-testid="decision-prev"
-          disabled={position.index === 0}
-          onClick={onPrev}
+          disabled={index === 0}
+          onClick={() => onGo(index - 1)}
         >
           <ChevronLeft size={16} aria-hidden />
         </button>
@@ -559,8 +623,8 @@ function DecisionCard({
           className="icon-btn dc-icon"
           aria-label="Next decision"
           data-testid="decision-next"
-          disabled={position.index >= position.count - 1}
-          onClick={onNext}
+          disabled={index >= deck.length - 1}
+          onClick={() => onGo(index + 1)}
         >
           <ChevronRight size={16} aria-hidden />
         </button>

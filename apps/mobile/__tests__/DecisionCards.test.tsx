@@ -283,6 +283,26 @@ describe('DecisionCards', () => {
     expect(findHost(r.root, byTestId('decision-next')).props.disabled).toBe(true);
   });
 
+  it('the position lists every card and jumps to the one picked', () => {
+    seed([card({ id: 'a' }), card({ id: 'b' }), card({ id: 'c' })]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    press(r, 'decision-position');
+    const rows = findAllHost(r.root, byTestId('decision-jump-option'));
+    expect(rows).toHaveLength(3);
+    expect(rows[0]!.props['accessibilityState'].selected).toBe(true);
+    expect(hasText(rows[2]!, '3. Title c')).toBe(true);
+    act(() => rows[2]!.props['onPress']());
+    expect(queryHost(r.root, byTestId('anchored-menu-card'))).toBeNull();
+    expect(hasText(findHost(r.root, byTestId('decision-title')), 'Title c')).toBe(true);
+    expect(hasText(findHost(r.root, byTestId('decision-position')), '3 of 3')).toBe(true);
+  });
+
+  it('a lone card has no list to open', () => {
+    seed([card({ id: 'a' })]);
+    const r = renderRN(<DecisionCards chatId="c1" />);
+    expect(findHost(r.root, byTestId('decision-position')).props.disabled).toBe(true);
+  });
+
   it('moves to the next card when one is settled, and goes when none are left', async () => {
     seed([card({ id: 'a' }), card({ id: 'b' })]);
     const r = renderRN(<DecisionCards chatId="c1" />);
