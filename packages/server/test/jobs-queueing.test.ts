@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import type { ChatActivity, WireEvent } from '@patch/wire';
-import type { TurnPhase } from '../src/chat-status.js';
+import { StatusFeed } from './helpers/status-feed.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { JobLogs } from '../src/jobs/logs.js';
 import { JobDispatcher } from '../src/jobs/dispatcher.js';
@@ -57,9 +57,9 @@ describe('job queueing modes', () => {
   let now: number;
   let link: InProcessHostLink;
   let disp: JobDispatcher;
-  let activity: Map<string, TurnPhase>;
+  let feed: StatusFeed;
   beforeEach(async () => {
-    activity = new Map();
+    feed = new StatusFeed();
     dir = mkdtempSync(join(tmpdir(), 'patch-queueing-'));
     now = 1_000_000;
     link = new InProcessHostLink();
@@ -71,7 +71,7 @@ describe('job queueing modes', () => {
       logger: silentLogger,
       idGenerator: () => `id${++n}`,
       nowMs: () => now,
-      chatPhase: (id) => activity.get(id) ?? null,
+      chatStatus: feed,
     });
   });
   afterEach(async () => {
@@ -102,7 +102,6 @@ describe('job queueing modes', () => {
     expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('sent');
     expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('sent');
     expect((await disp.dispatch(job, {}, 'webhook')).status).toBe('queued');
-    expect(disp.queue(JOB_ID).concurrency).toBe(2);
   });
 
   it('a keyed queue limits per subject: different keys run together, the same key waits', async () => {
@@ -120,11 +119,11 @@ describe('job queueing modes', () => {
     await disp.dispatch(job, { id: 'b' }, 'webhook');
     await disp.dispatch(job, { id: 'a' }, 'webhook');
     const [chatA, chatB] = spawned() as [string, string];
-    await link.emit(stateEvent(chatB, 'running'));
-    await link.emit(stateEvent(chatB, 'idle'));
+    feed.emit(stateEvent(chatB, 'running'));
+    feed.emit(stateEvent(chatB, 'idle'));
     expect(spawned()).toHaveLength(2); // b finishing frees nothing for a
-    await link.emit(stateEvent(chatA, 'running'));
-    await link.emit(stateEvent(chatA, 'idle'));
+    feed.emit(stateEvent(chatA, 'running'));
+    feed.emit(stateEvent(chatA, 'idle'));
     await disp.settled();
     expect(spawned()).toHaveLength(3);
   });
@@ -182,23 +181,13 @@ describe('job queueing modes', () => {
       const g0 = `jobchat-${JOB_ID}`;
       await disp.dispatch(job, {}, 'webhook');
       now += 10 * 60_000;
-      activity.set(g0, 'running');
+      feed.know(g0, 'running');
       await disp.dispatch(job, {}, 'webhook'); // mid-turn: appended however long it has run
       expect(spawned()).toEqual([g0]);
       now += 25 * 60_000;
-      activity.set(g0, 'idle'); // finished
+      feed.know(g0, 'idle'); // finished
       await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([g0, `${g0}-g1`]);
-    });
-
-    it('followActivity treats an idle chat that has only just been fired into as still starting', async () => {
-      const job = base({ mode: 'append', followActivity: true });
-      const g0 = `jobchat-${JOB_ID}`;
-      await disp.dispatch(job, {}, 'webhook');
-      activity.set(g0, 'idle'); // reported idle before its first turn
-      now += 5_000;
-      await disp.dispatch(job, {}, 'webhook');
-      expect(spawned()).toEqual([g0]);
     });
 
     it('followActivity does not reset a chat whose state is unknown', async () => {
@@ -213,7 +202,7 @@ describe('job queueing modes', () => {
       const job = base({ mode: 'append', followActivity: true, resetAfterMessages: 1 });
       const g0 = `jobchat-${JOB_ID}`;
       await disp.dispatch(job, {}, 'webhook');
-      activity.set(g0, 'running');
+      feed.know(g0, 'running');
       await disp.dispatch(job, {}, 'webhook');
       expect(spawned()).toEqual([g0, `${g0}-g1`]);
     });

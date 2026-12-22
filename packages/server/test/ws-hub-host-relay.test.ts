@@ -31,6 +31,19 @@ const HOST_FRAMES: { type: string; frame: Record<string, unknown> }[] = [
   { type: 'host.settings', frame: { hostId: 'd1', keepAwakeOnAc: true } },
   { type: 'host.folder_add', frame: { hostId: 'd1', path: '/srv/work' } },
   { type: 'host.folder_remove', frame: { hostId: 'd1', path: '/srv/work' } },
+  {
+    type: 'host.claude_mcp_save',
+    frame: {
+      hostId: 'd1',
+      name: 'notes',
+      origin: { file: 'claude' },
+      server: { url: 'https://example.com/mcp' },
+    },
+  },
+  {
+    type: 'host.claude_mcp_remove',
+    frame: { hostId: 'd1', name: 'notes', origin: { file: 'claude' } },
+  },
   { type: 'host.update', frame: { hostId: 'd1' } },
   { type: 'host.component_install', frame: { hostId: 'd1', componentId: 'kokoro' } },
   { type: 'host.component_remove', frame: { hostId: 'd1', componentId: 'kokoro' } },

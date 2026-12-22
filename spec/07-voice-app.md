@@ -117,7 +117,7 @@ Each group of tools has a Voice switch and an Agent switch (Settings → Tools (
 
 One rule joins this to the per-chat tool switches (`14-design-web.md` § Tools panel, `15-design-mobile.md`): a tool is on for a chat's agent when its group is on for the host and the chat has not switched it off. The host's group setting is the default for every chat; a chat can switch more off, and cannot switch a tool back on while its group is off (the chat's panel shows it off and not switchable, saying it is off for every chat). The chat's own off set is stored as it was and is not rewritten when a group changes, so switching the group back on restores what the chat had chosen. Hand-off tools, the browser servers and Patch's whole `patch` server (`patchMcpEnabled`) keep their own switches. Hand-off, look back, switch chat and end call are in no group and are always on. A server is a command the host starts or a remote Streamable HTTP address; a remote server's token is read from the host's Secrets entry its `tokenSecret` names, never stored with the server. A named secret that is not set fails the connection, naming it.
 
-There is no limit on tools. Settings shows how many the voice has, with a plain note that many tools can make it slower or pick the wrong one.
+There is no limit on tools. Settings shows how many the voice has, with a plain note that with more than 20 it can answer more slowly or pick the wrong one. The number is advice in that sentence, not a limit.
 
 Each tool the voice runs through MCP is written into the chat as a tool call in the one tool-call style (`14-design-web.md` § Tool calls): the same `mcp__<server>__<tool>` call and result an agent's own call makes.
 

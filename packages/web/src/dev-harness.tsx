@@ -4090,7 +4090,7 @@ usePresenceStore.getState().setHosts([
       questionExpiry: true,
       questionExpirySeconds: 60,
       harnessMemoryEnabled: true,
-      unsupportedMcpEntries: [],
+      claudeMcp: [],
       keepAwakeOnAc: false,
       mcpTools: {},
       voiceUsage: {

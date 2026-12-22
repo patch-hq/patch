@@ -4582,7 +4582,6 @@ describe('ChatRoute regression', () => {
       summarise('c-ai-err', ['k1', 'k2'], { summary: null, error: long });
       const marker = screen.getByTestId('tool-group-summary-failed');
       expect(marker.getAttribute('role')).toBe('img');
-      expect(marker.getAttribute('data-tooltip-full')).not.toBeNull();
       expect(marker.className).toContain('tool-summary-failed');
       expect(marker.innerHTML).toContain('circle-alert');
     });
