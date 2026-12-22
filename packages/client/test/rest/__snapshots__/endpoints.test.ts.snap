@@ -184,6 +184,7 @@ exports[`every endpoint > sends what the server expects 1`] = `
   "POST /api/pads "x"",
   "POST /api/pads/x/screens {"screens":"x"}",
   "PATCH /api/pads/x "x"",
+  "POST /api/pads/x/send {"id":"x"}",
   "DELETE /api/pads/x",
   "GET /api/reports/x",
   "GET /api/reports?done=true&limit=20&before=1700000000000",
