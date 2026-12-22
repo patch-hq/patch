@@ -8,6 +8,7 @@ import { registerCrossHostBridge } from '../cross-host.js';
 import { attachEventsRpcBridge } from '../events-rpc-bridge.js';
 import { HostHealthTracker } from '../host-health.js';
 import { InboundHostLink } from '../host-link.js';
+import { OrphanLifecycle } from '../orphan-lifecycle.js';
 import { QueueTracker } from '../queue-tracker.js';
 import { ServerQueue } from '../server-queue.js';
 import type { SharedSettingsService } from '../shared-settings/index.js';
@@ -219,7 +220,15 @@ export function buildHubArea(
   hub.register(app);
   // A person's archive, delete, pin, snooze or hide is the server's to show at once; the host's report of it waits
   // for the host to have applied it. Archiving or deleting drops what the server holds for the chat.
-  core.hostInbox.onPersonChange((_hostId, event) => {
+  const orphans = new OrphanLifecycle({
+    chatState,
+    broadcast: (state) => hub.broadcastChatState(state),
+    logger: log,
+    now,
+  });
+  hostLink.onEvent((event, from) => void orphans.heard(event, from));
+  core.hostInbox.onPersonChange((hostId, event) => {
+    orphans.requested(hostId, event);
     const { chatId } = event as { chatId: string };
     if (
       (event.type === 'chat.archive_request' && event.archived) ||
