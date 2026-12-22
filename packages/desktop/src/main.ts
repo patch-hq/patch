@@ -2008,6 +2008,7 @@ function registerSystemIpc(): void {
       name:
         typeof payload?.name === 'string' && payload.name.trim() ? payload.name.trim() : undefined,
       home: app.getPath('home'),
+      hostDir: join(process.resourcesPath, 'host'),
     }),
   );
 }
@@ -2172,7 +2173,13 @@ async function resolveServer(): Promise<'ready' | 'stop'> {
       deviceId: machineId(),
       ui,
       installHost: (origin, code, name) =>
-        installLocalHost({ serverUrl: origin, code, name, home: app.getPath('home') }),
+        installLocalHost({
+          serverUrl: origin,
+          code,
+          name,
+          home: app.getPath('home'),
+          hostDir: join(process.resourcesPath, 'host'),
+        }),
       // Where sudo works the installer runs the host as a system job and leaves
       // no LaunchAgent plist, so the plist alone would send setup to pair it a
       // second time (a 409). An identity on disk is not proof either: it is
