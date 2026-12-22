@@ -349,6 +349,7 @@ describe('SignInRequestStore', () => {
       logger: false,
       registry,
       hostLink: new InProcessHostLink(),
+      edge: { trustedProxy: 'cf-connecting-ip' },
       locateIp: async (ip: string) => {
         located.push(ip);
         return { country: 'United Kingdom' };

@@ -28,8 +28,8 @@ describe('loadConfig', () => {
 
   it('loads server URLs from env', () => {
     const cfg = loadConfig({ env: { ...base } });
-    expect(cfg.serverWsUrl).toBe('ws://server:3000/ws');
-    expect(cfg.serverUrl).toBe('http://server:3000');
+    expect(cfg.configuredServer.ws).toBe('ws://server:3000/ws');
+    expect(cfg.configuredServer.http).toBe('http://server:3000');
   });
 
   it('throws when PATCH_SERVER_WS_URL is missing (NO FALLBACK)', () => {
@@ -144,7 +144,7 @@ describe('loadConfig', () => {
     }
     try {
       const cfg = loadConfig();
-      expect(cfg.serverWsUrl).toBe('ws://server:3000/ws');
+      expect(cfg.configuredServer.ws).toBe('ws://server:3000/ws');
     } finally {
       for (const key of Object.keys(base)) {
         if (saved[key] === undefined) delete process.env[key];

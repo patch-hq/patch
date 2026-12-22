@@ -83,9 +83,16 @@ import {
 } from '@patch/wire/jobs';
 import type { JobGate } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
-import { digestPayload, type JobLogs, type RunLogEntry } from './logs.js';
+import { FIRE_BUDGET_REACHED } from './alerts.js';
+import { digestPayload, JOB_LOG_MAX_LIMIT, type JobLogs, type RunLogEntry } from './logs.js';
 import { evaluateFilter, filterContext } from './filter.js';
-import { jobFires, type Job, type JobAction, type JobsInterface } from './types.js';
+import {
+  DEFAULT_FIRE_BUDGET,
+  jobFires,
+  type Job,
+  type JobAction,
+  type JobsInterface,
+} from './types.js';
 import { turnPhase, type TurnPhase } from '../chat-status.js';
 import { defaultPromptText, type PromptText } from '../prompt-text.js';
 
@@ -130,6 +137,16 @@ const DEFAULT_ACK_RETRY_DELAY_MS = 5_000;
  * answer them inside the ack window.
  */
 const DEFAULT_MAX_UNACKED_PER_HOST = 3;
+/** The fire budget counts starts over this long. */
+const FIRE_BUDGET_WINDOW_MS = 3_600_000;
+/** The run-log rows that each stand for one fire that started; a fire writes at most one of them. */
+const STARTED_STATUSES: ReadonlySet<string> = new Set([
+  'ok',
+  'dispatch-error',
+  'slot-timeout',
+  'gate-held',
+  'gate-error',
+]);
 /** How often fires held by a run window are checked against the clock. */
 const HELD_CHECK_MS = 60_000;
 /** The host's stand-in chatId for a spawn that failed before a chat existed. */
@@ -337,7 +354,7 @@ export interface DispatcherOptions {
    * second settle a genuine no-op: the stamp lives in one place instead of in
    * dispatcher memory that would have to be kept in step with it.
    */
-  jobs?: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list'>;
+  jobs?: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list' | 'disable'>;
 }
 
 /**
@@ -708,7 +725,9 @@ export class JobDispatcher {
         chatIds?: () => string[];
       }
     | undefined;
-  private readonly jobs: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list'> | undefined;
+  private readonly jobs:
+    | Pick<JobsInterface, 'expireOneOff' | 'get' | 'list' | 'disable'>
+    | undefined;
   private readonly held: FireDir<HeldFire>;
   private heldTimer: ReturnType<typeof setInterval> | null = null;
   /**
@@ -731,6 +750,8 @@ export class JobDispatcher {
   private readonly limits = new Map<string, number>();
   /** Each job's limit as of its most recent fire, for its views. Absent → none. */
   private readonly jobLimits = new Map<string, number>();
+  /** When each job started its fires of the last hour (ms, oldest first). */
+  private readonly fireStarts = new Map<string, number[]>();
   private readonly appendDir: string;
   private readonly execFires: FireDir<ExecFireRecord>;
 
@@ -1904,7 +1925,7 @@ export class JobDispatcher {
       error,
       action: { type: job.action.type },
     });
-    this.logger.error({ jobId: job.id, fireId, err: error }, 'jobs: refused an unaddressable fire');
+    this.logger.error({ jobId: job.id, fireId, err: error }, 'jobs: refused a fire');
     return { status: 'rejected', id: fireId };
   }
 
@@ -1948,8 +1969,54 @@ export class JobDispatcher {
     // fire is touched until it answers — no slot taken, no queue entry, no
     // buffered pending record — because a held fire must cost exactly one cheap
     // command and leave nothing behind.
+    const reached = this.spendBudget(job);
+    if (reached !== null) return this.switchOff(job, payload, trigger, reached);
     if (job.gate) return this.runGate(job.gate, job, payload, trigger);
     return this.fire(job, payload, trigger);
+  }
+
+  // -------------------------------------------------------------------------
+  // Fire budget — spec/08 § Fire budget.
+
+  /**
+   * Count a fire that is about to start (its gate or its action) against the
+   * job's budget. Returns null when it may start, otherwise why it may not.
+   * Every trigger comes through here, so every trigger is held to it.
+   */
+  private spendBudget(job: Job): string | null {
+    const now = this.nowMs();
+    const budget = job.fireBudget ?? DEFAULT_FIRE_BUDGET;
+    let starts = this.fireStarts.get(job.id);
+    if (starts === undefined) {
+      // A job is tracked only while it has a start in the last hour: one that is
+      // not is read back from its run log, which is also how a restart remembers.
+      for (const [id, tracked] of this.fireStarts) {
+        if ((tracked.at(-1) ?? 0) < now - FIRE_BUDGET_WINDOW_MS) this.fireStarts.delete(id);
+      }
+      starts = this.logs
+        .readRuns(job.id, JOB_LOG_MAX_LIMIT)
+        .filter((run) => STARTED_STATUSES.has(run.status) && run.late !== true)
+        .map((run) => run.ts)
+        .reverse();
+      this.fireStarts.set(job.id, starts);
+    }
+    // Saving the job, which switching it back on does, starts its hour again.
+    const since = Math.max(now - FIRE_BUDGET_WINDOW_MS, job.updatedAt);
+    const stale = starts.findIndex((ts) => ts >= since);
+    starts.splice(0, stale === -1 ? starts.length : stale);
+    if (starts.length >= budget) {
+      return `${FIRE_BUDGET_REACHED}: the job started ${starts.length} fires in the last hour, its budget is ${budget}, and another arrived, so the job was switched off`;
+    }
+    starts.push(now);
+    return null;
+  }
+
+  /** Refuse a fire past the job's budget and switch the job off, so its triggers stop. */
+  private switchOff(job: Job, payload: unknown, trigger: RunTrigger, why: string): DispatchResult {
+    if (!this.jobs) throw new Error('the fire budget needs the dispatcher to be given `jobs`');
+    // Fires that were already on their way in when the job went off land here too.
+    if (this.jobs.get(job.id)?.enabled === true) this.jobs.disable(job.id);
+    return this.refuse(job, payload, trigger, this.idGenerator(), why);
   }
 
   /** An action's fire, once the roster has answered for the chats it may decide on. */

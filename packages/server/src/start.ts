@@ -249,6 +249,7 @@ export async function startServer(
       : {}),
     logger,
     dataDir: config.dataDir,
+    edge: config.edge,
     secrets,
     updateControl,
     internalToken:

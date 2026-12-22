@@ -17,6 +17,7 @@ import {
 } from '@patch/relay';
 import { RelayHost, type RelayHostLogger, type RelayHostStatus } from '@patch/relay/host';
 import type { PairingRelay } from '@patch/wire';
+import { RELAY_MARKER } from './edge/index.js';
 import type { SealedStore } from './sealed-store.js';
 import { RELAY_KEY } from './server-secrets.js';
 
@@ -76,6 +77,7 @@ export class RelayService {
       relayUrl: this.opts.url,
       identity: this.identity,
       target,
+      relayedHeader: RELAY_MARKER,
       ...(this.opts.logger ? { logger: this.opts.logger } : {}),
     });
     this.host.start();
