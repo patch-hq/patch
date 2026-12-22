@@ -15,7 +15,7 @@ import {
   usePresenceStore,
   useSignInStore,
 } from '@patch/client';
-import { fonts, radii, space, TAP_TARGET, typography, useTheme } from '../lib/theme';
+import { radii, space, TAP_TARGET, typography, useTheme } from '../lib/theme';
 import { Dialog } from './ui/Dialog';
 import { SheetActions, SheetButton } from './ui/SheetActions';
 
@@ -46,7 +46,10 @@ function CodeCells({ code, label }: { code: string; label: string }): React.Reac
             backgroundColor: colors.bgSoft,
           }}
         >
-          <Text selectable style={{ fontFamily: fonts.mono, fontSize: 26, color: colors.ink }}>
+          <Text
+            selectable
+            style={{ fontSize: 26, color: colors.ink, fontVariant: ['tabular-nums'] }}
+          >
             {code[i] ?? ''}
           </Text>
         </View>

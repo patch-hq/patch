@@ -118,8 +118,8 @@
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  font-family: var(--font-mono);
   font-size: 26px;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
   background: var(--bg-panel);
   border: 1px solid var(--line);
