@@ -109,7 +109,7 @@ describe('writes in flight', () => {
   const opened = async () => {
     read.mockResolvedValue({ path: '/p/a.md', content: 'x', size: 1, version: 'v1' });
     await useFilesStore.getState().open('h', '/p/a.md');
-    useFilesStore.getState().edit('h', '/p/a.md', 'y');
+    useFilesStore.getState().edit('h', '/p/a.md', () => 'y');
   };
 
   it('a second save while one is running is the same save', async () => {
