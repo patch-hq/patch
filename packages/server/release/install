@@ -247,6 +247,12 @@ else
   RUN_AS=""
 fi
 mkdir -p "${UNIT_DIR}"
+# One unit name per user, so the unit belongs to one home. Another home's server
+# is never rewritten, stopped or restarted by an install that is not its own.
+OWNER=$(sed -n 's/^Environment="PATCH_SERVER_HOME=\(.*\)"$/\1/p' "${UNIT_DIR}/patch-server.service" 2>/dev/null || true)
+if [ -n "${OWNER}" ] && [ "${OWNER}" != "${HOME_DIR}" ]; then
+  die "${UNIT_DIR}/patch-server.service runs the server in ${OWNER}, not ${HOME_DIR}; refusing to replace it. Use --home ${OWNER}, or --no-service to lay out a second home without a service."
+fi
 SOCKET_ENV=$(sed -n 's/^PATCH_SOCKET=//p' "${ENV_FILE}" | tail -n 1)
 RUNTIME_DIR=""
 case "${SOCKET_ENV}" in
