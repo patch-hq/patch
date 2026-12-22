@@ -35,6 +35,8 @@ export interface FirstRunApi {
     installedHost?: true;
     stop(): Promise<void>;
   }>;
+  /** The Content-Security-Policy of the app's screens when they talk to the server at `server` (an origin). */
+  appPolicy(server: string): string;
   /** The name the person gave this computer. */
   machineName(): string;
   welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;

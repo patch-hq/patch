@@ -45,6 +45,17 @@ describe('the display page’s call, told to the app', () => {
     });
   });
 
+  it('puts the key the app gave it in every report, and leaves it nowhere a framed page could look', () => {
+    window.patchScreenCallKey = 'key-of-this-display';
+    stop = reportCallToApp({ postMessage: (m) => sent.push(JSON.parse(m)) });
+    expect(window.patchScreenCallKey).toBeUndefined();
+    seedCall('c1');
+    expect(sent.map((m) => (m as ScreenCallReport).key)).toEqual([
+      'key-of-this-display',
+      'key-of-this-display',
+    ]);
+  });
+
   it('sends nothing that has not changed', () => {
     stop = reportCallToApp({ postMessage: (m) => sent.push(m) });
     seedCall('c1');

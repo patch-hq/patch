@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { CONTENT_CSP, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -205,14 +205,11 @@ describe('composer attachments', () => {
     }
   });
 
-  // The serve-back is UNAUTHENTICATED and sits on the SPA's own origin, so the
-  // Content-Type it echoes decides whether the bytes are data or a program.
-  // `artifacts.ts` next door sandboxes agent-authored HTML for exactly this
-  // reason; this route reflected whatever the uploader's multipart part claimed,
-  // with `inline`, so a file uploaded as text/html executed in the origin that
-  // holds the surface credential.
+  // The serve-back is unauthenticated and sits on the app's hostname, and the
+  // type is whatever the uploader's multipart part claimed. `serveContent`
+  // puts every scriptable type in an opaque origin.
   describe('what the serve-back is willing to call a content type', () => {
-    it('never serves an uploaded file back as HTML', async () => {
+    it('serves an uploaded HTML file sandboxed, as a download', async () => {
       const { built, credential } = await makeApp();
       try {
         const evil = Buffer.from(
@@ -230,8 +227,7 @@ describe('composer attachments', () => {
 
         const get = await built.app.inject({ method: 'GET', url });
         expect(get.statusCode).toBe(200);
-        expect(get.headers['content-type']).not.toContain('text/html');
-        // Downloaded, not rendered, and never sniffed back into HTML.
+        expect(get.headers['content-security-policy']).toBe(CONTENT_CSP);
         expect(get.headers['content-disposition']).toContain('attachment');
         expect(get.headers['x-content-type-options']).toBe('nosniff');
         // The bytes themselves are still served intact.
@@ -243,9 +239,8 @@ describe('composer attachments', () => {
 
     it('keeps SVG renderable as an image but sandboxes it as a document', async () => {
       // An SVG is an image inside an <img> (where its script never runs) and a
-      // scriptable document when you navigate to it. Downgrading the type would
-      // just show a broken picture in the transcript, so the type stays and the
-      // sandbox CSP handles the navigation case.
+      // scriptable document when you navigate to it: the sandbox CSP handles
+      // the navigation case.
       const { built, credential } = await makeApp();
       try {
         const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>');
@@ -260,7 +255,7 @@ describe('composer attachments', () => {
         const get = await built.app.inject({ method: 'GET', url });
         expect(get.headers['content-type']).toBe('image/svg+xml');
         expect(get.headers['content-disposition']).toContain('inline');
-        expect(get.headers['content-security-policy']).toBe('sandbox');
+        expect(get.headers['content-security-policy']).toBe(CONTENT_CSP);
         expect(get.headers['x-content-type-options']).toBe('nosniff');
       } finally {
         await built.app.close();

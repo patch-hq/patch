@@ -7,6 +7,7 @@
 // (served sandboxed), so the served page's own shim reports whether it can go
 // either way and performs the move when asked (`server/src/artifacts.ts`).
 
+import { SandboxedFrame } from './SandboxedFrame.js';
 import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { AppWindow, ExternalLink, RotateCw } from 'lucide-react';
@@ -151,14 +152,13 @@ function ArtifactFrame({
         </button>
       </div>
       {findOpen && <ArtifactFind frameRef={frameRef} onClose={() => setFindOpen(false)} />}
-      <iframe
+      <SandboxedFrame
         ref={frameRef}
         className="artifact-pane-frame"
         data-testid="artifact-pane-frame"
         src={href}
         onLoad={restoreScroll}
-        aria-label={entry?.artifactTitle ?? 'Artifact'}
-        sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+        label={entry?.artifactTitle ?? 'Artifact'}
       />
     </div>
   );

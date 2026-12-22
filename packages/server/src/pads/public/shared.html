@@ -85,15 +85,27 @@
     </header>
     <main>
       <div id="sizer">
-        <div id="wrap"><iframe id="view" title="Pad screen"></iframe></div>
+        <div id="wrap">
+          <iframe
+            id="view"
+            title="Pad screen"
+            sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+          ></iframe>
+        </div>
       </div>
     </main>
     <div id="err" hidden></div>
     <script src="pad-view.js"></script>
+    <script src="frame-link.js"></script>
     <script>
       (async () => {
         const base = location.pathname.replace(/\/?$/, '/');
         const frame = document.getElementById('view');
+        const say = (message) => {
+          const el = document.getElementById('err');
+          el.hidden = false;
+          el.textContent = message;
+        };
         try {
           const r = await fetch(base + 'api');
           if (!r.ok) throw new Error('This Pad is not shared (' + r.status + ')');
@@ -109,6 +121,28 @@
             frame,
             device: pad.device,
             screen: () => current,
+          });
+          // The design's frame half reports its links, its pinches and whether it scrolls as a
+          // page; a shared Pad is only looked at, so the design keeps its own pointer.
+          const link = PadFrameLink.connect({
+            frame,
+            view,
+            toast: say,
+            on: {},
+            onDocument: () => {
+              document.getElementById('err').hidden = true;
+              link.send('state', {
+                tool: 'interact',
+                changes: [],
+                hiddenNote: null,
+                chord: null,
+                scale: view.scale,
+              });
+            },
+            onDead: () => say('This screen did not load'),
+            onRefused: () => {
+              frame.src = frame.getAttribute('src');
+            },
           });
           const show = (s, btn) => {
             nav.querySelectorAll('button').forEach((b) => b.removeAttribute('aria-current'));
@@ -131,9 +165,7 @@
           });
           if (!pad.screens.length) throw new Error('This Pad has no screens');
         } catch (e) {
-          const el = document.getElementById('err');
-          el.hidden = false;
-          el.textContent = e.message;
+          say(e.message);
         }
       })();
     </script>
