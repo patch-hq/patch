@@ -30,7 +30,12 @@ test('a long chat opens on its newest 60 entries and mounts older ones on scroll
 test('opening Find in chat mounts the whole transcript', async ({ page }) => {
   await page.goto('/app/dev-harness.html?chat=chat_long_history');
   await expect(page.getByText('history line 399', { exact: false })).toBeVisible();
-  await page.keyboard.press('Control+f');
+  // The chord is dropped if it lands before the page's key handler is attached,
+  // so press it until the bar is open.
+  await expect(async () => {
+    await page.keyboard.press('Control+f');
+    await expect(page.getByTestId('chat-find')).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10000 });
   await expect.poll(async () => page.locator('[data-testid="msg"]').count()).toBe(400);
 });
 
