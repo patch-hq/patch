@@ -262,7 +262,6 @@ const CHAT_REQUEST_TYPES = [
   'chat.snooze_request',
   'chat.snooze_back_clear_request',
   'chat.hide_request',
-  'file.write',
   'chat.settings',
   'chat.model_request',
   'chat.running_stop',

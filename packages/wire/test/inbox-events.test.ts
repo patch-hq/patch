@@ -31,7 +31,7 @@ describe('the host inbox', () => {
       'chat.stop_request',
       'chat.continue_request',
       'chat.unqueue_request',
-      'patch.files.request',
+      'patch.host_files.request',
       'patch.terminal.input',
     ]) {
       expect(isInboxEvent({ type })).toBe(false);

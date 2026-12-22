@@ -15,12 +15,26 @@
 
 import { closeSync, openSync, readSync } from 'node:fs';
 import mammoth from 'mammoth';
-import { markdownToHtmlFragment } from './docConvert.js';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkGfm from 'remark-gfm';
+import remarkRehype from 'remark-rehype';
+import rehypeStringify from 'rehype-stringify';
 
 /** Same ceiling as an `.html` page: the preview is published as one. */
 export const MAX_PREVIEW_HTML_BYTES = 2 * 1024 * 1024;
 /** How much of a text file the preview shows. */
 export const PREVIEW_TEXT_BYTES = 64 * 1024;
+
+async function markdownToHtmlFragment(markdown: string): Promise<string> {
+  const file = await unified()
+    .use(remarkParse)
+    .use(remarkGfm)
+    .use(remarkRehype)
+    .use(rehypeStringify)
+    .process(markdown);
+  return String(file);
+}
 
 const TEXT_EXTS = new Set(['.csv', '.tsv', '.txt', '.md', '.json']);
 

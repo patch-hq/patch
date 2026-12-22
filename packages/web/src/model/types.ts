@@ -9,9 +9,6 @@ export const KINDS = {
   newChat: { id: ['draft?'], data: ['folder?', 'host?', 'model?'], home: 'self' },
   terminal: { id: ['chatId'], data: [], home: 'chat' },
   browser: { id: ['chatId'], data: [], home: 'chat' },
-  file: { id: ['chatId', 'path'], data: [], home: 'chat', dirtyAware: true },
-  files: { id: ['chatId'], data: [], home: 'chat' },
-  hostFiles: { id: [], data: [], home: 'self' },
   jobs: { id: [], data: [], home: 'self' },
   job: { id: ['jobId'], data: [], home: 'jobs', dirtyAware: true },
   jobRuns: { id: ['jobId'], data: ['run?'], home: 'jobs' },
@@ -31,6 +28,7 @@ export const KINDS = {
   view: { id: ['chatId', 'viewId'], data: [], home: 'chat' },
   lifecycle: { id: ['section'], data: ['folder?', 'host?'], home: 'self' },
   web: { id: ['url'], data: [], home: 'self' },
+  file: { id: ['hostId', 'path'], data: ['line?'], home: 'self', dirtyAware: true },
 } as const satisfies Record<
   string,
   {

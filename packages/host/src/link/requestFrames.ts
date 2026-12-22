@@ -15,7 +15,7 @@ import {
 } from '../watchRequests.js';
 import { handleDelegateControlRequest } from '../delegateControlRequests.js';
 import { createAiJobs } from '../aiJobs.js';
-import { handleHostFilesRequest } from '../hostFiles.js';
+import { handleHostFilesRequest } from '../hostFiles/handler.js';
 import { McpApps } from '../mcpApps.js';
 import { handleBlobRequest } from '../blobFetch.js';
 import {
@@ -25,16 +25,7 @@ import {
   handleGoalDraftRequest,
   handleFoldersBrowseRequest,
 } from './surfaceRequests.js';
-import {
-  handleAttachmentStore,
-  handleAttachmentDelete,
-  handleFilesRequest,
-  handleFileOpRequest,
-  handleDocRequest,
-  handleDocActionRequest,
-  handleDocConvertRequest,
-  handleDocExportRequest,
-} from './files.js';
+import { handleAttachmentStore, handleAttachmentDelete } from './attachments.js';
 
 import type { Logger } from 'pino';
 import type { HostInfoEvent, PatchBrowserUseResponseEvent } from '@patch/wire';
@@ -94,15 +85,6 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
   };
   return {
     open: {
-      'patch.files.request': (event, sender) =>
-        void handleFilesRequest(event, daemon, sender, logger),
-      'patch.file_op.request': (event, sender) => handleFileOpRequest(event, daemon, sender),
-      'patch.doc.request': (event, sender) => handleDocRequest(event, daemon, sender),
-      'patch.doc_action.request': (event, sender) => handleDocActionRequest(event, daemon, sender),
-      'patch.doc_convert.request': (event, sender) =>
-        void handleDocConvertRequest(event, daemon, sender),
-      'patch.doc_export.request': (event, sender) =>
-        void handleDocExportRequest(event, daemon, sender),
       'patch.background_task_stats.request': (event, sender) =>
         void handleBackgroundTaskStatsRequest(
           event,
@@ -154,7 +136,17 @@ export function createRequestFrames(d: RequestFramesDeps): FrameTables {
         void handleFoldersBrowseRequest(event, folderRegistry, sender, logger, selfHostId),
       'patch.host_files.request': (event, sender) =>
         void handleHostFilesRequest(event, sender, logger, selfHostId, {
-          onWritten: (absPath) => daemon.files.noteHostFileWritten(absPath),
+          projectRoots: () => folderRegistry.roots(),
+          recentChanges: () => daemon.agentChanges.list(),
+          changed: (path, version) =>
+            daemon.events.emit({
+              type: 'patch.host_file_changed',
+              hostId: selfHostId,
+              path,
+              ...(version !== undefined ? { version } : {}),
+              at: daemon.now(),
+            }),
+          saved: (path, before, after) => daemon.userEdits.noteSaved(path, before, after),
         }),
       'patch.mcp_app.request': (event, sender) => void mcpApps.handle(event, sender, selfHostId),
       'patch.blob.request': (event, sender) =>

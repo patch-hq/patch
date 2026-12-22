@@ -34,7 +34,7 @@
 }
 
 /* Controls */
-.je :where(input:not(.toggle-input), select, textarea):not(.inputarea, .monaco-editor *) {
+.je :where(input:not(.toggle-input), select, textarea):not(.inputarea, .cm-editor *) {
   width: 100%;
   box-sizing: border-box;
   background: var(--bg-elevated);
@@ -45,7 +45,7 @@
   color: var(--ink);
 }
 /* A select insets its text 2px further than an input; take that off its padding so stacked fields share one text edge. */
-.je select:not(.monaco-editor *) {
+.je select:not(.cm-editor *) {
   padding-left: 10px;
 }
 .je :where(input:not(.toggle-input), select, textarea):focus {
@@ -352,7 +352,7 @@
   }
 }
 
-/* `command` carries a whole gate (see `ScriptAction`), so it gets Monaco with
+/* `command` carries a whole gate (see `ScriptAction`), so it gets CodeMirror with
    shell highlighting and an Edit button that grows it to working height. */
 
 .job-script-editor {

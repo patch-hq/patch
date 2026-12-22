@@ -3,7 +3,10 @@
 // view that replaces it.
 
 import { useBatchView } from '@patch/client';
-import { useRef, type JSX } from 'react';
+import { useRef, useState, type JSX } from 'react';
+import { FilesSidebar } from '../files/explorer/FilesSidebar.js';
+import { SidebarModeSwitch } from '../files/explorer/SidebarModeSwitch.js';
+import { useFilesUiStore } from '../files/filesUiStore.js';
 import { BatchPanel } from './BatchPanel.js';
 import { SidebarNav } from './SidebarNav.js';
 import { SidebarViewMenu } from './SidebarViewMenu.js';
@@ -39,6 +42,10 @@ export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): 
   // Reserve the scrollbar's gutter only while a scrolling band shows one.
   const asideRef = useRef<HTMLElement>(null);
   const scrolling = useBandsScrolling(asideRef);
+  const filesMode = useFilesUiStore((s) => s.mode === 'files');
+  // The explorer mounts on first use, then stays: switching back and forth keeps its scroll and rows.
+  const [explorerUsed, setExplorerUsed] = useState(filesMode);
+  if (filesMode && !explorerUsed) setExplorerUsed(true);
   return (
     <aside
       ref={asideRef}
@@ -47,7 +54,13 @@ export function Sidebar({ standalone = false }: { standalone?: boolean } = {}): 
       style={{ width: standalone ? '100%' : sidebarWidth }}
     >
       <SidebarBrandRow standalone={standalone} searchable={!batchMode} />
-      {batchMode ? (
+      <SidebarModeSwitch />
+      {explorerUsed ? (
+        <div className="fx-exp-slot" hidden={!filesMode}>
+          <FilesSidebar />
+        </div>
+      ) : null}
+      {filesMode ? null : batchMode ? (
         <BatchSidebar standalone={standalone} />
       ) : (
         <RegularSidebar standalone={standalone} />

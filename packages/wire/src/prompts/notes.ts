@@ -207,22 +207,6 @@ Last reply:
     ],
   }),
   note({
-    id: 'note.new-comment',
-    title: 'Note: the user commented on a document',
-    noteLabel: { text: 'New comment' },
-    default: `The user left a comment on {path} (thread {thread}), anchored to: "{anchor}"
-Comment: {comment}
-Reply with patch_doc_reply({ path: {path-json}, threadId: {thread-json}, text: ... }).`,
-    slots: [
-      { name: 'path', meaning: 'the document path', required: true },
-      { name: 'thread', meaning: 'the comment thread id', required: true },
-      { name: 'anchor', meaning: 'the text the comment is anchored to', required: true },
-      { name: 'comment', meaning: "the user's comment", required: true },
-      { name: 'path-json', meaning: 'the path as a JSON string', required: true },
-      { name: 'thread-json', meaning: 'the thread id as a JSON string', required: true },
-    ],
-  }),
-  note({
     id: 'note.meeting-context',
     title: 'Note: the meeting as it stands',
     noteLabel: { text: 'Meeting context' },

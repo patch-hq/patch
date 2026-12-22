@@ -1,21 +1,22 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { Ref } from '../model/types.js';
 import { focusedRef, focusedSubject, focusedWorkspace, tabsOf } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { chat, file, group, layout, split, ws } from './layoutFixtures.js';
+import { chat, view, group, layout, split, ws } from './layoutFixtures.js';
 
 const store = () => useLayoutStore.getState();
 const subjects = () =>
   groupsOf(store().root).map((g) => store().workspaces[g.workspaceId]!.subject);
 
 /** g1 shows chat a (+ two files), g2 shows chat c. Focus g1. */
-function two(): void {
+function two(second: Ref = view('a', '/x')): void {
   store().load(
     layout(
       split('s', 'row', group('g1', 'wa'), group('g2', 'wc')),
       'g1',
-      ws('wa', [chat('a'), file('a', '/x'), file('a', '/y')]),
+      ws('wa', [chat('a'), second, view('a', '/y')]),
       ws('wc', [chat('c')]),
     ),
   );
@@ -31,8 +32,8 @@ describe('history across the app', () => {
     two();
     store().place(chat('z'), 'open');
     store().focusGroup('g2');
-    store().navigate('wc-t0', file('c', '/n'));
-    expect(focusedRef(store())).toEqual(file('c', '/n'));
+    store().navigate('wc-t0', view('c', '/n'));
+    expect(focusedRef(store())).toEqual(view('c', '/n'));
     store().go(-1);
     expect(focusedRef(store())).toEqual(chat('c'));
     store().go(-1);
@@ -50,7 +51,7 @@ describe('history across the app', () => {
     store().place(chat('z'), 'open');
     store().go(-1);
     expect(focusedWorkspace(store()).id).toBe('wa');
-    expect(focusedRef(store())).toEqual(file('a', '/y'));
+    expect(focusedRef(store())).toEqual(view('a', '/y'));
     expect(subjects()).toEqual([chat('a'), chat('c')]);
   });
 
@@ -71,17 +72,19 @@ describe('history across the app', () => {
   });
 
   it('a dirty tab refuses a step that would change it, and says why', () => {
-    store().load(layout(group('g1', 'w'), 'g1', ws('w', [chat('c'), file('c', 'one')], 1)));
-    store().navigate('w-t1', file('c', 'two'));
+    store().load(
+      layout(group('g1', 'w'), 'g1', ws('w', [chat('c'), { kind: 'job', jobId: 'one' }], 1)),
+    );
+    store().navigate('w-t1', { kind: 'job', jobId: 'two' });
     store().setDirty('w-t1', true);
     store().go(-1);
-    expect(focusedRef(store())).toEqual(file('c', 'two'));
+    expect(focusedRef(store())).toEqual({ kind: 'job', jobId: 'two' });
     expect(useUiStore.getState().errors.at(-1)?.detail).toMatch(/unsaved/);
   });
 
   it('a tab closed behind a history entry is forgotten, so Back skips it', async () => {
     two();
-    store().place(file('a', '/n'), 'add');
+    store().place(view('a', '/n'), 'add');
     await store().closeTab('wa-t0');
     store().go(-1);
     expect(store().history.entries.every((e) => store().workspaces[e.workspaceId])).toBe(true);
@@ -161,7 +164,7 @@ describe('unsaved changes', () => {
     return dialogs;
   };
   const dirty = () => {
-    two();
+    two({ kind: 'job', jobId: 'j1' });
     store().setDirty('wa-t1', true);
   };
   const open = () => tabsOf(store()).map((t) => t.id);

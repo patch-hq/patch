@@ -87,7 +87,6 @@ exported as both the value `WireEvent` (zod schema) and the type `WireEvent`.
 | `chat.stop_request`        | `events.ts` | `chatId`                         |
 | `chat.resume_request`      | `events.ts` | `chatId`                         |
 | `chat.focus_change`        | `events.ts` | `chatId`                         |
-| `file.write`               | `events.ts` | `chatId, path, content`          |
 | `surface.heartbeat`        | `events.ts` | —                                |
 | `surface.foregrounded`     | `events.ts` | —                                |
 | `surface.backgrounded`     | `events.ts` | —                                |

@@ -12,7 +12,7 @@ function setup() {
     now: () => 1,
     hostFacts: { emit: mark('facts') },
     todos: { mirrorWrite: mark('todos') },
-    files: { noteEditToolUse: mark('editUse'), noteEditToolResult: mark('editResult') },
+    agentChanges: { toolStarted: mark('editUse'), toolFinished: mark('editResult') },
     permissionMode: { of: () => 'default', automatic: (_c: string, m: string) => modes.push(m) },
     harnessOf: () => 'claude',
     stopRepeatingChat: vi.fn(),

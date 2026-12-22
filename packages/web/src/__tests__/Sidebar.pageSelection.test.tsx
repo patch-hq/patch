@@ -146,14 +146,6 @@ describe('Sidebar selection tracks the page you are actually on', () => {
 
   // spec/14 § Sidebar §7, § File browser — open without a chat: the Files row
   // opens the host files tab from anywhere, not just a chat.
-  it('the Files row opens the host files tab and lights up', () => {
-    openRef({ kind: 'settings' });
-    mount();
-    expect(screen.getByTestId('nav-files')).not.toHaveClass('active');
-    fireEvent.click(screen.getByTestId('nav-files'));
-    expect(focusedRef(useLayoutStore.getState())).toEqual({ kind: 'hostFiles' });
-    expect(screen.getByTestId('nav-files')).toHaveClass('active');
-  });
 
   it('a plain click on a nav row swaps the focused group to its page', () => {
     openRef({ kind: 'pads' });
@@ -192,7 +184,7 @@ describe('Sidebar selection tracks the page you are actually on', () => {
     const original = window.innerWidth;
     afterEach(() => setWidth(original));
 
-    it.each(['nav-files', 'nav-triage', 'nav-pads', 'nav-jobs', 'nav-settings'])(
+    it.each(['nav-triage', 'nav-pads', 'nav-jobs', 'nav-settings'])(
       'collapses the narrow drawer when %s is clicked',
       (id) => {
         setWidth(500);

@@ -2,6 +2,8 @@ import React from 'react';
 import { ExternalLink } from 'lucide-react-native';
 import { Linking, Pressable, Text } from 'react-native';
 import { formatStopwatch } from '@patch/wire';
+import { useRouter } from 'expo-router';
+import { fileRoute, type FileAt } from '../../../lib/filesRoutes';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { StateChip } from '../../ui/StateChip';
 import { useNow } from '@patch/client';
@@ -36,6 +38,41 @@ export function DeepLinkRow({ deepLink }: { deepLink: string }): React.ReactElem
         numberOfLines={1}
       >
         {deepLink}
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A tappable row on a file-changing call: opens the file where the change is. */
+export function OpenFileRow({
+  hostId,
+  path,
+  at,
+}: {
+  hostId: string;
+  path: string;
+  at: FileAt;
+}): React.ReactElement {
+  const colors = useTheme();
+  const router = useRouter();
+  return (
+    <Pressable
+      onPress={() => router.push(fileRoute(hostId, path, at))}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: space.md,
+        paddingBottom: space.sm,
+      }}
+      accessibilityLabel={`Open ${path}`}
+      testID="tool-call-open-file"
+    >
+      <ExternalLink size={13} color={colors.leaf} />
+      <Text
+        style={{ ...typography.meta, color: colors.leaf, marginLeft: space.xs }}
+        numberOfLines={1}
+      >
+        Open {path.slice(path.lastIndexOf('/') + 1)}
       </Text>
     </Pressable>
   );

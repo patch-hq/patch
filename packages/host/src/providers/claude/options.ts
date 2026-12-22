@@ -359,7 +359,7 @@ export async function claudeQueryOptions(
     ...(opts.effort !== undefined ? { effort: opts.effort } : {}),
     permissionMode: ctx.live.mode,
     ...(opts.onPermissionRequest
-      ? { canUseTool: buildCanUseTool(opts.onPermissionRequest, opts.cwd, () => ctx.live.mode) }
+      ? { canUseTool: buildCanUseTool(opts.onPermissionRequest, () => ctx.live.mode) }
       : {}),
     ...SHARED_OPTS,
     ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),

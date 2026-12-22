@@ -1,0 +1,449 @@
+// The host file service (spec/02 § Files, spec/03 § Files).
+//
+// Real files in a temp dir — the handler's whole job is what lands on disk, so
+// nothing about the filesystem is mocked.
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import pino from 'pino';
+import type { PatchHostFilesRequestEvent, WireEvent } from '@patch/wire';
+import {
+  HOST_FILE_MAX_BYTES,
+  contentVersion,
+  isCanonicalAbsolute,
+  isUtf8Text,
+} from '../../src/hostFiles/errors.js';
+import { handleHostFilesRequest, type HostFilesDeps } from '../../src/hostFiles/handler.js';
+
+type Response = Extract<WireEvent, { type: 'patch.host_files.response' }>;
+
+const logger = pino({ level: 'silent' });
+
+let dir: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'patch-hostfiles-'));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const noop: HostFilesDeps = {
+  projectRoots: () => [],
+  recentChanges: () => [],
+  changed: () => {},
+  saved: () => {},
+};
+
+async function ask(
+  req: Omit<PatchHostFilesRequestEvent, 'type' | 'requestId' | 'hostId'>,
+  opts: Partial<HostFilesDeps> = {},
+): Promise<Response> {
+  const sent: WireEvent[] = [];
+  await handleHostFilesRequest(
+    { type: 'patch.host_files.request', requestId: 'r1', hostId: 'd1', ...req },
+    (e) => sent.push(e),
+    logger,
+    'd1',
+    { ...noop, ...opts },
+  );
+  expect(sent).toHaveLength(1);
+  const res = sent[0] as Response;
+  expect(res).toMatchObject({ type: 'patch.host_files.response', requestId: 'r1', hostId: 'd1' });
+  return res;
+}
+
+describe('isCanonicalAbsolute', () => {
+  it('accepts only absolute, already-normal paths', () => {
+    expect(isCanonicalAbsolute('/')).toBe(true);
+    expect(isCanonicalAbsolute('/home/tom/.claude')).toBe(true);
+    for (const bad of ['rel/path', '', '/a/../b', '/a/./b', '/a//b', '/a/', '~/x']) {
+      expect(isCanonicalAbsolute(bad), bad).toBe(false);
+    }
+  });
+});
+
+describe('isUtf8Text', () => {
+  it('tells text from binary', () => {
+    expect(isUtf8Text(Buffer.from('héllo ☃\n'))).toBe(true);
+    expect(isUtf8Text(Buffer.from([0x68, 0x00, 0x69]))).toBe(false);
+    expect(isUtf8Text(Buffer.from([0xff, 0xfe, 0x41]))).toBe(false);
+  });
+});
+
+describe('list', () => {
+  it('lists a folder of 10,000 files in one answer, sorted', async () => {
+    for (let i = 0; i < 10_000; i++)
+      writeFileSync(join(dir, `f${String(i).padStart(5, '0')}.txt`), 'x');
+    const res = await ask({ op: 'list', path: dir });
+    expect(res.entries).toHaveLength(10_000);
+    expect(res.entries![0]!.name).toBe('f00000.txt');
+    expect(res.entries![9_999]!.name).toBe('f09999.txt');
+  }, 30_000);
+
+  it('lists a directory, directories first then by name, with file sizes and the parent', async () => {
+    mkdirSync(join(dir, 'skills'));
+    writeFileSync(join(dir, 'b.md'), 'bb');
+    writeFileSync(join(dir, '.hidden'), 'x');
+    mkdirSync(join(dir, 'a-dir'));
+    const res = await ask({ op: 'list', path: dir });
+    expect(res.ok).toBe(true);
+    expect(res.path).toBe(dir);
+    expect(res.parent).toBe(join(dir, '..').replace(/\/$/, ''));
+    expect(res.entries).toEqual([
+      { name: 'a-dir', type: 'dir' },
+      { name: 'skills', type: 'dir' },
+      { name: '.hidden', type: 'file', size: 1 },
+      { name: 'b.md', type: 'file', size: 2 },
+    ]);
+  });
+
+  it('lists a symlink as what it points at, and a dangling one as other', async () => {
+    mkdirSync(join(dir, 'real'));
+    symlinkSync(join(dir, 'real'), join(dir, 'linked'));
+    symlinkSync(join(dir, 'gone'), join(dir, 'dangling'));
+    const res = await ask({ op: 'list', path: dir });
+    expect(res.entries).toEqual([
+      { name: 'linked', type: 'dir' },
+      { name: 'real', type: 'dir' },
+      { name: 'dangling', type: 'other' },
+    ]);
+  });
+
+  it('with NO path lists the home directory and says where that is', async () => {
+    writeFileSync(join(dir, 'profile'), 'x');
+    const res = await ask({ op: 'list' }, { home: dir });
+    expect(res.ok).toBe(true);
+    expect(res.path).toBe(dir);
+    expect(res.entries?.map((e) => e.name)).toEqual(['profile']);
+  });
+
+  it('the root has no parent', async () => {
+    const res = await ask({ op: 'list', path: '/' });
+    expect(res.ok).toBe(true);
+    expect(res.parent).toBeNull();
+  });
+
+  it('refuses a file, a missing path, and a relative path — each with its own code', async () => {
+    writeFileSync(join(dir, 'f.txt'), 'x');
+    expect((await ask({ op: 'list', path: join(dir, 'f.txt') })).error?.code).toBe(
+      'not_a_directory',
+    );
+    expect((await ask({ op: 'list', path: join(dir, 'nope') })).error?.code).toBe('not_found');
+    expect((await ask({ op: 'list', path: 'relative/dir' })).error?.code).toBe('path_invalid');
+    expect((await ask({ op: 'list', path: `${dir}/../x` })).error?.code).toBe('path_invalid');
+  });
+});
+
+describe('read', () => {
+  it('returns the content, its size and a version that is the hash of the bytes', async () => {
+    writeFileSync(join(dir, 'SKILL.md'), '# plant ☃\n');
+    const res = await ask({ op: 'read', path: join(dir, 'SKILL.md') });
+    expect(res).toMatchObject({
+      ok: true,
+      path: join(dir, 'SKILL.md'),
+      content: '# plant ☃\n',
+      size: Buffer.byteLength('# plant ☃\n'),
+      version: contentVersion(Buffer.from('# plant ☃\n')),
+    });
+  });
+
+  it('tails the end of a file past the size cap, from a line boundary', async () => {
+    const lines = Array.from({ length: 200_000 }, (_, i) => `line ${i}`).join('\n') + '\n';
+    writeFileSync(join(dir, 'daemon.log'), lines);
+    const res = await ask({ op: 'tail', path: join(dir, 'daemon.log'), tailBytes: 100 });
+    expect(res.ok).toBe(true);
+    expect(res.content!.endsWith('line 199999\n')).toBe(true);
+    expect(res.content!.startsWith('line ')).toBe(true);
+    expect(res.content!.length).toBeLessThanOrEqual(100);
+  });
+
+  it('refuses a directory, a binary file, an oversized file and a missing path', async () => {
+    mkdirSync(join(dir, 'd'));
+    writeFileSync(join(dir, 'bin'), Buffer.from([1, 2, 0, 3]));
+    writeFileSync(join(dir, 'big'), 'x'.repeat(HOST_FILE_MAX_BYTES + 1));
+    expect((await ask({ op: 'read', path: join(dir, 'd') })).error?.code).toBe('not_a_file');
+    expect((await ask({ op: 'read', path: join(dir, 'bin') })).error?.code).toBe('binary');
+    expect((await ask({ op: 'read', path: join(dir, 'big') })).error?.code).toBe('too_large');
+    expect((await ask({ op: 'read', path: join(dir, 'none') })).error?.code).toBe('not_found');
+    expect((await ask({ op: 'read' })).error?.code).toBe('path_invalid');
+  });
+
+  it('sends the bytes of any file as base64, over the text cap, with the content version', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]);
+    writeFileSync(join(dir, 'pic.png'), bytes);
+    const res = await ask({ op: 'raw', path: join(dir, 'pic.png') });
+    expect(res).toMatchObject({
+      ok: true,
+      size: 6,
+      version: contentVersion(bytes),
+      dataBase64: bytes.toString('base64'),
+    });
+    expect((await ask({ op: 'raw', path: join(dir, 'none') })).error?.code).toBe('not_found');
+  });
+
+  it('says permission_denied when the host user cannot read it', async () => {
+    if (process.getuid?.() === 0) return; // root reads everything
+    writeFileSync(join(dir, 'secret'), 'x');
+    chmodSync(join(dir, 'secret'), 0o000);
+    expect((await ask({ op: 'read', path: join(dir, 'secret') })).error?.code).toBe(
+      'permission_denied',
+    );
+  });
+});
+
+describe('read at scale', () => {
+  it('reads a file at the 8 MiB cap', async () => {
+    const text = 'x'.repeat(HOST_FILE_MAX_BYTES);
+    writeFileSync(join(dir, 'big.txt'), text);
+    const res = await ask({ op: 'read', path: join(dir, 'big.txt') });
+    expect(res).toMatchObject({ ok: true, size: HOST_FILE_MAX_BYTES });
+    expect(res.content).toHaveLength(HOST_FILE_MAX_BYTES);
+  });
+});
+
+describe('write', () => {
+  it('saves over the version it was opened at, keeps the mode, and reports the new version', async () => {
+    const file = join(dir, 'run.sh');
+    writeFileSync(file, 'echo old\n');
+    chmodSync(file, 0o755);
+    const changed = vi.fn();
+    const saved = vi.fn();
+    const res = await ask(
+      {
+        op: 'write',
+        path: file,
+        content: 'echo new\n',
+        baseVersion: contentVersion('echo old\n'),
+      },
+      { changed, saved },
+    );
+    expect(res).toMatchObject({ ok: true, path: file, version: contentVersion('echo new\n') });
+    expect(readFileSync(file, 'utf8')).toBe('echo new\n');
+    expect(statSync(file).mode & 0o777).toBe(0o755);
+    expect(changed).toHaveBeenCalledWith(file, contentVersion('echo new\n'));
+    expect(saved).toHaveBeenCalledWith(file, 'echo old\n', 'echo new\n');
+    // No temp file left behind.
+    expect(readdirSync(dir)).toEqual(['run.sh']);
+  });
+
+  it('keeps group-write bits the umask would mask off a new temp file', async () => {
+    const file = join(dir, 'shared.txt');
+    writeFileSync(file, 'a');
+    chmodSync(file, 0o664);
+    const prior = process.umask(0o022);
+    try {
+      const res = await ask({
+        op: 'write',
+        path: file,
+        content: 'b',
+        baseVersion: contentVersion('a'),
+      });
+      expect(res.ok).toBe(true);
+    } finally {
+      process.umask(prior);
+    }
+    expect(statSync(file).mode & 0o777).toBe(0o664);
+  });
+
+  it('refuses a save whose base is no longer what is on disk, and writes nothing', async () => {
+    const file = join(dir, 'SKILL.md');
+    writeFileSync(file, 'v1');
+    const opened = contentVersion('v1');
+    writeFileSync(file, 'v2 from the agent');
+    const changed = vi.fn();
+    const res = await ask(
+      { op: 'write', path: file, content: 'v1 edited', baseVersion: opened },
+      { changed },
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error?.code).toBe('conflict');
+    expect(readFileSync(file, 'utf8')).toBe('v2 from the agent');
+    expect(changed).not.toHaveBeenCalled();
+  });
+
+  it('writes THROUGH a symlink, leaving the link a link', async () => {
+    const real = join(dir, 'real.md');
+    writeFileSync(real, 'a');
+    symlinkSync(real, join(dir, 'link.md'));
+    const res = await ask({
+      op: 'write',
+      path: join(dir, 'link.md'),
+      content: 'b',
+      baseVersion: contentVersion('a'),
+    });
+    expect(res.ok).toBe(true);
+    expect(readFileSync(real, 'utf8')).toBe('b');
+    expect(readdirSync(dir).sort()).toEqual(['link.md', 'real.md']);
+  });
+
+  it('never creates a file: a missing target is not_found', async () => {
+    const res = await ask({
+      op: 'write',
+      path: join(dir, 'new.md'),
+      content: 'x',
+      baseVersion: contentVersion(''),
+    });
+    expect(res.error?.code).toBe('not_found');
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('refuses a write missing content or base, and content over the cap', async () => {
+    const file = join(dir, 'f');
+    writeFileSync(file, 'x');
+    expect((await ask({ op: 'write', path: file, content: 'y' })).error?.code).toBe('path_invalid');
+    expect(
+      (await ask({ op: 'write', path: file, baseVersion: contentVersion('x') })).error?.code,
+    ).toBe('path_invalid');
+    expect(
+      (
+        await ask({
+          op: 'write',
+          path: file,
+          content: 'y'.repeat(HOST_FILE_MAX_BYTES + 1),
+          baseVersion: contentVersion('x'),
+        })
+      ).error?.code,
+    ).toBe('too_large');
+    expect(readFileSync(file, 'utf8')).toBe('x');
+  });
+
+  it('a write the directory refuses is permission_denied, and leaves no temp file', async () => {
+    if (process.getuid?.() === 0) return;
+    const sub = join(dir, 'locked');
+    mkdirSync(sub);
+    const file = join(sub, 'f');
+    writeFileSync(file, 'x');
+    chmodSync(sub, 0o555);
+    try {
+      const res = await ask({
+        op: 'write',
+        path: file,
+        content: 'y',
+        baseVersion: contentVersion('x'),
+      });
+      expect(res.error?.code).toBe('permission_denied');
+      expect(readdirSync(sub)).toEqual(['f']);
+    } finally {
+      chmodSync(sub, 0o755);
+    }
+  });
+});
+
+describe('create, mkdir, rename, delete', () => {
+  it('creates an empty file and a directory, and announces each', async () => {
+    const changed = vi.fn();
+    expect((await ask({ op: 'create', path: join(dir, 'a.txt') }, { changed })).ok).toBe(true);
+    expect((await ask({ op: 'mkdir', path: join(dir, 'sub') }, { changed })).ok).toBe(true);
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('');
+    expect(statSync(join(dir, 'sub')).isDirectory()).toBe(true);
+    expect(changed.mock.calls).toEqual([[join(dir, 'a.txt')], [join(dir, 'sub')]]);
+  });
+
+  it('never overwrites and never makes a missing parent', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'keep');
+    mkdirSync(join(dir, 'd'));
+    expect((await ask({ op: 'create', path: join(dir, 'a.txt') })).error?.code).toBe('exists');
+    expect((await ask({ op: 'mkdir', path: join(dir, 'd') })).error?.code).toBe('exists');
+    expect((await ask({ op: 'create', path: join(dir, 'no', 'x.txt') })).error?.code).toBe(
+      'not_found',
+    );
+    expect((await ask({ op: 'mkdir', path: join(dir, 'no', 'x') })).error?.code).toBe('not_found');
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('keep');
+  });
+
+  it('renames and moves a file or a directory, announcing both paths', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    mkdirSync(join(dir, 'd'));
+    writeFileSync(join(dir, 'd', 'inner'), 'i');
+    const changed = vi.fn();
+    const moved = await ask(
+      { op: 'rename', path: join(dir, 'a.txt'), to: join(dir, 'b.txt') },
+      { changed },
+    );
+    expect(moved).toMatchObject({ ok: true, path: join(dir, 'b.txt') });
+    expect((await ask({ op: 'rename', path: join(dir, 'd'), to: join(dir, 'e') })).ok).toBe(true);
+    expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('a');
+    expect(readFileSync(join(dir, 'e', 'inner'), 'utf8')).toBe('i');
+    expect(changed.mock.calls).toEqual([[join(dir, 'a.txt')], [join(dir, 'b.txt')]]);
+  });
+
+  it('refuses a rename onto something that is there, a file or a directory', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    writeFileSync(join(dir, 'b.txt'), 'b');
+    mkdirSync(join(dir, 'd1'));
+    mkdirSync(join(dir, 'd2'));
+    const file = await ask({ op: 'rename', path: join(dir, 'a.txt'), to: join(dir, 'b.txt') });
+    const folder = await ask({ op: 'rename', path: join(dir, 'd1'), to: join(dir, 'd2') });
+    expect([file.error?.code, folder.error?.code]).toEqual(['exists', 'exists']);
+    expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('b');
+  });
+
+  it('refuses a rename of nothing, or to a relative path', async () => {
+    expect(
+      (await ask({ op: 'rename', path: join(dir, 'none'), to: join(dir, 'x') })).error?.code,
+    ).toBe('not_found');
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    expect((await ask({ op: 'rename', path: join(dir, 'a.txt'), to: 'rel' })).error?.code).toBe(
+      'path_invalid',
+    );
+    expect((await ask({ op: 'rename', path: join(dir, 'a.txt') })).error?.code).toBe(
+      'path_invalid',
+    );
+  });
+
+  it('deletes a file, a link and an empty directory, but never recurses', async () => {
+    writeFileSync(join(dir, 'a.txt'), 'a');
+    symlinkSync(join(dir, 'a.txt'), join(dir, 'link'));
+    mkdirSync(join(dir, 'empty'));
+    mkdirSync(join(dir, 'full'));
+    writeFileSync(join(dir, 'full', 'x'), 'x');
+    for (const name of ['link', 'a.txt', 'empty']) {
+      expect((await ask({ op: 'delete', path: join(dir, name) })).ok, name).toBe(true);
+    }
+    expect((await ask({ op: 'delete', path: join(dir, 'full') })).error?.code).toBe('not_empty');
+    expect((await ask({ op: 'delete', path: join(dir, 'gone') })).error?.code).toBe('not_found');
+    expect(readdirSync(dir)).toEqual(['full']);
+  });
+});
+
+describe('places and recent', () => {
+  it('offers the places that exist, with the host project folders', async () => {
+    mkdirSync(join(dir, '.claude', 'skills'), { recursive: true });
+    const project = join(dir, 'proj');
+    mkdirSync(project);
+    const res = await ask({ op: 'places' }, { home: dir, projectRoots: () => [project] });
+    expect(res.home).toBe(dir);
+    expect(res.places).toEqual([
+      { kind: 'skills', label: 'Skills', path: join(dir, '.claude', 'skills') },
+      { kind: 'claude', label: 'Claude settings', path: join(dir, '.claude') },
+      { kind: 'project', label: 'proj', path: project },
+      { kind: 'home', label: 'Home', path: dir },
+      { kind: 'root', label: 'Whole disk', path: '/' },
+    ]);
+  });
+
+  it('leaves out a place that is not there', async () => {
+    const res = await ask({ op: 'places' }, { home: dir });
+    expect(res.places?.map((p) => p.kind)).toEqual(['home', 'root']);
+  });
+
+  it('answers recent with the host agent-change list', async () => {
+    const change = { path: '/a', chatId: 'c1', state: 'done' as const, at: 5 };
+    const res = await ask({ op: 'recent' }, { recentChanges: () => [change] });
+    expect(res.changes).toEqual([change]);
+  });
+});

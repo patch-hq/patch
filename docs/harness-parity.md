@@ -74,7 +74,7 @@ Legend: ✓ native/first-class · ◑ partial/indirect · ✗ absent · `[ext]` 
 | Capability                                  | patch                                              | Claude Code                        | Pi (+ packages)                             |
 | ------------------------------------------- | -------------------------------------------------- | ---------------------------------- | ------------------------------------------- |
 | Terminal / CLI                              | ✓ `patch` TUI + `--json` to remote host            | ✓ the CLI                          | ✓ CLI + custom TUI lib                      |
-| Web app                                     | ✓ SPA at `/app`, Monaco, job UI                    | ◑ claude.ai                        | ✓ Web UI / chat components                  |
+| Web app                                     | ✓ SPA at `/app`, CodeMirror, job UI                | ◑ claude.ai                        | ✓ Web UI / chat components                  |
 | Slack / chat automation                     | ◑ generic webhook + normal chat                    | ✗                                  | ✓ Slack bot ("MOM") delegates to the agent  |
 | Native mobile                               | ✓ Android/Expo, Expo push, voice                   | ✗                                  | ✗                                           |
 | Desktop notifier + tray                     | ✓ Electron + tray, global-hotkey voice             | ✗                                  | ✗                                           |

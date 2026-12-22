@@ -6,7 +6,6 @@
 // need re-driving through unrelated fetches).
 
 import { composerMicFor, registerComposerMic } from '../lib/composerMic.js';
-import type { JSX } from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -25,7 +24,7 @@ import { useSelectionStore } from '../stores/selectionStore.js';
 import { useMeetingStore } from '../stores/meetingStore.js';
 import { useUiStore } from '../stores/uiStore.js';
 import { useTerminalStore } from '../stores/terminalStore.js';
-import { openPath, openRef } from '../lib/open.js';
+import { openPath } from '../lib/open.js';
 import { shownPath } from './layoutFixtures.js';
 import { isBarePath } from '../layout/boot.js';
 import { findTab, focusedChatId, focusedRef, tabsOf } from '../model/select.js';
@@ -34,80 +33,10 @@ import { useVoiceStore } from '../stores/voiceStore.js';
 import { getActiveWs } from '../api/ws.js';
 import { AUTO_CALL_KEY } from '../routes/MenubarRoute.js';
 import { testTitle } from './helpers/errorTitle.js';
-import { toastText } from './helpers/errorTitle.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
 
-// A minimal fake DiffEditor so the file.write save flow (EditorRail's
-// FileDiffPanel) can be driven: a real Monaco can't mount under jsdom. The
-// diff editor mount fires `onMount` with a fake editor exposing a controllable
-// `getValue`, and typing into the fake "modified" textarea marks the panel
-// dirty (mirroring `EditorRailFileWrite.test.tsx`'s established pattern).
-// The EditorRail's lazy editor factories first pull in the self-hosted Monaco
-// bootstrap (spec/14 § Startup cost — it moved off the entry chunk, so the rail
-// now owns triggering it). That module imports the real `monaco-editor`, which
-// jsdom cannot evaluate; stub it out alongside the editor wrapper below.
 // The time-zone offer talks to the server; it has its own tests (TimeZoneOffer.test.tsx).
 vi.mock('../components/TimeZoneOffer.js', () => ({ TimeZoneOffer: () => null }));
-
-vi.mock('../lib/monaco-loader.js', () => ({
-  ensureMonacoLoaded: async () => undefined,
-}));
-
-vi.mock('@monaco-editor/react', () => {
-  type DiffEditorProps = {
-    original: string;
-    modified: string;
-    options?: { renderSideBySide?: boolean };
-    onMount?: (editor: unknown) => void;
-  };
-  const DiffEditor = ({ original, modified, onMount }: DiffEditorProps): JSX.Element => {
-    const fakeMe = {
-      _value: modified,
-      _listeners: [] as Array<() => void>,
-      onDidChangeModelContent(cb: () => void) {
-        this._listeners.push(cb);
-      },
-      getValue() {
-        return this._value;
-      },
-      setValue(v: string) {
-        this._value = v;
-        for (const l of this._listeners) l();
-      },
-      onMouseDown() {},
-      updateOptions() {},
-      deltaDecorations() {
-        return [];
-      },
-    };
-    const fakeDiff = { getModifiedEditor: () => fakeMe };
-    setTimeout(() => onMount?.(fakeDiff), 0);
-    return (
-      <div data-testid="mock-diff-editor">
-        <pre data-testid="mock-original">{original}</pre>
-        <textarea
-          data-testid="mock-modified"
-          defaultValue={modified}
-          onChange={(e) => fakeMe.setValue(e.target.value)}
-        />
-      </div>
-    );
-  };
-  const Editor = ({
-    value,
-    onChange,
-  }: {
-    value?: string;
-    onChange?: (v: string | undefined) => void;
-  }): JSX.Element => (
-    <textarea
-      data-testid="mock-editor"
-      value={value}
-      onChange={(e) => onChange?.(e.target.value)}
-    />
-  );
-  return { DiffEditor, Editor };
-});
 
 const wsSend = vi.fn();
 const wsClose = vi.fn();
@@ -147,17 +76,6 @@ vi.mock('../lib/voiceController.js', () => ({
   promoteNoteToToggle: (...args: unknown[]) => promoteNoteToToggle(...args),
   releaseVoiceNoteHold: (...args: unknown[]) => releaseVoiceNoteHold(...args),
 }));
-
-const openMostRecentEditDiff = vi.fn(async (..._args: unknown[]) => false);
-
-vi.mock('../lib/openDiff.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../lib/openDiff.js')>();
-  return {
-    ...actual,
-    openMostRecentEditDiff: (...args: unknown[]) => openMostRecentEditDiff(...args),
-    openDiffForFile: vi.fn(async () => {}),
-  };
-});
 
 function makeRow(chatId: string, overrides: Partial<ChatRow> = {}): ChatRow {
   return {
@@ -302,9 +220,6 @@ describe('AppShell', () => {
     useBatchStore.getState()._reset();
     useUiStore.setState({
       sidebarCollapsed: false,
-      pendingDiffByChat: {},
-      fileDiff: null,
-      filePickerOpen: false,
       cheatSheetOpen: false,
       errors: [],
     });
@@ -850,31 +765,6 @@ describe('AppShell', () => {
     expect(screen.getByTestId('cheat-sheet')).toBeInTheDocument();
   });
 
-  it('⌥E opens the active chat’s Files tab (spec/14 § Panes and tabs)', async () => {
-    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
-    await renderShell('/chats/c-files', [makeRow('c-files')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
-    fireEvent.keyDown(window, { key: 'e', altKey: true });
-    expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' })).toBeDefined();
-  });
-
-  it('⌘P opens the file picker, having opened the Files tab', async () => {
-    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
-    await renderShell('/chats/c-files', [makeRow('c-files')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
-    fireEvent.keyDown(window, { key: 'p', metaKey: true });
-    expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' })).toBeDefined();
-    expect(useUiStore.getState().filePickerOpen).toBe(true);
-  });
-
-  it("⌘⇧' opens the file browser", async () => {
-    useLayoutStore.setState(useLayoutStore.getInitialState(), true);
-    await renderShell('/chats/c-files', [makeRow('c-files')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-files'));
-    fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true, shiftKey: true });
-    expect(findTab(useLayoutStore.getState(), { kind: 'files', chatId: 'c-files' })).toBeDefined();
-  });
-
   it('⌘1 jumps to the Manager chat when present; is a no-op when absent', async () => {
     await renderShell('/', [makeRow(SPECIAL_THREAD_IDS.manager, { name: 'Manager' })]);
     await waitFor(() =>
@@ -1141,70 +1031,6 @@ describe('AppShell', () => {
     expect(useUiStore.getState().errors.length).toBe(0);
   });
 
-  it('⌘\' with no chat focused surfaces "no chat focused"', async () => {
-    await renderShell('/');
-    fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
-    expect(useUiStore.getState().errors.some((e) => /no chat focused/i.test(e.message))).toBe(true);
-  });
-
-  it("⌘' opens the last edit diff directly when found", async () => {
-    openMostRecentEditDiff.mockResolvedValueOnce(true);
-    await renderShell('/chats/c-diff', [makeRow('c-diff')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff'));
-    fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
-    await waitFor(() => expect(openMostRecentEditDiff).toHaveBeenCalledWith('c-diff'));
-    expect(useUiStore.getState().errors.length).toBe(0);
-  });
-
-  it("⌘' falls back to an already-pending diff when no recent edit is found", async () => {
-    openMostRecentEditDiff.mockResolvedValueOnce(false);
-    await renderShell('/chats/c-diff2', [makeRow('c-diff2')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff2'));
-    // `useShortcuts` re-registers its keydown listener whenever the AppShell
-    // render (and thus its `handlers` closure) changes — force a flush so the
-    // NEXT keydown fires the closure that actually sees this pendingDiff.
-    act(() => {
-      useUiStore.getState().setPendingDiff({
-        requestId: 'req-x',
-        chatId: 'c-diff2',
-        tool: 'Edit',
-        filePath: 'a.ts',
-        original: 'a',
-        modified: 'b',
-      });
-    });
-    fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
-    await waitFor(() =>
-      expect(
-        findTab(useLayoutStore.getState(), { kind: 'file', chatId: 'c-diff2', path: 'a.ts' }),
-      ).toBeDefined(),
-    );
-  });
-
-  it('⌘\' surfaces "no recent diff to open" when nothing is found and nothing is pending', async () => {
-    openMostRecentEditDiff.mockResolvedValueOnce(false);
-    await renderShell('/chats/c-diff3', [makeRow('c-diff3')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff3'));
-    fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
-    await waitFor(() => {
-      expect(useUiStore.getState().errors.some((e) => /no recent diff/i.test(toastText(e)))).toBe(
-        true,
-      );
-    });
-  });
-
-  it('⌘\' surfaces "editor: …" when openMostRecentEditDiff rejects', async () => {
-    openMostRecentEditDiff.mockRejectedValueOnce(new Error('disk error'));
-    await renderShell('/chats/c-diff4', [makeRow('c-diff4')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-diff4'));
-    fireEvent.keyDown(window, { key: "'", code: 'Quote', metaKey: true });
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => /editor failed: disk error/i.test(toastText(e))),
-      ).toBe(true);
-    });
-  });
-
   // REGRESSION (the user — "⌘; errors with transcription failed, stops immediately"):
   // the release used to commit unconditionally, so a chord held for a few
   // milliseconds uploaded a clip no longer than the keypress and the note died
@@ -1289,115 +1115,6 @@ describe('AppShell', () => {
   });
 
   // ---- FileEditorTab ↔ host event bridge (sendFileEditorEvent) ----
-
-  it('FileEditorTab send: forwards a permission decision, resolves the inline card, and tears down the diff', async () => {
-    await renderShell('/chats/c-bridge', [makeRow('c-bridge')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-bridge'));
-    useUiStore.getState().setPendingDiff({
-      requestId: 'req-bridge',
-      chatId: 'c-bridge',
-      tool: 'Edit',
-      filePath: 'a.ts',
-      original: 'a',
-      modified: 'b',
-    });
-    openRef({ kind: 'file', chatId: 'c-bridge', path: 'a.ts' });
-    useChatStore.setState((s) => ({
-      timelines: {
-        ...s.timelines,
-        ['c-bridge']: [
-          { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-bridge', at: 0 },
-        ],
-      },
-    }));
-    fireEvent.click(await screen.findByTestId('diff-approve'));
-    expect(wsSend).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        requestId: 'req-bridge',
-        approve: true,
-      }),
-    );
-    // Resolving tears down the pending diff.
-    await waitFor(() =>
-      expect(useUiStore.getState().pendingDiffByChat['c-bridge']).toBeUndefined(),
-    );
-  });
-
-  it('FileEditorTab send: a Deny click sends approve:false', async () => {
-    await renderShell('/chats/c-bridge-deny', [makeRow('c-bridge-deny')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-bridge-deny'));
-    useUiStore.getState().setPendingDiff({
-      requestId: 'req-deny',
-      chatId: 'c-bridge-deny',
-      tool: 'Edit',
-      filePath: 'a.ts',
-      original: 'a',
-      modified: 'b',
-    });
-    openRef({ kind: 'file', chatId: 'c-bridge-deny', path: 'a.ts' });
-    fireEvent.click(await screen.findByTestId('diff-deny'));
-    expect(wsSend).toHaveBeenCalledWith(
-      expect.objectContaining({
-        type: 'chat.permission_response',
-        requestId: 'req-deny',
-        approve: false,
-      }),
-    );
-  });
-
-  it('FileEditorTab send: a file.write save surfaces a "Saved <path>" notice', async () => {
-    await renderShell('/chats/c-save', [makeRow('c-save', { folder: '/tmp/proj' })]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-save'));
-    useUiStore.getState().openFileDiff({
-      chatId: 'c-save',
-      changeSet: [{ path: 'a.ts', original: 'x', modified: 'y' }],
-      activeIndex: 0,
-    });
-    // Save starts disabled until the content is actually edited (dirty).
-    const modified = await screen.findByTestId('mock-modified');
-    fireEvent.change(modified, { target: { value: 'y edited' } });
-    const saveBtn = await screen.findByTestId('file-diff-save');
-    await waitFor(() => expect(saveBtn).not.toBeDisabled());
-    fireEvent.click(saveBtn);
-    expect(wsSend).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'file.write', chatId: 'c-save', path: 'a.ts' }),
-    );
-    await waitFor(() => {
-      expect(
-        useUiStore.getState().errors.some((e) => e.message === 'Saved' && e.detail === 'a.ts'),
-      ).toBe(true);
-    });
-  });
-
-  it('FileEditorTab send: a permission ws.send failure is held for redelivery, not surfaced as an error', async () => {
-    // Todoist: "questions are timing out after I answer them" — see
-    // permissionResponses.ts. A file tab's Approve/Deny is exposed to
-    // the same silently-dropped send as the inline card and the voice banner.
-    await renderShell('/chats/c-sendfail', [makeRow('c-sendfail')]);
-    await waitFor(() => expect(focusedChatId(useLayoutStore.getState())).toBe('c-sendfail'));
-    useUiStore.getState().setPendingDiff({
-      requestId: 'req-fail',
-      chatId: 'c-sendfail',
-      tool: 'Edit',
-      filePath: 'a.ts',
-      original: 'a',
-      modified: 'b',
-    });
-    openRef({ kind: 'file', chatId: 'c-sendfail', path: 'a.ts' });
-    // Set up the failure only NOW — the mount already sent its own
-    // chat.focus_change frame, which must not be the call that throws.
-    wsSend.mockImplementationOnce(() => {
-      throw new Error('socket closed');
-    });
-    fireEvent.click(await screen.findByTestId('diff-approve'));
-    await waitFor(() => {
-      expect(permissionResponses.size()).toBe(1);
-    });
-    expect(
-      useUiStore.getState().errors.some((e) => /send failed: socket closed/i.test(e.message)),
-    ).toBe(false);
-  });
 
   // ---- Incoming-call banner wiring (accept / dismiss) ----
 

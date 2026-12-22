@@ -1,6 +1,6 @@
 // The text field at the top of a searchable popover list.
 import React from 'react';
-import { TextInput } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { fonts, radii, space, useTheme } from '../../lib/theme';
 
 export function SearchField({
@@ -16,15 +16,7 @@ export function SearchField({
 }): React.ReactElement {
   const colors = useTheme();
   return (
-    <TextInput
-      testID={testID}
-      placeholder={placeholder}
-      placeholderTextColor={colors.ink3}
-      value={value}
-      onChangeText={onChangeText}
-      autoCorrect={false}
-      autoCapitalize="none"
-      underlineColorAndroid="transparent"
+    <View
       style={{
         marginHorizontal: space.md,
         marginBottom: space.xs,
@@ -33,10 +25,18 @@ export function SearchField({
         borderWidth: 1,
         borderColor: colors.divider,
         borderRadius: radii.radius,
-        color: colors.ink,
-        fontFamily: fonts.body,
-        fontSize: 15,
       }}
-    />
+    >
+      <TextInput
+        testID={testID}
+        placeholder={placeholder}
+        placeholderTextColor={colors.ink3}
+        value={value}
+        onChangeText={onChangeText}
+        autoCorrect={false}
+        autoCapitalize="none"
+        style={{ color: colors.ink, fontFamily: fonts.body, fontSize: 15, paddingVertical: 0 }}
+      />
+    </View>
   );
 }

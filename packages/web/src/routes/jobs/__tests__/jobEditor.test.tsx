@@ -22,29 +22,25 @@ import { JobTab } from '../../../__tests__/helpers/jobTab.js';
 import { PromptTab } from '../prompt/PromptTab.js';
 import { follows, makeJob } from '@patch/client/testing';
 
-vi.mock('../../../lib/monaco-loader.js', () => ({ ensureMonacoLoaded: async () => undefined }));
-// jsdom cannot host Monaco: a textarea with the editor's model path as its id.
-vi.mock('@monaco-editor/react', async () => {
-  const { useState } = await import('react');
-  const Editor = (props: {
-    defaultValue?: string;
-    path?: string;
-    onChange?: (v: string | undefined) => void;
-  }) => {
-    const [text, setText] = useState(props.defaultValue ?? '');
-    return (
-      <textarea
-        data-testid={props.path}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          props.onChange?.(e.target.value);
-        }}
-      />
+// jsdom cannot lay out CodeMirror: a textarea stands in, named for the editor it replaces.
+vi.mock('@patch/editor', () => ({
+  createEditor: (
+    parent: HTMLElement,
+    o: { doc: string; onChange?: (e: { getText(): string }) => void },
+  ) => {
+    const area = document.createElement('textarea');
+    area.dataset['testid'] = (parent.parentElement?.dataset['testid'] ?? '').replace(
+      '-editor',
+      '-command',
     );
-  };
-  return { Editor, DiffEditor: Editor };
-});
+    area.value = o.doc;
+    const report = (): void => o.onChange?.({ getText: () => area.value });
+    area.addEventListener('input', report);
+    area.addEventListener('change', report);
+    parent.append(area);
+    return { destroy: () => area.remove() };
+  },
+}));
 
 interface Call {
   method: string;

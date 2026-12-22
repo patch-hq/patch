@@ -36,9 +36,7 @@ import {
   rootBranchId,
 } from '@patch/wire';
 import { toastText } from './helpers/errorTitle.js';
-import { useLayoutStore } from '../stores/layoutStore.js';
-import { findTab } from '../model/select.js';
-import { chat, shownPath, single } from './layoutFixtures.js';
+import { shownPath } from './layoutFixtures.js';
 
 // G3-1/G3-4: opening the diff for a tool-call line fetches the FULL current
 // on-disk file content (modified side) from the host so Save commits a whole
@@ -151,8 +149,6 @@ describe('ChatRoute regression', () => {
   beforeEach(() => {
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useUiStore.getState().clearFileDiff();
-    useUiStore.setState({ pendingDiffByChat: {} });
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);
@@ -1306,81 +1302,6 @@ describe('ChatRoute regression', () => {
   // the right rail (not an inline diff in the stream). We assert the uiStore
   // fileDiff is populated with the correct change set; the EditorRail render
   // path is covered in EditorRail.test.tsx.
-  it('opens the diff editor on the right rail when a file-edit tool call is clicked (spec/14 § Diff editor)', async () => {
-    useUiStore.getState().clearFileDiff();
-    seedChat('c-edit', [
-      {
-        seq: 1,
-        kind: 'tool_call',
-        tool: 'Edit',
-        toolArgs: {
-          file_path: '/private/tmp/proj/src/a.ts',
-          old_string: 'const a = 1;\nconst b = 3;\n',
-          new_string: 'const a = 2;\nconst b = 3;\n',
-        },
-      },
-    ]);
-    // Pin the chat to a folder so the absolute tool-call path resolves to a
-    // chat-folder-relative path (the file.write contract).
-    useChatStore.setState((s) => ({
-      chats: { ...s.chats, ['c-edit']: { ...s.chats['c-edit']!, folder: '/private/tmp/proj' } },
-    }));
-    renderChat('c-edit');
-    fireEvent.click(screen.getByTestId('tool-call-summary'));
-    fireEvent.click(screen.getByTestId('tool-call-open-diff'));
-    await waitFor(() => expect(useUiStore.getState().fileDiff).not.toBeNull());
-    const fileDiff = useUiStore.getState().fileDiff;
-    expect(fileDiff?.chatId).toBe('c-edit');
-    const active = fileDiff!.changeSet[fileDiff!.activeIndex];
-    // Path is RELATIVE to the chat folder (G3-4: host writes inside the folder).
-    expect(active?.path).toBe('src/a.ts');
-    // original = the agent's recorded baseline (old_string).
-    expect(active?.original).toBe('const a = 1;\nconst b = 3;\n');
-    // modified = the FULL current file content on disk, NOT the edit hunk
-    // (so Save commits the whole file).
-    expect(active?.modified).toBe('const a = 2;\nconst b = 3;\n');
-  });
-
-  it('a failure while opening the diff editor surfaces "editor: …" rather than throwing', async () => {
-    useUiStore.getState().clearFileDiff();
-    // The clicked entry (Edit on a.ts) decodes entirely from the stream (no
-    // fetch needed). To exercise a genuine fetch failure, the SAME turn also
-    // touches a second file via a whole-file Write (`content`, no old/new
-    // string) — that file's baseline comes from git HEAD, which DOES fetch.
-    vi.mocked(api.getFileContentAtHead).mockRejectedValueOnce(new Error('host unreachable'));
-    seedChat('c-edit-fail', [
-      { seq: 0, kind: 'message', role: 'user', content: 'go' },
-      {
-        seq: 1,
-        kind: 'tool_call',
-        tool: 'Write',
-        toolArgs: { file_path: '/private/tmp/proj/src/newfile.ts', content: 'fresh content' },
-      },
-      {
-        seq: 2,
-        kind: 'tool_call',
-        tool: 'Edit',
-        toolArgs: { file_path: '/private/tmp/proj/src/a.ts', old_string: 'a', new_string: 'b' },
-      },
-    ]);
-    useChatStore.setState((s) => ({
-      chats: {
-        ...s.chats,
-        ['c-edit-fail']: { ...s.chats['c-edit-fail']!, folder: '/private/tmp/proj' },
-      },
-    }));
-    renderChat('c-edit-fail');
-    fireEvent.click(screen.getAllByTestId('tool-call-summary')[1]!);
-    fireEvent.click(screen.getByTestId('tool-call-open-diff'));
-    await waitFor(() => {
-      expect(
-        useUiStore
-          .getState()
-          .errors.some((e) => /editor failed: host unreachable/i.test(toastText(e))),
-      ).toBe(true);
-    });
-    expect(useUiStore.getState().fileDiff).toBeNull();
-  });
 
   it('renders a file-edit tool call collapsed by default, with a chevron to reveal the inline diff (spec/14 § Main chat panel — Diffs)', () => {
     seedChat('c-inline', [
@@ -1468,36 +1389,6 @@ describe('ChatRoute regression', () => {
   // DiffPanel; resolving the inline card must clear the right-rail pending diff
   // so there is no stale, still-actionable Approve/Deny (and no Monaco editor
   // left to dispose on click).
-  it('clears the right-rail pending diff when the inline permission card is resolved (G2-d3/d4)', () => {
-    seedChat('c-perm-diff', [
-      {
-        seq: 1,
-        kind: 'permission',
-        tool: 'Edit',
-        requestId: 'req-diff',
-        permissionDescription: 'edit src/layout.ts',
-      },
-    ]);
-    // Mirror the ws.ts path that also populates the file tab's diff for the
-    // same request.
-    useUiStore.getState().setPendingDiff({
-      requestId: 'req-diff',
-      chatId: 'c-perm-diff',
-      tool: 'Edit',
-      filePath: 'src/layout.ts',
-      original: 'const a = 1;',
-      modified: 'const a = 2;',
-    });
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-diff']).not.toBeUndefined();
-    const ws = { send() {}, requestHistory() {} } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws'];
-    renderChat('c-perm-diff', ws);
-    clickApprove();
-    // Inline card resolved AND the file tab's diff cleared (no orphaned control).
-    expect(screen.getByTestId('permission').getAttribute('data-resolved')).toBe('approve');
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-diff']).toBeUndefined();
-  });
 
   it('renders a permission card with 1/3 affordances that resolve (spec/14)', () => {
     seedChat('c-perm', [
@@ -1930,40 +1821,6 @@ describe('ChatRoute regression', () => {
     // Still pending delivery — the host never actually heard the first
     // attempt land.
     expect(permissionResponses.size()).toBe(1);
-  });
-
-  it('resolving a permission with no matching pending diff leaves it untouched (both no-diff and mismatched-request cases)', () => {
-    // Case 1: no pending diff at all.
-    seedChat('c-perm-nodiff', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-nodiff' },
-    ]);
-    renderChat('c-perm-nodiff', { send: vi.fn(), requestHistory: vi.fn() } as unknown as Parameters<
-      typeof ChatRoute
-    >[0]['ws']);
-    clickApprove();
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-nodiff']).toBeUndefined();
-  });
-
-  it('resolving a permission whose requestId does not match the pending diff leaves the diff untouched', () => {
-    seedChat('c-perm-mismatch', [
-      { seq: 1, kind: 'permission', tool: 'Edit', requestId: 'req-mismatch' },
-    ]);
-    useUiStore.getState().setPendingDiff({
-      requestId: 'some-other-request',
-      chatId: 'c-perm-mismatch',
-      tool: 'Edit',
-      filePath: 'src/x.ts',
-      original: 'a',
-      modified: 'b',
-    });
-    renderChat('c-perm-mismatch', {
-      send: vi.fn(),
-      requestHistory: vi.fn(),
-    } as unknown as Parameters<typeof ChatRoute>[0]['ws']);
-    clickApprove();
-    expect(useUiStore.getState().pendingDiffByChat['c-perm-mismatch']?.requestId).toBe(
-      'some-other-request',
-    );
   });
 
   // ---- Composer wiring: send / stop / unqueue / retry ----
@@ -3482,20 +3339,6 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('view-file-preview').className).toContain('expanded');
   });
 
-  it('opens a file inside the chat folder in a tab, and offers nothing for one outside it', () => {
-    seedFileCard('c-file-tab', { absPath: 'foo/docs/spec.md', name: 'spec.md' });
-    renderChat('c-file-tab');
-    useLayoutStore.getState().load(single([chat('c-file-tab')]));
-    fireEvent.click(screen.getByTestId('view-file-open-tab'));
-    expect(
-      findTab(useLayoutStore.getState(), {
-        kind: 'file',
-        chatId: 'c-file-tab',
-        path: 'docs/spec.md',
-      }),
-    ).toBeDefined();
-  });
-
   it('has no open-in-tab for a file outside the chat folder', () => {
     seedFileCard('c-file-out', { absPath: '/tmp/spec.md', name: 'spec.md' });
     renderChat('c-file-out');
@@ -3625,19 +3468,6 @@ describe('ChatRoute regression', () => {
     expect(screen.getByTestId('link-file-path').textContent).toBe('/home/u/Documents/plan.xlsx');
     expect(screen.queryByTestId('link-file-open')).not.toBeInTheDocument();
     expect(screen.queryByTestId('link-file-reveal')).not.toBeInTheDocument();
-  });
-
-  it('opens a link_file path in the host editor tab from the card', () => {
-    seedLinkCard('c-link-editor', {});
-    useChatStore.setState((st) => ({
-      chats: { ...st.chats, 'c-link-editor': { ...st.chats['c-link-editor']!, hostId: 'h1' } },
-    }));
-    renderChat('c-link-editor');
-    fireEvent.click(screen.getByTestId('link-file-editor'));
-    const hb = useUiStore.getState().hostBrowse;
-    expect(hb.hostId).toBe('h1');
-    expect(hb.path).toBe('/home/u/Documents');
-    expect(hb.openFile).toEqual({ name: 'plan.xlsx', path: '/home/u/Documents/plan.xlsx' });
   });
 
   it('shows the link_file card when it follows other tool calls, not folded into their run', () => {

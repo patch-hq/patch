@@ -75,6 +75,7 @@ export const Monitor = icon('Monitor');
 export const Plus = icon('Plus');
 export const Radio = icon('Radio');
 export const Search = icon('Search');
+export const Server = icon('Server');
 export const Settings = icon('Settings');
 export const Smartphone = icon('Smartphone');
 export const SwitchCamera = icon('SwitchCamera');

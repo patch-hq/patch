@@ -1,0 +1,192 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  api,
+  registerFileEvents,
+  useChangesStore,
+  useDirStore,
+  useFilesStore,
+  useSearchStore,
+} from '../../src/index.js';
+import { harness } from '../connection/support.js';
+import { wire } from '../memory.js';
+
+const search = () => useSearchStore.getState();
+const read = vi.spyOn(api, 'hostFileRead');
+const list = vi.spyOn(api, 'hostFilesList');
+
+const request = { hostId: 'h1', root: '/r', kind: 'content', query: 'needle' } as const;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  wire.reset();
+  search()._reset();
+  useFilesStore.getState()._reset();
+  useDirStore.getState()._reset();
+  useChangesStore.getState()._reset();
+});
+
+describe('search', () => {
+  it('sends the request, gathers hits as they come and ends on done', () => {
+    search().start(request);
+    const sent = wire.sent[0] as { type: string; searchId: string };
+    expect(sent).toMatchObject({ type: 'patch.host_search.request', ...request });
+    const searchId = sent.searchId;
+    const hit = (line: number) => ({ path: 'a.ts', line, column: 1, preview: 'needle' });
+    search().ingest({ type: 'patch.host_search.result', searchId, matches: [hit(1)] });
+    search().ingest({ type: 'patch.host_search.result', searchId, matches: [hit(2)] });
+    expect(search().content.matches.map((m) => m.line)).toEqual([1, 2]);
+    search().ingest({ type: 'patch.host_search.done', searchId, ok: true, truncated: true });
+    expect(search().content).toMatchObject({ done: true, truncated: true, error: null });
+  });
+
+  it('a name search replaces its list with each answer', () => {
+    search().start({ ...request, kind: 'names', indexId: 'ix' });
+    const searchId = (wire.sent[0] as { searchId: string }).searchId;
+    search().ingest({ type: 'patch.host_search.result', searchId, files: ['a', 'b'] });
+    search().ingest({ type: 'patch.host_search.result', searchId, files: ['b'] });
+    expect(search().names.files).toEqual(['b']);
+  });
+
+  it('a name search and a content search run side by side', () => {
+    search().start(request);
+    search().start({ ...request, kind: 'names', indexId: 'ix' });
+    expect(wire.sent).toHaveLength(2);
+    const [content, names] = wire.sent.map((m) => (m as { searchId: string }).searchId);
+    search().ingest({ type: 'patch.host_search.result', searchId: names!, files: ['a'] });
+    search().ingest({
+      type: 'patch.host_search.result',
+      searchId: content!,
+      matches: [{ path: 'a', line: 1, column: 1, preview: '' }],
+    });
+    expect(search().names.files).toEqual(['a']);
+    expect(search().content.matches).toHaveLength(1);
+  });
+
+  it('starting another of the same kind cancels the running one and forgets its answers', () => {
+    search().start(request);
+    const first = (wire.sent[0] as { searchId: string }).searchId;
+    search().start({ ...request, query: 'other' });
+    expect(wire.sent[1]).toEqual({ type: 'patch.host_search.cancel', searchId: first });
+    search().ingest({
+      type: 'patch.host_search.result',
+      searchId: first,
+      matches: [{ path: 'old.ts', line: 1, column: 1, preview: '' }],
+    });
+    expect(search().content.matches).toEqual([]);
+  });
+
+  it('does not cancel a search that is finished, and says why one failed', () => {
+    search().start(request);
+    const searchId = (wire.sent[0] as { searchId: string }).searchId;
+    search().ingest({
+      type: 'patch.host_search.done',
+      searchId,
+      ok: false,
+      error: { code: 'not_found', message: 'nothing at /r' },
+    });
+    expect(search().content.error).toBe('nothing at /r');
+    search().cancel();
+    expect(wire.sent).toHaveLength(1);
+  });
+
+  it('closing a name session tells the host', () => {
+    search().closeNames('h1', 'ix');
+    expect(wire.sent[0]).toEqual({ type: 'patch.host_search.close', hostId: 'h1', indexId: 'ix' });
+  });
+});
+
+describe('file events', () => {
+  async function connected() {
+    const h = harness();
+    registerFileEvents(h.conn);
+    const socket = h.greeted();
+    read.mockResolvedValueOnce({ path: '/p/a', content: 'one', size: 3, version: 'v1' });
+    await useFilesStore.getState().open('h1', '/p/a');
+    list.mockResolvedValue({ path: '/p', parent: '/', entries: [] });
+    await useDirStore.getState().list('h1', '/p');
+    read.mockClear();
+    list.mockClear();
+    return socket;
+  }
+
+  it('a change reads the open file and its folder again', async () => {
+    const socket = await connected();
+    read.mockResolvedValueOnce({ path: '/p/a', content: 'two', size: 3, version: 'v2' });
+    socket.receive({ type: 'patch.host_file_changed', hostId: 'h1', path: '/p/a', at: 1 });
+    await vi.waitFor(() => expect(useFilesStore.getState().files['h1\n/p/a']!.content).toBe('two'));
+    expect(list).toHaveBeenCalledWith('h1', '/p');
+  });
+
+  it('a save this surface made, announced with its own version, reads nothing', async () => {
+    const socket = await connected();
+    socket.receive({
+      type: 'patch.host_file_changed',
+      hostId: 'h1',
+      path: '/p/a',
+      version: 'v1',
+      at: 1,
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('an agent editing marks the file, and finishing reads it again and lists the change', async () => {
+    const socket = await connected();
+    socket.receive({
+      type: 'patch.host_file_activity',
+      hostId: 'h1',
+      path: '/p/a',
+      chatId: 'c1',
+      state: 'editing',
+      at: 1,
+    });
+    expect(useFilesStore.getState().files['h1\n/p/a']!.agentEditing).toBe(true);
+    expect(read).not.toHaveBeenCalled();
+    read.mockResolvedValueOnce({ path: '/p/a', content: 'agent', size: 5, version: 'v7' });
+    socket.receive({
+      type: 'patch.host_file_activity',
+      hostId: 'h1',
+      path: '/p/a',
+      chatId: 'c1',
+      state: 'done',
+      at: 2,
+    });
+    await vi.waitFor(() =>
+      expect(useFilesStore.getState().files['h1\n/p/a']).toMatchObject({
+        content: 'agent',
+        agentEditing: false,
+      }),
+    );
+    expect(useChangesStore.getState().byHost.h1).toEqual([
+      { path: '/p/a', chatId: 'c1', state: 'done', at: 2 },
+    ]);
+  });
+
+  it('search results arrive through the connection', async () => {
+    const socket = await connected();
+    search().start(request);
+    const searchId = (wire.sent[0] as { searchId: string }).searchId;
+    socket.receive({
+      type: 'patch.host_search.result',
+      searchId,
+      matches: [{ path: 'a.ts', line: 3, column: 2, preview: 'x' }],
+    });
+    socket.receive({ type: 'patch.host_search.done', searchId, ok: true });
+    expect(search().content).toMatchObject({ done: true });
+    expect(search().content.matches).toHaveLength(1);
+  });
+
+  it('after the link returns, held files and folders are read again', async () => {
+    const socket = await connected();
+    read.mockResolvedValueOnce({ path: '/p/a', content: 'missed', size: 6, version: 'v3' });
+    socket.receive({
+      type: 'auth.ok',
+      accountId: 'a',
+      surfaceId: 's',
+      hosts: [],
+      protocol: 100,
+      serverVersion: '1',
+    });
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    expect(list).toHaveBeenCalled();
+  });
+});

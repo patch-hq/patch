@@ -6,7 +6,7 @@
 // loaded runner, a page that renders in a second took more than the 15 s an
 // assertion waits, failing whichever test happened to go first. Loading the
 // harness here once, on the routes the specs use most (each lazy route is its
-// own module graph — the job editor pulls in Monaco), means no test pays for
+// own module graph — the job editor pulls in CodeMirror), means no test pays for
 // a cold compile.
 import { chromium, type FullConfig } from '@playwright/test';
 

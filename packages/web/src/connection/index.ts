@@ -6,6 +6,8 @@ import {
   registerDelivery,
   registerDraftEvents,
   registerPresenceEvents,
+  registerFileEvents,
+  restoreNav,
   registerTaskEvents,
   registerReportEvents,
   registerViewPositionEvents,
@@ -26,6 +28,7 @@ import { webConnectionPlatform } from './platform.js';
 /** The web surface's connection, with every feature that owns an event registered on it. */
 export function createWebConnection(): Connection {
   configureConnection(webConnectionPlatform);
+  restoreNav();
   const conn = new Connection({ ledger: new HistoryLedger(), readsHistory: true });
   usePresenceStore.getState().setHasInternet(navigator.onLine);
   window.addEventListener('online', () => usePresenceStore.getState().setHasInternet(true));
@@ -35,6 +38,7 @@ export function createWebConnection(): Connection {
   registerChatEvents(conn);
   registerDelivery(conn);
   registerAccountEvents(conn);
+  registerFileEvents(conn);
   registerTaskEvents(conn);
   registerReportEvents(conn);
   registerViewPositionEvents(conn);

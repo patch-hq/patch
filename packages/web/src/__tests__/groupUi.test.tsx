@@ -233,7 +233,7 @@ describe('TabRow', () => {
   });
 
   it('a dirty tab shows its dot', () => {
-    store().load(single([{ kind: 'file', chatId: 'a', path: 'x.ts' }]));
+    store().load(single([{ kind: 'job', jobId: 'x' }]));
     store().setDirty('w1-t0', true);
     mount();
     expect(screen.getByTestId('tab-dirty-w1-t0')).toBeTruthy();

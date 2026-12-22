@@ -28,7 +28,7 @@ import { api } from '../../../src/api/rest';
 import { getWs } from '../../../src/api/ws';
 import { HostToolHeader } from '../../../src/components/HostToolHeader';
 import { PlacesList } from '../../../src/components/HostPlaces';
-import { startFolders } from '../../../src/lib/hostFiles';
+import { startFolders } from '../../../src/lib/hostTerminal';
 import { useGoBack } from '../../../src/lib/goBack';
 import { KEY_BAR, applyCtrl, keySequence, type BarKey } from '../../../src/lib/terminalKeys';
 import { buildTerminalPage, pageCall, parsePageMessage } from '../../../src/lib/terminalPage';

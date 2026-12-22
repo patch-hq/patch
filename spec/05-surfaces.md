@@ -26,7 +26,7 @@ The TUI renders the wire event stream inline — messages, tool calls, tool resu
 Static SPA served by the server (subpath `/app`).
 
 - Chat list grouped by (host, folder) — projects emerge from folders, and a folder is only a project on the host it lives on, so the same path on two hosts stays two groups.
-- Chat view with live message stream, editor pane (Monaco — the VS Code editor — read/write files in the chat's folder), voice button.
+- Chat view with live message stream, files (CodeMirror — `14-design-web.md` § Files), voice button.
 - Chat search by ID prefix.
 - Job management UI: create/edit/delete jobs (see `08-triggers-and-jobs.md`).
 - Presence heartbeat while tab is foregrounded.
@@ -249,8 +249,8 @@ failure modes in `docs/desktop-packaging.md`.
 
 ## Editor (inside web + phone surfaces)
 
-- Monaco — the editor that powers VS Code, embedded via the standard package, using its built-in diff editor and editor.
-- Scope: view files in the chat's folder, view unified diffs of tool edits, light editing (saves back to filesystem via host-mediated write). For quick peeks and corrections, not full IDE work.
+- CodeMirror 6 — the editor, bundled with the web app and, in a WebView, with the phone app (`14-design-web.md` § Files, `15-design-mobile.md` § Files).
+- Scope: view and edit any text file on a host by absolute path, with the change against git `HEAD` shown inline. Saves are automatic and go through the host file service.
 
 ## Presence
 

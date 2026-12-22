@@ -80,8 +80,8 @@ import { ScreenService } from './screen/service.js';
 import { createUnsupportedScreenDriver } from './screen/none.js';
 import { hostname } from 'node:os';
 import { ChatAttachments } from './chatAttachments.js';
-import { ChatFiles } from './chatFiles.js';
-import { DocEditor } from './docEditor.js';
+import { AgentChanges } from './hostFiles/agentChanges.js';
+import { UserEdits } from './hostFiles/userEdits.js';
 import { ChatCleanup } from './chat/cleanup.js';
 import { ChatSettings } from './chat/settings.js';
 import { ChatSpawner } from './chat/spawner.js';
@@ -294,8 +294,16 @@ export class Daemon implements ChatContext {
         this.permissions.request(chatId, tool, {}, description),
     });
     this.attachments = new ChatAttachments(this);
-    this.files = new ChatFiles(this);
-    this.docs = new DocEditor(this);
+    this.agentChanges = new AgentChanges({
+      hostId: this.opts.hostId,
+      statePath: join(patchHomeOf(this.metaStore), 'agent-changes.json'),
+      folderOf: (chatId) => this.chatState.get(chatId)?.folder,
+      emit: (event) => this.events.emit(event),
+      now: () => this.now(),
+      logger: this.opts.logger.child({ component: 'agent-changes' }),
+    });
+    this.userEdits = new UserEdits({ chats: () => this.chatState.list() });
+    this.goalJudge = new GoalJudgeInput(this);
     this.snooze = new ChatSnooze(this);
     // What stops with an archived or deleted chat, once its turn has: the stop is what settles a
     // turn that might otherwise arm a timer, so the order here is the order that matters.
@@ -359,8 +367,8 @@ export class Daemon implements ChatContext {
   /** Screen control on the computer this host runs on (spec/02 § Screen control). */
   readonly screen: ScreenService;
   readonly attachments: ChatAttachments;
-  readonly files: ChatFiles;
-  readonly docs: DocEditor;
+  readonly agentChanges: AgentChanges;
+  readonly userEdits: UserEdits;
 
   /** Settings → Chats: which automatic AI jobs run at all (spec/02 § Automatic AI jobs). */
   autoJobs: AutoJobSettings = { ...DEFAULT_AUTO_JOBS };

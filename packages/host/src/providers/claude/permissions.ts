@@ -1,6 +1,3 @@
-import { existsSync, realpathSync } from 'node:fs';
-import { isAbsolute, join, resolve, sep } from 'node:path';
-import { readSidecar, type DocMode } from '../../docSidecar.js';
 import { prompts, type PromptStore } from '../../promptStore.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
@@ -163,47 +160,6 @@ export function disallowedToolsFor(opts: SdkRunOptions): string[] {
 }
 
 /**
- * spec/14 § Document editor — Propose/Comment mode: `Edit`/`Write` on a `.md`
- * file whose sidecar mode is `propose` or `comment` is refused, naming the
- * mode, rather than landing a direct change the mode exists to prevent. A
- * fixed policy check, asked before `onPermissionRequest`. `null` means this call is none of its business (not Edit/Write,
- * not a `.md` path, or the mode is `change`) and falls through to the normal
- * gate. Reads the sidecar synchronously off disk — same process, same cost as
- * any other `fs` call on the chat's own folder.
- */
-function denyForDocMode(
-  toolName: string,
-  input: Record<string, unknown>,
-  cwd: string,
-): { behavior: 'deny'; message: string } | null {
-  if (toolName !== 'Edit' && toolName !== 'Write') return null;
-  const filePath = input['file_path'];
-  if (typeof filePath !== 'string' || !filePath.toLowerCase().endsWith('.md')) return null;
-  const abs = isAbsolute(filePath) ? filePath : join(cwd, filePath);
-  let mode: DocMode;
-  try {
-    mode = readSidecar(abs).mode;
-  } catch {
-    // A sidecar that fails to parse is a bug to surface loudly elsewhere
-    // (docSidecar.ts's own read path), not a reason to block an edit here.
-    return null;
-  }
-  if (mode === 'change') return null;
-  return { behavior: 'deny', message: docModeDenyMessage(toolName, mode) };
-}
-
-/** What the agent is told when it edits a document that is open in suggest or comment mode. */
-export function docModeDenyMessage(
-  toolName: string,
-  mode: string,
-  store: PromptStore = prompts,
-): string {
-  const instead =
-    toolName === 'Edit' ? 'patch_doc_suggest' : 'patch_doc_suggest or patch_doc_comment';
-  return store.render('denial.doc-mode', { mode, tool: toolName, instead });
-}
-
-/**
  * Bridges `SdkRunOptions.onPermissionRequest` to the real SDK's own
  * `canUseTool` gate, translating the host's simplified
  * `{approve, updatedInput?}` into the SDK's `PermissionResult` shape. A deny
@@ -215,12 +171,9 @@ export function docModeDenyMessage(
  */
 export function buildCanUseTool(
   onPermissionRequest: NonNullable<SdkRunOptions['onPermissionRequest']>,
-  cwd: string,
   currentMode: () => NonNullable<SdkRunOptions['permissionMode']>,
 ): CanUseTool {
   return async (toolName, input, sdkCtx) => {
-    const docDenial = denyForDocMode(toolName, input, cwd);
-    if (docDenial !== null) return docDenial;
     const result = await onPermissionRequest({
       tool: toolName,
       args: input,

@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  api,
+  CHANGES_MAX,
+  RECENT_FILES_MAX,
+  restoreNav,
+  setPinned,
+  useChangesStore,
+  useDirStore,
+  useNavStore,
+  usePlacesStore,
+  usePreferencesStore,
+  pinsOf,
+  type AccountPreferences,
+} from '../../src/index.js';
+import { memory } from '../memory.js';
+import { DEFAULT_SHARED_SETTINGS } from '@patch/wire';
+
+const list = vi.spyOn(api, 'hostFilesList');
+const status = vi.spyOn(api, 'hostFileStatus');
+const places = vi.spyOn(api, 'hostFilePlaces');
+const recent = vi.spyOn(api, 'hostFileRecent');
+
+const H = 'h1';
+const dirs = () => useDirStore.getState();
+const answer = (path: string, names: string[]) => ({
+  path,
+  parent: '/',
+  entries: names.map((name) => ({ name, type: 'file' as const })),
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  dirs()._reset();
+  useChangesStore.getState()._reset();
+  useNavStore.getState()._reset();
+  usePlacesStore.getState()._reset();
+  memory.clear();
+});
+
+describe('folder listings', () => {
+  it('shows the held listing while it reads again, and keeps it when the read fails', async () => {
+    list.mockResolvedValueOnce(answer('/p', ['a']));
+    await dirs().list(H, '/p');
+    let reply!: (r: ReturnType<typeof answer>) => void;
+    list.mockReturnValueOnce(new Promise((r) => (reply = r)));
+    const again = dirs().list(H, '/p');
+    expect(dirs().lists[`${H}\n/p`]).toMatchObject({ loading: true });
+    expect(dirs().lists[`${H}\n/p`]!.entries.map((e) => e.name)).toEqual(['a']);
+    reply(answer('/p', ['a', 'b']));
+    await again;
+    expect(dirs().lists[`${H}\n/p`]!.entries).toHaveLength(2);
+    list.mockRejectedValueOnce(new Error('offline'));
+    await dirs().list(H, '/p');
+    expect(dirs().lists[`${H}\n/p`]).toMatchObject({ error: 'offline', loading: false });
+    expect(dirs().lists[`${H}\n/p`]!.entries).toHaveLength(2);
+  });
+
+  it('holds a 10,000-entry folder', async () => {
+    const names = Array.from({ length: 10_000 }, (_, i) => `f${i}`);
+    list.mockResolvedValueOnce(answer('/big', names));
+    await dirs().list(H, '/big');
+    expect(dirs().lists[`${H}\n/big`]!.entries).toHaveLength(10_000);
+  });
+
+  it('a change reads again only the folders that were looked at', async () => {
+    list.mockResolvedValue(answer('/p', ['a']));
+    await dirs().list(H, '/p');
+    list.mockClear();
+    dirs().invalidate(H, '/p/new.md');
+    dirs().invalidate(H, '/elsewhere/x.md');
+    dirs().invalidate('h2', '/p/new.md');
+    expect(list.mock.calls).toEqual([[H, '/p']]);
+  });
+});
+
+describe('changed marks', () => {
+  it('holds the changed paths and reads them again when a file under the root changes', async () => {
+    status.mockResolvedValue({ path: '/r', repo: true, changed: ['/r/a.ts'] });
+    await dirs().loadMarks(H, '/r');
+    expect(dirs().marks[`${H}\n/r`]).toEqual({
+      repo: true,
+      changed: new Set(['/r/a.ts']),
+      truncated: false,
+    });
+    status.mockClear();
+    dirs().invalidate(H, '/r/sub/b.ts');
+    dirs().invalidate(H, '/other/c.ts');
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a burst of changes with one read in flight and one after', async () => {
+    let first!: (r: { path: string; repo: boolean; changed: string[] }) => void;
+    status.mockReturnValueOnce(new Promise((r) => (first = r)));
+    status.mockResolvedValueOnce({ path: '/r', repo: true, changed: ['/r/b'] });
+    const loading = dirs().loadMarks(H, '/r');
+    void dirs().loadMarks(H, '/r');
+    void dirs().loadMarks(H, '/r');
+    first({ path: '/r', repo: true, changed: ['/r/a'] });
+    await loading;
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(dirs().marks[`${H}\n/r`]!.changed).toEqual(new Set(['/r/b']));
+  });
+
+  it('marks nothing outside a repository', async () => {
+    status.mockResolvedValue({ path: '/r', repo: false });
+    await dirs().loadMarks(H, '/r');
+    expect(dirs().marks[`${H}\n/r`]).toMatchObject({ repo: false, changed: new Set() });
+  });
+});
+
+describe('places and pins', () => {
+  it('holds the places of each host', async () => {
+    places.mockResolvedValueOnce({
+      home: '/h',
+      places: [{ kind: 'home', label: 'Home', path: '/h' }],
+    });
+    await usePlacesStore.getState().load(H);
+    expect(usePlacesStore.getState().byHost[H]!.home).toBe('/h');
+  });
+
+  it('pins are written through the synced setting, per host', async () => {
+    const update = vi.fn(async () => {});
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, filePins: { h2: ['/x'] } } as AccountPreferences,
+      update,
+    });
+    await setPinned(H, '/p', true);
+    expect(update).toHaveBeenCalledWith({ filePins: { h2: ['/x'], [H]: ['/p'] } });
+  });
+
+  it('pinning what is pinned, or unpinning what is not, writes nothing', async () => {
+    const update = vi.fn(async () => {});
+    usePreferencesStore.setState({
+      preferences: { ...DEFAULT_SHARED_SETTINGS, filePins: { [H]: ['/p'] } } as AccountPreferences,
+      update,
+    });
+    await setPinned(H, '/p', true);
+    await setPinned(H, '/q', false);
+    expect(update).not.toHaveBeenCalled();
+    await setPinned(H, '/p', false);
+    expect(update).toHaveBeenCalledWith({ filePins: { [H]: [] } });
+    expect(pinsOf(undefined, H)).toEqual([]);
+  });
+});
+
+describe('recents and the remembered folder', () => {
+  it('lists the latest first, once each, up to the limit', () => {
+    const nav = useNavStore.getState();
+    for (let i = 0; i < RECENT_FILES_MAX + 5; i++) nav.noteOpened(H, `/p/f${i}`);
+    nav.noteOpened(H, '/p/f10');
+    const held = useNavStore.getState().recents[H]!;
+    expect(held).toHaveLength(RECENT_FILES_MAX);
+    expect(held[0]).toBe('/p/f10');
+    expect(held.filter((p) => p === '/p/f10')).toHaveLength(1);
+  });
+
+  it('survives a restart, per host', () => {
+    useNavStore.getState().noteOpened(H, '/p/a');
+    useNavStore.getState().setLocation(H, '/p');
+    useNavStore.getState().setLast({ hostId: H, path: '/p/a', kind: 'file' });
+    useNavStore.getState().setHost(H);
+    useNavStore.getState()._reset();
+    restoreNav();
+    expect(useNavStore.getState()).toMatchObject({
+      recents: { [H]: ['/p/a'] },
+      location: { [H]: '/p' },
+      last: { hostId: H, path: '/p/a', kind: 'file' },
+      host: H,
+    });
+  });
+
+  it('says so and starts empty when what was kept is unreadable', () => {
+    memory.set('patch.files.nav.v1', '{not json');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    restoreNav();
+    expect(error).toHaveBeenCalled();
+    expect(useNavStore.getState().recents).toEqual({});
+    expect(memory.has('patch.files.nav.v1')).toBe(false);
+    error.mockRestore();
+  });
+});
+
+describe('the Changed list', () => {
+  const change = (path: string, state: 'editing' | 'done' = 'done', at = 1) => ({
+    path,
+    chatId: 'c1',
+    state,
+    at,
+  });
+
+  it('is seeded from the host and keeps one entry per path, newest first', async () => {
+    recent.mockResolvedValueOnce({ changes: [change('/a'), change('/b')] });
+    await useChangesStore.getState().load(H);
+    useChangesStore.getState().note(H, change('/b', 'editing', 5));
+    expect(useChangesStore.getState().byHost[H]).toEqual([
+      change('/b', 'editing', 5),
+      change('/a'),
+    ]);
+  });
+
+  it('keeps no more than the host does', () => {
+    for (let i = 0; i < CHANGES_MAX + 10; i++) useChangesStore.getState().note(H, change(`/f${i}`));
+    expect(useChangesStore.getState().byHost[H]).toHaveLength(CHANGES_MAX);
+    expect(useChangesStore.getState().byHost[H]![0]!.path).toBe(`/f${CHANGES_MAX + 9}`);
+  });
+});

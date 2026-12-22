@@ -70,6 +70,9 @@ export function hostFrames(deps: HostFrameDeps): FrameTable {
       if (hostId === undefined) return;
       deps.hostLink.sendTo(hostId, conn.surfaceId, addressed(event, conn.surfaceId));
     },
+    'patch.host_search.close': (event, conn) => {
+      deps.hostLink.sendTo(event.hostId, conn.surfaceId, addressed(event, conn.surfaceId));
+    },
     ...rows(
       [
         'patch.terminal.input',
