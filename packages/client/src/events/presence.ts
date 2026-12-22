@@ -7,6 +7,12 @@ import { linkSuspect } from '../rest/hold.js';
 import { createSignal } from '../connection/signal.js';
 import { usePresenceStore, type HostAccount } from '../stores/presenceStore.js';
 
+/** Hosts read as last known (from the device copy) until the server greets this device. */
+export function restoreHostsFromCopy(): void {
+  const known = hostsCopy().use.getState().value;
+  if (known) usePresenceStore.getState().setHosts(known);
+}
+
 /** A host went from away to online while this surface was connected. The greeting's replay of hosts already online is not one. */
 export const hostReturned = createSignal<string>();
 export const hostLost = createSignal<string>();

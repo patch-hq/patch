@@ -196,7 +196,7 @@ describe('Pad screen', () => {
   });
 
   it('says it opens when back online, without loading the page, for a Pad never opened on this device', async () => {
-    usePresenceStore.setState({ connection: 'offline' });
+    usePresenceStore.setState({ connection: 'offline', hasInternet: false });
     const r = await mount(<PadScreen />);
     expect(queryHost(r.root, byTestId('pad-webview'))).toBeNull();
     expect(hasText(get(r, 'not-loaded'), "Opens when you're back online")).toBe(true);
@@ -204,9 +204,24 @@ describe('Pad screen', () => {
     expect(get(r, 'pad-webview')).toBeTruthy();
   });
 
+  it('tries to load, and does not claim offline, when the link is down but the device has internet', async () => {
+    usePresenceStore.setState({ connection: 'offline', hasInternet: true });
+    const r = await mount(<PadScreen />);
+    expect(get(r, 'pad-webview')).toBeTruthy();
+    expect(queryHost(r.root, byTestId('not-loaded'))).toBeNull();
+  });
+
+  it('has the Pad header with a back button while a Pad never loaded is waiting for the device to be online', async () => {
+    usePresenceStore.setState({ connection: 'offline', hasInternet: false });
+    padApi.getPad.mockReset().mockReturnValue(new Promise(() => {}));
+    const r = await mount(<PadScreen />);
+    expect(hasText(get(r, 'not-loaded'), "Opens when you're back online")).toBe(true);
+    await press(r, 'pad-back');
+  });
+
   it('says it opens when back online, not an error, when the page fails to load with the link down', async () => {
     markPadOpened('p1');
-    usePresenceStore.setState({ connection: 'offline' });
+    usePresenceStore.setState({ connection: 'offline', hasInternet: false });
     const r = await mount(<PadScreen />);
     await act(async () => {
       get(r, 'pad-webview').props['onError']({

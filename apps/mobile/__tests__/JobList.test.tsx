@@ -70,6 +70,7 @@ describe('JobList — loading state', () => {
 
   it('says the jobs open when the link is back, not a failure, while it is down and none are held', async () => {
     usePresenceStore.getState().setConnection('offline');
+    usePresenceStore.setState({ hasInternet: false });
     listJobs.mockReturnValue(new Promise(() => {}));
     const r = renderRN(<JobList onOpen={() => {}} />);
     await flush();
