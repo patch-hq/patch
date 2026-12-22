@@ -22,7 +22,7 @@ import {
 } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { __resetRouterMock, __setLocalSearchParams, routerMock } from './stubs/expo-router';
-import { editRoute } from '../src/lib/hostFiles';
+import { fileRoute } from '../src/lib/filesRoutes';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { useFolderStore } from '../src/stores/folderStore';
 import { lightColors } from '../src/lib/theme';
@@ -296,7 +296,7 @@ describe('JobEditor — Skill Edit link', () => {
     expect(edit).toBeDefined();
     findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'Edit')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith(
-      editRoute(HOST, '/home/tom/.claude/skills/life-coach/SKILL.md'),
+      fileRoute(HOST, '/home/tom/.claude/skills/life-coach/SKILL.md'),
     );
   });
 
@@ -336,7 +336,7 @@ describe('JobEditor — Skill Edit link', () => {
     pickOption(r, 'job-skill', 'life-coach');
     findHost(r.root, (i) => i.type === 'Pressable' && hasText(i, 'Edit')).props.onPress();
     expect(routerMock.push).toHaveBeenCalledWith(
-      editRoute('other-host', '/home/tom/chatfolder/.claude/skills/life-coach/SKILL.md'),
+      fileRoute('other-host', '/home/tom/chatfolder/.claude/skills/life-coach/SKILL.md'),
     );
   });
 });

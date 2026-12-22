@@ -18,7 +18,7 @@ import {
   setLastUsedSkill,
   spliceCompletion,
 } from '@patch/client';
-import { editRoute } from '../../lib/hostFiles';
+import { fileRoute } from '../../lib/filesRoutes';
 import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
 import { SLASH_COMMANDS } from '../../lib/slashCommands';
 import { useSkillFiles } from '../../lib/useSkillFiles';
@@ -178,7 +178,7 @@ export function useSlashMenu({
         useUiStore
           .getState()
           .pushError(errorCopy.title('openSkillFailed'), { detail: target.reason });
-      else router.push(editRoute(target.hostId, target.path));
+      else router.push(fileRoute(target.hostId, target.path));
     },
     complete(name: string): void {
       if (skillNames.has(name) && providerCommands.has(name)) return;

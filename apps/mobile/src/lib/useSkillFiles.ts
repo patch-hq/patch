@@ -13,7 +13,7 @@ import React from 'react';
 import { useRouter } from 'expo-router';
 import { useChatStore } from '@patch/client';
 import { api } from '../api/rest';
-import { editRoute } from './hostFiles';
+import { fileRoute } from './filesRoutes';
 import { resolveSkillEditTarget } from './skillEditTarget';
 
 export interface SkillFiles {
@@ -110,7 +110,7 @@ export function useOpenSkill(
   if (target === null || 'reason' in target)
     return { open: null, reason: target?.reason ?? null, description };
   return {
-    open: () => router.push(editRoute(target.hostId, target.path)),
+    open: () => router.push(fileRoute(target.hostId, target.path)),
     reason: null,
     description,
   };

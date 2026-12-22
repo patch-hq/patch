@@ -8,7 +8,8 @@ import { useRouter } from 'expo-router';
 import { hostIssues, type HostIssue } from '@patch/wire';
 import { api, ApiError } from '../../api/rest';
 import { archLabel } from '../../lib/hostLabels';
-import { filesRoute, formatSize, terminalRoute } from '../../lib/hostFiles';
+import { terminalRoute } from '../../lib/hostTerminal';
+import { formatSize } from '../../lib/filePaths';
 import { useTheme } from '../../lib/theme';
 import { hostName } from './hostText';
 import { sendHostSettings, sendToHost } from './hostSend';
@@ -201,11 +202,10 @@ function HostComponents({ host }: { host: HostPresence }): React.ReactElement | 
 function HostTools({ host }: { host: HostPresence }): React.ReactElement | null {
   const router = useRouter();
   const colors = useTheme();
-  const filesOn = useExperimental('experimentalFiles');
   const terminalOn = useExperimental('experimentalTerminal');
   const conn = usePresenceStore((s) => s.connection);
   const reachable = conn === 'connected' && host.online;
-  const tool = (key: 'files' | 'terminal', label: string, go: () => void): React.ReactElement => (
+  const tool = (key: 'terminal', label: string, go: () => void): React.ReactElement => (
     <Row
       testID={`host-${host.hostId}-${key}`}
       accessibilityLabel={label}
@@ -217,7 +217,6 @@ function HostTools({ host }: { host: HostPresence }): React.ReactElement | null 
   );
   return (
     <>
-      {filesOn ? tool('files', 'Files', () => router.push(filesRoute(host.hostId))) : null}
       {terminalOn
         ? tool('terminal', 'Terminal', () => router.push(terminalRoute(host.hostId)))
         : null}

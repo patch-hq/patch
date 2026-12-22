@@ -3,7 +3,7 @@ import { Pressable, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { withAction, withChatMode } from '@patch/client';
 import { resolvePermissionModeForModel, type PermissionMode } from '@patch/wire';
-import { editRoute } from '../../lib/hostFiles';
+import { fileRoute } from '../../lib/filesRoutes';
 import { resolveSkillEditTarget } from '../../lib/skillEditTarget';
 import {
   PERMISSION_MODE_ORDER,
@@ -55,7 +55,7 @@ function SkillEditLink({
   }
   return (
     <Pressable
-      onPress={() => router.push(editRoute(target.hostId, target.path))}
+      onPress={() => router.push(fileRoute(target.hostId, target.path))}
       style={{ marginTop: space.xs }}
     >
       <Text

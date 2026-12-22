@@ -37,7 +37,7 @@ import {
   siteOf,
   viewedTab,
 } from '../../../lib/browserHandoff';
-import { terminalRoute } from '../../../lib/hostFiles';
+import { terminalRoute } from '../../../lib/hostTerminal';
 import { BrowserLiveCard } from '../../browser/BrowserLiveCard';
 import { DelegateTranscript } from '../../DelegateTranscript';
 import { BackgroundTaskDetail } from './details/BackgroundTaskDetail';

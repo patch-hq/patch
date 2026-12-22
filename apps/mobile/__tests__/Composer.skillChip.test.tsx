@@ -183,7 +183,7 @@ describe('Composer — skill chips (mobile)', () => {
     update(r, <Composer chatId="c1" folder="work" />);
     tapAt(r, 8);
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/hosts/[hostId]/edit',
+      pathname: '/files/file',
       params: { hostId: 'd1', path: '/home/tom/.claude/skills/plant/SKILL.md' },
     });
   });

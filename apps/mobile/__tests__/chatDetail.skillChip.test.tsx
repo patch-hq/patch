@@ -138,7 +138,7 @@ describe('Skill chips in sent messages', () => {
     const node = findHost(r.root, byTestId('msg-skill-chip'));
     actSync(() => node.props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/hosts/[hostId]/edit',
+      pathname: '/files/file',
       params: { hostId: 'h1', path: SKILL_PATH },
     });
   });
@@ -191,7 +191,7 @@ describe('Skill chips in sent messages', () => {
     });
     expect(routerMock.push).toHaveBeenCalledTimes(1);
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/hosts/[hostId]/edit',
+      pathname: '/files/file',
       params: { hostId: 'h1', path: SKILL_PATH },
     });
   });
