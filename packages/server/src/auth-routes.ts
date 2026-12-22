@@ -42,6 +42,8 @@ import { SignInRequestStore, TooManySignInRequestsError } from './signin-request
 import type { DeviceNetworks } from './device-networks.js';
 import { signInPrompt, voiceAppSettings, type SignInContext } from '@patch/wire';
 import { ShortCodeStore } from './short-codes.js';
+import { PairSlotFullError } from '@patch/relay';
+import { callerKey, PAIR_CODE_REQUESTS_PER_MINUTE } from './edge/index.js';
 import { LOCAL_ADMIN_HEADER, localAdminTokenMatches, localSurfaceId } from './local-admin.js';
 import { DEFAULT_SETTINGS } from './settings.js';
 import { SettingsError, type SharedSettingsService } from './shared-settings/index.js';
@@ -412,6 +414,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   const nonceStore = deps.nonceStore ?? new InMemoryPairingNonceStore();
   const hostRegisterStore = new HostRegisterStore();
   const shortCodes = new ShortCodeStore();
+  /** Slots tried for one code before the directory's refusal is passed on. */
+  const SLOT_TRIES = 5;
   const joinProgress = new JoinProgressStore();
   const now = (): number => (deps.nowMs ? deps.nowMs() : Date.now());
 
@@ -533,14 +537,18 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
               'A typed code needs this server to have a public address (PATCH_PUBLIC_URL) or a relay (PATCH_RELAY_URL), and it has neither.',
           });
         }
-        const issued = await shortCodes.issue(created.nonce, created.expiresAt, at.server, now());
-        try {
-          await at.claim(issued.slot);
-        } catch (e) {
-          shortCodes.drop(issued.slot);
-          return reply.code(502).send({ error: (e as Error).message });
+        // A full slot refuses a new claim, so another code in another slot is tried.
+        for (let tries = 1; shortCode === undefined; tries++) {
+          const issued = await shortCodes.issue(created.nonce, created.expiresAt, at.server, now());
+          try {
+            await at.claim(issued.slot);
+            shortCode = formatShortCode(issued);
+          } catch (e) {
+            shortCodes.drop(issued.slot);
+            if (e instanceof PairSlotFullError && tries < SLOT_TRIES) continue;
+            return reply.code(502).send({ error: (e as Error).message });
+          }
         }
-        shortCode = formatShortCode(issued);
       }
       nonceStore.put({ nonce: created.nonce, expiresAt: created.expiresAt });
       deps.logger.info({ nonce: created.nonce.slice(0, 8) + '…' }, 'pairing nonce issued');
@@ -739,9 +747,15 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // sealed with the exchange's session key. NO bearer: the code is the
   // capability. Every start is a guess, and `ShortCodeStore` counts them.
   const CODE_GONE = 'That code has expired or been used. Make a new one on your other device.';
+  // Per caller, so that one caller's requests cannot use up another's minute.
+  const perCaller = {
+    max: PAIR_CODE_REQUESTS_PER_MINUTE,
+    timeWindow: '1 minute',
+    keyGenerator: (req: FastifyRequest) => callerKey(req.peer),
+  };
   app.post(
     '/api/auth/pair/code/start',
-    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    { config: { rateLimit: perCaller } },
     async (req, reply) => {
       const parsed = PairCodeStartBody.safeParse(req.body);
       if (!parsed.success) {
@@ -749,7 +763,12 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       }
       let begun;
       try {
-        begun = await shortCodes.start(parsed.data.slot, parsed.data.request, now());
+        begun = await shortCodes.start(
+          parsed.data.slot,
+          parsed.data.request,
+          callerKey(req.peer),
+          now(),
+        );
       } catch (e) {
         deps.logger.warn(
           { slot: parsed.data.slot, err: (e as Error).message },
@@ -764,7 +783,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
 
   app.post(
     '/api/auth/pair/code/finish',
-    { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } },
+    { config: { rateLimit: perCaller } },
     async (req, reply) => {
       const parsed = PairCodeFinishBody.safeParse(req.body);
       if (!parsed.success) {

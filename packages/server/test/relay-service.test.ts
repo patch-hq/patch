@@ -179,6 +179,12 @@ describe('a device with only a pairing code', () => {
       }),
     );
     await until(() => seen.some((f) => f.type === 'auth.ok'), 5000);
+
+    // Signed in, so strangers filling the channel take each other's places and not this one.
+    const strangers: RelayClient[] = [];
+    for (let i = 0; i < 20; i++) strangers.push(await device());
+    expect(phone.closed).toBe(false);
+    for (const s of strangers) s.close();
     phone.close();
   });
 
