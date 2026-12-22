@@ -12,6 +12,7 @@ export default defineConfig({
   // resolves under test instead of throwing ReferenceError.
   define: buildInfoDefines(readBuildInfo()),
   test: {
+    globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     name: '@patch/web',
     environment: 'jsdom',
     globals: false,

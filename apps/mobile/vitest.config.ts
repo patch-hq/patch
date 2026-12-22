@@ -30,6 +30,7 @@ export default defineConfig({
     },
   ],
   test: {
+    globalSetup: ['../../scripts/vitest/isolate-run.ts'],
     include: ['__tests__/**/*.test.ts', '__tests__/**/*.test.tsx'],
     environment: 'node',
     setupFiles: [

@@ -2,14 +2,34 @@
 // sign-in serves every host that lists the same address; this phone only opens the browser page.
 
 import { usePreferencesStore } from '@patch/client';
+import { mcpNeedsSignIn, type McpServerReading } from '@patch/wire';
 import React from 'react';
 import { Linking, View } from 'react-native';
-import { api } from '../../api/rest';
-import { space } from '../../lib/theme';
+import { api } from '../../../api/rest';
+import { space } from '../../../lib/theme';
 import { problemText, writeShared } from '@patch/client';
-import { ErrorLine, Muted, SettingsButton } from './ui';
+import { ErrorLine, Muted, SettingsButton } from '../ui';
 
 const LOOK_EVERY_MS = 2000;
+
+/** What the account holds for an address: a pasted token, or a sign-in. */
+export function useCredentialOf(): (url: string) => 'token' | 'signin' | undefined {
+  const secrets = usePreferencesStore((s) => s.shared?.secrets);
+  return (url) =>
+    (secrets?.mcpTokens ?? []).includes(url)
+      ? 'token'
+      : (secrets?.mcpOAuth ?? []).some((x) => x.url === url)
+        ? 'signin'
+        : undefined;
+}
+
+/** Whether a remote server's row offers Sign in: it is signed in already, or hosts were refused and nothing is held. */
+export function offersSignIn(
+  held: 'token' | 'signin' | undefined,
+  reading: McpServerReading | undefined,
+): boolean {
+  return held === 'signin' || mcpNeedsSignIn(reading, held !== undefined);
+}
 
 export function McpSignIn({ url }: { url: string }): React.ReactElement {
   const held = usePreferencesStore((s) => s.shared?.secrets.mcpOAuth)?.find((x) => x.url === url);
