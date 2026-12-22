@@ -2,7 +2,7 @@ import { isAnthropicApiKey, type BedrockRegionPrefix } from '@patch/wire';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { MCP_START_TIMEOUT_MS } from '../../mcpSupervisor.js';
+import { MCP_CONNECT_WAIT_MS } from '../../mcpSupervisor.js';
 // Type-only import — erased at runtime, so it does NOT trigger the heavy lazy
 // SDK load (the package is still imported dynamically in the real backend).
 import type { SettingSource } from '@anthropic-ai/claude-agent-sdk';
@@ -282,9 +282,7 @@ export function buildSdkEnv(opts: SdkRunOptions): {
   env['CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS'] = String(IDLE_COMPACT_NEVER_TOKENS);
   delete env['CLAUDE_CODE_SLEEP_COMPACT'];
   delete env['CLAUDE_CODE_SLEEP_COMPACT_AFTER_MS'];
-  // A cold `npx` under load misses Claude Code's 30s default and the server is
-  // then gone for the session; mcpSupervisor.ts reconnects what still fails.
-  env['MCP_TIMEOUT'] ??= String(MCP_START_TIMEOUT_MS);
+  env['MCP_TIMEOUT'] ??= String(MCP_CONNECT_WAIT_MS);
   // patch_browser_handoff blocks on a person, up to its 3600s cap; a call that
   // outlives Claude Code's per-call limit is reported to the agent as a failure
   // while the hand-off carries on in the host.
