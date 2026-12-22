@@ -241,6 +241,14 @@ Open Patch at login is one switch, in Settings → Account under This device, in
 
 Keeping a Mac host awake is the host's own setting: Settings → Hosts → the host → Keep awake when plugged in (`keepAwakeOnAc` on `host.settings`, reported back on `host.host`, on by default). Off, the host stops holding sleep off between turns; a running turn still holds the Mac awake.
 
+#### Calls from a page into the app
+
+A page reaches the computer only through the channels the app's main process answers, and every one of them is registered in one place (`packages/desktop/src/ipc-registry.ts`) with a rule naming who may call it. A channel cannot be registered without a rule, and nothing else in the app listens for a page's calls.
+
+There are two rules. `app` is the top frame of a window the app opened to show its own screens (the main window, a chat or sidebar window, the menu-bar popover, the voice overlay), while that frame is on the app's own origin. `setup` is the top frame of the first-run window, while it shows the setup page the app carries. Every channel is `app` except the three `patch:setup:*` channels. A window is unknown until the code that opens it says which rule it comes under, so a web tab, an agent's browser tab, a frame inside a page, a window showing anything but its own page (the connection diagnostics page included) and any window added later can call nothing. A caller that needs channels of its own gets a new named rule; `app` is not widened.
+
+A refused call is never silent: a request is rejected with an error naming the channel, a one-way message is dropped, a synchronous read is answered `null`, and each is logged with the channel and the caller's address.
+
 #### Runtime invariants
 
 The shell's runtime invariants — window singleton ownership, the menu-bar
