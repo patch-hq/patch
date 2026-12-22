@@ -141,7 +141,7 @@ export function registerBlobRoutes(
           .send({ error: 'chat_not_found', message: `chat not found: ${chatId}` });
       }
       // A result the server kept itself needs no host at all, online or not.
-      const held = await deps.records.readBlob(sha);
+      const held = await deps.records.readBlob(chatId, sha);
       if (held) {
         return serveContent(reply, {
           body: held,

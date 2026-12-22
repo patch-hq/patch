@@ -273,6 +273,15 @@ describe('blob routes', () => {
       expect(res.headers['cache-control']).toContain('immutable');
       expect(JSON.parse(res.body)).toEqual(body);
       expect(link.asked).toEqual([]);
+
+      // Another chat naming the same hash gets nothing of the server's.
+      await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat' });
+      await built.chatState.settled();
+      const other = await built.app.inject({
+        method: 'GET',
+        url: `/api/chats/c2/blob/${held!.result.$blob}`,
+      });
+      expect(other.statusCode).toBe(503);
     } finally {
       await built.app.close();
     }
