@@ -148,6 +148,21 @@ describe('model catalogue', () => {
     view.unmount();
   });
 
+  it('does not let a superseded request that fails overwrite the newer list', async () => {
+    const asked: Array<{ resolve: (a: Answer) => void; reject: (e: Error) => void }> = [];
+    vi.spyOn(api, 'models').mockImplementation(
+      () => new Promise<Answer>((resolve, reject) => asked.push({ resolve, reject })),
+    );
+    const view = mount('a');
+    act(() => view.current().reload());
+    asked[1]?.resolve({ models: [model('new')] });
+    await settle();
+    asked[0]?.reject(new Error('timeout'));
+    await settle();
+    expect(view.current()).toMatchObject({ status: 'ready', models: [model('new')] });
+    view.unmount();
+  });
+
   it('ignores an answer that arrives after a reset', async () => {
     const pending = pendingModels();
     mount('a').unmount();
