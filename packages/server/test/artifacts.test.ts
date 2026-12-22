@@ -860,6 +860,85 @@ describe('artifacts', () => {
       }
     });
 
+    it('tells an agent what a page holds, only when the list is asked for it', async () => {
+      const { built, hostLink, user } = await makeApp();
+      try {
+        const res = await publish(hostLink, publishRequest());
+        await hostLink.emit({
+          type: 'chat.artifact',
+          chatId: 'c1',
+          artifactId: 'a1',
+          title: 'Plan',
+          url: res.url!,
+          path: 'plan.html',
+          ref: { kind: 'artifact', chatId: 'c1', artifactId: 'a1' },
+          updatedAt: 1,
+          seq: 1,
+        });
+        const sig = new URL(res.url!, 'http://x').search;
+        const list = async (q: string) => {
+          const r = await built.app.inject({
+            method: 'GET',
+            url: `/api/chats/c1/artifacts${q}`,
+            headers: { authorization: `Bearer ${await bearerFor(user)}` },
+          });
+          return (r.json() as { artifacts: Array<Record<string, unknown>> }).artifacts[0]!;
+        };
+        expect(await list('?saved=true')).not.toHaveProperty('saved');
+        await put(built, `/api/chats/c1/artifact/a1/storage${sig}`, '{"baste":"done"}');
+        expect((await list('?saved=true'))['saved']).toEqual({ baste: 'done' });
+        expect(await list('')).not.toHaveProperty('saved');
+        const big = JSON.stringify({ k: 'x'.repeat(20_000) });
+        await put(built, `/api/chats/c1/artifact/a1/storage${sig}`, big);
+        expect((await list('?saved=true'))['saved']).toMatch(/too many to list/);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('keeps the same page in step on two devices, without either redrawing the other for ever', async () => {
+      const { built, hostLink } = await makeApp();
+      try {
+        // Holds its state in memory, saves it as it opens, and stamps each opening: the worst case.
+        const page =
+          '<!doctype html><html><head></head><body><input id="c" type="checkbox"><script>' +
+          "var t=JSON.parse(localStorage.getItem('ticks')||'{}');c.checked=!!t.c;" +
+          "localStorage.setItem('ticks',JSON.stringify(t));" +
+          "localStorage.setItem('opened',String(Math.random()));" +
+          "c.onchange=function(){t.c=c.checked;localStorage.setItem('ticks',JSON.stringify(t))};" +
+          '</script></body></html>';
+        const res = await publish(hostLink, publishRequest({ html: page }));
+        await built.app.listen({ port: 0, host: '127.0.0.1' });
+        const port = (built.app.server.address() as AddressInfo).port;
+        const pw = await import('playwright');
+        const browser = await pw.chromium.launch();
+        try {
+          const url = `http://127.0.0.1:${port}${res.url}`;
+          const [a, b] = [await browser.newPage(), await browser.newPage()];
+          let loads = 0;
+          for (const p of [a, b]) p.on('load', () => loads++);
+          await a.goto(url);
+          await a.waitForResponse((r) => r.request().method() === 'PUT');
+          await b.goto(url);
+          await b.check('#c');
+          await a.waitForFunction('document.querySelector("#c").checked', null, {
+            timeout: 12_000,
+          });
+          const settled = loads;
+          await a.waitForTimeout(11_000);
+          expect(loads - settled).toBeLessThanOrEqual(1);
+          await a.uncheck('#c');
+          await b.waitForFunction('!document.querySelector("#c").checked', null, {
+            timeout: 12_000,
+          });
+        } finally {
+          await browser.close();
+        }
+      } finally {
+        await built.app.close();
+      }
+    }, 60_000);
+
     it('lets a real sandboxed page save in localStorage and read it back after reload', async () => {
       const { built, hostLink } = await makeApp();
       try {

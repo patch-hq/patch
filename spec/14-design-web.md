@@ -764,6 +764,12 @@ written back (debounced, and on `pagehide`) with `PUT
 every link to it), a JSON object of strings capped at 512 KB; a failed save is
 logged to the console and fires a `storage-error` event on `window`, never
 swallowed. `GET` on the same path returns the state.
+An open, visible page asks for the state every five seconds and reloads when
+another device has changed it, unless the user is typing in it; a value the page
+changes by itself before it is touched does not count, or two open copies would
+reload each other for ever. `patch_artifact_list` gives the agent each page's
+state as `saved` (16,000 characters at most), which is how it reads what the
+user has ticked.
 
 Sharing. An artifact needs sign-in by default. The in-app link (`?sig=`) stays on
 the chat card for the signed-in user's own surfaces; everything that leaves the

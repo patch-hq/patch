@@ -13,6 +13,7 @@ const PATHS = {
   pause: 'M8 5v14M16 5v14',
   play: 'M8 5l11 7-11 7z',
   snooze: 'M12 7v5l3 2M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18',
+  page: 'M4 5h16v14H4zM4 9.5h16M8 13l1.5 1.5L12 12M14 13.5h3',
   bell: 'M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0',
 } as const;
 
