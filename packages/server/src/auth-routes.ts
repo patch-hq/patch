@@ -1442,7 +1442,8 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
       if (signature === undefined) {
         return reply.code(400).send({
           error:
-            'this installer is older than the server: copy a fresh command from Add a computer or server and run it again',
+            'this installer is older than the server: copy a fresh command from Add a computer or server. ' +
+            'If that says the same, the server has not fetched its matching host build yet, so try again in a few minutes',
           code: 'installer_outdated',
         });
       }
