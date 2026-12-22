@@ -29,6 +29,7 @@ export function Popover({
   testId,
   className = '',
   maxHeight,
+  matchWidth = false,
   children,
 }: {
   anchorRef: RefObject<HTMLElement | null>;
@@ -41,6 +42,8 @@ export function Popover({
   className?: string;
   /** A ceiling under the room the placement finds. */
   maxHeight?: number;
+  /** Draw the panel exactly as wide as its anchor. */
+  matchWidth?: boolean;
   children: ReactNode;
 }): JSX.Element | null {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -74,6 +77,7 @@ export function Popover({
   const style: CSSProperties = {
     position: 'fixed',
     maxHeight: Math.min(placement.maxHeight, maxHeight ?? Infinity),
+    ...(matchWidth ? { width: rect.width } : {}),
     ...(align === 'start'
       ? { left: left ?? rect.left }
       : { right: Math.max(EDGE, window.innerWidth - rect.right) }),
