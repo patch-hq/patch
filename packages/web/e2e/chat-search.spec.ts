@@ -210,7 +210,7 @@ test.describe('sidebar chat search', () => {
     await page.goto(HARNESS);
     await page.locator('.sb-row').first().waitFor();
     await (await searchField(page)).fill('lorem');
-    await expect(page.getByTestId('chat-search-error')).toContainText('bad gateway');
+    await expect(page.getByTestId('chat-search-error')).toHaveText('Search failed'); // the row says only that (#2462); the server's reason is not shown
     await expect(page.getByTestId('chat-search-hit')).toHaveCount(0);
   });
 

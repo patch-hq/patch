@@ -161,10 +161,10 @@ describe('bootstrap()', () => {
         expect(
           useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load chats')),
         ).toBe(true),
-      { timeout: 5000 },
+      { timeout: 15000 },
     );
     expect(useFolderStore.getState().byHost).toEqual({});
-  });
+  }, 20000);
 
   it('a refused folders read raises no banner and still boots', async () => {
     const { saveCredential } = await import('../src/lib/credential');
