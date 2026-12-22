@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   api,
   configureClient,
-  loadModels,
   resetModelCatalog,
-  setModelCatalog,
+  setHostModels,
   useModelOptions,
   usePreferencesStore,
   usePresenceStore,
@@ -80,7 +79,7 @@ describe('useModelOptions', () => {
     const view = mount('m');
     expect(view.current().loading).toBe(true);
     await act(async () => {
-      await loadModels('h');
+      await vi.waitFor(() => expect(view.current().loading).toBe(false));
     });
     expect(view.current()).toEqual({ loading: false, options: [model('m')], problem: null });
     view.unmount();
@@ -92,7 +91,7 @@ describe('useModelOptions', () => {
     vi.spyOn(api, 'models').mockRejectedValue(new Error('boom'));
     const view = mount('');
     await act(async () => {
-      await loadModels('h').catch(() => undefined);
+      await vi.waitFor(() => expect(view.current().problem?.kind).toBe('error'));
     });
     const problem = view.current().problem;
     expect(problem?.kind).toBe('error');
@@ -106,7 +105,7 @@ describe('useModelOptions', () => {
     usePresenceStore.setState({ hosts: { h: host('h') } } as never);
     vi.spyOn(api, 'models').mockReturnValue(new Promise(() => undefined));
     const view = mount('');
-    act(() => setModelCatalog({ status: 'error' }));
+    act(() => setHostModels('h', { status: 'error' }));
     expect(view.current().problem?.kind).toBe('error');
     view.unmount();
   });

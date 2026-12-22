@@ -1,29 +1,14 @@
-// spec/02 § Model catalogue — the models a new chat can spawn on, read from
-// Anthropic rather than hard-coded in a surface. The host owns this because
-// the host owns the Claude Code OAuth credential (spec/10); no surface holds
-// a model API key (principles.md).
-//
-// Cached for MODELS_TTL_MS so the picker doesn't hit Anthropic on every open,
-// and re-read after that so a model released since the last deploy shows up
-// (todo: "should regularly update models, opus 5 is missing").
-//
-// NO FALLBACK: no baked-in list, no invented entries. A missing credential, a
-// non-2xx, or an empty upstream list throws, and the caller turns that into an
-// error on the wire. The only thing kept is a catalogue Anthropic actually
-// returned — serving that past its TTL when a refresh fails is a cache, not a
-// fallback, and it is flagged `stale` so the surface can say so.
+// spec/02 § Model catalogue — the one place a host answers "what models do I
+// offer", across every backend. Each source keeps its last good list; a read is
+// answered from those and a source asked again once its list is an hour old or
+// the accounts behind it changed. Only a source never read, or whose accounts
+// changed, is waited for. A failed refresh keeps the last good list and is
+// reported beside it.
 
-import { ANTHROPIC_API_VERSION, anthropicAuthHeaders } from '@patch/auth';
-import type { RunOnAccountWithCredit } from './accounts/oneShots.js';
-
-/** How long a successfully read catalogue is served before re-reading. */
-export const MODELS_TTL_MS = 6 * 60 * 60 * 1000; // 6h
-
-const MODELS_URL = 'https://api.anthropic.com/v1/models?limit=100';
-// Shared with the token-validation call in @patch/auth so there is exactly one
-// definition of "how patch authenticates to Anthropic with an OAuth token".
-const ANTHROPIC_VERSION = ANTHROPIC_API_VERSION;
-// OAuth (not x-api-key) access to the Messages/Models API requires this beta.
+/** How long a read of a source is served before it is asked again. */
+export const MODELS_TTL_MS = 60 * 60 * 1000;
+/** How long a read waits for a source it has nothing to serve for. */
+export const FIRST_READ_WAIT_MS = 8000;
 
 export interface ModelOption {
   /** SDK `options.model` value. */
@@ -31,137 +16,139 @@ export interface ModelOption {
   label: string;
 }
 
-export interface ModelCatalogSnapshot {
-  models: ModelOption[];
-  /** ISO 8601 — when this list was read from Anthropic. */
-  fetchedAt: string;
-  /** True when the TTL has passed but the refresh failed, so this is the last good read. */
-  stale: boolean;
+export interface ModelSource {
+  /** Unique among sources: one cache entry each. */
+  key: string;
+  /** The backend a chosen model runs on. */
+  backend: string;
+  /** Changes whenever the accounts behind the source do; the next read asks again. */
+  version: string;
+  /** Throws when the backend cannot say, which the catalogue reports against `backend`. */
+  load(): Promise<ModelOption[]>;
 }
 
-interface AnthropicModel {
-  id?: unknown;
-  display_name?: unknown;
-  created_at?: unknown;
-  /** The model's context window and output cap, as Anthropic states them. */
-  max_input_tokens?: unknown;
-  max_tokens?: unknown;
+export type ModelErrorCode = 'oauth_unavailable' | 'upstream';
+
+export class ModelSourceError extends Error {
+  constructor(
+    readonly code: ModelErrorCode,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface ModelCatalogRead {
+  models: Array<ModelOption & { backend: string }>;
+  errors: Array<{ backend: string; code: ModelErrorCode; message: string }>;
+  /** ISO 8601 — when the oldest list served was read. */
+  fetchedAt: string;
+}
+
+interface Entry {
+  models: ModelOption[];
+  version: string;
+  /** When the last attempt settled; undefined until one has. */
+  at?: number;
+  error?: ModelSourceError;
+  run?: Promise<void>;
 }
 
 export interface ModelCatalogOptions {
-  /**
-   * Runs the read on a connected account — re-read per refresh, never cached.
-   * The host passes an ungated runner: listing models costs nothing, so a
-   * usage-limited account must not empty the model picker.
-   */
-  runOnAccountWithCredit: RunOnAccountWithCredit;
-  /** Injected in tests; defaults to global fetch. */
-  fetchImpl?: typeof fetch;
-  /** Injected in tests; defaults to Date.now. */
+  /** Read on every call, so a source added or removed is picked up without wiring. */
+  sources: () => ModelSource[];
   now?: () => number;
-  /** Injected in tests; defaults to MODELS_TTL_MS. */
   ttlMs?: number;
-  /**
-   * Called after each successful read from Anthropic. A choice refused while
-   * there was no catalogue (the Manager's model, before any sign-in) is
-   * applied again from here.
-   */
+  waitMs?: number;
+  /** After each successful read of a source. */
   onRefreshed?: () => void;
 }
 
 export class ModelCatalog {
-  private readonly runOnAccountWithCredit: RunOnAccountWithCredit;
-  private readonly fetchImpl: typeof fetch;
+  private readonly entries = new Map<string, Entry>();
   private readonly now: () => number;
   private readonly ttlMs: number;
-  private readonly onRefreshed: (() => void) | undefined;
+  private readonly waitMs: number;
 
-  private cached: { models: ModelOption[]; fetchedAt: string; at: number } | null = null;
-  private inFlight: Promise<ModelCatalogSnapshot> | null = null;
-
-  constructor(opts: ModelCatalogOptions) {
-    this.runOnAccountWithCredit = opts.runOnAccountWithCredit;
-    this.fetchImpl = opts.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
-    this.now = opts.now ?? (() => Date.now());
-    this.ttlMs = opts.ttlMs ?? MODELS_TTL_MS;
-    this.onRefreshed = opts.onRefreshed;
+  constructor(private readonly o: ModelCatalogOptions) {
+    this.now = o.now ?? (() => Date.now());
+    this.ttlMs = o.ttlMs ?? MODELS_TTL_MS;
+    this.waitMs = o.waitMs ?? FIRST_READ_WAIT_MS;
   }
 
-  /**
-   * The current catalogue: the cached one while it is inside its TTL, otherwise
-   * a fresh read. Concurrent callers share one upstream request. Throws when
-   * there is nothing real to return.
-   */
-  async get(): Promise<ModelCatalogSnapshot> {
-    const cached = this.cached;
-    if (cached !== null && this.now() - cached.at < this.ttlMs) {
-      return { models: cached.models, fetchedAt: cached.fetchedAt, stale: false };
+  async read(): Promise<ModelCatalogRead> {
+    const sources = this.o.sources();
+    for (const key of this.entries.keys()) {
+      if (!sources.some((s) => s.key === key)) this.entries.delete(key);
     }
-    if (this.inFlight) return this.inFlight;
-    this.inFlight = this.refresh()
-      .catch((err: unknown) => {
-        // A refresh failure does not throw away a catalogue Anthropic really
-        // gave us — it is served, flagged stale, until the next attempt works.
-        if (this.cached !== null) {
-          return { models: this.cached.models, fetchedAt: this.cached.fetchedAt, stale: true };
-        }
-        throw err;
-      })
-      .finally(() => {
-        this.inFlight = null;
-      });
-    return this.inFlight;
-  }
-
-  private async refresh(): Promise<ModelCatalogSnapshot> {
-    const snapshot = await this.runOnAccountWithCredit('model catalogue', (accessToken) =>
-      this.fetchCatalogue(accessToken),
-    );
-    if (snapshot === null) {
-      throw new Error(
-        'Claude OAuth unavailable for the model catalogue: no connected account has a usable credential',
-      );
+    const waits: Promise<unknown>[] = [];
+    for (const source of sources) {
+      const entry = this.entry(source);
+      const blocking = entry.at === undefined || entry.version !== source.version;
+      const due = blocking || this.now() - entry.at! >= this.ttlMs;
+      if (due && !entry.run) entry.run = this.refresh(source, entry);
+      if (blocking && entry.run) waits.push(this.within(entry.run));
     }
-    this.onRefreshed?.();
-    return snapshot;
+    await Promise.all(waits);
+    return this.snapshot(sources);
   }
 
-  private async fetchCatalogue(accessToken: string): Promise<ModelCatalogSnapshot> {
-    const res = await this.fetchImpl(MODELS_URL, {
-      method: 'GET',
-      headers: {
-        ...anthropicAuthHeaders(accessToken),
-        'anthropic-version': ANTHROPIC_VERSION,
-      },
+  /** Every model id on offer; throws when none is, with why. */
+  async ids(): Promise<ReadonlySet<string>> {
+    const { models, errors } = await this.read();
+    if (models.length === 0) throw new Error(errors.map((e) => e.message).join('; '));
+    return new Set(models.map((m) => m.id));
+  }
+
+  private entry(source: ModelSource): Entry {
+    let entry = this.entries.get(source.key);
+    if (!entry) {
+      entry = { models: [], version: source.version };
+      this.entries.set(source.key, entry);
+    }
+    return entry;
+  }
+
+  private async refresh(source: ModelSource, entry: Entry): Promise<void> {
+    entry.version = source.version;
+    try {
+      entry.models = await source.load();
+      entry.error = undefined;
+      this.o.onRefreshed?.();
+    } catch (err) {
+      entry.error =
+        err instanceof ModelSourceError
+          ? err
+          : new ModelSourceError('upstream', (err as Error).message);
+    } finally {
+      entry.at = this.now();
+      entry.run = undefined;
+    }
+  }
+
+  private within(run: Promise<void>): Promise<void> {
+    let timer: NodeJS.Timeout;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, this.waitMs);
     });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`Anthropic /v1/models failed: HTTP ${res.status} ${body.slice(0, 200)}`);
+    return Promise.race([run, timeout]).finally(() => clearTimeout(timer));
+  }
+
+  private snapshot(sources: ModelSource[]): ModelCatalogRead {
+    const models: ModelCatalogRead['models'] = [];
+    const errors: ModelCatalogRead['errors'] = [];
+    let oldest = this.now();
+    for (const { key, backend } of sources) {
+      const entry = this.entries.get(key)!;
+      models.push(...entry.models.map((m) => ({ ...m, backend })));
+      if (entry.at === undefined) {
+        errors.push({ backend, code: 'upstream', message: `${key} did not answer in time` });
+      } else {
+        oldest = Math.min(oldest, entry.at);
+        if (entry.error)
+          errors.push({ backend, code: entry.error.code, message: entry.error.message });
+      }
     }
-    const body = (await res.json()) as { data?: unknown };
-    const raw = Array.isArray(body.data) ? (body.data as AnthropicModel[]) : [];
-    const models = raw
-      .filter((m): m is AnthropicModel & { id: string } => typeof m.id === 'string' && m.id !== '')
-      .map((m) => ({
-        model: {
-          id: m.id,
-          label:
-            typeof m.display_name === 'string' && m.display_name !== '' ? m.display_name : m.id,
-        },
-        createdAt: typeof m.created_at === 'string' ? Date.parse(m.created_at) : Number.NaN,
-      }))
-      // Newest first — the model you most likely want is the one at the top.
-      .sort(
-        (a, b) =>
-          (Number.isNaN(b.createdAt) ? 0 : b.createdAt) -
-          (Number.isNaN(a.createdAt) ? 0 : a.createdAt),
-      )
-      .map((m) => m.model);
-    if (models.length === 0) {
-      throw new Error('Anthropic /v1/models returned no models');
-    }
-    const fetchedAt = new Date(this.now()).toISOString();
-    this.cached = { models, fetchedAt, at: this.now() };
-    return { models, fetchedAt, stale: false };
+    return { models, errors, fetchedAt: new Date(oldest).toISOString() };
   }
 }

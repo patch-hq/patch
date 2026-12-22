@@ -1,11 +1,5 @@
-import {
-  usePreferencesStore,
-  usePresenceStore,
-  usePreference,
-  loadModels,
-  useModelCatalog,
-} from '@patch/client';
-import { useEffect, type JSX } from 'react';
+import { usePreferencesStore, usePresenceStore, usePreference, useHostModels } from '@patch/client';
+import type { JSX } from 'react';
 import { accountChoice, accountRows } from '@patch/wire';
 import { formatReset } from '../../../lib/usage.js';
 import { Field } from './Field.js';
@@ -20,10 +14,7 @@ interface Props {
 /** The chosen host's live model catalogue; `Job default` stores no model so every fire takes the account's. */
 export function ModelField({ hostId, value, onChange, error }: Props): JSX.Element {
   const jobDefaultModel = usePreference((p) => p.jobDefaultModel);
-  const catalog = useModelCatalog();
-  useEffect(() => {
-    if (hostId !== '') void loadModels(hostId);
-  }, [hostId]);
+  const catalog = useHostModels(hostId === '' ? null : hostId);
   const known = catalog.models.some((m) => m.id === value);
   const models =
     value && !known ? [{ id: value, label: value }, ...catalog.models] : catalog.models;

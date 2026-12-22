@@ -40,7 +40,7 @@ import {
 import { useUiStore } from '../src/stores/uiStore';
 import { captureSends } from './testUtils/outbox';
 import { __clearAllMmkv } from './stubs/mmkv';
-import { compactModelLabel } from '../src/lib/modelLabel';
+import { compactModelLabel } from '@patch/wire';
 import { lightColors } from '../src/lib/theme';
 import { mockClientApi } from './testUtils/mockClientApi';
 
@@ -448,7 +448,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
@@ -471,7 +470,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     expect(textOf(findHost(r.root, byTestId('model-picker-note')))).toMatch(
       /next message — this turn keeps its model/,
     );
@@ -484,7 +482,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-opus-5-5')).props['onPress'](),
     );
@@ -498,7 +495,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await flush();
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );
@@ -522,7 +518,6 @@ describe('Composer model pill', () => {
       findHost(r.root, byTestId('composer-model-pill')).props['onPress']();
       await vi.advanceTimersByTimeAsync(0);
     });
-    actSync(() => findHost(r.root, byTestId('model-menu-all')).props['onPress']());
     actSync(() =>
       findHost(r.root, byTestId('new-chat-model-option-claude-sonnet-5')).props['onPress'](),
     );

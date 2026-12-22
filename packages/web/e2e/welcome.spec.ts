@@ -64,7 +64,7 @@ test('this computer: every step, each choice written where Settings writes it', 
       }
     },
   });
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=local&models=route');
   await skipMachines(page);
 
   // 1. Connect a provider — Claude in the browser, the code pasted back.
@@ -171,7 +171,7 @@ test('nothing connected: skipping says once what it costs, there is no model ste
   await page.route('**/api/models*', (r) =>
     r.fulfill({ status: 502, json: { error: 'upstream' } }),
   );
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   // AI, permissions, model, phone: the model step keeps its dot so the bar is a
   // fixed length, though with no AI it is skipped (checked below).
   await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(4);
@@ -224,7 +224,7 @@ test('ChatGPT only: the model step offers ChatGPT models and moves every chat de
       },
     }),
   );
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(4);
   await page.getByTestId('welcome-next').click();
 
@@ -269,7 +269,7 @@ test('with an AI connected, a model list that fails says so in words, the code o
   await page.route('**/api/models*', (r) =>
     r.fulfill({ status: 502, json: { error: 'upstream' } }),
   );
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   await page.getByTestId('welcome-next').click();
   await page.getByTestId('welcome-next').click();
   const problem = page.getByTestId('welcome-model-problem');
@@ -289,7 +289,7 @@ test('model step shows no option, and Continue is disabled, until the real list 
     await gate;
     await r.fulfill({ json: CATALOGUE });
   });
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   await page.getByTestId('welcome-next').click();
   await page.getByTestId('welcome-next').click();
   await expect(page.getByTestId('welcome-model')).toBeVisible();
@@ -306,7 +306,7 @@ test('a computer that joined an existing Patch has no where-agents-run step', as
   await page.setViewportSize({ width: 960, height: 720 });
   await localShell(page);
   await stub(page);
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=joined');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=joined&models=route');
   await expect(page.getByTestId('machines-step')).toHaveCount(0);
   await expect(page.getByTestId('welcome-providers')).toBeVisible();
   // AI, permissions, model, phone.
@@ -315,7 +315,7 @@ test('a computer that joined an existing Patch has no where-agents-run step', as
 
 test('own server: the AI step can be skipped', async ({ page }) => {
   await stub(page, { secrets: { claude: [{ id: 'c1', label: 'Claude 1', connected: true }] } });
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   await expect(page.getByTestId('welcome-dots').locator('li')).toHaveCount(4);
   await page.getByTestId('welcome-next').click();
   await expect(page.getByTestId('welcome-permissions')).toBeVisible();
@@ -342,7 +342,7 @@ test('ChatGPT sign-in from the welcome step shows the server’s device code', a
       }),
     }),
   );
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   await page.getByTestId('chatgpt-signin').click();
   await expect(page.getByTestId('chatgpt-login-pending')).toContainText('ABCD-1234');
   expect((await wsSent(page)).filter((e) => e['type'] === 'host.backend_add_account')).toEqual([]);
@@ -351,7 +351,7 @@ test('ChatGPT sign-in from the welcome step shows the server’s device code', a
 test('a host installing Claude Code says so, and a failed install shows why', async ({ page }) => {
   await localShell(page);
   await stub(page);
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=local&models=route');
   await skipMachines(page);
   const claude = { id: 'claude-code', label: 'Claude Code', version: null };
   await reportHost(page, { backends: [{ ...claude, state: 'installing' }] });
@@ -380,7 +380,7 @@ test('a host installing Codex says so in the ChatGPT card, and a failure can be 
 }) => {
   await localShell(page);
   await stub(page);
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=local&models=route');
   await skipMachines(page);
   const codex = { id: 'codex', label: 'OpenAI Codex', version: null };
   await reportHost(page, { backends: [{ ...codex, state: 'installing' }] });
@@ -400,7 +400,7 @@ test('a host installing Codex says so in the ChatGPT card, and a failure can be 
 test('a finished Claude Code install says so briefly instead of vanishing', async ({ page }) => {
   await localShell(page);
   await stub(page);
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=local');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=local&models=route');
   await skipMachines(page);
   const claude = { id: 'claude-code', label: 'Claude Code', version: null };
   await reportHost(page, { backends: [{ ...claude, state: 'installing' }] });
@@ -424,7 +424,7 @@ test('a refused Claude code says why and can be tried again', async ({ page }) =
         };
     },
   });
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   await page.getByTestId('claude-signin-start').click();
   await page.getByTestId('claude-signin-code').fill('bad');
   await page.getByTestId('claude-signin-finish').click();
@@ -435,7 +435,7 @@ test('a refused Claude code says why and can be tried again', async ({ page }) =
 test('at phone width the card fills the screen and nothing overflows', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 });
   await stub(page, { secrets: { claude: [{ id: 'c1', label: 'Claude 1', connected: true }] } });
-  await page.goto('/app/dev-harness.html?route=/welcome?machine=server');
+  await page.goto('/app/dev-harness.html?route=/welcome?machine=server&models=route');
   for (const id of ['welcome-providers', 'welcome-permissions', 'welcome-model', 'welcome-phone']) {
     await expect(page.getByTestId(id)).toBeVisible();
     const overflow = await page.evaluate(

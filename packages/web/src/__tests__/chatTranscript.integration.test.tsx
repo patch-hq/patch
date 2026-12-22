@@ -154,6 +154,7 @@ function makeFetch(chats: ChatRow[]): ReturnType<typeof vi.fn> {
       });
     }
     if (u.endsWith('/artifacts')) return json({ artifacts: [] });
+    if (u.startsWith('/api/models')) return json({ models: [] });
     if (u === '/api/notifications') return json({ items: [], unread: 0 });
     if (u === '/api/auth/signin/pending') return json({ requests: [] });
     if (u === '/api/auth/device-key') return json({ credential: TEST_CREDENTIAL });

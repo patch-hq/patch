@@ -3,7 +3,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor, fireEvent } from '@testing-library/react';
-import { setModelCatalog } from '@patch/client';
+import { setHostModels, usePresenceStore } from '@patch/client';
+import { reportHost } from './presenceHelpers.js';
 import { json, makeFetch, renderSettings, resetSettingsState } from './settingsHarness.js';
 
 const HOOK = {
@@ -104,7 +105,9 @@ describe('Settings → Hooks', () => {
   });
 
   it('switching kind to prompt requires instructions + model before Save enables', async () => {
-    setModelCatalog({
+    usePresenceStore.getState().setHostOnline('d1', true);
+    reportHost('d1');
+    setHostModels('d1', {
       status: 'ready',
       models: [{ id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5' }],
     });
@@ -132,7 +135,9 @@ describe('Settings → Hooks', () => {
   });
 
   it('the prompt model, hosts, folders and chats are dropdowns, not text inputs', async () => {
-    setModelCatalog({
+    usePresenceStore.getState().setHostOnline('d1', true);
+    reportHost('d1');
+    setHostModels('d1', {
       status: 'ready',
       models: [{ id: 'claude-haiku-4-5-20251001', label: 'Haiku 4.5' }],
     });

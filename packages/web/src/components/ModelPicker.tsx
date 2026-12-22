@@ -15,18 +15,11 @@
 // that must be mutually exclusive, and only the caller knows about its
 // siblings; owning `open` here would let two lists overlap.
 
-import {
-  anyProviderConnected,
-  usePreferencesStore,
-  modelCatalogHostId,
-  useModelCatalog,
-  groupModelsByProvider,
-} from '@patch/client';
+import { useHostModels } from '@patch/client';
 import type { ReactNode, RefObject, JSX } from 'react';
 import { Popover } from './Popover.js';
-import { compactModelLabel, errorCopy } from '@patch/wire';
-import { modelSpentReason, useCredit } from '../lib/credit.js';
-import { ErrorDetail } from './ErrorDetail.js';
+import { compactModelLabel } from '@patch/wire';
+import { ModelPopup } from './ModelPopup.js';
 
 export interface ModelPickerProps {
   /**
@@ -34,6 +27,8 @@ export interface ModelPickerProps {
    * then reads `placeholder` rather than inventing an id.
    */
   selected: string | null;
+  /** The host whose catalogue the picker lists; the catalogue is per host. */
+  hostId: string | null;
   /** The account the chat is locked to: credit is judged on it alone. */
   lockedAccountId?: string | null;
   onSelect: (modelId: string) => void;
@@ -88,6 +83,7 @@ export interface ModelPickerProps {
 }
 
 export function ModelPicker({
+  hostId,
   selected,
   onSelect,
   open,
@@ -108,17 +104,7 @@ export function ModelPicker({
   // The selectable models are LIVE: loaded from the host's catalogue, which
   // reads the backend's model list. NO baked-in array — that is what let the
   // picker go stale.
-  const catalog = useModelCatalog();
-  // Credit as a chat on the catalogue's host would be routed (its Bedrock accounts only).
-  const credit = useCredit(modelCatalogHostId(), lockedAccountId);
-  // A failed load carries the host's code (`oauth_unavailable`, `upstream`).
-  // The pop-up reads the sentence; the code stays one click down.
-  const problem = errorCopy.fromCode({ code: catalog.error }, 'models');
-  // With no AI connected there is nothing to list, and the host's refusal is not news.
-  // An ACP agent or a local model needs no account, so models the host does
-  // list are shown whatever the accounts say.
-  const noAccount = usePreferencesStore((s) => anyProviderConnected(s.shared)) === false;
-  const noProvider = noAccount && catalog.models.length === 0;
+  const catalog = useHostModels(hostId);
   // The model always reads by its short name (`Opus 5`), the same one setup
   // and the chat header use — with or without a catalogue, which is absent
   // until an AI is connected. An id with no short form (a model retired since
@@ -129,113 +115,21 @@ export function ModelPicker({
   const label = selected === null ? placeholder : compactModelLabel(selected, catalogueLabel);
   const rawId = selected !== null && label === selected;
 
-  const groups = groupModelsByProvider(catalog.models);
-
   const popup = !open ? null : (
     <Popover
       anchorRef={anchorRef}
       onClose={onToggle}
       role="listbox"
       testId="model-popup"
-      className="model-popup"
+      className="model-popup has-search"
     >
-      {note !== null && catalog.status !== 'error' ? (
-        <div className="model-popup-note" data-testid="model-popup-note">
-          {note}
-        </div>
-      ) : null}
-      {noProvider ? (
-        <div className="model-popup-status" data-testid="model-popup-no-provider">
-          Models appear once you connect a provider.
-        </div>
-      ) : catalog.status === 'error' ? (
-        <div className="model-popup-status" data-testid="model-popup-error">
-          <span>{problem.title.text}</span>
-          <ErrorDetail detail={problem.detail} testId="model-popup-error-detail" />
-        </div>
-      ) : null}
-      {!noProvider && catalog.status === 'ready'
-        ? (catalog.backendErrors ?? []).map((e) => {
-            const h = errorCopy.fromCode({ code: e.code, message: e.message }, 'models');
-            return (
-              <div
-                key={e.backend}
-                className="model-popup-status"
-                data-testid={`model-popup-backend-error-${e.backend}`}
-              >
-                <span>
-                  {e.backend}: {h.title.text}
-                </span>
-                <ErrorDetail
-                  detail={h.detail}
-                  testId={`model-popup-backend-error-detail-${e.backend}`}
-                />
-              </div>
-            );
-          })
-        : null}
-      {!noProvider && catalog.status !== 'error' && catalog.models.length === 0 ? (
-        <div className="model-popup-status" data-testid="model-popup-loading">
-          Loading models…
-        </div>
-      ) : null}
-      {groups.map((g) => {
-        // A provider with no usage left says so once, not on every model.
-        const reasons = g.models.map((m) =>
-          modelSpentReason(m.id, credit.rows, credit.apiKeyProviders),
-        );
-        const groupReason =
-          reasons.length > 0 && reasons[0] !== null && reasons.every((r) => r === reasons[0])
-            ? reasons[0]
-            : null;
-        return (
-          <div key={g.providerId} data-testid={`model-group-${g.providerId}`}>
-            {groups.length > 1 ? <div className="model-group-label">{g.label}</div> : null}
-            {groupReason !== null ? (
-              <div className="model-popup-status" data-testid={`model-group-${g.providerId}-limit`}>
-                {groupReason}
-              </div>
-            ) : (
-              <ul className="model-popup-list">
-                {g.models.map((m) => {
-                  const reason = modelSpentReason(m.id, credit.rows, credit.apiKeyProviders);
-                  const spent = reason !== null;
-                  return (
-                    <li key={m.id}>
-                      <button
-                        type="button"
-                        className={`menu-item model-option ${m.id === selected ? 'selected' : ''} ${spent ? 'is-spent' : ''}`}
-                        data-testid={`model-option-${m.id}`}
-                        role="option"
-                        aria-selected={m.id === selected}
-                        aria-disabled={spent}
-                        disabled={spent}
-                        title={reason ?? undefined}
-                        onClick={() => onSelect(m.id)}
-                      >
-                        <span className="model-option-name">{m.label}</span>
-                        {reason !== null ? (
-                          <span
-                            className="model-option-reason"
-                            data-testid={`model-option-reason-${m.id}`}
-                          >
-                            {reason}
-                          </span>
-                        ) : null}
-                        {m.id === selected ? (
-                          <span className="model-option-check" aria-hidden>
-                            ✓
-                          </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
-        );
-      })}
+      <ModelPopup
+        hostId={hostId}
+        selected={selected}
+        lockedAccountId={lockedAccountId}
+        note={note}
+        onSelect={onSelect}
+      />
     </Popover>
   );
 

@@ -8,7 +8,7 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useModelOptions } from '@patch/client';
 import { ConnectRoute } from '../routes/ConnectRoute.js';
-import { resetModelCatalog, setModelCatalog } from '@patch/client';
+import { resetModelCatalog, setHostModels } from '@patch/client';
 import {
   clearHosts,
   clearSharedAccounts,
@@ -30,7 +30,7 @@ describe('the model list with no AI connected', () => {
   it('says models arrive with a sign-in, not the host’s refusal code', () => {
     setSharedAccounts({});
     reportHost('h1');
-    setModelCatalog({ models: [], status: 'error', error: 'upstream' });
+    setHostModels('h1', { models: [], status: 'error', error: 'upstream' });
     const { result } = renderHook(() => useModelOptions('claude-opus-5'));
     expect(result.current.problem).toEqual({
       kind: 'no-provider',
@@ -44,7 +44,7 @@ describe('the model list with no AI connected', () => {
     setSharedAccounts({ claude: [{ connected: true }] });
     reportHost('h1');
     const { result } = renderHook(() => useModelOptions('claude-opus-5'));
-    act(() => setModelCatalog({ models: [], status: 'error', error: 'upstream' }));
+    act(() => setHostModels('h1', { models: [], status: 'error', error: 'upstream' }));
     expect(result.current.problem).toEqual({
       kind: 'error',
       text: 'Couldn’t load models',
@@ -56,7 +56,7 @@ describe('the model list with no AI connected', () => {
     setSharedAccounts({ claude: [{ connected: true }] });
     reportHost('h1');
     const { result } = renderHook(() => useModelOptions('claude-opus-5'));
-    act(() => setModelCatalog({ models: [], status: 'error' }));
+    act(() => setHostModels('h1', { models: [], status: 'error' }));
     expect(result.current.problem).toMatchObject({ kind: 'error', detail: 'unknown error' });
   });
 });

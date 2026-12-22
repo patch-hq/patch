@@ -745,6 +745,13 @@ export class CodexAccounts {
     this.processClients.delete(client);
     await client.close();
   }
+  /** Changes when an account the model list is read from is added, removed, signed in or out. */
+  modelsVersion(): string {
+    return this.accounts
+      .filter((a) => a.connected)
+      .map((a) => `${a.id}:${a.kind}`)
+      .join(',');
+  }
   async models(): Promise<{ id: string; label: string }[]> {
     const models: { id: string; label: string }[] = [];
     for (const kind of ['chatgpt', 'apiKey'] as const) {

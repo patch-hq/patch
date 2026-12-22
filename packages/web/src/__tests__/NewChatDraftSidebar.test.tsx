@@ -21,7 +21,7 @@ import {
   useChatStore,
   usePresenceStore,
   useNewChatDraftStore,
-  setModelCatalog,
+  setHostModels,
   resetModelCatalog,
 } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
@@ -49,7 +49,10 @@ function draftIds(): string[] {
 describe('new-chat drafts in the sidebar', () => {
   beforeEach(() => {
     resetModelCatalog();
-    setModelCatalog({ status: 'ready', models: [{ id: 'claude-opus-5', label: 'Claude Opus 5' }] });
+    setHostModels('d1', {
+      status: 'ready',
+      models: [{ id: 'claude-opus-5', label: 'Claude Opus 5' }],
+    });
     clearHosts();
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
