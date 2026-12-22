@@ -189,6 +189,7 @@ A link lets a request in without a credential, for a page or frame that cannot a
 | Pad design, framed by the editor    | read  | 12 to 24 hours | New link, Only me  |
 | Pad share                           | read  | 30 days        | New link, Only me  |
 | Pad pictures in a sent message      | read  | 7 days         | New link, Only me  |
+| Pad thumbnails in Patch's lists     | read  | 12 to 24 hours | New link, Only me  |
 
 ## Cross-refs
 
