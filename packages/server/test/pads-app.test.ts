@@ -109,7 +109,10 @@ describe.skipIf(!BROWSER_LAYER)('pads in the app', () => {
       path === '/app/chats/c1' ? { page: 'chat', id: 'c1' } : { page: 'pads' },
     );
     const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
-    await ctx.addInitScript((jwt) => localStorage.setItem('patch.credential.v1', jwt), bearer);
+    // Init scripts run in every frame; a Pad's design is sandboxed and has no storage to seed.
+    await ctx.addInitScript((jwt) => {
+      if (self === top) localStorage.setItem('patch.credential.v1', jwt);
+    }, bearer);
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
