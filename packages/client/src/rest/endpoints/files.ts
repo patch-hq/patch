@@ -1,7 +1,7 @@
 // The host file service (spec/03 § Files): a host's files by absolute path, no chat in between.
 
 import type { HostFileChange, HostFilePlace, HostFilesEntry } from '@patch/wire';
-import { request } from '../request.js';
+import { request, requestResponse } from '../request.js';
 
 export interface HostFileList {
   path: string;
@@ -56,6 +56,9 @@ export const filesApi = {
     }),
   hostFileDelete: (hostId: string, path: string) =>
     request<{ path: string }>(`${base(hostId)}/files/delete`, { method: 'POST', body: { path } }),
+  /** An image or PDF's bytes (the route refuses other types); the credential rides the request, so a surface cannot point `<img>` at the URL. */
+  hostFileRaw: async (hostId: string, path: string): Promise<Blob> =>
+    (await requestResponse(at(`${base(hostId)}/files/raw`, path))).blob(),
   /** The path's content at git HEAD; `hasBaseline` is false outside a repository or when HEAD lacks it. */
   hostFileHead: (hostId: string, path: string) =>
     request<HostFileHead>(at(`${base(hostId)}/files/head`, path)),

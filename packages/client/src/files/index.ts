@@ -5,3 +5,4 @@ export * from './places.js';
 export * from './changes.js';
 export * from './searchStore.js';
 export * from './events.js';
+export * from './baselines.js';

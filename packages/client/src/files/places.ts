@@ -51,35 +51,43 @@ export async function setPinned(hostId: string, path: string, pinned: boolean): 
 
 interface Nav {
   recents: Record<string, string[]>;
+  /** The tree's root on each host. */
   location: Record<string, string>;
+  /** The folders open in each host's tree. */
+  expanded: Record<string, string[]>;
 }
 
 interface NavState extends Nav {
   noteOpened(hostId: string, path: string): void;
-  /** The folder the tree was last showing on `hostId`. */
+  /** Root the tree at `path` on `hostId`. */
   setLocation(hostId: string, path: string): void;
+  setExpanded(hostId: string, paths: string[]): void;
   _reset(): void;
 }
 
 function readNav(): Nav {
   const raw = platform().storage.getString(NAV_KEY);
-  if (raw === undefined) return { recents: {}, location: {} };
+  if (raw === undefined) return { recents: {}, location: {}, expanded: {} };
   try {
     const nav = JSON.parse(raw) as Partial<Nav>;
-    return { recents: nav.recents ?? {}, location: nav.location ?? {} };
+    return {
+      recents: nav.recents ?? {},
+      location: nav.location ?? {},
+      expanded: nav.expanded ?? {},
+    };
   } catch (err) {
     console.error('stored file places unreadable, dropped:', (err as Error).message);
     platform().storage.remove(NAV_KEY);
-    return { recents: {}, location: {} };
+    return { recents: {}, location: {}, expanded: {} };
   }
 }
 
-const saveNav = ({ recents, location }: Nav): void =>
-  platform().storage.set(NAV_KEY, JSON.stringify({ recents, location }));
+const saveNav = (nav: Nav): void => platform().storage.set(NAV_KEY, JSON.stringify(nav));
 
 export const useNavStore = create<NavState>((set, get) => ({
   recents: {},
   location: {},
+  expanded: {},
   noteOpened(hostId, path) {
     const held = get().recents[hostId] ?? [];
     const recents = {
@@ -87,14 +95,19 @@ export const useNavStore = create<NavState>((set, get) => ({
       [hostId]: [path, ...held.filter((p) => p !== path)].slice(0, RECENT_FILES_MAX),
     };
     set({ recents });
-    saveNav({ recents, location: get().location });
+    saveNav({ ...get(), recents });
   },
   setLocation(hostId, path) {
     const location = { ...get().location, [hostId]: path };
     set({ location });
-    saveNav({ recents: get().recents, location });
+    saveNav({ ...get(), location });
   },
-  _reset: () => set({ recents: {}, location: {} }),
+  setExpanded(hostId, paths) {
+    const expanded = { ...get().expanded, [hostId]: paths };
+    set({ expanded });
+    saveNav({ ...get(), expanded });
+  },
+  _reset: () => set({ recents: {}, location: {}, expanded: {} }),
 }));
 
 /** Load what this device kept of recents and folders; call once the platform is configured. */
