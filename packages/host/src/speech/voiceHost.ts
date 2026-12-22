@@ -37,6 +37,8 @@ import type { LinkPort } from '../linkPort.js';
 
 export interface VoiceHostDeps extends Pick<LinkPort, 'emit' | 'send'> {
   config: HostConfig;
+  /** Where this host reaches its server (`ServerEndpoint.http`). */
+  serverUrl: () => string;
   logger: Logger;
   lifecycle: HostLifecycle;
   settings: HostSettings;
@@ -78,7 +80,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
   const components = new ComponentManager({
     root: componentsRoot,
     hostId: d.hostId,
-    serverUrl: config.serverUrl,
+    serverUrl: d.serverUrl,
     ...(BUILD_TARGET !== undefined ? { target: BUILD_TARGET } : {}),
     version: VERSION,
     emit: d.send,

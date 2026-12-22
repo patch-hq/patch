@@ -8,6 +8,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PLAIN_HTTP_OPT_IN } from '../serverAddress.js';
 import type { JoinRelay } from './join.js';
 
 /**
@@ -27,6 +28,7 @@ export const PASSTHROUGH_ENV = [
   'HTTP_PROXY',
   'NO_PROXY',
   'NODE_EXTRA_CA_CERTS',
+  PLAIN_HTTP_OPT_IN,
 ] as const;
 
 /** Passed-through variables that are credentials, kept out of the unit file. */
@@ -65,12 +67,4 @@ export function writeMachineSettings(patchHome: string, settings: MachineSetting
     encoding: 'utf8',
     mode: 0o600,
   });
-}
-
-/** Derive the WebSocket URL the host dials from the server's HTTP URL. */
-export function wsUrlFor(serverUrl: string): string {
-  const u = new URL(serverUrl);
-  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
-  u.pathname = `${u.pathname.replace(/\/+$/, '')}/ws`;
-  return u.toString();
 }

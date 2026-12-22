@@ -1,14 +1,16 @@
 // The project release key is written down in four places, and an install that
 // disagrees with the others refuses every release. The host's one-command
 // installer (packages/host/installer/curl-install.sh) is then run for real against
-// a release signed by a throwaway key, served from a file:// URL.
+// a release signed by a throwaway key, served over loopback http as a server serves it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import {
   appendFileSync,
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -77,27 +79,45 @@ async function fakeRelease() {
   return { dir, assets, script: trusting(HOST_INSTALLER, dir, signer.publicKey) };
 }
 
-const install = (release, { script = release.script, path = process.env.PATH } = {}) =>
-  spawnSync('/bin/sh', [script, '--server', `file://${release.dir}`, '--join', 'code'], {
-    encoding: 'utf8',
-    env: { PATH: path, HOME: release.dir },
+/** Run the installer against `release.dir` served on a loopback port, as a server would serve it. */
+async function install(release, { script = release.script, path = process.env.PATH } = {}) {
+  const server = createServer((req, res) => {
+    const file = join(release.dir, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (!file.startsWith(release.dir) || !existsSync(file)) return void res.writeHead(404).end();
+    res.writeHead(200).end(readFileSync(file));
   });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const child = spawn(
+      '/bin/sh',
+      [script, '--server', `http://127.0.0.1:${server.address().port}`, '--join', 'code'],
+      { env: { PATH: path, HOME: release.dir } },
+    );
+    const r = { stdout: '', stderr: '' };
+    child.stdout.on('data', (d) => (r.stdout += d));
+    child.stderr.on('data', (d) => (r.stderr += d));
+    r.status = await new Promise((resolve) => child.on('close', resolve));
+    return r;
+  } finally {
+    server.close();
+  }
+}
 
 const SKIP =
   !['darwin', 'linux'].includes(platform()) && 'the host installer runs on macOS and Linux';
 
 test('a release the trusted key signed is installed', { skip: SKIP }, async () => {
-  const r = install(await fakeRelease());
+  const r = await install(await fakeRelease());
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /signature and digest verified/);
-  assert.match(r.stdout, /the host installer ran: --server file:.* --join code/);
+  assert.match(r.stdout, /the host installer ran: --server http:\/\/127\.0\.0\.1:\d+ .*--join code/);
 });
 
 test(
   'a release signed by any other key is refused: the shipped script does not trust the throwaway',
   { skip: SKIP },
   async () => {
-    const r = install(await fakeRelease(), { script: HOST_INSTALLER });
+    const r = await install(await fakeRelease(), { script: HOST_INSTALLER });
     assert.equal(r.status, 65);
     assert.match(r.stderr, /not signed by the Patch release key; nothing was installed/);
     assert.doesNotMatch(r.stdout, /the host installer ran/);
@@ -108,7 +128,7 @@ test('a release.json changed after signing is refused', { skip: SKIP }, async ()
   const release = await fakeRelease();
   const manifest = join(release.assets, 'release.json');
   writeFileSync(manifest, readFileSync(manifest, 'utf8').replace('"0.1.1"', '"9.9.9"'));
-  const r = install(release);
+  const r = await install(release);
   assert.equal(r.status, 65);
   assert.match(r.stderr, /not signed by the Patch release key; nothing was installed/);
   assert.doesNotMatch(r.stdout, /the host installer ran/);
@@ -120,7 +140,7 @@ test(
   async () => {
     const release = await fakeRelease();
     appendFileSync(join(release.assets, TARBALL), 'x');
-    const r = install(release);
+    const r = await install(release);
     assert.equal(r.status, 65);
     assert.match(r.stderr, /is not the file the signed release names; nothing was installed/);
     assert.doesNotMatch(r.stdout, /the host installer ran/);
@@ -129,7 +149,7 @@ test(
 
 test('without ssh-keygen nothing is fetched or installed', { skip: SKIP }, async () => {
   const release = await fakeRelease();
-  const r = install(release, { path: pathOf(release.dir, TOOLS_WITHOUT_SSH_KEYGEN) });
+  const r = await install(release, { path: pathOf(release.dir, TOOLS_WITHOUT_SSH_KEYGEN) });
   assert.equal(r.status, 69);
   assert.match(r.stderr, /ssh-keygen from OpenSSH 8\.1 or later is needed/);
   assert.doesNotMatch(r.stdout, /the host installer ran/);
@@ -147,7 +167,7 @@ test(
       '#!/bin/sh\necho "usage: ssh-keygen [-q] [-b bits] [-t dsa | ecdsa | ed25519 | rsa]" >&2\nexit 1\n',
     );
     chmodSync(join(old, 'ssh-keygen'), 0o755);
-    const r = install(release, { path: `${old}:${process.env.PATH}` });
+    const r = await install(release, { path: `${old}:${process.env.PATH}` });
     assert.equal(r.status, 69);
     assert.match(r.stderr, /ssh-keygen from OpenSSH 8\.1 or later is needed/);
     assert.doesNotMatch(r.stdout, /the host installer ran/);

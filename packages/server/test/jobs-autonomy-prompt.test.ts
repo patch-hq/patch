@@ -212,7 +212,7 @@ describe('job autonomy prompt', () => {
   describe('JobDispatcher', () => {
     function makeJob(overrides: Partial<Job> = {}): Job {
       return {
-        id: 'j_autonomy',
+        id: 'j_000000000000000000AVT0N0MY',
         name: 'test',
         enabled: true,
         trigger: TRIGGER,

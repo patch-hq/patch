@@ -9,6 +9,7 @@
 import { RelayConnection, type WebSocketCtor } from '@patch/relay';
 import { startBridge, type Bridge } from '@patch/relay/bridge';
 import WebSocket from 'ws';
+import { vetServerAddress } from './serverAddress.js';
 
 export interface RelayBridgeEnv {
   url: string;
@@ -37,7 +38,7 @@ export function relayBridgeEnv(env: NodeJS.ProcessEnv): RelayBridgeEnv | null {
   if (!Number.isInteger(n) || n < 1 || n > 65535) {
     throw new Error(`PATCH_RELAY_BRIDGE_PORT is not a port: ${port}`);
   }
-  return { url, channel, serverKey, port: n };
+  return { url: vetServerAddress(url, env), channel, serverKey, port: n };
 }
 
 /** Start the loopback bridge when the environment names a relay; the listener to dial, else null. */

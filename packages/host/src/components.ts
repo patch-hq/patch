@@ -252,7 +252,7 @@ export interface ComponentManagerOptions {
   root: string;
   hostId: string;
   /** The server that publishes this host's release, for `host-release` components. */
-  serverUrl?: string;
+  serverUrl?: () => string;
   /** This host's build target (`linux-x64`…); absent when not running from an artifact. */
   target?: string;
   /** The version this host runs: a release signed as older than it is never a source of components. */
@@ -612,11 +612,12 @@ export class ComponentManager {
           '(a source checkout uses its workspace dependencies).',
       );
     }
-    if (serverUrl === undefined || serverUrl === '') {
+    if (serverUrl === undefined) {
       throw new Error(`${spec.label}: this host has no server URL to download it from`);
     }
+    const server = serverUrl();
     const manifest = await fetchRelease({
-      serverUrl,
+      serverUrl: server,
       fetchImpl: this.fetchImpl,
       ...(releasePublicKey ? { releasePublicKey } : {}),
     });
@@ -637,7 +638,7 @@ export class ComponentManager {
     const dir = this.dir(spec.id);
     let lastEmit = 0;
     const tar = await downloadReleaseFile({
-      serverUrl,
+      serverUrl: server,
       manifest,
       name: file,
       dir,

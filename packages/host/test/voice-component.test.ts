@@ -142,7 +142,7 @@ describe('ComponentManager: the voice component', () => {
     const m = new ComponentManager({
       root: join(tmp, 'components'),
       hostId: 'h',
-      serverUrl: 'http://server',
+      serverUrl: () => 'https://server',
       target: 'linux-x64',
       version: '1.0.0',
       emit: (e) => events.push(e),
