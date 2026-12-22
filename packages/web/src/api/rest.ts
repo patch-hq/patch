@@ -3,6 +3,7 @@
 import { ApiError, api as shared, request } from '@patch/client';
 import type { HookCheckResponse } from '@patch/wire/hooks';
 import { browserDeviceId } from '../lib/deviceId.js';
+import { serverUrl } from '../lib/serverOrigin.js';
 import { hookImages } from '../lib/hookImages.js';
 import type { OutgoingFile } from '../lib/outgoingAttachments.js';
 
@@ -21,6 +22,10 @@ const own = {
     request<{ state: 'pending' | 'approved' | 'denied' | 'expired' }>(
       `/api/auth/signin/${encodeURIComponent(id)}/state?secret=${encodeURIComponent(secret)}`,
     ),
+  /** The status `GET /api/auth/me` answers a credential not yet stored with: 200 if the server accepts it. */
+  credentialStatus: async (credential: string): Promise<number> =>
+    (await fetch(serverUrl('/api/auth/me'), { headers: { authorization: `Bearer ${credential}` } }))
+      .status,
   signInCancel: (id: string, secret: string) =>
     request<{ ok: true }>(`/api/auth/signin/${encodeURIComponent(id)}/cancel`, {
       method: 'POST',

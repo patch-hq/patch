@@ -98,15 +98,27 @@ test('cancel goes back to the first title', async ({ page }) => {
   await page.route('**/api/auth/signin/*/state**', (route) =>
     route.fulfill({ json: { state: 'pending' } }),
   );
+  const cancelled: unknown[] = [];
+  await page.route('**/api/auth/signin/r1/cancel', (route) => {
+    cancelled.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ok: true } });
+  });
   await stubOthers(page);
   await page.goto('/app/');
   await page.getByTestId('signin-ask').click();
   await page.getByTestId('signin-cancel').click();
   await expect(page.getByTestId('pairing-title')).toHaveText('Sign in');
+  await expect.poll(() => cancelled).toEqual([{ secret: 's' }]);
 });
 
 test('a token signs in as soon as it is pasted; anything else is named', async ({ page }) => {
   await stubOthers(page);
+  let accepted = false;
+  await page.route('**/api/auth/me', (route) =>
+    accepted
+      ? route.fulfill({ json: { account: null, surface: { surfaceId: 'web-e2e' } } })
+      : route.fulfill({ status: 401, json: { error: 'invalid credential' } }),
+  );
   await page.goto('/app/');
   await page.getByTestId('signin-token').click();
   await expect(page.getByTestId('pairing-title')).toHaveText('Paste a token');
@@ -115,6 +127,11 @@ test('a token signs in as soon as it is pasted; anything else is named', async (
   await box.fill('not-a-token');
   await box.press('ControlOrMeta+Enter');
   await expect(page.getByTestId('pairing-title')).toHaveText('Not a credential token');
+  await box.fill(CREDENTIAL);
+  await expect(page.getByTestId('pairing-title')).toHaveText('Token not recognised');
+  expect(await page.evaluate(() => localStorage.getItem('patch.credential.v1'))).toBeNull();
+  accepted = true;
+  await box.fill('');
   await box.fill(CREDENTIAL);
   await expect(page.getByTestId('pairing-screen')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('patch.credential.v1'))).toBe(CREDENTIAL);
