@@ -3611,7 +3611,7 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
     questionExpiry: true,
     questionExpirySeconds: 60,
     harnessMemoryEnabled: true,
-    unsupportedMcpEntries: [],
+    claudeMcp: [],
     keepAwakeOnAc: false,
     mcpTools: {},
     voiceUsage: {
