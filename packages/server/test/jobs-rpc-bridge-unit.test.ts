@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { needsPerson, type WireEvent } from '@patch/wire';
 import { attachJobsRpcBridge } from '../src/jobs/rpc-bridge.js';
 import { JobStore } from '../src/jobs/store.js';
 import { JobLogs } from '../src/jobs/logs.js';
@@ -20,6 +20,10 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import type { JobsInterface } from '../src/jobs/types.js';
 
 const silentLogger = pino({ level: 'silent' });
+
+/** Where each chat lives. */
+const chatHost = async (chatId: string): Promise<string | null> =>
+  ({ 'c-on-d1': 'd1', 'c-on-d2': 'd2' })[chatId] ?? null;
 
 function findResponse(link: InProcessHostLink, requestId: string) {
   const reply = link.sent.find(
@@ -43,7 +47,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
     jobs = new JobStore({ dataDir: dir, logger: silentLogger, watch: false });
     logs = new JobLogs(dir);
     link = new InProcessHostLink();
-    unsub = attachJobsRpcBridge({ link, jobs, logs, logger: silentLogger });
+    unsub = attachJobsRpcBridge({ link, jobs, logs, chatHost, logger: silentLogger });
   });
 
   afterEach(async () => {
@@ -501,6 +505,7 @@ describe('attachJobsRpcBridge — every op branch', () => {
       link: throwingLink,
       jobs: throwingJobs,
       logs,
+      chatHost,
       logger: silentLogger,
     });
     try {
@@ -536,6 +541,79 @@ describe('attachJobsRpcBridge — every op branch', () => {
       link.sent.find((s) => s.event.type === 'patch.jobs.response' && s.event.requestId === id);
     expect(byId('r-a')?.hostId).toBe('host-a');
     expect(byId('r-b')?.hostId).toBe('host-b');
+  });
+
+  describe('a host changes only jobs that run on itself', () => {
+    const trigger = { type: 'cron', expression: '0 9 * * *' } as const;
+    const spawnOn = (hostId: string) =>
+      ({ type: 'spawn', hostId, folder: '/x', prompt: 'x' }) as const;
+    const refusal = {
+      code: 'invalid_input',
+      message: needsPerson('change a job on another host').message,
+    };
+    let n = 0;
+    const ask = async (req: { op: string; jobId?: string; body?: unknown }, from = 'd1') => {
+      const requestId = `r-bound-${++n}`;
+      await link.emit({ type: 'patch.jobs.request', requestId, ...req } as WireEvent, from);
+      return findResponse(link, requestId);
+    };
+
+    it.each([
+      ['an action on another host', { action: spawnOn('d2') }],
+      [
+        'a message to a chat on another host',
+        { action: { type: 'message', chatId: 'c-on-d2', prompt: 'x' } },
+      ],
+      [
+        'a message to a chat no host is known for',
+        { action: { type: 'message', chatId: 'c-gone', prompt: 'x' } },
+      ],
+      [
+        'a gate on another host',
+        { action: spawnOn('d1'), gate: { hostId: 'd2', folder: '/x', command: 'true' } },
+      ],
+    ])('create is refused for %s, and nothing is made', async (_what, parts) => {
+      const resp = await ask({ op: 'create', body: { name: 'foreign', trigger, ...parts } });
+      expect(resp.error).toEqual(refusal);
+      expect(jobs.list()).toHaveLength(0);
+    });
+
+    it('create takes a message to a chat on the sending host', async () => {
+      const resp = await ask({
+        op: 'create',
+        body: {
+          name: 'mine',
+          trigger,
+          action: { type: 'message', chatId: 'c-on-d1', prompt: 'x' },
+        },
+      });
+      expect(resp.ok).toBe(true);
+    });
+
+    it.each([
+      ['patch', { name: 'renamed' }],
+      ['delete', undefined],
+      ['enable', undefined],
+      ['disable', undefined],
+    ])("%s of another host's job is refused, and the job is as it was", async (op, body) => {
+      const job = jobs.create({ name: 'theirs', trigger, action: spawnOn('d2') });
+      const resp = await ask({ op, jobId: job.id, ...(body ? { body } : {}) });
+      expect(resp.error).toEqual(refusal);
+      expect(jobs.get(job.id)).toEqual(job);
+    });
+
+    it('patch may not move a job of its own to another host', async () => {
+      const job = jobs.create({ name: 'mine', trigger, action: spawnOn('d1') });
+      const resp = await ask({ op: 'patch', jobId: job.id, body: { action: spawnOn('d2') } });
+      expect(resp.error).toEqual(refusal);
+      expect(jobs.get(job.id)).toEqual(job);
+    });
+
+    it("any host lists and reads another host's job", async () => {
+      const job = jobs.create({ name: 'theirs', trigger, action: spawnOn('d2') });
+      expect((await ask({ op: 'list' })).result).toHaveLength(1);
+      expect((await ask({ op: 'get', jobId: job.id })).result).toMatchObject({ id: job.id });
+    });
   });
 
   it('drops a request with no originating host — a reply could not be routed', async () => {

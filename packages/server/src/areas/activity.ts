@@ -3,7 +3,9 @@ import { ActivityLog } from '../activity-log.js';
 import { type ActivityReader, createActivityReader } from '../activity.js';
 import { ScreenMode } from '@patch/wire';
 import { createBrowserUseReader, HostOfflineError, NoScreenControlError } from '../browser-use.js';
-import { authed, authedOrHost } from '../http/authed.js';
+import { replyForbidden } from '../caller/authority.js';
+import { namesAnotherHost } from '../caller/caller.js';
+import { authed, called } from '../http/authed.js';
 import type { CoreArea } from './core.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -48,12 +50,13 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
 
   app.get(
     '/api/browser-use',
-    authedOrHost(registry, async () => ({ hosts: await browserUse.statusAll() })),
+    called(async () => ({ hosts: await browserUse.statusAll() })),
   );
   app.post(
     '/api/browser-use/:hostId/stop',
-    authedOrHost(registry, async (req, reply) => {
+    called(async (req, reply, caller) => {
       const { hostId } = req.params as { hostId: string };
+      if (namesAnotherHost(caller, hostId)) return replyForbidden(req, reply);
       try {
         return await browserUse.stop(hostId);
       } catch (err) {
@@ -103,7 +106,7 @@ export function buildActivityArea(app: FastifyInstance, core: CoreArea): Activit
   // account-wide case, which needs no chat-specific routing.
   app.get(
     '/api/activity',
-    authedOrHost(registry, async (req, reply) => {
+    called(async (req, reply) => {
       const q = req.query as Record<string, string | undefined>;
       const until = q.until !== undefined ? Number(q.until) : Date.now();
       const since = q.since !== undefined ? Number(q.since) : until - DAY_MS;

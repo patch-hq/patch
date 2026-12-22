@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { needsPerson, type WireEvent } from '@patch/wire';
 import type { WebhookRequestPage } from '@patch/wire/jobs';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
@@ -70,9 +70,12 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       });
     let n = 0;
     /** A chat's tool call, as the host relays it. */
-    const rpc = async (chatId: string, op: string, body: unknown = {}) => {
+    const rpc = async (chatId: string, op: string, body: unknown = {}, fromHostId = 'd1') => {
       const requestId = `rq-${++n}`;
-      await link.emit({ type: 'patch.webhooks.request', requestId, chatId, op, body } as WireEvent);
+      await link.emit(
+        { type: 'patch.webhooks.request', requestId, chatId, op, body } as WireEvent,
+        fromHostId,
+      );
       for (let i = 0; i < 200; i++) {
         const r = link.sent.find(
           (s) => s.event.type === 'patch.webhooks.response' && s.event.requestId === requestId,
@@ -139,7 +142,7 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
           status: 403,
           body: {
             error: 'needs_person',
-            message: expect.stringContaining('needs a person in the app'),
+            message: expect.stringContaining('needs a person on a surface'),
           },
         });
         expect((await built.app.inject({ method: 'POST', url })).statusCode).toBe(401);
@@ -626,6 +629,22 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
   });
 
   describe('chat access and the chat tools', () => {
+    it('a host speaks only for its own chats: one on another host, or unknown, is refused by name', async () => {
+      const { built, rpc, makeAddress } = await setup();
+      try {
+        await makeAddress('Phone');
+        const refusal = {
+          code: 'forbidden',
+          message: needsPerson('use webhooks as a chat on another host').message,
+        };
+        expect((await rpc('c1', 'list')).ok).toBe(true);
+        expect((await rpc('c1', 'list', {}, 'd2')).error).toEqual(refusal);
+        expect((await rpc('no-such-chat', 'list')).error).toEqual(refusal);
+      } finally {
+        await built.app.close();
+      }
+    });
+
     it('lists are open to every chat; secrets, the log and changes need access', async () => {
       const { built, api, rpc, makeAddress } = await setup();
       try {
