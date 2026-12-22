@@ -42,6 +42,12 @@ describe('artifact sign-in page (browser)', () => {
       expect(await anon.locator('h1').innerText()).toBe('Sign in to Patch');
       expect(await anon.locator('#open').getAttribute('href')).toBe('/');
 
+      registry.upsertSurface({
+        surfaceId: 'srf-test',
+        surfaceKind: 'web',
+        label: 'test',
+        issuedAt: 1,
+      });
       const jwt = await mintSurfaceCredential({
         userPrivateKey: user.privateKey,
         surfaceId: 'srf-test',

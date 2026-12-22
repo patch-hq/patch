@@ -37,6 +37,12 @@ describe('pads', () => {
     const built = await buildAll({ logger: false, registry, hostLink });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
     await hostLink.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c2', folder: '/tmp/chat2' });
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-test',

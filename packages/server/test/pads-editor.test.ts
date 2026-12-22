@@ -397,6 +397,12 @@ describe('pad editor in a browser', () => {
   it('shared view: a desktop screen on a phone is scaled to fit and fills the stage height', async () => {
     const frameUrl = await newPad();
     const padId = frameUrl.split('/api/padx/')[1]!.split('/')[0];
+    registry.upsertSurface({
+      surfaceId: 'srf-share',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     const bearer = await mintSurfaceCredential({
       userPrivateKey: userKey,
       surfaceId: 'srf-share',

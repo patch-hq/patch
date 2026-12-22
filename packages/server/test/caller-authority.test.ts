@@ -79,6 +79,7 @@ describe('each kind of caller', () => {
   });
 
   it('an expired credential is told it expired, and still reaches a public route', async () => {
+    registry.upsertSurface({ surfaceId: 'srf-old', surfaceKind: 'web', label: 'old', issuedAt: 1 });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: rig.user.privateKey,
       surfaceId: 'srf-old',

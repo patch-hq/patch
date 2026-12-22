@@ -79,6 +79,12 @@ describe('artifacts', () => {
   async function makeApp() {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     registry.bootstrapAccount({ keypair: user });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({ logger: false, registry, hostLink });
@@ -553,6 +559,12 @@ describe('artifacts', () => {
   it('sends the slim chat.artifact to a watching surface and never the publish_request', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(9));
     const registry = Registry.load(dir);
+    registry.upsertSurface({
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+      issuedAt: 1,
+    });
     registry.bootstrapAccount({ keypair: user });
     registry.upsertSurface({
       surfaceId: 'srf-art',
@@ -686,6 +698,12 @@ describe('artifacts', () => {
       const res = await publish(hostLink, publishRequest());
       await built.app.close();
       const registry = Registry.load(dir);
+      registry.upsertSurface({
+        surfaceId: 'srf-test',
+        surfaceKind: 'web',
+        label: 'test',
+        issuedAt: 1,
+      });
       const again = await buildAll({
         logger: false,
         registry,

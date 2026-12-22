@@ -113,6 +113,12 @@ describe('timer routes', () => {
         ringsTimers,
       });
     }
+    registry.upsertSurface({
+      surfaceId: 'srf-new',
+      surfaceKind: 'mobile',
+      label: 'srf-new',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-new',

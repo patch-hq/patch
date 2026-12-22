@@ -1773,6 +1773,38 @@ describe('surface-initiated add-daemon pairing (G4-9)', () => {
       });
       expect(awaitRes.statusCode).toBe(200);
       expect(Object.keys(awaitRes.json())).toEqual(['daemonKey']);
+      // The key leaves once: whoever else knows the code afterwards gets nothing.
+      const again = await app.inject({
+        method: 'GET',
+        url: `/api/auth/daemon/register/await?nonce=${encodeURIComponent(nonce)}`,
+      });
+      expect(again.statusCode).toBe(410);
+      expect(again.json()).not.toHaveProperty('daemonKey');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('a host cannot register under an id a surface holds', async () => {
+    const user = generateUserKeypair(() => new Uint8Array(32).fill(96));
+    const registry = Registry.load(dir);
+    bootstrap(registry, user);
+    registry.upsertSurface({ surfaceId: 'srf-web', surfaceKind: 'web', label: 'b', issuedAt: 1 });
+    const { app } = await makeApp(registry);
+    try {
+      const startRes = await app.inject({
+        method: 'POST',
+        url: '/api/auth/daemon/pair/start',
+        headers: { authorization: `Bearer ${await surfaceBearer(user, 'srf-web')}` },
+      });
+      const { nonce } = startRes.json() as { nonce: string };
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/auth/daemon/register/complete',
+        payload: { nonce, hostId: 'srf-web', label: 'mac', publicKey: daemonPublicKey(97) },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(registry.getDaemonKey('srf-web')).toBeNull();
     } finally {
       await app.close();
     }

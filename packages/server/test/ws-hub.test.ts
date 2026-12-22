@@ -112,6 +112,12 @@ describe('WS hub auth gate', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
 
+    registry.upsertSurface({
+      surfaceId: 'srf-expired',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-expired',
@@ -173,6 +179,12 @@ describe('WS hub auth gate', () => {
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
     const foreign = generateUserKeypair(() => new Uint8Array(32).fill(11));
+    registry.upsertSurface({
+      surfaceId: 'srf-who',
+      surfaceKind: 'mobile',
+      label: 'phone',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: foreign.privateKey,
       surfaceId: 'srf-who',

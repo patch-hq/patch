@@ -200,6 +200,12 @@ describe('voice device control on the server', () => {
     });
     await vi.waitFor(async () => expect(await checkFirmware()).toBe(1));
     expect(asked).toContain('update-check');
+    registry.upsertSurface({
+      surfaceId: 'srf-owner',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const owner = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-owner',
@@ -290,6 +296,12 @@ describe('voice device control on the server', () => {
 
     // A screen (whose token otherwise reaches the account's API) cannot drive a
     // device's microphone; an answer nobody asked for is refused.
+    registry.upsertSurface({
+      surfaceId: 'srf-screen',
+      surfaceKind: 'screen',
+      label: 'hall',
+      issuedAt: 1,
+    });
     const screen = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-screen',
@@ -316,6 +328,12 @@ describe('voice device control on the server', () => {
 
   it('refuses a credential that is not a voice device', async () => {
     await start({ managerChat: true });
+    registry.upsertSurface({
+      surfaceId: 'srf-web',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const web = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-web',
@@ -384,6 +402,12 @@ describe('voice device control on the server', () => {
       body: JSON.stringify({ label: 'kitchen', kind: 'voice-device' }),
     });
     expect(anon.status).toBe(401);
+    registry.upsertSurface({
+      surfaceId: 'srf-admin',
+      surfaceKind: 'web',
+      label: 'browser',
+      issuedAt: 1,
+    });
     const admin = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'srf-admin',
@@ -877,6 +901,12 @@ describe('voice device control keepalive', () => {
     });
     await app.listen({ port: 0, host: '127.0.0.1' });
     const port = (app.server.address() as AddressInfo).port;
+    registry.upsertSurface({
+      surfaceId: 'dev-silent',
+      surfaceKind: 'voice-device',
+      label: 'kitchen',
+      issuedAt: 1,
+    });
     const jwt = await mintSurfaceCredential({
       userPrivateKey: user.privateKey,
       surfaceId: 'dev-silent',
