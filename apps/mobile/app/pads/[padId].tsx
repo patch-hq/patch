@@ -20,12 +20,15 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { WebView } from 'react-native-webview';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { randomUUID } from 'expo-crypto';
 import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react-native';
 import { api } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
 import {
+  answerPadEditor,
+  usePadFrameUrl,
   padCopy,
   submitChange,
   useChatStore,
@@ -45,6 +48,21 @@ import { confirmDestructive } from '../../src/lib/dialogs';
 
 export const PAD_POLL_MS = 5000;
 
+/**
+ * Runs in the editor's page before anything else. A WebView page has no parent
+ * window, so what the editor says to its surface arrives at its own window:
+ * this passes those messages to the app. Every frame in a WebView can reach the
+ * app's message channel, the design's included, so each message carries a key
+ * only this script holds.
+ */
+export const padBridge = (key: string): string => `(function(){
+var key=${JSON.stringify(key)};
+window.addEventListener('message',function(e){
+  if(e.source!==window||!e.data)return;
+  window.ReactNativeWebView.postMessage(JSON.stringify({key:key,message:e.data}));
+});
+})();true;`;
+
 export default function PadScreen(): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
@@ -53,6 +71,29 @@ export default function PadScreen(): React.ReactElement {
   const copy = padCopy(padId).use();
   const [name, setName] = React.useState<string | null>(null);
   const [frameError, setFrameError] = React.useState<string | null>(null);
+  const webView = React.useRef<React.ComponentRef<typeof WebView>>(null);
+  const bridgeKey = React.useMemo(() => randomUUID(), []);
+  const { frameUrl, relink } = usePadFrameUrl(padId, copy.value?.frameUrl);
+  // Any frame in the WebView can post here, the design's included: what does
+  // not carry the bridge's key, in the bridge's shape, is not the editor's.
+  const onEditorMessage = (e: WebViewMessageEvent): void => {
+    let said: { key?: unknown; message?: unknown } | null;
+    try {
+      said = JSON.parse(e.nativeEvent.data) as typeof said;
+    } catch {
+      return;
+    }
+    if (typeof said !== 'object' || said?.key !== bridgeKey) return;
+    const message = said.message as { type?: unknown; id?: unknown } | null;
+    if (message?.type === 'pad:relink' && message.id === padId) {
+      relink();
+      void padCopy(padId).refresh();
+      return;
+    }
+    void answerPadEditor(padId, said.message, api.sendPad)?.then((reply) =>
+      webView.current?.injectJavaScript(`window.postMessage(${JSON.stringify(reply)},'*');true;`),
+    );
+  };
   const linkDown = useLinkDown();
   const hasInternet = usePresenceStore((s) => s.hasInternet);
   // The same notion of offline as the quiet line: no internet. A link down with internet is still tried.
@@ -233,7 +274,11 @@ export default function PadScreen(): React.ReactElement {
         // No borderRadius: on Android it makes the WebView paint white.
         <WebView
           testID="pad-webview"
-          source={{ uri: apiUrl(pad.frameUrl) }}
+          ref={webView}
+          source={{ uri: apiUrl(frameUrl ?? pad.frameUrl) }}
+          injectedJavaScriptBeforeContentLoaded={padBridge(bridgeKey)}
+          injectedJavaScriptBeforeContentLoadedForMainFrameOnly
+          onMessage={onEditorMessage}
           originWhitelist={['*']}
           javaScriptEnabled
           domStorageEnabled

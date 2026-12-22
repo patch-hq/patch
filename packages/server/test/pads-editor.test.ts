@@ -19,6 +19,7 @@ import type { WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { actAsPadSurface } from './helpers/pad-surface.js';
 
 const home = (title: string) =>
   `<!doctype html><html><head><title>${title}</title></head><body style="margin:0;font:20px system-ui">
@@ -33,14 +34,19 @@ describe('pad editor in a browser', () => {
   let built: Awaited<ReturnType<typeof buildAll>>;
   let link: InProcessHostLink;
   let base: string;
-  let userKey: string;
+  let bearer: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pad-e2e-'));
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
-    userKey = user.privateKey;
+    bearer = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+    });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
     await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -401,23 +407,18 @@ describe('pad editor in a browser', () => {
   it('shared view: a desktop screen on a phone is scaled to fit and is laid out as the editor lays it out', async () => {
     const frameUrl = await newPad();
     const padId = frameUrl.split('/api/padx/')[1]!.split('/')[0];
-    const bearer = await mintSurfaceCredential({
-      userPrivateKey: userKey,
-      surfaceId: 'srf-share',
-      surfaceKind: 'web',
-      label: 'test',
-    });
     const res = await fetch(`${base}/api/pads/${padId}`, {
       method: 'PATCH',
       headers: { authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
       body: JSON.stringify({ share: 'public' }),
     });
     expect(res.ok).toBe(true);
+    const { share } = (await res.json()) as { share: { url: string } };
     const ctx = await browser.newContext({ ...pw.devices['Pixel 7'] });
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(`${base}/api/shared/${padId}/`);
+    await page.goto(`${base}${share.url}`);
     await page.frameLocator('#view').locator('#t').waitFor();
     expect(Number(await page.locator('#wrap').getAttribute('data-scale'))).toBeCloseTo(
       412 / 1024,
@@ -546,6 +547,7 @@ describe('pad editor in a browser', () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
+    await actAsPadSurface(page, bearer);
     await page.goto(frameUrl);
     const design = page.frameLocator('#frame');
     await design.locator('#t').waitFor();
@@ -954,6 +956,7 @@ describe('pad editor in a browser', () => {
     const frameUrl = await newPad();
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const page = await ctx.newPage();
+    await actAsPadSurface(page, bearer);
     await page.goto(frameUrl);
     const design = page.frameLocator('#frame');
     await design.locator('#p').waitFor();
