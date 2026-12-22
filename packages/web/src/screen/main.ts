@@ -6,6 +6,7 @@
 // chat, and dictates into one. The layouts are the approved tablet design
 // (views.ts); this module decides which one shows and what its buttons do.
 
+import { createContentFrame } from '../lib/contentFrame.js';
 import './screen.css';
 import { emptyLayout } from '../model/workspace.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
@@ -29,11 +30,11 @@ import { activeCount, callTurns, groupForScreen, threadItems } from './chats.js'
 import {
   alarmView,
   barView,
-  button,
   callView,
   chatView,
   chatsView,
   el,
+  iconButton,
   idleView,
   pageView,
   timerView,
@@ -57,6 +58,7 @@ import { useUiStore } from '../stores/uiStore.js';
 import { useFeatureSetupStore } from '../stores/featureSetupStore.js';
 import { titleFor } from '../lib/featureSetup.js';
 import { startCall, endVoiceCall, toggleCallMute } from '../lib/voiceController.js';
+import { tvBridge } from './tvBridge.js';
 import { type ErrorTitle, errorCopy, verdictOfClose } from '@patch/wire';
 
 const TOKEN_KEY = 'patch.screen.token.v1';
@@ -69,21 +71,16 @@ const MANAGER_CHAT = 'thread_manager';
 // On a TV the Patch TV app holds the connection (a foreground service, so it
 // stays up while another app is on screen) and this page is only its display:
 // the app hands frames to `window.patchFrame` and takes the page's own frames
-// (a closed tab, a stopped timer) from `PatchTv.send`. A TV has no microphone
+// (a closed tab, a stopped timer) over its bridge. A TV has no microphone
 // here and opens no socket, so it offers no calls or chats.
 
-interface NativeBridge {
-  send(frameJson: string): void;
-  token(): string;
-}
 declare global {
   interface Window {
-    PatchTv?: NativeBridge;
     patchFrame?: (frameJson: string) => void;
     patchStatus?: (text: string) => void;
   }
 }
-const native = window.PatchTv;
+const native = tvBridge();
 const interactive = native === undefined;
 
 // --- the token -----------------------------------------------------------
@@ -135,7 +132,7 @@ const barEl = el('div', 'bar-host');
 /** One sandboxed frame per page lives here for good: moving a frame reloads it. */
 const boxEl = el('div', 'pg');
 const bubblesEl = el('div');
-const dismissFull = button('dismiss-full', '×', () => {
+const dismissFull = iconButton('dismiss-full', 'close', 'Close', () => {
   if (state.active) dismissPage(state.active);
 });
 const statusEl = el('div', 'status');
@@ -257,7 +254,7 @@ function beginOneWay(chatId: string): void {
     ended: (error) => {
       oneWay = null;
       if (error) fail(errorCopy.failed('dictation'), error);
-      else showStatus('The one-way call ended: nothing was said for 10 minutes', true);
+      else showStatus('Stopped listening: nothing was said for 10 minutes', true);
       render();
     },
   });
@@ -358,7 +355,7 @@ function makeBubble(t: ScreenTimer, slot: number): BubbleEls {
   root.append(
     name,
     time,
-    button('x', '×', () => stop(t)),
+    iconButton('x', 'close', 'Stop', () => stop(t)),
   );
   root.style.right = '4.4vmin';
   root.style.bottom = `${6 + slot * 12}vmin`;
@@ -481,9 +478,9 @@ function syncPages(active: ScreenPage | null): void {
   for (const p of state.pages) {
     let f = frames.get(p.id);
     if (!f) {
-      f = el('iframe');
       // Scripts run, but the page is its own origin: it cannot reach Patch or this screen's token.
-      f.setAttribute('sandbox', 'allow-scripts');
+      f = createContentFrame();
+      f.title = p.title;
       boxEl.append(f);
       frames.set(p.id, f);
     }
@@ -682,7 +679,7 @@ function choose(now: number): Choice {
           timer: t,
           stop: () => stop(t),
           snooze: () => snooze(t),
-          snoozeLabel: `Snooze ${SNOOZE_SECONDS / 60} min`,
+          snoozeFor: `${SNOOZE_SECONDS / 60} min`,
         }),
     };
   }
@@ -959,9 +956,9 @@ function redrawOnStores(): void {
   });
 }
 
-const stored = native ? native.token() : readToken();
+const stored = native ? null : readToken();
 if (native) {
-  token = stored ?? '';
+  void native.token().then((t) => (token = t));
   window.patchFrame = (raw) => applyFrame(DeviceControlOutbound.parse(JSON.parse(raw)));
   window.patchStatus = (text) => showStatus(text, text !== '');
   render();

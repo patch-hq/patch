@@ -22,6 +22,7 @@ export {
   JobCreateBody,
   JobPatchBody,
   Queueing,
+  DEFAULT_FIRE_BUDGET,
   jobFires,
   jobInertReason,
   DEFAULT_JOB_AUTONOMY_PROMPT,

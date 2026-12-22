@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { SandboxedFrame } from '../../../components/SandboxedFrame.js';
 import { useEffect, useState } from 'react';
 import { useChatStore } from '@patch/client';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
@@ -199,12 +200,12 @@ export function ViewFileCard({
           </div>
         ) : null}
         {view.previewUrl !== undefined ? (
-          <iframe
+          <SandboxedFrame
             className={`view-file-frame view-file-preview${expanded ? ' expanded' : ''}`}
             data-testid="view-file-preview"
             src={serverUrl(view.previewUrl)}
-            title={`Preview of ${view.name}`}
-            sandbox="allow-popups allow-popups-to-escape-sandbox"
+            label={`Preview of ${view.name}`}
+            scripts={false}
             loading="lazy"
           />
         ) : null}
@@ -258,7 +259,7 @@ export function ViewFileCard({
       data-expanded={expanded}
     >
       <div className="view-file-bar">
-        {isImage ? (
+        {isImage || view.kind === 'pdf' ? (
           <span className="view-file-name">{view.name}</span>
         ) : (
           <button
@@ -307,16 +308,12 @@ export function ViewFileCard({
         </button>
       ) : view.kind === 'video' ? (
         <ChatVideo url={serverUrl(view.url)} />
-      ) : (
-        <iframe
+      ) : view.kind === 'pdf' ? null : (
+        <SandboxedFrame
           className="view-file-frame"
           data-testid="view-file-frame"
           src={serverUrl(view.url)}
-          title={view.name}
-          // A PDF is raw application/pdf, not agent-authored markup, and the browser's PDF viewer will not start inside a sandboxed frame.
-          {...(view.kind === 'pdf'
-            ? {}
-            : { sandbox: 'allow-scripts allow-popups allow-popups-to-escape-sandbox' })}
+          label={view.name}
           loading="lazy"
         />
       )}

@@ -279,7 +279,7 @@ test('a page fills the box under its tab, with each timer in the bar above it; t
   await expect(page.locator('iframe').nth(0)).toBeHidden();
   await expect(page.locator('iframe').nth(1)).toBeVisible();
 
-  await page.locator('.tab', { hasText: 'Gravity' }).getByRole('button', { name: '×' }).click();
+  await page.locator('.tab', { hasText: 'Gravity' }).getByRole('button', { name: 'Close' }).click();
   await expect
     .poll(() => s.sent.find((f) => f.type === 'screen_dismissed'))
     .toEqual({ type: 'screen_dismissed', pageId: 'b' });
@@ -455,9 +455,17 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
   const sockets: string[] = [];
   page.on('websocket', (ws) => ws.url().includes('/device/control') && sockets.push(ws.url()));
   await page.addInitScript((t) => {
-    const w = window as unknown as { PatchTv: object; sentToApp: string[] };
+    const w = window as unknown as { PatchTvChannel: object; sentToApp: string[] };
     w.sentToApp = [];
-    w.PatchTv = { send: (j: string) => w.sentToApp.push(j), token: () => t };
+    const channel = {
+      onmessage: null as ((e: { data: string }) => void) | null,
+      postMessage(m: string) {
+        const message = JSON.parse(m) as { kind: string; frame?: object };
+        if (message.kind === 'token') channel.onmessage?.({ data: t });
+        else w.sentToApp.push(JSON.stringify(message.frame));
+      },
+    };
+    w.PatchTvChannel = channel;
   }, TOKEN);
   await page.goto(PAGE);
   await page.evaluate(
@@ -470,7 +478,7 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
     }),
   );
   await expect(page.locator('.tab.on')).toContainText('Note');
-  await page.locator('.tab', { hasText: 'Note' }).getByRole('button', { name: '×' }).click();
+  await page.locator('.tab', { hasText: 'Note' }).getByRole('button', { name: 'Close' }).click();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { sentToApp: string[] }).sentToApp))
     .toEqual([JSON.stringify({ type: 'screen_dismissed', pageId: 'p1' })]);
@@ -526,7 +534,7 @@ test('a chat opens as a thread with its state and recent messages, and the big b
   await page.locator('.edge').click();
   await page.getByRole('button', { name: 'Open' }).click();
   await expect(page.locator('.cd h1')).toHaveText('Delivery plan review');
-  await expect(page.locator('.cd .chip')).toHaveText('Waiting on you');
+  await expect(page.locator('.cd .chip')).toHaveCount(0);
   await expect(page.locator('.m.me')).toHaveText('Can you check why the release is stuck?');
   await expect(page.locator('.m.ag')).toHaveText('The build is green. Merge now, or hold?');
   await expect(page.getByRole('button', { name: 'Call', exact: true })).toBeVisible();
@@ -732,7 +740,7 @@ test('Call Patch rings the Manager', async ({ page }) => {
     return r.fulfill({ status: 503, json: { error: 'no host in this test' } });
   });
   s.screen([], null);
-  await page.getByRole('button', { name: 'Call Patch' }).click();
+  await page.getByRole('button', { name: 'Patch', exact: true }).click();
   await expect.poll(() => tokens[0]).toMatchObject({ chatId: 'thread_manager' });
   // A refused call is said on the screen, never dropped.
   await expect(page.locator('.status')).toContainText('no host in this test');

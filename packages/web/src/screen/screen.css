@@ -2077,3 +2077,60 @@ button:disabled {
     padding: 0 6vmin;
   }
 }
+/* icons: an icon-only button is as wide as it is tall unless it shares a row */
+.ic {
+  width: 1.5em;
+  height: 1.5em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.io .ic {
+  width: 5.6vmin;
+  height: 5.6vmin;
+}
+.back.io {
+  width: 9vmin;
+  padding: 0;
+  justify-content: center;
+}
+.btn.latest.io {
+  width: 9vmin;
+  padding: 0;
+}
+.trow .btn.io {
+  min-width: 18vmin;
+  padding: 0;
+}
+.x.io .ic {
+  width: 3.2vmin;
+  height: 3.2vmin;
+}
+.dismiss-full {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.foot .acts .btn {
+  gap: 1.4vmin;
+  white-space: nowrap;
+}
+@media (orientation: portrait) {
+  .foot .acts .btn:not(.io) {
+    flex-direction: column;
+    gap: 0.4vmin;
+    height: 14vmin;
+    font-size: 3.4vmin;
+  }
+}
+/* hanging up is the same handset, put down */
+.btn.end .ic {
+  transform: rotate(135deg);
+}
+.al-c .pulse .ic {
+  width: 13vmin;
+  height: 13vmin;
+}

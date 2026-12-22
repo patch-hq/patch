@@ -27,6 +27,7 @@ const config = (over: object = {}) => ({
   host: '127.0.0.1',
   internalToken: 'x'.repeat(32),
   dataDir: dir,
+  edge: {},
   ...over,
 });
 

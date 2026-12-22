@@ -22,9 +22,9 @@ import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 const PAGE = '<!doctype html><html><body><h1>hello artifact</h1></body></html>';
 
-/** The served page minus the injected localStorage shim. */
+/** The served page minus what the server injects: the storage shim and the artifact chrome. */
 const unshimmed = (html: string): string =>
-  html.replace(/<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>/, '');
+  html.replace(/(<script>\(function\(\)\{[\s\S]*?\}\)\(\);<\/script>){2}/, '');
 
 function publishRequest(
   over: Partial<Extract<WireEvent, { type: 'patch.artifact.publish_request' }>> = {},

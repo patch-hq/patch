@@ -1,6 +1,6 @@
 // Auth + presence REST endpoints.
 
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import { ulid } from 'ulid';
@@ -37,7 +37,6 @@ import {
 } from '@patch/wire';
 import { join } from 'node:path';
 import { SignInRequestStore, TooManySignInRequestsError } from './signin-requests.js';
-import { clientIp } from './client-ip.js';
 import type { DeviceNetworks } from './device-networks.js';
 import {
   signInPrompt,
@@ -434,7 +433,7 @@ export interface AuthRoutesDeps {
   nowMs?: () => number;
   /**
    * The data folder's local-admin secret (`local-admin.ts`). Absent: the
-   * local credential route answers 404, as on a server that predates it.
+   * local credential route answers 404 and no account can be made.
    */
   localAdminToken?: string;
   /** Optional pre-existing nonce store (tests). */
@@ -470,11 +469,24 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
   // credential authority: it generates the account Ed25519 keypair itself
   // (never taking a public key from the client) and MINTS the caller its first
   // surface credential with the account private key. The private key is
-  // persisted server-side and NEVER returned.
+  // persisted server-side and NEVER returned. Reaching a fresh server is not
+  // enough to own it: the caller proves it is on the server's machine with the
+  // local-admin secret.
   app.post(
     '/api/auth/account',
     { config: { rateLimit: { max: 3, timeWindow: '1 minute' } } },
     async (req, reply) => {
+      if (
+        !deps.localAdminToken ||
+        !localAdminTokenMatches(deps.localAdminToken, req.headers[LOCAL_ADMIN_HEADER])
+      ) {
+        deps.logger.warn('account creation refused: local secret missing or wrong');
+        return reply.code(401).send({
+          error: 'local_secret_required',
+          message:
+            "A server's account is made from the machine it runs on, by someone who can read its local-admin secret in the data folder. Run `patch-server pair` there (in a container: `node dist/scripts/pair.js`).",
+        });
+      }
       const parsed = AccountBootstrapBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -808,11 +820,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
     '/api/auth/signin/request',
     {
       config: {
-        rateLimit: {
-          max: 5,
-          timeWindow: '1 minute',
-          keyGenerator: (r: FastifyRequest) => clientIp(r),
-        },
+        rateLimit: { max: 5, timeWindow: '1 minute' },
       },
     },
     async (req, reply) => {
@@ -824,10 +832,10 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const label = parsed.data.label ?? parsed.data.clientType.replace('surface-', '');
-      const ip = clientIp(req);
+      const ip = req.peer.address;
       const context: SignInContext = {
         requestedAt: now(),
-        ...(await deps.networks.judge(ip)),
+        ...(await deps.networks.judge(req.peer)),
       };
       let created;
       let superseded: string[];

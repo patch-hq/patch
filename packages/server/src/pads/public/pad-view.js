@@ -17,8 +17,9 @@
 
   /**
    * o: { stage, sizer, wrap, frame, device, screen(), onLayout(), toast(msg) }
-   * Returns the view: { scale, zoom, device, layout, setZoom, bindGestures, scrollBy }.
-   * `scale` is screen pixels per design pixel.
+   * Returns the view. `scale` is screen pixels per design pixel. The design is in an opaque
+   * origin, so what the view needs from it (whether it scrolls as a page, a pinch made inside
+   * it) arrives through `newDocument`, `pageScrolls` and `frameGesture` (see frame-link.js).
    */
   function create(o) {
     var stage = o.stage,
@@ -32,14 +33,20 @@
       layout: layout,
       setZoom: setZoom,
       bindGestures: bindGestures,
-      scrollBy: scrollBy,
+      scrollStage: scrollStage,
+      newDocument: function () {
+        page = false;
+        layout();
+      },
+      pageScrolls: function () {
+        if (page) return;
+        page = true;
+        layout();
+      },
+      frameGesture: frameGesture,
     };
     var zoomScreen = null,
       page = false; // the document scrolls as a page; once seen, it stays one until the screen or file changes
-    frame.addEventListener('load', function () {
-      page = false;
-      layout();
-    });
 
     function layout() {
       var screen = o.screen(),
@@ -58,10 +65,7 @@
       var fit = avail > 0 ? Math.min(1, avail / w) : 1;
       var gap = 2 * (parseFloat(getComputedStyle(sizer).marginTop) || 0);
       var h = Math.max(0, stage.clientHeight - gap) / fit;
-      // A sandboxed design (the shared view) can't be read, so it can't be told apart from a page.
-      var d = frame.contentDocument;
-      var capped = view.device === 'desktop' && !page && d !== null;
-      if (capped) h = Math.min(h, w);
+      if (view.device === 'desktop' && !page) h = Math.min(h, w);
       view.scale = fit * view.zoom;
       wrap.style.width = w + 'px';
       wrap.style.height = h + 'px';
@@ -69,10 +73,6 @@
       sizer.style.width = w * view.scale + 'px';
       sizer.style.height = h * view.scale + 'px';
       wrap.dataset.scale = String(view.scale);
-      if (capped && d.documentElement.scrollHeight > d.documentElement.clientHeight + 1) {
-        page = true;
-        return layout();
-      }
       if (o.onLayout) o.onLayout();
     }
     new ResizeObserver(layout).observe(stage);
@@ -101,26 +101,36 @@
       if (changed && o.toast) o.toast(Math.round(z * 100) + '%');
     }
 
-    // Pinch (two touches) and Ctrl/Cmd-wheel zoom, whatever is under the fingers. `toPage` maps
-    // a point in `target`'s own coordinates to the page's (the frame's document needs it).
-    function bindGestures(target, toPage) {
-      var page =
-        toPage ||
-        function (x, y) {
-          return { x: x, y: y };
-        };
-      var pinch = null;
+    // Pinch (two touches) and Ctrl/Cmd-wheel zoom, whatever is under the fingers. A pinch is
+    // { x, y, d }: the midpoint in page coordinates and the distance between the fingers.
+    var pinch = null;
+    function pinchStart(p) {
+      pinch = { d0: p.d, z0: view.zoom, zooming: false, at: contentAt(p.x, p.y) };
+    }
+    function pinchMove(p) {
+      var ratio = p.d / pinch.d0;
+      // Two fingers sliding together pan the zoomed screen. Their spacing drifts a little
+      // while they slide, so it only counts as a zoom once it clearly changes.
+      if (Math.abs(ratio - 1) > 0.12) pinch.zooming = true;
+      setZoom(pinch.zooming ? pinch.z0 * ratio : pinch.z0, p.x, p.y, pinch.at);
+    }
+    function wheelZoom(x, y, deltaY) {
+      setZoom(view.zoom * Math.exp(-deltaY * 0.01), x, y);
+    }
+    function bindGestures(target) {
       function pair(e) {
-        var a = page(e.touches[0].clientX, e.touches[0].clientY),
-          b = page(e.touches[1].clientX, e.touches[1].clientY);
-        return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        var a = e.touches[0],
+          b = e.touches[1];
+        return {
+          d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+          x: (a.clientX + b.clientX) / 2,
+          y: (a.clientY + b.clientY) / 2,
+        };
       }
       target.addEventListener(
         'touchstart',
         function (e) {
-          if (e.touches.length !== 2) return;
-          var p = pair(e);
-          pinch = { d0: p.d, z0: view.zoom, zooming: false, at: contentAt(p.x, p.y) };
+          if (e.touches.length === 2) pinchStart(pair(e));
         },
         { passive: true },
       );
@@ -129,12 +139,7 @@
         function (e) {
           if (!pinch || e.touches.length !== 2) return;
           e.preventDefault();
-          var p = pair(e),
-            ratio = p.d / pinch.d0;
-          // Two fingers sliding together pan the zoomed screen. Their spacing drifts a little
-          // while they slide, so it only counts as a zoom once it clearly changes.
-          if (Math.abs(ratio - 1) > 0.12) pinch.zooming = true;
-          setZoom(pinch.zooming ? pinch.z0 * ratio : pinch.z0, p.x, p.y, pinch.at);
+          pinchMove(pair(e));
         },
         { passive: false },
       );
@@ -148,52 +153,30 @@
         function (e) {
           if (!e.ctrlKey && !e.metaKey) return;
           e.preventDefault();
-          var p = page(e.clientX, e.clientY);
-          setZoom(view.zoom * Math.exp(-e.deltaY * 0.01), p.x, p.y);
+          wheelZoom(e.clientX, e.clientY, e.deltaY);
         },
         { passive: false },
       );
     }
+    // The same gestures made inside the design, reported by its frame half in the design's
+    // own pixels: { kind, x, y, d } where d is the finger distance or the wheel's deltaY.
+    function frameGesture(g) {
+      var r = frame.getBoundingClientRect();
+      var x = r.left + g.x * view.scale,
+        y = r.top + g.y * view.scale;
+      if (g.kind === 'wheel') wheelZoom(x, y, g.d);
+      else if (g.kind === 'pinch-start') pinchStart({ x: x, y: y, d: g.d * view.scale || 1 });
+      else if (pinch) pinchMove({ x: x, y: y, d: g.d * view.scale || 1 });
+    }
 
-    // Scroll `node` by (dx, dy) input pixels, and the stage by whatever it could not take, as a
-    // browser chains a scroll. `perPx` is design pixels per input pixel: a wheel turn moves the
-    // design by its own pixels (1), a dragging finger moves it with the finger (1 / scale).
-    function scrollBy(node, dx, dy, perPx) {
-      var x = node.scrollLeft,
-        y = node.scrollTop;
-      node.scrollBy({ left: dx * perPx, top: dy * perPx, behavior: 'instant' });
-      stage.scrollLeft += dx - (node.scrollLeft - x) / perPx;
-      stage.scrollTop += dy - (node.scrollTop - y) / perPx;
+    // What the design could not take of a scroll, in input pixels: the stage scrolls on.
+    function scrollStage(dx, dy) {
+      stage.scrollLeft += dx;
+      stage.scrollTop += dy;
     }
 
     return view;
   }
 
-  // Designs that clip what a person needs to reach are let scroll: a wide table inside a card
-  // that clips (overflow:hidden) would leave its right-hand columns unreachable, and a body that
-  // clips (a full-screen layout) would leave a taller screen with no way to read it.
-  function unclip(d) {
-    var w = d.defaultView,
-      root = d.documentElement;
-    if (!d.body) return;
-    var clipped = function (v) {
-      return v === 'hidden' || v === 'clip';
-    };
-    Array.prototype.forEach.call(d.querySelectorAll('table'), function (t) {
-      for (var n = t.parentElement; n && n !== d.body && n !== root; n = n.parentElement) {
-        if (clipped(w.getComputedStyle(n).overflowX) && n.scrollWidth > n.clientWidth + 1)
-          n.style.overflowX = 'auto';
-      }
-    });
-    var body = clipped(w.getComputedStyle(d.body).overflowY);
-    if (
-      (body || clipped(w.getComputedStyle(root).overflowY)) &&
-      root.scrollHeight > root.clientHeight + 1
-    ) {
-      root.style.overflowY = 'auto';
-      if (body) d.body.style.overflowY = 'visible';
-    }
-  }
-
-  window.PadView = { create: create, unclip: unclip };
+  window.PadView = { create: create };
 })();

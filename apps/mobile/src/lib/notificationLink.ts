@@ -39,11 +39,10 @@ type NotificationAction =
   /** A host whose update is stuck (spec/09 § A host's update is stuck): that host's page. */
   | { type: 'host'; hostId: string }
   /**
-   * A release that needs a new APK (spec/11 § Mobile updates): install it in
-   * place from `url` — the release's own copy, named in the push — when there
-   * is one; otherwise the Updates page, which reads the published build.
+   * A release that needs a new APK (spec/11 § Mobile updates): the Updates
+   * page, which gets the build from the server. A push never supplies the download.
    */
-  | { type: 'install'; url?: string; version?: string }
+  | { type: 'install' }
   /** A report (spec/09 § `patch_report`): the report screen, whatever the switches. */
   | { type: 'report'; reportId: string };
 
@@ -177,12 +176,7 @@ export function resolveNotificationAction(
   // at the root, so the tap only brings the app forward over wherever it was.
   if (data['kind'] === 'signin-request') return { action: null };
   if (data['kind'] === 'sign-in') return { action: { type: 'settings' } };
-  if (data['kind'] === 'app-update') {
-    const url = data['deepLink'];
-    if (typeof url !== 'string' || url.length === 0) return { action: { type: 'install' } };
-    const version = /patch-([^/]+)\.apk$/.exec(url)?.[1];
-    return { action: { type: 'install', url, ...(version ? { version } : {}) } };
-  }
+  if (data['kind'] === 'app-update') return { action: { type: 'install' } };
   if (data['kind'] === 'report') {
     const reportId = data['reportId'];
     // A report push without its id still came from a chat: open that.

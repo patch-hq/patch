@@ -241,6 +241,19 @@ download, so the target cannot be built. Requirements on the result:
 - It reports its version, which drives the stale-host indicator in Settings →
   Hosts and the host's self-update against the server's manifest.
 
+A host sends its key to whatever answers at its server's address and then does
+what it is told, so the address is `https://` (or `wss://`), or plain `http://`
+on the host's own machine (`127.0.0.0/8`, `::1`, `localhost`, which is also what
+a relayed host dials). Any other plain address is refused: the install script
+and the installer print why and exit 78 without contacting it, and a host that
+already has one stays up but does not connect, saying so in its log and in
+`patch host status` (`serverRefused`). The rule covers every address the host
+dials for its server, including a relay named by `server.endpoint`. To allow a
+plain address on a network you trust, set `PATCH_ALLOW_PLAIN_HTTP_SERVER=1` in
+the host's own environment by running the installer with it set
+(`PATCH_ALLOW_PLAIN_HTTP_SERVER=1 ./install`), which writes it into the service
+unit. Nothing the server sends can set it.
+
 The command that adds a machine is `curl -fsSL <install.sh> | sh -s -- --join <code>`
 (`10-auth.md` § Host registration). The server is its only source. With a
 public address, `<install.sh>` is the server's own `/api/daemon/install.sh` and
@@ -570,12 +583,14 @@ stable code.
   Updates → "Restart to update".
 - A new APK. `android-latest.json` carries the APK's `runtimeVersion`. When it
   differs from the last one announced, the server sends the phone one silent
-  push (`kind: 'app-update'`, never held back by presence), linking the APK on
-  the release; it records what it announced on disk, since it restarts itself
-  to install the release that carries the news. A tap downloads the APK inside
-  the app and opens Android's installer (`expo-intent-launcher`,
-  `REQUEST_INSTALL_PACKAGES`); Android asks the user to confirm, as it does for
-  anything installed outside a store. The chat list shows an
+  push (`kind: 'app-update'`, never held back by presence); it records what it
+  announced on disk, since it restarts itself to install the release that
+  carries the news. A tap opens Settings → Updates and nothing else: the phone
+  never downloads from an address a push carries, and Updates gets the build
+  from the server. Install there downloads the APK inside the app and opens
+  Android's installer (`expo-intent-launcher`, `REQUEST_INSTALL_PACKAGES`);
+  Android asks the user to confirm, as it does for anything installed outside
+  a store. The chat list shows an
   "Install Patch <version>" banner, and Settings → Updates an Install row,
   whenever the published APK is newer and on another runtime.
 - Downloaded ahead of time. As soon as the app reads a published APK that needs

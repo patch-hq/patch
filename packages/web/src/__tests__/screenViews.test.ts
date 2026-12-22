@@ -52,7 +52,7 @@ describe('callView', () => {
     });
     expect(v.root.querySelector('.top .nm')?.textContent).toBe('Patch · Manager · Reconnecting…');
     expect(v.root.querySelector('.top .cs')).toBeNull();
-    expect(v.root.querySelector('.dock button')?.textContent).toBe('Unmute');
+    expect(v.root.querySelector('.dock button')?.getAttribute('aria-label')).toBe('Unmute');
   });
   it('writes minutes and seconds', () => {
     expect(formatClock(65_000)).toBe('01:05');
@@ -74,7 +74,7 @@ describe('chatView', () => {
   };
   const press = (root: HTMLElement, name: string): void =>
     ([...root.querySelectorAll('.acts button')] as HTMLButtonElement[])
-      .find((b) => b.textContent === name)!
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name)!
       .click();
 
   it('offers a call, a one-way call and Dictate when idle', () => {

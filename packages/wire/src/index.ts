@@ -44,6 +44,8 @@ export interface HealthzResponse {
    * `maxMs` is why calls start late and links drop.
    */
   loopLag: LoopLagSummary;
+  /** A host's `/healthz` only: why it is not dialling its server, when it refuses the address it was given. */
+  serverRefused?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -540,3 +542,4 @@ export * from './natural-cron.js';
 export * from './prompts-page.js';
 export * from './chat-summary.js';
 export * from './pads.js';
+export * from './content-sandbox.js';

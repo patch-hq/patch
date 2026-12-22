@@ -49,14 +49,14 @@ it('the previous release’s update runs this installer to completion and comple
   writeDaemonKey(patchHome, 'key');
   writeFileSync(
     join(patchHome, 'machine.json'),
-    JSON.stringify({ serverUrl: 'http://s', internalToken: 'tok', hostName: 'h' }),
+    JSON.stringify({ serverUrl: 'https://s', internalToken: 'tok', hostName: 'h' }),
   );
 
   const defs: ServiceDefinition[] = [];
   const ctx: InstallerContext = {
     artifactDir: artifact,
     env: { HOME: home, PATH: '/usr/bin:/bin' },
-    argv: ['--non-interactive', '--server', 'http://s'],
+    argv: ['--non-interactive', '--server', 'https://s'],
     io: { out: () => undefined, err: () => undefined },
     platform: 'linux',
     arch: 'x64',
@@ -86,5 +86,5 @@ it('the previous release’s update runs this installer to completion and comple
   // The settings it carried are still the host's; the secret an older release stored is dropped.
   expect(defs[0]?.secretEnv).not.toHaveProperty('PATCH_INTERNAL_TOKEN');
   expect(readFileSync(join(patchHome, 'machine.json'), 'utf8')).not.toContain('tok');
-  expect(defs[0]?.env['PATCH_SERVER_URL']).toBe('http://s');
+  expect(defs[0]?.env['PATCH_SERVER_URL']).toBe('https://s');
 });

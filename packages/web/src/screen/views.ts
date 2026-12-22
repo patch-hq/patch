@@ -16,6 +16,7 @@ import {
   type ThreadItem,
 } from './chats.js';
 import { formatDuration, relativeTime, type ChatRow } from '@patch/client';
+import { icon, type IconName } from './icons.js';
 import { drawMessage } from './richText.js';
 
 export interface View {
@@ -39,6 +40,26 @@ export function button(className: string, text: string, onClick: () => void): HT
   const b = el('button', className, text);
   b.type = 'button';
   b.addEventListener('click', onClick);
+  return b;
+}
+
+/** A button that is only its icon; `name` is what it is called to a screen reader. */
+export function iconButton(
+  className: string,
+  ic: IconName,
+  name: string,
+  onClick: () => void,
+): HTMLButtonElement {
+  const b = button(`${className} io`, '', onClick);
+  b.setAttribute('aria-label', name);
+  b.append(icon(ic));
+  return b;
+}
+
+/** A button with its icon ahead of its word, for an action an icon alone would leave unclear. */
+function labelled(className: string, ic: IconName, text: string, onClick: () => void): HTMLElement {
+  const b = button(className, '', onClick);
+  b.append(icon(ic), el('span', undefined, text));
   return b;
 }
 
@@ -102,7 +123,7 @@ export function idleView(p: IdleProps): View {
   }
   if (p.interactive) {
     const dock = el('div', 'call-dock');
-    dock.append(button('btn quiet', 'Call Patch', p.callPatch));
+    dock.append(labelled('btn quiet', 'call', 'Patch', p.callPatch));
     root.append(dock, edgeTab(p.count, p.openChats));
   }
   return {
@@ -156,7 +177,10 @@ export function callView(p: CallProps): View {
     tx.append(turn);
   }
   const dock = el('div', 'dock');
-  dock.append(button('btn', p.muted ? 'Unmute' : 'Mute', p.mute), button('btn end', 'End', p.end));
+  dock.append(
+    iconButton('btn', p.muted ? 'micOff' : 'mic', p.muted ? 'Unmute' : 'Mute', p.mute),
+    iconButton('btn end', 'call', 'End', p.end),
+  );
   root.append(top, tx, dock);
   return {
     root,
@@ -182,8 +206,8 @@ export interface ChatsProps {
 export function chatsView(p: ChatsProps): View {
   const root = fill('');
   const hd = el('div', 'hd');
-  hd.append(button('back', p.homeName, p.home), el('h1', undefined, 'Chats'));
-  if (p.callPatch) hd.append(button('btn quiet', 'Call Patch', p.callPatch));
+  hd.append(iconButton('back', 'back', p.homeName, p.home), el('h1', undefined, 'Chats'));
+  if (p.callPatch) hd.append(labelled('btn quiet', 'call', 'Patch', p.callPatch));
   const list = el('div', 'lst2 two');
   const { waiting, working, idle } = p.chats;
   if (waiting.length + working.length + idle.length === 0) {
@@ -302,7 +326,7 @@ export function chatView(first: ChatProps): ChatView {
   const hd = el('div', 'hd');
   const wrap = el('div', 'thread');
   const msgs = el('div', 'msgs');
-  const latest = button('btn latest', 'Latest', () => {
+  const latest = iconButton('btn latest', 'down', 'Latest', () => {
     follow = true;
     settle();
   });
@@ -375,10 +399,10 @@ export function chatView(first: ChatProps): ChatView {
     if (is === headIs) return;
     headIs = is;
     hd.replaceChildren(
-      button('back', 'Chats', () => p.back()),
+      iconButton('back', 'back', 'Chats', () => p.back()),
       el('h1', undefined, chatTitle(p.row)),
-      chip(p.row),
     );
+    if (stateOf(p.row) === 'working') hd.append(chip(p.row));
     if (p.page !== null) hd.append(button('btn page', p.page, () => p.toPage()));
   };
 
@@ -400,9 +424,9 @@ export function chatView(first: ChatProps): ChatView {
       if (f.kind === 'idle') {
         foot.replaceChildren(acts);
         acts.append(
-          button('btn pri', 'Call', f.call),
-          button('btn tint', 'One-way call', f.oneWay),
-          button('btn tint', 'Dictate', f.dictate),
+          labelled('btn pri', 'call', 'Call', f.call),
+          labelled('btn tint', 'read', 'One-way call', f.oneWay),
+          labelled('btn tint', 'mic', 'Dictate', f.dictate),
         );
       } else {
         const box = el('div', 'dict');
@@ -425,13 +449,13 @@ export function chatView(first: ChatProps): ChatView {
         words = el('div', 'w');
         box.append(tp, words);
         if (f.kind === 'dictating') {
-          const send = button('btn pri', 'Send', () => f.send());
+          const send = iconButton('btn pri', 'send', 'Send', () => f.send());
           send.disabled = f.status !== 'listening';
-          acts.append(button('btn', 'Cancel', f.cancel), send);
+          acts.append(iconButton('btn', 'close', 'Cancel', f.cancel), send);
         } else {
           acts.append(
-            button('btn', f.muted ? 'Unmute' : 'Mute', f.mute),
-            button('btn end', 'End', f.end),
+            iconButton('btn', f.muted ? 'micOff' : 'mic', f.muted ? 'Unmute' : 'Mute', f.mute),
+            iconButton('btn end', 'call', 'End', f.end),
           );
         }
         foot.replaceChildren(box, acts);
@@ -530,14 +554,14 @@ export function pageView(p: PageProps): View {
   for (const t of p.tabs) {
     const tab = el('div', t.on ? 'tab on' : 'tab');
     tab.append(document.createTextNode(t.title));
-    tab.append(button('x', '×', () => p.dismissPage(t.id)));
+    tab.append(iconButton('x', 'close', `Close ${t.title}`, () => p.dismissPage(t.id)));
     tab.addEventListener('click', (e) => {
       if (!(e.target as HTMLElement).closest('button')) p.select(t.id);
     });
     tabs.append(tab);
   }
   if (p.interactive && p.callPatch) {
-    tabs.append(el('span', 'sp'), button('btn quiet', 'Call Patch', p.callPatch));
+    tabs.append(el('span', 'sp'), labelled('btn quiet', 'call', 'Patch', p.callPatch));
   }
   root.append(tabs);
   if (p.cards.length > 0) {
@@ -569,7 +593,7 @@ export interface TimerProps {
 export function timerView(p: TimerProps): View {
   const t = p.timer;
   const root = fill('tm-a');
-  if (p.back) root.append(button('back tm-back', 'Back', p.back));
+  if (p.back) root.append(iconButton('back tm-back', 'back', 'Back', p.back));
   root.append(el('div', 'tl', timerName(t)));
   const rg = el('div', 'rg');
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -600,10 +624,15 @@ export function timerView(p: TimerProps): View {
   if (t.kind === 'timer') {
     row.append(
       button('btn', '+1 min', p.plus),
-      button('btn', t.state === 'paused' ? 'Resume' : 'Pause', p.pause),
+      iconButton(
+        'btn',
+        t.state === 'paused' ? 'play' : 'pause',
+        t.state === 'paused' ? 'Resume' : 'Pause',
+        p.pause,
+      ),
     );
   }
-  row.append(button('btn quiet', 'Cancel', p.cancel));
+  row.append(iconButton('btn quiet', 'close', 'Cancel', p.cancel));
   root.append(rg, row);
   if (p.interactive && !p.back) root.append(edgeTab(p.count, p.openChats));
   return {
@@ -621,24 +650,19 @@ export interface AlarmProps {
   timer: ScreenTimer;
   stop(): void;
   snooze(): void;
-  snoozeLabel: string;
+  /** How long a snooze is, in words. */
+  snoozeFor: string;
 }
 
 export function alarmView(p: AlarmProps): View {
   const root = fill('al al-c');
   const pulse = el('div', 'pulse');
-  const bell = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  bell.setAttribute('viewBox', '0 0 24 24');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute(
-    'd',
-    'M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0',
-  );
-  bell.append(path);
-  pulse.append(bell);
+  pulse.append(icon('bell'));
   const l = el('div', 'l', p.timer.kind === 'alarm' ? 'Alarm' : 'Timer done');
   const row = el('div', 'row');
-  row.append(button('btn', p.snoozeLabel, p.snooze), button('btn pri', 'Stop', p.stop));
+  const later = labelled('btn', 'snooze', p.snoozeFor, p.snooze);
+  later.setAttribute('aria-label', `Snooze ${p.snoozeFor}`);
+  row.append(later, button('btn pri', 'Stop', p.stop));
   root.append(pulse, el('div', 'w', timerName(p.timer)), l, row);
   return { root };
 }
