@@ -411,7 +411,7 @@ describe('Hidden', () => {
     openSheet(r);
     actSync(() => findHost(r.root, byTestId('status-hidden-show')).props.onPress());
     await actAsync(async () => {});
-    expect(outbox.list()[0]?.failure?.message).toBe('host offline');
+    expect(outbox.list()[0]?.failure?.detail).toContain('host offline');
     expect(useUiStore.getState().errors).toEqual([]);
   });
 

@@ -882,7 +882,7 @@ describe('NewChat — the first send creates the chat', () => {
     typeText(r, 'a long first message');
     await send(r);
     await vi.waitFor(() =>
-      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.message).toBe(
+      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.detail).toContain(
         'folder_not_found',
       ),
     );
@@ -1271,7 +1271,7 @@ describe('NewChat — header call buttons', () => {
     const r = await renderReady();
     await press(r, 'new-chat-call');
     await vi.waitFor(() =>
-      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.message).toBe('boom'),
+      expect(outbox.list().find((e) => e.kind === 'change')?.failure?.detail).toContain('boom'),
     );
     expect(useUiStore.getState().errors).toEqual([]);
   });

@@ -10,6 +10,8 @@ import {
   chatInputEvent,
   expiresAt,
   isExpired,
+  Refused,
+  TryLater,
   laneOf,
   statsOf,
   type ChangeEntry,
@@ -79,6 +81,8 @@ export class Outbox {
   /** The one entry per lane that has been handed over and awaits its ack or answer. */
   private readonly inFlight = new Map<string, string>();
   private readonly preparing = new Set<string>();
+  /** Changes the server could not take yet: held, with nothing sent, until `reconnected` says the link or their host changed. */
+  private readonly parked = new Set<string>();
   private readonly listeners = new Set<(change: OutboxChange) => void>();
   private readonly changesWaiting: ChangeEntry[] = [];
   private changesActive = 0;
@@ -138,6 +142,7 @@ export class Outbox {
     const lane = laneOf(entry);
     const entries = this.lanes.get(lane);
     entries?.delete(entry.localId);
+    this.parked.delete(mapKey(lane, entry.localId));
     if (entries?.size === 0) this.lanes.delete(lane);
   }
 
@@ -232,6 +237,12 @@ export class Outbox {
 
   /** The link is back: send each lane's head turn again, or only the lanes `only` accepts. The host dedups on localId. */
   reconnected(only?: (lane: string) => boolean): void {
+    for (const key of [...this.parked]) {
+      const [lane] = key.split('\0') as [string];
+      if (only && !only(lane)) continue;
+      this.parked.delete(key);
+      this.pump(lane);
+    }
     for (const [lane, localId] of [...this.inFlight]) {
       if (only && !only(lane)) continue;
       const entry = this.get(lane, localId);
@@ -317,7 +328,12 @@ export class Outbox {
       if (failed) throw failed.reason;
     } catch (err) {
       this.preparing.delete(key);
-      this.fail(entry, 'upload', (err as Error).message);
+      this.fail(
+        entry,
+        'upload',
+        (err as Error).message,
+        err instanceof Refused ? err.detail : undefined,
+      );
       return;
     }
     this.preparing.delete(key);
@@ -329,6 +345,8 @@ export class Outbox {
     if (this.inFlight.has(lane)) return;
     const head = this.headOf(lane);
     if (!head || head.failure || !isReady(head)) return;
+    if (this.parked.has(mapKey(lane, head.localId)) && !isExpired(head, this.now())) return;
+    this.parked.delete(mapKey(lane, head.localId));
     if (isExpired(head, this.now())) {
       this.markFailed(head, 'send', NOT_SENT_IN_AN_HOUR);
       return;
@@ -365,31 +383,51 @@ export class Outbox {
     this.ports.sendChange(entry, hold.signal).then(
       () => this.finishChange(entry, timer, null),
       (err: Error) =>
-        this.finishChange(entry, timer, hold.signal.aborted ? NOT_SENT_IN_AN_HOUR : err.message),
+        this.finishChange(
+          entry,
+          timer,
+          hold.signal.aborted ? new Refused(NOT_SENT_IN_AN_HOUR) : err,
+        ),
     );
   }
 
   private finishChange(
     entry: ChangeEntry,
     timer: ReturnType<typeof setTimeout>,
-    failure: string | null,
+    failure: Error | null,
   ): void {
     clearTimeout(timer);
     this.changesActive -= 1;
     if (this.get(entry.lane, entry.localId) === entry) {
       if (failure === null) this.settle(entry, true);
-      else this.fail(entry, 'send', failure);
+      else if (failure instanceof TryLater) this.park(entry);
+      else
+        this.fail(
+          entry,
+          'send',
+          failure.message,
+          failure instanceof Refused ? failure.detail : undefined,
+        );
     }
     const next = this.changesWaiting.shift();
     if (next) this.sendChange(next);
+  }
+
+  /** Not refused, only not taken: it waits, with its hour still running, for the next `reconnected`. */
+  private park(entry: ChangeEntry): void {
+    entry.attempts = 0;
+    this.parked.add(mapKey(entry.lane, entry.localId));
+    if (this.inFlight.get(entry.lane) === entry.localId) this.inFlight.delete(entry.lane);
+    this.emit({ type: 'upsert', entry });
   }
 
   private markFailed(
     entry: QueueEntry,
     stage: NonNullable<QueueEntry['failure']>['stage'],
     message: string,
+    detail?: string,
   ): void {
-    entry.failure = { stage, message };
+    entry.failure = { stage, message, ...(detail !== undefined ? { detail } : {}) };
     if (this.inFlight.get(laneOf(entry)) === entry.localId) this.inFlight.delete(laneOf(entry));
     this.emit({ type: 'failed', entry });
     void this.persist(entry);
@@ -399,8 +437,9 @@ export class Outbox {
     entry: QueueEntry,
     stage: NonNullable<QueueEntry['failure']>['stage'],
     message: string,
+    detail?: string,
   ): void {
-    this.markFailed(entry, stage, message);
+    this.markFailed(entry, stage, message, detail);
     this.pump(laneOf(entry));
   }
 

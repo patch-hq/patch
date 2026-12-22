@@ -13,6 +13,7 @@ export function RowChangeNote({
   note: ChangeNote;
 }): React.ReactElement {
   const colors = useTheme();
+  const [showDetails, setShowDetails] = React.useState(false);
   const linkDown = useLinkDown();
   const written =
     note.text === null ? null : (
@@ -49,7 +50,22 @@ export function RowChangeNote({
       >
         {note.reason === null ? 'Not sent' : `Not sent: ${note.reason}`}
       </Text>
+      {note.detail !== null && showDetails ? (
+        <Text testID={`row-details-${chatId}`} style={{ ...typography.meta, color: colors.ink3 }}>
+          {note.detail}
+        </Text>
+      ) : null}
       <View style={{ flexDirection: 'row', gap: space.md }}>
+        {note.detail !== null ? (
+          <Pressable
+            testID={`row-details-toggle-${chatId}`}
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={() => setShowDetails((v) => !v)}
+          >
+            <Text style={{ ...action, fontWeight: '400' }}>Details</Text>
+          </Pressable>
+        ) : null}
         <Pressable
           testID={`row-send-again-${chatId}`}
           accessibilityRole="button"

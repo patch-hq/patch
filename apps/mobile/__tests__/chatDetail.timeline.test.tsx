@@ -604,13 +604,20 @@ describe('delivery status (spec/12 § Guaranteed input delivery)', () => {
     expect(hasText(r.root, 'Waiting')).toBe(true);
   });
 
-  it('shows Not sent with its reason when the outbox refused it; Send again retries', () => {
+  it('shows Not sent with its reason when the outbox refused it; Send again retries', async () => {
     useChatStore.getState().addLocalMessage('c1', 'hi', 'L1');
     vi.spyOn(outbox, 'turn').mockReturnValue({
-      failure: { stage: 'send', message: 'too long' },
+      failure: { stage: 'send', message: 'too long', detail: 'raw_code: server words' },
     } as never);
     const r = renderRN(<ChatDetailScreen />);
     expect(hasText(findHost(r.root, byTestId('delivery-not-sent')), 'Not sent: too long')).toBe(
+      true,
+    );
+    expect(() => findHost(r.root, byTestId('delivery-details'))).toThrow();
+    await actAsync(async () =>
+      findHost(r.root, byTestId('delivery-details-toggle')).props.onPress(),
+    );
+    expect(hasText(findHost(r.root, byTestId('delivery-details')), 'raw_code: server words')).toBe(
       true,
     );
     const retrySpy = vi.spyOn(outbox, 'retry').mockImplementation(() => {});

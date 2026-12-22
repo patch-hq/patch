@@ -338,7 +338,7 @@ describe('the Snooze sheet', () => {
     const r = open({ kind: 'chat', chatId: 'c' });
     press(r, 'snooze-sheet-preset-1-hour');
     await actAsync(flushMicrotasks);
-    expect(outbox.list()[0]?.failure?.message).toBe('refused');
+    expect(outbox.list()[0]?.failure?.detail).toContain('refused');
     expect(useUiStore.getState().errors.some((e) => toastText(e).includes('Snooze failed'))).toBe(
       false,
     );

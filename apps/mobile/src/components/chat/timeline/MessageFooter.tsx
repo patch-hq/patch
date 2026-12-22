@@ -3,7 +3,7 @@ import { isLogged } from '@patch/wire/rows';
 import { Clock, CloudOff, X } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
 import { WAITING_BUBBLE_TEXT } from '@patch/wire';
-import { notSentReason } from '@patch/outbox';
+import { notSentDetail, notSentReason } from '@patch/outbox';
 import {
   type ChatEventEntry,
   discardChange,
@@ -140,6 +140,8 @@ function Unsent({
   useQueueStats();
   const turn = outbox.turn(chatId, localId);
   const reason = turn ? notSentReason(turn) : null;
+  const detail = turn ? notSentDetail(turn) : null;
+  const [showDetails, setShowDetails] = React.useState(false);
   const row = {
     alignSelf: 'flex-end',
     flexDirection: 'row',
@@ -153,6 +155,21 @@ function Unsent({
         <Text testID="delivery-not-sent" style={{ color: colors.red, fontSize: textMin }}>
           {`Not sent: ${reason}`}
         </Text>
+        {detail !== null ? (
+          <Pressable
+            testID="delivery-details-toggle"
+            accessibilityRole="button"
+            onPress={() => setShowDetails((v) => !v)}
+            hitSlop={8}
+          >
+            <Text style={{ color: colors.red, fontSize: textMin }}>Details</Text>
+          </Pressable>
+        ) : null}
+        {detail !== null && showDetails ? (
+          <Text testID="delivery-details" style={{ color: colors.ink3, fontSize: textMin }}>
+            {detail}
+          </Text>
+        ) : null}
         <Pressable
           testID="delivery-retry"
           accessibilityRole="button"

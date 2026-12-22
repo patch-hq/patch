@@ -214,7 +214,7 @@ describe('snoozed', () => {
     openSheet(r);
     actSync(() => findHost(r.root, byTestId('status-snoozed-unsnooze')).props.onPress());
     await vi.waitFor(() => {
-      expect(outbox.list()[0]?.failure?.message).toBe('boom');
+      expect(outbox.list()[0]?.failure?.detail).toContain('boom');
     });
     expect(useUiStore.getState().errors).toEqual([]);
   });

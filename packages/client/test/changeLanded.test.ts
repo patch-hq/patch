@@ -56,12 +56,18 @@ describe('a change the server takes', () => {
     off();
   });
 
-  it('keeps any other refusal as not sent, with the server’s reason', async () => {
+  it('keeps any other refusal as not sent, with a plain reason', async () => {
     vi.spyOn(api, 'pinChat').mockRejectedValue(
       new ApiError(400, 'bad', { error: 'bad', message: 'cannot pin' }),
     );
     await submitChange('chat.pin', { chatId: 'c1', pinned: true });
-    await vi.waitFor(() => expect(outbox.list()[0]?.failure?.message).toBe('cannot pin'));
+    await vi.waitFor(() =>
+      expect(outbox.list()[0]?.failure).toEqual({
+        stage: 'send',
+        message: 'Host refused',
+        detail: 'bad: cannot pin',
+      }),
+    );
     expect(useChatStore.getState().chats['c1']).toBeDefined();
   });
 });
