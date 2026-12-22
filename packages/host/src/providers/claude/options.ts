@@ -20,7 +20,7 @@ import { AnswerTool, SdkRunOptions } from '../../sdkBackend.js';
 
 import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
-import { splitMcpConfig } from './mcpConfigFile.js';
+import { MCP_CONFIG_FILE, splitMcpConfig, tempMcpConfig } from './mcpConfigFile.js';
 import {
   buildCanUseTool,
   confineReadsHooks,
@@ -353,6 +353,8 @@ export async function claudeQueryOptions(
   const { env, mcpServers } = ctx.built;
   const answer = await answerToolOptions(opts.answerTool);
   const mcp = mcpServers === undefined ? undefined : splitMcpConfig(mcpServers);
+  const temp = mcp?.secret && !ctx.durable ? tempMcpConfig(mcp.secret) : undefined;
+  const mcpFile = mcp?.secret ? (temp?.file ?? ctx.durable!.keep(MCP_CONFIG_FILE, mcp.secret)) : '';
   return {
     cwd: opts.cwd,
     abortController: opts.abortController,
@@ -367,10 +369,10 @@ export async function claudeQueryOptions(
       : {}),
     ...SHARED_OPTS,
     ...hostOpts(opts, ctx.durable, undefined, (exit) => {
-      mcp?.remove();
+      temp?.remove();
       ctx.onExit(exit);
     }),
-    ...(mcp?.file !== undefined ? { extraArgs: { 'mcp-config': mcp.file } } : {}),
+    ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : {}),
     ...agentHooks(ctx.reloadSkills, ctx.sup, opts.confineReadsTo),
     ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
     ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),

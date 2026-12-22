@@ -12,22 +12,32 @@ const carriesValues = (server: object): boolean =>
   });
 
 /**
- * Splits `servers` into those safe on a command line and a `--mcp-config` file
- * for the rest, which claude merges with them. `remove` deletes the file, for
- * when the process that read it has ended. Patch's own server carries no secret.
+ * Splits `servers` into those safe on a command line and the text of a
+ * `--mcp-config` file for the rest, which claude merges with them. Patch's own
+ * server carries no secret.
  */
 export function splitMcpConfig<S extends object>(
   servers: Record<string, S>,
-): { inline: Record<string, S>; file: string | undefined; remove: () => void } {
+): { inline: Record<string, S>; secret: string | undefined } {
   const entries = Object.entries(servers);
   const secret = entries.filter(([name, s]) => name !== 'patch' && carriesValues(s));
-  if (secret.length === 0) return { inline: servers, file: undefined, remove: () => {} };
-  const dir = mkdtempSync(join(tmpdir(), 'patch-mcp-'));
-  const file = join(dir, 'servers.json');
-  writeFileSync(file, JSON.stringify({ mcpServers: Object.fromEntries(secret) }), { mode: 0o600 });
+  if (secret.length === 0) return { inline: servers, secret: undefined };
   return {
     inline: Object.fromEntries(entries.filter((e) => !secret.includes(e))),
-    file,
-    remove: () => rmSync(dir, { recursive: true, force: true }),
+    secret: JSON.stringify({ mcpServers: Object.fromEntries(secret) }),
   };
+}
+
+export const MCP_CONFIG_FILE = 'mcp-servers.json';
+
+/**
+ * A private file for a claude that ends with this host. `remove` deletes it, for
+ * when that process has ended. A durable turn's file goes in its runner's
+ * directory instead, which outlives a host restart and goes with the turn.
+ */
+export function tempMcpConfig(content: string): { file: string; remove: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'patch-mcp-'));
+  const file = join(dir, MCP_CONFIG_FILE);
+  writeFileSync(file, content, { mode: 0o600 });
+  return { file, remove: () => rmSync(dir, { recursive: true, force: true }) };
 }
