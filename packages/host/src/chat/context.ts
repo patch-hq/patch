@@ -87,7 +87,6 @@ export interface ChatContext {
   readonly delegates: Delegates;
   readonly envelopes: EnvelopeHandler;
   readonly contextCapture: ContextCapture;
-  readonly goalJudge: GoalJudgeInput;
   readonly goals: GoalRunner;
   readonly hostFacts: HostFacts;
   readonly lifecycle: ChatLifecycle;

@@ -303,7 +303,6 @@ export class Daemon implements ChatContext {
       logger: this.opts.logger.child({ component: 'agent-changes' }),
     });
     this.userEdits = new UserEdits({ chats: () => this.chatState.list() });
-    this.goalJudge = new GoalJudgeInput(this);
     this.snooze = new ChatSnooze(this);
     // What stops with an archived or deleted chat, once its turn has: the stop is what settles a
     // turn that might otherwise arm a timer, so the order here is the order that matters.

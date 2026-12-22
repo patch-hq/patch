@@ -65,7 +65,6 @@ import { skillRerunBlock } from '../../src/chat/prompt.js';
 import { handoffNote, managerFinishedNote } from '../../src/chat/specialThread.js';
 import { voiceConversationNote } from '../../src/chat/voiceBridge.js';
 import { sendBackNote } from '../../src/chat/branchGraph.js';
-import { backgroundText } from '../../src/chat/goalJudgeInput.js';
 import { documentEditedNote } from '../../src/hostFiles/userEdits.js';
 import { meetingContextNote } from '../../src/meeting.js';
 import {
