@@ -1,5 +1,5 @@
 // Host files (spec/02 § Files, spec/03 § Files): one request, one response,
-// whichever of the twelve ops it is. Every outcome — success or a typed refusal
+// whichever of the thirteen ops it is. Every outcome — success or a typed refusal
 // — goes back as exactly one `patch.host_files.response`.
 
 import { homedir } from 'node:os';
@@ -44,6 +44,8 @@ async function run(event: PatchHostFilesRequestEvent, deps: HostFilesDeps): Prom
       return ops.list(path);
     case 'read':
       return ops.read(path);
+    case 'raw':
+      return ops.readRaw(path);
     case 'tail':
       if (event.tailBytes === undefined) {
         throw new HostFileError('path_invalid', 'tail needs tailBytes');

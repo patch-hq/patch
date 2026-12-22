@@ -182,6 +182,19 @@ describe('read', () => {
     expect((await ask({ op: 'read' })).error?.code).toBe('path_invalid');
   });
 
+  it('sends the bytes of any file as base64, over the text cap, with the content version', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 255]);
+    writeFileSync(join(dir, 'pic.png'), bytes);
+    const res = await ask({ op: 'raw', path: join(dir, 'pic.png') });
+    expect(res).toMatchObject({
+      ok: true,
+      size: 6,
+      version: contentVersion(bytes),
+      dataBase64: bytes.toString('base64'),
+    });
+    expect((await ask({ op: 'raw', path: join(dir, 'none') })).error?.code).toBe('not_found');
+  });
+
   it('says permission_denied when the host user cannot read it', async () => {
     if (process.getuid?.() === 0) return; // root reads everything
     writeFileSync(join(dir, 'secret'), 'x');

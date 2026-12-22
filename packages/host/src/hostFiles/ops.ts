@@ -28,6 +28,7 @@ import {
   contentVersion,
   fsError,
   HOST_FILE_MAX_BYTES,
+  HOST_RAW_MAX_BYTES,
   HostFileError,
   isUtf8Text,
 } from './errors.js';
@@ -113,19 +114,16 @@ export async function list(path: string): Promise<Listing> {
 }
 
 /** Stat a path that must be an existing regular file within the size cap. */
-async function requireEditableFile(path: string): Promise<void> {
+async function requireFile(path: string, cap: number): Promise<void> {
   const info = await statOrThrow(path);
   if (!info.isFile()) throw new HostFileError('not_a_file', `not a file: ${path}`);
-  if (info.size > HOST_FILE_MAX_BYTES) {
-    throw new HostFileError(
-      'too_large',
-      `${path} is ${info.size} bytes; files up to ${HOST_FILE_MAX_BYTES} open`,
-    );
+  if (info.size > cap) {
+    throw new HostFileError('too_large', `${path} is ${info.size} bytes; files up to ${cap} open`);
   }
 }
 
 export async function read(path: string): Promise<FileRead> {
-  await requireEditableFile(path);
+  await requireFile(path, HOST_FILE_MAX_BYTES);
   let bytes: Buffer;
   try {
     bytes = await readFile(path);
@@ -141,6 +139,29 @@ export async function read(path: string): Promise<FileRead> {
   };
 }
 
+export interface FileRaw {
+  path: string;
+  size: number;
+  version: string;
+  dataBase64: string;
+}
+
+export async function readRaw(path: string): Promise<FileRaw> {
+  await requireFile(path, HOST_RAW_MAX_BYTES);
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(path);
+  } catch (err) {
+    throw fsError(err, path);
+  }
+  return {
+    path,
+    size: bytes.length,
+    version: contentVersion(bytes),
+    dataBase64: bytes.toString('base64'),
+  };
+}
+
 export async function write(
   path: string,
   content: string,
@@ -149,7 +170,7 @@ export async function write(
   if (Buffer.byteLength(content, 'utf8') > HOST_FILE_MAX_BYTES) {
     throw new HostFileError('too_large', `content is over ${HOST_FILE_MAX_BYTES} bytes`);
   }
-  await requireEditableFile(path);
+  await requireFile(path, HOST_FILE_MAX_BYTES);
   // Write to what the path REALLY is: renaming a temp file over a symlink would
   // replace the link with a plain file and leave its target unedited.
   let target: string;

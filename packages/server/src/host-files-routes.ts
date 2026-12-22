@@ -6,6 +6,7 @@
 //   PUT  /api/hosts/:hostId/files/content             write {path, content, baseVersion}
 //   POST /api/hosts/:hostId/files/create|mkdir|delete {path}
 //   POST /api/hosts/:hostId/files/rename              {path, to}
+//   GET  /api/hosts/:hostId/files/raw?path=<abs>      the bytes of an image or PDF
 //   GET  /api/hosts/:hostId/files/head|status?path=<abs>
 //   GET  /api/hosts/:hostId/files/places|recent
 //   GET  /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
@@ -36,6 +37,20 @@ export interface HostFilesRoutesDeps {
 /** Long enough for a megabyte each way over a slow link; still bounded. */
 export const HOST_FILES_TIMEOUT_MS = 10_000;
 
+/** A raw read moves up to 25 MiB (base64) over the host link. */
+export const HOST_FILES_RAW_TIMEOUT_MS = 60_000;
+
+/** The types `raw` serves: previews only, never an executable or page the browser would run. */
+export const RAW_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  pdf: 'application/pdf',
+};
+
 /** A save's request body: up to 8 MiB of content, which JSON escaping can grow. */
 export const HOST_FILES_BODY_LIMIT = 16 * 1024 * 1024;
 
@@ -62,7 +77,12 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
 
 /** One host files round trip, for server code that needs a host's answer itself. */
 export interface HostFilesClient {
-  request(hostId: string, surfaceId: string, body: RequestBody): Promise<Response | 'timeout'>;
+  request(
+    hostId: string,
+    surfaceId: string,
+    body: RequestBody,
+    timeoutMs?: number,
+  ): Promise<Response | 'timeout'>;
 }
 
 export function registerHostFilesRoutes(
@@ -95,13 +115,14 @@ export function registerHostFilesRoutes(
     hostId: string,
     surfaceId: string,
     body: RequestBody,
+    timeoutMs = HOST_FILES_TIMEOUT_MS,
   ): Promise<Response | 'timeout'> {
     const requestId = deps.idGenerator();
     return new Promise<Response | 'timeout'>((resolve) => {
       const timeout = setTimeout(() => {
         pending.delete(requestId);
         resolve('timeout');
-      }, HOST_FILES_TIMEOUT_MS);
+      }, timeoutMs);
       pending.set(requestId, { resolve, timeout, hostId });
       deps.hostLink.sendTo(hostId, surfaceId, {
         type: 'patch.host_files.request',
@@ -124,6 +145,7 @@ export function registerHostFilesRoutes(
     reply: FastifyReply,
     auth: AuthedCaller,
     build: () => RequestBody | string,
+    timeoutMs?: number,
   ): Promise<Response | null> {
     const hostId = req.params.hostId;
     const unknownHost = checkRegisteredHost(deps.registry, hostId);
@@ -143,7 +165,7 @@ export function registerHostFilesRoutes(
       await reply.code(400).send({ error: 'path_invalid', message: body });
       return null;
     }
-    const result = await request(hostId, auth.surfaceId, body);
+    const result = await request(hostId, auth.surfaceId, body, timeoutMs);
     if (result === 'timeout') {
       await reply.code(504).send({ error: 'daemon_timeout' });
       return null;
@@ -180,6 +202,33 @@ export function registerHostFilesRoutes(
   pathRoute('read', '/api/hosts/:hostId/files/content');
   pathRoute('head', '/api/hosts/:hostId/files/head');
   pathRoute('status', '/api/hosts/:hostId/files/status');
+
+  app.get(
+    '/api/hosts/:hostId/files/raw',
+    authed<Query>(deps.registry, async (req, reply, auth) => {
+      const path = (req.query?.path ?? '').toString();
+      const type = RAW_CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
+      const res = await roundTrip(
+        req,
+        reply,
+        auth,
+        () => (path ? { op: 'raw', path } : 'path is required'),
+        HOST_FILES_RAW_TIMEOUT_MS,
+      );
+      if (!res) return reply;
+      if (type === undefined || res.dataBase64 === undefined) {
+        return reply.code(415).send({ error: 'binary', message: `${path} is not an image or PDF` });
+      }
+      return reply
+        .code(200)
+        .header('Content-Type', type)
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Security-Policy', 'sandbox')
+        .header('Cache-Control', 'private, no-cache')
+        .header('ETag', `"${res.version}"`)
+        .send(Buffer.from(res.dataBase64, 'base64'));
+    }),
+  );
 
   for (const op of ['places', 'recent'] as const) {
     app.get(

@@ -5,6 +5,9 @@ import type { WireEvent } from '@patch/wire';
 /** The biggest text file the service reads or writes; the content rides one JSON frame each way. */
 export const HOST_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
+/** The biggest file `raw` sends; bytes grow by a third as base64 on the host link. */
+export const HOST_RAW_MAX_BYTES = 25 * 1024 * 1024;
+
 export type HostFileErrorCode = NonNullable<
   Extract<WireEvent, { type: 'patch.host_files.response' }>['error']
 >['code'];
