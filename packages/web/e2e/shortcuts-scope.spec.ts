@@ -78,13 +78,13 @@ async function stubJobEditorApis(page: import('@playwright/test').Page): Promise
 }
 
 test.describe('chat-view chords do not fire outside a chat view', () => {
-  test('⌘J / ⌘1 / ⌘⇧A are no-ops on the Jobs list', async ({ page }) => {
+  test('⌘J / ⌘⇧M / ⌘⇧A are no-ops on the Jobs list', async ({ page }) => {
     await stubJobEditorApis(page);
     await page.goto('/app/dev-harness.html?route=/jobs');
     await expect(page.getByTestId('jobs-search')).toBeVisible();
 
     await page.keyboard.press(`${MOD}+j`);
-    await page.keyboard.press(`${MOD}+1`);
+    await page.keyboard.press(`${MOD}+Shift+m`);
     await page.keyboard.press(`${MOD}+Shift+a`);
 
     const fired = await calls(page);
@@ -114,9 +114,9 @@ test.describe('chat-view chords do not fire outside a chat view', () => {
     await expect(prompt).toBeVisible();
   });
 
-  test('⌘1 / ⌘⇧A are no-ops on Settings', async ({ page }) => {
+  test('⌘⇧M / ⌘⇧A are no-ops on Settings', async ({ page }) => {
     await page.goto('/app/dev-harness.html?route=/settings');
-    await page.keyboard.press(`${MOD}+1`);
+    await page.keyboard.press(`${MOD}+Shift+m`);
     await page.keyboard.press(`${MOD}+Shift+a`);
     const fired = await calls(page);
     expect(fired).not.toContain('jumpManager');
@@ -125,7 +125,7 @@ test.describe('chat-view chords do not fire outside a chat view', () => {
 });
 
 test.describe('chat-view chords fire in a chat view', () => {
-  test('⌘J / ⌘1 / ⌘⇧A fire on an open chat', async ({ page }) => {
+  test('⌘J / ⌘⇧M / ⌘⇧A fire on an open chat', async ({ page }) => {
     await page.goto('/app/dev-harness.html?chat=chat_bus');
     // The composer autofocuses on open (spec/04 § New chat drafts / chat
     // open) — blur it so focus is in the page but NOT in a field, same setup
@@ -136,7 +136,7 @@ test.describe('chat-view chords fire in a chat view', () => {
     await expect(composer).not.toBeFocused();
 
     await page.keyboard.press(`${MOD}+j`);
-    await page.keyboard.press(`${MOD}+1`);
+    await page.keyboard.press(`${MOD}+Shift+m`);
     await page.keyboard.press(`${MOD}+Shift+a`);
 
     const fired = await calls(page);

@@ -26,6 +26,8 @@ export interface AppDeps {
    * the value in its environment.
    */
   localKey: string;
+  /** Why this host is not dialling its server, when it refuses the address it has (serverAddress.ts). */
+  serverRefusal?: () => string | undefined;
   /** Test hook for the rate limiter. */
   rateLimiter?: RateLimiter;
 }

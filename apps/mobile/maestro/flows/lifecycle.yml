@@ -11,6 +11,7 @@ appId: dev.patchhq.app
 - launchApp:
     clearState: true
 - openLink: 'patch://pair?credential=${CRED}&server=${SERVER}'
+- tapOn: 'Pair'
 - assertVisible: 'patch'
 
 # Archive all, in a project's header, asks with the count first; cancelling archives nothing.

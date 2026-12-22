@@ -8,6 +8,7 @@ import { userInfo } from 'node:os';
 import { join } from 'node:path';
 import { machineName } from '@patch/wire/machine-name';
 import { readDaemonKey } from '../registration.js';
+import { ServerAddressRefused, vetServerAddress } from '../serverAddress.js';
 import { currentVersion, versionDir } from '../update/current.js';
 import { commit, prepare } from './activate.js';
 import { parseArgs, USAGE, type Args } from './args.js';
@@ -81,7 +82,9 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
     return { code: EXIT.usage };
   }
   const host = args.hostName ?? stored.hostName ?? machineName();
+  const machineEnv = { ...stored.env, ...passThroughEnv(ctx.env) };
   if (args.code !== undefined || readDaemonKey(patchHome) === undefined) {
+    vetServerAddress(serverUrl, machineEnv);
     return runFirstRun(ctx, {
       args,
       build,
@@ -99,7 +102,7 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
   const settings = {
     serverUrl,
     hostName: host,
-    env: { ...stored.env, ...passThroughEnv(ctx.env) },
+    env: machineEnv,
     ...((ctx.relay ?? stored.relay) ? { relay: (ctx.relay ?? stored.relay)! } : {}),
   };
   writeMachineSettings(patchHome, settings);
@@ -118,6 +121,14 @@ async function dispatch(ctx: InstallerContext): Promise<InstallResult> {
     },
     io,
   );
+  // An update still lands on a host whose stored address is one it will not dial: the build
+  // that refuses the address is the one being installed, and the old one would go on using it.
+  try {
+    vetServerAddress(serverUrl, machineEnv);
+  } catch (err) {
+    if (!(err instanceof ServerAddressRefused)) throw err;
+    io.err(`patch install: installed, but this host will not connect. ${err.message}`);
+  }
   return { code: EXIT.ok };
 }
 
@@ -129,6 +140,10 @@ export async function runInstallerCore(ctx: InstallerContext): Promise<InstallRe
     if (err instanceof InstallerError) {
       ctx.io.err(`patch install: ${err.message}`);
       return { code: err.exit };
+    }
+    if (err instanceof ServerAddressRefused) {
+      ctx.io.err(`patch install: ${err.message}`);
+      return { code: EXIT.config };
     }
     if (err instanceof ServiceRegistrationError) {
       ctx.io.err(`patch install: ${err.message}`);

@@ -52,6 +52,7 @@ import {
   webContents,
 } from 'electron';
 import { isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   realpathSync,
   existsSync,
@@ -148,6 +149,7 @@ import {
 import { BundleStore } from './web-bundle/store';
 import { registerAppScheme, serveApp } from './web-bundle/app-protocol';
 import { APP_ORIGIN, APP_URL } from './web-bundle/app-scheme';
+import { createIpcRegistry } from './ipc-registry';
 import { carrySignIn } from './web-bundle/origin-carry-electron';
 import { WebBundleSync } from './web-bundle/sync';
 
@@ -173,6 +175,7 @@ let webBundleStore: BundleStore | null = null;
 const upstreamUrl = (): string => UPSTREAM_URL || SERVER_URL;
 /** The first page the main window loads: SERVER_URL plus the credential in its fragment. */
 let initialUrl: string | null = null;
+const ipc = createIpcRegistry(ipcMain);
 /** What the first run started (the local server, a relay bridge), to stop at quit. */
 let activeLaunch: { stop(): Promise<void>; mode?: 'local' | 'remote' | 'relay' } | null = null;
 /** The setup window, kept on screen until the main window has drawn its first screen. */
@@ -456,6 +459,7 @@ export function openChildWindow(routePath: string, size?: ChildWindowSize): Brow
       backgroundThrottling: false,
     },
   });
+  ipc.admit(win.webContents, 'app', SERVER_URL);
   void win.loadURL(routeUrl(routePath));
   attachWindowLinkPolicy(win);
   childWindows.add(win);
@@ -567,6 +571,7 @@ export function createMainWindow(): BrowserWindow {
     // A page that failed to load still hands over, to the diagnostic page.
     win.webContents.once('did-fail-load', hand);
   }
+  ipc.admit(win.webContents, 'app', SERVER_URL);
   void win.loadURL(initialUrl ?? SERVER_URL);
   initialUrl = null; // the credential fragment is handed over once; later loads need none
   attachLoadRetry(win, SERVER_URL);
@@ -635,6 +640,7 @@ function createTrayPopover(): BrowserWindow {
   // Group 20 fix-2: SPA uses BrowserRouter (not hash); load the path
   // directly. The server's catch-all for /app/* returns index.html so
   // deep-links work.
+  ipc.admit(win.webContents, 'app', SERVER_URL);
   void win.loadURL(menubarUrl());
   // Group 20 fix DX-10: 200ms grace period — only hide if no Patch window
   // grabbed focus during that window. This stops transient blur events
@@ -1021,6 +1027,7 @@ function createVoiceOverlay(): BrowserWindow {
       backgroundThrottling: false,
     },
   });
+  ipc.admit(win.webContents, 'app', SERVER_URL);
   void win.loadURL(voiceOverlayUrl());
   return win;
 }
@@ -1543,12 +1550,13 @@ export function raiseMainWindow(): void {
 function registerIpc(): void {
   // spec/02 § Browser — In the Patch app: a large view of an agent tab shows
   // the tab itself, laid over the view's place in the window.
-  ipcMain.handle(
+  ipc.handle(
     'patch:agent-browser:owns',
+    'app',
     (_e, targetId: unknown) =>
       typeof targetId === 'string' && agentBrowser !== null && agentBrowser.owns(targetId),
   );
-  ipcMain.on('patch:agent-browser:show', (e, payload: unknown) => {
+  ipc.on('patch:agent-browser:show', 'app', (e, payload: unknown) => {
     const p = payload as {
       targetId?: unknown;
       rect?: { x: number; y: number; width: number; height: number };
@@ -1564,25 +1572,22 @@ function registerIpc(): void {
       height: p.rect.height * z,
     });
   });
-  ipcMain.on('patch:agent-browser:hide', (_e, payload: unknown) => {
+  ipc.on('patch:agent-browser:hide', 'app', (_e, payload: unknown) => {
     const targetId = (payload as { targetId?: unknown }).targetId;
     if (agentBrowser && typeof targetId === 'string') agentBrowser.hide(targetId);
   });
-  ipcMain.on('patch:credential', (e, credential: unknown) => {
-    if (e.sender !== mainWindow?.webContents) return;
+  ipc.on('patch:credential', 'app', (_e, credential: unknown) => {
     if (typeof credential !== 'string' || !/^[A-Za-z0-9._-]+$/.test(credential)) {
       throw new Error('patch:credential expects a credential');
     }
     loadFirstRun().updateCredential(app.getPath('userData'), credential);
   });
-  ipcMain.on('patch:request-raise', () => {
-    raiseMainWindow();
-  });
+  ipc.on('patch:request-raise', 'app', () => raiseMainWindow());
   // The renderer owns the chat store, so it reports whether any agent is
   // working and main only swaps the menu-bar image.
   // The call a window holds, for the menu bar (tray-call.ts). A window that
   // goes away takes its call's entry with it.
-  ipcMain.on('patch:call', (e, raw: unknown) => {
+  ipc.on('patch:call', 'app', (e, raw: unknown) => {
     const id = e.sender.id;
     const call = parseTrayCall(raw);
     if (call !== null && !trayCallWatched.has(id)) {
@@ -1594,7 +1599,7 @@ function registerIpc(): void {
     }
     if (trayCalls.set(id, call)) refreshTrayCall();
   });
-  ipcMain.on('patch:agent-working', (_e, working: unknown) => {
+  ipc.on('patch:agent-working', 'app', (_e, working: unknown) => {
     if (typeof working !== 'boolean') {
       throw new Error('patch:agent-working expects a boolean');
     }
@@ -1602,18 +1607,19 @@ function registerIpc(): void {
   });
   // The renderer reporting which chat its window has open; published for
   // Foreman (front-chat.ts). A malformed payload is refused loudly.
-  ipcMain.on('patch:open-chat', (_e, payload: unknown) => {
+  ipc.on('patch:open-chat', 'app', (_e, payload: unknown) => {
     const chat = parseOpenChat(payload, Date.now());
     if (!chat) throw new Error(`patch:open-chat: malformed payload ${JSON.stringify(payload)}`);
     writeFrontChat(app.getPath('home'), chat);
   });
-  ipcMain.handle('patch:notifications-off:get', () => notificationsMaster().isOff());
-  ipcMain.handle('patch:notifications-off:set', (_e, off: unknown) => {
+  ipc.handle('patch:notifications-off:get', 'app', () => notificationsMaster().isOff());
+  ipc.handle('patch:notifications-off:set', 'app', (_e, off: unknown) => {
     if (typeof off !== 'boolean') throw new Error('patch:notifications-off:set expects a boolean');
     notificationsMaster().set(off);
   });
-  ipcMain.on(
+  ipc.on(
     'patch:notify',
+    'app',
     (
       _e,
       payload: {
@@ -1648,8 +1654,9 @@ function registerIpc(): void {
   );
   // spec/09 § Notification actions — the renderer's answer to a
   // `patch:notification-send` it was asked to deliver.
-  ipcMain.on(
+  ipc.on(
     'patch:notification-send-result',
+    'app',
     (_e, payload: { requestId?: unknown; ok?: unknown }) => {
       if (typeof payload?.requestId !== 'string' || typeof payload?.ok !== 'boolean') return;
       const resolve = pendingNotificationSends.get(payload.requestId);
@@ -1657,15 +1664,15 @@ function registerIpc(): void {
     },
   );
   // spec/16 § Timers and alarms — every live timer, from the renderer's socket.
-  ipcMain.on('patch:timers', (_e, timers: unknown) => {
+  ipc.on('patch:timers', 'app', (_e, timers: unknown) => {
     if (!Array.isArray(timers)) throw new Error('patch:timers expects an array of timers');
     timerRinger.update(timers as RingingTimer[]);
   });
-  ipcMain.handle('patch:get-events', () => eventLog);
-  ipcMain.handle('patch:meeting-detection:get-state', () => meetingDetectionState);
+  ipc.handle('patch:get-events', 'app', () => eventLog);
+  ipc.handle('patch:meeting-detection:get-state', 'app', () => meetingDetectionState);
   // The lightbox's Copy image: Chromium's async clipboard rejects an image write
   // in the packaged app, so the renderer hands over PNG bytes to write natively.
-  ipcMain.handle('patch:copy-image', (_e, png: unknown) => {
+  ipc.handle('patch:copy-image', 'app', (_e, png: unknown) => {
     if (!(png instanceof Uint8Array)) throw new Error('copy-image: expected PNG bytes');
     const img = nativeImage.createFromBuffer(Buffer.from(png));
     if (img.isEmpty()) throw new Error('copy-image: bytes are not a decodable image');
@@ -1675,7 +1682,7 @@ function registerIpc(): void {
   // file sits on disk, and this runs on the host the host runs on. The
   // renderer only offers these when this Mac's own host owns the chat. A path
   // that is not absolute, or that no longer exists, throws back to the card.
-  ipcMain.handle('patch:open-path', async (_e, payload: { path?: unknown; mode?: unknown }) => {
+  ipc.handle('patch:open-path', 'app', async (_e, payload: { path?: unknown; mode?: unknown }) => {
     const path = payload?.path;
     const mode = payload?.mode;
     if (typeof path !== 'string' || !isAbsolute(path)) {
@@ -1695,7 +1702,7 @@ function registerIpc(): void {
   // the `setWindowOpenHandler` deny-and-hand-to-browser path above). A
   // malformed payload is a no-op: there is no user-supplied string here to
   // refuse loudly over, only a caller bug.
-  ipcMain.on('patch:window:open', (_e, payload: { path?: string; size?: unknown }) => {
+  ipc.on('patch:window:open', 'app', (_e, payload: { path?: string; size?: unknown }) => {
     const path = payload?.path;
     if (typeof path === 'string' && path.startsWith('/'))
       openChildWindow(path, parseWindowSize(payload?.size));
@@ -1734,11 +1741,11 @@ function registerSystemIpc(): void {
     }
   });
   systemPresence.start();
-  ipcMain.handle('patch:system-presence', () => systemPresence.read());
+  ipc.handle('patch:system-presence', 'app', () => systemPresence.read());
   // Meeting mode: start/stop the system-audio tap and stream its PCM to the
   // renderer that asked. A tap left running by a renderer that reloaded is
   // replaced, not refused.
-  ipcMain.handle('patch:system-audio:start', async (e) => {
+  ipc.handle('patch:system-audio:start', 'app', async (e) => {
     const sender = e.sender;
     systemAudio.stop();
     await systemAudio.start({
@@ -1780,21 +1787,21 @@ function registerSystemIpc(): void {
     callAudioKnown: () => standIn.callAudio || existsSync(callAudioMark),
     rememberCallAudio: () => writeFileSync(callAudioMark, ''),
   };
-  ipcMain.handle('patch:meeting-permissions', () =>
+  ipc.handle('patch:meeting-permissions', 'app', () =>
     process.platform === 'darwin' ? readMeetingPermissions(meetingPermissionDeps) : null,
   );
-  ipcMain.handle('patch:meeting-permission:request', (_e, kind: MeetingPermissionKind) =>
+  ipc.handle('patch:meeting-permission:request', 'app', (_e, kind: MeetingPermissionKind) =>
     requestMeetingPermission(kind, meetingPermissionDeps),
   );
-  ipcMain.on('patch:system-audio:stop', () => systemAudio.stop());
+  ipc.on('patch:system-audio:stop', 'app', () => systemAudio.stop());
   // What a call's audio ran on (microphone, output, processing), for tracing a call that misbehaved.
-  ipcMain.on('patch:call-audio', (_e, detail: unknown) => {
+  ipc.on('patch:call-audio', 'app', (_e, detail: unknown) => {
     if (typeof detail === 'string') uiLog('call-audio', detail.slice(0, 600));
   });
   // `patch logs pull`: this window's developer log since a time, for the server to hand on.
-  ipcMain.handle('patch:ui-log:read', (_e, sinceMs: number) => readUiLog(sinceMs));
+  ipc.handle('patch:ui-log:read', 'app', (_e, sinceMs: number) => readUiLog(sinceMs));
   // Report a problem's zip (spec/21): into Downloads, never over a file already there.
-  ipcMain.handle('patch:download:save', (_e, name: unknown, bytes: unknown) => {
+  ipc.handle('patch:download:save', 'app', (_e, name: unknown, bytes: unknown) => {
     if (typeof name !== 'string' || !(bytes instanceof Uint8Array)) {
       throw new Error('save-download: expected a file name and bytes');
     }
@@ -1803,7 +1810,7 @@ function registerSystemIpc(): void {
   // Meeting mode, opt-in: raw lanes saved to userData/meeting-recordings/<time>/
   // so the system-audio level and the echo canceller can be checked.
   let recorder: MeetingRecorder | null = null;
-  ipcMain.on('patch:meeting-recording:chunk', (_e, lane: string, pcm: Uint8Array) => {
+  ipc.on('patch:meeting-recording:chunk', 'app', (_e, lane: string, pcm: Uint8Array) => {
     recorder ??= new MeetingRecorder(
       join(
         app.getPath('userData'),
@@ -1813,7 +1820,7 @@ function registerSystemIpc(): void {
     );
     recorder.append(lane, Buffer.from(pcm));
   });
-  ipcMain.handle('patch:meeting-recording:end', () => {
+  ipc.handle('patch:meeting-recording:end', 'app', () => {
     const done = recorder;
     recorder = null;
     done?.end();
@@ -1826,7 +1833,7 @@ function registerSystemIpc(): void {
     stopSpeakers?.();
     stopSpeakers = null;
   };
-  ipcMain.on('patch:meeting-speakers:start', (e) => {
+  ipc.on('patch:meeting-speakers:start', 'app', (e) => {
     const sender = e.sender;
     endSpeakers();
     try {
@@ -1850,7 +1857,7 @@ function registerSystemIpc(): void {
     }
     sender.once('destroyed', endSpeakers);
   });
-  ipcMain.on('patch:meeting-speakers:stop', endSpeakers);
+  ipc.on('patch:meeting-speakers:stop', 'app', endSpeakers);
   // spec/02 § Desktop app and the local host — whether this Mac runs a
   // host, and installing one with a pairing code the SPA just minted.
   // "Parakeet on this computer" dictation (spec/07 § Dictation engines, `local`).
@@ -1879,24 +1886,24 @@ function registerSystemIpc(): void {
     },
   });
   let localSttAccurate: SherpaAccurateEngine | undefined;
-  ipcMain.handle('patch:local-stt:status', () => localStt.status());
-  ipcMain.handle('patch:local-stt:download', (e) =>
+  ipc.handle('patch:local-stt:status', 'app', () => localStt.status());
+  ipc.handle('patch:local-stt:download', 'app', (e) =>
     localStt.download((p) => {
       if (!e.sender.isDestroyed()) e.sender.send('patch:local-stt:progress', p);
     }),
   );
-  ipcMain.handle('patch:local-stt:start', (e) => {
+  ipc.handle('patch:local-stt:start', 'app', (e) => {
     const sender = e.sender;
     localStt.start((ev) => {
       if (!sender.isDestroyed()) sender.send('patch:local-stt:event', ev);
     });
   });
-  ipcMain.on('patch:local-stt:pcm', (_e, pcm: unknown) => {
+  ipc.on('patch:local-stt:pcm', 'app', (_e, pcm: unknown) => {
     if (pcm instanceof Int16Array) localStt.push(pcm);
   });
-  ipcMain.handle('patch:local-stt:finish', () => localStt.finish());
+  ipc.handle('patch:local-stt:finish', 'app', () => localStt.finish());
   // A direct call's speech to text (spec/07 § Direct calls): one utterance, read once.
-  ipcMain.handle('patch:local-stt:read', (_e, pcm: unknown) => {
+  ipc.handle('patch:local-stt:read', 'app', (_e, pcm: unknown) => {
     if (!(pcm instanceof Int16Array)) throw new Error('a read takes 16 kHz PCM16 samples');
     return localStt.read(pcm);
   });
@@ -1917,32 +1924,36 @@ function registerSystemIpc(): void {
         dir,
       }),
   });
-  ipcMain.handle('patch:local-tts:status', () => localTts.status());
-  ipcMain.handle('patch:local-tts:download', (e) =>
+  ipc.handle('patch:local-tts:status', 'app', () => localTts.status());
+  ipc.handle('patch:local-tts:download', 'app', (e) =>
     localTts.download((p) => {
       if (!e.sender.isDestroyed()) e.sender.send('patch:local-tts:progress', p);
     }),
   );
-  ipcMain.handle('patch:local-tts:speak', (_e, text: unknown, voice: unknown, speed: unknown) => {
-    if (typeof text !== 'string' || typeof voice !== 'string' || typeof speed !== 'number') {
-      throw new Error('speak takes text, a voice and a speed');
-    }
-    return localTts.speak(text, voice, speed);
-  });
+  ipc.handle(
+    'patch:local-tts:speak',
+    'app',
+    (_e, text: unknown, voice: unknown, speed: unknown) => {
+      if (typeof text !== 'string' || typeof voice !== 'string' || typeof speed !== 'number') {
+        throw new Error('speak takes text, a voice and a speed');
+      }
+      return localTts.speak(text, voice, speed);
+    },
+  );
   const warmKokoro = (): void => {
     localTts.warm().catch((err: Error) => console.error(`Kokoro warm-up failed: ${err.message}`));
   };
   warmKokoro();
   setInterval(warmKokoro, KOKORO_WARM_INTERVAL_MS).unref();
-  ipcMain.on('patch:local-stt:cancel', () => localStt.cancel());
+  ipc.on('patch:local-stt:cancel', 'app', () => localStt.cancel());
   // The welcome page's notifications step: macOS asks when an app first posts
   // one, so this posts it, once per device, at the moment the page explains why.
   const notificationAskedFile = (): string =>
     join(app.getPath('userData'), 'notification-permission-asked.json');
   // Whether macOS has been asked already, so going back to the step (or running
   // setup again) shows it done rather than offering to ask a second time.
-  ipcMain.handle('patch:notifications:asked', () => existsSync(notificationAskedFile()));
-  ipcMain.handle('patch:notifications:ask', () => {
+  ipc.handle('patch:notifications:asked', 'app', () => existsSync(notificationAskedFile()));
+  ipc.handle('patch:notifications:ask', 'app', () => {
     if (QUIET) return;
     askNotificationPermissionOnce({
       platform: process.platform,
@@ -1956,40 +1967,36 @@ function registerSystemIpc(): void {
   });
   // spec/05 § Keep running — Account → This device reads and changes whether the
   // OS starts Patch at login.
-  ipcMain.handle('patch:open-at-login:get', () => openAtLoginState(openAtLoginHost()));
-  ipcMain.handle('patch:open-at-login:set', (_e, on: unknown) => {
+  ipc.handle('patch:open-at-login:get', 'app', () => openAtLoginState(openAtLoginHost()));
+  ipc.handle('patch:open-at-login:set', 'app', (_e, on: unknown) => {
     if (typeof on !== 'boolean') throw new Error('on must be true or false');
     return setOpenAtLogin(openAtLoginHost(), on);
   });
-  ipcMain.handle('patch:host-responding:get', () => hostResponding);
-  ipcMain.handle('patch:local-host:status', () => localHostStatus(app.getPath('home')));
+  ipc.handle('patch:host-responding:get', 'app', () => hostResponding);
+  ipc.handle('patch:local-host:status', 'app', () => localHostStatus(app.getPath('home')));
   // Restart host: kill the host process on this computer and start a fresh one.
   // The way back from a host that hung, with no terminal and no log-out.
-  ipcMain.handle('patch:local-host:restart', async () => {
+  ipc.handle('patch:local-host:restart', 'app', async () => {
     if (!localHostStatus(app.getPath('home')).installed) {
       throw new Error('This computer does not run a Patch host.');
     }
     await localHostProcess().restart();
   });
-  ipcMain.handle('patch:local-host:default-name', () => machineName());
+  ipc.handle('patch:local-host:default-name', 'app', () => machineName());
   // The page states this computer's identity on every connect (spec/10 § Surface
   // linking). Synchronous: the preload needs it before the page's first frame.
   // Which server the page talks to when its own address is the app's own (patch://app); the
   // page shows it in pairing codes and install commands. Empty when the page is on the server itself.
-  ipcMain.on('patch:server-origin', (e) => {
-    e.returnValue = UPSTREAM_URL ? new URL(UPSTREAM_URL).origin : '';
-  });
-  ipcMain.on('patch:shell-version', (e) => {
-    e.returnValue = app.getVersion();
-  });
-  ipcMain.on('patch:device-identity', (e) => {
+  ipc.sync('patch:server-origin', 'app', () => (UPSTREAM_URL ? new URL(UPSTREAM_URL).origin : ''));
+  ipc.sync('patch:shell-version', 'app', () => app.getVersion());
+  ipc.sync('patch:device-identity', 'app', () => {
     try {
-      e.returnValue = { deviceId: machineId(), deviceName: machineName() };
+      return { deviceId: machineId(), deviceName: machineName() };
     } catch (err) {
-      e.returnValue = { error: (err as Error).message };
+      return { error: (err as Error).message };
     }
   });
-  ipcMain.handle('patch:local-host:install', (_e, payload: { code?: unknown; name?: unknown }) =>
+  ipc.handle('patch:local-host:install', 'app', (_e, payload: { code?: unknown; name?: unknown }) =>
     installLocalHost({
       serverUrl: serverOrigin(upstreamUrl()),
       code: typeof payload?.code === 'string' ? payload.code : '',
@@ -2061,29 +2068,23 @@ function showSetupWindow(offerMove = false): {
       nodeIntegration: false,
     },
   });
-  void window.loadFile(join(__dirname, 'setup.html'), offerMove ? { hash: 'move' } : {});
+  const page = join(__dirname, 'setup.html');
+  ipc.admit(window.webContents, 'setup', pathToFileURL(page).href);
+  void window.loadFile(page, offerMove ? { hash: 'move' } : {});
   let pending: ((c: SetupChoice) => void) | null = null;
   let pendingMove: ((yes: boolean) => void) | null = null;
-  const onChoose = (event: { sender: unknown }, choice: SetupChoice): void => {
-    if (event.sender !== window.webContents) return;
-    pending?.(choice);
-    pending = null;
-  };
-  const onMove = (event: { sender: unknown }, yes: unknown): void => {
-    if (event.sender !== window.webContents) return;
-    pendingMove?.(yes === true);
-    pendingMove = null;
-  };
-  ipcMain.on('patch:setup:choose', onChoose as never);
-  ipcMain.handle('patch:setup:default-name', (event) =>
-    event.sender === window.webContents ? machineName() : '',
-  );
-  ipcMain.on('patch:setup:move', onMove as never);
-  window.once('closed', () => {
-    ipcMain.removeListener('patch:setup:choose', onChoose as never);
-    ipcMain.removeHandler('patch:setup:default-name');
-    ipcMain.removeListener('patch:setup:move', onMove as never);
-  });
+  const channels = [
+    ipc.on('patch:setup:choose', 'setup', (_e, choice: SetupChoice) => {
+      pending?.(choice);
+      pending = null;
+    }),
+    ipc.handle('patch:setup:default-name', 'setup', () => machineName()),
+    ipc.on('patch:setup:move', 'setup', (_e, yes: unknown) => {
+      pendingMove?.(yes === true);
+      pendingMove = null;
+    }),
+  ];
+  window.once('closed', () => channels.forEach((remove) => remove()));
   return {
     window,
     ui: {
@@ -2495,6 +2496,7 @@ export function bootstrap(): void {
     startHostWatchdog();
     registerSystemIpc();
     startUpdater({
+      ipc,
       serverUrl: upstreamUrl(),
       showUpdating: showUpdatingWindow,
       ...(webBundleSync ? { webBundle: webBundleHooks(webBundleSync) } : {}),

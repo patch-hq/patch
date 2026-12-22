@@ -215,6 +215,16 @@ describe('tabs', () => {
     expect(focusedWorkspace(store()).activeId).toBe('wa-t2');
   });
 
+  it('selects a tab by position, counting from the end when negative', () => {
+    two();
+    store().selectTab(1);
+    expect(focusedWorkspace(store()).activeId).toBe('wa-t1');
+    store().selectTab(-1);
+    expect(focusedWorkspace(store()).activeId).toBe('wa-t2');
+    store().selectTab(7);
+    expect(focusedWorkspace(store()).activeId).toBe('wa-t2');
+  });
+
   it('clearSeq removes a jump target', () => {
     two();
     store().place(chat('a'), 'open', 9);

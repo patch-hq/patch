@@ -118,6 +118,16 @@ the socket's queue for the new process (no 502 from Caddy). Only an install that
 changes where the server listens restarts the socket, and the first install
 after upgrading from a server that held its own port has one short gap.
 
+A server's account is made on the server's own machine, never over the network:
+`patch-server pair` makes it the first time it is run and prints the code that
+links the first device. A server run from the container image
+(`packages/server/Dockerfile`) has no launcher, so run the same script inside
+the container:
+
+```sh
+docker exec -it <container> node dist/scripts/pair.js
+```
+
 To roll back by hand, set the channel to `off` (or the next mirror check
 reinstalls the newer release), point `current` at an older release and restart:
 

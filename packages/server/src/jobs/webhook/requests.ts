@@ -3,8 +3,13 @@
 // `<dataDir>/webhook-requests/<addressId>/<YYYY-MM-DD>.jsonl` (UTC day).
 //
 // Read newest first, for one address or a group of them. The log is the only
-// record of what a sender really sent, so it keeps the body (to 256 KB) and
-// hides only the proof headers. Lists cut bodies to 2 KB.
+// record of what a sender really sent, so it keeps the body of a request the
+// address did not reject (to 256 KB) and hides only the proof headers. A
+// rejected request is anyone's to send, so it is logged without its body.
+// Lists cut bodies to 2 KB.
+//
+// Each address's log is bounded in bytes when it is written: past the bound,
+// the oldest requests go.
 
 import {
   appendFileSync,
@@ -13,10 +18,10 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import jsonata from 'jsonata';
 import { decodeTime, monotonicFactory } from 'ulid';
 import type { Logger } from 'pino';
 import {
@@ -25,11 +30,17 @@ import {
   type WebhookRequestPage,
   type WebhookRequestQuery,
 } from '@patch/wire/jobs';
-import { evaluateFilter, filterContext } from '../filter.js';
+import { evaluateFilter, filterContext, filterSyntaxError } from '../filter.js';
 import { ADDRESS_ID_REGEX } from './addresses.js';
 
 /** Largest body kept in the log. */
 export const REQUEST_BODY_KEEP = 256 * 1024;
+/** Longest header value kept. */
+export const REQUEST_HEADER_KEEP = 2 * 1024;
+/** Most headers kept for one request. */
+export const REQUEST_HEADERS_KEEP = 100;
+/** Largest one address's log grows; past it the oldest requests go until half is left. */
+export const REQUEST_LOG_ADDRESS_BYTES = 32 * 1024 * 1024;
 /** Longest body a list shows. */
 export const REQUEST_LIST_BODY = 2 * 1024;
 export const MASK = '••••';
@@ -86,6 +97,7 @@ export class RequestLog {
     private readonly nowMs: () => number = () => Date.now(),
     /** Days a request is kept. */
     private readonly retentionDays = 30,
+    private readonly addressBytes = REQUEST_LOG_ADDRESS_BYTES,
   ) {
     if (!Number.isInteger(retentionDays) || retentionDays < 1) {
       throw new Error(
@@ -110,7 +122,7 @@ export class RequestLog {
 
   append(input: NewRequest): WebhookRequest {
     if (!ADDRESS_ID_REGEX.test(input.addressId)) throw new Error('invalid address id');
-    const text = input.raw.toString('utf8');
+    const text = input.outcome === 'rejected' ? '' : input.raw.toString('utf8');
     const entry: WebhookRequest = {
       id: `r_${this.nextUlid(input.at)}`,
       addressId: input.addressId,
@@ -119,16 +131,64 @@ export class RequestLog {
       ...(input.rejected ? { rejected: input.rejected } : {}),
       ...(input.signature ? { signature: input.signature } : {}),
       method: input.method,
-      headers: input.headers,
+      headers: Object.fromEntries(
+        Object.entries(input.headers)
+          .slice(0, REQUEST_HEADERS_KEEP)
+          .map(([k, v]) => [k.slice(0, REQUEST_HEADER_KEEP), v.slice(0, REQUEST_HEADER_KEEP)]),
+      ),
       body: text.slice(0, REQUEST_BODY_KEEP),
-      ...(text.length > REQUEST_BODY_KEEP ? { bodyTruncated: true } : {}),
+      ...(text.length > REQUEST_BODY_KEEP || text.length < input.raw.length
+        ? { bodyTruncated: true }
+        : {}),
       bodyBytes: input.raw.length,
       reached: input.reached,
     };
     const dir = join(this.dir, input.addressId);
     mkdirSync(dir, { recursive: true });
     appendFileSync(join(dir, `${dayOf(input.at)}.jsonl`), `${JSON.stringify(entry)}\n`, 'utf8');
+    this.dropOldest(dir);
     return entry;
+  }
+
+  /** Hold one address's log to its bound: whole days first, then the oldest lines of the day that straddles it. */
+  private dropOldest(dir: string): void {
+    const files = readdirSync(dir)
+      .filter((name) => DAY_FILE.test(name))
+      .sort()
+      .map((name) => ({ path: join(dir, name), bytes: statSync(join(dir, name)).size }));
+    let total = files.reduce((sum, f) => sum + f.bytes, 0);
+    if (total <= this.addressBytes) return;
+    const keep = Math.floor(this.addressBytes / 2);
+    let dropped = 0;
+    for (const file of files) {
+      if (total <= keep) break;
+      total -= file.bytes;
+      if (total >= keep) {
+        rmSync(file.path);
+        dropped += file.bytes;
+        continue;
+      }
+      // The newest lines of this file that fit in what the newer files leave.
+      const lines = readFileSync(file.path, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '');
+      let keptBytes = 0;
+      let from = lines.length;
+      while (from > 0) {
+        const bytes = Buffer.byteLength(lines[from - 1] as string) + 1;
+        if (total + keptBytes + bytes > keep) break;
+        keptBytes += bytes;
+        from -= 1;
+      }
+      if (keptBytes === 0) rmSync(file.path);
+      else writeFileSync(file.path, `${lines.slice(from).join('\n')}\n`, 'utf8');
+      dropped += file.bytes - keptBytes;
+      total += keptBytes;
+    }
+    this.logger.warn(
+      { dir, droppedBytes: dropped, boundBytes: this.addressBytes },
+      'webhook-requests: an address reached its log bound, its oldest requests were dropped',
+    );
   }
 
   /** The requests of these addresses matching the query, newest first. */
@@ -138,11 +198,8 @@ export class RequestLog {
   ): Promise<WebhookRequestPage> {
     const since = parseSince(query.since);
     if (query.filter !== undefined) {
-      try {
-        jsonata(query.filter);
-      } catch (err) {
-        throw new RequestQueryError(`invalid JSONata (filter): ${(err as Error).message}`);
-      }
+      const invalid = filterSyntaxError(query.filter);
+      if (invalid !== null) throw new RequestQueryError(`invalid JSONata (filter): ${invalid}`);
     }
     const names = new Map(addresses.map((a) => [a.id, a.name]));
     let all: WebhookRequest[] = [];

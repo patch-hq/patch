@@ -33,7 +33,7 @@ describe('dispatcher Mustache setup', () => {
       idGenerator: () => 'fid',
     });
     const job: Job = {
-      id: 'j_0000000000000000000mustache',
+      id: 'j_000000000000000000MVSTACHE',
       name: 'keyed',
       enabled: true,
       trigger: { type: 'cron', expression: '* * * * *' },
