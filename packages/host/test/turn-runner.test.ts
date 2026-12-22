@@ -531,6 +531,11 @@ describe('a waiting turn on a host that falls into a dark wake', () => {
     expect(daemon.sessionTurns.owes(chatId)).toBe(true);
     expect(w.runs).toHaveLength(1);
 
+    // A server that attaches now is told of it too: the chat is named in the snapshot, not left out as at rest.
+    expect(daemon.hostFacts.snapshot().chats.find((c) => c.chatId === chatId)).toMatchObject({
+      pending: 1,
+    });
+
     awake.now = true;
     daemon.sessionTurns.runners.kickAll();
     await vi.waitFor(() => expect(waits(daemon, chatId)).toBe('limit'));
