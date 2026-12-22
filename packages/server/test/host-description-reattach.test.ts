@@ -35,7 +35,7 @@ const describeAs = (hostVersion: string, chatFolders?: Record<string, string>) =
     backends: [],
     components: [],
     harnessMemoryEnabled: true,
-    unsupportedMcpEntries: [],
+    claudeMcp: [],
     keepAwakeOnAc: false,
     voiceUsage: {
       monthUsd: 0,
