@@ -170,3 +170,18 @@ export {
   type ChatGPTLogin,
   type ChatGPTTokens,
 } from './chatgpt-signin.js';
+
+export {
+  RELEASE_PUBLIC_KEY,
+  RELEASE_MANIFEST,
+  RELEASE_SIGNATURE,
+  RELEASE_NAMESPACE,
+  ReleaseRefused,
+  verifyRelease,
+  checkReleaseFile,
+  checkReleaseIsNewer,
+  compareVersions,
+  type ReleaseManifest,
+  type ReleaseFile,
+  type ReleaseHost,
+} from './release.js';
