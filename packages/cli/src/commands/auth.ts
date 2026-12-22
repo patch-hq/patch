@@ -119,7 +119,13 @@ export function registerAuthCommands(program: Command): void {
         // supplies THIS device's public key.
         const config = loadConfig();
         const serverUrl = opts.server ?? config.serverUrl;
-        const rest = new RestClient({ serverUrl, bearer: null });
+        const localSecret = process.env['PATCH_LOCAL_SECRET']?.trim();
+        if (!localSecret) {
+          throw new Error(
+            'A server’s account is made from the machine the server runs on. Run this there, with the server’s local secret: PATCH_LOCAL_SECRET="$(patch-server local-secret)" patch auth bootstrap',
+          );
+        }
+        const rest = new RestClient({ serverUrl, bearer: null, localSecret });
         const resp = await rest.post<{
           account: { accountId: string; userPublicKey: string; createdAt: number };
           credential: string;
