@@ -113,7 +113,17 @@ describe('dispatcher run window', () => {
         return () => `id${++n}`;
       })(),
       nowMs: () => now,
-      jobs: { expireOneOff: () => null, get: (id) => stored.get(id) ?? null },
+      timeZone: () => 'UTC',
+      jobs: {
+        expireOneOff: () => null,
+        get: (id) => stored.get(id) ?? null,
+        list: () => [...stored.values()],
+        disable: (id) => {
+          const job = stored.get(id);
+          if (!job) throw new Error(`no job ${id}`);
+          return job;
+        },
+      },
     });
 
   beforeEach(async () => {
@@ -226,7 +236,17 @@ describe('dispatcher run window', () => {
       hostLink: link,
       logger: silentLogger,
       nowMs: () => now,
-      jobs: { expireOneOff: () => null, get: (id) => stored.get(id) ?? null },
+      timeZone: () => 'UTC',
+      jobs: {
+        expireOneOff: () => null,
+        get: (id) => stored.get(id) ?? null,
+        list: () => [...stored.values()],
+        disable: (id) => {
+          const job = stored.get(id);
+          if (!job) throw new Error(`no job ${id}`);
+          return job;
+        },
+      },
     });
     const job = makeJob({
       action: { type: 'spawn', hostId: 'd1', folder: '/work', prompt: 'go' },
