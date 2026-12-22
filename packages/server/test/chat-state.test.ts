@@ -163,6 +163,24 @@ describe('ChatState', () => {
     expect((await roster.get('a'))?.chatStatus?.state).toBe('idle');
   });
 
+  it('tells each chat as it reads away, and never lets that overtake the host coming back', async () => {
+    const { state, roster } = await build();
+    for (const id of ['a', 'b']) await spawn(state, id);
+    for (const id of ['a', 'b']) await state.observe(chatState(id, { lastUpdated: NOW }));
+    await state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    await state.settled();
+    const away: AwayHost = { kind: 'restarting', since: NOW, hostName: 'Mac' };
+    const heard: string[] = [];
+    state.onStatus((e) => heard.push(`${e.chatId}:${e.chatStatus?.state}`));
+    const walk = state.hostAwayChanged('h1', away);
+    const back = state.observe(facts('a', [{ turnId: 't', since: NOW }]));
+    await Promise.all([walk, back]);
+    expect(heard.filter((h) => h.startsWith('a:'))).toEqual(['a:host_restarting', 'a:running']);
+    expect(heard).toContain('b:host_restarting');
+    expect((await roster.get('a'))?.chatStatus?.state).toBe('running');
+    expect((await roster.get('b'))?.chatStatus?.state).toBe('idle');
+  });
+
   it('leaves a chat nobody has used lately alone when its host goes away', async () => {
     const { state, roster } = await build();
     await spawn(state, 'old');
