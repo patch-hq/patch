@@ -88,10 +88,14 @@ export const expiresAt = (entry: QueueEntry): number =>
 export const isExpired = (entry: QueueEntry, now: number): boolean =>
   entry.attempts === 0 && now >= expiresAt(entry);
 
+/** Every file is served under the turn's chat: uploaded, and moved off its new-chat draft. */
+export const filesOnChat = (entry: OutboxEntry): boolean =>
+  entry.promoted && entry.files.every((f) => f.ref);
+
 export function phaseOf(entry: QueueEntry, now = Date.now()): OutboxPhase {
   if (entry.failure || isExpired(entry, now)) return 'notSent';
   if (entry.kind === 'change') return 'sending';
-  if (!entry.promoted || entry.files.some((f) => !f.ref)) return 'uploading';
+  if (!filesOnChat(entry)) return 'uploading';
   return entry.held ? 'held' : 'sending';
 }
 
