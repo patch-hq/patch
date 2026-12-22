@@ -7,7 +7,7 @@
 // ink-on-paper assistant bubble and the white-on-green user bubble.
 
 import React from 'react';
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   AstRenderer,
   MarkdownIt,
@@ -21,7 +21,8 @@ import {
 import { configureMarkdownIt } from '../lib/markdownIt';
 import { fenceBoxDrawing } from '../lib/boxDrawing';
 import { useRouter } from 'expo-router';
-import { chatLinkRoute } from '../lib/deepLink';
+import { chatLinkRoute } from '../lib/linkRouter';
+import { openLink } from '../lib/openLink';
 import { ChatHostContext, fileLinkTarget } from '../lib/fileLink';
 import { fileRoute, type FileAt } from '../lib/filesRoutes';
 import { copyMessageText } from './MessageActions';
@@ -185,7 +186,7 @@ function leafRules(selectable: boolean): RenderRules {
         <Text
           key={node.key}
           style={styles['link']}
-          onPress={() => void Linking.openURL(href)}
+          onPress={() => openLink(href)}
           onLongPress={() => void copyMessageText(href)}
         >
           {children}

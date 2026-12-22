@@ -109,8 +109,8 @@ export async function installApk(url: string, version: string): Promise<void> {
 /**
  * Download a published build ahead of time and tell the user it is ready.
  * Called when the app learns of a build that needs installing; nothing is
- * opened. Notifies once per version — tapping the notification installs the
- * staged file at once (notificationLink `app-update`).
+ * opened. Notifies once per version — tapping the notification opens the
+ * Updates page, where the staged file installs (notificationLink `app-update`).
  */
 export async function stageApk(url: string, version: string): Promise<void> {
   const now = useApkInstallStore.getState().state;
