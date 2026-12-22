@@ -5,7 +5,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { HostChatFactsEvent } from '@patch/wire';
 import { metaHasLiveWork } from '../src/liveChats.js';
 import { createMetaStore } from '../src/meta.js';
-import { AUTH, setup } from './helpers/decisionRig.js';
+import { setup } from './helpers/decisionRig.js';
 import { chatAuth } from './helpers/controlDeps.js';
 
 type Rig = Awaited<ReturnType<typeof setup>>;

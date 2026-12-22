@@ -28,7 +28,6 @@ import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'k'.repeat(64);
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
 type ServerCall = { method: string; path: string; body?: unknown };

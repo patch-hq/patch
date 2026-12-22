@@ -398,7 +398,6 @@ describe('the researcher', () => {
 });
 
 describe('POST /internal/meeting-notes', () => {
-  const AUTH = { authorization: 'Bearer k' };
   async function setup(edit: (chatId: string, e: MeetingAgentNotesEdit) => string) {
     const home = mkdtempSync(join(tmpdir(), 'patch-mn-'));
     const daemon = new Daemon({

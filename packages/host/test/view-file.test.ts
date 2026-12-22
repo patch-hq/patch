@@ -33,7 +33,6 @@ import {
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
 /** A real 1x1 PNG, so the wrapper is exercised on genuine binary bytes. */

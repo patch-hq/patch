@@ -16,7 +16,6 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const NOW = 1_700_000_000_000;
-const AUTH = { authorization: 'Bearer local-secret' };
 
 async function setup() {
   const home = mkdtempSync(join(tmpdir(), 'patch-wwatch-'));

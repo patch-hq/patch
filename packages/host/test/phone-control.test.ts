@@ -15,7 +15,6 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 
 async function setup(experimental: boolean) {
   const home = mkdtempSync(join(tmpdir(), 'patch-phone-home-'));

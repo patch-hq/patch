@@ -19,7 +19,6 @@ import { fakeAccountService, withAvailability } from '../src/testingAccountServi
 import type { ServerApiCall, ServerApiAnswer } from '../src/accountsClient.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
 async function setup(answer: (c: ServerApiCall) => ServerApiAnswer | Promise<ServerApiAnswer>) {

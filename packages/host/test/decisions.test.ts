@@ -9,7 +9,7 @@ import type { WireEvent } from '@patch/wire';
 import { offerSwitch } from '../src/control/decisions.js';
 import { createMetaStore } from '../src/meta.js';
 
-import { AUTH, PNG_1X1, setup } from './helpers/decisionRig.js';
+import { PNG_1X1, setup } from './helpers/decisionRig.js';
 import { chatAuth } from './helpers/controlDeps.js';
 
 describe('patch_decide', () => {

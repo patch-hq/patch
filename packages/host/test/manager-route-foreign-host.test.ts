@@ -18,7 +18,6 @@ import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const KEY = 'local-secret';
-const auth = { authorization: `Bearer ${KEY}` };
 
 async function setup() {
   const daemon = new Daemon({

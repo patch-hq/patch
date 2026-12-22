@@ -20,7 +20,6 @@ import { withSessions } from './support/sessions.js';
 // The control socket is gated as a whole (spec/02 § Control IPC): every
 // route but /healthz needs the host's local key.
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 
 const silent = pino({ level: 'silent' });
 

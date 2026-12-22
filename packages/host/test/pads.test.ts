@@ -20,7 +20,6 @@ import { PadClient, bundleDir, PadInputError, type PadRequestInput } from '../sr
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 
 const LOCAL_KEY = 'local-secret';
-const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 const silent = pino({ level: 'silent' });
 
 async function setup(opts: { serverRefuses?: string } = {}) {

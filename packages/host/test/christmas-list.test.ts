@@ -9,7 +9,7 @@ import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { lastFacts } from './serverView.js';
-import { AUTH, setup } from './helpers/decisionRig.js';
+import { setup } from './helpers/decisionRig.js';
 import { chatAuth } from './helpers/controlDeps.js';
 
 describe('the Christmas shopping list', () => {
