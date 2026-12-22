@@ -93,6 +93,56 @@ describe('sign-in by approval', () => {
     }
   });
 
+  it('the asking device cancelling withdraws the request and closes it everywhere', async () => {
+    const { app, auth, resolved } = await setup();
+    try {
+      const req = (
+        await app.inject({
+          method: 'POST',
+          url: '/api/auth/signin/request',
+          payload: { clientType: 'surface-web', deviceId: 'device-c', label: 'Chrome on Mac' },
+        })
+      ).json() as { id: string; secret: string };
+      await app.inject({
+        method: 'POST',
+        url: `/api/auth/signin/${req.id}/approve`,
+        headers: auth,
+      });
+      const wrong = await app.inject({
+        method: 'POST',
+        url: `/api/auth/signin/${req.id}/cancel`,
+        payload: { secret: 'not-the-secret' },
+      });
+      expect(wrong.statusCode).toBe(404);
+      const bad = await app.inject({
+        method: 'POST',
+        url: `/api/auth/signin/${req.id}/cancel`,
+        payload: {},
+      });
+      expect(bad.statusCode).toBe(400);
+      const ok = await app.inject({
+        method: 'POST',
+        url: `/api/auth/signin/${req.id}/cancel`,
+        payload: { secret: req.secret },
+      });
+      expect(ok.statusCode).toBe(200);
+      expect(resolved.at(-1)).toEqual({ id: req.id, outcome: 'denied' });
+      const pending = await app.inject({
+        method: 'GET',
+        url: '/api/auth/signin/pending',
+        headers: auth,
+      });
+      expect((pending.json() as { requests: unknown[] }).requests).toEqual([]);
+      const state = await app.inject({
+        method: 'GET',
+        url: `/api/auth/signin/${req.id}/state?secret=${req.secret}`,
+      });
+      expect(state.statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('request → approve → redeem mints a working credential', async () => {
     const { app, registry, auth } = await setup();
     try {

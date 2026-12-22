@@ -51,13 +51,13 @@ export function CodeCells({ value, testId, onChange, bad, disabled, label }: Pro
         aria-label={label}
         inputMode="numeric"
         autoComplete="one-time-code"
-        maxLength={bad ? CODE_LENGTH + 1 : CODE_LENGTH}
+        maxLength={bad ? CODE_LENGTH * 2 : CODE_LENGTH}
         value={value}
         readOnly={disabled}
         autoFocus
         onChange={(e) => {
           const typed = e.target.value.replace(/\D/g, '');
-          // After a refused code the next digit starts a new one.
+          // After a refused code the next digit, or a pasted code, starts a new one.
           onChange(
             bad && typed.length > CODE_LENGTH
               ? typed.slice(CODE_LENGTH)
