@@ -95,3 +95,18 @@ test('a job chat id is passed through without a lookup', async () => {
   );
   assert.deepEqual(t.gets, []);
 });
+
+const U = '909ee53b-39be-4846-9f06-84857385b143';
+
+test('a full UUID chat id passes straight through without a lookup', async () => {
+  const t = fake('uds', []);
+  assert.equal(await resolveChatId(t, U), U);
+  assert.equal(await resolveChatId(t, U.toUpperCase()), U);
+  assert.deepEqual(t.gets, []);
+});
+
+test('a UUID prefix resolves to the full id', async () => {
+  const t = fake('uds', [A, U]);
+  assert.equal(await resolveChatId(t, '909ee53b'), U);
+  assert.equal(await resolveChatId(t, '909EE53B-39be'), U);
+});

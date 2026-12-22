@@ -11,6 +11,9 @@ import { listAccountChats, requireCallerChat } from './_common.js';
 
 const ULID_LENGTH = 26;
 const ULID_PREFIX = /^[0-9A-HJKMNP-TV-Z]+$/;
+// Chats created before ULID ids (and imported ones) carry a lowercase UUID id.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID_PREFIX = /^[0-9a-f]{1,8}(-[0-9a-f]{0,4}){0,3}(-[0-9a-f]{0,12})?$/;
 const SPECIAL_THREAD = /^thread_[a-z]+$/;
 // A job's chat (`jobchat-j_<job>[-<item>]`) has a fixed, non-ULID id that is
 // not in the chat list, so it is always passed through as given.
@@ -25,10 +28,16 @@ const JOB_CHAT = /^jobchat-/;
 export async function resolveChatId(t: Transport, id: string): Promise<string> {
   if (SPECIAL_THREAD.test(id) || JOB_CHAT.test(id)) return id;
   if (id.length >= ULID_LENGTH && ULID_PREFIX.test(id.toUpperCase())) return id;
+  if (UUID.test(id.toLowerCase())) return id.toLowerCase();
   if (t.kind === 'uds') requireCallerChat('finding a chat');
   const { chats } = await listAccountChats(t, 'include');
   const upper = id.toUpperCase();
-  const byId = ULID_PREFIX.test(upper) ? chats.filter((c) => c.chatId.startsWith(upper)) : [];
+  const lowerId = id.toLowerCase();
+  const byId = chats.filter(
+    (c) =>
+      (ULID_PREFIX.test(upper) && c.chatId.startsWith(upper)) ||
+      (UUID_PREFIX.test(lowerId) && c.chatId.startsWith(lowerId)),
+  );
   if (byId.length === 1) return byId[0]!.chatId;
   if (byId.length > 1) {
     throw new Error(
