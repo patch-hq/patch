@@ -46,6 +46,8 @@ function install(home, rel) {
     join(root, 'bin/curl'),
     `sha=$(sed -n 's/.*"gitSha":"\\([^"]*\\)".*/\\1/p' "${home}/current/build-info.json")\nprintf '{"gitSha":"%s"}' "$sha"`,
   );
+  // One unit per box: the last case's names its own home.
+  rmSync('/etc/systemd/system/patch-server.service', { force: true });
   return spawnSync('sh', [join(rel, 'install'), '--system', '--user', USER, '--home', home], {
     encoding: 'utf8',
     env: { ...process.env, PATH: `${join(root, 'bin')}:${process.env.PATH}` },
