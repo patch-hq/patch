@@ -17,7 +17,7 @@
 
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto';
 import { createReadStream, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -126,6 +126,9 @@ async function signHostManifests(dir, key, version) {
       );
     }
     const signTarball = async (entry) => {
+      // The name comes from a build job; the signature is written beside it, in this folder only.
+      if (basename(entry.file) !== entry.file)
+        throw new Error(`${name} names ${entry.file}, which is not a file in the release`);
       const digest = await sha256File(join(dir, entry.file));
       if (digest !== entry.sha256)
         throw new Error(`${entry.file} does not match the sha256 ${name} gives for it`);
@@ -178,6 +181,9 @@ export async function signRelease({
 }) {
   if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error(`not a release version: ${version}`);
   if (!gitSha) throw new Error('no commit given for the release');
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile()) throw new Error(`${entry.name} is not a file: a release is a flat folder`);
+  }
   const key = releaseKey(
     releaseKeyPath,
     readFileSync(join(repoRoot, 'release', 'patch-release.pub'), 'utf8'),
@@ -195,8 +201,6 @@ export async function signRelease({
   for (const name of readdirSync(dir).sort()) {
     if (name === MANIFEST || name === SIGNATURE) continue;
     const path = join(dir, name);
-    if (!statSync(path).isFile())
-      throw new Error(`${name} is not a file: a release is a flat folder`);
     files[name] = { bytes: statSync(path).size, sha256: await sha256File(path) };
   }
   const body = render({

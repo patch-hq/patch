@@ -8,10 +8,11 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BundleStore, compareVersions, type BundleManifest } from './store';
+import { BundleStore, type BundleManifest } from './store';
 import { answerAppRequest, APP_ORIGIN, APP_URL, originOf } from './app-scheme';
 import { CARRIED_KEYS, pickCarry, type Carried } from './origin-carry';
 import { WebBundleSync, shouldApplyWhileIdle } from './sync';
+import { testSigner, type TestSigner } from '../test-release';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
 const temp = (): string => mkdtempSync(join(tmpdir(), 'patch-web-bundle-'));
@@ -47,13 +48,6 @@ const fetcher = (files: Record<string, string>) => async (path: string) =>
         })(),
     ),
   );
-
-test('versions compare numerically, not as text', () => {
-  assert.ok(compareVersions('1.1.3552', '1.1.3544') > 0);
-  assert.ok(compareVersions('1.1.999', '1.1.1000') < 0);
-  assert.equal(compareVersions('1.1.5', '1.1.5'), 0);
-  assert.throws(() => compareVersions('dev', '1.1.5'));
-});
 
 // --- the store: only whole versions ----------------------------------------
 
@@ -265,83 +259,177 @@ test('what describes a list this device has seen is never carried', () => {
 
 // --- keeping current ---------------------------------------------------------
 
-function fakeFeed(version: string, files: Record<string, string>, autoUpdate = true) {
-  const manifest = {
-    ...manifestOf(version, files),
-    protocol: 13,
-    minSurfaceProtocol: 11,
-    autoUpdate,
+/** A server publishing `files` as the web UI of release `version`, signed by `signer`. */
+async function fakeServer(
+  signer: TestSigner,
+  version: string,
+  files: Record<string, string>,
+  autoUpdate = true,
+) {
+  const listing = JSON.stringify({
+    version,
+    files: Object.entries(files).map(([path, content]) => ({
+      path,
+      bytes: Buffer.byteLength(content),
+      sha256: sha(content),
+    })),
+  });
+  /** What each address answers; a test changes an entry to tamper with it, or deletes it. */
+  const served: Record<string, string | Buffer> = {
+    '/api/web-bundle': JSON.stringify({ version: '9.9.9', files: [], autoUpdate }),
+    '/api/desktop/web-bundle.json': listing,
+    ...Object.fromEntries(Object.entries(files).map(([path, body]) => [`/app/${path}`, body])),
   };
+  for (const [name, body] of Object.entries(
+    await signer.sign(version, { 'web-bundle.json': listing }),
+  )) {
+    served[`/api/desktop/${name}`] = body;
+  }
   const calls: string[] = [];
   const fetchImpl = async (url: string): Promise<Response> => {
-    calls.push(url);
-    const path = new URL(url).pathname;
-    if (path === '/api/web-bundle') return new Response(JSON.stringify(manifest), { status: 200 });
-    const rel = decodeURIComponent(path.replace('/app/', ''));
-    return rel in files ? new Response(files[rel]) : new Response('no', { status: 404 });
+    const path = decodeURIComponent(new URL(url).pathname);
+    calls.push(path);
+    const body = served[path];
+    return body === undefined ? new Response('no', { status: 404 }) : new Response(body);
   };
-  return { fetchImpl, calls };
+  return { fetchImpl, calls, served };
 }
 
-test('a newer version on the server is downloaded and staged, not run', async () => {
-  const files = { 'index.html': 'n', 'version.json': '{"version":"1.1.3552"}' };
-  const { fetchImpl, calls } = fakeFeed('1.1.3552', files);
+const NEW = { 'index.html': 'n', 'version.json': '{"version":"1.1.3552"}' };
+
+/** A store running 1.1.3544 and its sync against `server`. */
+function syncWith(signer: TestSigner, server: { fetchImpl: (url: string) => Promise<Response> }) {
   const store = new BundleStore(temp(), webDir('1.1.3544', {}));
-  const sync = new WebBundleSync(store, 'https://patch.example', fetchImpl);
+  return {
+    store,
+    sync: new WebBundleSync(store, 'https://patch.example', signer.verifier, server.fetchImpl),
+  };
+}
+
+test('a newer signed release on the server is downloaded and staged, not run', async () => {
+  const signer = testSigner();
+  const server = await fakeServer(signer, '1.1.3552', NEW);
+  const { store, sync } = syncWith(signer, server);
   await sync.check();
   assert.equal(sync.staged()?.version, '1.1.3552');
   assert.equal(store.active().version, '1.1.3544');
   assert.equal(sync.autoUpdate, true);
-  assert.ok(calls.every((u) => u.startsWith('https://patch.example/')));
   const applied = sync.apply();
   assert.equal(applied?.version, '1.1.3552');
   assert.equal(store.active().version, '1.1.3552');
 });
 
-test('a version already held is not downloaded again', async () => {
-  const files = { 'index.html': 'n', 'version.json': '{"version":"1.1.3544"}' };
-  const { fetchImpl, calls } = fakeFeed('1.1.3544', files);
-  const sync = new WebBundleSync(
-    new BundleStore(temp(), webDir('1.1.3544', {})),
-    'https://p',
-    fetchImpl,
-  );
+test('a release already held is verified and nothing more is fetched', async () => {
+  const signer = testSigner();
+  const server = await fakeServer(signer, '1.1.3544', NEW, false);
+  const { sync } = syncWith(signer, server);
   await sync.check();
-  assert.deepEqual(calls, ['https://p/api/web-bundle']);
+  assert.equal(sync.autoUpdate, false);
+  assert.deepEqual(server.calls, [
+    '/api/web-bundle',
+    '/api/desktop/release.json',
+    '/api/desktop/release.json.sig',
+  ]);
 });
 
-test('a download that fails its check is an error, and nothing is staged', async () => {
-  const files = { 'index.html': 'n', 'version.json': '{"version":"1.1.3552"}' };
-  const feed = fakeFeed('1.1.3552', files);
-  const lying = async (url: string): Promise<Response> =>
-    url.endsWith('index.html') ? new Response('tampered') : feed.fetchImpl(url);
-  const store = new BundleStore(temp(), webDir('1.1.3544', {}));
-  const sync = new WebBundleSync(store, 'https://p', lying);
+test('an older release served again replaces nothing, running or staged', async () => {
+  const signer = testSigner();
+  const { store, sync } = syncWith(signer, await fakeServer(signer, '1.1.3552', NEW));
+  await sync.check();
+  const replay = await fakeServer(signer, '1.1.3550', {
+    'index.html': 'old',
+    'version.json': '{"version":"1.1.3550"}',
+  });
+  const again = new WebBundleSync(
+    store,
+    'https://patch.example',
+    signer.verifier,
+    replay.fetchImpl,
+  );
+  await again.check();
+  assert.equal(store.staged()?.version, '1.1.3552');
+  assert.deepEqual(
+    store.downloaded().map((r) => r.version),
+    ['1.1.3552'],
+  );
+  assert.ok(!replay.calls.includes('/api/desktop/web-bundle.json'));
+});
+
+test('a web file that is not the one the release lists is refused, and nothing is staged', async () => {
+  const signer = testSigner();
+  const server = await fakeServer(signer, '1.1.3552', NEW);
+  server.served['/app/index.html'] = 'tampered';
+  const { store, sync } = syncWith(signer, server);
   await assert.rejects(sync.check(), /checksum|bytes/);
   assert.equal(sync.staged(), null);
+  assert.equal(store.active().version, '1.1.3544');
+});
+
+test('a web-bundle.json that is not the one the release signed is refused', async () => {
+  const signer = testSigner();
+  const server = await fakeServer(signer, '1.1.3552', NEW);
+  // The listing is rewritten to vouch for the tampered file; only the signed hash catches it.
+  server.served['/app/index.html'] = 'tampered';
+  server.served['/api/desktop/web-bundle.json'] = String(
+    server.served['/api/desktop/web-bundle.json'],
+  ).replace(sha('n'), sha('tampered'));
+  const { store, sync } = syncWith(signer, server);
+  await assert.rejects(sync.check(), /web-bundle\.json does not match release 1\.1\.3552/);
+  assert.equal(sync.staged(), null);
+  assert.equal(store.active().version, '1.1.3544');
+});
+
+test('a release signed by any other key is refused', async () => {
+  const server = await fakeServer(testSigner(), '1.1.3552', NEW);
+  const { store, sync } = syncWith(testSigner(), server);
+  await assert.rejects(sync.check(), /not signed by the Patch release key/);
+  assert.equal(sync.staged(), null);
+  assert.equal(store.active().version, '1.1.3544');
+  assert.ok(!server.calls.some((p) => p.startsWith('/app/')));
+});
+
+test('a web-bundle.json for another version than the signed release is refused', async () => {
+  const signer = testSigner();
+  const server = await fakeServer(signer, '1.1.3552', NEW);
+  const other = String(server.served['/api/desktop/web-bundle.json']).replace(
+    '1.1.3552',
+    '1.1.9999',
+  );
+  server.served['/api/desktop/web-bundle.json'] = other;
+  Object.assign(
+    server.served,
+    Object.fromEntries(
+      Object.entries(await signer.sign('1.1.3552', { 'web-bundle.json': other })).map(
+        ([name, body]) => [`/api/desktop/${name}`, body],
+      ),
+    ),
+  );
+  const { sync } = syncWith(signer, server);
+  await assert.rejects(sync.check(), /describes 1\.1\.9999, not release 1\.1\.3552/);
+  assert.equal(sync.staged(), null);
+});
+
+test('a server with no release.json updates nothing, whatever its unsigned manifest lists', async () => {
+  const signer = testSigner();
+  const server = await fakeServer(signer, '1.1.3552', NEW);
+  delete server.served['/api/desktop/release.json'];
+  server.served['/api/web-bundle'] = JSON.stringify({
+    ...manifestOf('1.1.3552', NEW),
+    autoUpdate: true,
+  });
+  const { store, sync } = syncWith(signer, server);
+  await assert.rejects(sync.check(), /answered 404 for release\.json.*cannot be verified/);
+  assert.equal(sync.staged(), null);
+  assert.equal(store.active().version, '1.1.3544');
+  assert.ok(!server.calls.some((p) => p.startsWith('/app/')));
 });
 
 test('a server that cannot be reached is an error from the check, not "up to date"', async () => {
   const down = async (): Promise<Response> => {
     throw new Error('connect ECONNREFUSED');
   };
-  const sync = new WebBundleSync(
-    new BundleStore(temp(), webDir('1.1.3544', {})),
-    'https://p',
-    down,
-  );
+  const { sync } = syncWith(testSigner(), { fetchImpl: down });
   await assert.rejects(sync.check(), /ECONNREFUSED/);
-});
-
-test('a server that publishes no bundle leaves the shipped screens standing', async () => {
-  const none = async (): Promise<Response> => new Response('{}', { status: 404 });
-  const sync = new WebBundleSync(
-    new BundleStore(temp(), webDir('1.1.3544', {})),
-    'https://p',
-    none,
-  );
-  await sync.check();
-  assert.equal(sync.staged(), null);
 });
 
 test('it applies by itself only when auto-update is on, nothing is in front of the person and no call is live', () => {

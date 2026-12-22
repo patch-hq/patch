@@ -11,6 +11,7 @@ import { readSaved, welcomeUrl, writeSaved, type SavedConnection } from './conne
 
 export { welcomeUrl };
 export { machineName } from '@patch/wire/machine-name';
+export { verifyRelease, checkReleaseFile, checkReleaseIsNewer, compareVersions } from '@patch/auth';
 import { launchPatch, type Launch, type SetupUi } from './launch.js';
 import { APP_BUNDLE_ID } from '../app-id.js';
 import { freePort, startLocalServer, startLocalService } from './local-server.js';

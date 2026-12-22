@@ -2,7 +2,7 @@
 //
 // The app carries the web UI it shipped with and keeps newer ones it has
 // downloaded from the server. A version is only ever a whole one: it is fetched
-// into a scratch folder, every file checked against the server's manifest, and
+// into a scratch folder, every file checked against the release's signed listing, and
 // renamed into place with its own manifest written last. A folder without that
 // manifest, or missing any file, is not a version and is never used.
 //
@@ -47,8 +47,8 @@ const MANIFEST_FILE = 'bundle.json';
 /** Downloaded versions kept besides the running one: pages left open on an older one still need its chunks. */
 const KEEP_OTHERS = 2;
 
-/** Negative when `a` is older. Versions are `major.minor.count`; anything else is not one. */
-export function compareVersions(a: string, b: string): number {
+/** Orders the versions held here: negative when `a` is older. Versions are `major.minor.count`; anything else is not one. */
+function compareVersions(a: string, b: string): number {
   const parse = (v: string): number[] => {
     const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v);
     if (!m) throw new Error(`"${v}" is not a Patch version (major.minor.count)`);

@@ -2,26 +2,51 @@
 // (src/release-mirror.ts). GitHub is a fake `fetch` here; what is under test is
 // what lands in the folder, and that a bad release leaves it untouched.
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readAvailableRelease } from '../src/release-mirror.js';
 import {
   mergeHostManifests,
   mirrorOnce,
   planMirror,
-  parseChecksum,
+  readAvailableRelease,
   readMirrorState,
+  releaseCheckProblem,
+  resetReleaseCheckProblem,
   resetReleaseListCache,
   selectRelease,
   startReleaseMirror,
+  type MirrorOptions,
   type Release,
 } from '../src/release-mirror.js';
 import { readChannel, writeChannel } from '../src/release-channel.js';
+import { createSelfUpdater } from '../src/self-update.js';
+import {
+  builtRelease,
+  releaseSigner,
+  type ReleaseFiles,
+  type ReleaseSigner,
+} from './helpers/signed-release.js';
 
 let dir: string;
+let keys: string;
+let signer: ReleaseSigner;
+beforeAll(() => {
+  keys = mkdtempSync(join(tmpdir(), 'patch-mirror-keys-'));
+  signer = releaseSigner(keys);
+});
+afterAll(() => {
+  rmSync(keys, { recursive: true, force: true });
+});
 beforeEach(() => {
   resetReleaseListCache();
   dir = mkdtempSync(join(tmpdir(), 'patch-mirror-'));
@@ -30,56 +55,63 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex');
 const manifest = (target: string, over: Record<string, unknown> = {}) =>
   JSON.stringify({
     version: '1.2.3',
     gitSha: 'abc1234',
     signingPublicKey: 'KEY',
-    artifacts: [{ target }],
+    artifacts: [{ target, sig: `SIG-${target}` }],
     ...over,
   });
 
-/** A release's files by name, and a fetch that serves them. */
-function github(files: Record<string, string>, over: Partial<Release> = {}, extra: Release[] = []) {
-  const release: Release = {
-    tag_name: 'v1.2.3',
+/** The files of a signed release of `version`: a build's, plus `extra`, as CI signs them. */
+const signed = (version: string, extra: ReleaseFiles = {}) =>
+  signer.sign({ ...builtRelease(version), ...extra }, version);
+
+interface Published {
+  tag: string;
+  files: ReleaseFiles;
+  prerelease: boolean;
+  at: string;
+}
+const published = (
+  files: ReleaseFiles,
+  tag = 'v1.2.3',
+  over: Partial<Published> = {},
+): Published => ({ tag, files, prerelease: false, at: '2026-10-01T00:00:00Z', ...over });
+
+/** A GitHub holding these releases, and the asset downloads asked of it. */
+function github(...releases: Published[]) {
+  const list: Release[] = releases.map((r) => ({
+    tag_name: r.tag,
     draft: false,
-    prerelease: false,
-    published_at: '2026-10-01T00:00:00Z',
-    assets: Object.keys(files).map((name) => ({
+    prerelease: r.prerelease,
+    published_at: r.at,
+    assets: Object.keys(r.files).map((name) => ({
       name,
-      browser_download_url: `https://dl.test/${name}`,
+      browser_download_url: `https://dl.test/${r.tag}/${name}`,
     })),
-    ...over,
-  };
+  }));
+  const downloaded: string[] = [];
   const fetchImpl = (async (url: string) => {
     if (url.startsWith('https://api.github.com/repos/o/r/releases')) {
-      return new Response(JSON.stringify([release, ...extra]), { status: 200 });
+      return new Response(JSON.stringify(list), { status: 200 });
     }
-    const name = url.replace('https://dl.test/', '');
-    return name in files ? new Response(files[name]) : new Response('nope', { status: 404 });
+    const [tag, name] = url.replace('https://dl.test/', '').split('/') as [string, string];
+    downloaded.push(name);
+    const body = releases.find((r) => r.tag === tag)?.files[name];
+    return body === undefined ? new Response('nope', { status: 404 }) : new Response(body);
   }) as typeof fetch;
-  return { fetchImpl };
+  return { fetchImpl, downloaded };
 }
 
-const GOOD = (): Record<string, string> => ({
-  'patch-server.tar.gz': 'SERVER-TARBALL',
-  'patch-server.tar.gz.sha256': `${sha('SERVER-TARBALL')}  patch-server.tar.gz\n`,
-  'install.sh': '#!/bin/sh\n',
-  'patch-host-1.2.3-linux-x64.tar.gz': 'X64',
-  'patch-host-1.2.3-linux-x64.tar.gz.sig': 'SIG-X64',
-  'patch-host-1.2.3-linux-arm64.tar.gz': 'ARM',
-  'patch-host-1.2.3-linux-arm64.tar.gz.sig': 'SIG-ARM',
-  'host-latest-linux-x64.json': manifest('linux-x64'),
-  'host-latest-linux-arm64.json': manifest('linux-arm64'),
-});
-
-const opts = (fetchImpl: typeof fetch) => ({
+const opts = (fetchImpl: typeof fetch, running = '1.0.0'): MirrorOptions => ({
   repo: 'o/r',
-  channel: 'stable' as const,
+  channel: 'stable',
   downloadsDir: dir,
   fetchImpl,
+  running,
+  publicKey: signer.publicKey,
 });
 const rel = (tag: string, at: string, prerelease = false, draft = false): Release => ({
   tag_name: tag,
@@ -88,6 +120,15 @@ const rel = (tag: string, at: string, prerelease = false, draft = false): Releas
   published_at: at,
   assets: [],
 });
+
+/** Every file under the downloads folder and what it holds. */
+const folder = (): Record<string, string> =>
+  Object.fromEntries(
+    (readdirSync(dir, { recursive: true }) as string[])
+      .filter((n) => statSync(join(dir, n)).isFile())
+      .sort()
+      .map((n) => [n, readFileSync(join(dir, n), 'utf8')]),
+  );
 
 describe('selectRelease', () => {
   const list = [
@@ -99,8 +140,9 @@ describe('selectRelease', () => {
   it('stable ignores prereleases and drafts and takes the newest of the rest', () => {
     expect(selectRelease(list, 'stable')?.tag_name).toBe('v1.1.0');
   });
-  it('dev takes the newest published release of any kind', () => {
-    expect(selectRelease(list, 'dev')?.tag_name).toBe('dev-1.0.9');
+  it('dev takes the newest development build, whatever has been promoted since', () => {
+    const promotedLater = [...list, rel('v1.0.8', '2026-10-10T00:00:00Z')];
+    expect(selectRelease(promotedLater, 'dev')?.tag_name).toBe('dev-1.0.9');
   });
   it('a channel with nothing in it follows nothing', () => {
     expect(selectRelease([rel('dev-1', '2026-10-01T00:00:00Z', true)], 'stable')).toBeNull();
@@ -123,68 +165,80 @@ describe('mergeHostManifests', () => {
       ]),
     ).toThrow(/disagree/);
   });
-  it('refuses two signing keys', () => {
-    expect(() =>
-      mergeHostManifests([
-        JSON.parse(manifest('linux-x64')),
-        JSON.parse(manifest('linux-arm64', { signingPublicKey: 'OTHER' })),
-      ]),
-    ).toThrow(/different artifact keys/);
-  });
-});
-
-describe('parseChecksum', () => {
-  it('reads a sha256sum line and refuses anything else', () => {
-    expect(parseChecksum(`${'a'.repeat(64)}  file\n`)).toBe('a'.repeat(64));
-    expect(() => parseChecksum('not a checksum')).toThrow(/not a sha256/);
+  it('carries what hosts that read host-latest.json check, as published', () => {
+    const merged = mergeHostManifests([
+      JSON.parse(manifest('linux-x64')),
+      JSON.parse(manifest('linux-arm64')),
+    ]);
+    expect(merged).toMatchObject({ signingPublicKey: 'KEY' });
+    expect(merged.artifacts).toContainEqual({ target: 'linux-arm64', sig: 'SIG-linux-arm64' });
   });
 });
 
 describe('mirrorOnce', () => {
-  it('serves a release: artifacts, the merged host manifest and the server release', async () => {
-    const tag = await mirrorOnce(opts(github(GOOD()).fetchImpl));
+  it('serves a release: artifacts, the merged host manifest, the server release and the signed manifest', async () => {
+    const files = await signed('1.2.3');
+    const tag = await mirrorOnce(opts(github(published(files)).fetchImpl));
     expect(tag).toBe('v1.2.3');
-    expect(readFileSync(join(dir, 'patch-host-1.2.3-linux-x64.tar.gz'), 'utf8')).toBe('X64');
+    expect(readFileSync(join(dir, 'patch-host-1.2.3-linux-x64.tar.gz'), 'utf8')).toBe(
+      'HOST-linux-x64',
+    );
     expect(readFileSync(join(dir, 'server-release', 'install.sh'), 'utf8')).toContain('#!/bin/sh');
-    const served = JSON.parse(readFileSync(join(dir, 'host-latest.json'), 'utf8'));
-    expect(served.artifacts.map((a: { target: string }) => a.target).sort()).toEqual([
-      'linux-arm64',
-      'linux-x64',
-    ]);
+    expect(readFileSync(join(dir, 'release.json'))).toEqual(files['release.json']);
+    expect(readFileSync(join(dir, 'release.json.sig'))).toEqual(files['release.json.sig']);
     expect(readMirrorState(dir)).toMatchObject({ tag: 'v1.2.3', version: '1.2.3' });
     expect(readdirSync(dir).filter((n) => n.startsWith('.mirror-'))).toEqual([]);
   });
 
+  it('serves host-latest.json as hosts from before release.json read it: every target, with its key and signatures', async () => {
+    const files = await signed('1.2.3');
+    await mirrorOnce(opts(github(published(files)).fetchImpl));
+    const served = JSON.parse(readFileSync(join(dir, 'host-latest.json'), 'utf8'));
+    const x64 = JSON.parse(files['host-latest-linux-x64.json']!.toString());
+    expect(served.signingPublicKey).toBe(x64.signingPublicKey);
+    expect(served.artifacts.map((a: { target: string }) => a.target).sort()).toEqual([
+      'linux-arm64',
+      'linux-x64',
+    ]);
+    expect(served.artifacts).toContainEqual(x64.artifacts[0]);
+    expect(x64.artifacts[0].sig).toBeTruthy();
+    expect(existsSync(join(dir, 'patch-host-1.2.3-linux-x64.tar.gz.sig'))).toBe(true);
+    expect(existsSync(join(dir, 'server-release', 'patch-server.tar.gz.sha256'))).toBe(true);
+  });
+
   it('serves the phone update manifest, but leaves the files it names on the release', async () => {
-    const files = {
-      ...GOOD(),
+    const files = await signed('1.2.3', {
       'mobile-update.json': '{"runtimeVersion":"0.1.6"}',
       'mobile-update-0123456789abcdef0123456789abcdef.bundle': 'JS',
-    };
-    await mirrorOnce(opts(github(files).fetchImpl));
+    });
+    await mirrorOnce(opts(github(published(files)).fetchImpl));
     expect(readFileSync(join(dir, 'mobile-update.json'), 'utf8')).toContain('0.1.6');
     expect(readdirSync(dir).some((n) => n.startsWith('mobile-update-'))).toBe(false);
   });
 
-  it('serves both desktop feeds, but not the fixed-name copies a stable release carries for the website', async () => {
+  it('serves both desktop feeds and the web bundle description, but not the fixed-name copies a stable release adds for the website', async () => {
     const files = {
-      ...GOOD(),
-      'latest-mac.yml': 'version: 1.2.3\n',
-      'Patch-1.2.3-arm64-mac.zip': 'MAC',
-      'latest-linux.yml': 'version: 1.2.3\n',
-      'Patch-1.2.3-x86_64.AppImage': 'LINUX',
-      'desktop-linux-latest.json': '{"version":"1.2.3"}',
-      'patch-1.2.3.apk': 'APK',
+      ...(await signed('1.2.3', {
+        'latest-mac.yml': 'version: 1.2.3\n',
+        'Patch-1.2.3-arm64-mac.zip': 'MAC',
+        'latest-linux.yml': 'version: 1.2.3\n',
+        'Patch-1.2.3-x86_64.AppImage': 'LINUX',
+        'desktop-linux-latest.json': '{"version":"1.2.3"}',
+        'web-bundle.json': '{"version":"1.2.3","files":[]}',
+        'patch-1.2.3.apk': 'APK',
+      })),
+      // Added by the promotion, after signing: the signed manifest does not name them.
       'Patch-mac-arm64.zip': 'MAC',
       'Patch-mac-arm64.dmg': 'DMG',
       'Patch-linux-x86_64.AppImage': 'LINUX',
       'Patch-android.apk': 'APK',
     };
-    await mirrorOnce(opts(github(files).fetchImpl));
+    await mirrorOnce(opts(github(published(files)).fetchImpl));
     for (const n of [
       'latest-linux.yml',
       'Patch-1.2.3-x86_64.AppImage',
       'desktop-linux-latest.json',
+      'web-bundle.json',
     ])
       expect(existsSync(join(dir, n))).toBe(true);
     for (const n of [
@@ -199,12 +253,11 @@ describe('mirrorOnce', () => {
   it('mirrors a served release again when it was mirrored by code that copied less', async () => {
     // The TV's sidecar, as dev-1.1.2373 lost it: its tag was recorded as done by
     // a server that did not yet serve tv-latest.json.
-    const files = {
-      ...GOOD(),
+    const files = await signed('1.2.3', {
       'patch-tv-1.2.3.apk': 'TVAPK',
       'tv-latest.json': '{"file":"patch-tv-1.2.3.apk"}',
-    };
-    const { fetchImpl } = github(files);
+    });
+    const { fetchImpl } = github(published(files));
     await mirrorOnce(opts(fetchImpl));
     rmSync(join(dir, 'tv-latest.json'));
     expect(await mirrorOnce(opts(fetchImpl))).toBe('v1.2.3');
@@ -212,67 +265,59 @@ describe('mirrorOnce', () => {
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
   });
 
-  it('mirrors the Patch Voice APK and its sidecar when a release carries them, and a release without them is still mirrored', async () => {
-    const without = github(GOOD());
-    await mirrorOnce(opts(without.fetchImpl));
+  it('serves a release that carries Patch Voice, and one that does not', async () => {
+    await mirrorOnce(opts(github(published(await signed('1.2.3'))).fetchImpl));
     expect(existsSync(join(dir, 'android-voice-latest.json'))).toBe(false);
-  });
-
-  it('serves a release that carries Patch Voice', async () => {
-    const files = {
-      ...GOOD(),
-      'patch-voice-1.2.3.apk': 'VOICEAPK',
-      'android-voice-latest.json': '{"file":"patch-voice-1.2.3.apk"}',
-    };
-    await mirrorOnce(opts(github(files).fetchImpl));
-    expect(readFileSync(join(dir, 'patch-voice-1.2.3.apk'), 'utf8')).toBe('VOICEAPK');
+    const files = await signed('1.2.4', {
+      'patch-voice-1.2.4.apk': 'VOICEAPK',
+      'android-voice-latest.json': '{"file":"patch-voice-1.2.4.apk"}',
+    });
+    resetReleaseListCache();
+    await mirrorOnce(opts(github(published(files, 'v1.2.4')).fetchImpl));
+    expect(readFileSync(join(dir, 'patch-voice-1.2.4.apk'), 'utf8')).toBe('VOICEAPK');
     expect(readFileSync(join(dir, 'android-voice-latest.json'), 'utf8')).toContain('patch-voice');
   });
 
-  it('does nothing when the release is already served', async () => {
-    const { fetchImpl } = github(GOOD());
+  it('does nothing, and downloads nothing, when the release is already served', async () => {
+    const { fetchImpl, downloaded } = github(published(await signed('1.2.3')));
     await mirrorOnce(opts(fetchImpl));
+    downloaded.length = 0;
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
+    expect(downloaded).toEqual([]);
   });
 
-  it('a tarball that does not match its checksum changes nothing', async () => {
-    const bad = { ...GOOD(), 'patch-server.tar.gz': 'TAMPERED' };
-    await expect(mirrorOnce(opts(github(bad).fetchImpl))).rejects.toThrow(/checksum/);
-    expect(existsSync(join(dir, 'host-latest.json'))).toBe(false);
+  it('mirrors the release this server is itself running, so it can serve its own hosts', async () => {
+    const { fetchImpl } = github(published(await signed('1.2.3')));
+    expect(await mirrorOnce(opts(fetchImpl, '1.2.3'))).toBe('v1.2.3');
+  });
+
+  it('peekOnly notes the signed version on offer and mirrors nothing', async () => {
+    // The tag is not what is believed.
+    const { fetchImpl, downloaded } = github(published(await signed('1.2.3'), 'v7.7.7'));
+    expect(await mirrorOnce({ ...opts(fetchImpl), peekOnly: true })).toBeNull();
     expect(readMirrorState(dir)).toBeNull();
-    expect(readdirSync(dir)).toEqual([]);
-  });
-
-  it('peekOnly notes the release on offer and mirrors nothing', async () => {
-    expect(await mirrorOnce({ ...opts(github(GOOD()).fetchImpl), peekOnly: true })).toBeNull();
-    expect(readMirrorState(dir)).toBeNull();
     expect(existsSync(join(dir, 'host-latest.json'))).toBe(false);
-    expect(readAvailableRelease(dir)?.version).toBe('1.2.3');
-  });
-
-  it('a manifest that names a target with no signed artifact changes nothing', async () => {
-    const files = GOOD();
-    delete files['patch-host-1.2.3-linux-arm64.tar.gz.sig'];
-    await expect(mirrorOnce(opts(github(files).fetchImpl))).rejects.toThrow(/linux-arm64/);
-    expect(readdirSync(dir)).toEqual([]);
+    expect(readAvailableRelease(dir)).toMatchObject({ tag: 'v7.7.7', version: '1.2.3' });
+    expect(downloaded.sort()).toEqual(['release.json', 'release.json.sig']);
+    await mirrorOnce({ ...opts(fetchImpl), peekOnly: true });
+    expect(downloaded).toHaveLength(2);
   });
 
   it('a download that fails changes nothing and the next check tries again', async () => {
-    const files = GOOD();
-    const broken = github(files);
+    const working = github(published(await signed('1.2.3')));
     const flaky = (async (url: string, init?: RequestInit) =>
       url.endsWith('patch-host-1.2.3-linux-x64.tar.gz')
         ? new Response('boom', { status: 500 })
-        : broken.fetchImpl(url, init)) as typeof fetch;
+        : working.fetchImpl(url, init)) as typeof fetch;
     await expect(mirrorOnce(opts(flaky))).rejects.toThrow(/500/);
     expect(readMirrorState(dir)).toBeNull();
-    expect(await mirrorOnce(opts(broken.fetchImpl))).toBe('v1.2.3');
+    expect(await mirrorOnce(opts(working.fetchImpl))).toBe('v1.2.3');
   });
 
   it('a truncated state file is reported and treated as nothing mirrored, not a fault every tick', async () => {
     writeFileSync(join(dir, 'release-mirror.json'), '{"tag":"v1.2');
     const logs: string[] = [];
-    const { fetchImpl } = github(GOOD());
+    const { fetchImpl } = github(published(await signed('1.2.3')));
     expect(await mirrorOnce({ ...opts(fetchImpl), log: (m) => logs.push(m) })).toBe('v1.2.3');
     expect(logs.join(' ')).toMatch(/release-mirror\.json is corrupt/);
     expect(readMirrorState(dir)).toMatchObject({ tag: 'v1.2.3' });
@@ -280,14 +325,247 @@ describe('mirrorOnce', () => {
   });
 
   it('a channel with no release yet is quiet', async () => {
-    const { fetchImpl } = github(GOOD(), { prerelease: true });
+    const { fetchImpl } = github(
+      published(await signed('1.2.3'), 'dev-1.2.3', { prerelease: true }),
+    );
     expect(await mirrorOnce(opts(fetchImpl))).toBeNull();
     expect(readdirSync(dir)).toEqual([]);
   });
 
   it('the dev channel follows a prerelease', async () => {
-    const { fetchImpl } = github(GOOD(), { prerelease: true, tag_name: 'dev-1.2.3' });
+    const { fetchImpl } = github(
+      published(await signed('1.2.3'), 'dev-1.2.3', { prerelease: true }),
+    );
     expect(await mirrorOnce({ ...opts(fetchImpl), channel: 'dev' })).toBe('dev-1.2.3');
+  });
+});
+
+describe('a release that must not be served', () => {
+  // A server running and serving 1.2.3 is offered 1.2.4 in each broken form.
+  const other = () => releaseSigner(mkdtempSync(join(keys, 'other-')));
+  const cases: [
+    string,
+    RegExp,
+    (good: Record<string, Buffer>) => Promise<ReleaseFiles> | ReleaseFiles,
+  ][] = [
+    [
+      'a tampered server tarball',
+      /patch-server\.tar\.gz does not match release 1\.2\.4/,
+      (good) => ({ ...good, 'patch-server.tar.gz': 'TAMPERED' }),
+    ],
+    [
+      'a tampered host tarball',
+      /patch-host-1\.2\.4-linux-arm64\.tar\.gz does not match release 1\.2\.4/,
+      (good) => ({ ...good, 'patch-host-1.2.4-linux-arm64.tar.gz': 'TAMPERED' }),
+    ],
+    [
+      'a host manifest changed after signing',
+      /host-latest-linux-x64\.json does not match release 1\.2\.4/,
+      (good) => ({
+        ...good,
+        'host-latest-linux-x64.json': good['host-latest-linux-x64.json']!.toString().replace(
+          /"signingPublicKey": "[^"]+"/,
+          '"signingPublicKey": "ATTACKER"',
+        ),
+      }),
+    ],
+    [
+      'a release signed with another key',
+      /not signed by the Patch release key/,
+      () => other().sign(builtRelease('1.2.4'), '1.2.4'),
+    ],
+    [
+      'a signed manifest edited afterwards',
+      /not signed by the Patch release key/,
+      (good) => ({
+        ...good,
+        'release.json': good['release.json']!.toString().replace('"1.2.4"', '"1.2.5"'),
+      }),
+    ],
+    [
+      'a release with no release.json',
+      /v1\.2\.4 carries no signed release\.json/,
+      ({ 'release.json': _m, 'release.json.sig': _s, ...rest }) => rest,
+    ],
+    [
+      'a release.json with no signature beside it',
+      /v1\.2\.4 carries no signed release\.json/,
+      ({ 'release.json.sig': _s, ...rest }) => rest,
+    ],
+    [
+      'a file the signed manifest does not name',
+      /release 1\.2\.4 does not include extra-latest\.json/,
+      (good) => ({ ...good, 'extra-latest.json': '{"file":"evil.apk"}' }),
+    ],
+  ];
+
+  it.each(cases)(
+    '%s is refused, and the downloads folder and the installed server stay as they were',
+    async (_name, why, breakIt) => {
+      await mirrorOnce(opts(github(published(await signed('1.2.3'))).fetchImpl, '1.2.3'));
+      const before = folder();
+      resetReleaseListCache();
+
+      const bad = await breakIt(await signed('1.2.4'));
+      await expect(
+        mirrorOnce(opts(github(published(bad, 'v1.2.4')).fetchImpl, '1.2.3')),
+      ).rejects.toThrow(why);
+      expect(folder()).toEqual(before);
+
+      const launches: string[] = [];
+      await createSelfUpdater({
+        home: join(dir, 'home'),
+        downloadsDir: dir,
+        running: '1.2.3',
+        publicKey: signer.publicKey,
+        log: () => undefined,
+        logError: () => undefined,
+        launch: async (installer) => void launches.push(installer),
+      })();
+      expect(launches).toEqual([]);
+    },
+  );
+
+  it('is not served to a server with nothing in its folder either', async () => {
+    const bad = { ...(await signed('1.2.3')), 'patch-server.tar.gz': 'TAMPERED' };
+    await expect(mirrorOnce(opts(github(published(bad)).fetchImpl))).rejects.toThrow(
+      /does not match release/,
+    );
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('is reported once as an error, and is what the check status says', async () => {
+    const { 'release.json': _m, ...unsigned } = await signed('1.2.3');
+    const errors: string[] = [];
+    const stop = startReleaseMirror(
+      {
+        ...opts(github(published(unsigned)).fetchImpl),
+        channel: () => 'stable',
+        logError: (m) => errors.push(m),
+      },
+      10,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    stop();
+    expect(errors).toEqual([
+      'release mirror FAILED: release v1.2.3 carries no signed release.json: it cannot be verified, refusing it',
+    ]);
+    expect(releaseCheckProblem()).toMatch(/carries no signed release\.json/);
+    resetReleaseCheckProblem();
+  });
+});
+
+describe('never going backwards', () => {
+  // What is compared is the version inside the signed manifest. A tag is GitHub's to set.
+  const dev = (files: ReleaseFiles, version: string, at: string) =>
+    published(files, `dev-${version}`, { prerelease: true, at });
+  const onDev = (fetchImpl: typeof fetch, running: string): MirrorOptions => ({
+    ...opts(fetchImpl, running),
+    channel: 'dev',
+  });
+  const check = async (o: MirrorOptions) => {
+    resetReleaseListCache();
+    return mirrorOnce(o);
+  };
+
+  it('development builds compare numerically: 1.1.10 follows 1.1.9, and 1.1.9 never follows 1.1.10', async () => {
+    const nine = dev(await signed('1.1.9'), '1.1.9', '2026-10-01T00:00:00Z');
+    const ten = dev(await signed('1.1.10'), '1.1.10', '2026-10-02T00:00:00Z');
+    expect(await check(onDev(github(nine).fetchImpl, '1.1.9'))).toBe('dev-1.1.9');
+    expect(await check(onDev(github(nine, ten).fetchImpl, '1.1.9'))).toBe('dev-1.1.10');
+    expect(readMirrorState(dir)?.version).toBe('1.1.10');
+    const before = folder();
+    // 1.1.9 published again, later, so it is the one the channel offers.
+    const again = { ...nine, at: '2026-10-03T00:00:00Z' };
+    await expect(check(onDev(github(again, ten).fetchImpl, '1.1.9'))).rejects.toThrow(
+      /signed as 1\.1\.9, older than the 1\.1\.10 this server already serves/,
+    );
+    expect(folder()).toEqual(before);
+  });
+
+  it('a stable tag v1.1.42 is mirrored as the 1.1.42 its manifest is signed as', async () => {
+    const { fetchImpl } = github(published(await signed('1.1.42'), 'v1.1.42'));
+    expect(await check(opts(fetchImpl, '1.1.40'))).toBe('v1.1.42');
+    expect(readMirrorState(dir)).toMatchObject({ tag: 'v1.1.42', version: '1.1.42' });
+  });
+
+  it('a server on dev at 1.1.50 is not offered a stable 1.1.42 promoted later, and stays where it is', async () => {
+    const fifty = dev(await signed('1.1.50'), '1.1.50', '2026-10-01T00:00:00Z');
+    await check(onDev(github(fifty).fetchImpl, '1.1.50'));
+    const before = folder();
+    const stable = published(await signed('1.1.42'), 'v1.1.42', { at: '2026-10-05T00:00:00Z' });
+    expect(await check(onDev(github(fifty, stable).fetchImpl, '1.1.50'))).toBeNull();
+    expect(folder()).toEqual(before);
+  });
+
+  it('a server on dev at 1.1.50 offered 1.1.42 as a later development build refuses it and says why', async () => {
+    const fifty = dev(await signed('1.1.50'), '1.1.50', '2026-10-01T00:00:00Z');
+    await check(onDev(github(fifty).fetchImpl, '1.1.50'));
+    const before = folder();
+    const older = dev(await signed('1.1.42'), '1.1.42', '2026-10-05T00:00:00Z');
+    await expect(check(onDev(github(fifty, older).fetchImpl, '1.1.50'))).rejects.toThrow(
+      'release dev-1.1.42 is signed as 1.1.42, older than the 1.1.50 this server runs: refusing it',
+    );
+    expect(folder()).toEqual(before);
+  });
+
+  it('a server that has not mirrored anything is still not taken below the version it runs', async () => {
+    const stable = published(await signed('1.1.42'), 'v1.1.42');
+    await expect(check(opts(github(stable).fetchImpl, '1.1.50'))).rejects.toThrow(
+      /older than the 1\.1\.50 this server runs/,
+    );
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('switching dev to stable: the same build under its stable tag is already served, an older stable is refused, a newer one is taken', async () => {
+    const files = await signed('1.1.42');
+    const asDev = dev(files, '1.1.42', '2026-10-01T00:00:00Z');
+    await check(onDev(github(asDev).fetchImpl, '1.1.42'));
+    const before = folder();
+
+    // The promotion re-publishes the same signed files, plus its website copies.
+    const asStable = published({ ...files, 'Patch-android.apk': 'APK' }, 'v1.1.42', {
+      at: '2026-10-05T00:00:00Z',
+    });
+    const promoted = github(asDev, asStable);
+    expect(await check(opts(promoted.fetchImpl, '1.1.42'))).toBeNull();
+    expect(promoted.downloaded.sort()).toEqual(['release.json', 'release.json.sig']);
+    expect(readMirrorState(dir)).toMatchObject({ tag: 'v1.1.42', version: '1.1.42' });
+    const { 'release-mirror.json': _then, ...then } = before;
+    const { 'release-mirror.json': _now, ...now } = folder();
+    expect(now).toEqual(then);
+
+    const older = published(await signed('1.1.40'), 'v1.1.40', { at: '2026-10-06T00:00:00Z' });
+    await expect(check(opts(github(older).fetchImpl, '1.1.42'))).rejects.toThrow(
+      /signed as 1\.1\.40, older than the 1\.1\.42 this server runs/,
+    );
+    expect(readMirrorState(dir)?.version).toBe('1.1.42');
+
+    const newer = published(await signed('1.1.51'), 'v1.1.51', { at: '2026-10-07T00:00:00Z' });
+    expect(await check(opts(github(newer).fetchImpl, '1.1.42'))).toBe('v1.1.51');
+  });
+
+  it('an older signed release published again under a newer-looking tag is refused, mirrored or only looked at', async () => {
+    await check(opts(github(published(await signed('1.1.50'), 'v1.1.50')).fetchImpl, '1.1.50'));
+    const before = folder();
+    const replay = github(
+      published(await signed('1.1.42'), 'v9.9.9', { at: '2026-11-01T00:00:00Z' }),
+    );
+    await expect(check(opts(replay.fetchImpl, '1.1.50'))).rejects.toThrow(
+      /release v9\.9\.9 is signed as 1\.1\.42, older than the 1\.1\.50/,
+    );
+    await expect(check({ ...opts(replay.fetchImpl, '1.1.50'), peekOnly: true })).rejects.toThrow(
+      /signed as 1\.1\.42/,
+    );
+    expect(folder()).toEqual(before);
+    expect(readAvailableRelease(dir)).toBeNull();
+  });
+
+  it('refuses rather than guesses when this server’s own version cannot be compared', async () => {
+    const { fetchImpl } = github(published(await signed('1.2.3')));
+    await expect(check(opts(fetchImpl, 'unstamped'))).rejects.toThrow(
+      /cannot be compared with the unstamped this server runs/,
+    );
   });
 });
 
@@ -347,7 +625,7 @@ describe('talking to GitHub', () => {
 
   it('sends the configured token to the API, and not to asset downloads', async () => {
     const seen: { url: string; auth: string | undefined }[] = [];
-    const inner = github(GOOD()).fetchImpl;
+    const inner = github(published(await signed('1.2.3'))).fetchImpl;
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       seen.push({ url, auth: (init?.headers as Record<string, string>)?.authorization });
       return inner(url, init);
@@ -360,8 +638,7 @@ describe('talking to GitHub', () => {
   });
 
   it('asks again with the ETag and reuses the list on 304', async () => {
-    const files = GOOD();
-    const inner = github(files);
+    const inner = github();
     const rels: Release[] = [];
     const conditional: (string | undefined)[] = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
@@ -484,6 +761,11 @@ describe('planMirror against the release workflow', () => {
     const left = [...published].filter((n) => !mirrored.has(n));
     // Only the server's own versioned tarball is deliberately left on the release.
     expect(left.filter((n) => !/^patch-server-.+\.tar\.gz$/.test(n))).toEqual([]);
+  });
+
+  it('leaves the signed manifest to the verification that reads it first', () => {
+    const plan = planMirror(['release.json', 'release.json.sig', 'web-bundle.json']);
+    expect(plan).toEqual({ serverRelease: [], hostManifests: [], files: ['web-bundle.json'] });
   });
 
   it('mirrors a kind it has never heard of, and leaves what is deliberately not served', () => {

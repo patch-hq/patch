@@ -40,8 +40,8 @@ import { Readable } from 'node:stream';
 import type { Logger } from 'pino';
 import type { HostComponent, HostComponentProgressEvent, WireEvent } from '@patch/wire';
 import { sidecarRuntimeReady } from './audio/sidecarRuntime.js';
-import { verifyArtifactSignature } from './update/fetch.js';
-import type { HostManifest } from './update/manifest.js';
+import { downloadReleaseFile } from './update/fetch.js';
+import { fetchRelease } from './update/manifest.js';
 import { VOICE_COMPONENT_ID, VOICE_SENTINEL } from './voiceComponent.js';
 import { SPEAKER_COMPONENT_ID, SPEAKER_MODEL_FILE } from './audio/speakerId.js';
 
@@ -64,8 +64,8 @@ export interface ComponentSpec {
   files: ComponentFile[];
   /**
    * `host-release`: not from huggingface but from the host's own release — a
-   * per-platform tarball the build publishes beside the host artifact, signed
-   * with the same project key (`voice` in the manifest's artifact entry).
+   * per-platform tarball the build publishes beside the host artifact, named
+   * by the signed release manifest (`voice` in this target's `hosts` entry).
    */
   source?: 'host-release';
   /** The file whose presence marks the component installed. */
@@ -260,6 +260,8 @@ export interface ComponentManagerOptions {
   onSettled: () => void;
   /** Injectable for tests; defaults to global fetch. */
   fetchImpl?: typeof fetch;
+  /** The key a test signs its release with; absent ⇒ the project's. */
+  releasePublicKey?: string;
   /**
    * Build the Python runtime a component's sidecar needs, once its weights have
    * verified. Injected (index.ts wires the real one) so this module never spawns
@@ -591,16 +593,16 @@ export class ComponentManager {
   }
 
   /**
-   * Fetch a component the host's own release publishes: the manifest names a
-   * per-target tarball with its sha256 and an Ed25519 signature from the project
-   * key. Both are checked before a byte is unpacked; either failing fails the
-   * install. The tarball holds one top-level directory, stripped on extract.
+   * Fetch a component the host's own release publishes: the release manifest,
+   * verified against the project key, names a per-target tarball and its sha256.
+   * A release or tarball that does not verify fails the install before a byte
+   * is unpacked. The tarball holds one top-level directory, stripped on extract.
    */
   private async runHostRelease(
     spec: ComponentSpec,
     control: LiveDownload,
   ): Promise<Record<string, { bytes: number; algo: DigestAlgo; digest: string }>> {
-    const { serverUrl, target } = this.opts;
+    const { serverUrl, target, releasePublicKey } = this.opts;
     if (target === undefined) {
       throw new Error(
         `${spec.label} comes with the host's release, and this host is not running from one ` +
@@ -610,70 +612,43 @@ export class ComponentManager {
     if (serverUrl === undefined || serverUrl === '') {
       throw new Error(`${spec.label}: this host has no server URL to download it from`);
     }
-    const base = serverUrl.replace(/\/+$/, '');
-    const signal = control.abort.signal;
-    const manifestRes = await this.fetchImpl(`${base}/api/host/host-latest.json`, { signal });
-    if (!manifestRes.ok) {
-      throw new Error(`could not read the release manifest: HTTP ${manifestRes.status}`);
-    }
-    const manifest = (await manifestRes.json()) as HostManifest;
-    const entry = manifest.artifacts.find((a) => a.target === target)?.voice;
-    if (entry === undefined) {
+    const manifest = await fetchRelease({
+      serverUrl,
+      fetchImpl: this.fetchImpl,
+      ...(releasePublicKey ? { releasePublicKey } : {}),
+    });
+    const file = manifest.hosts.find((h) => h.target === target)?.voice;
+    if (file === undefined) {
       throw new Error(`the published release has no ${spec.id} component for ${target}`);
     }
-    control.totalBytes = entry.bytes;
+    control.totalBytes = manifest.files[file]?.bytes ?? control.totalBytes;
     control.receivedBytes = 0;
-    this.progress(spec.id, 'downloading', 0, entry.bytes);
+    this.progress(spec.id, 'downloading', 0, control.totalBytes);
 
-    const res = await this.fetchImpl(`${base}/api/host/${entry.file}`, {
-      signal,
-      headers: { 'accept-encoding': 'identity' },
-    });
-    if (!res.ok || res.body === null) {
-      throw new Error(`GET ${entry.file} → HTTP ${res.status}`);
-    }
     const dir = this.dir(spec.id);
-    const tarPath = join(dir, entry.file);
-    const hash = createHash('sha256');
-    const out = createWriteStream(tarPath);
-    const source = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
     let lastEmit = 0;
-    source.on('data', (chunk: Buffer) => {
-      hash.update(chunk);
-      control.receivedBytes += chunk.length;
-      if (!control.cancelled && control.receivedBytes - lastEmit >= 2_000_000) {
-        lastEmit = control.receivedBytes;
-        this.progress(spec.id, 'downloading', control.receivedBytes, entry.bytes);
-      }
+    const tar = await downloadReleaseFile({
+      serverUrl,
+      manifest,
+      name: file,
+      dir,
+      signal: control.abort.signal,
+      fetchImpl: this.fetchImpl,
+      onBytes: (received) => {
+        control.receivedBytes = received;
+        if (!control.cancelled && received - lastEmit >= 2_000_000) {
+          lastEmit = received;
+          this.progress(spec.id, 'downloading', received, control.totalBytes);
+        }
+      },
     });
-    await pipeline(source, out);
-
-    const digest = hash.digest('hex');
-    if (digest !== entry.sha256) {
-      rmSync(tarPath, { force: true });
-      throw new Error(
-        `${entry.file}: digest mismatch (expected sha256 ${entry.sha256}, got ${digest})`,
-      );
-    }
-    if (
-      !verifyArtifactSignature({
-        sha256Hex: digest,
-        signatureB64Url: entry.sig,
-        publicKeyB64Url: manifest.signingPublicKey,
-      })
-    ) {
-      rmSync(tarPath, { force: true });
-      throw new Error(
-        `${entry.file}: its signature does not verify against the project signing key`,
-      );
-    }
     if (control.cancelled) throw new Error('install cancelled');
-    await execFileAsync('tar', ['-xzf', tarPath, '-C', dir, '--strip-components=1']);
-    rmSync(tarPath, { force: true });
+    await execFileAsync('tar', ['-xzf', tar.path, '-C', dir, '--strip-components=1']);
+    rmSync(tar.path, { force: true });
     if (!existsSync(join(dir, spec.sentinel))) {
-      throw new Error(`${entry.file} unpacked without ${spec.sentinel}`);
+      throw new Error(`${file} unpacked without ${spec.sentinel}`);
     }
-    return { [entry.file]: { bytes: entry.bytes, algo: 'sha256', digest } };
+    return { [file]: { bytes: tar.bytes, algo: 'sha256', digest: tar.sha256 } };
   }
 
   private async run(

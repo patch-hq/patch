@@ -13,8 +13,16 @@
 # Runs only in the project's public repository (every job is guarded below):
 # Actions minutes are free for public repositories.
 #
+# Only the `sign` job can write to the repository, and only it sees the two
+# keys a release is signed with. It installs nothing and runs one script that
+# imports nothing (scripts/sign-release.mjs), so no build dependency can read a
+# key or publish a file (spec/11 § Release verification).
+#
 # Secrets:
-#   PATCH_ARTIFACT_SIGNING_KEY       the ed25519 key hosts verify self-updates against
+#   PATCH_RELEASE_SIGNING_KEY        the project release key: signs release.json, which every
+#                                    updater verifies against release/patch-release.pub
+#   PATCH_ARTIFACT_SIGNING_KEY       the ed25519 key hosts from before release.json verify
+#                                    their own tarball against
 #   PATCH_ANDROID_KEYSTORE_B64       the Android release keystore, base64
 #   PATCH_ANDROID_CREDENTIALS_JSON   its credentials.json (alias and passwords)
 #   PATCH_MAC_CERT_P12_B64           Developer ID Application certificate + key, base64 .p12
@@ -33,10 +41,15 @@ on:
     workflows: [test]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      rehearsal:
+        description: Build, sign with the real keys and verify, but publish and deploy nothing
+        type: boolean
+        default: false
 
+# What every job gets unless it says otherwise: enough to check the commit out.
 permissions:
-  contents: write
-  checks: read
+  contents: read
 
 # One release runs at a time and is never cancelled. Of the green test runs
 # that finish meanwhile only the newest waits (GitHub replaces a waiting run
@@ -115,6 +128,7 @@ jobs:
             dist/server/patch-server.tar.gz.sha256
             dist/server/install.sh
             dist/server/install-host.sh
+            dist/server/web-bundle.json
 
   host:
     needs: [gate]
@@ -138,23 +152,13 @@ jobs:
         run: pnpm turbo build --filter=@patch/host... --output-logs=errors-only
       - name: Fetch the pinned runtime, native addon and model
         run: node scripts/fetch-vendor.mjs --out="$RUNNER_TEMP/vendor" --targets=${{ matrix.target }}
-      - name: Build and sign the host artifact
-        env:
-          SIGNING_KEY: ${{ secrets.PATCH_ARTIFACT_SIGNING_KEY }}
+      - name: Build the host artifact
         run: |
           set -euo pipefail
-          if [ -z "$SIGNING_KEY" ]; then
-            echo "PATCH_ARTIFACT_SIGNING_KEY is not set: an unsigned host would be refused by every install" >&2
-            exit 1
-          fi
-          umask 077
-          printf '%s' "$SIGNING_KEY" > "$RUNNER_TEMP/artifact-signing.key"
           PATCH_BUILD_VENDOR="$RUNNER_TEMP/vendor" \
-          PATCH_ARTIFACT_SIGNING_KEY="$RUNNER_TEMP/artifact-signing.key" \
           PATCH_BUILD_TARGETS=${{ matrix.target }} \
           PATCH_BUILD_OUT="$RUNNER_TEMP/out" \
           node scripts/build-host.mjs
-          rm -f "$RUNNER_TEMP/artifact-signing.key"
           # One manifest per target; the release consumer merges them.
           mv "$RUNNER_TEMP/out/host-latest.json" "$RUNNER_TEMP/out/host-latest-${{ matrix.target }}.json"
       - name: Smoke test the host artifact (install, delete staging, boot, stay up)
@@ -173,7 +177,6 @@ jobs:
           if-no-files-found: error
           path: |
             ${{ runner.temp }}/out/*.tar.gz
-            ${{ runner.temp }}/out/*.tar.gz.sig
             ${{ runner.temp }}/out/host-latest-*.json
 
   android:
@@ -391,6 +394,9 @@ jobs:
     needs: [gate]
     if: github.repository == 'patch-hq/patch'
     runs-on: macos-15
+    # Reads the previous release, to carry the last app build forward.
+    permissions:
+      contents: read
     # Normally ~10 minutes. Without a limit a hung step held the release queue
     # (one run at a time) for GitHub's default six hours, and every newer
     # release waited behind it until it was cancelled.
@@ -471,26 +477,16 @@ jobs:
         run: pnpm turbo build --filter=@patch/host... --output-logs=errors-only
       - name: Fetch the pinned runtime, native addon and model
         run: node scripts/fetch-vendor.mjs --out="$RUNNER_TEMP/vendor" --targets=darwin-arm64
-      - name: Build and sign the host artifact
-        env:
-          SIGNING_KEY: ${{ secrets.PATCH_ARTIFACT_SIGNING_KEY }}
+      - name: Build and codesign the host artifact
         run: |
           set -euo pipefail
-          if [ -z "$SIGNING_KEY" ]; then
-            echo "PATCH_ARTIFACT_SIGNING_KEY is not set: an unsigned host would be refused by every install" >&2
-            exit 1
-          fi
-          umask 077
-          printf '%s' "$SIGNING_KEY" > "$RUNNER_TEMP/artifact-signing.key"
           # Into dist/host, where the desktop build picks the host up.
           PATCH_BUILD_VENDOR="$RUNNER_TEMP/vendor" \
-          PATCH_ARTIFACT_SIGNING_KEY="$RUNNER_TEMP/artifact-signing.key" \
           PATCH_CODESIGN_IDENTITY="$IDENTITY" \
           PATCH_BUILD_TARGETS=darwin-arm64 \
           node scripts/build-host.mjs
-          rm -f "$RUNNER_TEMP/artifact-signing.key"
           mkdir -p "$RUNNER_TEMP/out"
-          cp dist/host/*.tar.gz dist/host/*.tar.gz.sig "$RUNNER_TEMP/out/"
+          cp dist/host/*.tar.gz "$RUNNER_TEMP/out/"
           cp dist/host/host-latest.json "$RUNNER_TEMP/out/host-latest-darwin-arm64.json"
       - name: Smoke test the host artifact (install, delete staging, boot, stay up)
         run: node scripts/host-smoke.mjs --artifact "$(ls "$RUNNER_TEMP"/out/patch-host-*.tar.gz)" --seconds 60
@@ -656,6 +652,9 @@ jobs:
     if: github.repository == 'patch-hq/patch'
     needs: [gate, host]
     runs-on: ubuntu-latest
+    # Reads the previous release, to carry the last app build forward.
+    permissions:
+      contents: read
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -696,7 +695,7 @@ jobs:
           echo "Linux app: $DECISION (previous release ${PREV:-none}, last app build ${BASE:-none})"
           echo "build=$([ "$DECISION" = build ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "prev=$PREV" >> "$GITHUB_OUTPUT"
-      # The signed linux-x64 host build this release publishes, laid out where
+      # The linux-x64 host build this release publishes, laid out where
       # the desktop build looks for it (dist/host, as `pnpm build:host` leaves it).
       - uses: actions/download-artifact@v4
         if: steps.scope.outputs.build == 'true'
@@ -802,12 +801,18 @@ jobs:
   # changed, because a deploy restarts every channel and drops each relayed
   # connection once (both ends redial). Then /healthz has to answer every time,
   # not once, and the relay's behaviour tests run against the live address. Only
-  # main deploys: a run dispatched on another branch must not put that branch live.
+  # main deploys: a run dispatched on another branch must not put that branch live,
+  # and a rehearsal deploys nothing.
   #   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID   a token that can deploy Workers
   relay:
-    if: github.repository == 'patch-hq/patch' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
+    if: >-
+      github.repository == 'patch-hq/patch' && !inputs.rehearsal &&
+      (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
     needs: [gate]
     runs-on: ubuntu-latest
+    # Reads the releases, to find the commit the relay was last deployed from.
+    permissions:
+      contents: read
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -861,14 +866,33 @@ jobs:
           done
           node packages/relay-worker/test/run.mjs wss://relay.patchhq.dev
 
-  # Only main publishes. A run dispatched on another branch builds, signs,
-  # notarises and checks everything, and publishes nothing — how a change to the
-  # release itself is proved before it merges.
-  publish:
-    if: github.repository == 'patch-hq/patch' && (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main')
+  # Signs the release and publishes it. The only job that can write to the
+  # repository and the only one given the release keys, so it runs nothing the
+  # build jobs ran: no install, no package manager, one script from the commit
+  # being released that imports only Node's own modules. What it signs is then
+  # checked with the runner's own ssh-keygen and sha256sum against the committed
+  # public key, and nothing is added to the folder after that.
+  #
+  # Only main publishes. A rehearsal (the `rehearsal` input, on any branch) does
+  # all of it with the real keys and stops before `gh release create` — how a
+  # change to the release itself is proved before it merges.
+  sign:
+    if: >-
+      github.repository == 'patch-hq/patch' &&
+      (github.event_name == 'workflow_run' || github.ref == 'refs/heads/main' || inputs.rehearsal)
     needs: [gate, server, host, mac, linux-desktop, android, tv, mobile-update]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/sign-release.mjs
+            /release/
       # Each artifact into its own folder, then only the release's own into
       # assets/. Merging every artifact once published the Mac first-run
       # screenshots (`mac-first-run`, kept for reading a failed run) as release files.
@@ -887,7 +911,67 @@ jobs:
             cp -a "$dir". assets/
           done
           ls assets | grep -E '^[0-9]+-.*\.png$' && { echo "a first-run screenshot is in the release files" >&2; exit 1; } || true
+      - name: Sign the release
+        env:
+          RELEASE_KEY: ${{ secrets.PATCH_RELEASE_SIGNING_KEY }}
+          ARTIFACT_KEY: ${{ secrets.PATCH_ARTIFACT_SIGNING_KEY }}
+          VERSION: ${{ needs.server.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Both or nothing: release.json for every current updater, and the
+          # per-tarball signatures for hosts that predate it.
+          if [ -z "$RELEASE_KEY" ] || [ -z "$ARTIFACT_KEY" ]; then
+            echo "PATCH_RELEASE_SIGNING_KEY and PATCH_ARTIFACT_SIGNING_KEY must both be set: a release missing either signature is not published" >&2
+            exit 1
+          fi
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/keys.XXXXXX")
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$RELEASE_KEY" > "$keys/release.key"
+          printf '%s' "$ARTIFACT_KEY" > "$keys/artifact.key"
+          unset RELEASE_KEY ARTIFACT_KEY
+          PATCH_RELEASE_SIGNING_KEY="$keys/release.key" \
+          PATCH_ARTIFACT_SIGNING_KEY="$keys/artifact.key" \
+          node scripts/sign-release.mjs assets --version "$VERSION" --git-sha "$RELEASE_SHA"
+      - name: Verify the signature and every file against the committed key
+        env:
+          VERSION: ${{ needs.server.outputs.version }}
+        run: |
+          set -euo pipefail
+          awk '{ print "patch-release namespaces=\"patch-release\" " $1 " " $2 }' release/patch-release.pub > "$RUNNER_TEMP/allowed_signers"
+          ssh-keygen -Y verify -f "$RUNNER_TEMP/allowed_signers" -I patch-release -n patch-release \
+            -s assets/release.json.sig < assets/release.json
+          cd assets
+          if ! grep -qxF "  \"version\": \"$VERSION\"," release.json; then
+            echo "release.json is not signed as version $VERSION" >&2
+            exit 1
+          fi
+          # release.json has one file to a line: "<name>": {"bytes":N,"sha256":"<hex>"}
+          signed() { awk -F'"' -v name="$1" '$2 == name && $6 == "sha256" { print $8 }' release.json; }
+          for f in *; do
+            case "$f" in release.json | release.json.sig) continue ;; esac
+            if [ "$(signed "$f")" != "$(sha256sum -- "$f" | cut -d' ' -f1)" ]; then
+              echo "$f is not the file release.json was signed over" >&2
+              exit 1
+            fi
+          done
+          for f in patch-server.tar.gz install.sh install-host.sh web-bundle.json; do
+            if [ -z "$(signed "$f")" ]; then
+              echo "release.json does not name $f" >&2
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.rehearsal }}
+        with:
+          name: rehearsal-signed
+          if-no-files-found: error
+          path: |
+            assets/release.json
+            assets/release.json.sig
+            assets/host-latest-*.json
       - name: Publish the release
+        if: ${{ !inputs.rehearsal }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.server.outputs.version }}

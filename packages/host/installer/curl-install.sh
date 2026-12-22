@@ -11,12 +11,12 @@
 # and keeps connecting through the relay.
 #
 # It works out what host it is on, fetches that host's artifact from the
-# server that served this script, verifies the artifact against the digest in
-# the server's manifest, unpacks it and hands over to the artifact's own
-# installer. It needs nothing but a shell, curl (or wget) and tar.
+# server that served this script, checks it against the release.json the
+# project's release key signed, unpacks it and hands over to the artifact's own
+# installer. It needs a shell, curl (or wget), tar and ssh-keygen.
 #
-# NO FALLBACK: an unknown platform, a missing artifact or a digest mismatch
-# stops here rather than installing something unverified.
+# NO FALLBACK: an unknown platform, a missing artifact, a signature that does
+# not verify or a digest mismatch stops here rather than installing it.
 set -eu
 
 SERVER_URL="${PATCH_SERVER_URL:-@@PATCH_SERVER_URL@@}"
@@ -79,28 +79,61 @@ trap 'rm -rf "$TMP"' EXIT
 
 if [ -n "$RELEASE" ]; then
   BASE="https://github.com/$RELEASE_REPO/releases/download/$RELEASE"
+  SIGNED="$BASE"
   echo "patch install: this host is $TARGET; installing $RELEASE"
-  fetch "$BASE/host-latest-$TARGET.json" "$TMP/manifest.json"
 else
   BASE="$SERVER_URL/api/daemon"
+  SIGNED="$SERVER_URL/api/host"
   echo "patch install: this host is $TARGET; asking $SERVER_URL what to install"
-  fetch "$SERVER_URL/api/host/host-latest.json" "$TMP/manifest.json"
 fi
 
-FILE=$(awk -v t="$TARGET" '
-  /"target"/ { intgt = (index($0, "\"" t "\"") > 0) }
-  intgt && /"file"/ { sub(/.*"file"[ \t]*:[ \t]*"/, ""); sub(/".*/, ""); print; exit }
-' "$TMP/manifest.json")
+# The project's release key (release/patch-release.pub). Whoever serves the
+# download is not trusted: only what this key signed is installed.
+RELEASE_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFPXqZj6Mp10QzST600xNrZ+BvJtkQkVKrQsgnvy68b2"
+
+# Fetches release.json and its signature from $1 and stops unless the release
+# key signed it. Everything installed is then checked against that file.
+verified_release() {
+  if ! ssh-keygen -Y 2>&1 </dev/null | grep -q -- '-Y verify'; then
+    echo "patch install: ssh-keygen from OpenSSH 8.1 or later is needed to check the release signature, and this host does not have it" >&2
+    exit 69
+  fi
+  fetch "$1/release.json" "$TMP/release.json"
+  fetch "$1/release.json.sig" "$TMP/release.json.sig"
+  printf 'patch-release %s\n' "$RELEASE_KEY" > "$TMP/allowed_signers"
+  if ! ssh-keygen -Y verify -f "$TMP/allowed_signers" -I patch-release -n patch-release \
+    -s "$TMP/release.json.sig" < "$TMP/release.json" >/dev/null; then
+    echo "patch install: release.json from $1 is not signed by the Patch release key; nothing was installed" >&2
+    exit 65
+  fi
+}
+
+# Field $3 of entry $2 in block $1 of the verified release.json, which holds
+# one entry to a line.
+release_field() {
+  awk -v block="\"$1\":" -v entry="    \"$2\": {" -v field="\"$3\":\"" '
+    /^  "/ { inblock = ($1 == block) }
+    inblock && index($0, entry) == 1 {
+      at = index($0, field)
+      if (at) { rest = substr($0, at + length(field)); print substr(rest, 1, index(rest, "\"") - 1) }
+      exit
+    }
+  ' "$TMP/release.json"
+}
+
+verified_release "$SIGNED"
+
+HOST_LINE="    {\"target\":\"$TARGET\",\"file\":\""
+FILE=$(awk -v line="$HOST_LINE" '
+  index($0, line) == 1 { rest = substr($0, length(line) + 1); print substr(rest, 1, index(rest, "\"") - 1); exit }
+' "$TMP/release.json")
 if [ -z "$FILE" ]; then
-  echo "patch install: the server publishes no daemon artifact for $TARGET" >&2
+  echo "patch install: this release has no host build for $TARGET" >&2
   exit 65
 fi
-DIGEST=$(awk -v f="$FILE" '
-  /"file"/ { infile = (index($0, f) > 0) }
-  infile && /"sha256"/ { sub(/.*"sha256"[ \t]*:[ \t]*"/, ""); sub(/".*/, ""); print; exit }
-' "$TMP/manifest.json")
+DIGEST=$(release_field files "$FILE" sha256)
 if [ -z "$DIGEST" ]; then
-  echo "patch install: the server manifest carries no digest for $FILE — refusing to install unverified bytes" >&2
+  echo "patch install: the signed release.json does not list $FILE; nothing was installed" >&2
   exit 65
 fi
 
@@ -116,12 +149,12 @@ else
   exit 69
 fi
 if [ "$GOT" != "$DIGEST" ]; then
-  echo "patch install: the downloaded artifact does not match the server's digest" >&2
+  echo "patch install: $FILE is not the file the signed release names; nothing was installed" >&2
   echo "  expected $DIGEST" >&2
   echo "  got      $GOT" >&2
   exit 65
 fi
-echo "patch install: digest verified"
+echo "patch install: signature and digest verified"
 
 tar -xzf "$TMP/$FILE" -C "$TMP"
 UNPACKED=$(find "$TMP" -maxdepth 1 -type d -name 'patch-host-*' | head -n 1)

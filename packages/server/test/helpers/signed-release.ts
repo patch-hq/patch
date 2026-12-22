@@ -1,0 +1,94 @@
+// Releases signed the way CI signs one (scripts/sign-release.mjs), with keys made for the
+// test: what verifies them is the public key returned here, handed to the code under test.
+
+import { createHash, generateKeyPairSync } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+// @ts-expect-error the signing script is plain JavaScript run by CI
+import { signRelease } from '../../../../scripts/sign-release.mjs';
+
+export type ReleaseFiles = Record<string, string | Buffer>;
+
+export interface ReleaseSigner {
+  /** What `publicKey` options take so these releases verify. */
+  publicKey: string;
+  /** `files` plus the release.json, signatures and host manifest fields signing adds. */
+  sign(files: ReleaseFiles, version: string): Promise<Record<string, Buffer>>;
+}
+
+const sshString = (b: Buffer | string) => {
+  const body = Buffer.from(b);
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(body.length);
+  return Buffer.concat([len, body]);
+};
+
+/** A signer whose keys live under `root`, a folder the test owns and removes. */
+export function releaseSigner(root: string): ReleaseSigner {
+  const release = generateKeyPairSync('ed25519');
+  const artifact = generateKeyPairSync('ed25519');
+  const raw = (key: typeof release.publicKey) =>
+    key.export({ format: 'der', type: 'spki' }).subarray(-32);
+  const publicKey = `ssh-ed25519 ${Buffer.concat([sshString('ssh-ed25519'), sshString(raw(release.publicKey))]).toString('base64')}`;
+
+  mkdirSync(join(root, 'release'), { recursive: true });
+  writeFileSync(join(root, 'release', 'patch-release.pub'), `${publicKey}\n`);
+  writeFileSync(join(root, 'release', 'third-party.json'), '{}\n');
+  writeFileSync(
+    join(root, 'release.key'),
+    release.privateKey.export({ format: 'pem', type: 'pkcs8' }),
+  );
+  writeFileSync(
+    join(root, 'artifact.key'),
+    artifact.privateKey
+      .export({ format: 'der', type: 'pkcs8' })
+      .subarray(-32)
+      .toString('base64url'),
+  );
+
+  return {
+    publicKey,
+    async sign(files, version) {
+      const dir = mkdtempSync(join(root, 'assets-'));
+      try {
+        for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+        await signRelease({
+          dir,
+          version,
+          gitSha: 'abc1234',
+          releaseKeyPath: join(root, 'release.key'),
+          artifactKeyPath: join(root, 'artifact.key'),
+          repoRoot: root,
+          artifactPublicKey: raw(artifact.publicKey).toString('base64url'),
+        });
+        return Object.fromEntries(readdirSync(dir).map((n) => [n, readFileSync(join(dir, n))]));
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  };
+}
+
+const sha = (body: string | Buffer) => createHash('sha256').update(body).digest('hex');
+
+/** What a build publishes for `version` before it is signed: the server release and two host builds. */
+export function builtRelease(
+  version: string,
+  serverTarball: string | Buffer = 'SERVER',
+): ReleaseFiles {
+  const files: ReleaseFiles = {
+    'patch-server.tar.gz': serverTarball,
+    'patch-server.tar.gz.sha256': `${sha(serverTarball)}  patch-server.tar.gz\n`,
+    'install.sh': '#!/bin/sh\n',
+  };
+  for (const target of ['linux-x64', 'linux-arm64']) {
+    const file = `patch-host-${version}-${target}.tar.gz`;
+    files[file] = `HOST-${target}`;
+    files[`host-latest-${target}.json`] = JSON.stringify({
+      version,
+      gitSha: 'abc1234',
+      artifacts: [{ target, file, sha256: sha(`HOST-${target}`) }],
+    });
+  }
+  return files;
+}

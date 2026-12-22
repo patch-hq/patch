@@ -8,7 +8,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { testSigner, type TestSigner } from './test-release';
 import {
+  downloadVerifiedUpdate,
+  fetchRelease,
   diagnoseUpdater,
   conciseReason,
   shouldPollFeed,
@@ -735,4 +741,84 @@ test('a failed check while a build is being fetched leaves the banner quiet', ()
   const found = reduceUpdater(state(), { type: 'available', version: '0.1.320', at: AT });
   const failed = reduceUpdater(found, { type: 'error', kind: 'check', message: 'x', at: later(1) });
   assert.equal(restartOf(failed), 'none');
+});
+
+// --- the app's own update: installed only when the signed release vouches for it ----
+
+const ZIP = 'Patch-1.1.50-arm64-mac.zip';
+
+/** One attempt to update the app running `running` from a server answering with `served`. */
+async function attempt(
+  signer: TestSigner,
+  served: Record<string, Buffer>,
+  downloaded: string,
+  running = '1.1.42',
+) {
+  const file = join(mkdtempSync(join(tmpdir(), 'patch-update-')), ZIP);
+  let downloads = 0;
+  const outcome = downloadVerifiedUpdate({
+    release: () =>
+      fetchRelease('https://patch.example', signer.verifier, async (url) => {
+        const body = served[new URL(url).pathname.replace('/api/desktop/', '')];
+        return body ? new Response(body) : new Response('no', { status: 404 });
+      }),
+    verifier: signer.verifier,
+    running,
+    download: async () => {
+      downloads += 1;
+      writeFileSync(file, downloaded);
+      return file;
+    },
+  });
+  return { file, outcome, downloads: () => downloads };
+}
+
+test('a downloaded app update the signed release names is the one handed on to install', async () => {
+  const signer = testSigner();
+  const run = await attempt(signer, await signer.sign('1.1.50', { [ZIP]: 'the app' }), 'the app');
+  assert.equal(await run.outcome, run.file);
+  assert.ok(existsSync(run.file));
+});
+
+test('a downloaded app update that is not the file the release signed is refused and deleted', async () => {
+  const signer = testSigner();
+  const run = await attempt(signer, await signer.sign('1.1.50', { [ZIP]: 'the app' }), 'tampered');
+  await assert.rejects(run.outcome, new RegExp(`${ZIP} does not match release 1\\.1\\.50`));
+  assert.ok(!existsSync(run.file));
+});
+
+test('an app update the release does not name is refused and deleted', async () => {
+  const signer = testSigner();
+  const run = await attempt(signer, await signer.sign('1.1.50', { 'other.zip': 'x' }), 'x');
+  await assert.rejects(run.outcome, new RegExp(`does not include ${ZIP}`));
+  assert.ok(!existsSync(run.file));
+});
+
+for (const [what, version] of [
+  ['older', '1.1.41'],
+  ['the same', '1.1.42'],
+] as const) {
+  test(`a release ${what} as the running app is refused before anything is downloaded`, async () => {
+    const signer = testSigner();
+    const run = await attempt(signer, await signer.sign(version, { [ZIP]: 'the app' }), 'the app');
+    await assert.rejects(run.outcome, /is not newer than the running 1\.1\.42/);
+    assert.equal(run.downloads(), 0);
+  });
+}
+
+test('a release signed by any other key is refused before anything is downloaded', async () => {
+  const served = await testSigner().sign('1.1.50', { [ZIP]: 'the app' });
+  const run = await attempt(testSigner(), served, 'the app');
+  await assert.rejects(run.outcome, /not signed by the Patch release key/);
+  assert.equal(run.downloads(), 0);
+});
+
+test('a server with no release.json, or no signature for it, gives no app update', async () => {
+  const signer = testSigner();
+  const signed = await signer.sign('1.1.50', { [ZIP]: 'the app' });
+  const none = await attempt(signer, {}, 'the app');
+  await assert.rejects(none.outcome, /answered 404 for release\.json.*cannot be verified/);
+  const unsigned = await attempt(signer, { 'release.json': signed['release.json']! }, 'the app');
+  await assert.rejects(unsigned.outcome, /answered 404 for release\.json\.sig/);
+  assert.equal(none.downloads() + unsigned.downloads(), 0);
 });
