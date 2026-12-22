@@ -1,6 +1,7 @@
 // Pads — the design is untrusted (spec/14 § Pads, Access). In a REAL browser: a design's
 // script runs in an opaque origin and reaches nothing of Patch's; the editor takes messages
-// only from its own frame, only of the shapes it lists; and nothing the frame says can Send.
+// only from its own frame, only of the shapes it lists; and nothing the frame says can Send,
+// to the editor or to the server.
 // The browser that draws pictures and thumbnails reaches the Pad's own files and nothing else.
 
 // Names the browser gives the functions Playwright runs in the page.
@@ -16,12 +17,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AddressInfo } from 'node:net';
 import type { Browser, Page } from 'playwright';
-import { generateUserKeypair } from '@patch/auth';
+import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
 import { CONTENT_CSP, CONTENT_SANDBOX, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { renderThumbnails } from '../src/pads/pictures.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
+import { actAsPadSurface } from './helpers/pad-surface.js';
 
 const PUBLIC = join(dirname(fileURLToPath(import.meta.url)), '../src/pads/public');
 const b64 = (s: string): string => Buffer.from(s).toString('base64');
@@ -48,7 +50,7 @@ const PROBE = `<!doctype html><html><head><title>Probe</title></head><body style
   };
   // Writes it cannot read the answer to: the server must refuse them, not merely hide the reply.
   await fetch('../api/screens', { method: 'POST', mode: 'no-cors' }).catch(() => {});
-  await fetch('../api/send', { method: 'POST', mode: 'no-cors' }).catch(() => {});
+  await fetch('/api/pads/' + location.pathname.split('/')[3] + '/send', { method: 'POST', mode: 'no-cors' }).catch(() => {});
   document.body.setAttribute('data-probe', JSON.stringify(out));
 })();
 </script></body></html>`;
@@ -59,12 +61,19 @@ describe('a pad design is sandboxed', () => {
   let built: Awaited<ReturnType<typeof buildAll>>;
   let link: InProcessHostLink;
   let base: string;
+  let bearer: string;
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'patch-pad-sandbox-'));
     const user = generateUserKeypair(() => new Uint8Array(32).fill(7));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    bearer = await mintSurfaceCredential({
+      userPrivateKey: user.privateKey,
+      surfaceId: 'srf-test',
+      surfaceKind: 'web',
+      label: 'test',
+    });
     link = new InProcessHostLink();
     built = await buildAll({ logger: false, registry, hostLink: link });
     await link.emit({ type: 'chat.spawned', hostId: 'd1', chatId: 'c1', folder: '/tmp/chat' });
@@ -116,6 +125,7 @@ describe('a pad design is sandboxed', () => {
     const page = await (
       await browser.newContext({ viewport: { width: 1280, height: 800 } })
     ).newPage();
+    await actAsPadSurface(page, bearer);
     await page.goto(frameUrl);
     await page.frameLocator('#frame').locator('#t').waitFor();
     return { page, frameUrl };
@@ -145,6 +155,8 @@ describe('a pad design is sandboxed', () => {
     // Patch's own editor runs in the app's origin, and may frame nothing but this server.
     const editor = await fetch(frameUrl);
     expect(editor.headers.get('content-security-policy')).toBe("frame-src 'self'");
+    // The design it frames is not told the editor's address.
+    expect(editor.headers.get('referrer-policy')).toBe('no-referrer');
     // Nothing of the editor's is reachable through a Pad's files, and no other file by its name.
     expect((await fetch(`${frameUrl}f/editor.js`)).status).toBe(404);
     expect((await fetch(`${frameUrl}pad-frame.js`)).status).toBe(404);
@@ -288,8 +300,10 @@ describe('a pad design is sandboxed', () => {
 
   it('nothing the frame says sends the batch: only the Send button does', async () => {
     const { page, frameUrl } = await open(PROBE);
-    const pad = (await (await fetch(`${frameUrl}api`)).json()) as { design: { name: string } };
-    const name = pad.design.name;
+    const pad = (await (await fetch(`${frameUrl}api`)).json()) as {
+      design: { id: string; name: string };
+    };
+    const { id, name } = pad.design;
     await fromFrame(page, { type: 'padframe:change', change: { kind: 'delete', target: TARGET } });
     await expect.poll(() => page.locator('#count').textContent()).toBe('1');
     const key = { key: 'Enter', code: 'Enter', meta: true, ctrl: true, alt: false, shift: false };
@@ -300,7 +314,7 @@ describe('a pad design is sandboxed', () => {
       { type: 'padframe:editing', on: true },
       { type: 'padframe:editing', on: false },
       { type: 'padframe:cmd', name: 'send' },
-      { type: 'pad:send' },
+      { type: 'pad:send', id, batch: 'abcdef012345' },
       { type: 'pad:dictate-chord' },
     ])
       await fromFrame(page, m);
