@@ -547,6 +547,19 @@ describe('ServerQueue', () => {
     expect(waiting).toEqual(['c1']);
   });
 
+  // spec/09 § Whose turn it was: only a self-wake, a todo advance or another agent's send is the host's own;
+  // a job's message starts a turn of origin `user`, and a job's chats notify like any other.
+  test('a job message is a turn a person waits on, like their own', async () => {
+    const waiting: string[] = [];
+    const q = make({ userWaiting: (chatId) => waiting.push(chatId) });
+    await hostFrame(q, state('running'));
+    q.enqueue('srf-1', {
+      ...input('J1'),
+      source: { kind: 'job', jobId: 'j', jobName: 'n' },
+    } as never);
+    expect(waiting).toEqual(['c1']);
+  });
+
   test('keeps a message when the host cannot be reached at release, and sends it on the next idle', async () => {
     const q = make();
     await hostFrame(q, state('idle'));

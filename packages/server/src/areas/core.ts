@@ -8,7 +8,6 @@ import { LiveChatState } from '../live-chat-state.js';
 import { HostIngest } from '../host-ingest.js';
 import { HostInbox } from '../host-inbox.js';
 import { type HostLink, InboundHostLink } from '../host-link.js';
-import { JobChatLinks } from '../jobs/chat-links.js';
 import { ExpoPushBackend } from '../notifications/expo.js';
 import { NotificationLog } from '../notifications/log.js';
 import type { PushBackend } from '../notifications/router.js';
@@ -45,7 +44,6 @@ export interface CoreArea {
   push: PushBackend;
   /** What agents sent, with read state (the bell). The host link reports what it set aside here. */
   notificationLog: NotificationLog;
-  jobChatLinks: JobChatLinks;
   /** What is live in each chat, and the one thing that changes a chat's row. */
   chatState: LiveChatState;
   /** The account's read mark per chat; one source of unread for every surface. */
@@ -116,15 +114,10 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
       void connections.sendToAll({ type: 'notifications.changed', unread: snap.unread }),
   });
 
-  const jobChatLinks = new JobChatLinks({
-    dataDir: accountDir,
-    logger: log.child({ component: 'job-chat-links' }),
-  });
   const chatState = new LiveChatState({
     roster: store.roster,
     logger: log.child({ component: 'chat-state' }),
     now,
-    jobChatLinks,
   });
   app.addHook('onClose', async () => {
     chatState.stop();
@@ -190,7 +183,6 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
     networks,
     push,
     notificationLog,
-    jobChatLinks,
     chatState,
     readMarks,
     store,

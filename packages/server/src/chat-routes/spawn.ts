@@ -44,9 +44,6 @@ const SpawnBody = z
 /** The host re-reads its backend credential before it creates the chat, so a cold host can take well over 5s. */
 const SPAWN_ERROR_WAIT_MS = 20_000;
 
-/** The chatId a host's `chat.error` carries when it refused before it read the id the server allocated. */
-const PENDING_SPAWN_PLACEHOLDER = 'pending-spawn';
-
 interface SpawnFailure {
   code: Open<ChatErrorCode>;
   message: string;
@@ -65,14 +62,12 @@ export function registerSpawnRoutes(
   calls: HostCalls,
 ): void {
   const waiting = new Map<string, Waiter>();
-  let placeholderFor: string | null = null;
 
   const settle = (chatId: string, result: SpawnFailure | 'spawned'): void => {
     const w = waiting.get(chatId);
     if (!w) return;
     waiting.delete(chatId);
     deps.hostLink.forgetSpawn(chatId);
-    if (placeholderFor === chatId) placeholderFor = null;
     clearTimeout(w.timer);
     w.resolve(result);
   };
@@ -82,9 +77,7 @@ export function registerSpawnRoutes(
     if (fromHostId === null) return;
     if (event.type === 'chat.spawned') settle(event.chatId, 'spawned');
     if (event.type !== 'chat.error') return;
-    const target = event.chatId === PENDING_SPAWN_PLACEHOLDER ? placeholderFor : event.chatId;
-    if (target === null) return;
-    settle(target, {
+    settle(event.chatId, {
       code: event.error.code,
       message: event.error.message,
       wireChatId: event.chatId,
@@ -175,11 +168,9 @@ export function registerSpawnRoutes(
         const timer = setTimeout(() => {
           waiting.delete(chatId);
           deps.hostLink.forgetSpawn(chatId);
-          if (placeholderFor === chatId) placeholderFor = null;
           resolve('timeout');
         }, deps.spawnErrorWaitMs ?? SPAWN_ERROR_WAIT_MS);
         waiting.set(chatId, { resolve, timer });
-        placeholderFor = chatId;
       });
       deps.hostLink.expectSpawn(chatId, hostId);
       deps.hostLink.send(auth.surfaceId, frame);

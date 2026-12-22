@@ -1,2022 +1,589 @@
-// Action dispatcher.
-//
-// Given a fired job + filter-passed payload:
-//   1. Mustache-substitute the action's prompt template (if any).
-//   2. Build a `chat.spawn_request` (action.type === 'spawn') or
-//      `chat.input` (action.type === 'message') wire event.
-//   3. If the job is at its concurrency limit → queue the fire
-//      (spec/08 ## Concurrency) and stop here.
-//   4. If the ACTION'S OWN HOST is online → send via host-link.
-//      If offline → buffer to `<dataDir>/pending/<jobId>-<ulid>.jsonl`.
-//   5. On host online transition → flush per-job in order, max 100 per
-//      job (drop-oldest with WARN).
-//   6. Write the run entry from the OUTCOME THAT HOST REPORTS BACK — never at
-//      dispatch time (spec/08 ## Execution model step 6).
-//
-// TWO QUEUES, deliberately opposite (spec/08 ## Concurrency, spec/12):
-//   - `pending/` is per HOST: the host can't be reached. Full → drop the
-//     OLDEST, because the stalest undelivered work is the least worth keeping.
-//   - `queued/` is per JOB: the job asked to run its fires N at a time.
-//     Unbounded — a fire waits, it is never refused — because here the oldest
-//     work is exactly what the FIFO promise is about. Depth is a signal to
-//     look at, not a limit to enforce.
-// The gate sits on SENDING, not on `dispatch()`, so a reconnect flushing a
-// host's backlog is limited too — otherwise the limit would hold all day and
-// then dump thirty fires the moment the host came back.
-//
-// Run outcomes (spec/08 ## Execution model step 6 + ## Logs):
-//   "The server writes the run to runs.jsonl (success or failure), filling the
-//    chatId and the outcome from the events that host emits back through it —
-//    `chat.spawned` for a fire that landed, the host's own error
-//    (`folder_not_found` and the like) for one that did not."
-//   "`dispatch-error` covers both ends of the hand-off — the server could not
-//    reach the host, or the host took it and refused it (a folder it does not
-//    have, a backend with no credential) — and the entry names the host and
-//    carries its error text, since a job that silently does nothing on one
-//    host is the failure this log exists to catch."
-// So a fire is NOT `ok` until the host says so, and a fire that never landed
-// carries no chatId (a dead "open chat" link is exactly the silent failure the
-// log exists to catch). A host that answers nothing at all inside the ack
-// window is a dispatch-error naming it — never a silent success.
-//
-// Wire-level details:
-//   - spawn → `chat.spawn_request { folder, prompt?, chatId, localId }`.
-//     We allocate a server-side ULID for chatId, mirroring what
-//     POST /api/chats does. localId is set to a per-fire ULID so the
-//     host's spawn-dedupe accepts it.
-//   - message → `chat.input { chatId, message, localId }`.
-//
-// NO FALLBACKS:
-//   - Buffer overflow → drop OLDEST, log WARN, continue (the spec
-//     explicitly chooses this — see spec/12 ## Cron while host offline).
-//   - Mustache reference to a missing payload key → empty string (this is
-//     mustache's standard behaviour). Logged at debug.
+// Takes a fired job and sees it through to a host: holds it behind a run window,
+// a gate or a concurrency limit, sends it to the host the action names (keeping
+// it while that host is away), and records the outcome from what the host
+// reports back. A fire is one record in the fire store from the moment it is
+// taken until it settles; this file asks `rules` what should happen to it and
+// does what the answer needs.
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FireDir } from './fire-dir.js';
-import { cappedEvent } from './webhook/source.js';
-import { HostOutbox, type HostOutageInfo } from './host-outbox.js';
-
-export type { HostOutageInfo };
-import Mustache from 'mustache';
 import { monotonicFactory } from 'ulid';
-import type { Logger } from 'pino';
+import type { ChatStatusInfo, WireEvent } from '@patch/wire';
+import { holdsWork } from '../chat-status.js';
+import { defaultPromptText } from '../prompt-text.js';
+import { Append } from './append.js';
+import { keySlug, wireFor } from './build.js';
+import { Deadlines } from './deadlines.js';
 import type {
-  ChatInputEvent,
-  ChatSpawnRequestEvent,
-  JobExecRequestEvent,
-  JobExecResultEvent,
-  WireEvent,
-} from '@patch/wire';
-import type { ChatInputSource } from '@patch/wire';
-import {
-  ensureChatId,
-  ensureChatKeySlug,
-  GATE_DEFAULT_TIMEOUT_MS,
-  gateVerdict,
-  inRunWindow,
-  jobAutonomyPrompt,
-  parseScriptChatId,
-  SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
-  scriptVerdictLine,
-} from '@patch/wire/jobs';
-import type { JobGate } from '@patch/wire/jobs';
-import type { HostLink } from '../host-link.js';
-import { FIRE_BUDGET_REACHED } from './alerts.js';
-import { digestPayload, JOB_LOG_MAX_LIMIT, type JobLogs, type RunLogEntry } from './logs.js';
-import { evaluateFilter, filterContext } from './filter.js';
-import {
-  DEFAULT_FIRE_BUDGET,
-  jobFires,
-  type Job,
-  type JobAction,
-  type JobsInterface,
-} from './types.js';
-import { turnPhase, type TurnPhase } from '../chat-status.js';
-import { defaultPromptText, type PromptText } from '../prompt-text.js';
+  DispatchResult,
+  DispatcherOptions,
+  JobConcurrencyCounts,
+  JobQueueView,
+} from './dispatch-types.js';
+import { chatKey, scopeOf, type LiveFire } from './fire.js';
+import { FireStore, type Group } from './fire-store.js';
+import { Gate, type GatePassed } from './gate.js';
+import { HeldFires } from './held.js';
+import { HostOutage } from './host-outage.js';
+import { readLegacyFires } from './legacy-import.js';
+import { planFire, type PlanContext } from './plan.js';
+import { Outcomes, type RunTrigger } from './outcomes.js';
+import { queueView } from './queue-view.js';
+import { heldByWindow, limitOf, nextState } from './rules.js';
+import type { Job } from './types.js';
 
-// Escaping is off for every render here, passed PER RENDER: nothing rendered is
-// HTML (a prompt is a user turn in a chat, a key is a chat-key slug). Assigning
-// `Mustache.escape` on the shared module would silently change escaping for any
-// other consumer of `mustache` in the server.
-const NO_ESCAPE = { escape: (s: string): string => s };
+export type {
+  DispatchResult,
+  DispatcherOptions,
+  JobConcurrencyCounts,
+  JobQueueInFlightEntry,
+  JobQueueView,
+  JobQueueWaitingEntry,
+} from './dispatch-types.js';
 
-const DEFAULT_PENDING_CAP_PER_JOB = 100;
-/**
- * How long a slot may be held by a chat that never reports itself finished
- * before the server takes the slot back. Generous on purpose: these fires are
- * real builds, and this bound exists to stop a dead chat wedging the queue
- * forever, not to police how long a chat may take.
- */
-const DEFAULT_SLOT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
-/** Chat activities that mean the chat is doing something (spec/04 ## Activity). */
-const WORKING_PHASES = new Set<TurnPhase>(['running', 'permission']);
-const DISPATCH_SURFACE_ID = 'jobs-dispatcher';
-/**
- * How long the server waits for the host's own answer (`chat.spawned` /
- * `chat.input_ack` / `chat.error`) before recording the fire as a
- * dispatch-error naming that host. The host answers before it starts the
- * turn (it acks at accept time and spawns before the first token), so this is
- * an "is anyone home" bound, not a turn-duration one.
- */
-const DEFAULT_ACK_TIMEOUT_MS = 20_000;
-/**
- * How many times a fire the host never answered is sent again before it is
- * recorded as a dispatch-error. A host that was frozen, or reconnecting, when
- * the fire went out has not refused it; the first silence is not a verdict.
- */
-const DEFAULT_ACK_RETRIES = 2;
-/** How long a fire the host did not answer waits before it is sent again. */
-const DEFAULT_ACK_RETRY_DELAY_MS = 5_000;
-/**
- * How many fires one host may have sent and not yet answered. A backlog
- * released into a host that has just come back (it has been down all night and
- * is catching up on everything at once) goes out this many at a time, each
- * answer releasing the next, instead of all at once into a host that cannot
- * answer them inside the ack window.
- */
-const DEFAULT_MAX_UNACKED_PER_HOST = 3;
-/** The fire budget counts starts over this long. */
-const FIRE_BUDGET_WINDOW_MS = 3_600_000;
-/** The run-log rows that each stand for one fire that started; a fire writes at most one of them. */
-const STARTED_STATUSES: ReadonlySet<string> = new Set([
-  'ok',
-  'dispatch-error',
-  'slot-timeout',
-  'gate-held',
-  'gate-error',
-]);
-/** How often fires held by a run window are checked against the clock. */
-const HELD_CHECK_MS = 60_000;
-/** The host's stand-in chatId for a spawn that failed before a chat existed. */
-const PENDING_SPAWN_PLACEHOLDER = 'pending-spawn';
-
-export interface DispatchResult {
-  /**
-   * `queued` — held behind the job's concurrency limit, will dispatch when a
-   * slot frees. The queue is unbounded (spec/08 ## Concurrency): a fire
-   * waits, it is never refused.
-   *
-   * `rejected` — the fire could not be ADDRESSED at all, so there was never a
-   * host to send it to. Today that is only a keyed `ensure` whose key rendered
-   * empty (spec/08 ## Action). Distinct from `queued`: nothing is retained and
-   * nothing will happen later. Carries no event.
-   *
-   * `gating` — the job has a gate (spec/08 § Gate) and its command is running.
-   * The fire has not been addressed yet and may never be: the gate decides. Its
-   * own outcome lands on the job's runs when the command answers, which is why
-   * this is not `sent` — nothing has been sent.
-   */
-  status: 'sent' | 'buffered' | 'queued' | 'rejected' | 'gating';
-  /**
-   * The fire's own id, on every outcome — NOT the chat it lands in. A spawn
-   * generates the fireId first and the chatId second, so the two are adjacent
-   * and easy to mistake for each other.
-   */
-  id: string;
-  /** Absent on `rejected` — no fire was ever built. */
-  event?: ChatSpawnRequestEvent | ChatInputEvent | JobExecRequestEvent;
-}
-
-/** The concurrency gate's view of one job, for `GET /api/jobs/:id`. */
-export interface JobConcurrencyCounts {
-  inFlight: number;
-  queued: number;
-}
-
-/** One fire this job has in flight, taken from the slot it holds. */
-export interface JobQueueInFlightEntry {
-  chatId: string;
-  localId: string;
-  /** When the slot was taken, i.e. when this fire went out. */
-  startedAt: number;
-  trigger: RunTrigger;
-  actionType: JobAction['type'];
-  hostId: string | null;
-  folder?: string;
-}
-
-/** One fire parked behind the job's limit, in the order it will be released. */
-export interface JobQueueWaitingEntry {
-  fireId: string;
-  queuedAt: number;
-  /** The chat this fire will land in once it is released. */
-  chatId: string;
-  trigger: RunTrigger;
-  actionType: JobAction['type'];
-  hostId: string | null;
-  folder?: string;
-}
-
-/**
- * The gate's queue for one job, for `GET /api/jobs/:id/queue`: what it is
- * running now and what is waiting behind it. `counts` is the same state
- * counted rather than listed.
- */
-export interface JobQueueView {
-  /**
-   * The limit the gate is holding this job to, or null when it has not seen
-   * one — a job with no limit never queues anything.
-   */
-  concurrency: number | null;
-  inFlight: JobQueueInFlightEntry[];
-  queued: JobQueueWaitingEntry[];
-}
-
-/** Which trigger fired this dispatch — carried onto the run entry. */
-export type RunTrigger = RunLogEntry['trigger'];
-
+const PENDING_CAP_PER_JOB = 100;
+/** The bound on a slot held by a chat that never reports itself finished: it stops a dead chat wedging the queue, and does not police how long a chat takes. */
+const SLOT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+const SURFACE = 'jobs-dispatcher';
+/** How long the host has to answer before the fire is a dispatch-error. It does not run while the host is away. */
+const ACK_TIMEOUT_MS = 20_000;
+/** A backlog released into a host that has just come back goes out this many at a time, each answer releasing the next. */
+const MAX_UNACKED_PER_HOST = 3;
 /** A buffered fire counts as late — alerted, and labelled when it runs — past this. */
-const DEFAULT_LATE_AFTER_MS = 10 * 60_000;
+const LATE_AFTER_MS = 10 * 60_000;
+/** How long a script nobody answered keeps listening for its result. */
+const SCRIPT_LISTEN_MS = 30 * 24 * 60 * 60 * 1000;
 
-export interface DispatcherOptions {
-  dataDir: string;
-  /**
-   * Called once per host outage, when the first fire waiting on that host is
-   * more than `lateAfterMs` late (spec/12 § Cron fires while a host is down).
-   * Without it a fire for a sleeping host sits unseen until the host wakes.
-   */
-  onLate?: (info: HostOutageInfo) => void;
-  /** Called once when an outage `onLate` announced has no late fire left waiting. */
-  onHostBack?: (hostId: string | null) => void;
-  lateAfterMs?: number;
-  /** The account's time zone (`SharedSettings.timezone`), in which a late fire's due time is told. Throws while none is set. */
-  timeZone: () => string;
-  hostLink: HostLink;
-  logger: Logger;
-  /** Run log — the dispatcher owns the run entry for every fire it takes. */
-  logs: JobLogs;
-  /** Tests inject a deterministic id. */
-  idGenerator?: () => string;
-  pendingCapPerJob?: number;
-  /**
-   * Settles what the four lookups below answer for these chats: after it resolves a chat the roster holds
-   * is answered from its row, and one it does not hold is answered as missing. Awaited before every
-   * decision that reads them, so "unknown" always means "not in the roster".
-   */
-  chatsReady?: (chatIds: readonly string[]) => Promise<void>;
-  /**
-   * Does a chat with this id already exist on the server? Used by the `ensure` (upsert) action to decide
-   * spawn-vs-message. Defaults to "never exists" — callers without a roster get spawn-only behaviour,
-   * which is safe for the first fire.
-   */
-  chatExists?: (chatId: string) => boolean;
-  /**
-   * Which host a `message` action's target chat lives on (ChatState).
-   * A chat's host decides whether that fire can land right now or has to wait
-   * in that host's pending queue — "whichever host happens to be attached" is
-   * the exact substitution host addressing exists to prevent. Null when the
-   * registry has never seen the chat.
-   */
-  chatHost?: (chatId: string) => string | null;
-  /**
-   * The model a chat is running on right now (ChatState), null when
-   * unknown. A `continue` fire into an existing chat compares it with the
-   * job's stored model and switches the chat when they differ (spec/08 ##
-   * Action). Defaults to "unknown".
-   */
-  chatModel?: (chatId: string) => string | null;
-  /**
-   * Has this host re-announced its chats since the server started
-   * (ChatState.hasSynced)? Until it has, `chatExists` answering false for a
-   * chat on it means "not known yet", not "missing": the mirror is in memory
-   * and starts empty. An `ensure` fire for such a chat waits for the host to
-   * report rather than spawning its durable chat a second time. Defaults to
-   * "reported" — callers without a registry keep the old behaviour.
-   */
-  hostReported?: (hostId: string) => boolean;
-  /**
-   * The model a job's chat runs on when the job's action names none — the
-   * account's `defaultModel` (spec/08 § Action).
-   *
-   * Sent EXPLICITLY on every fire, for the same reason the permission mode is:
-   * omitting the field leaves the model to be resolved on the host. It used
-   * to resolve through the host's `lastUsedModel` — whatever model the last chat
-   * on that host happened to use — which made every unattended job's model a
-   * side effect of the last human choice at that keyboard, drifting silently
-   * across deploys and purchases.
-   *
-   * Absent (a test with no settings store) leaves the field off and restores
-   * the host-resolved behaviour, so nothing here depends on a server default.
-   */
-  defaultModel?: () => string | undefined;
-  /**
-   * The account-wide autonomy prompt (spec/08 § Autonomy prompt) — what a
-   * fire is prefaced with unless its job carries its own override. Read per
-   * fire, so an edit in Settings reaches the next fire. Absent (a test with
-   * no settings store) uses the catalogue's `job.autonomy` default.
-   */
-  autonomyPrompt?: () => string;
-  /** The catalogue text the dispatcher writes itself (the "ran late" lines), edits applied. */
-  promptText?: PromptText;
-  /** Ack window override (tests). */
-  ackTimeoutMs?: number;
-  /** Resends of an unanswered fire before it is a dispatch-error (default 2). */
-  ackRetries?: number;
-  /** Wait before an unanswered fire is resent (tests). */
-  ackRetryDelayMs?: number;
-  /** Fires one host may have outstanding at once when releasing a backlog (default 3). */
-  maxUnackedPerHost?: number;
-  nowMs?: () => number;
-  /** Held-slot timeout override (tests). */
-  slotTimeoutMs?: number;
-  /**
-   * What a chat is currently doing, per the ChatState; null when the
-   * mirror has never heard of it. Used ONLY to reconcile slots that outlived a
-   * server restart: a chat still working keeps its slot, anything else gives it
-   * back. Defaults to "unknown", which frees the slot — a restart must not
-   * wedge a job's queue on a chat nobody can vouch for.
-   */
-  chatPhase?: (chatId: string) => TurnPhase | null;
-  /**
-   * Records a `spawn` fire's chatId against its jobId (spec/08 § Action,
-   * spec/14 § Sidebar — the Automations group). Only `spawn` actions are
-   * recorded: `ensure`/`message` deliver into a chat the user already owns
-   * or is meant to find and follow, not a fire-and-forget background one.
-   */
-  chatLinks?: {
-    record: (chatId: string, jobId: string) => void;
-    /** Read back, so a chat that fails later can be attributed to its job. */
-    get: (chatId: string) => string | null;
-    /** Every linked chat id — lets a `shareKey` fire find another job's chat. */
-    chatIds?: () => string[];
-  };
-  /**
-   * The jobs this dispatcher may retire (spec/08 § One-off jobs). A one-off
-   * job expires the first time one of its fires settles `ok`, and that moment
-   * is known only here — `writeRun` is where the host's own outcome lands, and
-   * a fire is not `ok` until the host says so.
-   *
-   * A narrow view of the store rather than the store itself, injected like
-   * every other collaborator above. Asking the STORE whether the job is still
-   * live (rather than carrying `oneOff` on the in-flight fire) is what makes a
-   * second settle a genuine no-op: the stamp lives in one place instead of in
-   * dispatcher memory that would have to be kept in step with it.
-   */
-  jobs?: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list' | 'disable'>;
-}
+type Key = string | null;
 
-/**
- * The key a `script` fire is tracked under. The dispatcher's waiters, slots and
- * queue are all keyed on a chat id; a script fire has no chat, so it borrows
- * the shape with its own fire id. Prefixed so it can never collide with a real
- * chat id, and never written to a run entry's `chatId` (spec/08 ## Logs).
- */
-function execFireKey(fireId: string): string {
-  return `exec-${fireId}`;
-}
-
-/** The fire id an `execFireKey` stands for, or null for any other key. */
-function fireIdOfExecKey(key: string): string | null {
-  return key.startsWith('exec-') ? key.slice('exec-'.length) : null;
-}
-
-/**
- * What the server keeps about a `script` fire until its host reports the
- * result, at `<dataDir>/exec-fires/<fireId>.json`. Outlives the wait window and
- * a server restart, so a result that arrives late (a host that was down past
- * the window and reports its command finished, failed or was interrupted) is
- * still recorded against the run it belongs to (spec/08 § Action — `script`).
- */
-interface ExecFireRecord {
-  fireId: string;
-  jobId: string;
-  trigger: RunTrigger;
-  payloadDigest: string;
-  hostId: string | null;
-  folder?: string;
-  ts: number;
-}
-
-/** A script fire record older than this is given up on and removed at startup. */
-export const EXEC_FIRE_RECORD_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
-
-/**
- * The key a GATE's command is tracked under. Separate from `execFireKey` so one
- * `job.exec_result` handler can tell the two apart: a `script` ACTION's result
- * settles the fire, a gate's result only decides whether the fire begins.
- */
-function gateFireKey(fireId: string): string {
-  return `gate-${fireId}`;
-}
-
-/**
- * Why a gate's answer was a fault, in the words most likely to fix it.
- *
- * The bare `exit 1` case gets its OWN message and takes precedence over the
- * host's, which is only ever "command exited 1" — true, and useless. This is
- * the mistake a hand-written gate actually makes, and the reader needs to be
- * told that 1 means hold and that a hold has to say why, not that their command
- * exited 1 (`gateVerdict`).
- */
-function gateFaultMessage(exitCode: number | null, hostError: string | undefined): string {
-  if (exitCode === 1) {
-    return 'gate exited 1, which means hold, but printed no reason on stdout — a hold must say why, so this is a fault rather than a quiet week';
-  }
-  if (hostError !== undefined) return hostError;
-  return `gate exited ${exitCode === null ? 'without a code' : String(exitCode)}`;
-}
-
-/**
- * What a PASSING gate hands to the fire it let through (spec/08 § Gate).
- *
- * Two different readers, which is why it is two fields. `gateOutput` is both
- * streams, tailed, and it is what the run row shows a human. `gateStdout` is
- * the half the ACTION may read.
- */
-interface GatePassed {
-  gateOutput: string;
-  gateStdout: string;
-}
-
-/**
- * The view a fire's templates render against: the trigger envelope, plus what
- * this fire's gate said if it had one.
- *
- * Every trigger wraps its own payload as `{ payload }` before dispatching
- * (`cron.ts`, `webhook/ingress.ts`), which is why prompts say
- * `{{payload.…}}`. A gate's words arrive alongside it, not inside it — the
- * payload is what the world sent, the gate is what this host made of it:
- *
- *   {{gate.stdout}}   everything the gate printed, trimmed
- *   {{gate.verdict}}  its last line — the verdict, by the same convention the
- *                     run row's headline already uses (`scriptVerdictLine`)
- *
- * A gate's stdout was, before this, written only on the run row, where nothing
- * but a person ever reads it. But the gate is the half of the job that has
- * already done the looking — which photos landed, which basket crossed its
- * threshold, whether this is the 21:00 audit — so handing it forward is what
- * stops the model paying to discover, expensively, what a shell script
- * established a second ago.
- *
- * STDOUT ONLY, never stderr. The gate contract is that stdout is what the gate
- * MEANT to say and stderr is where its accidents land; a python traceback read
- * as a briefing is how a broken gate becomes a confidently wrong agent.
- *
- * The envelope is always an object, so the type guard is not a fallback for a
- * shape this is legitimately handed — it is there so a hand-built payload
- * cannot throw inside a fire whose gate has already approved it.
- */
-/**
- * Where a job's fire came from, as typed facts: the host frames the agent's text and draws the
- * row from them, so the message carries only what the job wrote. A webhook trigger's request
- * rides along when the action has a prompt for it to follow, unless the job opted out (spec/08 §
- * Action).
- */
-function jobSource(
-  job: Job,
-  view: unknown,
-  autonomy: string,
-): Extract<ChatInputSource, { kind: 'job' }> {
-  const { action } = job;
-  const withEvent =
-    job.trigger.type === 'webhook' &&
-    action.type !== 'script' &&
-    action.includePayload !== false &&
-    action.prompt !== undefined &&
-    action.prompt.length > 0;
-  return {
-    kind: 'job',
-    jobId: job.id,
-    name: job.name,
-    autonomy,
-    ...(withEvent ? { event: cappedEvent(view) } : {}),
-  };
-}
-
-function renderView(payload: unknown, gated: GatePassed | undefined): unknown {
-  if (gated === undefined) return payload;
-  const stdout = gated.gateStdout.trim();
-  const envelope = typeof payload === 'object' && payload !== null ? payload : {};
-  return { ...envelope, gate: { stdout, verdict: scriptVerdictLine(stdout) ?? '' } };
-}
-
-/**
- * A fire whose gate is running. Held only in memory and only for as long as the
- * command takes: a gate asks about NOW, so a server restart mid-gate correctly
- * loses the question rather than answering it late (the next tick asks again).
- */
-interface GatingFire {
-  job: Job;
-  payload: unknown;
-  trigger: RunTrigger;
-  ts: number;
-  payloadDigest: string;
-}
-
-interface PendingEntry {
-  /** The job's name when the fire was buffered, for the late alert and label. */
-  jobName?: string;
-  /** Set once this fire's host outage was announced, so a restart does not announce it again. */
-  lateNotified?: boolean;
-  /** A passing gate's output, carried onto the run row this fire eventually writes. */
-  gateOutput?: string;
-  jobId: string;
-  fireId: string;
-  event: ChatSpawnRequestEvent | ChatInputEvent | JobExecRequestEvent;
-  createdAt: number;
-  /** Source filename in `<dataDir>/pending/`. */
-  filename: string;
-  /** The chat + input ids this fire's outcome will be reported against. */
-  chatId: string;
-  localId: string;
-  /** The trigger that fired it — needed to write the run entry on flush. */
-  trigger: RunTrigger;
-  payloadDigest: string;
-  actionType: JobAction['type'];
-  /** The host this fire is queued for (spawn/ensure), else the chat's host. */
-  hostId: string | null;
-  folder?: string;
-  /**
-   * The job's limit when the fire was made, if it had one. Carried so a fire
-   * that outlives a restart in the host buffer is still gated when the host
-   * comes back — otherwise a reconnect after a restart would flush a limited
-   * job's whole backlog, which is the stampede the limit exists to stop.
-   */
-  concurrency?: number;
-  /** The job's own slot bound in ms when the fire was made; absent → the dispatcher default. */
-  timeoutMs?: number;
-  /**
-   * The queue this fire is limited within, when that is narrower than the job:
-   * `queueing: { mode: 'queue', key }` gives each subject its own limit, named
-   * `<jobId>#<slug>`. Absent → the whole job is one scope (its id).
-   */
-  scope?: string;
-  /**
-   * An `ensure` fire whose chat its host had not yet reported either way (see
-   * `hostReported`). `event` holds the spawn and this the input; which one goes
-   * out is decided when the host has reported, at release — never before.
-   */
-  ensureInput?: ChatInputEvent;
-  /** The job's stored model on a `continue` fire — what the chat should run on. */
-  model?: string;
-  /** How many times the host has already failed to answer this fire. */
-  ackAttempt?: number;
-  /** Not to be sent again before this time (ms) — the wait after an unanswered attempt. */
-  retryAfter?: number;
-}
-
-/** The queue a fire or slot counts against: its keyed scope, else the whole job. */
-function scopeOf(x: { jobId: string; scope?: string }): string {
-  return x.scope ?? x.jobId;
-}
-
-/** How long after a fire an idle chat still counts as starting its turn (`followActivity`). */
-const APPEND_START_GRACE_MS = 30_000;
-
-/** State of an `append` job's durable chat, per chat id (spec/08 § Queueing). */
-interface AppendState {
-  generation: number;
-  startedAt: number;
-  lastFireAt: number;
-  count: number;
-}
-
-/**
- * A fire waiting for a concurrency slot. Same shape as a pending entry plus
- * the limit that was in force when it queued, which is what reseeds the
- * in-memory limit after a restart (the job store is not wired into the
- * dispatcher, and a queue that forgot its own limit would drain all at once).
- */
-interface QueuedEntry extends PendingEntry {
-  concurrency: number;
-}
-
-/** A fire parked outside its job's run window, as persisted to disk. */
-interface HeldFire {
-  fireId: string;
-  jobId: string;
-  payload: unknown;
-  trigger: RunTrigger;
-  heldAt: number;
-}
-
-/** A concurrency slot held by one in-flight fire, as persisted to disk. */
-interface HeldSlotRecord {
-  jobId: string;
-  chatId: string;
-  localId: string;
-  acquiredAt: number;
-  /** The limit in force when it was taken — reseeds the limit on restart. */
-  concurrency: number;
-  /** The job's own bound for this slot, ms; absent → the dispatcher default. */
-  timeoutMs?: number;
-  /** The keyed scope it counts against; absent → the job (see `PendingEntry.scope`). */
-  scope?: string;
-  /**
-   * The fire's own trigger and action, carried so a slot that times out can
-   * write a run entry that says what actually fired rather than guessing.
-   */
-  trigger: RunTrigger;
-  actionType: JobAction['type'];
-  hostId: string | null;
-  folder?: string;
-}
-
-interface HeldSlot extends HeldSlotRecord {
-  /** Source filename in `<dataDir>/inflight/`. */
-  filename: string;
-  timer: NodeJS.Timeout | null;
-  /**
-   * Read back from disk at startup rather than taken by this process. Only
-   * these need reconciling against the chat index — a slot taken here is
-   * tracked live by the events that created it.
-   */
-  restored: boolean;
-}
-
-/** One fire waiting for its host to report the outcome. */
 export class JobDispatcher {
-  private readonly outbox: HostOutbox<PendingEntry>;
-  private readonly logger: Logger;
-  private readonly hostLink: HostLink;
-  private readonly idGenerator: () => string;
-  private readonly chatsReady: (chatIds: readonly string[]) => Promise<void>;
-  private readonly chatExists: (chatId: string) => boolean;
-  /**
-   * `ensure` chat ids we've already issued a spawn for this process. Guards the
-   * race where two fires land before the host's `chat.spawned` round-trips
-   * back into the registry: the second fire sees this set and sends `chat.input`
-   * instead of a duplicate spawn (the host throws on a re-spawn of the same
-   * chatId). The host-link is ordered, so a spawn followed by an input both
-   * arrive in order and the input lands in the just-created chat.
-   */
-  private readonly ensureSpawned = new Set<string>();
-  /**
-   * The last `chat.input` an `ensure` fire delivered, per chat — kept so a
-   * `claude_session_missing` can be retried without the caller's payload.
-   *
-   * An `ensure` chat is durable and long-lived, so its Claude session can be
-   * gone (a host restart, a pruned transcript, a run the spend limit killed)
-   * while the chat itself still holds turns. The host then REFUSES the fire
-   * rather than silently resuming into a fresh, contextless session — correct,
-   * and documented in chatRunner's pre-flight. But that refusal also marks the
-   * chat `errored`, and the same pre-flight lets the NEXT turn start fresh
-   * (`wasClearedForRecovery`). A person gets that next turn by typing again. A
-   * job has nobody to type: the fire was logged `chat-error` and the work was
-   * dropped on the floor, which is how 20 Todoist tasks sat untouched for days
-   * with no error anywhere their owner would look.
-   */
-  private readonly lastEnsureEntry = new Map<string, PendingEntry>();
-
-  /** The newest run row of `jobId` that landed a fire in `chatId`, while the log's tail still holds it. */
-  private fireRowFor(jobId: string, chatId: string): RunLogEntry | null {
-    try {
-      return (
-        this.logs
-          .readRuns(jobId, 50)
-          .find((r) => r.action?.chatId === chatId && r.status !== 'chat-error') ?? null
-      );
-    } catch (err) {
-      this.logger.warn(
-        { jobId, chatId, err },
-        'jobs: could not read the run log for a failed chat',
-      );
-      return null;
-    }
-  }
-
-  /** Chats already retried once, so a chat that stays broken cannot loop. */
-  private readonly sessionRetried = new Set<string>();
-  /**
-   * Chats a host has said it does not have, though the mirror or `ensureSpawned`
-   * still lists them. Overrides both until the chat is spawned again.
-   */
-  private readonly goneChats = new Set<string>();
-  /** Re-runs the latest `continue` fire for a chat, to redo it once that chat turns out gone. */
-  private readonly refireEnsure = new Map<string, () => Promise<DispatchResult>>();
-  /** What waits on the roster, one thing at a time, so what it decides is decided in order. */
-  private settling: Promise<unknown> = Promise.resolve();
-  /** Cap on `lastEnsureEntry`, which would otherwise grow with every chat. */
-  private static readonly MAX_RETAINED_ENSURE = 500;
-  private statusUnsub: (() => void) | null = null;
-  private eventUnsub: (() => void) | null = null;
-  private readonly logs: JobLogs;
-  private readonly chatHost: (chatId: string) => string | null;
-  private readonly chatModel: (chatId: string) => string | null;
-  private readonly hostReported: (hostId: string) => boolean;
-  private readonly ackTimeoutMs: number;
+  private readonly store: FireStore;
+  private readonly deadlines: Deadlines;
+  private readonly outage: HostOutage;
+  private readonly outcomes: Outcomes;
+  private readonly append: Append;
+  private readonly plan: PlanContext;
+  private readonly gate: Gate;
+  private readonly held: HeldFires;
+  private readonly unsubscribe: Array<() => void> = [];
   private readonly nowMs: () => number;
-  private readonly queued: FireDir<QueuedEntry>;
-  private readonly inflight: FireDir<HeldSlotRecord>;
-  private readonly slotTimeoutMs: number;
-  private readonly chatPhase: (chatId: string) => TurnPhase | null;
-  private readonly defaultModel: () => string | undefined;
-  private readonly autonomyPrompt: () => string;
-  private readonly promptText: PromptText;
+  private readonly newId: () => string;
+  /** What waits on the roster, one thing at a time, so what it decides is decided in order. */
+  private chain: Promise<unknown> = Promise.resolve();
+  private resuming = false;
+  private closed = false;
 
-  /**
-   * The `model` field for a fire's spawn frame: the action's own choice, else
-   * the account default, else nothing at all.
-   *
-   * "Nothing at all" only happens with no settings store wired (tests), and it
-   * is the one case left to the host's own default — kept so nothing here has
-   * to invent a model id of its own.
-   */
-  private spawnModelField(actionModel: string | undefined): { model?: string } {
-    const model = actionModel ?? this.defaultModel();
-    return model === undefined ? {} : { model };
-  }
-  private readonly chatLinks:
-    | {
-        record: (chatId: string, jobId: string) => void;
-        get: (chatId: string) => string | null;
-        chatIds?: () => string[];
-      }
-    | undefined;
-  private readonly jobs:
-    | Pick<JobsInterface, 'expireOneOff' | 'get' | 'list' | 'disable'>
-    | undefined;
-  private readonly held: FireDir<HeldFire>;
-  private heldTimer: ReturnType<typeof setInterval> | null = null;
-  /**
-   * Held slots keyed by the chat whose completion frees them. A list per chat
-   * because a `message`/`ensure` job with a limit above 1 can hold several
-   * slots on its one chat; each of that chat's work-then-stop cycles frees the
-   * oldest.
-   */
-  private readonly slots = new Map<string, HeldSlot[]>();
-  /**
-   * Chats seen working since their oldest slot was taken. A chat is reported
-   * idle the moment it is spawned, BEFORE its first turn — releasing on that
-   * would hand the slot straight back and make the limit a no-op. So a slot is
-   * only freed by an idle that follows work.
-   */
-  private readonly workedSince = new Set<string>();
-  /** Fires whose gate is in flight, keyed by `gateFireKey` (spec/08 § Gate). */
-  private readonly gating = new Map<string, GatingFire>();
-  /** Each SCOPE's limit as of its most recent fire (see `scopeOf`). Absent → no limit. */
-  private readonly limits = new Map<string, number>();
-  /** Each job's limit as of its most recent fire, for its views. Absent → none. */
-  private readonly jobLimits = new Map<string, number>();
-  /** When each job started its fires of the last hour (ms, oldest first). */
-  private readonly fireStarts = new Map<string, number[]>();
-  private readonly appendDir: string;
-  private readonly execFires: FireDir<ExecFireRecord>;
-
-  constructor(opts: DispatcherOptions) {
-    this.logger = opts.logger;
-    const dir = <T>(name: string, label: string): FireDir<T> =>
-      new FireDir<T>(join(opts.dataDir, name), opts.logger, label);
-    this.queued = dir('queued', 'queued fire');
-    this.inflight = dir('inflight', 'in-flight slot record');
-    this.execFires = dir('exec-fires', 'script fire record');
-    this.held = dir('held', 'held fire');
-    this.appendDir = join(opts.dataDir, 'append');
-    this.hostLink = opts.hostLink;
-    this.logs = opts.logs;
-    // Monotonic: plain ulid()s from the same millisecond sort randomly, and held,
-    // queued and buffered fires are replayed in id order within a timestamp.
-    this.idGenerator = opts.idGenerator ?? monotonicFactory();
-    this.slotTimeoutMs = opts.slotTimeoutMs ?? DEFAULT_SLOT_TIMEOUT_MS;
-    this.chatsReady = opts.chatsReady ?? ((): Promise<void> => Promise.resolve());
-    this.chatExists = opts.chatExists ?? ((): boolean => false);
-    this.chatHost = opts.chatHost ?? ((): string | null => null);
-    this.chatModel = opts.chatModel ?? ((): string | null => null);
-    this.hostReported = opts.hostReported ?? ((): boolean => true);
-    this.chatPhase = opts.chatPhase ?? ((): TurnPhase | null => null);
-    this.defaultModel = opts.defaultModel ?? ((): string | undefined => undefined);
-    this.promptText = opts.promptText ?? defaultPromptText;
-    this.autonomyPrompt = opts.autonomyPrompt ?? ((): string => this.promptText('job.autonomy'));
-    this.chatLinks = opts.chatLinks;
-    this.jobs = opts.jobs;
-    this.ackTimeoutMs = opts.ackTimeoutMs ?? DEFAULT_ACK_TIMEOUT_MS;
-    this.nowMs = opts.nowMs ?? ((): number => Date.now());
-    this.outbox = new HostOutbox<PendingEntry>({
-      dir: join(opts.dataDir, 'pending'),
-      hostLink: opts.hostLink,
-      logger: opts.logger,
+  constructor(private readonly o: DispatcherOptions) {
+    this.nowMs = o.nowMs ?? Date.now;
+    this.newId = o.idGenerator ?? monotonicFactory();
+    const promptText = o.promptText ?? defaultPromptText;
+    const legacy = readLegacyFires(o.dataDir, o.logger);
+    this.store = new FireStore(join(o.dataDir, 'fires'), o.logger, legacy.fires, (id, item) =>
+      this.lost(id, item),
+    );
+    legacy.retire();
+    this.deadlines = new Deadlines(this.nowMs, (key) => this.due(key));
+    this.outcomes = new Outcomes({
+      logs: o.logs,
+      logger: o.logger,
       nowMs: this.nowMs,
-      timeZone: opts.timeZone,
-      ackTimeoutMs: this.ackTimeoutMs,
-      ackRetries: opts.ackRetries ?? DEFAULT_ACK_RETRIES,
-      ackRetryDelayMs: opts.ackRetryDelayMs ?? DEFAULT_ACK_RETRY_DELAY_MS,
-      maxUnackedPerHost: opts.maxUnackedPerHost ?? DEFAULT_MAX_UNACKED_PER_HOST,
-      capPerJob: opts.pendingCapPerJob ?? DEFAULT_PENDING_CAP_PER_JOB,
-      lateAfterMs: opts.lateAfterMs ?? DEFAULT_LATE_AFTER_MS,
-      onLate: opts.onLate,
-      onHostBack: opts.onHostBack,
-      pump: () => this.resume(false),
-      resent: (entry) => this.releaseSlot(entry.chatId, entry.localId),
-      gaveUp: (entry, error) => {
-        this.writeRun(entry, { status: 'dispatch-error', error });
-        this.logger.error(
-          { jobId: entry.jobId, hostId: entry.hostId, chatId: entry.chatId },
-          'jobs: dispatch unconfirmed by host, recorded dispatch-error',
+      jobs: o.jobs,
+      dispatch: (job, payload, trigger) => this.dispatch(job, payload, trigger),
+      slotFires: (chatId) =>
+        this.store.slots.take(chatId).flatMap(([id]) => {
+          const f = this.store.get(id);
+          return f && f.state !== 'held' ? [f] : [];
+        }),
+      chatJob: (chatId) => o.chatStatus?.jobOf(chatId) ?? null,
+    });
+    this.append = new Append({
+      dir: join(o.dataDir, 'append'),
+      nowMs: this.nowMs,
+      chatStatus: (chatId) => o.chatStatus?.status(chatId),
+      jobs: () => o.jobs?.list() ?? [],
+      chatLive: (chatId) => this.chatLive(chatId),
+    });
+    this.plan = {
+      newId: this.newId,
+      nowMs: this.nowMs,
+      autonomyPrompt: o.autonomyPrompt ?? ((): string => promptText('job.autonomy')),
+      defaultModel: o.defaultModel ?? ((): undefined => undefined),
+      append: this.append,
+      chatLive: (chatId) => this.chatLive(chatId),
+      chatHost: o.chatHost ?? ((): null => null),
+    };
+    this.gate = new Gate({
+      logs: o.logs,
+      logger: o.logger,
+      nowMs: this.nowMs,
+      newId: this.newId,
+      hostOnline: (hostId) => o.hostLink.isOnline(hostId),
+      sendToHost: (event) => o.hostLink.send(SURFACE, event),
+      passed: (job, payload, trigger, gated) => {
+        void this.fire(job, payload, trigger, gated).catch((err) =>
+          o.logger.error({ jobId: job.id, err: (err as Error).message }, 'jobs: could not fire'),
         );
-        // Unconfirmed means it never landed, so nothing is running behind this
-        // slot — give it back rather than making the queue wait out the bound.
-        this.releaseSlot(entry.chatId, entry.localId);
       },
     });
-    // Slots and queued fires are server-owned state that must outlive a
-    // restart (spec/08 ## Concurrency), so both are read back at construction:
-    // the queue so nothing queued is lost, the slots so a restart does not
-    // start a second build on top of one still running.
-    this.loadSlots();
-    this.pruneExecFires();
-    this.statusUnsub = this.hostLink.onStatus((s) => {
-      if (s === 'online') {
-        // Reconcile BEFORE releasing anything: the chat index is only current
-        // once a host is back, so this is the first moment the server can tell
-        // which of its restored slots are real.
-        this.resume(true);
-      }
+    this.outage = new HostOutage({
+      logger: o.logger,
+      nowMs: this.nowMs,
+      timeZone: o.timeZone,
+      lateAfterMs: o.lateAfterMs ?? LATE_AFTER_MS,
+      onLate: o.onLate,
+      onHostBack: o.onHostBack,
+      store: this.store,
+      deadlines: this.deadlines,
     });
-    // The run entry for every fire comes from what the host says back.
-    this.eventUnsub = this.hostLink.onEvent((event, fromHostId) => {
-      this.onHostEvent(event, fromHostId);
+    this.held = new HeldFires({
+      store: this.store,
+      deadlines: this.deadlines,
+      outcomes: this.outcomes,
+      logger: o.logger,
+      jobs: o.jobs,
+      nowMs: this.nowMs,
+      newId: this.newId,
+      dispatch: (job, payload, trigger) => this.dispatch(job, payload, trigger),
     });
-    // If we boot up with the host already online, flush at startup too.
-    if (this.hostLink.status() === 'online') {
-      // Defer to next tick so callers wiring this up have a chance to attach.
-      queueMicrotask(() => {
-        this.resume(true);
-      });
+    for (const f of this.store.takeRestored()) {
+      if (f.state === 'unanswered')
+        this.deadlines.set(`exec:${f.id}`, f.createdAt + SCRIPT_LISTEN_MS);
+      else this.deadlines.set(`slot:${f.id}`, this.slotDueAt(f));
     }
-    // Held fires wait on the clock, not on a host event, so something has to
-    // look at the clock. Once a minute is finer than the window's HH:MM edges.
-    this.heldTimer = setInterval(() => {
-      void this.releaseHeld();
-      this.outbox.checkLate();
-    }, HELD_CHECK_MS);
-    this.heldTimer.unref();
+    for (const host of this.store.waiting.keys()) this.outage.settle(host);
+    this.held.arm();
+    const { hostLink, chatStatus } = o;
+    this.unsubscribe.push(
+      hostLink.onStatus((s) => s === 'online' && this.resume()),
+      hostLink.onHostStatus((hostId, status) => this.hostChanged(hostId, status)),
+      hostLink.onEvent((event, fromHostId) => this.onHostEvent(event, fromHostId)),
+    );
+    this.unsubscribe.push(
+      o.jobs?.onChange((e) => {
+        if (e.type === 'updated' && limitOf(e.job) === undefined)
+          this.enqueue(() => this.unlimit(e.job.id));
+      }) ?? (() => undefined),
+    );
+    if (chatStatus) {
+      this.unsubscribe.push(
+        chatStatus.onStatus((e) => this.chatChanged(e.chatId, e.chatStatus)),
+        chatStatus.onHostSynced((hostId) => this.hostSynced(hostId)),
+      );
+    }
+    if (hostLink.status() === 'online') queueMicrotask(() => this.resume());
   }
 
   close(): void {
-    this.outbox.close();
-    if (this.heldTimer) {
-      clearInterval(this.heldTimer);
-      this.heldTimer = null;
-    }
-    if (this.statusUnsub) {
-      this.statusUnsub();
-      this.statusUnsub = null;
-    }
-    if (this.eventUnsub) {
-      this.eventUnsub();
-      this.eventUnsub = null;
-    }
-    // Slot timers only; the slot RECORDS stay on disk so the next process
-    // knows what was in flight when this one stopped.
-    for (const held of this.slots.values()) {
-      for (const s of held) if (s.timer) clearTimeout(s.timer);
-    }
-    this.slots.clear();
-    this.workedSince.clear();
+    this.closed = true;
+    this.deadlines.close();
+    for (const off of this.unsubscribe) off();
+    this.unsubscribe.length = 0;
   }
 
-  // -------------------------------------------------------------------------
-  // Run outcomes — spec/08 ## Execution model step 6.
+  private due(key: string): void {
+    const [kind = '', ...rest] = key.split(':');
+    const id = rest.join(':');
+    try {
+      if (kind === 'slot') this.slotDue(id);
+      else if (kind === 'ack') this.ackDue(id);
+      else if (kind === 'exec') this.execExpired(id);
+      else if (kind === 'late') this.outage.settle(id === '' ? null : id);
+      else if (kind === 'window') void this.held.release();
+    } catch (err) {
+      this.o.logger.error(
+        { key, err: (err as Error).message },
+        'jobs: a deadline could not be acted on',
+      );
+    }
+  }
+
+  private slotDueAt(f: LiveFire): number {
+    return (f.sentAt ?? f.createdAt) + this.slotBound(f);
+  }
+
+  private slotBound(f: LiveFire): number {
+    return f.timeoutMs ?? this.o.slotTimeoutMs ?? SLOT_TIMEOUT_MS;
+  }
+
+  private ackBound(f: LiveFire): number {
+    const ack = this.o.ackTimeoutMs ?? ACK_TIMEOUT_MS;
+    return f.delivery.kind === 'exec' ? f.delivery.timeoutMs + ack : ack;
+  }
+
+  /**
+   * A chat that dies without ever reporting itself finished must not hold its slot forever. The bound runs
+   * from when the slot was taken, so a restarted server does not hand a wedged slot a fresh one.
+   */
+  private slotDue(id: string): void {
+    const f = this.store.get(id);
+    if (!f || f.state === 'held' || !f.slot) return;
+    this.outcomes.slotTimedOut(f, this.slotBound(f));
+    // Stop the run itself: a chat left working would carry on beside the next fire the released slot starts.
+    this.o.hostLink.send(SURFACE, { type: 'chat.stop_request', chatId: chatKey(f) });
+    if (f.delivery.kind === 'exec') this.listenForResult(f);
+    else this.releaseSlot(f);
+  }
+
+  /**
+   * The host has not answered. It may have been frozen rather than gone, but its inbox keeps delivering what
+   * it was sent, so the fire is not sent again: it is recorded as unconfirmed. A script keeps listening.
+   */
+  private ackDue(id: string): void {
+    const f = this.store.get(id);
+    if (!f || f.state !== 'sent' || !this.hostOnline(f.delivery.hostId)) return;
+    this.outcomes.unconfirmed(
+      f,
+      `no answer from host ${f.delivery.hostId ?? 'unknown'} within ${this.ackBound(f)}ms — the fire was sent but never confirmed`,
+    );
+    if (f.delivery.kind === 'exec') this.listenForResult(f);
+    else this.finish(f);
+    this.resume();
+  }
+
+  /** A script whose answer did not come in time stays on record for a late result. */
+  private listenForResult(f: LiveFire): void {
+    this.clearDeadlines(f.id);
+    this.store.update(f, { state: 'unanswered', slot: false });
+    this.deadlines.set(`exec:${f.id}`, f.createdAt + SCRIPT_LISTEN_MS);
+    if (f.slot) this.drain(scopeOf(f));
+  }
+
+  private execExpired(id: string): void {
+    const f = this.store.get(id);
+    if (f?.state === 'unanswered') this.store.remove(f);
+  }
+
+  /** The ack window is not counted while the host is away; it starts again when the host is back. */
+  private hostChanged(hostId: string, status: 'online' | 'offline'): void {
+    for (const [id] of this.store.sent.take(hostId)) {
+      const f = this.store.get(id);
+      if (f?.state !== 'sent') continue;
+      if (status === 'offline') this.deadlines.clear(`ack:${id}`);
+      else this.deadlines.set(`ack:${id}`, this.nowMs() + this.ackBound(f));
+    }
+  }
+
+  private clearDeadlines(id: string): void {
+    for (const kind of ['ack', 'slot', 'exec']) this.deadlines.clear(`${kind}:${id}`);
+  }
 
   private onHostEvent(event: WireEvent, fromHostId: string | null): void {
-    // A host's folders.list closes its chat re-announcement: any `ensure` held
-    // for it can now be decided. Deferred a tick so the ChatState, which
-    // observes the same frame, has marked the host reported whatever order the
-    // two listeners run in.
-    if (event.type === 'folders.list') {
-      queueMicrotask(() => {
-        // The host has now said what state its chats are in, which may differ
-        // from what the mirror restored from disk: settle any restored slot
-        // whose chat turns out to have finished.
-        this.resume(true);
-      });
-      return;
-    }
-    // A held slot lasts until its chat stops working (spec/08 ## Concurrency).
-    // This is the same stream the ChatStates, so the gate sees a
-    // chat's activity at the moment the registry does.
-    // The status is the server's own, put on by the registry's gate.
-    if (event.type === 'chat.state') {
-      const phase = turnPhase(event.chatStatus);
-      if (phase === undefined) return;
-      this.observeChatActivity(event.chatId, phase, event.chatStatus?.limit?.resumeAt ?? null);
-      return;
-    }
-    if (event.type === 'chat.spawned') {
-      this.goneChats.delete(event.chatId);
-      const w = this.outbox.take(event.chatId);
-      if (!w) return;
-      this.writeRun(w.entry, { status: 'ok', chatId: event.chatId });
-      return;
-    }
-    if (event.type === 'chat.input_ack') {
-      const w = this.outbox.take(event.chatId, event.localId);
-      if (!w) return;
-      this.writeRun(w.entry, { status: 'ok', chatId: event.chatId });
-      return;
-    }
-    if (event.type === 'job.exec_result') {
-      // A GATE's command answering (spec/08 § Gate). Checked first and returns
-      // early: a gate holds no slot and settles no fire, so none of the script
-      // action's bookkeeping below applies to it.
-      const gateKey = gateFireKey(event.fireId);
-      const gated = this.gating.get(gateKey);
-      if (gated) {
-        this.gating.delete(gateKey);
-        const tail = [event.stdout, event.stderr].filter((t) => t.length > 0).join('\n');
-        // The VERDICT is read from stdout alone — a gate's decision is something
-        // it says deliberately, and stderr is where a shell's own noise lands.
-        // The row keeps both, because the noise is what explains a fault.
-        this.settleGate(gated, event.exitCode, event.stdout, tail, event.error);
+    if (event.type === 'chat.spawned')
+      this.landed(this.takeSent({ chatId: event.chatId }), event.chatId);
+    else if (event.type === 'chat.input_ack')
+      this.landed(this.takeSent({ localId: event.localId }), event.chatId);
+    else if (event.type === 'job.exec_result') this.scriptResult(event);
+    else if (event.type === 'chat.error') {
+      // An input names the message it refused; a spawn's refusal names its chat.
+      const f = this.takeSent(
+        event.rejectedLocalId !== undefined
+          ? { localId: event.rejectedLocalId }
+          : { chatId: event.chatId },
+      );
+      if (!f) {
+        // No fire waiting means it was already settled `ok`: the host accepted it and the chat has failed since.
+        this.outcomes.chatFailed(event.chatId, event.error, fromHostId);
         return;
       }
-      // spec/08 § Action — `script`. The command has finished (or failed to
-      // start, or been killed on its timeout); this is the only thing that
-      // settles a script fire, and the only thing that frees its slot.
-      const key = execFireKey(event.fireId);
-      const w = this.outbox.take(key);
-      const kept = this.takeExecFire(event.fireId);
-      if (!w && kept) {
-        // Past the wait window, or after a server restart: the run was
-        // recorded as unanswered (or not at all). The host's answer is the
-        // truth about it, so it is recorded against the same fire.
-        this.recordLateExec(event, kept);
-      }
-      if (w) {
-        const tail = [event.stdout, event.stderr].filter((t) => t.length > 0).join('\n');
-        // The chat the command started, if it said so. Read from STDOUT only:
-        // the announcement is a deliberate statement by the gate, and stderr is
-        // where a shell's own noise lands (see `SCRIPT_CHAT_MARKER`).
-        const announced = parseScriptChatId(event.stdout);
-        const chat = announced === null ? {} : { chatId: announced };
-        this.writeRun(
-          w.entry,
-          event.ok
-            ? { status: 'ok', exitCode: event.exitCode, output: tail, ...chat }
-            : {
-                status: 'dispatch-error',
-                error:
-                  event.error ??
-                  `command exited ${event.exitCode === null ? 'without a code' : String(event.exitCode)}`,
-                exitCode: event.exitCode,
-                output: tail,
-                ...chat,
-              },
-        );
-        if (!event.ok) {
-          this.logger.error(
-            { jobId: event.jobId, exitCode: event.exitCode, err: event.error },
-            'jobs: script action failed',
-          );
-        }
-      }
-      this.releaseSlot(key, w?.entry.localId);
-      return;
-    }
-    if (event.type === 'chat.error') {
-      const w =
-        event.chatId === PENDING_SPAWN_PLACEHOLDER
-          ? this.outbox.takeNewest()
-          : this.outbox.take(event.chatId);
-      // No waiter means the fire was already settled `ok` - the host accepted
-      // it and created the chat. The chat has now failed anyway. That is still
-      // this job's outcome, so record it against the job rather than dropping
-      // it: a spawn that lands and then dies is indistinguishable, in the run
-      // log, from one that worked.
-      if (!w) {
-        this.recordChatError(event.chatId, event.error, fromHostId);
-        return;
-      }
-      // spec/08 ## Logs: name the host and carry ITS error text. `fromHostId`
-      // is the host that actually raised it (authoritative); the addressed
-      // host is the fallback label when the link could not attribute it.
-      const host = fromHostId ?? w.entry.hostId ?? 'unknown';
-      this.writeRun(w.entry, {
-        status: 'dispatch-error',
-        error: `host ${host} refused the action: ${event.error.code}: ${event.error.message}`,
-      });
-      this.logger.error(
-        { jobId: w.entry.jobId, hostId: host, code: event.error.code, err: event.error.message },
-        'jobs: host refused the dispatched action',
-      );
-      // A refused fire is not in flight — its slot goes back now rather than
-      // waiting for an idle from a chat that was never created.
-      this.releaseSlot(w.entry.chatId, w.entry.localId);
-      this.refireIfChatGone(w.entry, event.error.code);
-      return;
+      this.outcomes.hostRefused(f, event.error, fromHostId);
+      this.finish(f);
     }
   }
 
-  /**
-   * The host has no such chat, so the dispatcher's belief that it exists was
-   * stale (deleted on the host, or a shared chat that went with its job). Drop
-   * it and decide the fire again: that spawns the job's own chat, or joins the
-   * next live shared one. Every pass marks one more chat gone, so it ends.
-   */
-  private refireIfChatGone(entry: PendingEntry, code: string): void {
-    if (code !== 'chat_not_found' || entry.event.type !== 'chat.input') return;
-    const refire = this.refireEnsure.get(entry.chatId);
-    this.refireEnsure.delete(entry.chatId);
-    this.goneChats.add(entry.chatId);
-    this.ensureSpawned.delete(entry.chatId);
-    if (refire === undefined) return;
-    this.logger.warn(
-      { jobId: entry.jobId, chatId: entry.chatId },
-      'jobs: ensure chat is gone on its host, deciding the fire again',
+  private scriptResult(event: Extract<WireEvent, { type: 'job.exec_result' }>): void {
+    if (this.gate.answer(event)) return;
+    const f = this.store.get(event.fireId);
+    if (!f || f.state === 'held' || f.delivery.kind !== 'exec') return;
+    if (f.state === 'sent') {
+      this.outcomes.scriptAnswered(f, event);
+      this.resume();
+    } else {
+      this.outcomes.lateScriptResult(event, f);
+    }
+    this.finish(f);
+  }
+
+  private takeSent(by: { chatId: string } | { localId: string }): LiveFire | null {
+    const id = this.store.findSent(by);
+    const f = id === undefined ? undefined : this.store.get(id);
+    if (!f || f.state !== 'sent') return null;
+    this.deadlines.clear(`ack:${f.id}`);
+    this.resume();
+    return f;
+  }
+
+  private landed(f: LiveFire | null, chatId: string): void {
+    if (!f) return;
+    if (f.slot) this.store.update(f, { state: 'running' });
+    else this.store.remove(f);
+    this.outcomes.writeRun(f, { status: 'ok', chatId });
+  }
+
+  private finish(f: LiveFire): void {
+    this.clearDeadlines(f.id);
+    this.store.remove(f);
+    if (f.slot) this.drain(scopeOf(f));
+  }
+
+  /** A fire whose record could not be read is gone from the indexes: its place in line is free. */
+  private lost(id: string, item: { jobId: string; scope: string; trigger: RunTrigger }): void {
+    this.clearDeadlines(id);
+    this.outcomes.failed(
+      item.jobId,
+      item.trigger,
+      `the record of fire ${id} could not be read, so the fire was dropped`,
     );
-    void refire();
+    this.resume();
   }
 
-  /**
-   * A chat that a job spawned has errored after its fire was already recorded
-   * `ok`. Append a second entry for that job so the failure is visible where
-   * someone would look for it. Chats nobody's job owns are ignored - the
-   * dispatcher only speaks for its own fires.
-   */
-  private recordChatError(
-    chatId: string,
-    error: { code: string; message: string },
-    fromHostId: string | null,
-  ): void {
-    // A session the host refused to resume is RECOVERABLE, and only here can
-    // anyone act on it: the refusal has just marked the chat `errored`, which
-    // is the state chatRunner's own pre-flight lets the next turn start fresh
-    // from. So send that next turn — once — instead of logging the failure and
-    // dropping the job's work. Retried at most once per chat (cleared whenever
-    // a later fire for it is sent), so a chat that stays broken records its
-    // error and stops rather than looping.
-    const retry =
-      error.code === 'claude_session_missing' ? this.lastEnsureEntry.get(chatId) : undefined;
-    const willRetry = retry !== undefined && !this.sessionRetried.has(chatId);
-
-    const held = this.slots.get(chatId) ?? [];
-    // A slot carries the fire's own trigger and action, so prefer it. A job
-    // with no concurrency limit holds no slot at all (see acquireSlot), and
-    // its chats fail just the same — the persisted chatId → jobId link covers
-    // those, at the cost of not knowing which trigger fired.
-    const attributions: Array<{
-      jobId: string;
-      trigger: RunTrigger;
-      actionType: JobAction['type'];
-      hostId: string | null;
-      folder?: string;
-    }> = held.map((slot) => ({
-      jobId: slot.jobId,
-      trigger: slot.trigger,
-      actionType: slot.actionType,
-      hostId: slot.hostId,
-      ...(slot.folder !== undefined ? { folder: slot.folder } : {}),
-    }));
-    if (attributions.length === 0) {
-      const linkedJobId = this.chatLinks?.get(chatId) ?? null;
-      // Unattributable: nothing to write to a job's run log. The RETRY below
-      // still runs — it is keyed on the chat, not on knowing whose job it was,
-      // and dropping the work because the attribution is missing would be the
-      // very failure this exists to stop.
-      if (linkedJobId !== null) {
-        // The fire that made this chat wrote its own `ok` row when the spawn
-        // landed, so its trigger and action are read back off that rather
-        // than guessed, since a 03:00 cron fire was being logged as `manual`.
-        const own = this.fireRowFor(linkedJobId, chatId);
-        attributions.push({
-          jobId: linkedJobId,
-          trigger: own?.trigger ?? 'manual',
-          actionType: own?.action?.type ?? 'spawn',
-          hostId: fromHostId ?? own?.action?.hostId ?? null,
-          ...(own?.action?.folder !== undefined ? { folder: own.action.folder } : {}),
-        });
-      }
-    }
-    for (const at of attributions) {
-      this.logs.appendRun({
-        ts: Date.now(),
-        jobId: at.jobId,
-        status: 'chat-error',
-        trigger: at.trigger,
-        error: willRetry
-          ? `chat ${chatId} failed: ${error.code}: ${error.message} — its session was gone, so the fire is being retried once and will start a fresh session`
-          : `chat ${chatId} failed: ${error.code}: ${error.message}`,
-        action: {
-          type: at.actionType,
-          chatId,
-          ...(at.hostId !== null ? { hostId: at.hostId } : {}),
-          ...(at.folder !== undefined ? { folder: at.folder } : {}),
-        },
-      });
-      this.logger.error(
-        { jobId: at.jobId, chatId, hostId: fromHostId ?? at.hostId, code: error.code },
-        'jobs: a chat this job spawned has errored',
-      );
-    }
-
-    if (willRetry && retry !== undefined) {
-      this.sessionRetried.add(chatId);
-      this.logger.warn(
-        { chatId, jobId: retry.jobId },
-        'jobs: resending an ensure fire whose chat had lost its session',
-      );
-      // A fresh localId: the host dedupes on it, and the refused delivery
-      // already consumed the original. No slot is taken — the first attempt's
-      // slot was released when the chat errored, and taking a second would
-      // count one fire twice against the job's concurrency.
-      // Narrowed, not cast: only `chat.input` fires are retained (see `send`),
-      // and it is the one event in the union that carries a `localId`.
-      const { event } = retry;
-      if (event.type === 'chat.input') {
-        const localId = `${retry.localId}-r`;
-        this.whenReady(
-          () => [chatId],
-          () =>
-            this.send(
-              { ...retry, localId, event: { ...event, localId } },
-              { takeSlot: false, isRetry: true },
-            ),
-        );
-      }
-    }
-  }
-
-  private execFireName(fireId: string): string {
-    return `${fireId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`;
-  }
-
-  private keepExecFire(record: ExecFireRecord): void {
-    try {
-      this.execFires.put(this.execFireName(record.fireId), record);
-    } catch (err) {
-      this.logger.error(
-        { jobId: record.jobId, fireId: record.fireId, err: (err as Error).message },
-        'jobs: could not keep a script fire for its result; a late result will not be recorded',
-      );
-    }
-  }
-
-  /** Remove and return what was kept about a script fire, if anything. */
-  private takeExecFire(fireId: string): ExecFireRecord | null {
-    const name = this.execFireName(fireId);
-    const record = this.execFires.read(name);
-    this.execFires.remove(name);
-    return record;
-  }
-
-  /** Records of script fires no host has answered in a month are given up on. */
-  private pruneExecFires(): void {
-    const cutoff = this.nowMs() - EXEC_FIRE_RECORD_MAX_AGE_MS;
-    this.execFires.sweep((r) => r.ts < cutoff);
-  }
-
-  /**
-   * A script's result that arrived after its wait window, or after a server
-   * restart lost the wait. Written as a row for the same fire (same `fireId`
-   * and fire time, `late: true`), which the run log shows in place of the
-   * "no answer from host" row it supersedes (spec/08 ## Logs).
-   */
-  private recordLateExec(event: JobExecResultEvent, kept: ExecFireRecord): void {
-    const tail = [event.stdout, event.stderr].filter((t) => t.length > 0).join('\n');
-    const announced = parseScriptChatId(event.stdout);
-    const error = event.ok
-      ? undefined
-      : (event.error ??
-        `command exited ${event.exitCode === null ? 'without a code' : String(event.exitCode)}`);
-    this.logs.appendRun({
-      ts: kept.ts,
-      jobId: kept.jobId,
-      fireId: kept.fireId,
-      late: true,
-      status: event.ok ? 'ok' : 'dispatch-error',
-      trigger: kept.trigger,
-      payloadDigest: kept.payloadDigest,
-      ...(error !== undefined ? { error } : {}),
-      action: {
-        type: 'script',
-        ...(announced !== null ? { chatId: announced } : {}),
-        exitCode: event.exitCode,
-        ...(tail.length > 0 ? { output: tail } : {}),
-        ...(kept.hostId !== null ? { hostId: kept.hostId } : {}),
-        ...(kept.folder !== undefined ? { folder: kept.folder } : {}),
-      },
-    });
-    this.logger.warn(
-      { jobId: kept.jobId, fireId: kept.fireId, ok: event.ok, err: error },
-      'jobs: a script result arrived after its wait; recorded against its fire',
-    );
-    if (!event.ok) return;
-    this.expireIfOneOff(kept.jobId);
-    // The unanswered row already fired the followers that take any outcome;
-    // only the ones waiting for success are news now.
-    this.fireFollowers(kept.jobId, 'ok', announced ?? undefined, { successOnly: true });
-  }
-
-  /** Write the settled run entry for one fire. */
-  private writeRun(
-    w: PendingEntry,
-    outcome:
-      | { status: 'ok'; chatId: string }
-      // A `script` fire settles with no chat of the SERVER's making: its exit
-      // code and output tail are the record (spec/08 § Action — `script`).
-      // `chatId` is there when the command announced one itself — a gate that
-      // found work spawns through the CLI, so the chat exists but no
-      // `chat.spawned` ever reached us (see `SCRIPT_CHAT_MARKER`).
-      | { status: 'ok'; exitCode: number | null; output: string; chatId?: string }
-      | {
-          status: 'dispatch-error';
-          error: string;
-          exitCode?: number | null;
-          output?: string;
-          chatId?: string;
-        },
-  ): void {
-    const script = 'exitCode' in outcome;
-    const fireId = fireIdOfExecKey(w.chatId);
-    this.logs.appendRun({
-      ts: w.createdAt,
-      jobId: w.jobId,
-      ...(fireId !== null ? { fireId } : {}),
-      status: outcome.status,
-      trigger: w.trigger,
-      payloadDigest: w.payloadDigest,
-      ...(outcome.status === 'dispatch-error' ? { error: outcome.error } : {}),
-      action: {
-        type: w.actionType,
-        // A fire that did not land has NO chat — spec/08 ## Logs exists to
-        // catch exactly the case where the log claims one that isn't there. A
-        // script fire opens none of the server's, so its chat is only ever the
-        // one the command itself announced, which a FAILING fire can also have
-        // done (spawned, then fell over) — hence not gated on `ok`.
-        ...(outcome.chatId !== undefined ? { chatId: outcome.chatId } : {}),
-        ...(script ? { exitCode: outcome.exitCode ?? null } : {}),
-        ...(script && outcome.output !== undefined && outcome.output.length > 0
-          ? { output: outcome.output }
-          : {}),
-        // A gated fire's row shows what the gate said when it let it through —
-        // the `run` half of the same record that a hold writes (spec/08 § Gate).
-        // A `script` action has output of its own and keeps it.
-        ...(!script && w.gateOutput !== undefined ? { output: w.gateOutput } : {}),
-        ...(w.hostId !== null ? { hostId: w.hostId } : {}),
-        ...(w.folder !== undefined ? { folder: w.folder } : {}),
-      },
-    });
-    // A one-off job retires on its first SUCCESSFUL fire (spec/08 § One-off
-    // jobs). Only `ok` counts: a `dispatch-error` never did the thing the job
-    // exists to do, so the job stays live for its next trigger. The store
-    // decides whether there is anything to retire (not one-off / already
-    // stamped → no-op), so a second fire settling ok changes nothing.
-    if (outcome.status === 'ok') this.expireIfOneOff(w.jobId);
-    this.fireFollowers(w.jobId, outcome.status, outcome.chatId);
-  }
-
-  /**
-   * Fire every enabled job whose `follows` trigger names `jobId` and accepts
-   * this outcome (spec/08 § Follows). Isolated like `expireIfOneOff`: a
-   * follower that fails to fire is logged on its own run row and can never
-   * cost the followed job its run entry.
-   */
-  private fireFollowers(
-    jobId: string,
-    status: 'ok' | 'dispatch-error',
-    chatId?: string,
-    opts: { successOnly?: boolean } = {},
-  ): void {
-    if (!this.jobs) return;
-    for (const follower of this.jobs.list()) {
-      const t = follower.trigger;
-      if (t.type !== 'follows' || t.jobId !== jobId || !jobFires(follower)) continue;
-      if (t.on !== 'any' && status !== 'ok') continue;
-      if (opts.successOnly === true && t.on === 'any') continue;
-      const payload = filterContext(this.nowMs(), {
-        followedJobId: jobId,
-        status,
-        ...(chatId !== undefined ? { chatId } : {}),
-      });
-      void this.fireFollower(follower, payload, 'follows');
-    }
-  }
-
-  private async fireFollower(
-    follower: Job,
-    payload: ReturnType<typeof filterContext>,
-    trigger: 'follows',
-  ): Promise<void> {
-    const base = {
-      ts: this.nowMs(),
-      jobId: follower.id,
-      trigger,
-      payloadDigest: digestPayload(payload),
-    };
-    try {
-      if (!(await evaluateFilter(follower.filter, payload))) {
-        this.logs.appendRun({ ...base, status: 'filter-rejected' });
-        return;
-      }
-      await this.dispatch(follower, payload, trigger);
-    } catch (err) {
-      const message = (err as Error).message;
-      this.logger.error({ jobId: follower.id, err: message }, 'jobs: follower dispatch failed');
-      this.logs.appendRun({
-        ...base,
-        status: follower.filter ? 'filter-error' : 'dispatch-error',
-        error: message,
-      });
-    }
-  }
-
-  /**
-   * Retire the job behind a fire that just settled ok, if it is a one-off that
-   * has not already retired. Isolated from `writeRun` so a store failure can
-   * never cost us the run entry that was already written — the run log is the
-   * record of what happened and must not be undone by a bookkeeping write.
-   */
-  private expireIfOneOff(jobId: string): void {
-    if (!this.jobs) return;
-    let expired;
-    try {
-      expired = this.jobs.expireOneOff(jobId, this.nowMs());
-    } catch (err) {
-      this.logger.error(
-        { jobId, err },
-        'jobs: failed to retire one-off job after a successful fire',
-      );
-      return;
-    }
-    if (expired) this.logger.info({ jobId }, 'jobs: one-off job retired after its first ok fire');
-  }
-
-  // -------------------------------------------------------------------------
-  // Append queueing — spec/08 § Queueing.
-
-  /**
-   * The generation of an `append` job's durable chat this fire belongs to. A
-   * fire after the chat has been idle `idleTimeoutMs`, has lived `resetAfterMs`
-   * or has taken `resetAfterMessages` fires — or, with `followActivity`, has
-   * finished its turn — moves to the next generation — a
-   * new chat id, so the old chat is left intact. Any other mode is always 0.
-   *
-   * Server-owned state under `<dataDir>/append`, written atomically. An
-   * unreadable file throws: guessing a generation would either append into a
-   * chat that should have reset or reset one that should not.
-   */
-  /** Is this chat there to deliver into: spawned by us or mirrored, and not reported gone by its host. */
-  private chatLive(chatId: string): boolean {
-    return (
-      !this.goneChats.has(chatId) && (this.ensureSpawned.has(chatId) || this.chatExists(chatId))
-    );
-  }
-
-  /** `followActivity`: has the current generation's chat finished its turn? */
-  private appendChatFinished(
-    jobId: string,
-    keySlug: string | undefined,
-    state: AppendState,
-    now: number,
-  ): boolean {
-    const chatId = ensureChatId(jobId, keySlug, state.generation);
-    const activity = this.chatPhase(chatId);
-    // Unknown (mirror has not heard of it, e.g. after a restart): cannot vouch
-    // that it finished, and splitting a running chat is worse than not.
-    if (activity === null || WORKING_PHASES.has(activity)) return false;
-    // A chat reports idle before its first turn begins.
-    return now - state.lastFireAt >= APPEND_START_GRACE_MS;
-  }
-
-  /**
-   * `shareKey`: the existing chat, owned by any OTHER job, for this subject
-   * slug — so one subject stays in one conversation across jobs. An `append`
-   * job that has reset lives at `…-<slug>-g<N>`, so the highest generation
-   * wins. Null if none; `ambiguous` when different jobs tie on the highest
-   * generation (no guessing).
-   */
-  /** The other jobs' chats of a subject, as [id, generation]: what `sharedKeyChat` picks among. */
-  private sharedKeyOwners(keySlug: string, ownJobId: string): Array<[string, number]> {
-    const prefix = 'jobchat-j_';
-    const base = `-${keySlug}`;
-    const found: Array<[string, number]> = [];
-    for (const id of this.chatLinks?.chatIds?.() ?? []) {
-      if (!id.startsWith(prefix)) continue;
-      const gen = /-g(\d+)$/.exec(id);
-      // A slug may itself end in `-g<N>`; the generation reading is tried first,
-      // then the bare slug.
-      const candidates: Array<[string, number]> = [];
-      if (gen?.[1] !== undefined && id.endsWith(`${base}-g${gen[1]}`)) {
-        candidates.push([id.slice(0, -`${base}-g${gen[1]}`.length), Number(gen[1])]);
-      }
-      if (id.endsWith(base)) candidates.push([id.slice(0, -base.length), 0]);
-      for (const [owner, generation] of candidates) {
-        const jobId = owner.slice('jobchat-'.length);
-        if (jobId.includes('-') || jobId === ownJobId) continue;
-        found.push([id, generation]);
-        break;
-      }
-    }
-    return found;
-  }
-
-  private sharedKeyCandidates(keySlug: string, ownJobId: string): string[] {
-    return this.sharedKeyOwners(keySlug, ownJobId).map(([id]) => id);
-  }
-
-  private sharedKeyChat(
-    keySlug: string,
-    ownJobId: string,
-  ): { chatId: string } | { ambiguous: string[] } | null {
-    const prefix = 'jobchat-j_';
-    let best = -1;
-    let bestIds: string[] = [];
-    for (const [id, generation] of this.sharedKeyOwners(keySlug, ownJobId)) {
-      if (!this.chatLive(id)) continue;
-      if (generation > best) {
-        best = generation;
-        bestIds = [id];
-      } else if (generation === best) bestIds.push(id);
-    }
-    if (bestIds.length === 0) return null;
-    const owners = new Set(bestIds.map((id) => id.slice(prefix.length - 2).split(/-/)[0]));
-    if (bestIds.length > 1 && owners.size > 1) return { ambiguous: bestIds };
-    return { chatId: bestIds[0] as string };
-  }
-
-  /** Keep the newest `MAX_RETAINED_ENSURE` per-chat records; the oldest goes first. */
-  private retain<T>(map: Map<string, T>, chatId: string, value: T): void {
-    if (map.size >= JobDispatcher.MAX_RETAINED_ENSURE) {
-      const oldest = map.keys().next();
-      if (!oldest.done) map.delete(oldest.value);
-    }
-    map.set(chatId, value);
-  }
-
-  private appendFile(job: Job, keySlug: string | undefined): string {
-    return join(this.appendDir, `${ensureChatId(job.id, keySlug)}.json`);
-  }
-
-  private readAppendState(job: Job, keySlug: string | undefined): AppendState | undefined {
-    const file = this.appendFile(job, keySlug);
-    return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as AppendState) : undefined;
-  }
-
-  /** The generation an append job is on now, before this fire may move it to the next. */
-  private storedGeneration(job: Job, keySlug: string | undefined): number {
-    return job.queueing?.mode === 'append'
-      ? (this.readAppendState(job, keySlug)?.generation ?? 0)
-      : 0;
-  }
-
-  private appendGeneration(job: Job, keySlug: string | undefined): number {
-    const q = job.queueing;
-    if (q?.mode !== 'append') return 0;
-    const now = this.nowMs();
-    const file = this.appendFile(job, keySlug);
-    let state = this.readAppendState(job, keySlug);
-    if (
-      state === undefined ||
-      (q.idleTimeoutMs !== undefined && now - state.lastFireAt >= q.idleTimeoutMs) ||
-      (q.resetAfterMs !== undefined && now - state.startedAt >= q.resetAfterMs) ||
-      (q.resetAfterMessages !== undefined && state.count >= q.resetAfterMessages) ||
-      (q.followActivity === true && this.appendChatFinished(job.id, keySlug, state, now))
-    ) {
-      state = {
-        generation: state === undefined ? 0 : state.generation + 1,
-        startedAt: now,
-        lastFireAt: now,
-        count: 0,
-      };
-    }
-    state.lastFireAt = now;
-    state.count += 1;
-    if (!existsSync(this.appendDir)) mkdirSync(this.appendDir, { recursive: true });
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, JSON.stringify(state), 'utf8');
-    renameSync(tmp, file);
-    return state.generation;
-  }
-
-  // -------------------------------------------------------------------------
-  // Concurrency gate — spec/08 ## Concurrency.
-
-  /** The gate's view of one job: what it is running and what is waiting. */
   counts(jobId: string): JobConcurrencyCounts {
-    return {
-      inFlight: this.inFlightFor(jobId, true),
-      queued: this.listQueuedForJob(jobId, true).length,
-    };
+    const { slots, queued } = this.store.job(jobId);
+    return { inFlight: slots, queued };
   }
 
-  /**
-   * The same state as `counts`, listed rather than counted: the fires this job
-   * has in flight (oldest first, the order their slots free) and the fires
-   * waiting behind its limit (FIFO, the order they will be released).
-   */
   queue(jobId: string): JobQueueView {
-    const inFlight: JobQueueInFlightEntry[] = [];
-    for (const held of this.slots.values()) {
-      for (const s of held) {
-        if (s.jobId !== jobId) continue;
-        inFlight.push({
-          chatId: s.chatId,
-          localId: s.localId,
-          startedAt: s.acquiredAt,
-          trigger: s.trigger,
-          actionType: s.actionType,
-          hostId: s.hostId,
-          ...(s.folder !== undefined ? { folder: s.folder } : {}),
-        });
+    return queueView(this.store, jobId);
+  }
+
+  private hostOnline(hostId: Key): boolean {
+    return hostId !== null
+      ? this.o.hostLink.isOnline(hostId)
+      : this.o.hostLink.status() === 'online';
+  }
+
+  private releaseSlot(f: LiveFire): void {
+    this.deadlines.clear(`slot:${f.id}`);
+    if (f.state === 'running') this.store.remove(f);
+    else this.store.update(f, { slot: false });
+    this.drain(scopeOf(f));
+  }
+
+  /** A held slot lasts until its chat stops holding work. */
+  private chatChanged(chatId: string, status: ChatStatusInfo | undefined): void {
+    if (holdsWork(status)) return;
+    const f = this.store.get(this.store.slots.take(chatId, 1)[0]?.[0] ?? '');
+    if (f && f.state !== 'held') this.releaseSlot(f);
+  }
+
+  /** A host's chats are known again after a restart: each slot it held across the restart is decided once, on the status the chat has now. */
+  private hostSynced(hostId: string): void {
+    const chats = this.store.takeRestoredOn(hostId).flatMap((id) => {
+      const f = this.store.get(id);
+      return f && f.state !== 'held' && f.delivery.kind === 'chat' ? [f.delivery.chatId] : [];
+    });
+    if (chats.length === 0) return;
+    this.enqueue(async () => {
+      await this.o.chatsReady?.(chats);
+      for (const chatId of chats) {
+        const status = this.o.chatStatus?.status(chatId);
+        if (status !== undefined) this.chatChanged(chatId, status);
       }
-    }
-    // `slots` is keyed by chat, so iterating it yields no useful order at all
-    // — the oldest slot is the next one to free, so that is the order to show.
-    inFlight.sort((a, b) => a.startedAt - b.startedAt);
-    // `listQueuedForJob` is already sorted by createdAt, which IS the release
-    // order (drain takes [0]) — don't re-sort it into something else.
-    const queued = this.listQueuedForJob(jobId, true).map((e) => ({
-      fireId: e.fireId,
-      queuedAt: e.createdAt,
-      chatId: e.chatId,
-      trigger: e.trigger,
-      actionType: e.actionType,
-      hostId: e.hostId,
-      ...(e.folder !== undefined ? { folder: e.folder } : {}),
-    }));
-    return { concurrency: this.jobLimits.get(jobId) ?? null, inFlight, queued };
+    });
   }
 
-  /** Slots held in one scope — or, with `wholeJob`, across every scope of that job. */
-  private inFlightFor(scope: string, wholeJob = false): number {
-    let n = 0;
-    for (const held of this.slots.values()) {
-      for (const s of held) if ((wholeJob ? s.jobId : scopeOf(s)) === scope) n += 1;
-    }
-    return n;
-  }
-
-  /** Does this job already hold a slot on this exact chat? */
-  private holdsSlotFor(jobId: string, chatId: string): boolean {
-    return (this.slots.get(chatId) ?? []).some((s) => s.jobId === jobId);
-  }
-
-  private hostOnline(hostId: string | null): boolean {
-    return hostId !== null ? this.hostLink.isOnline(hostId) : this.hostLink.status() === 'online';
-  }
-
-  /** Take a slot for a fire about to go out. No limit on the job → no slot. */
-  private acquireSlot(entry: PendingEntry): void {
-    const concurrency = this.limits.get(scopeOf(entry));
-    if (concurrency === undefined) return;
-    const record: HeldSlotRecord = {
-      jobId: entry.jobId,
-      ...(entry.scope !== undefined ? { scope: entry.scope } : {}),
-      chatId: entry.chatId,
-      localId: entry.localId,
-      acquiredAt: this.nowMs(),
-      concurrency,
-      ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}),
-      trigger: entry.trigger,
-      actionType: entry.actionType,
-      hostId: entry.hostId,
-      ...(entry.folder !== undefined ? { folder: entry.folder } : {}),
-    };
-    const filename = `${entry.jobId}-${entry.localId}.json`;
-    this.inflight.put(filename, record);
-    const slot: HeldSlot = { ...record, filename, timer: null, restored: false };
-    this.armSlotTimer(slot);
-    const list = this.slots.get(entry.chatId) ?? [];
-    list.push(slot);
-    this.slots.set(entry.chatId, list);
-  }
-
-  /**
-   * A chat that dies without ever reporting itself finished must not hold its
-   * slot forever (spec/08 ## Concurrency) — after the bound the slot comes
-   * back, recorded on the job's runs so the wedge is visible where the user
-   * looks, not only in the server log.
-   *
-   * The bound runs from when the slot was TAKEN, not from now, so a restarted
-   * server does not hand a wedged slot a fresh one. That matters more now
-   * that an unresolved chat keeps its slot: without it, a server restarting
-   * under a dead chat would never reach the bound at all.
-   */
-  private armSlotTimer(slot: HeldSlot): void {
-    const boundMs = slot.timeoutMs ?? this.slotTimeoutMs;
-    const remaining = Math.max(0, slot.acquiredAt + boundMs - this.nowMs());
-    const timer = setTimeout(() => {
-      const taken = this.takeSlot(slot.chatId, slot.localId);
-      if (!taken) return;
-      this.logs.appendRun({
-        ts: this.nowMs(),
-        jobId: taken.jobId,
-        status: 'slot-timeout',
-        trigger: taken.trigger,
-        error: `chat ${taken.chatId} held a concurrency slot for ${boundMs}ms without finishing — the chat was stopped and the slot released so the job's queue could move`,
-        action: {
-          type: taken.actionType,
-          chatId: taken.chatId,
-          ...(taken.hostId !== null ? { hostId: taken.hostId } : {}),
-          ...(taken.folder !== undefined ? { folder: taken.folder } : {}),
-        },
-      });
-      // Stop the run itself, not only the bookkeeping: a chat left working
-      // would carry on beside the next fire the released slot starts.
-      this.hostLink.send(DISPATCH_SURFACE_ID, { type: 'chat.stop_request', chatId: taken.chatId });
-      this.logger.error(
-        { jobId: taken.jobId, chatId: taken.chatId, slotTimeoutMs: boundMs },
-        'jobs: concurrency slot held past the bound by a chat that never finished, released',
-      );
-      this.drain(scopeOf(taken));
-    }, remaining);
-    // A held slot must never hold the process open.
-    timer.unref?.();
-    slot.timer = timer;
-  }
-
-  /** Remove and return a held slot — oldest for the chat, or one by localId. */
-  private takeSlot(chatId: string, localId?: string): HeldSlot | null {
-    const list = this.slots.get(chatId);
-    if (!list || list.length === 0) return null;
-    const idx = localId === undefined ? 0 : list.findIndex((s) => s.localId === localId);
-    if (idx < 0) return null;
-    const [slot] = list.splice(idx, 1);
-    if (list.length === 0) {
-      this.slots.delete(chatId);
-      this.workedSince.delete(chatId);
-    }
-    if (!slot) return null;
-    if (slot.timer) clearTimeout(slot.timer);
-    this.inflight.remove(slot.filename);
-    return slot;
-  }
-
-  /**
-   * A chat the gate is watching changed activity. A freshly-spawned chat is
-   * reported idle BEFORE its first turn, so only an idle that FOLLOWS work
-   * frees a slot. A chat parked for an automatic retry is still the same
-   * in-flight job even though its activity is idle/errored: it keeps the slot
-   * until the retry runs and genuinely finishes. Otherwise the next timed fire
-   * starts beside it and both perform the same work when the retry wakes.
-   */
-  private observeChatActivity(
-    chatId: string,
-    activity: TurnPhase,
-    rateLimitResumingAt: number | null,
-  ): void {
-    if (!this.slots.has(chatId)) return;
-    if (WORKING_PHASES.has(activity)) {
-      this.workedSince.add(chatId);
-      return;
-    }
-    if (rateLimitResumingAt !== null) return;
-    if (activity === 'idle' && !this.workedSince.has(chatId)) return;
-    this.workedSince.delete(chatId);
-    this.releaseSlot(chatId);
-  }
-
-  private releaseSlot(chatId: string, localId?: string): void {
-    const slot = this.takeSlot(chatId, localId);
-    if (!slot) return;
-    this.drain(scopeOf(slot));
-  }
-
-  /** Read back the slots and limits a previous process left behind. */
-  private loadSlots(): void {
-    for (const { name: filename, entry: record } of this.inflight.list()) {
-      this.limits.set(scopeOf(record), record.concurrency);
-      this.jobLimits.set(record.jobId, record.concurrency);
-      const slot: HeldSlot = { ...record, filename, timer: null, restored: true };
-      this.armSlotTimer(slot);
-      const list = this.slots.get(record.chatId) ?? [];
-      list.push(slot);
-      this.slots.set(record.chatId, list);
-    }
-    // A queued or buffered fire outlives a restart too, and each carries the
-    // limit that was in force — without this the reloaded work would not know
-    // what it is waiting for and would go out all at once.
-    for (const entry of this.listQueued()) {
-      this.limits.set(scopeOf(entry), entry.concurrency);
-      this.jobLimits.set(entry.jobId, entry.concurrency);
-    }
-    for (const entry of this.outbox.list()) {
-      if (entry.concurrency === undefined) continue;
-      this.limits.set(scopeOf(entry), entry.concurrency);
-      this.jobLimits.set(entry.jobId, entry.concurrency);
-    }
-  }
-
-  /** Resolves once the settling that has been asked for, and what it asks for in turn, has run. */
+  /** Resolves once everything asked of the roster so far, and what it asked in turn, has run. */
   async settled(): Promise<void> {
     let seen: Promise<unknown>;
     do {
-      seen = this.settling;
+      seen = this.chain;
       await seen;
-    } while (seen !== this.settling);
+    } while (seen !== this.chain);
   }
 
-  /** Runs `work` once the roster has answered for the chats it reads, after what was asked before it. */
-  private whenReady(chatIds: () => readonly string[], work: () => void): void {
-    this.settling = this.settling
-      .then(() => this.chatsReady(chatIds()))
+  private enqueue(work: () => Promise<void>): void {
+    if (this.closed) return;
+    this.chain = this.chain
       .then(work)
-      .catch((err) => this.logger.error({ err: (err as Error).message }, 'jobs: could not settle'));
+      .catch((err) =>
+        this.o.logger.error({ err: (err as Error).message }, 'jobs: could not release'),
+      );
   }
 
-  /** A host is back or has reported: buffered fires and queues are read again, and restored slots when asked. */
-  private resume(reconcile: boolean): void {
-    this.whenReady(
-      () => [
-        ...this.slots.keys(),
-        ...this.outbox.list().map((e) => e.chatId),
-        ...this.listQueued().map((e) => e.chatId),
-      ],
-      () => {
-        if (reconcile) this.reconcileSlots();
-        this.flush();
-        this.drainAllNow();
-      },
-    );
+  /** A host is back or has answered: what waited on a host, and what waited on a slot, is looked at again. */
+  private resume(): void {
+    if (this.resuming) return;
+    this.resuming = true;
+    this.enqueue(async () => {
+      this.resuming = false;
+      for (const host of this.store.waiting.keys()) {
+        if (this.hostOnline(host)) await this.releaseWaiting(host);
+      }
+      for (const scope of this.store.queued.keys() as string[]) await this.drainScope(scope);
+    });
+  }
+
+  private drain(scope: string): void {
+    this.enqueue(() => this.drainScope(scope));
+  }
+
+  private roomOn(host: Key): boolean {
+    return this.store.unacked.size(host) < (this.o.maxUnackedPerHost ?? MAX_UNACKED_PER_HOST);
   }
 
   /**
-   * Check restored slots against the chat index. Run when a host comes back:
-   * a chat still working keeps its slot, a chat the index says has finished
-   * gives it back, and a chat the index cannot resolve keeps it too — see
-   * below (spec/08 ## Concurrency).
+   * The first of a group's key that may go now, once the roster has answered for its chat. Strictly FIFO: if
+   * the oldest fire may not go the answer is none, and nothing behind it is reached past.
    */
-  private reconcileSlots(): void {
-    for (const [chatId, held] of [...this.slots]) {
-      // Only slots restored from disk need checking — a slot taken in this
-      // process is tracked live by the events that created it.
-      const restored = held.filter((s) => s.restored);
-      if (restored.length === 0) continue;
-      const activity = this.chatPhase(chatId);
-      if (activity === null) {
-        // No answer is not the same as "finished". The mirror is restored from
-        // disk at startup, so this is a chat the server has never heard of (or
-        // one a host reported as gone), and a chat mid-run is indistinguishable
-        // from one that is gone. Freeing here put a second build in the same
-        // working tree as a running one. The slot stays held until the chat
-        // reports, a host closes its re-announcement, or the bounded wait gives
-        // it back — loudly, rather than by forgetting.
-        this.logger.warn(
-          { chatId, jobIds: restored.map((s) => s.jobId) },
-          'jobs: chat not in the mirror yet, keeping its concurrency slot until it reports or the slot times out',
-        );
-        continue;
-      }
-      if (WORKING_PHASES.has(activity)) {
-        // Still working: keep the slot, but stop treating it as restored so a
-        // later reconnect doesn't re-check a slot this process now owns. The
-        // chat has demonstrably worked, so its next idle frees the slot.
-        for (const s of restored) s.restored = false;
-        this.workedSince.add(chatId);
-        continue;
-      }
-      for (const slot of restored) {
-        const taken = this.takeSlot(chatId, slot.localId);
-        if (!taken) continue;
-        this.logger.warn(
-          { jobId: taken.jobId, chatId, activity },
-          'jobs: released a concurrency slot whose chat is no longer working',
-        );
-        this.drain(scopeOf(taken));
-      }
+  private async front(group: Group, key: Key, may: () => boolean): Promise<LiveFire | undefined> {
+    for (;;) {
+      const id = may() ? group.take(key, 1)[0]?.[0] : undefined;
+      if (id === undefined) return undefined;
+      const f = this.store.get(id) as LiveFire | undefined;
+      if (f === undefined) continue;
+      await this.o.chatsReady?.(f.delivery.kind === 'chat' ? [f.delivery.chatId] : []);
+      if (may() && group.take(key, 1)[0]?.[0] === id)
+        return this.store.get(id) as LiveFire | undefined;
     }
   }
 
-  // ---- the queue ----------------------------------------------------------
+  /** A job saved without a limit: what queued under the old one would wait for a slot release that never comes, so it all goes. */
+  private async unlimit(jobId: string): Promise<void> {
+    if (this.store.queuedOfJob.size(jobId) === 0) return;
+    this.store.clearLimit(jobId);
+    for (const scope of new Set(this.store.queuedOfJob.take(jobId).map(([, i]) => i.scope))) {
+      await this.drainScope(scope);
+    }
+  }
 
-  /**
-   * Park a fire behind the limit. Unbounded (spec/08 ## Concurrency): a fire
-   * waits, it is never refused — depth is a signal to look at, not a limit to
-   * enforce.
-   */
-  private enqueue(entry: QueuedEntry): 'queued' {
-    this.queued.put(entry.filename, entry);
-    this.logs.appendRun({
-      ts: entry.createdAt,
-      jobId: entry.jobId,
-      status: 'queued',
-      trigger: entry.trigger,
-      payloadDigest: entry.payloadDigest,
-      action: {
-        type: entry.actionType,
-        ...(entry.hostId !== null ? { hostId: entry.hostId } : {}),
-        ...(entry.folder !== undefined ? { folder: entry.folder } : {}),
-      },
-    });
-    this.logger.info(
-      { jobId: entry.jobId, fireId: entry.fireId, concurrency: entry.concurrency },
+  /** Releases a scope's queue while it has room. With no limit nothing holds it back: the limit was removed from the job. */
+  private async drainScope(scope: string): Promise<void> {
+    const may = (): boolean => {
+      const { limit, slots } = this.store.scope(scope);
+      const head = this.store.queued.take(scope, 1)[0]?.[1];
+      return (
+        slots < (limit ?? Number.POSITIVE_INFINITY) &&
+        !!head &&
+        this.hostOnline(head.hostId) &&
+        this.roomOn(head.hostId)
+      );
+    };
+    for (
+      let f = await this.front(this.store.queued, scope, may);
+      f;
+      f = await this.front(this.store.queued, scope, may)
+    ) {
+      this.launch(f);
+    }
+  }
+
+  /** Sends what waited for a host that was away, once the host is back. */
+  private async releaseWaiting(host: Key): Promise<void> {
+    const may = (): boolean => this.hostOnline(host) && this.roomOn(host);
+    for (
+      let f = await this.front(this.store.waiting, host, may);
+      f;
+      f = await this.front(this.store.waiting, host, may)
+    ) {
+      const { limit, queued, slots } = this.store.scope(scopeOf(f));
+      // A host that has been down all morning has a backlog, and releasing it unchecked is the stampede the
+      // limit exists to stop: an over-limit fire moves into the job's queue rather than going out.
+      if (
+        nextState({ limit, queued, inFlight: slots, intoOwnChat: false, hostOnline: true }) ===
+        'queue'
+      ) {
+        this.queued(
+          this.store.update(f, { state: 'queued', ...(limit !== undefined ? { limit } : {}) }),
+        );
+      } else {
+        const late = this.outage.isLate(f.createdAt) ? this.outage.dueText(f.createdAt) : undefined;
+        this.launch(f, { restamp: true, late });
+      }
+    }
+    this.outage.settle(host);
+  }
+
+  private queued(f: LiveFire): void {
+    this.outcomes.waiting('queued', f);
+    this.o.logger.info(
+      { jobId: f.jobId, fireId: f.id, concurrency: f.limit },
       'jobs: at concurrency limit, queued the fire',
     );
-    return 'queued';
   }
 
-  private listQueued(): QueuedEntry[] {
-    return this.queued
-      .list()
-      .map((r) => r.entry)
-      .sort((a, b) => a.createdAt - b.createdAt);
-  }
-
-  private listQueuedForJob(scope: string, wholeJob = false): QueuedEntry[] {
-    return this.listQueued().filter((e) => (wholeJob ? e.jobId : scopeOf(e)) === scope);
+  /** Is the chat there to message: the roster has it, or a spawn for it is on its way. */
+  private chatLive(chatId: string): boolean {
+    return (this.o.chatExists?.(chatId) ?? false) || this.store.findSent({ chatId }) !== undefined;
   }
 
   /**
-   * Release queued fires for one job while it has room. Strictly FIFO: if the
-   * oldest fire's host is down the drain stops rather than reaching past it,
-   * and the reconnect picks it up.
+   * Builds the frame for a fire from what is true now, sends it, takes its slot and waits for the host's answer.
+   * `fresh` is a fire not yet in the store; `takeSlot: false` sends without taking one, for a fire delivering
+   * into a chat this job already holds a slot on.
    */
-  private drain(scope: string): void {
-    this.whenReady(
-      () => this.listQueuedForJob(scope).map((e) => e.chatId),
-      () => this.drainNow(scope),
-    );
-  }
-
-  private drainNow(scope: string): void {
-    // No limit means nothing holds the queue back: the limit was removed from
-    // the job while fires waited behind it, so they all go.
-    const limit = this.limits.get(scope) ?? Number.POSITIVE_INFINITY;
-    while (this.inFlightFor(scope) < limit) {
-      const next = this.listQueuedForJob(scope)[0];
-      if (!next) return;
-      if (!this.hostOnline(next.hostId)) return;
-      if (!this.outbox.hasRoom(next.hostId)) return;
-      // Leaving the file would re-send this fire on the next drain, so stop
-      // rather than loop on it.
-      if (!this.queued.remove(next.filename)) return;
-      this.send(next);
-    }
-  }
-
-  private drainAllNow(): void {
-    const scopes = new Set(this.listQueued().map((e) => scopeOf(e)));
-    for (const scope of scopes) this.drainNow(scope);
-  }
-
-  /**
-   * Send one prepared fire, take its slot, and park it for its outcome.
-   *
-   * `takeSlot: false` sends WITHOUT taking one — for a fire delivering into a
-   * chat this job already holds a slot on. That chat's slot already stands for
-   * the work in flight there; a second slot on the same chat would need a
-   * second work-then-idle cycle to come back and would make `inFlight` count
-   * messages rather than working chats.
-   */
-  private send(entry: PendingEntry, opts?: { takeSlot?: boolean; isRetry?: boolean }): void {
-    // A job's model belongs to the job: editing it must reach the durable
-    // chats it already owns, not only the next one it creates (spec/08 ##
-    // Action). The switch rides ahead of the input so the input's turn runs
-    // on the new model. Skipped when the chat is already on it, or its model
-    // is unknown (a host that reports none) — nothing to compare.
+  private launch(
+    f: LiveFire,
+    opts: {
+      fresh?: boolean;
+      takeSlot?: boolean;
+      restamp?: boolean;
+      late?: string | undefined;
+    } = {},
+  ): ReturnType<typeof wireFor> {
+    const { hostLink, chatModel, chatStatus } = this.o;
+    const d = f.delivery;
+    const event = wireFor(f, {
+      chatKnown: d.kind === 'chat' && this.chatLive(d.chatId),
+      lateDue: opts.late,
+      promptText: this.o.promptText ?? defaultPromptText,
+    });
+    // A job's model belongs to the job: editing it must reach the durable chats it already owns. The switch
+    // rides ahead of the input so the input's turn runs on the new model.
     if (
-      entry.actionType === 'continue' &&
-      entry.event.type === 'chat.input' &&
-      entry.model !== undefined
+      event.type === 'chat.input' &&
+      d.kind === 'chat' &&
+      d.actionType === 'continue' &&
+      d.model !== undefined
     ) {
-      const current = this.chatModel(entry.event.chatId);
-      if (current !== null && current !== entry.model) {
-        this.hostLink.send(DISPATCH_SURFACE_ID, {
+      const current = chatModel?.(event.chatId) ?? null;
+      if (current !== null && current !== d.model) {
+        hostLink.send(SURFACE, {
           type: 'chat.model_request',
-          chatId: entry.event.chatId,
-          model: entry.model,
+          chatId: event.chatId,
+          model: d.model,
         });
       }
     }
-    this.hostLink.send(DISPATCH_SURFACE_ID, entry.event);
-    // Retain only what a retry could actually re-send: an `ensure` fire that
-    // appends to an existing chat. A spawn creates the chat, so it cannot hit
-    // the missing-session guard at all.
-    //
-    // A RETRY is excluded, and that is load-bearing: retaining it would clear
-    // `sessionRetried` below, so the one-shot guard would rearm on its own
-    // resend and a permanently session-less chat would be retried forever.
-    if (!opts?.isRetry && entry.actionType === 'continue' && entry.event.type === 'chat.input') {
-      this.retain(this.lastEnsureEntry, entry.chatId ?? '', entry);
-      this.sessionRetried.delete(entry.chatId ?? '');
+    hostLink.send(SURFACE, event);
+    if (event.type === 'chat.spawn_request' && event.chatId !== undefined) {
+      chatStatus?.expectSpawn(event.chatId, { jobId: f.jobId, owesFirstTurn: !!event.prompt });
     }
-    if (opts?.takeSlot !== false) this.acquireSlot(entry);
-    if (entry.event.type === 'job.exec_request') {
-      this.keepExecFire({
-        fireId: entry.event.fireId,
-        jobId: entry.jobId,
-        trigger: entry.trigger,
-        payloadDigest: entry.payloadDigest,
-        hostId: entry.hostId,
-        ...(entry.folder !== undefined ? { folder: entry.folder } : {}),
-        ts: entry.createdAt,
-      });
-    }
-    this.outbox.await(
-      entry,
-      // A script answers only when its command finishes: give it its own
-      // timeout plus the ack bound to get the result frame back.
-      entry.event.type === 'job.exec_request'
-        ? entry.event.timeoutMs + this.ackTimeoutMs
-        : undefined,
-    );
+    const now = this.nowMs();
+    const limit = opts.fresh ? f.limit : this.store.scope(scopeOf(f)).limit;
+    const slot = opts.takeSlot !== false && limit !== undefined;
+    const sent: LiveFire = {
+      ...f,
+      state: 'sent',
+      slot,
+      sentAt: now,
+      ...(opts.restamp ? { createdAt: now } : {}),
+      delivery:
+        d.kind === 'chat'
+          ? { ...d, sentAs: event.type === 'chat.spawn_request' ? 'spawn' : 'input' }
+          : d,
+    };
+    if (opts.fresh) this.store.add(sent);
+    else this.store.update(f, sent);
+    this.deadlines.set(`ack:${f.id}`, now + this.ackBound(sent));
+    if (slot) this.deadlines.set(`slot:${f.id}`, this.slotDueAt(sent));
+    return event;
   }
 
   /**
-   * Refuse a fire that cannot be addressed, recording it where the user looks.
-   * Written here rather than left to the caller because this is the one
-   * outcome the host never gets to report on — there is no host.
-   */
-  private refuse(
-    job: Job,
-    payload: unknown,
-    trigger: RunTrigger,
-    fireId: string,
-    error: string,
-  ): DispatchResult {
-    this.logs.appendRun({
-      ts: this.nowMs(),
-      jobId: job.id,
-      status: 'dispatch-error',
-      trigger,
-      payloadDigest: digestPayload(payload),
-      error,
-      action: { type: job.action.type },
-    });
-    this.logger.error({ jobId: job.id, fireId, err: error }, 'jobs: refused a fire');
-    return { status: 'rejected', id: fireId };
-  }
-
-  /** Render an action's first user-turn with mustache substitution: only what the job wrote, with no framing. */
-  static renderPrompt(action: JobAction, payload: unknown, gated?: GatePassed): string | undefined {
-    // A `script` action delivers no user turn — there is no chat (spec/08 §
-    // Action). Nothing to render.
-    if (action.type === 'script') return undefined;
-    const hasSkill = action.skill !== undefined && action.skill.length > 0;
-    const hasPrompt = action.prompt !== undefined && action.prompt.length > 0;
-    const view = renderView(payload, gated);
-    const renderedPrompt = hasPrompt
-      ? Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)
-      : undefined;
-    if (hasSkill) {
-      // Skill + prompt → invoke the skill with the user's prompt as its body.
-      // Skill alone → the trigger payload as JSON is the skill's input
-      // (spec/08 ## Action) — and a gated job's includes what its gate said,
-      // so a skill-only job inherits the gate's findings without anyone
-      // writing a template for them.
-      const body = renderedPrompt ?? JSON.stringify(view, null, 2);
-      return `/${action.skill}\n\n${body}`;
-    }
-    return renderedPrompt;
-  }
-
-  /**
-   * Dispatch one fire and OWN its run entry: nothing is written here except
-   * `buffered` (the host is down, the fire is queued against it —
-   * spec/08 ## Action, spec/12). `ok` / `dispatch-error` are written later,
-   * from what that host reports back (## Execution model step 6).
+   * Dispatch one fire and own its run entry: nothing is written here except `buffered` (the host is down, the
+   * fire is kept against it) and `queued`. `ok` and `dispatch-error` are written when the host answers.
    */
   async dispatch(job: Job, payload: unknown, trigger: RunTrigger): Promise<DispatchResult> {
-    // The run window comes before even the gate (spec/08 § Run window): a fire
-    // outside it costs nothing but a file. A manual run is a person asking for
-    // it now, so it is not held.
-    if (job.window && trigger !== 'manual' && !inRunWindow(job.window, this.nowMs())) {
-      return this.hold(job, payload, trigger);
-    }
-    // The gate comes FIRST and on its own (spec/08 § Gate). Nothing about the
-    // fire is touched until it answers — no slot taken, no queue entry, no
-    // buffered pending record — because a held fire must cost exactly one cheap
-    // command and leave nothing behind.
-    const reached = this.spendBudget(job);
-    if (reached !== null) return this.switchOff(job, payload, trigger, reached);
-    if (job.gate) return this.runGate(job.gate, job, payload, trigger);
+    // The run window comes before even the gate: a fire outside it costs nothing but a file.
+    if (heldByWindow(job, trigger, this.nowMs())) return this.held.hold(job, payload, trigger);
+    if (job.gate) return this.gate.ask(job.gate, job, payload, trigger);
     return this.fire(job, payload, trigger);
   }
 
-  // -------------------------------------------------------------------------
-  // Fire budget — spec/08 § Fire budget.
-
-  /**
-   * Count a fire that is about to start (its gate or its action) against the
-   * job's budget. Returns null when it may start, otherwise why it may not.
-   * Every trigger comes through here, so every trigger is held to it.
-   */
-  private spendBudget(job: Job): string | null {
-    const now = this.nowMs();
-    const budget = job.fireBudget ?? DEFAULT_FIRE_BUDGET;
-    let starts = this.fireStarts.get(job.id);
-    if (starts === undefined) {
-      // A job is tracked only while it has a start in the last hour: one that is
-      // not is read back from its run log, which is also how a restart remembers.
-      for (const [id, tracked] of this.fireStarts) {
-        if ((tracked.at(-1) ?? 0) < now - FIRE_BUDGET_WINDOW_MS) this.fireStarts.delete(id);
-      }
-      starts = this.logs
-        .readRuns(job.id, JOB_LOG_MAX_LIMIT)
-        .filter((run) => STARTED_STATUSES.has(run.status) && run.late !== true)
-        .map((run) => run.ts)
-        .reverse();
-      this.fireStarts.set(job.id, starts);
-    }
-    // Saving the job, which switching it back on does, starts its hour again.
-    const since = Math.max(now - FIRE_BUDGET_WINDOW_MS, job.updatedAt);
-    const stale = starts.findIndex((ts) => ts >= since);
-    starts.splice(0, stale === -1 ? starts.length : stale);
-    if (starts.length >= budget) {
-      return `${FIRE_BUDGET_REACHED}: the job started ${starts.length} fires in the last hour, its budget is ${budget}, and another arrived, so the job was switched off`;
-    }
-    starts.push(now);
-    return null;
+  heldCount(jobId: string): number {
+    return this.held.count(jobId);
   }
 
-  /** Refuse a fire past the job's budget and switch the job off, so its triggers stop. */
-  private switchOff(job: Job, payload: unknown, trigger: RunTrigger, why: string): DispatchResult {
-    if (!this.jobs) throw new Error('the fire budget needs the dispatcher to be given `jobs`');
-    // Fires that were already on their way in when the job went off land here too.
-    if (this.jobs.get(job.id)?.enabled === true) this.jobs.disable(job.id);
-    return this.refuse(job, payload, trigger, this.idGenerator(), why);
+  releaseHeld(): Promise<{ released: number }> {
+    return this.held.release();
   }
 
   /** An action's fire, once the roster has answered for the chats it may decide on. */
@@ -2026,620 +593,74 @@ export class JobDispatcher {
     trigger: RunTrigger,
     gated?: GatePassed,
   ): Promise<DispatchResult> {
-    await this.chatsReady(this.fireChats(job, payload, gated));
-    return this.dispatchAction(job, payload, trigger, gated);
-  }
-
-  /** The chats the fire reads: its target, and for a keyed ensure the chats its subject may already have. */
-  private fireChats(job: Job, payload: unknown, gated?: GatePassed): string[] {
-    const action = job.action;
-    if (action.type === 'message') return [action.chatId];
-    if (action.type !== 'continue') return [];
-    const slug = this.keySlugOf(action.key, payload, gated);
-    if (slug === null) return [];
-    const generation = this.storedGeneration(job, slug);
-    const ids = [generation, generation + 1].map((g) => ensureChatId(job.id, slug, g));
-    return action.shareKey === true && slug !== undefined
-      ? [...ids, ...this.sharedKeyCandidates(slug, job.id)]
-      : ids;
-  }
-
-  /** The subject an ensure's key names: undefined with no key, null when the key renders empty. */
-  private keySlugOf(
-    key: string | undefined,
-    payload: unknown,
-    gated: GatePassed | undefined,
-  ): string | null | undefined {
-    if (key === undefined) return undefined;
-    return ensureChatKeySlug(Mustache.render(key, renderView(payload, gated), {}, NO_ESCAPE));
-  }
-
-  // -------------------------------------------------------------------------
-  // Run window — spec/08 § Run window.
-
-  /** Park a fire that arrived outside its job's window. Survives a restart. */
-  private hold(job: Job, payload: unknown, trigger: RunTrigger): DispatchResult {
-    const fireId = this.idGenerator();
-    const ts = this.nowMs();
-    const entry: HeldFire = { fireId, jobId: job.id, payload, trigger, heldAt: ts };
-    const name = `${String(ts).padStart(15, '0')}-${job.id}-${fireId}.json`;
-    this.held.put(name, entry);
-    this.logs.appendRun({
-      ts,
-      jobId: job.id,
-      status: 'queued',
-      trigger,
-      payloadDigest: digestPayload(payload),
-      action: {
-        type: job.action.type,
-        ...('hostId' in job.action && job.action.hostId ? { hostId: job.action.hostId } : {}),
-      },
-    });
-    this.logger.info(
-      { jobId: job.id, fireId, window: job.window },
-      'jobs: outside the run window, held the fire',
+    const { action } = job;
+    const slug =
+      action.type === 'continue' && action.key !== undefined
+        ? keySlug(action.key, payload, gated)
+        : undefined;
+    await this.o.chatsReady?.(
+      action.type === 'message'
+        ? [action.chatId]
+        : action.type === 'continue' && slug !== null
+          ? this.append.chatsRead(job, slug, action.shareKey === true)
+          : [],
     );
-    return { status: 'queued', id: fireId };
-  }
-
-  /** How many fires this job has parked behind its window. */
-  heldCount(jobId: string): number {
-    return this.held.list().filter((h) => h.entry.jobId === jobId).length;
-  }
-
-  /**
-   * Dispatch every held fire whose job's window is now open (or gone), oldest
-   * first. A fire whose job was deleted or disabled while it waited is dropped
-   * with an error log — nobody asked for it to run any more.
-   */
-  async releaseHeld(): Promise<{ released: number }> {
-    let released = 0;
-    for (const { name, entry } of this.held.list()) {
-      if (!this.jobs) throw new Error('run windows need the dispatcher to be given `jobs`');
-      const job = this.jobs.get(entry.jobId);
-      if (!job || !jobFires(job)) {
-        this.logger.error(
-          { jobId: entry.jobId, fireId: entry.fireId },
-          'jobs: job deleted, disabled or archived while a fire was held, dropped it',
-        );
-        this.held.remove(name);
-        continue;
-      }
-      if (job.window && !inRunWindow(job.window, this.nowMs())) continue;
-      if (!this.held.remove(name)) continue;
-      try {
-        await this.dispatch(job, entry.payload, entry.trigger);
-      } catch (err) {
-        // The timer that calls this has nobody above it to catch a throw (a
-        // template that will not render, say): the fire is already off the
-        // held list, so say what became of it in the run log, as cron does.
-        const message = (err as Error).message;
-        this.logger.error({ jobId: job.id, err: message }, 'jobs: held fire dispatch threw');
-        this.logs.appendRun({
-          ts: this.nowMs(),
-          jobId: job.id,
-          status: 'dispatch-error',
-          trigger: entry.trigger,
-          payloadDigest: digestPayload(entry.payload),
-          error: message,
-        });
-        continue;
-      }
-      released += 1;
-    }
-    return { released };
-  }
-
-  /**
-   * Ask a job's gate, then either run the action or write down why not.
-   *
-   * The command is sent as a `job.exec_request` like a `script` action's, and
-   * `job.exec_result` brings the answer back — see `gateVerdict` for what the
-   * exit code means and `settleGate` for what each verdict does.
-   */
-  private runGate(gate: JobGate, job: Job, payload: unknown, trigger: RunTrigger): DispatchResult {
-    const fireId = this.idGenerator();
-    const ts = this.nowMs();
-    const payloadDigest = digestPayload(payload);
-
-    // A gate we cannot ASK has not said hold — it has said nothing, and a fire
-    // must never proceed on a signal nobody read (`gateVerdict`, NO FALLBACK).
-    // Deliberately not `buffered` either, which the action path uses for the
-    // same offline host: replaying a gate when the host comes back would be
-    // answering "is this due?" hours after it was asked.
-    if (!this.hostOnline(gate.hostId)) {
-      this.logs.appendRun({
-        ts,
-        jobId: job.id,
-        status: 'gate-error',
-        trigger,
-        payloadDigest,
-        error: `gate host ${gate.hostId} is offline, so the gate could not be asked`,
-        action: { type: job.action.type, hostId: gate.hostId, folder: gate.folder },
-      });
-      this.logger.warn(
-        { jobId: job.id, fireId, hostId: gate.hostId },
-        'jobs: gate host offline, fire not dispatched',
-      );
+    const fireId = this.newId();
+    const planned = planFire(this.plan, job, payload, trigger, gated, fireId);
+    if ('refused' in planned) {
+      this.outcomes.failed(job.id, trigger, planned.refused, payload, job.action.type);
       return { status: 'rejected', id: fireId };
     }
+    const { fire } = planned;
+    const hostId = fire.delivery.hostId;
 
-    this.gating.set(gateFireKey(fireId), { job, payload, trigger, ts, payloadDigest });
-    const event: JobExecRequestEvent = {
-      type: 'job.exec_request',
-      hostId: gate.hostId,
-      jobId: job.id,
-      fireId,
-      folder: gate.folder,
-      command: gate.command,
-      timeoutMs: gate.timeoutMs ?? GATE_DEFAULT_TIMEOUT_MS,
-      payload,
-    };
-    // Routed by the event's own `hostId`, exactly as a script action's is.
-    this.hostLink.send(DISPATCH_SURFACE_ID, event);
-    return { status: 'gating', id: fireId, event };
-  }
-
-  /**
-   * What a gate's answer does. One of exactly three things, and every one of
-   * them writes a row — a gate that decided is as much a fact as a fire that
-   * ran (spec/08 § Gate).
-   */
-  private settleGate(
-    pending: GatingFire,
-    exitCode: number | null,
-    stdout: string,
-    output: string,
-    error: string | undefined,
-  ): void {
-    const { job, payload, trigger, payloadDigest } = pending;
-    const verdict = gateVerdict(exitCode, stdout);
-    if (verdict === 'run') {
-      // The gate is spent; from here the fire is an ordinary one and takes the
-      // slot, the queue and the buffering it always did. The gate's own words go
-      // on the row the ACTION writes, so one fire is still one row — and into
-      // the action's prompt as `{{gate.stdout}}` (`renderView`), so the work the
-      // gate already did is not work the model has to repeat.
-      void this.fire(job, payload, trigger, { gateOutput: output, gateStdout: stdout }).catch(
-        (err) =>
-          this.logger.error({ jobId: job.id, err: (err as Error).message }, 'jobs: could not fire'),
-      );
-      return;
-    }
-    this.logs.appendRun({
-      ts: this.nowMs(),
-      jobId: job.id,
-      status: verdict === 'hold' ? 'gate-held' : 'gate-error',
-      trigger,
-      payloadDigest,
-      ...(verdict === 'fault' ? { error: gateFaultMessage(exitCode, error) } : {}),
-      action: {
-        type: job.action.type,
-        exitCode,
-        ...(output.length > 0 ? { output } : {}),
-        ...(job.gate !== undefined && job.gate !== null
-          ? { hostId: job.gate.hostId, folder: job.gate.folder }
-          : {}),
-      },
+    // A fire delivering into a chat this job already runs skips the gate: the limit bounds how many chats a
+    // job has working at once, and this one opens no new chat. Queueing it would make the update wait for
+    // the very run it is meant to correct.
+    const intoOwnChat =
+      fire.delivery.kind === 'chat' &&
+      this.store.slots.take(fire.delivery.chatId).some(([, i]) => i.jobId === job.id);
+    const scope = this.store.scope(scopeOf(fire));
+    const next = nextState({
+      limit: fire.limit,
+      queued: scope.queued,
+      inFlight: scope.slots,
+      intoOwnChat,
+      hostOnline: this.hostOnline(hostId),
     });
-    if (verdict === 'fault') {
-      this.logger.error(
-        { jobId: job.id, exitCode, err: error },
-        'jobs: gate faulted, fire not dispatched',
-      );
+    if (next === 'queue') {
+      this.store.add({ ...fire, state: 'queued' });
+      this.queued(fire);
+      return { status: 'queued', id: fireId };
     }
-  }
-
-  private dispatchAction(
-    job: Job,
-    payload: unknown,
-    trigger: RunTrigger,
-    gated?: GatePassed,
-  ): DispatchResult {
-    const action = job.action;
-    const fireId = this.idGenerator();
-    const rendered = JobDispatcher.renderPrompt(action, payload, gated) ?? '';
-    const source = jobSource(
-      job,
-      renderView(payload, gated),
-      jobAutonomyPrompt(job, this.autonomyPrompt()),
-    );
-    // Every fire carries the same localId across its event and its run waiter.
-    const localId = `job-${job.id}-${fireId}`;
-
-    // Queueing (spec/08 § Queueing). `queue` is the bare limit plus, with a key,
-    // a limit per subject; the older `concurrency` is `queue` without a key.
-    // `parallel` and `append` carry no limit — append serialises by appending.
-    const queueing = job.queueing;
-    const limit = queueing?.mode === 'queue' ? (queueing.concurrency ?? 1) : job.concurrency;
-    let scope: string | undefined;
-    if (queueing?.mode === 'queue' && queueing.key !== undefined) {
-      const slug = ensureChatKeySlug(
-        Mustache.render(queueing.key, renderView(payload, gated), {}, NO_ESCAPE),
-      );
-      if (slug === null) {
-        // NO FALLBACK: collapsing onto the job-wide queue would serialise
-        // unrelated subjects behind each other, which is what the key is for.
-        return this.refuse(
-          job,
-          payload,
-          trigger,
-          fireId,
-          `queueing.key "${queueing.key}" rendered empty for this payload, so the fire names no subject — a keyed queue will not fall back to the job-wide queue`,
-        );
-      }
-      scope = `${job.id}#${slug}`;
-    }
-    let fireScope = scope ?? job.id;
-
-    let event: ChatSpawnRequestEvent | ChatInputEvent | JobExecRequestEvent;
-    // The chat this fire names. For a spawn that is the id the server allocates
-    // (the chat exists only once the host confirms it); for an input it is the
-    // chat being delivered into.
-    let targetChatId: string;
-    let ensureInput: ChatInputEvent | undefined;
-    if (action.type === 'script') {
-      // No chat: the fire is a command on a host (spec/08 § Action — `script`).
-      // Everything downstream — the ack waiter, the concurrency slot, the run
-      // entry — is keyed on a chat id, so the fire names itself one. It is
-      // deliberately not a real chat id and never reaches the log's `chatId`
-      // field: `writeRun` omits that for a script, because there is no chat to
-      // open (spec/08 ## Logs).
-      targetChatId = execFireKey(fireId);
-      event = {
-        type: 'job.exec_request',
-        hostId: action.hostId,
-        jobId: job.id,
-        fireId,
-        folder: action.folder,
-        command: action.command,
-        timeoutMs: action.timeoutMs ?? SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
-        // What fired it, with the gate's words if a gate passed it — the view
-        // a prompt would render against (spec/08 § The command gets the trigger event).
-        payload: renderView(payload, gated),
-      };
-    } else if (action.type === 'spawn') {
-      const chatId = this.idGenerator();
-      targetChatId = chatId;
-      // Recorded now, not once the host confirms: the id is allocated here,
-      // and the row must be taggable from the very first `chat.spawned`
-      // round-trip (spec/08 § Action, spec/14 § Sidebar — Automations).
-      this.chatLinks?.record(chatId, job.id);
-      event = {
-        type: 'chat.spawn_request',
-        hostId: action.hostId,
-        folder: action.folder,
-        chatId,
-        ...(rendered ? { prompt: rendered, source } : {}),
-        localId,
-        // spec/08 § Action. The job's own model where it names one, otherwise
-        // the ACCOUNT's `defaultModel` — never left off. Omitting the field
-        // leaves it to the host. That used to mean the host's `lastUsedModel`
-        // — the model the last chat there happened to run on — which made every
-        // job's model a side effect of the last human choice at that keyboard.
-        ...this.spawnModelField(action.model),
-        // Opt-IN hiding (spec/08 ## Action). A job-spawned chat lands in the
-        // active inbox like any other by default: an automated run that stops
-        // on a question was otherwise invisible unless the user thought to open
-        // `▸ Automations`, so it waited unanswered. `startHidden` is for jobs
-        // whose runs are genuinely background noise.
-        hidden: action.startHidden === true,
-        // spec/08 § Action. Always sent, and `auto` when the action stores
-        // nothing — the opposite of `model` above. Omitting the field would
-        // resolve the mode through the HOST's default, so raising that default
-        // to a blocking mode (a person sitting at that host choosing to be
-        // asked) would silently park every unattended job there instead. The
-        // job's mode belongs to the job.
-        permissionMode: action.permissionMode ?? 'auto',
-        // spec/08 § Action — the account the job's chat starts on, if it names one.
-        ...(action.preferredAccountId !== undefined
-          ? { preferredAccountId: action.preferredAccountId }
-          : {}),
-        // spec/04 § Goals, spec/08 ## Action — set once, at creation.
-        ...(action.goals !== undefined ? { goals: action.goals } : {}),
-        ...(action.loop !== undefined ? { loop: action.loop } : {}),
-      };
-    } else if (action.type === 'continue') {
-      // Upsert: one durable chat per job, or — with `key` — one per SUBJECT
-      // within the job. First fire for a subject spawns it (with the
-      // deterministic id); every later fire delivers into the SAME chat so
-      // context accumulates. We treat the chat as existing if either the
-      // registry mirror has seen it OR we've already issued its spawn this
-      // process (covers the pre-`chat.spawned` window).
-      let keySlug: string | undefined;
-      if (action.key !== undefined) {
-        // The same view the prompt renders against, so a gated `continue` can
-        // name its subject from what the gate found (`renderView`) rather than
-        // only from what the trigger happened to carry.
-        const slug = this.keySlugOf(action.key, payload, gated);
-        if (slug === null || slug === undefined) {
-          // NO FALLBACK (spec/08 ## Action). Collapsing onto the unkeyed chat
-          // would merge unrelated subjects into one conversation — precisely
-          // what the key exists to prevent — so the fire is refused and said
-          // so on the job's runs, where the user looks.
-          return this.refuse(
-            job,
-            payload,
-            trigger,
-            fireId,
-            `action.key "${action.key}" rendered empty for this payload, so the fire names no subject — a keyed ensure will not fall back to the job-wide chat`,
-          );
-        }
-        keySlug = slug;
-        // A bare `concurrency` on a keyed continue limits per subject: one
-        // subject's long chat must not queue every other subject's fires
-        // (spec/08 ## Concurrency). `queueing` already chose its own scope.
-        if (queueing === undefined && limit !== undefined) {
-          scope = `${job.id}#${slug}`;
-          fireScope = scope;
-        }
-      }
-      let chatId = ensureChatId(job.id, keySlug, this.appendGeneration(job, keySlug));
-      if (action.shareKey === true && keySlug !== undefined && !this.chatLive(chatId)) {
-        const shared = this.sharedKeyChat(keySlug, job.id);
-        if (shared !== null && 'ambiguous' in shared) {
-          return this.refuse(
-            job,
-            payload,
-            trigger,
-            fireId,
-            `shareKey: subject "${keySlug}" has live chats in several jobs (${shared.ambiguous.join(', ')}) at the same generation, so the fire will not guess which to join`,
-          );
-        }
-        if (shared !== null) chatId = shared.chatId;
-      }
-      targetChatId = chatId;
-      this.retain(this.refireEnsure, chatId, () => this.fire(job, payload, trigger, gated));
-      // Tagged for `▸ Automations` exactly as a spawn's chat is (spec/08 ##
-      // Action, spec/14 § Sidebar). Recorded unconditionally rather than only
-      // on the creating fire: `record` is idempotent on (chatId, jobId), and a
-      // chat created before this existed would otherwise never gain its tag.
-      // This is what stops `startHidden` being a black hole here — a hidden
-      // ensure chat is still watchable in the Automations group.
-      this.chatLinks?.record(chatId, job.id);
-      const input: ChatInputEvent = {
-        type: 'chat.input',
-        chatId,
-        message: rendered,
-        localId,
-        // spec/04 § Hidden — a job tick, not the user: it must not bring a
-        // hidden chat into the list.
-        source,
-      };
-      const exists = this.chatLive(chatId);
-      if (exists) {
-        event = input;
-      } else {
-        // A miss only means "missing" once the host has reported its chats.
-        // Before that (right after a server restart) the durable chat may well
-        // exist, and spawning it again is refused by the host as a duplicate id
-        // — the fire is lost. So the choice is held until the host reports.
-        if (this.hostReported(action.hostId)) this.ensureSpawned.add(chatId);
-        else ensureInput = input;
-        event = {
-          type: 'chat.spawn_request',
-          hostId: action.hostId,
-          folder: action.folder,
-          chatId,
-          ...(rendered ? { prompt: rendered, source } : {}),
-          localId,
-          // Only on this branch: the model is fixed when the durable chat is
-          // created, and every later fire is a plain `chat.input` into it.
-          ...this.spawnModelField(action.model),
-          ...(action.preferredAccountId !== undefined
-            ? { preferredAccountId: action.preferredAccountId }
-            : {}),
-          // The persistent chat is something the user wants to find and follow,
-          // so it lands in the active inbox unless the job says otherwise —
-          // same opt-IN flag `spawn` carries (spec/08 ## Action). Read only on
-          // this branch because that is the only fire that PLACES a chat: every
-          // later fire is a `chat.input` into one that already has a home.
-          hidden: action.startHidden === true,
-          // Creation-time only, like `spawn`'s; omitted means the host default.
-          ...(action.permissionMode !== undefined ? { permissionMode: action.permissionMode } : {}),
-          // spec/04 § Goals, spec/08 ## Action — set once, when this fire
-          // creates the durable chat.
-          ...(action.goals !== undefined ? { goals: action.goals } : {}),
-          ...(action.loop !== undefined ? { loop: action.loop } : {}),
-        };
-      }
-    } else {
-      targetChatId = action.chatId;
-      event = {
-        type: 'chat.input',
-        chatId: action.chatId,
-        message: rendered,
-        localId,
-        source,
-      };
-    }
-
-    // The host THIS fire is addressed to. For a folder-addressed action that is
-    // the action's own `hostId`; for a `message` it is the host its target
-    // chat lives on. Whether that ONE host is reachable decides sent vs
-    // buffered — "any host is attached" would queue a fire for a host that
-    // is up while the host the job names is down (spec/08 ## Action).
-    const hostId = action.type === 'message' ? this.chatHost(action.chatId) : action.hostId;
-    const folder = action.type === 'message' ? undefined : action.folder;
-    const ts = this.nowMs();
-    const payloadDigest = digestPayload(payload);
-
-    // One description of the fire, whichever of the three things happens to it.
-    // The `ensure` spawn-vs-message decision above is part of it and is NOT
-    // re-taken later: a fire that queued as a spawn dispatches as a spawn.
-    const filename = `${job.id}-${fireId}.jsonl`;
-    const entry: PendingEntry = {
-      jobName: job.name,
-      jobId: job.id,
-      fireId,
-      event,
-      createdAt: ts,
-      filename,
-      chatId: targetChatId,
-      localId,
-      trigger,
-      payloadDigest,
-      actionType: action.type,
-      hostId,
-      ...(folder !== undefined ? { folder } : {}),
-      ...(limit !== undefined ? { concurrency: limit } : {}),
-      ...(job.timeoutMinutes !== undefined ? { timeoutMs: job.timeoutMinutes * 60_000 } : {}),
-      ...(scope !== undefined ? { scope } : {}),
-      ...(ensureInput !== undefined ? { ensureInput } : {}),
-      ...(action.type === 'continue' && action.model !== undefined ? { model: action.model } : {}),
-      // What the gate said when it let this fire through (spec/08 § Gate). One
-      // fire is one row, so the gate's reason rides along to the row the action
-      // writes rather than writing a second one for the same fire.
-      ...(gated !== undefined && gated.gateOutput.length > 0
-        ? { gateOutput: gated.gateOutput }
-        : {}),
-    };
-
-    // The job definition is the authority on its own limit, and this is the
-    // only place the dispatcher sees one. Recording it here (rather than
-    // reading the store) keeps the gate to a single source of truth per fire;
-    // a limit removed from the job stops applying from its next fire.
-    if (limit === undefined) {
-      this.limits.delete(fireScope);
-      this.jobLimits.delete(job.id);
-      // Fires queued under the limit this job just lost would otherwise wait
-      // for a slot release that, with no limit, never comes. Release them now,
-      // ahead of this fire, so the FIFO order holds.
-      for (const queuedScope of new Set(this.listQueuedForJob(job.id, true).map(scopeOf))) {
-        this.limits.delete(queuedScope);
-        this.drainNow(queuedScope);
-      }
-    } else {
-      this.limits.set(fireScope, limit);
-      this.jobLimits.set(job.id, limit);
-    }
-
-    // A fire delivering into a chat this job is ALREADY running skips the gate
-    // (spec/08 ## Concurrency). The limit bounds how many chats a job has
-    // working at once; this fire opens no new one, it appends to one already
-    // counted. Queueing it would be actively wrong: the update would wait for
-    // the very run it is meant to correct to finish first, which is the whole
-    // point of keying an `ensure` on its subject.
-    const intoOwnInFlightChat =
-      event.type === 'chat.input' && this.holdsSlotFor(job.id, targetChatId);
-
-    // The gate (spec/08 ## Concurrency). A fire also waits when the job has a
-    // queue but a free slot — jumping the line would break the FIFO promise
-    // for work that has already been waiting.
-    if (limit !== undefined && !intoOwnInFlightChat && ensureInput === undefined) {
-      const waiting = this.listQueuedForJob(fireScope).length;
-      if (waiting > 0 || this.inFlightFor(fireScope) >= limit) {
-        const status = this.enqueue({ ...entry, concurrency: limit });
-        return { status, id: fireId, event };
-      }
-    }
-
-    if (ensureInput === undefined && this.hostOnline(hostId)) {
-      // The run is written when this host answers — not now.
-      this.send(entry, { takeSlot: !intoOwnInFlightChat });
-      return { status: 'sent', id: fireId, event };
-    }
-
-    // The addressed host is offline — buffer against it (spec/12 § Cron fires
-    // while a host is down) and log the fire as pending against that host.
-    this.outbox.hold(entry);
-    this.logs.appendRun({
-      ts,
-      jobId: job.id,
-      status: 'buffered',
-      trigger,
-      payloadDigest,
-      action: {
-        type: action.type,
-        ...(hostId !== null ? { hostId } : {}),
-        ...(folder !== undefined ? { folder } : {}),
-      },
-    });
-    this.logger.warn(
-      { jobId: job.id, fireId, hostId, eventType: event.type },
-      ensureInput !== undefined
-        ? 'jobs: ensure chat not yet reported by its host, buffered until it reports'
-        : 'jobs: addressed host offline, buffered action',
-    );
-    return { status: 'buffered', id: fireId, event };
-  }
-
-  /**
-   * Settle an undecided `ensure` now that its host has reported: input if the
-   * chat exists (or this process already spawned it), else the spawn.
-   */
-  private decideEnsure(entry: PendingEntry): PendingEntry {
-    const { ensureInput, ...rest } = entry;
-    if (ensureInput === undefined) return entry;
-    if (this.chatLive(entry.chatId)) {
-      return { ...rest, event: ensureInput };
-    }
-    this.ensureSpawned.add(entry.chatId);
-    return rest;
-  }
-
-  checkLate(): void {
-    this.outbox.checkLate();
-  }
-
-  /**
-   * A fire released more than `lateAfterMs` after it was due says so: a spawn is
-   * named "<job> — ran late (due 03:00)", a message into an existing chat leads
-   * with the same note, since that chat is not the fire's to rename. A script
-   * has no chat to label.
-   */
-  private labelIfLate(entry: PendingEntry): PendingEntry {
-    if (!this.outbox.isLate(entry)) return entry;
-    const due = this.outbox.dueText(entry.createdAt);
-    const ev = entry.event;
-    if (ev.type === 'chat.spawn_request') {
-      const base = ev.name ?? entry.jobName ?? entry.jobId;
+    // The run is written when the host answers, not now.
+    if (next === 'send')
       return {
-        ...entry,
-        event: { ...ev, name: this.promptText('job.ran-late-name', { name: base, due }) },
+        status: 'sent',
+        id: fireId,
+        event: this.launch(fire, { fresh: true, takeSlot: !intoOwnChat }),
       };
-    }
-    if (ev.type === 'chat.input') {
-      return {
-        ...entry,
-        event: {
-          ...ev,
-          message: `${this.promptText('job.ran-late-note', { due })}\n\n${ev.message}`,
-        },
-      };
-    }
-    return entry;
+
+    // The addressed host is offline: keep the fire against it and log it as pending.
+    this.store.add({ ...fire, state: 'waiting_host' });
+    this.dropOverflow(job.id);
+    this.outcomes.waiting('buffered', fire);
+    this.outage.settle(hostId);
+    this.o.logger.warn(
+      { jobId: job.id, fireId, hostId },
+      'jobs: addressed host offline, buffered action',
+    );
+    return { status: 'buffered', id: fireId };
   }
 
-  /** Sends what was buffered against a host that was away, to the hosts that are back. */
-  flush(): { flushed: number } {
-    const flushed = this.outbox.flush(
-      (buffered) => {
-        let entry = buffered;
-        // An undecided `ensure` waits for its host's chat list, not just its link:
-        // the link comes up before the chats are re-announced.
-        if (entry.ensureInput !== undefined) {
-          if (entry.hostId === null || !this.hostReported(entry.hostId)) return 'wait';
-          entry = this.decideEnsure(entry);
-        }
-        // The gate applies here too (spec/08 ## Concurrency). A host that has
-        // been down all morning has a backlog, and releasing it unchecked is the
-        // exact stampede the limit exists to stop — so an over-limit fire moves
-        // from the host's buffer into the job's queue rather than going out.
-        const limit = this.limits.get(scopeOf(entry));
-        if (
-          limit !== undefined &&
-          (this.listQueuedForJob(scopeOf(entry)).length > 0 ||
-            this.inFlightFor(scopeOf(entry)) >= limit)
-        ) {
-          this.enqueue({ ...entry, concurrency: limit });
-          return 'taken';
-        }
-        return { ...this.labelIfLate(entry), createdAt: this.nowMs() };
-      },
-      // A released fire settles like any other: its outcome comes from the host.
-      (entry) => this.send(entry),
-    );
-    return { flushed };
+  /** Past the cap the oldest waiting fire of the job goes: the stalest undelivered work is the least worth keeping. */
+  private dropOverflow(jobId: string): void {
+    const cap = this.o.pendingCapPerJob ?? PENDING_CAP_PER_JOB;
+    while (this.store.waitingOfJob.size(jobId) > cap) {
+      const f = this.store.get(this.store.waitingOfJob.take(jobId, 1)[0]?.[0] ?? '');
+      if (!f || f.state === 'held' || !this.store.remove(f)) return;
+      this.outcomes.dropped(f, cap);
+      this.outage.settle(f.delivery.hostId);
+    }
   }
 }
