@@ -364,16 +364,6 @@
 .decision-wrap .decision {
   max-height: 62vh;
 }
-.dc-chat {
-  align-self: flex-start;
-  color: var(--ink-3);
-  font-size: var(--text-min);
-  text-decoration: none;
-}
-.dc-chat:hover {
-  color: var(--ink);
-  text-decoration: underline;
-}
 .dc-error {
   margin: 0;
   color: var(--danger);

@@ -159,13 +159,13 @@ A permission is a request the platform is holding and a question is the chat bei
 - Sends a normal push, `"<chat>: <title>"`, routed like any message and held back while the user is active at a computer. It carries `kind: 'report'` and `reportId`: a tap on a phone opens that report (`15-design-mobile.md` § Reports); a computer opens the chat. The agent never needs a separate `patch_notify`.
 - Shows in the transcript as the report itself (`14-design-web.md` § Reports), so the chat's working stays above it and the report reads apart from it.
 
-The report then stands in the Inbox (`14-design-web.md` § Inbox) and as the chat's Triage card until the user is done with it (§ Done below).
+The report then stands on the chat's card in the Inbox (`14-design-web.md` § Inbox) until the user is done with it (§ Done below).
 
 Because the agent elects it, the bar belongs in each job's own prompt: a run that did what it always does and found nothing unusual says nothing and stays hidden. `title` is the finding itself ("the backup has been failing silently since Tuesday"), not a description of the run ("backup check complete"); `body` is what the user needs and nothing about how the agent got there. Use `patch_notify` instead only to interrupt without a report, or at a higher importance when it is urgent now. A question goes in `patch_decide`, never in a report.
 
 It replaces `patch_surface`, which put one line on the chat's row and pushed it; that tool is gone, and a call to it is an unknown tool.
 
-Done. A report is open until the user is done with it, then done for good; nothing reopens it. Done is one fact on the server, so every surface agrees: Done on its Inbox card, and handling the chat's Triage card (a reply that reached the agent, or Mark read), each mark every open report of that chat done (`POST /api/reports/:id/done`, `POST /api/reports/done {chatId}`). Opening the chat clears the row's `report` status as before but leaves the report open in the Inbox: reading the transcript is not reading the report.
+Done. A report is open until the user is done with it, then done for good; nothing reopens it. Done is one fact on the server, so every surface agrees: handling the chat's Inbox card (a reply that reached the agent, or Mark read) marks every open report of that chat done, and Done on the phone's report screen marks that one (`POST /api/reports/:id/done`, `POST /api/reports/done {chatId}`). Opening the chat clears the row's `report` status as before but leaves the report open in the Inbox: reading the transcript is not reading the report.
 
 ## `patch_call` — the phone-call escalation tool
 

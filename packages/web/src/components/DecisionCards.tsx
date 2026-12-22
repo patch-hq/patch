@@ -4,11 +4,13 @@
 // cards answer with Send. Settling a card steps to the next.
 
 import { openChatFile } from '../files/openFile.js';
+import { openRef } from '../lib/open.js';
 import { usePad } from '../lib/pads.js';
 import type { JSX, KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'zustand';
 import {
+  ArrowUpRight,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -87,16 +89,23 @@ export function ChatDecisionCards({
   );
 }
 
-export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element | null {
-  // Cards settled from here are hidden at once; the host's chat.state then drops them for real.
+/** A tick or a note leaves a to-do card where it is: the host takes the card down once nothing is left on it. */
+const leavesCard = (card: DecisionView, action: DecisionAction): boolean =>
+  card.kind !== 'todo' || action.action === 'dismiss';
+
+interface DecisionSettling {
+  /** Cards settled from here, hidden at once; the host's chat.state then drops them for real. */
+  settled: ReadonlySet<string>;
+  errors: Record<string, string>;
+  ticking: ReadonlySet<string>;
+  settle(entry: DeckEntry, action: DecisionAction, onRestore?: () => void): Promise<void>;
+}
+
+/** Answering cards: each leaves the screen at once and comes back with the reason if it did not settle. */
+export function useDecisionSettling(entries: readonly DeckEntry[]): DecisionSettling {
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [currentId, setCurrentId] = useState<string | null>(null);
   const [ticking, setTicking] = useState<ReadonlySet<string>>(new Set());
-  const visible = entries.filter((e) => !settled.has(e.card.id));
-  const found = visible.findIndex((e) => e.card.id === currentId);
-  const index = found === -1 ? 0 : found;
-  const entry = visible[index];
   const liveIds = useRef<ReadonlySet<string>>(new Set());
   liveIds.current = new Set(entries.map((e) => e.card.id));
 
@@ -109,6 +118,68 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
         : s,
     );
   }, [entries]);
+
+  const settleInPlace = async (
+    { chatId, card }: DeckEntry,
+    action: DecisionAction,
+  ): Promise<void> => {
+    if (action.item !== undefined) setTicking((t) => new Set(t).add(action.item!));
+    try {
+      await api.settleDecision(chatId, card.id, action);
+      if (action.action === 'answer') useDecisionDraftStore.getState().clear(card.id);
+    } catch (err) {
+      if (action.item !== undefined) {
+        setTicking((t) => new Set([...t].filter((id) => id !== action.item)));
+      }
+      setErrors((e) => ({ ...e, [card.id]: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+
+  const settle = async (
+    entry: DeckEntry,
+    action: DecisionAction,
+    onRestore?: () => void,
+  ): Promise<void> => {
+    const { chatId, card } = entry;
+    setErrors(({ [card.id]: _old, ...rest }) => rest);
+    if (!leavesCard(card, action)) return settleInPlace(entry, action);
+    setSettled((s) => new Set(s).add(card.id));
+    const restore = (message: string): void => {
+      setSettled((s) => {
+        const next = new Set(s);
+        next.delete(card.id);
+        return next;
+      });
+      setErrors((e) => ({ ...e, [card.id]: message }));
+      onRestore?.();
+    };
+    try {
+      await api.settleDecision(chatId, card.id, action);
+    } catch (err) {
+      restore(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    // The server only forwards the answer; the host settles it and drops the card from
+    // chat.state. A card still open after that has not been settled, so it comes back.
+    setTimeout(() => {
+      if (liveIds.current.has(card.id)) {
+        restore('The host has not confirmed this answer. Try again.');
+      } else {
+        useDecisionDraftStore.getState().clear(card.id);
+      }
+    }, CONFIRM_MS);
+  };
+
+  return { settled, errors, ticking, settle };
+}
+
+export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element | null {
+  const deciding = useDecisionSettling(entries);
+  const [currentId, setCurrentId] = useState<string | null>(null);
+  const visible = entries.filter((e) => !deciding.settled.has(e.card.id));
+  const found = visible.findIndex((e) => e.card.id === currentId);
+  const index = found === -1 ? 0 : found;
+  const entry = visible[index];
 
   // Answering or stepping from the keyboard keeps the keyboard on the deck: the next card takes focus.
   const wrap = useRef<HTMLDivElement>(null);
@@ -147,53 +218,12 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
     setCurrentId(visible[i]?.card.id ?? null);
   };
 
-  // A tick or a note leaves a to-do card where it is: the host takes the card down once nothing is left on it.
-  const settleInPlace = async (action: DecisionAction): Promise<void> => {
-    const { chatId, card } = entry;
-    setErrors(({ [card.id]: _old, ...rest }) => rest);
-    if (action.item !== undefined) setTicking((t) => new Set(t).add(action.item!));
-    try {
-      await api.settleDecision(chatId, card.id, action);
-      if (action.action === 'answer') useDecisionDraftStore.getState().clear(card.id);
-    } catch (err) {
-      if (action.item !== undefined) {
-        setTicking((t) => new Set([...t].filter((id) => id !== action.item)));
-      }
-      setErrors((e) => ({ ...e, [card.id]: err instanceof Error ? err.message : String(err) }));
+  const settle = (action: DecisionAction): void => {
+    if (leavesCard(entry.card, action)) {
+      noteFocus();
+      setCurrentId(visible[index + 1]?.card.id ?? visible[index - 1]?.card.id ?? null);
     }
-  };
-
-  const settle = async (action: DecisionAction): Promise<void> => {
-    const { chatId, card } = entry;
-    if (card.kind === 'todo' && action.action !== 'dismiss') return settleInPlace(action);
-    noteFocus();
-    setErrors(({ [card.id]: _old, ...rest }) => rest);
-    setSettled((s) => new Set(s).add(card.id));
-    setCurrentId(visible[index + 1]?.card.id ?? visible[index - 1]?.card.id ?? null);
-    const restore = (message: string): void => {
-      setSettled((s) => {
-        const next = new Set(s);
-        next.delete(card.id);
-        return next;
-      });
-      setCurrentId(card.id);
-      setErrors((e) => ({ ...e, [card.id]: message }));
-    };
-    try {
-      await api.settleDecision(chatId, card.id, action);
-    } catch (err) {
-      restore(err instanceof Error ? err.message : String(err));
-      return;
-    }
-    // The server only forwards the answer; the host settles it and drops the card from
-    // chat.state. A card still open after that has not been settled, so it comes back.
-    setTimeout(() => {
-      if (liveIds.current.has(card.id)) {
-        restore('The host has not confirmed this answer. Try again.');
-      } else {
-        useDecisionDraftStore.getState().clear(card.id);
-      }
-    }, CONFIRM_MS);
+    void deciding.settle(entry, action, () => setCurrentId(entry.card.id));
   };
 
   return (
@@ -204,9 +234,9 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
         position={{ index, count: visible.length }}
         onPrev={() => go(index - 1)}
         onNext={() => go(index + 1)}
-        onSettle={(a) => void settle(a)}
-        ticking={ticking}
-        error={errors[entry.card.id]}
+        onSettle={settle}
+        ticking={deciding.ticking}
+        error={deciding.errors[entry.card.id]}
       />
     </div>
   );
@@ -317,9 +347,10 @@ function PadPreview({ padId, label }: { padId: string; label: string }): JSX.Ele
 const isTyping = (t: EventTarget): boolean =>
   t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement;
 
-function DecisionCard({
+export function DecisionCard({
   entry,
   position,
+  listed,
   onPrev,
   onNext,
   onSettle,
@@ -327,9 +358,12 @@ function DecisionCard({
   error,
 }: {
   entry: DeckEntry;
-  position: { index: number; count: number };
-  onPrev(): void;
-  onNext(): void;
+  /** Where the card stands among those it steps through; absent when all are on screen. */
+  position?: { index: number; count: number } | undefined;
+  /** In the Inbox: the head is the chat it came from and how long ago, as on the other cards there. */
+  listed?: { when: string };
+  onPrev?(): void;
+  onNext?(): void;
   onSettle(a: DecisionAction): void;
   ticking: ReadonlySet<string>;
   error: string | undefined;
@@ -412,8 +446,9 @@ function DecisionCard({
   const cardKey = (key: string, shift: boolean, from: Element | null): boolean => {
     if (shift) {
       // ⇧← / ⇧→ step the cards.
-      if (key === 'ArrowLeft' && position.index > 0) onPrev();
-      else if (key === 'ArrowRight' && position.index < position.count - 1) onNext();
+      if (!position) return false;
+      if (key === 'ArrowLeft' && position.index > 0) onPrev?.();
+      else if (key === 'ArrowRight' && position.index < position.count - 1) onNext?.();
       else return false;
       return true;
     }
@@ -521,7 +556,7 @@ function DecisionCard({
 
   return (
     <div
-      className="decision"
+      className={listed ? 'decision inbox-card' : 'decision'}
       role="group"
       aria-label={label}
       tabIndex={-1}
@@ -530,52 +565,71 @@ function DecisionCard({
       data-kind={card.kind}
       onKeyDown={onKeyDown}
     >
-      <div className="dc-head">
-        <span>{label}</span>
-        <span className="dc-pos" data-testid="decision-position">
-          {position.index + 1} of {position.count}
-        </span>
-        <button
-          type="button"
-          className="dc-dismiss"
-          data-testid="decision-dismiss"
-          title="Agent receives no response (Esc)"
-          onClick={() => onSettle({ action: 'dismiss' })}
-        >
-          Dismiss
-        </button>
-        <button
-          type="button"
-          className="icon-btn dc-icon"
-          aria-label="Previous decision"
-          data-testid="decision-prev"
-          disabled={position.index === 0}
-          onClick={onPrev}
-        >
-          <ChevronLeft size={16} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className="icon-btn dc-icon"
-          aria-label="Next decision"
-          data-testid="decision-next"
-          disabled={position.index >= position.count - 1}
-          onClick={onNext}
-        >
-          <ChevronRight size={16} aria-hidden />
-        </button>
-      </div>
-      <div className="dc-body">
-        {entry.chatName !== undefined ? (
-          <OpenableLink
-            className="dc-chat"
-            data-testid="decision-chat"
-            opens={{ kind: 'chat', chatId }}
-            intent="add"
-          >
+      {listed ? (
+        <header className="inbox-card-head">
+          <h2 className="inbox-title" data-testid="inbox-title">
             {entry.chatName}
-          </OpenableLink>
-        ) : null}
+          </h2>
+          <span className="inbox-when">{listed.when}</span>
+          <button
+            type="button"
+            className="icon-btn"
+            data-testid="decision-dismiss"
+            aria-label="Dismiss"
+            title="Dismiss: the agent receives no response (Esc)"
+            onClick={() => onSettle({ action: 'dismiss' })}
+          >
+            <X size={16} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            data-testid="inbox-open"
+            aria-label="Open chat"
+            title="Open chat"
+            onClick={() => openRef({ kind: 'chat', chatId }, 'beside')}
+          >
+            <ArrowUpRight size={16} aria-hidden />
+          </button>
+        </header>
+      ) : (
+        <div className="dc-head">
+          <span>{label}</span>
+          <span className="dc-pos" data-testid="decision-position">
+            {position ? `${position.index + 1} of ${position.count}` : null}
+          </span>
+          <button
+            type="button"
+            className="dc-dismiss"
+            data-testid="decision-dismiss"
+            title="Agent receives no response (Esc)"
+            onClick={() => onSettle({ action: 'dismiss' })}
+          >
+            Dismiss
+          </button>
+          <button
+            type="button"
+            className="icon-btn dc-icon"
+            aria-label="Previous decision"
+            data-testid="decision-prev"
+            disabled={!position || position.index === 0}
+            onClick={onPrev}
+          >
+            <ChevronLeft size={16} aria-hidden />
+          </button>
+          <button
+            type="button"
+            className="icon-btn dc-icon"
+            aria-label="Next decision"
+            data-testid="decision-next"
+            disabled={!position || position.index >= position.count - 1}
+            onClick={onNext}
+          >
+            <ChevronRight size={16} aria-hidden />
+          </button>
+        </div>
+      )}
+      <div className="dc-body">
         <h3 className="dc-title" data-testid="decision-title">
           {card.title}
         </h3>

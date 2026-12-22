@@ -3,6 +3,7 @@ import type { WireEvent } from '@patch/wire';
 import {
   CHAT_WINDOW,
   CHAT_WINDOW_SLACK,
+  holdChat,
   isResident,
   keepTranscripts,
   RESIDENT_CHATS,
@@ -60,6 +61,21 @@ describe('what stays in memory', () => {
     for (const id of ids.slice(1)) store().show(id);
     store().applyEvent(message('c0', 1));
     expect(store().timelines['c0']).toHaveLength(1);
+  });
+
+  it('keeps a held chat, however many are, until the last holder lets go', () => {
+    const releases = ids.map((id) => holdChat(id));
+    const again = holdChat('c0');
+    for (const id of ids) store().show(id);
+    for (const id of ids) store().applyEvent(message(id, 1));
+    expect(ids.every((id) => store().timelines[id]?.length === 1)).toBe(true);
+    for (const release of releases) release();
+    releases[0]!();
+    expect(isResident('c0')).toBe(true);
+    again();
+    expect(isResident('c0')).toBe(false);
+    store().applyEvent(message(ids.at(-1)!, 2));
+    expect(store().timelines['c0']).toBeUndefined();
   });
 
   it('lets the rows of a chat nobody holds hear of its events', () => {

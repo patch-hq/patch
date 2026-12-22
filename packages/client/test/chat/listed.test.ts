@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { emptyRow, isListed, listedById, listedRows, useChatStore } from '../../src/index.js';
-import { triageQueue } from '../../src/lib/triageQueue.js';
+import { inboxQueue } from '../../src/lib/inboxQueue.js';
 
 const ordinary = { ...emptyRow('chat', '/f'), chatStatus: { state: 'idle' as const, since: 0 } };
 const subagent = { ...emptyRow('agent', '/f'), subagentOf: 'chat' };
@@ -18,12 +18,12 @@ describe('a subagent is never listed', () => {
     expect(chats.agent).toBe(subagent);
   });
 
-  it('never reaches the triage queue, finished or asking', () => {
+  it('never reaches the Inbox, finished or asking', () => {
     const finished = {
       ...subagent,
       statusKind: 'report' as const,
     };
-    expect(triageQueue({ agent: finished }, {})).toEqual([]);
-    expect(triageQueue({ agent: finished }, {}, new Set(['agent']))).toEqual([]);
+    expect(inboxQueue({ agent: finished }, [], {}, new Set())).toEqual([]);
+    expect(inboxQueue({ agent: finished }, [], {}, new Set(['agent']))).toEqual([]);
   });
 });

@@ -32,6 +32,7 @@ import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/th
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ServedImage } from './timeline/FileCards';
 import { ZoomableImageViewer } from './timeline/ZoomableImageViewer';
+import { CardIcon, InboxCardHead } from '../InboxCardHead';
 import { TodoItems } from './TodoItems';
 
 /** What the user has typed on a card and not yet sent, kept per chat+card so a re-render or a step to another card loses none. */
@@ -63,14 +64,7 @@ export const useDecisionPending = create<PendingStore>((set) => ({
 
 const NO_DECISIONS: DecisionView[] = [];
 
-/** `chatName` names the chat on the card, for a list of cards from many chats (the Inbox). */
-export function DecisionCards({
-  chatId,
-  chatName,
-}: {
-  chatId: string;
-  chatName?: string;
-}): React.ReactElement | null {
+export function DecisionCards({ chatId }: { chatId: string }): React.ReactElement | null {
   const cards = useChatStore((s) => s.chats[chatId]?.decisions) ?? NO_DECISIONS;
   // The deck holds on to the card in view, so cards coming and going around it never move it;
   // when that card goes, the one that took its place is shown.
@@ -84,13 +78,14 @@ export function DecisionCards({
     <DecisionCard
       key={`${chatId}:${card.id}`}
       chatId={chatId}
-      {...(chatName !== undefined ? { chatName } : {})}
       card={card}
-      position={at + 1}
-      total={cards.length}
-      onStep={(d) => {
-        const to = Math.max(0, Math.min(cards.length - 1, at + d));
-        setCurrent({ id: cards[to]!.id, at: to });
+      stack={{
+        position: at + 1,
+        total: cards.length,
+        onStep: (d) => {
+          const to = Math.max(0, Math.min(cards.length - 1, at + d));
+          setCurrent({ id: cards[to]!.id, at: to });
+        },
       }}
     />
   );
@@ -196,20 +191,18 @@ function DecisionRef({
   );
 }
 
-function DecisionCard({
+export function DecisionCard({
   chatId,
-  chatName,
   card,
-  position,
-  total,
-  onStep,
+  stack,
+  listed,
 }: {
   chatId: string;
-  chatName?: string;
   card: DecisionView;
-  position: number;
-  total: number;
-  onStep: (delta: number) => void;
+  /** In its chat: where the card stands among the chat's own. */
+  stack?: { position: number; total: number; onStep: (delta: number) => void };
+  /** In the Inbox: the head names the chat, and the card is as tall as it needs, for the list to scroll. */
+  listed?: { chatName: string; at: number; onOpenChat: () => void };
 }): React.ReactElement {
   const colors = useTheme();
   const router = useRouter();
@@ -329,58 +322,48 @@ function DecisionCard({
     backgroundColor: colors.paper,
   };
 
-  const header = (
+  const dismiss = (
+    <CardIcon
+      testID="decision-dismiss"
+      label="Dismiss"
+      hint="Agent receives no response"
+      icon={X}
+      disabled={busy}
+      onPress={() => void submit({ action: 'dismiss' })}
+    />
+  );
+  const header = listed ? (
+    <InboxCardHead title={listed.chatName} at={listed.at} onOpenChat={listed.onOpenChat}>
+      {dismiss}
+    </InboxCardHead>
+  ) : (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg }}>
       <Text style={{ ...typography.label, color: colors.permission }}>Needs you</Text>
-      <Text
-        testID="decision-position"
-        style={{ color: colors.ink3, fontSize: textMin, marginLeft: space.sm, flex: 1 }}
-      >
-        {`${position} of ${total}`}
-      </Text>
-      <Pressable
-        testID="decision-prev"
-        accessibilityRole="button"
-        accessibilityLabel="Previous card"
-        disabled={position === 1}
-        onPress={() => onStep(-1)}
-        style={{
-          width: 44,
-          height: 44,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: position === 1 ? 0.35 : 1,
-        }}
-      >
-        <ChevronLeft size={20} color={colors.ink2} />
-      </Pressable>
-      <Pressable
-        testID="decision-next"
-        accessibilityRole="button"
-        accessibilityLabel="Next card"
-        disabled={position === total}
-        onPress={() => onStep(1)}
-        style={{
-          width: 44,
-          height: 44,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: position === total ? 0.35 : 1,
-        }}
-      >
-        <ChevronRight size={20} color={colors.ink2} />
-      </Pressable>
-      <Pressable
-        testID="decision-dismiss"
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss"
-        accessibilityHint="Agent receives no response"
-        disabled={busy}
-        onPress={() => void submit({ action: 'dismiss' })}
-        style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
-      >
-        <X size={20} color={colors.ink2} />
-      </Pressable>
+      {stack ? (
+        <>
+          <Text
+            testID="decision-position"
+            style={{ color: colors.ink3, fontSize: textMin, marginLeft: space.sm, flex: 1 }}
+          >
+            {`${stack.position} of ${stack.total}`}
+          </Text>
+          <CardIcon
+            testID="decision-prev"
+            label="Previous card"
+            icon={ChevronLeft}
+            disabled={stack.position === 1}
+            onPress={() => stack.onStep(-1)}
+          />
+          <CardIcon
+            testID="decision-next"
+            label="Next card"
+            icon={ChevronRight}
+            disabled={stack.position === stack.total}
+            onPress={() => stack.onStep(1)}
+          />
+        </>
+      ) : null}
+      {dismiss}
     </View>
   );
 
@@ -388,30 +371,22 @@ function DecisionCard({
     <View
       testID="decision-card"
       style={{
-        marginHorizontal: space.md,
-        marginBottom: space.sm,
+        ...(listed ? {} : { marginHorizontal: space.md, marginBottom: space.sm }),
         borderRadius: radii.lg + 2,
         borderWidth: 1,
         borderColor: colors.divider,
         backgroundColor: colors.paperRaised,
-        maxHeight: Math.round(height * 0.6),
+        ...(listed ? {} : { maxHeight: Math.round(height * 0.6) }),
         overflow: 'hidden',
       }}
     >
       {header}
       <ScrollView
+        scrollEnabled={!listed}
         style={{ flexShrink: 1 }}
         contentContainerStyle={{ paddingHorizontal: space.lg, paddingTop: space.xs, gap: space.md }}
         keyboardShouldPersistTaps="handled"
       >
-        {chatName !== undefined ? (
-          <Text
-            testID="decision-chat"
-            style={{ color: colors.ink3, fontSize: textMin, marginBottom: -space.sm }}
-          >
-            {chatName}
-          </Text>
-        ) : null}
         <Text
           testID="decision-title"
           style={{ ...typography.rowTitle, fontSize: 17, lineHeight: 23, color: colors.ink }}

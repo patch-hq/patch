@@ -4044,20 +4044,15 @@ if (verbosityParam === 'off' || verbosityParam === 'summary' || verbosityParam =
 }
 // The experimental features are off by default in the product, but the specs
 // here are about them, so the harness turns them all on.
-// `?experimentalFeatures=off` shows the product default; `?triage=off` turns
-// Triage alone off. Inbox stays off, as in the product, unless `?inbox=demo`.
+// `?experimentalFeatures=off` shows the product default; `?inbox=off` turns the
+// Inbox alone off, and `?inbox=demo` seeds open reports for it.
 const harnessParams = new URLSearchParams(window.location.search);
 const harnessExperimental = harnessParams.get('experimentalFeatures') !== 'off';
 usePreferencesStore.setState({
   preferences: {
     ...requirePreferences(),
-    ...Object.fromEntries(
-      EXPERIMENTAL_FEATURES.filter(
-        (f) => f.key !== 'experimentalTriage' && f.key !== 'experimentalInbox',
-      ).map((f) => [f.key, harnessExperimental]),
-    ),
-    experimentalTriage: harnessParams.get('triage') !== 'off',
-    experimentalInbox: harnessParams.get('inbox') === 'demo',
+    ...Object.fromEntries(EXPERIMENTAL_FEATURES.map((f) => [f.key, harnessExperimental])),
+    experimentalInbox: harnessExperimental && harnessParams.get('inbox') !== 'off',
   },
 });
 usePresenceStore.getState().setConnection('connected');
@@ -4600,8 +4595,8 @@ if (meetingParam === 'live' || meetingParam === 'paused' || meetingParam === 'en
 }
 
 // `?route=/settings` drives an arbitrary initial route (else a chat).
-// `?inbox=demo` turns the Inbox on and seeds open reports (spec/01 § Reports), as
-// `reports.state` would: one on `chat_artifact` (so its Triage card shows the
+// `?inbox=demo` seeds open reports (spec/01 § Reports), as
+// `reports.state` would: one on `chat_artifact` (so its Inbox card shows the
 // report) and one on `chat_md`. Without it no report is open.
 if (params.get('inbox') === 'demo') {
   (window as unknown as { __reports?: typeof useReportsStore }).__reports = useReportsStore;

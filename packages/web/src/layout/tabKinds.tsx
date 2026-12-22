@@ -353,22 +353,16 @@ export const TAB_KINDS: { [K in Kind]: KindBehaviour<RefOf<K>> } = {
       (NewPad, { ref, tab }) => <NewPad chatId={ref.chatId} tabId={tab.id} />,
     ),
   },
-  triage: {
-    title: () => 'Triage',
-    icon: ListChecks,
-    ...simple('triage', '/triage'),
-    Content: content(
-      () => import('../components/TriagePage.js').then((m) => m.TriagePage),
-      (Triage, { ws }) => <Triage ws={ws} />,
-    ),
-  },
   inbox: {
     title: () => 'Inbox',
     icon: InboxIcon,
-    ...simple('inbox', '/inbox'),
+    path: () => '/inbox',
+    // With the pages it replaced: an address saved before then still opens it.
+    parse: (url) =>
+      ['/inbox', '/triage', '/waiting'].includes(url.pathname) ? { kind: 'inbox' } : null,
     Content: content(
       () => import('../components/InboxPage.js').then((m) => m.InboxPage),
-      (Inbox) => <Inbox />,
+      (Inbox, { ws }) => <Inbox ws={ws} />,
     ),
   },
   artifact: {

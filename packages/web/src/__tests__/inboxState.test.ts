@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ChatRow } from '@patch/client';
-import { loadHandled, saveHandled } from '../lib/triageHandled.js';
+import { loadHandled, saveHandled } from '../lib/inboxState.js';
 
 const row = (chatId: string): ChatRow => ({ chatId }) as ChatRow;
 const byId = (...rows: ChatRow[]): Record<string, ChatRow> =>
@@ -13,11 +13,11 @@ describe('handled list', () => {
     expect(loadHandled()).toEqual({ a: 5 });
   });
   it('starts over, loudly, when the record is unreadable', () => {
-    localStorage.setItem('patch.triage.handled', '{not json');
+    localStorage.setItem('patch.inbox.handled', '{not json');
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     expect(loadHandled()).toEqual({});
     expect(err).toHaveBeenCalled();
-    expect(localStorage.getItem('patch.triage.handled')).toBeNull();
+    expect(localStorage.getItem('patch.inbox.handled')).toBeNull();
     err.mockRestore();
   });
 });

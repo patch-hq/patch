@@ -161,12 +161,16 @@ export function useSendPipeline({
       }
     }
     if (checkHooks) {
+      let blocked = false;
       void checkHeld(target, localId, (results) => {
+        blocked = true;
         outbox.discard(target, localId);
         pendingSend.clear();
         const typed = d.draftRef.current;
         d.updateDraft(typed.length === 0 ? text : `${text}\n${typed}`);
         setHookBlock({ text, files, results, flags });
+      }).then(() => {
+        if (!blocked) onSent?.(target);
       });
     }
     return true;
@@ -285,6 +289,8 @@ export function useSendPipeline({
       void sendMessage(chatId, b.text, b.files, {
         ...(b.flags.afterTurn ? { afterTurn: true } : {}),
         ...(b.flags.interrupt ? { interrupt: true } : {}),
+      }).then((localId) => {
+        if (localId !== null) onSent?.(chatId);
       });
     },
     /** The files of a blocked turn come back to the composer to be edited with it. */

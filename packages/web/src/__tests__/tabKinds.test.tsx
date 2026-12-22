@@ -25,7 +25,6 @@ const samples: Ref[] = [
   { kind: 'pad', padId: 'p1' },
   { kind: 'newPad' },
   { kind: 'newPad', chatId: 'c1' },
-  { kind: 'triage' },
   { kind: 'inbox' },
   { kind: 'artifact', chatId: 'c1', artifactId: 'art 1' },
   { kind: 'view', chatId: 'c1', viewId: 'v 1' },
@@ -77,7 +76,8 @@ describe('addresses that already exist keep working', () => {
     ['/pads', { kind: 'pads' }],
     ['/pads/new', { kind: 'newPad' }],
     ['/pads/p2', { kind: 'pad', padId: 'p2' }],
-    ['/triage', { kind: 'triage' }],
+    ['/triage', { kind: 'inbox' }],
+    ['/waiting', { kind: 'inbox' }],
     ['/inbox', { kind: 'inbox' }],
     ['/lifecycle/hidden', { kind: 'lifecycle', section: 'hidden' }],
     [

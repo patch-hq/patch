@@ -90,8 +90,24 @@ const NO_ROWS: Record<string, ChatRow | null> = {};
 /** The chats last shown, newest first. */
 let recent: string[] = [];
 
+/** Chats something on screen is drawing from (an Inbox card), by how many hold each. */
+const holds = new Map<string, number>();
+
+/** Keep a chat's transcript in memory, however many others are, until the returned release is called. */
+export function holdChat(chatId: string): () => void {
+  holds.set(chatId, (holds.get(chatId) ?? 0) + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const left = holds.get(chatId)! - 1;
+    if (left === 0) holds.delete(chatId);
+    else holds.set(chatId, left);
+  };
+}
+
 export function isResident(chatId: string): boolean {
-  return chatPlatform().isShown(chatId) || recent.includes(chatId);
+  return chatPlatform().isShown(chatId) || recent.includes(chatId) || holds.has(chatId);
 }
 
 /** True once a turn's persisted echo has landed (the optimistic entry then loses its `localId`). */
@@ -155,7 +171,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       chatPlatform().persistence.saveList(() => Object.values(get().chats).map(forDevice));
   }
 
-  /** Keep memory to the chats on screen and the most recently shown: the rest live on the device copy. */
+  /** Keep memory to the chats on screen, those held and the most recently shown: the rest live on the device copy. */
   function settle(timelines: Record<string, ChatEventEntry[]>): Record<string, ChatEventEntry[]> {
     const { isShown } = chatPlatform();
     for (const id of Object.keys(timelines)) {
