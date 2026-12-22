@@ -77,6 +77,8 @@ export interface IdleProps {
   /** A device with a microphone and a connection of its own offers calls and chats. */
   interactive: boolean;
   count: number;
+  /** The timers and any call under way, under the date. */
+  bar: BarProps;
   clock(now: number): { time: string; day: string };
   dismissCard(id: string): void;
   callPatch(): void;
@@ -88,6 +90,11 @@ export function idleView(p: IdleProps): View {
   const time = el('div', 'time num');
   const day = el('div', 'day');
   root.append(time, day);
+  const bar = barView(p.bar);
+  if (bar.root.childElementCount > 0) {
+    root.classList.add('busy');
+    root.append(bar.root);
+  }
   if (p.cards.length > 0) {
     const gl = el('div', 'gl');
     gl.append(...p.cards.map((c) => cardEl(c, p.dismissCard)));
@@ -104,6 +111,7 @@ export function idleView(p: IdleProps): View {
       const c = p.clock(now);
       time.textContent = c.time;
       day.textContent = c.day;
+      bar.tick?.(now);
     },
   };
 }
@@ -166,7 +174,8 @@ export interface ChatsProps {
   home(): void;
   /** What `home` goes back to: the clock, or the page that is showing. */
   homeName: string;
-  callPatch(): void;
+  /** Null while a call is under way: there is one line. */
+  callPatch: (() => void) | null;
   open(chatId: string): void;
 }
 
@@ -174,7 +183,7 @@ export function chatsView(p: ChatsProps): View {
   const root = fill('');
   const hd = el('div', 'hd');
   hd.append(button('back', p.homeName, p.home), el('h1', undefined, 'Chats'));
-  hd.append(button('btn quiet', 'Call Patch', p.callPatch));
+  if (p.callPatch) hd.append(button('btn quiet', 'Call Patch', p.callPatch));
   const list = el('div', 'lst2 two');
   const { waiting, working, idle } = p.chats;
   if (waiting.length + working.length + idle.length === 0) {
@@ -213,10 +222,10 @@ export function chatsView(p: ChatsProps): View {
       const left = el('div');
       left.append(el('div', 'tt', chatTitle(r)));
       if (r.chatStatus?.message) left.append(el('div', 'st', r.chatStatus.message));
-      const right = el('div', 'rcol');
-      right.append(
-        chip(r),
-        el('span', 'ago', relativeTime(r.lastUpdated, { now: p.now, style: 'compact' })),
+      const right = el(
+        'span',
+        'ago',
+        relativeTime(r.lastUpdated, { now: p.now, style: 'compact' }),
       );
       row.append(left, right);
       list.append(row);
@@ -305,13 +314,17 @@ export function chatView(first: ChatProps): ChatView {
 
   /** Whether the thread keeps to its newest line; scrolling up lets go of it. */
   let follow = true;
+  const atEnd = (): void => {
+    latest.hidden = follow;
+    wrap.classList.toggle('up', !follow);
+  };
   const settle = (): void => {
     if (follow) msgs.scrollTop = msgs.scrollHeight;
-    latest.hidden = follow;
+    atEnd();
   };
   msgs.addEventListener('scroll', () => {
     follow = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < NEAR;
-    latest.hidden = follow;
+    atEnd();
     if (!follow && msgs.scrollTop < msgs.clientHeight) p.earlier();
   });
   // Turning the tablet, or the foot growing, resizes the thread under the reader.
@@ -366,7 +379,7 @@ export function chatView(first: ChatProps): ChatView {
       el('h1', undefined, chatTitle(p.row)),
       chip(p.row),
     );
-    if (p.page !== null) hd.append(button('btn tint', p.page, () => p.toPage()));
+    if (p.page !== null) hd.append(button('btn page', p.page, () => p.toPage()));
   };
 
   let footIs = '';
@@ -505,7 +518,8 @@ export interface PageProps {
   select(id: string): void;
   dismissPage(id: string): void;
   dismissCard(id: string): void;
-  callPatch(): void;
+  /** Null while a call is under way: there is one line. */
+  callPatch: (() => void) | null;
   openChats(): void;
 }
 
@@ -522,7 +536,9 @@ export function pageView(p: PageProps): View {
     });
     tabs.append(tab);
   }
-  if (p.interactive) tabs.append(el('span', 'sp'), button('btn quiet', 'Call Patch', p.callPatch));
+  if (p.interactive && p.callPatch) {
+    tabs.append(el('span', 'sp'), button('btn quiet', 'Call Patch', p.callPatch));
+  }
   root.append(tabs);
   if (p.cards.length > 0) {
     const strip = el('div', 'strip');
@@ -574,7 +590,7 @@ export function timerView(p: TimerProps): View {
   };
   const fg = circle('var(--accent)');
   fg.setAttribute('stroke-linecap', 'round');
-  svg.append(circle('var(--bg-soft)'), fg);
+  svg.append(circle('var(--line)'), fg);
   const inner = el('div', 'in');
   const rn = el('div', 'rn num');
   inner.append(rn);
@@ -611,11 +627,18 @@ export interface AlarmProps {
 export function alarmView(p: AlarmProps): View {
   const root = fill('al al-c');
   const pulse = el('div', 'pulse');
-  pulse.append(el('div', 'w', timerName(p.timer)));
+  const bell = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  bell.setAttribute('viewBox', '0 0 24 24');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute(
+    'd',
+    'M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0',
+  );
+  bell.append(path);
+  pulse.append(bell);
   const l = el('div', 'l', p.timer.kind === 'alarm' ? 'Alarm' : 'Timer done');
-  l.style.color = 'var(--ink-3)';
   const row = el('div', 'row');
   row.append(button('btn', p.snoozeLabel, p.snooze), button('btn pri', 'Stop', p.stop));
-  root.append(pulse, l, row);
+  root.append(pulse, el('div', 'w', timerName(p.timer)), l, row);
   return { root };
 }

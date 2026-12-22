@@ -216,6 +216,45 @@ test('a lone timer fills the screen; its buttons act on it', async ({ page }) =>
     .toEqual({ type: 'timer_stopped', timerId: 't1' });
 });
 
+for (const [way, size] of [
+  ['landscape', { width: 1333, height: 752 }],
+  ['portrait', { width: 800, height: 1261 }],
+] as const) {
+  test(`several timers on the clock cover nothing, and none is cut off in the bar (${way})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    const s = await open(page);
+    s.timers([
+      timerOf('t1', 'Baste turkey'),
+      timerOf('t2', 'Potatoes'),
+      timerOf('t3', 'Bread sauce'),
+    ]);
+    await expect(page.locator('.tchip')).toHaveCount(3);
+    const boxes = async (sel: string) =>
+      page.locator(sel).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()));
+    const chips = await boxes('.tchip');
+    const others = await boxes('.edge, .call-dock .btn, .i-a .day, .i-a .time');
+    expect(others).toHaveLength(4);
+    for (const a of chips) {
+      for (const b of others) {
+        const apart =
+          a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+        expect(apart, JSON.stringify([a, b])).toBe(true);
+      }
+    }
+    await page.locator('.edge').click();
+    await expect(page.locator('.bar-host .tchip')).toHaveCount(3);
+    for (const a of await boxes('.bar-host .tchip')) {
+      expect(a.left).toBeGreaterThanOrEqual(0);
+      expect(a.right).toBeLessThanOrEqual(size.width);
+    }
+    await page.getByRole('button', { name: 'Clock' }).click();
+    await page.locator('.tchip', { hasText: 'Potatoes' }).click();
+    await expect(page.locator('.tm-a .tl')).toHaveText('Potatoes');
+  });
+}
+
 test('a page fills the box under its tab, with each timer in the bar above it; the tab closes the page', async ({
   page,
 }) => {
