@@ -53,6 +53,12 @@ describe('POST /api/voice/token', () => {
       label: 'browser',
       issuedAt: 1,
     });
+    registry.upsertSurface({
+      surfaceId: 'srf-device-1',
+      surfaceKind: 'voice-device',
+      label: 'kitchen',
+      issuedAt: 1,
+    });
     const hostLink = new InProcessHostLink();
     const built = await buildAll({
       logger: false,
@@ -245,12 +251,6 @@ describe('POST /api/voice/token', () => {
     const { built } = await makeApp();
     try {
       const user = ACCOUNT;
-      registry.upsertSurface({
-        surfaceId: 'srf-device-1',
-        surfaceKind: 'voice-device',
-        label: 'kitchen',
-        issuedAt: 1,
-      });
       const deviceCredential = await mintSurfaceCredential({
         userPrivateKey: user.privateKey,
         surfaceId: 'srf-device-1',
