@@ -109,11 +109,15 @@ describe('the goal row in the header', () => {
     [{ phase: 'check_failed' }, {}, 'Check failed'],
     [{ phase: 'complete' }, {}, 'Complete'],
     [{ phase: 'working' }, { chatStatus: { state: 'waiting_for_user', since: 0 } }, 'Needs you'],
-  ])('says %j on the chip', (set, rowExtra, label) => {
-    seed({ goalSet: goalSetFixture(set), ...rowExtra });
-    const r = renderRN(<Harness />);
-    expect(textOf(findHost(r.root, byTestId('goal-state')))).toBe(label);
-  });
+  ])(
+    'says %j to a screen reader, and keeps the header narrow with no state chip',
+    (set, rowExtra, label) => {
+      seed({ goalSet: goalSetFixture(set), ...rowExtra });
+      const r = renderRN(<Harness />);
+      expect(findHost(r.root, byTestId('goal-chip')).props.accessibilityLabel).toContain(label);
+      expect(queryHost(r.root, byTestId('goal-state'))).toBeNull();
+    },
+  );
 });
 
 describe('the goal sheet', () => {
