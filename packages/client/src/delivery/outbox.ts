@@ -139,6 +139,22 @@ function mirror(change: OutboxChange): void {
 }
 outbox.subscribe(mirror);
 
+/** A chat the server lists is one it has, whatever came of the request that made it: its new-chat change is done. */
+function settleSpawnsOfListedChats(): void {
+  const { rostered } = useChatStore.getState().ledger;
+  for (const e of outbox.list()) {
+    if (e.kind === 'change' && e.name === 'chat.spawn' && rostered.has(e.lane)) {
+      outbox.ack(e.lane, e.localId);
+    }
+  }
+}
+outbox.subscribe((change) => {
+  if (change.type !== 'remove') settleSpawnsOfListedChats();
+});
+useChatStore.subscribe((state, prev) => {
+  if (state.ledger.rostered !== prev.ledger.rostered) settleSpawnsOfListedChats();
+});
+
 /** Every input that is taken is acked by its localId (the host, or the server's queue when it holds it). */
 export function observeDelivery(event: WireEvent): void {
   if (event.type === 'chat.input_ack' || event.type === 'chat.queued') {

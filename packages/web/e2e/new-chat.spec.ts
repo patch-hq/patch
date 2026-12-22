@@ -464,7 +464,12 @@ test.describe('new chat header', () => {
     }).toPass({ timeout: 20_000 });
     await composer.press('Enter');
 
-    await expect(page.getByTestId('delivery-failed').first()).toContainText(`Not sent: ${MESSAGE}`);
+    await expect(page.getByTestId('delivery-failed')).toHaveCount(1);
+    await expect(page.getByTestId('delivery-failed')).toContainText(`Not sent: ${MESSAGE}`);
+    const line = await page.getByTestId('delivery-failed').boundingBox();
+    const row = await page.locator('.sb-row', { hasText: 'New chat' }).boundingBox();
+    expect(line!.x).toBeGreaterThanOrEqual(row!.x);
+    expect(line!.x + line!.width).toBeLessThanOrEqual(row!.x + row!.width);
     await expect(page.locator('.toast')).toHaveCount(0);
   });
 
