@@ -63,7 +63,7 @@ beforeEach(async () => {
     },
   });
   useChatStore.setState({
-    chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 1 } } },
+    chats: { c1: { chatId: 'c1', chatStatus: { state: 'running', since: 1 }, lastSeq: 0 } },
     timelines: { c1: [] },
   } as never);
 });

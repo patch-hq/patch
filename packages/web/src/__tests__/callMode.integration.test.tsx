@@ -85,6 +85,7 @@ beforeEach(() => {
   usePresenceStore.getState().setConnection('connected');
   usePresenceStore.getState().setHostOnline('h1', true);
   useChatStore.setState({ chats: {}, timelines: {} });
+  useChatStore.getState().ensureChat('c1', 'proj');
   // jsdom has no Web Audio; the direct call's player needs a context to construct.
   vi.stubGlobal(
     'AudioContext',

@@ -60,6 +60,7 @@ function row(running: boolean): ChatRow {
   return {
     chatId: 'c1',
     chatStatus: { state: running ? 'running' : 'idle', since: 5_000 },
+    lastSeq: 0,
   } as unknown as ChatRow;
 }
 
@@ -471,7 +472,7 @@ describe('engines on this device', () => {
 });
 
 describe('pausing a direct call', () => {
-  it('switched to another chat, the call carries on there: the words go to it and its replies are read', async () => {
+  it('switched to another chat, the call carries on there: the words go to it and only its new replies are read', async () => {
     const opened: ReturnType<typeof fakeRecorder>[] = [];
     const posts: [string, Record<string, unknown>][] = [];
     const post = vi.fn(async (path: string, body: object) => {
@@ -480,8 +481,9 @@ describe('pausing a direct call', () => {
       return { ok: true };
     }) as never;
     useChatStore.setState({
-      chats: { c1: row(false), c2: { ...row(false), name: '🌱 Garden' } },
-      timelines: { c1: [], c2: [] },
+      chats: { c1: row(false), c2: { ...row(false), name: '🌱 Garden', lastSeq: 8 } },
+      // c2's transcript is not in memory here: it loads after the call has moved to it.
+      timelines: { c1: [] },
     });
     await start('c1', {
       recorder: async () => {
@@ -522,7 +524,10 @@ describe('pausing a direct call', () => {
       useChatStore.setState({
         timelines: {
           c1: [{ seq: 3, kind: 'message', role: 'assistant', content: 'Not this one.' }],
-          c2: [{ seq: 9, kind: 'message', role: 'assistant', content: 'The roses are fine.' }],
+          c2: [
+            { seq: 5, kind: 'message', role: 'assistant', content: 'Your water bill is due.' },
+            { seq: 9, kind: 'message', role: 'assistant', content: 'The roses are fine.' },
+          ],
         },
       }),
     );

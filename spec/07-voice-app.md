@@ -439,7 +439,7 @@ Pressing chat B's call control while a call is live on chat A is the user's ask 
 Switching a call's chat is the same as the user opening that chat in Patch while on the call: the call just moves. It stays on the same device, stays the same kind of call, and carries on, on the other chat, as if it had been started there. Nothing is ended or redialled. It happens when the voice agent's switch chat tool is used, or when a chat's agent calls `patch_switch_call` (§ Patch tools), and it works the same for both kinds of call (§ Two kinds of call):
 
 - A voice agent call: the voice agent is given the new chat's start context (§ Keeping voice and text as one conversation) as a push.
-- A direct call: the host moves the call's record to the new chat, and the device holding the line follows the record, sending the user's words to the new chat and reading out its replies.
+- A direct call: the host moves the call's record to the new chat, and the device holding the line follows the record, sending the user's words to the new chat and reading out its replies from the chat's last message on, whether or not the device holds the chat's transcript yet; nothing said before the call arrived is read.
 
 The call bar and the announced call (§ A call can move between devices) name the new chat. An answer still pending from the old chat arrives as before, labelled with its chat, and lands in the old chat's record. A chat on another host is not a switch target, and saying so is the answer.
 
