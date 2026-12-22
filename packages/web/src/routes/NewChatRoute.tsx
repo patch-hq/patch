@@ -2,7 +2,7 @@
 // (spec/14 § Sidebar §8). The project and model pickers sit inside the chat
 // window, under the empty state. The first message creates the chat in the
 // chosen folder and this tab becomes that chat's tab, with no history entry.
-import { useEffect, useState, type JSX } from 'react';
+import { useEffect, useLayoutEffect, useState, type JSX } from 'react';
 import { FolderOpen, Home } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import type { RefOf } from '../model/types.js';
@@ -21,7 +21,7 @@ import { SetupRow } from './newchat/SetupRow.js';
 import { useFolderChoice } from './newchat/useFolderChoice.js';
 import { useModelChoice } from './newchat/useModelChoice.js';
 import { useNewChatSend } from './newchat/useNewChatSend.js';
-import { useNewChatDraftStore, useExperimental } from '@patch/client';
+import { newDraftId, useNewChatDraftStore, useExperimental } from '@patch/client';
 
 interface NewChatRouteProps {
   /** The tab's ref: its draft, and the folder, host and model the opener asked for. */
@@ -36,14 +36,24 @@ interface NewChatRouteProps {
  * minted id into the ref must not remount it and throw away what was done meanwhile.
  */
 export function NewChatRoute({ tabRef, tabId, ws }: NewChatRouteProps): JSX.Element {
-  const [draftId, setDraftId] = useState<string>(() => {
+  // The id is named while rendering but the draft is not made until the screen is committed: a store
+  // write during render is a side effect, and the store's subscribers answer it by re-rendering this
+  // very tree, so a render that is restarted (time-sliced on a slow machine, or StrictMode's second
+  // one) made a new draft each time and never kept its own state.
+  const [draftId, setDraftId] = useState<string>(() => tabRef.draft ?? newDraftId());
+  const [made, setMade] = useState(() => draftId in useNewChatDraftStore.getState().drafts);
+  // Before anything below reads or updates the draft, and before the first paint. The children's
+  // effects run before this component's own, so they are not rendered until the draft exists.
+  useLayoutEffect(() => {
     const st = useNewChatDraftStore.getState();
-    if (tabRef.draft && st.drafts[tabRef.draft]) return tabRef.draft;
-    const id = st.create(tabRef.folder);
-    if (tabRef.host) st.update(id, { hostId: tabRef.host });
-    if (tabRef.model) st.update(id, { model: tabRef.model });
-    return id;
-  });
+    if (!(draftId in st.drafts)) {
+      st.create(tabRef.folder, draftId);
+      if (tabRef.host) st.update(draftId, { hostId: tabRef.host });
+      if (tabRef.model) st.update(draftId, { model: tabRef.model });
+    }
+    setMade(true);
+    // Only the draft this screen sits on decides; the ref's folder, host and model seed a new one.
+  }, [draftId]);
   // The ref naming a DIFFERENT existing draft is the sidebar switching drafts: adopt it.
   if (
     tabRef.draft &&
@@ -66,6 +76,7 @@ export function NewChatRoute({ tabRef, tabId, ws }: NewChatRouteProps): JSX.Elem
     useNewChatDraftStore.getState().pruneBlank(draftId);
   }, [draftId]);
 
+  if (!made) return <></>;
   return (
     <NewChatPanel
       key={draftId}

@@ -138,6 +138,15 @@ jobs:
         run: |
           git status --porcelain -- apps/mobile/android | tee /tmp/android-drift.txt
           [ ! -s /tmp/android-drift.txt ] || { echo "::error::the run modified apps/mobile/android"; exit 1; }
+      # What a failed browser spec left behind: its page snapshot, trace and screenshots.
+      - name: Browser test results
+        if: failure() && matrix.slice.shard != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-results-${{ matrix.slice.shard }}
+          path: packages/web/test-results
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Memory log and kernel OOM kills
         if: failure()
         run: |

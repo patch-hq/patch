@@ -67,7 +67,7 @@ const HostedTab = memo(function HostedTab({
     <AppErrorBoundary resetKey={refKey(ref)}>
       <Suspense fallback={null}>
         <Content
-          key={`${tab.id}:${refKey(ref)}`}
+          key={`${tab.id}:${pageInstanceKey(ref)}`}
           ref={ref}
           tab={shown}
           focused={focused}
@@ -79,6 +79,16 @@ const HostedTab = memo(function HostedTab({
     el,
   );
 });
+
+/**
+ * What makes a tab a NEW page instance, so its state is thrown away. A ref's identity, except that a new
+ * chat's draft is not: the screen pins the draft it resolved into its own ref and adopts a draft the
+ * sidebar switches to, in place. Keyed by the draft it would remount just after first paint, and lose
+ * whatever was done in that moment.
+ */
+function pageInstanceKey(ref: Ref): string {
+  return ref.kind === 'newChat' ? JSON.stringify(['newChat']) : refKey(ref);
+}
 
 /** Every group's active tab, mounted. One flat list keyed by tab, so a move never remounts. */
 export function TabHosts({ ws }: { ws: Connection | null }): JSX.Element {

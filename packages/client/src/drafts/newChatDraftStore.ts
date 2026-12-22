@@ -131,7 +131,8 @@ export function isKeptDraft(d: { id: string; text: string }): boolean {
 interface NewChatDraftStore {
   drafts: Record<string, NewChatDraft>;
   order: string[];
-  create(folder?: string): string;
+  /** Start a draft, under `id` when the caller already named it (a page minting its id before it is on screen). */
+  create(folder?: string, id?: string): string;
   update(
     id: string,
     patch: Partial<Pick<NewChatDraft, 'folder' | 'text' | 'model' | 'hostId'>>,
@@ -185,8 +186,7 @@ export const useNewChatDraftStore = create<NewChatDraftStore>((set, get) => {
     drafts: {},
     order: [],
 
-    create(folder) {
-      const id = newDraftId();
+    create(folder, id = newDraftId()) {
       replace(id, { id, folder: folder ?? '', text: '', updatedAt: Date.now() }, true);
       return id;
     },
