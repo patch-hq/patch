@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -96,6 +96,93 @@ describe('SharedMcpPool', () => {
     const res = await fetch(url, { method: 'POST', body: '{}' });
     expect(res.status).toBe(404);
   });
+});
+
+describe('a server that does not start', () => {
+  // Records each start, then never answers: like a sign-in bridge waiting on a browser.
+  const silent = (out: string) => ({
+    name: 'silent',
+    command: process.execPath,
+    args: [
+      '-e',
+      "require('fs').appendFileSync(process.env.OUT, process.pid + '\\n'); setInterval(() => {}, 1e6)",
+    ],
+    env: { OUT: out },
+  });
+  const starts = (out: string): number[] =>
+    readFileSync(out, 'utf8').trim().split('\n').map(Number);
+  const alive = (p: number): boolean => {
+    try {
+      process.kill(p, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  it('is started once for every folder and chat asking, stopped, and not retried until due', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
+    const out = join(dir, 'starts');
+    const stateFile = join(dir, 'shared-mcp.json');
+    const onFailed = vi.fn();
+    const opts = {
+      stateFile,
+      startTimeoutMs: 2_000,
+      retryMs: 60_000,
+      onFailed,
+      log: () => undefined,
+    };
+    try {
+      pool = new SharedMcpPool(opts);
+      await pool.listen();
+      await expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow();
+      await expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow();
+      await expect(connect(pool.urlFor(silent(out), tmpdir()))).rejects.toThrow();
+      expect(starts(out)).toHaveLength(1);
+      await vi.waitFor(() => expect(alive(starts(out)[0]!)).toBe(false), { timeout: 5_000 });
+      expect(onFailed).toHaveBeenCalledOnce();
+
+      // A restart (a self-update) does not start it again either.
+      const url = pool.urlFor(silent(out), dir);
+      await pool.close();
+      pool = new SharedMcpPool(opts);
+      await pool.listen();
+      await expect(connect(url)).rejects.toThrow();
+      expect(starts(out)).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it(
+    'is tried again once its wait is over, and waits twice as long after failing again',
+    { timeout: 20_000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'shared-mcp-'));
+      const out = join(dir, 'starts');
+      const onFailed = vi.fn();
+      try {
+        pool = new SharedMcpPool({
+          startTimeoutMs: 2_000,
+          retryMs: 2_500,
+          onFailed,
+          log: () => undefined,
+        });
+        await pool.listen();
+        const url = pool.urlFor(silent(out));
+        await expect(connect(url)).rejects.toThrow();
+        await new Promise((r) => setTimeout(r, 2_600));
+        await expect(connect(url)).rejects.toThrow();
+        expect(starts(out)).toHaveLength(2);
+        await new Promise((r) => setTimeout(r, 2_600));
+        await expect(connect(url)).rejects.toThrow('not tried again until');
+        expect(starts(out)).toHaveLength(2);
+        expect(onFailed).toHaveBeenCalledOnce();
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('a host restart', () => {
