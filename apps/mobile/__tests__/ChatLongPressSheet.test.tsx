@@ -409,7 +409,7 @@ describe('ChatLongPressSheet — snooze (spec/04 § Snooze)', () => {
 
     menuItem(r.root, 'Unsnooze chat').props['onPress']();
     await vi.waitFor(() =>
-      expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null, undefined, false, expect.anything()),
+      expect(snoozeChatSpy).toHaveBeenCalledWith('c1', null, undefined, expect.anything()),
     );
     expect(useChatStore.getState().chats['c1']?.snoozedUntil).toBeNull();
   });

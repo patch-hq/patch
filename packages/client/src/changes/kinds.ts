@@ -68,12 +68,10 @@ export const changeKinds = {
     chatId: string;
     snoozedUntil: number | null;
     setId?: string;
-    waitForSet?: boolean;
   }>({
     lane: (b) => b.chatId,
     replaces: true,
-    send: (b, signal) =>
-      api.snoozeChat(b.chatId, b.snoozedUntil, b.setId, b.waitForSet ?? false, signal),
+    send: (b, signal) => api.snoozeChat(b.chatId, b.snoozedUntil, b.setId, signal),
     apply: (row, b) => ({ ...row, snoozedUntil: b.snoozedUntil }),
   }),
   'chat.hide': kind<{ chatId: string; hidden: boolean }>({

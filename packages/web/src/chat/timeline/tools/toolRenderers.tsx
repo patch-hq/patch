@@ -185,11 +185,9 @@ const RENDERERS: Record<string, ToolRenderer> = {
     },
   },
   patch_ask_human: {
-    card: ({ entry, chatId }) => {
+    card: ({ entry }) => {
       const ask = parseAskHuman(entry.toolArgs);
-      return ask ? (
-        <AskHumanCard task={ask.task} chatId={chatId} {...(ask.why ? { why: ask.why } : {})} />
-      ) : null;
+      return ask ? <AskHumanCard task={ask.task} {...(ask.why ? { why: ask.why } : {})} /> : null;
     },
   },
   patch_send_to: {

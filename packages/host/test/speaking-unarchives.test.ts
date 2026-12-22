@@ -162,7 +162,7 @@ describe('a chat that reaches for the user leaves Archived', () => {
   it('a report kept and pushed still answers its id when the row cannot show it, so it is not sent twice', async () => {
     const { daemon, app, chatId, events } = await setup();
     try {
-      daemon.lifecycle.declareStatus = async () => {
+      daemon.lifecycle.declareReport = async () => {
         throw new Error('meta write failed');
       };
       const res = await app.inject({
@@ -216,55 +216,27 @@ describe('a chat that reaches for the user leaves Archived', () => {
     }
   });
 
-  it('patch_ask_human un-archives and pushes what it needs done', async () => {
-    const { daemon, app, chatId, events } = await setup();
+  it('a todo card un-archives the chat and stays open until ticked', async () => {
+    const { daemon, app, chatId } = await setup();
     try {
       const res = await app.inject({
         method: 'POST',
-        url: '/internal/ask_human',
+        url: '/internal/decide',
         headers: AUTH,
         payload: {
-          task: 'grant Screen Recording to Foreman Observer',
-          why: 'until then I am judging your day from window titles alone',
+          cards: [
+            {
+              kind: 'todo',
+              title: 'Needs you',
+              items: ['grant Screen Recording to Foreman Observer'],
+            },
+          ],
           callerChatId: chatId,
         },
       });
       expect(res.statusCode).toBe(200);
       expect(daemon.chatState.get(chatId)?.status).toBe('active');
-      const notify = events.find((e) => e.type === 'notify');
-      expect(notify, 'blocked on a human must leave the host').toBeDefined();
-      expect(notify).toMatchObject({ kind: 'ask', priority: 'normal' });
-      // No channel: the server puts it where the user is, not on the phone alone.
-      expect(notify).not.toHaveProperty('channel');
-      expect((notify as { message: string }).message).toContain(
-        'grant Screen Recording to Foreman Observer',
-      );
-      // And the task OUTLIVES the push. This is the half that did not exist:
-      // the request lived only inside a notification that had already gone, so
-      // missing it lost the ask entirely and the row read as merely finished.
-      const state = daemon.chatState.get(chatId);
-      expect(state?.statusKind).toBe('question');
-      expect(state?.statusSummary).toBe('grant Screen Recording to Foreman Observer');
-      expect(state?.declaredStatus).toMatchObject({
-        kind: 'question',
-        text: 'grant Screen Recording to Foreman Observer',
-      });
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('rejects an ask from a chat that does not exist', async () => {
-    const { app } = await setup();
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/ask_human',
-        headers: AUTH,
-        payload: { task: 'do the thing', callerChatId: 'chat-nope' },
-      });
-      expect(res.statusCode).toBe(404);
-      expect((res.json() as { error: string }).error).toBe('chat_not_found');
+      expect(daemon.decisions.hasOpenCard(chatId)).toBe(true);
     } finally {
       await app.close();
     }

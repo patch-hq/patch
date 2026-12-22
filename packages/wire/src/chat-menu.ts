@@ -19,7 +19,6 @@ export type ChatMenuItemId =
   | 'clear-context'
   | 'pin'
   | 'snooze'
-  | 'snooze-until-done'
   | 'hide'
   | 'show'
   | 'archive'
@@ -86,12 +85,6 @@ export function chatMenuItems(chatId: string, s: ChatMenuState): ChatMenuItem[] 
       label: s.snoozed ? 'Unsnooze' : 'Snooze…',
       section: 'lifecycle',
       when: !special,
-    },
-    {
-      id: 'snooze-until-done',
-      label: 'Snooze until done',
-      section: 'lifecycle',
-      when: !special && !s.snoozed,
     },
     { id: 'hide', label: 'Hide', section: 'lifecycle', when: !special && s.active && !s.hidden },
     {

@@ -209,6 +209,15 @@ const ROOT_BRANCHES = `
   WHERE kind = 'q' AND json_extract(json, '$.branchId') IS NULL;
 `;
 
+/** The chats that need the user and when each was last pushed to (null once the user has seen it); re-derived from the chats' own status when a row is missing. */
+const NEEDS_YOU = `
+  CREATE TABLE needs_you (
+    chat_id TEXT PRIMARY KEY,
+    asks TEXT NOT NULL,
+    pushed_at INTEGER
+  ) WITHOUT ROWID;
+`;
+
 export const SCHEMA: Schema = {
   baselineVersion: 6,
   oldestVersion: 3,
@@ -236,5 +245,6 @@ export const SCHEMA: Schema = {
           ${STATE_INDEXES}
         `),
     },
+    { version: 7, up: (db) => db.exec(NEEDS_YOU) },
   ],
 };

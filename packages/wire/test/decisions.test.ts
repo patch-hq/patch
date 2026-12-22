@@ -6,6 +6,7 @@ import {
   decisionNoticeText,
   decisionSendsTurn,
   formatDecisionTurn,
+  formatTickTurn,
   parseDecisionTurn,
   ChatStateEvent,
   ChatDecisionRequestEvent,
@@ -312,5 +313,57 @@ describe('feature offers (spec/09 § Offering a feature that is off)', () => {
     const base = { id: 'd1', kind: 'yesno', title: 'Let agents call you?', createdAt: 1 };
     expect(DecisionView.parse({ ...base, offer: 'agentCalls' }).offer).toBe('agentCalls');
     expect(DecisionView.parse(base).offer).toBeUndefined();
+  });
+});
+
+describe('a todo card', () => {
+  const items = [
+    { id: 'a', text: 'Pay the label', done: true },
+    { id: 'b', text: 'Post the parcel', done: false },
+  ];
+
+  it('needs items, and only a todo card takes them', () => {
+    expect(DecisionCardInput.safeParse({ kind: 'todo', title: 'Do', items: ['a'] }).success).toBe(
+      true,
+    );
+    expect(DecisionCardInput.safeParse({ kind: 'todo', title: 'Do' }).success).toBe(false);
+    expect(DecisionCardInput.safeParse({ kind: 'text', title: 'Do', items: ['a'] }).success).toBe(
+      false,
+    );
+    expect(DecisionCardInput.safeParse({ kind: 'todo', title: 'Do', items: [] }).success).toBe(
+      false,
+    );
+  });
+
+  it('is answered by ticking an open item or by a note, never by picks', () => {
+    const card = { kind: 'todo' as const, items };
+    expect(decisionAnswerProblem(card, { action: 'tick', item: 'b' })).toBeNull();
+    expect(decisionAnswerProblem(card, { action: 'tick', item: 'a' })).not.toBeNull();
+    expect(decisionAnswerProblem(card, { action: 'tick', item: 'zz' })).not.toBeNull();
+    expect(decisionAnswerProblem(card, { action: 'answer' })).not.toBeNull();
+    expect(decisionAnswerProblem(card, { action: 'answer', note: 'paid' })).toBeNull();
+    expect(decisionAnswerProblem({ kind: 'yesno' }, { action: 'tick', item: 'b' })).not.toBeNull();
+  });
+
+  it('sends a turn for a tick and a note, and none for a dismissal', () => {
+    expect(decisionSendsTurn({ kind: 'todo' }, { action: 'tick', item: 'b' })).toBe(true);
+    expect(decisionSendsTurn({ kind: 'todo' }, { action: 'answer', note: 'x' })).toBe(true);
+    expect(decisionSendsTurn({ kind: 'todo' }, { action: 'dismiss' })).toBe(false);
+  });
+
+  it('tells the agent what is left, and reads back as a record', () => {
+    expect(formatTickTurn('Things to do', 'Pay the label', 2)).toBe(
+      '[Ticked] Pay the label\n2 left on: Things to do',
+    );
+    expect(formatTickTurn('Things to do', 'Post it', 0)).toBe(
+      '[Ticked] Post it\nAll done on: Things to do',
+    );
+    expect(parseDecisionTurn(formatTickTurn('Things to do', 'Pay the label', 2))).toEqual({
+      kind: 'ticked',
+      title: 'Pay the label',
+      answer: '2 left on: Things to do',
+      draft: null,
+      note: null,
+    });
   });
 });

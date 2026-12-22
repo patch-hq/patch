@@ -27,14 +27,9 @@ const encode = (cursor: Cursor): string =>
 const decode = (text: string): Cursor =>
   JSON.parse(Buffer.from(text, 'base64url').toString()) as Cursor;
 
-/** A snoozed chat is out of sight while its snooze runs, unless it is archived or shown anyway. */
+/** A snoozed chat is out of sight while its snooze runs, unless it is archived. */
 export function isSnoozedAt(chat: ChatSummary, now: number): boolean {
-  return (
-    chat.snoozedUntil !== null &&
-    chat.snoozedUntil > now &&
-    chat.status === 'active' &&
-    chat.snoozeShown !== true
-  );
+  return chat.snoozedUntil !== null && chat.snoozedUntil > now && chat.status === 'active';
 }
 
 const HOST_PAGE = 200;

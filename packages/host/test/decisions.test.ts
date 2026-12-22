@@ -3,65 +3,16 @@
 // acknowledgement sends the agent nothing and leaves a notice line.
 
 import { describe, it, expect, vi } from 'vitest';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
-import { Daemon } from '../src/chatRunner.js';
-import { buildControl } from '../src/control/app.js';
 import { offerSwitch } from '../src/control/decisions.js';
 import { createMetaStore } from '../src/meta.js';
-import { createMockSdkBackend } from '../src/providers/claude/mock.js';
-import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
-import { testControlDeps } from './helpers/controlDeps.js';
 
-const AUTH = { authorization: 'Bearer local-secret' };
-const PNG_1X1 = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-  'base64',
-);
-
-async function setup(over: { agentsCanCall?: () => boolean } = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'patch-decide-'));
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-decide-f-')));
-  const events: WireEvent[] = [];
-  const wire: WireEvent[] = [];
-  const daemon = new Daemon({
-    hostId: 'd1',
-    metaStore: createMetaStore(home),
-    sdkBackend: createMockSdkBackend(),
-    ...withAvailability(fakeAccountService()),
-    emit: (e) => events.push(e),
-    logger: pino({ level: 'silent' }),
-    now: () => 1_700_000_000_000,
-  });
-  const chatId = await daemon.spawner.spawn({ folder });
-  const published: string[] = [];
-  const app = await buildControl(
-    testControlDeps({
-      localKey: 'local-secret',
-      daemon,
-      emitWire: (e: WireEvent) => wire.push(e),
-      ...over,
-      publishArtifact: async (req: { chatId: string; artifactId: string; path: string }) => {
-        published.push(req.path);
-        return { url: `/api/chats/${req.chatId}/artifact/${req.artifactId}` };
-      },
-    }),
-  );
-  const post = (cards: unknown[]) =>
-    app.inject({
-      method: 'POST',
-      url: '/internal/decide',
-      headers: AUTH,
-      payload: { callerChatId: chatId, cards },
-    });
-  return { app, daemon, chatId, folder, events, wire, published, post, home };
-}
+import { AUTH, PNG_1X1, setup } from './helpers/decisionRig.js';
 
 describe('patch_decide', () => {
-  it('posts cards, publishes images, pushes once and carries the open cards on chat.state', async () => {
+  it('posts cards, publishes images and carries the open cards on chat.state', async () => {
     const t = await setup();
     try {
       writeFileSync(join(t.folder, 'a.png'), PNG_1X1);
@@ -79,12 +30,8 @@ describe('patch_decide', () => {
       expect(view.decisions?.[0]?.images?.[0]?.url).toMatch(/^\/api\/chats\/.+\/artifact\//);
       expect(view.decisions?.[0]).not.toHaveProperty('status');
 
-      const pushes = t.wire.filter((e) => e.type === 'notify');
-      expect(pushes).toHaveLength(1);
-      expect(pushes[0]).toMatchObject({
-        kind: 'ask',
-        message: expect.stringContaining('Which layout? and 1 more'),
-      });
+      // The server pushes from the chat's status, so the host sends no notification of its own.
+      expect(t.wire.filter((e) => e.type === 'notify')).toHaveLength(0);
       // Open cards hold the chat as needing the user.
       expect(t.daemon.stateEvent.needsUser(t.chatId)).toBe(true);
     } finally {

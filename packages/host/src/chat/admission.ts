@@ -4,7 +4,14 @@ import type { ChatPart } from './context.js';
 import { isPersonsMessage } from './turnRequest.js';
 
 export type AdmissionHost = ChatPart<
-  'chatLog' | 'delegates' | 'hostFacts' | 'lifecycle' | 'turnControl' | 'startup' | 'intake',
+  | 'chatLog'
+  | 'decisions'
+  | 'delegates'
+  | 'hostFacts'
+  | 'lifecycle'
+  | 'turnControl'
+  | 'startup'
+  | 'intake',
   'hostId' | 'emit'
 >;
 
@@ -49,6 +56,7 @@ export class Admission {
       host.metaStore.update(chatId, (m) => ({ ...m, lastUserActivity: state.lastUserActivity }));
     }
     state.disabledTools = req.disabledTools;
+    if (req.source?.kind === 'pad') host.decisions.settlePad(chatId, req.source.padId);
     // The facts go before the ack so the server never reads the chat idle between the ack and the turn.
     host.hostFacts.emit(chatId);
     this.ack(chatId, localId);

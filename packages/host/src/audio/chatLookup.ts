@@ -5,7 +5,7 @@
 // archived chats are included, grouped after the active ones and labelled.
 
 import { stripVoiceTag } from '../chat/voiceBridge.js';
-import { GoalSetView, folderName, goalSetOpen, goalTitle, spokenTime } from '@patch/wire';
+import { GoalSetView, folderName, goalSetOpen, spokenTime } from '@patch/wire';
 import { accountTimeZone } from '../accountTime.js';
 
 /** The voice tool that lists every open chat, paged. */
@@ -228,7 +228,7 @@ function goalSetLine(value: unknown): string | null {
   const parsed = GoalSetView.safeParse(value);
   if (!parsed.success || !goalSetOpen(parsed.data)) return null;
   const goal = parsed.data.goals[parsed.data.current];
-  return goal ? goalTitle(goal) : null;
+  return goal ? goal.title : null;
 }
 
 function chatDetail(chatState: unknown): ChatDetail {

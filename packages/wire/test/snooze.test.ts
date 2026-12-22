@@ -6,7 +6,6 @@ import {
   formatSnoozeDuration,
   openSnoozeRecord,
   SNOOZE_UNTIL_COMPLETE,
-  formatWakeAt,
   snoozeDividerText,
   type SnoozeRecord,
 } from '../src/index.js';
@@ -91,9 +90,8 @@ describe('formatSnoozeDuration', () => {
   });
 });
 
-describe('until done', () => {
-  it('reads as "done" and the open divider says until done', () => {
-    expect(formatWakeAt(SNOOZE_UNTIL_COMPLETE)).toBe('done');
+describe('a record from before snooze was a timer only', () => {
+  it('still says until done on its divider', () => {
     const open = rec({ until: SNOOZE_UNTIL_COMPLETE, endedAt: null, startedAt: 1_700_000_000_000 });
     expect(snoozeDividerText(open, 'start')).toBe('Snoozed until done');
   });

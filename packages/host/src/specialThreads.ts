@@ -128,7 +128,6 @@ export function ensureSpecialThread(
       name: meta.name,
       preview: meta.preview ?? null,
       goalSet: meta.goalSet ?? null,
-      goalReminderTurnsSince: 0,
       reminder: meta.reminder ?? null,
       reminderEvery: null,
       reminderTurnsSince: 0,

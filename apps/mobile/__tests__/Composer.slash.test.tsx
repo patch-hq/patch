@@ -99,7 +99,7 @@ describe('Composer slash commands', () => {
     expect(api.setGoal).toHaveBeenCalledWith(
       'c1',
       expect.objectContaining({
-        goals: [expect.objectContaining({ kind: 'prose', text: 'tidy the notes' })],
+        goals: [expect.objectContaining({ title: 'tidy the notes' })],
       }),
     );
     expect(submitSpy).toHaveBeenCalledTimes(1);
@@ -113,13 +113,12 @@ describe('Composer slash commands', () => {
     expect(submitSpy).not.toHaveBeenCalled();
   });
 
-  it('with a declared question outstanding the placeholder invites an answer', () => {
+  it('with an open card the placeholder invites an answer', () => {
     useChatStore.getState().hydrate([
       {
         ...useChatStore.getState().chats['c1']!,
         chatStatus: { state: 'waiting_for_user', since: 0 },
-        statusKind: 'question',
-        statusDeclared: true,
+        decisions: [{ id: 'a', kind: 'text', title: 'Which?', createdAt: 1 }],
       } as never,
     ]);
     const r = renderRN(<Composer chatId="c1" folder="work" />);

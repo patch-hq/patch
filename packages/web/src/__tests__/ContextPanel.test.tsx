@@ -36,7 +36,6 @@ const answer = (
     manifest: { provider: 'claude', capturedAt: 1_700_000_000_000, items, ...manifest },
   },
   captures: [{ seq: 5, hash: 'h', capturedAt: 1_700_000_000_000 }],
-  judgeRulings: [],
   ...over,
 });
 
@@ -231,33 +230,6 @@ describe('ContextPanel', () => {
     expect((await screen.findByTestId('context-error')).textContent).toBe(
       'Context details unavailable: no such chat',
     );
-  });
-
-  it('opened from a goal row, it shows the ruling that row came from, with its prompt', async () => {
-    vi.spyOn(api, 'chatContextText').mockResolvedValue('RULE ON THESE GOALS');
-    const ruling = (rulingId: string, seq: number, promptHash: string) => ({
-      chatId: 'c1',
-      seq,
-      rulingId,
-      at: 1_700_000_000_000 + seq,
-      model: 'claude-haiku-5-5',
-      strictness: 'review',
-      promptHash,
-      promptBytes: 19,
-      tools: ['Read', 'Grep'],
-      history: { chatId: 'c1', throughSeq: seq - 1 },
-    });
-    mount(answer([], { judgeRulings: [ruling('r1', 4, SHA), ruling('r2', 9, 'b'.repeat(64))] }), 6);
-    const first = await screen.findByTestId('context-ruling-r1');
-    expect(first.getAttribute('aria-current')).toBe('location');
-    expect((await screen.findByTestId('context-ruling-r1-text')).textContent).toBe(
-      'RULE ON THESE GOALS',
-    );
-    expect(screen.getByTestId('context-ruling-r1-history').textContent).toContain('3');
-    expect(screen.getByTestId('context-ruling-r1-prompt').getAttribute('href')).toBe(
-      '/app/settings/prompts?prompt=goal.judge.core',
-    );
-    expect(screen.getByTestId('context-ruling-r2').getAttribute('aria-current')).toBeNull();
   });
 
   it('closes with its button, and not for another chat', async () => {

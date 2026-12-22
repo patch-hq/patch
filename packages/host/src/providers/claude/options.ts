@@ -22,6 +22,7 @@ import { ProcessExit } from './limits.js';
 import { buildSdkEnv, sdkFlagSettings } from './env.js';
 import {
   buildCanUseTool,
+  confineReadsHooks,
   detachRefusalHooks,
   disallowedToolsFor,
   type LiveRun,
@@ -200,11 +201,16 @@ export function forkOptsFor(opts: SdkRunOptions): Record<string, unknown> {
 export function agentHooks(
   reload: () => Promise<void>,
   sup: McpSupervisor | undefined,
+  confineReadsTo?: string,
 ): { hooks: { PreToolUse: HookCallbackMatcher[]; PostToolBatch: HookCallbackMatcher[] } } {
   const supervised = sup === undefined ? undefined : supervisorHooks(sup);
   return {
     hooks: {
-      PreToolUse: [...detachRefusalHooks(), ...(supervised?.PreToolUse ?? [])],
+      PreToolUse: [
+        ...detachRefusalHooks(),
+        ...(confineReadsTo !== undefined ? confineReadsHooks(confineReadsTo) : []),
+        ...(supervised?.PreToolUse ?? []),
+      ],
       PostToolBatch: [
         {
           hooks: [
@@ -342,6 +348,7 @@ export async function claudeQueryOptions(
   ctx: QueryOptionsContext,
 ): Promise<Options> {
   const { env, mcpServers } = ctx.built;
+  const answer = await answerToolOptions(opts.answerTool);
   return {
     cwd: opts.cwd,
     abortController: opts.abortController,
@@ -356,15 +363,19 @@ export async function claudeQueryOptions(
       : {}),
     ...SHARED_OPTS,
     ...hostOpts(opts, ctx.durable, undefined, ctx.onExit),
-    ...agentHooks(ctx.reloadSkills, ctx.sup),
+    ...agentHooks(ctx.reloadSkills, ctx.sup, opts.confineReadsTo),
+    ...(opts.tools !== undefined ? { tools: opts.tools } : {}),
+    ...(opts.maxTurns !== undefined ? { maxTurns: opts.maxTurns } : {}),
     disallowedTools: disallowedToolsFor(opts),
     env,
-    mcpServers,
     ...systemPromptOption(opts),
     ...(opts.skills !== undefined ? { skills: opts.skills } : {}),
     settings: ctx.settings,
     ...(opts.settingSources !== undefined ? { settingSources: opts.settingSources } : {}),
     ...inferenceProfileOptions(opts),
-    ...(await answerToolOptions(opts.answerTool)),
+    ...answer,
+    ...(mcpServers !== undefined || answer.mcpServers !== undefined
+      ? { mcpServers: { ...mcpServers, ...answer.mcpServers } }
+      : {}),
   };
 }

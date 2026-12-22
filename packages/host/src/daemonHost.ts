@@ -120,7 +120,7 @@ export function createDaemon(d: DaemonHostDeps): Daemon {
     accountService,
     availability: d.availability,
     generateTitle: aiJobs.generateTitle,
-    evaluateGoal: aiJobs.evaluateGoal,
+    goalModel: () => settings.goalModel,
     draftGoal: aiJobs.draftGoal,
     summarizeToolRun: aiJobs.summarizeToolRun,
     summarizeBranchSendBack: aiJobs.summarizeBranchSendBack,

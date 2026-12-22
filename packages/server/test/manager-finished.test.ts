@@ -320,8 +320,7 @@ describe('ManagerFinishedCollector', () => {
 
   test('an idle chat whose goals are met, given up or cleared counts as finished', async () => {
     for (const [id, ended] of [
-      ['g1', goalSet('met')],
-      ['g2', goalSet('impossible')],
+      ['g1', goalSet('complete')],
       ['g3', null],
     ] as const) {
       await emit(spawned(id));

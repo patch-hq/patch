@@ -13,7 +13,7 @@ describe('confirmArchive', () => {
   it('archives at once when no goal is open', () => {
     const go = vi.fn();
     confirmArchive(row({}), go);
-    confirmArchive(row({ goalSet: goalSetFixture({ phase: 'met' }) }), go);
+    confirmArchive(row({ goalSet: goalSetFixture({ phase: 'complete' }) }), go);
     expect(go).toHaveBeenCalledTimes(2);
     expect(__getLastAlert()).toBeNull();
   });

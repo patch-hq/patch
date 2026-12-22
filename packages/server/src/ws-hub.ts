@@ -85,6 +85,8 @@ export interface WsHubDeps {
   composerDrafts?: ComposerDraftStore;
   /** Told of each message a person sends to a chat, once it is handed on. */
   onUserInput?: (chatId: string) => Promise<void>;
+  /** A surface has this chat open now. */
+  onChatOpened?: (chatId: string) => void;
   viewPosition?: ViewPositionStore;
   listView?: ListViewStore;
   /** The account's read marks; a change reaches every surface as the chat's `chat.state`. */

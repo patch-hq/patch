@@ -51,6 +51,17 @@ const multi: DecisionView = {
 const text: DecisionView = { id: 'd4', kind: 'text', title: 'Budget?', createdAt: 4 };
 const answer: DecisionView = { id: 'd5', kind: 'answer', title: 'Dates checked', createdAt: 5 };
 
+const todo: DecisionView = {
+  id: 'd6',
+  kind: 'todo',
+  title: 'Things to do',
+  items: [
+    { id: 'i1', text: 'Pay the label', done: true },
+    { id: 'i2', text: 'Post the parcel', done: false },
+  ],
+  createdAt: 6,
+};
+
 beforeEach(() => {
   settleDecision.mockReset();
   settleDecision.mockResolvedValue(undefined);
@@ -565,5 +576,52 @@ describe('round 2: keys, note-only answers, Pad preview', () => {
     fireEvent.keyDown(screen.getByTestId('composer'), { key: 'ArrowRight' });
     expect(settleDecision).not.toHaveBeenCalled();
     expect(screen.getByTestId('decision-position').textContent).toBe('1 of 2');
+  });
+});
+
+describe('a to-do card', () => {
+  it('shows its items, ticked ones struck and disabled, under the Needs you head', () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[todo]} />);
+    expect(screen.getByRole('group', { name: 'Needs you' })).toBeTruthy();
+    const ticks = screen.getAllByTestId('decision-item-tick');
+    expect(ticks.map((t) => t.getAttribute('aria-checked'))).toEqual(['true', 'false']);
+    expect(ticks[0]).toHaveProperty('disabled', true);
+  });
+
+  it('ticking an item tells the host at once and leaves the card where it is', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[todo, yesno]} />);
+    fireEvent.click(screen.getAllByTestId('decision-item-tick')[1]!);
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd6', { action: 'tick', item: 'i2' }),
+    );
+    expect(screen.getAllByTestId('decision-item-tick')[1]!.getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    expect(screen.getByTestId('decision-title').textContent).toBe('Things to do');
+    expect(screen.getByTestId('decision-position').textContent).toBe('1 of 2');
+  });
+
+  it('a tick the host refuses comes back unticked with the reason', async () => {
+    settleDecision.mockRejectedValueOnce(new Error('queue full'));
+    render(<ChatDecisionCards chatId="c1" decisions={[todo]} />);
+    fireEvent.click(screen.getAllByTestId('decision-item-tick')[1]!);
+    expect((await screen.findByTestId('decision-error')).textContent).toBe('queue full');
+    expect(screen.getAllByTestId('decision-item-tick')[1]!.getAttribute('aria-checked')).toBe(
+      'false',
+    );
+  });
+
+  it('a note is sent and the card stays open', async () => {
+    render(<ChatDecisionCards chatId="c1" decisions={[todo]} />);
+    expect(screen.getByTestId('decision-send')).toHaveProperty('disabled', true);
+    fireEvent.change(screen.getByTestId('decision-note'), { target: { value: 'label is paid' } });
+    fireEvent.click(screen.getByTestId('decision-send'));
+    await waitFor(() =>
+      expect(settleDecision).toHaveBeenCalledWith('c1', 'd6', {
+        action: 'answer',
+        note: 'label is paid',
+      }),
+    );
+    expect(screen.getByTestId('decision-title').textContent).toBe('Things to do');
   });
 });

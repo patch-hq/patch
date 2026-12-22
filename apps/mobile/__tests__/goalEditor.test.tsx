@@ -1,19 +1,10 @@
-// spec/04 § Goals — the phone's one goal editor: a single prose goal at first, the
-// numbered Prose/Checklist cards once there is more than one, and the three options
-// of the whole set. Confirm sends the shared reducer's request.
+// spec/04 § Goals — the phone's one goal editor: numbered goal cards, each with an
+// optional checklist. Confirm sends the shared reducer's request.
 
 import React from 'react';
 import { act } from 'react-test-renderer';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  renderRN,
-  findHost,
-  findAllHost,
-  queryHost,
-  byTestId,
-  hasText,
-  textOf,
-} from './testUtils/render';
+import { renderRN, findHost, findAllHost, queryHost, byTestId, textOf } from './testUtils/render';
 import { api } from '../src/api/rest';
 import { useChatStore } from '@patch/client';
 import { seedSettings } from './testUtils/settingsFixtures';
@@ -58,66 +49,47 @@ beforeEach(() => {
 });
 
 describe('Goal editor', () => {
-  it('opens on one empty prose goal at the account’s default judge, and cannot be confirmed empty', () => {
+  it('opens on one empty goal and cannot be confirmed empty', () => {
     const r = open();
     expect(findAllHost(r.root, byTestId('goal-card'))).toHaveLength(1);
-    expect(hasText(r.root, 'Goal')).toBe(true);
-    expect(
-      findHost(r.root, byTestId('goal-strictness-review')).props.accessibilityState.selected,
-    ).toBe(true);
-    expect(
-      hasText(findHost(r.root, byTestId('goal-strictness-detail')), 'Investigates where in doubt'),
-    ).toBe(true);
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Set goal');
     expect(findHost(r.root, byTestId('goal-confirm')).props.disabled).toBe(true);
   });
 
-  it('Confirm sets the goal from the text typed, and closes', async () => {
+  it('Confirm sets the goal from the title typed, and closes', async () => {
     const r = open();
     type(r, 'goal-text', '  Ship it ');
     await act(async () => findHost(r.root, byTestId('goal-confirm')).props.onPress());
     expect(api.setGoal).toHaveBeenCalledWith('c1', {
-      goals: [expect.objectContaining({ kind: 'prose', text: 'Ship it', items: [] })],
-      strictness: 'review',
-      checkInEvery: null,
-      remindEvery: null,
+      goals: [expect.objectContaining({ title: 'Ship it', items: [] })],
     });
     expect(queryHost(r.root, byTestId('goal-editor-sheet'))).toBeNull();
   });
 
-  it('Add goal numbers the cards; Checklist adds items and needs one', () => {
+  it('Add goal numbers the cards and Add item adds checklist items', async () => {
     const r = open({ chatId: 'c1', text: 'First' });
     press(r, 'goal-add');
     expect(findAllHost(r.root, byTestId('goal-card'))).toHaveLength(2);
-    expect(hasText(r.root, 'Goals')).toBe(true);
     const second = findAllHost(r.root, byTestId('goal-card'))[1]!;
-    act(() => findHost(second, byTestId('goal-kind-checklist')).props.onPress());
     act(() => findHost(second, byTestId('goal-text')).props.onChangeText('Release'));
-    expect(findHost(r.root, byTestId('goal-confirm')).props.disabled).toBe(true);
     act(() => findHost(second, byTestId('goal-add-item')).props.onPress());
     act(() => findHost(second, byTestId('goal-item')).props.onChangeText('Tag it'));
-    expect(findHost(r.root, byTestId('goal-confirm')).props.disabled).toBe(false);
-  });
-
-  it('a unit chosen for Check in starts at the shared default count', async () => {
-    const r = open({ chatId: 'c1', text: 'Go' });
-    press(r, 'goal-checkin-turns');
-    expect(findHost(r.root, byTestId('goal-checkin-n')).props.value).toBe('5');
-    press(r, 'goal-strictness-full');
-    expect(
-      hasText(findHost(r.root, byTestId('goal-strictness-detail')), 'Verifies every item'),
-    ).toBe(true);
     await act(async () => findHost(r.root, byTestId('goal-confirm')).props.onPress());
-    expect(api.setGoal).toHaveBeenCalledWith(
-      'c1',
-      expect.objectContaining({ strictness: 'full', checkInEvery: { unit: 'turns', n: 5 } }),
-    );
+    expect(api.setGoal).toHaveBeenCalledWith('c1', {
+      goals: [
+        expect.objectContaining({ title: 'First' }),
+        expect.objectContaining({
+          title: 'Release',
+          items: [expect.objectContaining({ text: 'Tag it' })],
+        }),
+      ],
+    });
   });
 
-  it('editing an open goal keeps its ids and says Save', () => {
+  it('editing an open goal keeps its title and says Save', () => {
     useChatStore
       .getState()
-      .patchRow('c1', { goalSet: goalSetFixture({ goals: [goalView({ text: 'Existing' })] }) });
+      .patchRow('c1', { goalSet: goalSetFixture({ goals: [goalView({ title: 'Existing' })] }) });
     const r = open();
     expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Existing');
     expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');

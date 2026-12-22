@@ -7,8 +7,8 @@ import {
   CONTEXT_NOTES_LABELS,
   DEFAULT_CLEANUP_PERIOD_DAYS,
   MANAGER_WAKE_INTERVAL_CHOICES,
+  NEEDS_YOU_REMINDER_CHOICES,
 } from '../../events.js';
-import { GOAL_STRICTNESS_LABELS, strictnessFromSetting } from '../../goals.js';
 import { permissionModeStartNote } from '../../permissionModeCopy.js';
 import { choice, custom, local, model, number, prompt, text, time, toggle } from '../define.js';
 import { hourOptions, minutesLabel, offOrCount, permissionModeOptions } from '../choices.js';
@@ -97,18 +97,18 @@ export const AGENT_ENTRIES = {
     label: 'Judge model',
     hint: 'Judges every chat, whatever model the chat runs.',
   }),
-  'goal-stringency': choice({
-    path: 'goalStringency',
-    label: 'Default judge',
-    options: ([1, 2, 3] as const).map((value) => {
-      const strictness = GOAL_STRICTNESS_LABELS[strictnessFromSetting(value)];
-      return { value, label: `${value} · ${strictness.label}`, hint: strictness.detail };
-    }),
+  'needs-you-reminder': choice({
+    path: 'needsYouReminderMinutes',
+    label: 'Remind me when a chat needs me',
+    hint: 'Until I answer or open it. Never while it is snoozed.',
+    options: NEEDS_YOU_REMINDER_CHOICES.map((value) => ({
+      value,
+      label: value === 0 ? 'Off' : `Every ${minutesLabel(value)}`,
+    })),
   }),
-  'prompt:goal.judge.core': prompt({ promptId: 'goal.judge.core', title: 'Judge instructions' }),
   'prompt:goal.judge.guidance': prompt({
     promptId: 'goal.judge.guidance',
-    title: 'Extra guidance',
+    title: 'Judge instructions',
     emptyLabel: 'None',
   }),
 

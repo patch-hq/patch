@@ -6,24 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
 import { describe, expect, it } from 'vitest';
-import { ContextStore, JUDGE_RULINGS_KEPT, sha256 } from '../../src/context/store.js';
+import { ContextStore, sha256 } from '../../src/context/store.js';
 
 const silent = pino({ level: 'silent' });
 const fresh = (): { dir: string; store: ContextStore } => {
   const dir = mkdtempSync(join(tmpdir(), 'patch-context-'));
   return { dir, store: new ContextStore(dir, silent) };
 };
-
-const ruling = (id: string, promptHash: string | null) => ({
-  id,
-  at: 1,
-  model: 'm',
-  strictness: 'review',
-  promptHash,
-  promptBytes: 1,
-  tools: ['Read'],
-  history: { chatId: 'c1', throughSeq: 3 },
-});
 
 describe('ContextStore', () => {
   it('keeps text once under its sha256, however often it is put', () => {
@@ -74,27 +63,6 @@ describe('ContextStore', () => {
     expect(store.gc()).toBe(1);
     expect(store.blobCount()).toBe(1);
     expect(store.read(kept)).not.toBeNull();
-  });
-
-  it('keeps the last 20 judge rulings per chat and lets the older renders go', () => {
-    const { store } = fresh();
-    const hashes: string[] = [];
-    for (let i = 0; i < JUDGE_RULINGS_KEPT + 3; i += 1) {
-      const { hash } = store.put(`prompt ${i}`);
-      hashes.push(hash);
-      store.addJudge('c1', ruling(`r${i}`, hash));
-    }
-    expect(store.judgeRulings('c1')).toHaveLength(JUDGE_RULINGS_KEPT);
-    expect(store.judgeRulings('c1')[0]!.id).toBe('r3');
-    expect(store.read(hashes[0]!)).toBeNull();
-    expect(store.read(hashes[3]!)).not.toBeNull();
-    expect(store.holds('c1', hashes[22]!)).toBe(true);
-  });
-
-  it('a judge ruling whose render could not be kept is recorded with its error, not dropped', () => {
-    const { store } = fresh();
-    store.addJudge('c1', { ...ruling('r1', null), error: 'disk full' });
-    expect(store.judgeRulings('c1')[0]).toMatchObject({ promptHash: null, error: 'disk full' });
   });
 
   it('remembers what each chat was last given across a restart', () => {

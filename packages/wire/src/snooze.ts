@@ -10,7 +10,7 @@ import { z } from 'zod';
 export const SnoozeOutcomeKind = z.enum(['finished', 'waiting', 'errored', 'running', 'none']);
 export type SnoozeOutcomeKind = z.infer<typeof SnoozeOutcomeKind>;
 
-/** Why a snooze ended: the person unsnoozed, its time ran out, its work was done, or the chat stopped and needed a person. */
+/** Why a snooze ended: the person unsnoozed or its time ran out. `done` and `attention` are only read from records written before snooze became a timer. */
 export const SnoozeEndCause = z.enum(['user', 'time', 'done', 'attention']);
 export type SnoozeEndCause = z.infer<typeof SnoozeEndCause>;
 
@@ -52,10 +52,7 @@ export const SnoozeRecord = z
     error: SnoozeError.optional(),
     /** No longer written (a chat that needs the user is shown instead); kept so older records still parse. */
     waitingSince: z.number().int().optional(),
-    /**
-     * An until-complete snooze that waits for the whole set (a project snooze):
-     * the chat returns when no chat of the set has work left, not when its own ends.
-     */
+    /** Only read, from records written before snooze became a timer. */
     waitForSet: z.boolean().optional(),
     /** The Back state has been dismissed for this set; the divider stays. */
     backCleared: z.boolean(),
@@ -64,9 +61,8 @@ export const SnoozeRecord = z
 export type SnoozeRecord = z.infer<typeof SnoozeRecord>;
 
 /**
- * `snoozedUntil` for "Until complete" (spec/04 § Snooze): the largest time a JS
- * Date can hold, so "snoozed ⇔ snoozedUntil > now" stays true everywhere with no
- * second field. The host ends it when the chat's work completes, not at a time.
+ * What "Until done" stored as `snoozedUntil` before snooze became a timer only: the largest time a JS
+ * Date can hold. The host ends any it finds, and a surface refuses to send it.
  */
 export const SNOOZE_UNTIL_COMPLETE = 8_640_000_000_000_000;
 

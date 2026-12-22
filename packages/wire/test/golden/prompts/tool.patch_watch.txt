@@ -4,4 +4,3 @@ Run a command as a DURABLE background task this computer owns — the replacemen
 [param] checkInMinutes: How often, in minutes, you are sent a check-in while this runs. Omit for the default (an hour). A long wait warrants a longer interval, e.g. a 10-hour wait every 5 hours.
 [param] wakeOnMatch: Regular expression. While the command keeps running, each complete output line matching it wakes this chat with a `[watch]` message carrying the matching lines (batched per few seconds). For a monitor that stays up after an alert, e.g. "^GUARD:". The normal exit message still arrives when it ends. Omit to be woken only on exit.
 [param] rerunOnReboot: Default true: if this computer reboots while this runs, Patch starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe.
-[param] belongsToGoal: True if this belongs to the chat's goal, so the goal is not judged while it runs.

@@ -1,9 +1,7 @@
-import { usePreference } from '@patch/client';
 import { useReducer, type Dispatch } from 'react';
 import {
   goalEditorFrom,
   goalEditorReduce,
-  strictnessFromSetting,
   type GoalEditorAction,
   type GoalEditorState,
   type GoalSetInput,
@@ -13,17 +11,15 @@ import { uuidV4 } from '../../lib/deviceId.js';
 
 export { uuidV4 as newId };
 
-/** The editor's state: the chat's existing goals, or one empty prose goal at the account's default judge. */
+/** The editor's state: the chat's existing goals, or one empty goal. */
 export function useGoalEditor(
   source: GoalSetInput | GoalSetView | null,
   text?: string,
 ): [GoalEditorState, Dispatch<GoalEditorAction>] {
-  const stringency = usePreference((p) => p.goalStringency);
   return useReducer(goalEditorReduce, undefined, () =>
     goalEditorFrom(source, {
       id: uuidV4(),
-      strictness: strictnessFromSetting(stringency),
-      ...(text !== undefined ? { text } : {}),
+      ...(text !== undefined ? { title: text } : {}),
     }),
   );
 }

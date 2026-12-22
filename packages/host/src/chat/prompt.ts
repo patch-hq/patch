@@ -1,5 +1,4 @@
 import { cutAt } from '../textClean.js';
-import { currentGoal, goalOpen, renderGoal } from './goalSet.js';
 import type { AttachmentRef, ChatMessageEvent, JobSource } from '@patch/wire';
 import {
   inboundOf,
@@ -16,7 +15,6 @@ import { discoverSkills } from '../projectSkills.js';
 import { readFileSync } from 'node:fs';
 import {
   buildGoalNote,
-  buildGoalReminder,
   buildHiddenNote,
   buildPeriodicReminder,
   buildTodoEditNote,
@@ -96,7 +94,6 @@ export interface PromptHost {
   now(): number;
   /** The host's own rewrite of the input, when it has one. */
   rewrite(): string | undefined;
-  recordGoalReminder(chatId: string): void;
   /** A side branch's conclusion owed to this turn (spec/04 § Send back). */
   consumeSendBacks(chatId: string): string;
   /** What the fast voice said on this chat that the agent never saw (spec/07). */
@@ -162,23 +159,10 @@ function reminders(host: PromptHost, state: ChatState, input: PromptInput): stri
     out.push(buildHiddenNote(state.hiddenNotice));
     state.hiddenNotice = null;
   }
-  // spec/04 § Goals — set, replaced or cleared since the last turn; a turn carrying that
-  // notice does not also count toward the goal's own cadence.
-  const goalNoticed = state.goalNotice !== null;
+  // spec/04 § Goals — set, replaced or cleared since the last turn.
   if (state.goalNotice !== null) {
     out.push(buildGoalNote(state.goalNotice.goal));
     state.goalNotice = null;
-  }
-  const set = state.goalSet;
-  const current = set && goalOpen(set) ? currentGoal(set) : undefined;
-  if (set && current && set.remindEvery !== null && !goalNoticed) {
-    state.goalReminderTurnsSince += 1;
-    if (cadenceDue(set.remindEvery, state.goalReminderTurnsSince, set.remindLastAt, now)) {
-      state.goalReminderTurnsSince = 0;
-      set.remindLastAt = now;
-      host.recordGoalReminder(state.chatId);
-      out.push(buildGoalReminder(renderGoal(current)));
-    }
   }
   // spec/04 § Reminders — a standing principle is re-injected so it does not scroll out of attention.
   if (state.reminder !== null && state.reminderEvery !== null) {

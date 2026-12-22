@@ -42,8 +42,6 @@ import { prompts } from './promptStore.js';
 import { ChatPermissions } from './chat/permissions.js';
 import { ChatLifecycle } from './chat/lifecycle.js';
 import { ChatSnooze } from './chat/snooze.js';
-import { GoalJudgeInput } from './chat/goalJudgeInput.js';
-import { GoalAppeals } from './chat/goalAppeal.js';
 import { GoalRunner } from './chat/goalRunner.js';
 import { ChatTodos } from './chat/todos.js';
 import { ChatDecisions } from './chat/decisions.js';
@@ -305,13 +303,11 @@ export class Daemon implements ChatContext {
       logger: this.opts.logger.child({ component: 'agent-changes' }),
     });
     this.userEdits = new UserEdits({ chats: () => this.chatState.list() });
-    this.goalJudge = new GoalJudgeInput(this);
     this.snooze = new ChatSnooze(this);
     // What stops with an archived or deleted chat, once its turn has: the stop is what settles a
     // turn that might otherwise arm a timer, so the order here is the order that matters.
     this.lifecycle = new ChatLifecycle(this);
     this.goals = new GoalRunner(this);
-    this.goalAppeals = new GoalAppeals(this);
     this.todos = new ChatTodos(this);
     this.decisions = new ChatDecisions(this);
     this.agentHooks = new AgentResponseHooks(this);
@@ -346,7 +342,9 @@ export class Daemon implements ChatContext {
         PATCH_CHAT_ID: chatId,
         ...(branchId !== undefined ? { PATCH_BRANCH_ID: branchId } : {}),
       },
-      args: mcpArgsOmitting(server.args, model),
+      args: this.delegates.isJudge(chatId)
+        ? [...server.args, '--toolset=judge']
+        : mcpArgsOmitting(server.args, model),
     };
   }
 
@@ -363,11 +361,9 @@ export class Daemon implements ChatContext {
   readonly snooze: ChatSnooze;
   readonly lifecycle: ChatLifecycle;
   readonly goals: GoalRunner;
-  readonly goalAppeals: GoalAppeals;
   readonly todos: ChatTodos;
   readonly decisions: ChatDecisions;
   readonly agentHooks: AgentResponseHooks;
-  readonly goalJudge: GoalJudgeInput;
   readonly browser: BrowserService;
   /** Screen control on the computer this host runs on (spec/02 § Screen control). */
   readonly screen: ScreenService;
@@ -459,10 +455,6 @@ export class Daemon implements ChatContext {
     // Disarm in-memory wake timers (the persisted wake.json files remain, so a
     // restart re-adds them — spec/02 § Self-wake durability).
     this.wake.dispose();
-    // Disarm goal-evaluation watch-deferral polls (spec/04 § Goals). The goal
-    // itself is persisted, so a restart just stops polling until this chat's
-    // next real turn re-evaluates it.
-    this.goals.dispose();
     // Stop the resident watch poll. Persisted watch records (and any process
     // they still name) are untouched — a fresh host re-attaches on hydrate.
     this.watch.dispose();
@@ -992,6 +984,11 @@ export class Daemon implements ChatContext {
    * on the Manager's turns only the Manager prompt, and for a subagent its reply note.
    */
   appendedPromptFor(chatId: string): AppendedPiece[] {
+    const judge = this.goals.judges.promptFor(chatId);
+    // A judge chat is told its instructions and nothing of Patch's tools guidance.
+    if (this.delegates.isJudge(chatId)) {
+      return judge === undefined ? [] : [{ id: 'goal.judge.core', text: judge }];
+    }
     const candidates: Array<[string, string | undefined]> = [
       ['agent.tools-guidance', prompts.text('agent.tools-guidance')],
       ['agent.manager-prompt', this.specialThread.promptFor(chatId)],

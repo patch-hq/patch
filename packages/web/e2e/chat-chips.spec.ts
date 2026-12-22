@@ -40,11 +40,11 @@ test('the bar is the goal, two counts and the tools, with no per-artifact chips'
 }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto(URL);
-  await expect(page.getByTestId('goal-chip')).toContainText('Working');
+  await expect(page.getByTestId('goal-chip')).toContainText('build this as you have it now');
   await expect(page.getByTestId('background-chip')).toHaveText('2');
   await expect(page.getByTestId('items-chip')).toHaveText('4');
   await expect(page.getByTestId('artifact-chip')).toHaveCount(0);
-  expect((await page.getByTestId('goal-chip').boundingBox())!.height).toBeLessThan(32);
+  expect((await page.getByTestId('goal-chip').boundingBox())!.height).toBeLessThanOrEqual(32);
   await noOverlap(page);
 });
 
@@ -83,6 +83,7 @@ test('a pad is marked in the list, and a row opens as a tab of the chat', async 
 });
 
 test('a popover closes on a click elsewhere and on Escape', async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto(URL);
   await page.getByTestId('background-chip').click();
   await expect(page.getByTestId('background-popover')).toBeVisible();

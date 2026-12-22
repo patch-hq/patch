@@ -55,14 +55,6 @@ Keep working until this condition is met. When this chat stops, the host checks 
     default: `This chat's goal has been cleared: there is no longer a condition to meet, and nothing is evaluating your work against one.`,
   }),
   note({
-    id: 'note.goal-reminder',
-    title: 'Note: reminder of the goal',
-    noteLabel: { text: 'Reminder' },
-    default: `Reminder: this chat's goal is still active and not yet met: {goal}
-Keep working towards it.`,
-    slots: [{ name: 'goal', meaning: 'the goal text', required: true }],
-  }),
-  note({
     id: 'note.periodic-reminder',
     title: "Note: the chat's own reminder",
     noteLabel: { text: 'Reminder' },

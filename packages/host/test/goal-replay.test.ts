@@ -6,8 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chatDirOf } from '../src/meta.js';
 import type { WireEvent } from '@patch/wire';
-import { goalSetOf } from '../src/chat/goalSet.js';
-import { goalHarness, item, ruling, until } from './support/goalHarness.js';
+import { goalHarness, until, verdict } from './support/goalHarness.js';
 
 const rows = (events: WireEvent[]) =>
   events.filter(
@@ -48,18 +47,16 @@ describe('a goal turn that is owed', () => {
 
 describe('goal rows, live and replayed', () => {
   it('are the same rows with the same triggers', async () => {
-    const { daemon, folder, events } = goalHarness((input) => {
-      const known = input.goals[0]!.items[0];
-      return known
-        ? ruling([{ id: known.id, mark: 'done', note: 'built' }])
-        : ruling([item('open')], { reason: 'build it' });
-    });
+    let checks = 0;
+    const { daemon, folder, events } = goalHarness(() =>
+      ++checks === 1 ? verdict('not_complete', 'build it') : verdict('complete'),
+    );
     const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.goals.set(chatId, goalSetOf([{ text: 'ship it' }], { strictness: 'review' }));
+    await daemon.goals.setProse(chatId, 'ship it');
     await daemon.intake.sendInput({ chatId, message: 'go', localId: 'L1' });
     await until(
-      () => daemon.chatState.require(chatId).goalSet?.outcome === 'met',
-      'the goal to be met',
+      () => daemon.chatState.require(chatId).goalSet?.endedAt !== undefined,
+      'the goal to be complete',
     );
 
     const live = rows(events.filter((e) => 'chatId' in e && e.chatId === chatId));

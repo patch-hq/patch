@@ -1,12 +1,14 @@
 import React from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react-native';
 import { Pressable, Text, View } from 'react-native';
+import { goalLineIsEvent } from '@patch/wire';
 import { describeLine, type DescribableLine, type LineBody } from '@patch/wire/rows';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { type ChatEventEntry } from '@patch/client';
 import { ChatMarkdown } from '../../ChatMarkdown';
 import { FORMAT, ICONS } from './lineIcons';
 import { useLineActions } from './useLineActions';
+import { GoalLine } from '../../goal/GoalLine';
 
 function Body({ body }: { body: LineBody }): React.ReactElement {
   const colors = useTheme();
@@ -28,8 +30,22 @@ function Body({ body }: { body: LineBody }): React.ReactElement {
   );
 }
 
+/** One line of the chat's record: a goal event has its own design, anything else is one quiet row. */
+export function LineRow(props: {
+  entry: ChatEventEntry;
+  line: DescribableLine;
+  chatId: string;
+}): React.ReactElement {
+  const { line } = props;
+  return line.type === 'goal' && goalLineIsEvent(line) ? (
+    <GoalLine line={line} />
+  ) : (
+    <QuietLine {...props} />
+  );
+}
+
 /** One quiet line: an icon, a label, a detail, and a body that opens under it. */
-export function LineRow({
+function QuietLine({
   entry,
   line,
   chatId,

@@ -469,6 +469,34 @@ useChatStore.getState().hydrate([
       },
     ],
   },
+  {
+    chatId: 'chat_todo',
+    hostId: 'd1',
+    permissionMode: 'auto' as const,
+    name: 'christmas shopping list',
+    folder: '/home/tom/projects/bus',
+    chatStatus: { state: 'idle', since: 0 },
+    status: 'active',
+    pinned: false,
+    pinnedAt: null,
+    disabled: false,
+    lastUpdated: 6,
+    lastActivityAt: 6,
+    decisions: [
+      {
+        id: 'd-todo',
+        kind: 'todo' as const,
+        title: 'Things only you can do',
+        context: 'Tick each as you finish it; I carry on as you go.',
+        items: [
+          { id: 'i1', text: 'Post the parcel to Rob', done: true },
+          { id: 'i2', text: 'Collect the stock pot', done: false },
+          { id: 'i3', text: 'Buy wrapping paper', done: false },
+        ],
+        createdAt: 1,
+      },
+    ],
+  },
   // Claude Code's own provider-level context (spec/02 § Provider-level
   // context) — drives the ProviderContextPanel e2e. On its own fixture so the
   // goal/task-bar spec's chat keeps its exact bar stack; `providerContext`

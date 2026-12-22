@@ -140,7 +140,6 @@ describe('MobileUpdateNotifier', () => {
         message: expect.stringMatching(/Patch 1\.2\.3 .*download/),
         deepLink: 'https://github.com/o/r/releases/download/dev-1.2.3/patch-1.2.3.apk',
       }),
-      {},
     );
     // A restart (a fresh notifier over the same disk) does not say it again.
     expect(await notifier(route).n.check()).toBe(false);

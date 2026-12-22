@@ -1334,10 +1334,7 @@ describe('NotificationRouter — a notification must land somewhere', () => {
   // toast is what they see; the phone still buzzes in case they have stepped away.
   it('a blocked-on-you ask with no channel reaches the computer and the phone both', async () => {
     const { router, push, toasts } = setup(undefined);
-    await router.route(
-      { type: 'notify', chatId: 'c1', kind: 'ask', message: 'plug in the drive' },
-      { agentSent: true },
-    );
+    await router.route({ type: 'notify', chatId: 'c1', kind: 'ask', message: 'plug in the drive' });
     expect(toasts).toHaveLength(1);
     expect(push.sent).toHaveLength(1);
   });

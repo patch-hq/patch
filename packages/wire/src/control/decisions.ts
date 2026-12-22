@@ -17,8 +17,6 @@ export const decide = route({
   result: z.object({
     ok: z.boolean(),
     ids: z.array(z.string()),
-    snoozed: z.boolean().optional(),
-    note: z.string().optional(),
   }),
 });
 
@@ -36,6 +34,15 @@ export const decisions = route({
         createdAt: z.string(),
         settledAt: z.string().optional(),
         answer: z.string().optional(),
+        items: z
+          .array(
+            z.object({
+              id: z.string(),
+              text: z.string(),
+              state: z.enum(['open', 'ticked', 'withdrawn']),
+            }),
+          )
+          .optional(),
       }),
     ),
     notOpen: z.array(z.string()).optional(),
@@ -58,6 +65,5 @@ export const offerFeature = route({
     /** The card posted, absent when the feature is already on. */
     id: z.string().optional(),
     alreadyOn: z.boolean().optional(),
-    snoozed: z.boolean().optional(),
   }),
 });

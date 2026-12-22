@@ -15,6 +15,7 @@ const LOG_TAIL_RESENT = 6;
 
 export type StartupHost = ChatPart<
   | 'chatLog'
+  | 'decisions'
   | 'liveChats'
   | 'running'
   | 'lifecycle'
@@ -280,6 +281,9 @@ export class Startup {
     // Mark every restored chat as hydrated-from-disk: its next query is a
     // RESUME and must carry a sessionId (F1).
     for (const m of metas) this.hydratedFromDisk.add(m.chatId);
+    for (const m of metas) {
+      if (this.host.chatState.loaded(m.chatId)) this.host.decisions.adoptDeclaredQuestion(m.chatId);
+    }
     for (const m of metas) this.stampMissingPermissionMode(m.chatId);
     // Seq resumes above the meta mirror and the log; opening the log repairs a torn last record and closes a turn the previous process never ended.
     const repaired: Array<{ chatId: string; droppedBytes: number }> = [];

@@ -1,14 +1,13 @@
 // A goal set run end to end (spec/04 § Goals): REAL server + REAL host over the
-// REAL link, set through the route a surface uses. Only the SDK and the judge's
-// model call are scripted. The judge runs once per stop, never on a timer: a
-// not-met ruling sends the agent back, a met one starts the next goal, and a
-// needs-you mark holds the chat for the user with no nudge.
+// REAL link, set through the route a surface uses. Only the SDK is scripted, and a goal's judge
+// chat with it. The judge runs once per stop, never on a timer: a not-complete verdict sends the
+// agent back, a complete one starts the next goal, and a waiting one only records itself.
 
 import { describe, it, expect, afterEach } from 'vitest';
 import type { GoalSetInput, SystemLine, WireEvent } from '@patch/wire';
 import { applyEvents, emptyRows, isQuietLine, lineOf, rowsOf } from '@patch/wire/rows';
-import type { GoalEvalInput } from '../../../host/src/goalEvalTypes.js';
-import type { Ruling } from '../../../host/src/chat/goalRuling.js';
+import type { SdkBackend, SdkRunOptions } from '../../../host/src/sdkBackend.js';
+import type { MockSdkBackend } from '../../../host/src/providers/claude/mock.js';
 import { startHarness, record, until, type E2EHarness } from './harness.js';
 
 let h: E2EHarness | undefined;
@@ -19,18 +18,32 @@ afterEach(async () => {
 
 const GOALS: GoalSetInput = {
   goals: [
-    { id: 'g1', kind: 'prose', text: 'Write the report', items: [] },
+    { id: 'g1', title: 'Write the report', instructions: '', items: [] },
     {
       id: 'g2',
-      kind: 'checklist',
-      text: 'Ship it',
+      title: 'Ship it',
+      instructions: '',
       items: [{ id: 'i1', text: 'Release approved' }],
     },
   ],
-  strictness: 'trust',
-  checkInEvery: null,
-  remindEvery: null,
 };
+
+/** The goal judge scripted: each check calls `give_verdict` with the next of `verdicts`; the agent runs on the mock. */
+function judgedBy(verdicts: unknown[], judged: SdkRunOptions[]) {
+  return (mock: MockSdkBackend): Pick<SdkBackend, 'run'> => ({
+    run: (o) => {
+      if (!o.answerTool) return mock.run(o);
+      judged.push(o);
+      const verdict = verdicts[judged.length - 1];
+      return (async function* () {
+        if (verdict === undefined) throw new Error(`unexpected check ${judged.length}`);
+        o.answerTool!.reply!(verdict);
+        yield { type: 'assistant' as const, content: 'judged', sessionId: `j${judged.length}` };
+        yield { type: 'result' as const, sessionId: `j${judged.length}` };
+      })();
+    },
+  });
+}
 
 type Message = Extract<WireEvent, { type: 'chat.message' }>;
 type GoalLine = Extract<SystemLine, { type: 'goal' }>;
@@ -53,32 +66,17 @@ function rowsFrom(messages: readonly Message[]) {
 }
 
 describe('e2e goal set over the real server↔host path', () => {
-  it('judges at each stop, advances on met, and waits on the user for a needs-you mark', async () => {
-    const judged: GoalEvalInput[] = [];
-    const rulings: Array<(input: GoalEvalInput) => Ruling> = [
-      () => ({
-        items: [{ text: 'Report written', mark: 'open', note: 'Not written yet' }],
-        reason: 'Write the report.',
-        needsYou: [],
-      }),
-      (input) => ({
-        items: [{ id: input.goals[0]!.items[0]!.id, mark: 'done', note: 'Written' }],
-        reason: 'Done.',
-        needsYou: [],
-      }),
-      () => ({
-        items: [{ id: 'i1', mark: 'needs_you', note: 'Only the user can approve' }],
-        reason: 'Waiting on approval.',
-        needsYou: ['Approve the release'],
-      }),
-    ];
+  it('judges at each stop, advances on complete, and only records a waiting verdict', async () => {
+    const judged: SdkRunOptions[] = [];
     h = await startHarness({
-      evaluateGoal: async (input) => {
-        judged.push(input);
-        const next = rulings[judged.length - 1];
-        if (!next) throw new Error(`unexpected judgement ${judged.length}`);
-        return next(input);
-      },
+      wrapSdk: judgedBy(
+        [
+          { outcome: 'not_complete', message: 'Write the report.' },
+          { outcome: 'complete' },
+          { outcome: 'waiting', message: 'Approve the release' },
+        ],
+        judged,
+      ),
     });
     const jwt = await h.mintSurface('goal-1');
     const client = await h.connectSurface('goal-1b');
@@ -119,11 +117,10 @@ describe('e2e goal set over the real server↔host path', () => {
           (e): e is Extract<WireEvent, { type: 'chat.state' }> =>
             e.type === 'chat.state' && e.chatId === chatId && e.goalSet != null,
         )?.goalSet;
-    await until(() => lastSet()?.phase === 'needs_you', 20000, 'second goal needs the user');
+    await until(() => lastSet()?.phase === 'waiting', 20000, 'the second goal to be waiting');
     await new Promise((r) => setTimeout(r, 500));
 
     expect(judged).toHaveLength(3);
-    expect(judged.map((j) => j.current)).toEqual([0, 0, 1]);
 
     const messages = messagesOf(events, chatId);
     const lines = goalLines(messages);
@@ -138,6 +135,10 @@ describe('e2e goal set over the real server↔host path', () => {
     const started = lines.filter((l) => l.kind === 'started');
     expect(started[0]?.title).toBe('Write the report');
     expect(started[0]?.told).toBeTruthy();
+    expect(lines.find((l) => l.kind === 'checked' && l.index === 1)).toMatchObject({
+      verdict: 'waiting',
+      message: 'Approve the release',
+    });
 
     // Each goal turn's trigger line names its step; the goal line beside it is the row.
     const triggers = messages.flatMap((m) => {
@@ -159,18 +160,16 @@ describe('e2e goal set over the real server↔host path', () => {
 
     // No row for a nudge turn: only the goal lines and the person's own message show.
     const live = rowsFrom(messages);
-    const rowText = JSON.stringify(live);
-    expect(rowText).not.toContain(startedTurn!.m.content);
+    expect(JSON.stringify(live)).not.toContain(startedTurn!.m.content);
     expect(live.some((r) => r.kind === 'lines')).toBe(true);
 
     const final = lastSet()!;
     expect(final.current).toBe(1);
-    expect(final.goals[0]!.items.every((i) => i.mark === 'done')).toBe(true);
-    expect(final.goals[1]!.items[0]!.mark).toBe('needs_you');
+    expect(final.goals[0]!.complete).toBe(true);
+    expect(final.goals[1]!.judgeChatId).not.toBeNull();
     expect(h.sdk.lastOptions()?.prompt?.toString()).not.toContain('Approve the release');
 
-    // A reload reads the same story back: after the host restarts, the history a new surface
-    // fetches folds to the same rows and the same goal lines as the live stream did.
+    // A reload reads the same story back.
     await h.restartHost();
     const res = await h.built.app.inject({
       method: 'GET',
@@ -183,63 +182,17 @@ describe('e2e goal set over the real server↔host path', () => {
     expect(rowsFrom(reloaded)).toEqual(live);
   }, 40000);
 
-  // The two cases below depend on the host's judge behaviour (PORT-PLAN §7 answers 1 and 5):
-  // they are written against that design and cannot pass until goals-main-host lands.
-  it('does not declare a report when the judge says the agent is off track; the reason rides the nudge', async () => {
-    h = await startHarness({
-      evaluateGoal: async () => ({
-        items: [{ text: 'Report written', mark: 'open', note: 'Not yet' }],
-        reason: 'Write the report.',
-        needsYou: [],
-        onTrack: 'off_track',
-        onTrackReason: 'Working on the wrong file',
-      }),
-    });
-    const jwt = await h.mintSurface('goal-2');
-    const client = await h.connectSurface('goal-2b');
-    const events = record(client, ['chat.state', 'chat.message']);
-    const spawned = await h.built.app.inject({
-      method: 'POST',
-      url: '/api/chats',
-      headers: { authorization: `Bearer ${jwt}` },
-      payload: { hostId: h.hostId, folder: h.folder },
-    });
-    const chatId = (spawned.json() as { chatId: string }).chatId;
-    client.send({ type: 'chat.focus_change', chatId });
-    await until(() => h!.daemon.chatState.get(chatId) !== undefined, 5000, 'chat created');
-    await h.built.app.inject({
-      method: 'POST',
-      url: `/api/chats/${chatId}/goal`,
-      headers: { authorization: `Bearer ${jwt}` },
-      payload: { goals: GOALS },
-    });
-    h.sdk.enqueue([{ type: 'assistant', content: 'Working', sessionId: 's1' }]);
-    h.sdk.enqueue([{ type: 'assistant', content: 'Still working', sessionId: 's1' }]);
-    client.send({ type: 'chat.input', chatId, message: 'go', localId: 'L1' });
-    const nudge = (): Message | undefined =>
-      messagesOf(events, chatId).find((m) => m.goalTrigger?.kind === 'continue');
-    await until(() => nudge() !== undefined, 20000, 'the not-met nudge');
-    expect(nudge()!.content).toMatch(/off track/i);
-    expect(nudge()!.content).toContain('Working on the wrong file');
-    const states = events.filter(
-      (e): e is Extract<WireEvent, { type: 'chat.state' }> =>
-        e.type === 'chat.state' && e.chatId === chatId,
-    );
-    expect(states.some((e) => e.goalSet?.phase === 'needs_you')).toBe(false);
-  }, 30000);
-
   it('does not judge a chat whose last turn ended in error', async () => {
-    const judged: GoalEvalInput[] = [];
+    const judged: SdkRunOptions[] = [];
     h = await startHarness({
-      evaluateGoal: async (input) => {
-        judged.push(input);
-        throw new Error('the judge must not run after a failed turn');
-      },
-      wrapSdk: () => ({
-        run: () =>
-          (async function* (): AsyncGenerator<never> {
+      wrapSdk: (mock) => ({
+        run: (o) => {
+          if (o.answerTool) judged.push(o);
+          return (async function* (): AsyncGenerator<never> {
+            void mock;
             throw new Error('the provider fell over');
-          })(),
+          })();
+        },
       }),
     });
     const jwt = await h.mintSurface('goal-3');

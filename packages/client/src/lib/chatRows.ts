@@ -34,7 +34,6 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     hidden: c.hidden,
     snoozedUntil: c.snoozedUntil,
     snoozeRecords: c.snoozeRecords,
-    ...(c.snoozeShown !== undefined ? { snoozeShown: c.snoozeShown } : {}),
     runningSince: c.runningSince,
     model: c.model,
     statusSummary: c.statusSummary,

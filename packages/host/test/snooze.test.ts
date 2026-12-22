@@ -13,7 +13,7 @@ import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import type { WireEvent } from '@patch/wire';
+import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { createMetaStore } from '../src/meta.js';
@@ -122,7 +122,7 @@ describe('Host snooze (spec/04 § Snooze)', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(null);
       expect(metaStore.read(chatId)?.snoozedUntil).toBe(null);
-      expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text).toBe('Get the quote');
+      expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.title).toBe('Get the quote');
       daemon.shutdown();
     } finally {
       vi.useRealTimers();
@@ -180,6 +180,16 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     daemon.shutdown();
   });
 
+  it('refuses the retired until-done sentinel and snoozes nothing', async () => {
+    const { daemon, folder } = setup();
+    const id = await daemon.spawner.spawn({ folder });
+    await expect(daemon.snooze.set(id, SNOOZE_UNTIL_COMPLETE)).rejects.toThrow(
+      /no longer supported/,
+    );
+    expect(daemon.chatState.get(id)?.snoozedUntil).toBeNull();
+    daemon.shutdown();
+  });
+
   it('setSnoozed on an unknown chat → ChatNotFoundError', async () => {
     const { daemon } = setup();
     await expect(daemon.snooze.set('nope', T0 + 1000)).rejects.toThrow(ChatNotFoundError);
@@ -215,6 +225,31 @@ describe('Host snooze (spec/04 § Snooze)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('a snooze from before snooze was a timer only', () => {
+  it('ends on host start as work finished, closes its record and returns the chat to the list', async () => {
+    const first = setup();
+    const id = await first.daemon.spawner.spawn({ folder: first.folder });
+    await first.daemon.snooze.set(id, T0 + 600_000);
+    first.metaStore.update(id, (m) => ({
+      ...m,
+      snoozedUntil: SNOOZE_UNTIL_COMPLETE,
+      snoozeRecords: m.snoozeRecords!.map((r) => ({ ...r, until: SNOOZE_UNTIL_COMPLETE })),
+    }));
+    first.daemon.shutdown();
+
+    const second = setup({ home: first.home });
+    second.daemon.startup.hydrate();
+    expect(second.daemon.chatState.get(id)?.snoozedUntil).toBeNull();
+    expect(second.metaStore.read(id)?.snoozedUntil).toBeNull();
+    expect(second.daemon.chatState.get(id)!.snoozeRecords.at(-1)).toMatchObject({
+      endedAt: T0,
+      endCause: 'done',
+    });
+    expect(second.daemon.listWithFilter().some((c) => c.chatId === id)).toBe(true);
+    second.daemon.shutdown();
   });
 });
 

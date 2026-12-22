@@ -31,6 +31,7 @@ import { ImageLightbox } from './ImageLightbox.js';
 import { OpenableLink } from './OpenableLink.js';
 import { serverUrl } from '../lib/serverOrigin.js';
 import { isPlainEnter, isSubmitChord } from '../lib/submitChord.js';
+import { TodoItems } from './TodoItems.js';
 
 /** What the user has typed on a card but not sent, kept across chat switches. Keyed by card id. */
 interface DecisionDraft {
@@ -91,6 +92,7 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
   const [settled, setSettled] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [currentId, setCurrentId] = useState<string | null>(null);
+  const [ticking, setTicking] = useState<ReadonlySet<string>>(new Set());
   const visible = entries.filter((e) => !settled.has(e.card.id));
   const found = visible.findIndex((e) => e.card.id === currentId);
   const index = found === -1 ? 0 : found;
@@ -145,8 +147,25 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
     setCurrentId(visible[i]?.card.id ?? null);
   };
 
+  // A tick or a note leaves a to-do card where it is: the host takes the card down once nothing is left on it.
+  const settleInPlace = async (action: DecisionAction): Promise<void> => {
+    const { chatId, card } = entry;
+    setErrors(({ [card.id]: _old, ...rest }) => rest);
+    if (action.item !== undefined) setTicking((t) => new Set(t).add(action.item!));
+    try {
+      await api.settleDecision(chatId, card.id, action);
+      if (action.action === 'answer') useDecisionDraftStore.getState().clear(card.id);
+    } catch (err) {
+      if (action.item !== undefined) {
+        setTicking((t) => new Set([...t].filter((id) => id !== action.item)));
+      }
+      setErrors((e) => ({ ...e, [card.id]: err instanceof Error ? err.message : String(err) }));
+    }
+  };
+
   const settle = async (action: DecisionAction): Promise<void> => {
     const { chatId, card } = entry;
+    if (card.kind === 'todo' && action.action !== 'dismiss') return settleInPlace(action);
     noteFocus();
     setErrors(({ [card.id]: _old, ...rest }) => rest);
     setSettled((s) => new Set(s).add(card.id));
@@ -186,6 +205,7 @@ export function DecisionDeck({ entries }: { entries: DeckEntry[] }): JSX.Element
         onPrev={() => go(index - 1)}
         onNext={() => go(index + 1)}
         onSettle={(a) => void settle(a)}
+        ticking={ticking}
         error={errors[entry.card.id]}
       />
     </div>
@@ -303,6 +323,7 @@ function DecisionCard({
   onPrev,
   onNext,
   onSettle,
+  ticking,
   error,
 }: {
   entry: DeckEntry;
@@ -310,6 +331,7 @@ function DecisionCard({
   onPrev(): void;
   onNext(): void;
   onSettle(a: DecisionAction): void;
+  ticking: ReadonlySet<string>;
   error: string | undefined;
 }): JSX.Element {
   const { card, chatId } = entry;
@@ -349,8 +371,8 @@ function DecisionCard({
   };
   const sendLabel = isText || isMulti ? 'Send' : 'Send note';
 
-  const label = card.kind === 'answer' ? 'Answer' : 'Decision';
-  const known = ['yesno', 'choice', 'text', 'answer'].includes(card.kind);
+  const label = 'Needs you';
+  const known = ['yesno', 'choice', 'text', 'answer', 'todo'].includes(card.kind);
   const choices = card.kind === 'yesno' ? decisionLabels(card) : (card.options ?? []);
   const pick = (i: number): void => {
     const o = choices[i];
@@ -591,6 +613,13 @@ function DecisionCard({
                 <RefChip key={`${r.label}-${i}`} chatId={chatId} r={r} />
               ))}
           </div>
+        ) : null}
+        {card.items ? (
+          <TodoItems
+            items={card.items}
+            ticking={ticking}
+            onTick={(item) => onSettle({ action: 'tick', item })}
+          />
         ) : null}
         {card.draft ? (
           <div className={`dc-draft${editing ? ' editing' : ''}`} data-testid="decision-draft">

@@ -160,10 +160,6 @@ export function useChatMenu(row: ChatRow): {
           }
         : () => ui.openSnoozeSheet({ kind: 'chat', chatId }),
     },
-    'snooze-until-done': {
-      icon: <Clock size={ICON} aria-hidden />,
-      run: () => ui.openSnoozeSheet({ kind: 'chat', chatId }),
-    },
     hide: {
       icon: <EyeOff size={ICON} aria-hidden />,
       run: () => {

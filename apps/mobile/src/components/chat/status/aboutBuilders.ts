@@ -13,7 +13,6 @@ import {
   ListChecks,
   MessageSquareShare,
   Clock,
-  Target,
   Zap,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -21,17 +20,13 @@ import {
   creditPause,
   creditPauseText,
   describeReminderEvery,
-  GOAL_PHASE_LABEL,
-  goalPosition,
-  shortSpan,
   type AboutKind,
   type ChatStatusView,
 } from '@patch/wire';
 import { type ChatRow, type ProviderContextEntry, formatWakeCountdown } from '@patch/client';
-import { cancelWake, writeGoal, writeReminder } from '../../../lib/chatMeta';
+import { cancelWake, writeReminder } from '../../../lib/chatMeta';
 import { setChatHidden, toggleArchive, unsnoozeChat } from '../../../lib/chatRowActions';
 import { ContextDisclosure } from '../../ContextDisclosure';
-import { GoalRow } from '../../goal/GoalRow';
 import { TasksDetail } from './details/TasksDetail';
 import { TextDetail } from './details/TextDetail';
 import { WakeDetail } from './details/WakeDetail';
@@ -51,7 +46,7 @@ export interface AboutContext {
   navigate: (path: string) => void;
 }
 
-type Kind = 'goal' | AboutKind | 'context';
+type Kind = AboutKind | 'context';
 /** One row the strip and sheet draw: the wire's entries plus the phone's own. */
 export interface StatusEntry {
   kind: Kind;
@@ -63,16 +58,15 @@ export interface StatusEntry {
 
 const own = (kind: Kind, text: string, count?: string): StatusEntry => ({ kind, text, count });
 
-/** The chat's goal and about entries, then what only the phone adds: the task list to summon and provider context. */
+/** The chat's about entries (its goal has the header's own button), then what only the phone adds: the task list to summon and provider context. */
 export function aboutEntries(ctx: AboutContext, view: ChatStatusView): StatusEntry[] {
   const { queuedTasks, tasksSummoned, providerContext, contextVerbosity } = ctx;
   const queued = queuedTasks ? ` · ${queuedTasks} queued` : '';
   const entries: StatusEntry[] = [
-    ...(view.goal ? [{ kind: 'goal' as const, ...view.goal }] : []),
     ...view.about.map((e) => (e.kind === 'tasks' ? { ...e, text: e.text + queued } : e)),
   ];
   if (!entries.some((e) => e.kind === 'tasks') && (tasksSummoned || queuedTasks !== undefined)) {
-    entries.splice(view.goal ? 1 : 0, 0, own('tasks', `Add tasks${queued}`));
+    entries.splice(0, 0, own('tasks', `Add tasks${queued}`));
   }
   if (providerContext && contextVerbosity !== 'off') {
     entries.push(own('context', 'Provider context', String(Object.keys(providerContext).length)));
@@ -90,23 +84,6 @@ const dress = (icon: LucideIcon, testID: string, rest: Partial<Dress> = {}): Dre
 });
 
 const DRESS: Record<Kind, (ctx: AboutContext) => Dress> = {
-  goal: ({ row }) => {
-    const set = row.goalSet;
-    if (!set) throw new Error('the goal entry needs the chat to have a goal set');
-    return dress(Target, 'status-goal', {
-      kind: [GOAL_PHASE_LABEL[set.phase], goalPosition(set)].filter((x) => x !== null).join(' · '),
-      clock: (now) => shortSpan((set.endedAt ?? now) - set.startedAt),
-      detail: React.createElement(GoalRow, { chatId: row.chatId, set }),
-      actions: [
-        {
-          id: 'clear',
-          label: 'Clear goal',
-          danger: true,
-          onPress: () => void writeGoal(row.chatId, null),
-        },
-      ],
-    });
-  },
   tasks: ({ row }) =>
     dress(ListChecks, 'status-tasks', { detail: React.createElement(TasksDetail, { row }) }),
   reminder: ({ row }) => {

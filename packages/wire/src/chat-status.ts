@@ -9,7 +9,7 @@ import type {
   PendingWake,
   RunningItem,
 } from './events.js';
-import { GOAL_PHASE_LABEL, goalPosition, goalTitle, type GoalSetView } from './goals.js';
+import { GOAL_PHASE_LABEL, goalPosition, type GoalSetView } from './goals.js';
 import { count } from './plural.js';
 import { creditPause } from './turn-states.js';
 import { formatWakeAt } from './snooze-format.js';
@@ -116,7 +116,7 @@ export interface GoalEntry {
   text: string;
   /** Position among the goals, when there is more than one. */
   count?: string;
-  /** Needs the person's notice: paused or waiting on them. */
+  /** Needs the person's notice: the check failed. */
   warn: boolean;
 }
 
@@ -174,8 +174,6 @@ export interface ChatStatusInput {
   hidden?: boolean | undefined;
   snoozedUntil: number | null;
   chatStatus?: ChatStatusInfo | undefined;
-  /** The chat's goals, or null when none was ever set. */
-  goalSet?: GoalSetView | null | undefined;
   todos: readonly { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
   reminder: string | null;
   pendingWake: Pick<PendingWake, 'message'> | null;
@@ -183,22 +181,18 @@ export interface ChatStatusInput {
   parentName?: string | null | undefined;
   jobId: string | null;
   jobName?: string | null | undefined;
+  goalSet?: GoalSetView | null | undefined;
   /** Everything live in the chat, from every source; ended items are ignored. */
   running: readonly LiveItem[];
   /** Artifacts and pads, newest first, as `mergeArtifacts` returns them. */
   artifacts: readonly ArtifactRef[];
 }
 
-/** The word on the goal chip: the set's phase, except that an archived chat has put its goal on hold. */
-export function goalStateWord(
-  input: Pick<ChatStatusInput, 'status' | 'goalSet'>,
-): (typeof GOAL_PHASE_LABEL)[keyof typeof GOAL_PHASE_LABEL] {
+/** The word on the goal chip: the set's phase. */
+export function goalStateWord(input: Pick<ChatStatusInput, 'goalSet'>): string {
   const set = input.goalSet;
   if (!set) throw new Error('goalStateWord: the chat has no goal');
-  const open = set.phase !== 'met' && set.phase !== 'impossible';
-  return input.status === 'archived' && open
-    ? GOAL_PHASE_LABEL.paused
-    : GOAL_PHASE_LABEL[set.phase];
+  return GOAL_PHASE_LABEL[set.phase];
 }
 
 export interface ChatStatusView {
@@ -263,9 +257,9 @@ function goalOf(set: GoalSetView | null | undefined): GoalEntry | null {
   const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
   const position = goalPosition(set);
   return {
-    text: goalTitle(shown),
+    text: shown.title,
     ...(position !== null ? { count: position } : {}),
-    warn: set.phase === 'paused' || set.phase === 'needs_you',
+    warn: set.phase === 'check_failed',
   };
 }
 

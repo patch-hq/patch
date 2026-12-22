@@ -1,15 +1,14 @@
 import { useState, type JSX } from 'react';
-import { Eye, Layers, Pause, Target } from 'lucide-react';
-import { count, goalStateWord, type ChatStatusView } from '@patch/wire';
+import { Eye, Layers } from 'lucide-react';
+import { count, type ChatStatusView } from '@patch/wire';
 import { type ChatRow } from '@patch/client';
 import { ArtifactsPopover } from './ArtifactsPopover.js';
 import { ChipPopover } from './ChipPopover.js';
-import { GoalControls } from './GoalControls.js';
+import { GoalRow } from '../goal/GoalRow.js';
 import { RunningPopover } from './RunningPopover.js';
 
-type PopoverKind = 'goal' | 'background' | 'items';
+type PopoverKind = 'background' | 'items';
 const POPOVER_LABEL: Record<PopoverKind, string> = {
-  goal: 'Goal',
   background: 'Running in the background',
   items: 'Artifacts and pads',
 };
@@ -34,32 +33,11 @@ export function ChatChips({
     setOpen(open?.kind === kind ? null : { kind, anchor: e.currentTarget });
   const close = (): void => setOpen(null);
   const { goal, background, items } = status;
-  const shown =
-    open &&
-    { goal: goal !== null, background: background.length > 0, items: items.length > 0 }[open.kind];
-  const word = goal ? goalStateWord(row) : null;
+  const shown = open && { background: background.length > 0, items: items.length > 0 }[open.kind];
   return (
     <>
       <div className="chips" data-testid="chat-chips">
-        {goal ? (
-          <button
-            type="button"
-            className="chat-chip chip-goal"
-            data-testid="goal-chip"
-            title={goal.text}
-            aria-expanded={open?.kind === 'goal'}
-            onClick={toggle('goal')}
-          >
-            {word === 'Paused' || word === 'Needs you' ? (
-              <Pause size={14} aria-hidden />
-            ) : (
-              <Target size={14} className="goal-icon-working" aria-hidden />
-            )}
-            <b>{word}</b>
-            <span className="chip-text">{goal.text}</span>
-            {goal.count ? <span className="chip-count">{goal.count}</span> : null}
-          </button>
-        ) : null}
+        {goal ? <GoalRow row={row} onEdit={onEditGoal} /> : null}
       </div>
       {background.length > 0 ? (
         <button
@@ -96,16 +74,7 @@ export function ChatChips({
           label={POPOVER_LABEL[open.kind]}
           testId={`${open.kind}-popover`}
         >
-          {open.kind === 'goal' ? (
-            <GoalControls
-              row={row}
-              set={row.goalSet!}
-              onEdit={() => {
-                close();
-                onEditGoal();
-              }}
-            />
-          ) : open.kind === 'background' ? (
+          {open.kind === 'background' ? (
             <RunningPopover chatId={row.chatId} />
           ) : (
             <ArtifactsPopover artifacts={items} onArchive={onArchiveItem} />

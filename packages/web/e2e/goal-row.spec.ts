@@ -1,57 +1,79 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
-// The goal chip, the Needs-you card and the goal rows of the timeline (spec/04 §
-// Goals, spec/14 § Main chat panel) in a real browser: real ChatRoute and CSS via
-// the dev harness, no backend. Screenshots go to screenshots-goals/.
+// The goal row in the chat header, its panel, and the goal lines of the timeline (spec/04 § Goals)
+// in a real browser: real ChatRoute and CSS via the dev harness, no backend. Screenshots go to
+// screenshots-goals/.
 const chat = (id: string): string => `/app/dev-harness.html?chat=${id}`;
 const SHOTS = 'screenshots-goals';
 
+async function noOverflow(page: Page): Promise<void> {
+  const over = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(over).toBeLessThanOrEqual(0);
+}
+
 for (const [name, viewport] of [
-  ['desktop', { width: 1280, height: 800 }],
+  ['desktop', { width: 1440, height: 900 }],
   ['phone', { width: 390, height: 780 }],
 ] as const) {
-  test.describe(`goal chip — ${name}`, () => {
+  test.describe(`goal row — ${name}`, () => {
     test.use({ viewport });
 
-    test('folded: phase, goal being worked on, place in the set', async ({ page }) => {
-      await page.goto(chat('chat_goal_sequence'));
-      const chip = page.getByTestId('goal-chip');
-      await expect(chip).toContainText('Needs you');
-      await expect(chip).toContainText(
-        'Cadence in-chat calls designed, and I have approved the Pad',
-      );
-      await expect(chip).toContainText('1 of 2');
-      await expect(page.getByTestId('goal-controls')).toHaveCount(0);
-      const box = (await chip.boundingBox())!;
-      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-      expect(box.height).toBeLessThan(48);
-      await page.screenshot({ path: `${SHOTS}/${name}-row-folded.png` });
-    });
-
-    test('opened: goals in order with checklists, needs-you in the warning colour, totals, Edit goal', async ({
+    test('the row shows position and title, and does not collapse or overflow', async ({
       page,
     }) => {
-      await page.goto(chat('chat_goal_sequence'));
-      await page.getByTestId('goal-chip').click();
-      await expect(page.getByTestId('goal-list-goal')).toHaveCount(2);
-      const marks = page.locator('[data-testid="goal-controls"] [data-mark]');
-      await expect(marks).toHaveCount(5);
-      await expect(marks.nth(0)).toHaveAttribute('data-mark', 'done');
-      await expect(marks.nth(0).locator('.m')).toHaveText('✓');
-      await expect(marks.nth(1)).toHaveAttribute('data-mark', 'needs_you');
-      const warn = await marks.nth(1).evaluate((el) => getComputedStyle(el).color);
-      const ink = await marks.nth(2).evaluate((el) => getComputedStyle(el).color);
-      expect(warn).not.toBe(ink);
-      await expect(page.getByTestId('goal-banner-meta')).toContainText('1 check · Review');
-      await expect(page.getByTestId('goal-edit-link')).toBeVisible();
-      for (const el of await page.locator('[data-testid="goal-controls"] *').all()) {
-        const size = await el.evaluate((n) => parseFloat(getComputedStyle(n).fontSize));
-        expect(size).toBeGreaterThanOrEqual(14);
-      }
-      await page.screenshot({ path: `${SHOTS}/${name}-row-open.png` });
+      await page.goto(chat('chat_goal_ember'));
+      const row = page.getByTestId('goal-chip');
+      await expect(row).toContainText('3/4');
+      if (viewport.width > 600) await expect(row).toContainText('Android part done');
+      else await expect(row.locator('.goal-title')).toBeHidden();
+      await expect(page.getByTestId('goal-state')).toHaveCount(0);
+      const box = (await row.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.width).toBeGreaterThan(40);
+      expect(box.height).toBeLessThan(48);
+      await noOverflow(page);
+      await page.screenshot({ path: `${SHOTS}/${name}-row-working.png` });
     });
 
-    test('a long set opens in full: three goals, twelve items, none clipped', async ({ page }) => {
+    for (const [id, label] of [
+      ['chat_goal_ember_waiting', 'Waiting'],
+      ['chat_goal_ember_failed', 'Check failed'],
+      ['chat_goal_all', 'Complete'],
+      ['chat_goal_sequence', 'Needs you'],
+    ] as const) {
+      test(`state chip: ${label}`, async ({ page }) => {
+        await page.goto(chat(id));
+        await expect(page.getByTestId('goal-state')).toHaveText(label);
+        if (label === 'Needs you') await expect(page.getByTestId('waiting-on-you')).toHaveCount(0);
+        await noOverflow(page);
+        await page.screenshot({ path: `${SHOTS}/${name}-row-${label.replace(' ', '-')}.png` });
+      });
+    }
+
+    test('the panel: goals in order, the current checklist with notes, the last check, Open', async ({
+      page,
+    }) => {
+      await page.goto(chat('chat_goal_ember'));
+      await page.getByTestId('goal-chip').click();
+      await expect(page.getByTestId('goal-list-goal')).toHaveCount(4);
+      const marks = page.locator('[data-testid="goal-controls"] [data-mark]');
+      await expect(marks).toHaveCount(4);
+      await expect(marks.nth(0)).toHaveAttribute('data-mark', 'done');
+      await expect(page.getByTestId('goal-controls')).toContainText(
+        'Retry timer left in WidgetSync',
+      );
+      await expect(page.getByTestId('goal-last-check')).toContainText('Not complete');
+      await expect(
+        page.getByTestId('goal-last-check').getByTestId('goal-judge-open'),
+      ).toBeVisible();
+      await expect(page.getByTestId('goal-edit-link')).toBeInViewport();
+      await noOverflow(page);
+      await page.screenshot({ path: `${SHOTS}/${name}-panel.png` });
+    });
+
+    test('a long set opens in full, none clipped', async ({ page }) => {
       await page.goto(chat('chat_goal_long'));
       await page.getByTestId('goal-chip').click();
       await expect(page.getByTestId('goal-list-goal')).toHaveCount(3);
@@ -61,23 +83,17 @@ for (const [name, viewport] of [
         clientHeight: n.clientHeight,
       }));
       expect(scrollHeight).toBeLessThanOrEqual(clientHeight);
-      await expect(page.getByTestId('goal-edit-link')).toBeInViewport();
-      await page.screenshot({ path: `${SHOTS}/${name}-row-long.png` });
     });
 
-    test('a finished set is the same chip; clearing it removes the chip', async ({ page }) => {
+    test('clearing removes the row; a refused clear puts it back and says so', async ({ page }) => {
       await page.route('**/api/chats/*/goal', (r) =>
         r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }),
       );
-      await page.goto(chat('chat_goal_met'));
-      await expect(page.getByTestId('goal-chip')).toContainText('Met');
-      await page.screenshot({ path: `${SHOTS}/${name}-row-met.png` });
+      await page.goto(chat('chat_goal_all'));
       await page.getByTestId('goal-chip').click();
       await page.getByTestId('goal-clear-btn').click();
       await expect(page.getByTestId('goal-chip')).toHaveCount(0);
-    });
-
-    test('a refused clear puts the chip back and says so', async ({ page }) => {
+      await page.unroute('**/api/chats/*/goal');
       await page.route('**/api/chats/*/goal', (r) =>
         r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"nope"}' }),
       );
@@ -88,39 +104,42 @@ for (const [name, viewport] of [
       await expect(page.getByTestId('toast').first()).toBeVisible();
     });
 
-    test('Needs you lists one item per line and sits on the composer', async ({ page }) => {
-      await page.goto(chat('chat_goal_sequence'));
-      const bar = page.getByTestId('needs-you-bar');
-      await expect(bar.locator('li')).toHaveCount(6);
-      await expect(bar).toContainText('Goal: Cadence in-chat calls designed');
-      await expect(page.getByTestId('composer-input')).toHaveAttribute(
-        'placeholder',
-        'Answer, or say what to change',
+    test('timeline: start line, checks with their message, completion cards', async ({ page }) => {
+      await page.goto(chat('chat_goal_ember'));
+      await expect(page.getByTestId('goal-start')).toContainText('Goal 3 of 4');
+      const checks = page.getByTestId('goal-check');
+      await expect(checks).toHaveCount(3);
+      await expect(checks.nth(0)).toContainText('Not complete');
+      await expect(checks.nth(0)).toContainText('Widgets.kt is still one file');
+      await expect(checks.nth(1)).toContainText('Waiting');
+      await expect(checks.nth(2)).toContainText('Check failed');
+      await expect(checks.nth(2)).toContainText(
+        'The judge stopped before deciding. It runs again at the next stop.',
       );
-      const b = (await bar.boundingBox())!;
-      const c = (await page.getByTestId('composer-input').boundingBox())!;
-      expect(b.y + b.height).toBeLessThanOrEqual(c.y + 1);
-      await page.screenshot({ path: `${SHOTS}/${name}-needs-you.png` });
+      await expect(checks.nth(0).getByTestId('goal-judge-open')).toBeVisible();
+      const done = page.getByTestId('goal-complete');
+      await expect(done).toContainText('Goal 2 of 4 complete');
+      await expect(done.locator('li')).toHaveCount(3);
+      await noOverflow(page);
+      await page.screenshot({ path: `${SHOTS}/${name}-timeline.png` });
     });
 
-    test('timeline rows: started shows what the agent was told, checked shows the ask and answer', async ({
-      page,
-    }) => {
-      await page.goto(chat('chat_goal_sequence'));
-      const rows = page.locator('[data-line-type="goal"]');
-      await expect(rows).toHaveCount(2);
-      await expect(rows.nth(0)).toContainText('Goal started');
-      await rows.nth(0).locator('button.sl-main').click();
-      await expect(rows.nth(0).getByTestId('system-line-body')).toContainText(
-        'Your goal: Cadence in-chat calls designed',
-      );
-      await expect(rows.nth(1)).toContainText('Goal checked');
-      await expect(rows.nth(1)).toContainText('1 of 3 done');
-      await rows.nth(1).locator('button.sl-main').click();
-      const body = rows.nth(1).getByTestId('system-line-body');
-      await expect(body).toContainText('Did you review the Pad?');
-      await expect(body).toContainText('Not yet, answering now.');
-      await page.screenshot({ path: `${SHOTS}/${name}-timeline.png` });
+    test('a chat in the list shows its place in the set', async ({ page }) => {
+      test.skip(viewport.width < 600, 'the list is behind the menu on a phone');
+      await page.goto(chat('chat_goal_ember'));
+      const marker = page.getByTestId('goal-marker-chat_goal_ember');
+      await expect(marker).toBeAttached();
+      const content = await marker.evaluate((el) => getComputedStyle(el, '::after').content);
+      expect(content).toBe('"3/4"');
+      await noOverflow(page);
+    });
+
+    test('all goals complete: a card with the count and the time', async ({ page }) => {
+      await page.goto(chat('chat_goal_all'));
+      await expect(page.getByTestId('goal-complete')).toContainText('Goal 4 of 4 complete');
+      await expect(page.getByTestId('goal-all-complete')).toContainText('4 goals · 6 h 12 m');
+      await noOverflow(page);
+      await page.screenshot({ path: `${SHOTS}/${name}-all-complete.png` });
     });
   });
 }

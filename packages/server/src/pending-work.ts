@@ -3,7 +3,7 @@
 // place that decides a chat is "waiting" rather than finished, so the chat
 // lists, `patch_peek` and what archive reports cancelling cannot disagree.
 
-import { goalSetOpen, goalTitle, type ArchiveCancelled, type ChatInFlight } from '@patch/wire';
+import { goalSetOpen, type ArchiveCancelled, type ChatInFlight } from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 
 export function pendingWork(
@@ -15,9 +15,8 @@ export function pendingWork(
     goal:
       row.goalSet && goalSetOpen(row.goalSet)
         ? {
-            title: goalTitle(
-              row.goalSet.goals[Math.min(row.goalSet.current, row.goalSet.goals.length - 1)]!,
-            ),
+            title:
+              row.goalSet.goals[Math.min(row.goalSet.current, row.goalSet.goals.length - 1)]!.title,
             phase: row.goalSet.phase,
           }
         : null,

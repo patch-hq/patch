@@ -160,9 +160,9 @@ describe('text, time, model and prompt rows', () => {
 
   it('show a prompt with its state, clamped to two lines, and open the Prompts page on it', async () => {
     const r = await open('goals');
-    expect(textOf(get(r, 'prompt-goal.judge.core-state'))).toBe('Default');
-    expect(get(r, 'prompt-goal.judge.core-shown').props.numberOfLines).toBe(2);
-    await actAsync(() => get(r, 'prompt-goal.judge.core-open').props.onPress());
+    expect(textOf(get(r, 'prompt-goal.judge.guidance-state'))).toBe('Default');
+    expect(get(r, 'prompt-goal.judge.guidance-shown').props.numberOfLines).toBe(2);
+    await actAsync(() => get(r, 'prompt-goal.judge.guidance-open').props.onPress());
     expect(routerMock.push).toHaveBeenCalled();
   });
 });

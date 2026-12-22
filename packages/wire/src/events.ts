@@ -76,7 +76,7 @@ import {
   VoiceProfile,
 } from './voice-profiles.js';
 import { DEFAULT_MEETING_MODEL } from './meeting-prompts.js';
-import { DEFAULT_GOAL_MODEL, DEFAULT_GOAL_STRINGENCY } from './goal-prompt.js';
+import { DEFAULT_GOAL_MODEL } from './goal-prompt.js';
 import {
   DEFAULT_MEETING_RESEARCH_SECONDS,
   DEFAULT_MEETING_SETTINGS,
@@ -958,8 +958,7 @@ export const ChatMessageEvent = z
     /**
      * Present ONLY on a user-role turn the host fired because the chat's
      * goal runner started itself (spec/04 § Goals): `started` when a goal
-     * begins, `continue` after a ruling that is not met, `question` when the
-     * judge asks the agent something. Absent on records written before the field. The turn's `content` IS `reason`,
+     * begins, `continue` after a check that finds it not complete. Absent on records written before the field. The turn's `content` IS `reason`,
      * verbatim.
      */
     goalTrigger: z
@@ -2154,12 +2153,7 @@ export const ChatStateEvent = z
      * the Back state and the transcript divider. ABSENT ⇒ unchanged.
      */
     snoozeRecords: z.array(SnoozeRecord).optional(),
-    /**
-     * A snoozed chat that needs the user (a permission, a question, an error
-     * it has stopped retrying) is shown in the active list until that is dealt
-     * with, then drops back into its snooze (spec/04 § Snooze). The host
-     * derives it; surfaces read it. ABSENT ⇒ unchanged.
-     */
+    /** Sent by hosts from before snooze became a timer only; read by no one. */
     snoozeShown: z.boolean().optional(),
     /**
      * How far this host had applied the server's inbox (spec/01 § Host inbox) when it made this frame: the
@@ -2842,6 +2836,16 @@ export const PauseWhenQuietMinutes = z.union([
 ]);
 export type PauseWhenQuietMinutes = z.infer<typeof PauseWhenQuietMinutes>;
 
+/** The choices Settings offers for the needs-you reminder interval, in minutes; 0 is off. */
+export const NEEDS_YOU_REMINDER_CHOICES = [0, 10, 30, 60] as const;
+export const NeedsYouReminderMinutes = z.union([
+  z.literal(0),
+  z.literal(10),
+  z.literal(30),
+  z.literal(60),
+]);
+export type NeedsYouReminderMinutes = z.infer<typeof NeedsYouReminderMinutes>;
+
 /** When finished chats are sent to the Manager (spec/06 § Finished chats). */
 export const ManagerWake = z.enum(['off', 'each', 'batched']);
 export type ManagerWake = z.infer<typeof ManagerWake>;
@@ -2965,8 +2969,6 @@ export const SharedSettings = z
     watchCheckInMinutes: z.number().int().positive(),
     /** The model that judges every chat's goal, whichever provider the chat runs on. */
     goalModel: z.string().min(1),
-    /** How far the judge looks: 1 starts from the last message, 2 from the recent chat, 3 checks every resource. It verifies before ruling at every level. */
-    goalStringency: z.union([z.literal(1), z.literal(2), z.literal(3)]),
     /**
      * The account's IANA time zone (spec/01 § Settings): what every time an
      * agent or the voice is shown is told in, and what the rotation time and
@@ -3304,6 +3306,8 @@ export const SharedSettings = z
      * either side after which a call pauses. 0 is off.
      */
     pauseWhenQuietMinutes: PauseWhenQuietMinutes.default(0),
+    /** How often a chat that still needs the user is pushed to again, in minutes; 0 is off (spec/09 § Waiting on you). */
+    needsYouReminderMinutes: NeedsYouReminderMinutes.default(30),
     /** Call sound volume (spec/07 § Call sounds): 0 is silent, 100 the loudest. */
     callSoundVolume: z
       .number()
@@ -3453,7 +3457,6 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   meetingResearchSeconds: DEFAULT_MEETING_RESEARCH_SECONDS,
   watchCheckInMinutes: DEFAULT_WATCH_CHECK_IN_MINUTES,
   goalModel: DEFAULT_GOAL_MODEL,
-  goalStringency: DEFAULT_GOAL_STRINGENCY,
   timezone: '',
   addressWord: 'patch',
   reach: 'notify',
@@ -3518,6 +3521,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   agentsCanCall: true,
   agentCallAutoAnswer: false,
   pauseWhenQuietMinutes: 0,
+  needsYouReminderMinutes: 30,
   callSoundVolume: CALL_SOUND_VOLUME_DEFAULT,
   handsFreeFollowUpSeconds: 30,
 };
@@ -6036,8 +6040,6 @@ export const ChatSnoozeRequestEvent = z
     snoozedUntil: z.number().int().nullable(),
     /** The set this snooze belongs to (one id per user action); the host makes one if absent. */
     setId: z.string().min(1).optional(),
-    /** Until-complete only: wait for every chat of the set (a project snooze), not just this one. */
-    waitForSet: z.boolean().optional(),
   })
   .strict();
 export type ChatSnoozeRequestEvent = z.infer<typeof ChatSnoozeRequestEvent>;
@@ -6053,22 +6055,6 @@ export const ChatSnoozeBackClearRequestEvent = z
   })
   .strict();
 export type ChatSnoozeBackClearRequestEvent = z.infer<typeof ChatSnoozeBackClearRequestEvent>;
-
-/**
- * Surface → host: the user did what a `patch_ask_human` asked, or with
- * `rejected` declined it (spec/04 § Current status). The host clears the ask, tells the agent with a short user
- * turn ("Done: <task>") and puts the chat back into the snooze the ask woke it
- * from, if that has not run out. Refused when nothing is outstanding.
- */
-export const ChatAskDoneRequestEvent = z
-  .object({
-    type: z.literal('chat.ask_done_request'),
-    chatId: z.string().min(1),
-    /** The user is declining the task rather than reporting it done. */
-    rejected: z.boolean().optional(),
-  })
-  .strict();
-export type ChatAskDoneRequestEvent = z.infer<typeof ChatAskDoneRequestEvent>;
 
 /**
  * Server → host: the user is done with the chat's reports (spec/09 § `patch_report`, Done).
@@ -9566,7 +9552,7 @@ export const ChatSearchHit = z
     section: ChatSearchSection,
     pinned: z.boolean(),
     snoozedUntil: z.number().int().nullable(),
-    /** The snoozed chat needs the user, so it is listed as active (`section` is not `snoozed`). ABSENT ⇒ not shown. */
+    /** Sent by servers from before snooze became a timer only; read by no one. */
     snoozeShown: z.boolean().optional(),
     lastUpdated: z.number().int(),
     /**
@@ -11397,7 +11383,6 @@ export const WireEvent = z.discriminatedUnion('type', [
   ManagerFinishedResultEvent,
   ChatSnoozeRequestEvent,
   ChatSnoozeBackClearRequestEvent,
-  ChatAskDoneRequestEvent,
   ChatReportSeenRequestEvent,
   ReportsStateEvent,
   ChatHideRequestEvent,
@@ -11753,7 +11738,6 @@ export const EVENT_SCHEMAS = {
   'manager.finished_result': ManagerFinishedResultEvent,
   'chat.snooze_request': ChatSnoozeRequestEvent,
   'chat.snooze_back_clear_request': ChatSnoozeBackClearRequestEvent,
-  'chat.ask_done_request': ChatAskDoneRequestEvent,
   'chat.report_seen_request': ChatReportSeenRequestEvent,
   'reports.state': ReportsStateEvent,
   'chat.hide_request': ChatHideRequestEvent,

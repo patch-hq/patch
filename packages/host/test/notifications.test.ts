@@ -135,66 +135,6 @@ describe('UDS /internal/notify', () => {
     }
   });
 
-  it('tells a snoozed caller chat it is snoozed, and still delivers', async () => {
-    const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.snooze.set(chatId, Date.now() + 3_600_000);
-    const app = await buildControl(
-      testControlDeps({
-        localKey: LOCAL_KEY,
-        daemon,
-        jobs,
-        emitWire: (e) => upstream.push(e),
-      }),
-    );
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: AUTH,
-        payload: { message: 'log in', priority: 'normal', callerChatId: chatId },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ ok: true, snoozed: true });
-      expect(upstream.some((e) => e.type === 'notify' && e.chatId === chatId)).toBe(true);
-    } finally {
-      await app.close();
-    }
-  });
-
-  it('an urgent notify reports into a snoozed chat and keeps the snooze', async () => {
-    const { daemon, jobs, folder, upstream } = setup();
-    const chatId = await daemon.spawner.spawn({ folder });
-    await daemon.snooze.set(chatId, Date.now() + 3_600_000);
-    const app = await buildControl(
-      testControlDeps({
-        localKey: LOCAL_KEY,
-        daemon,
-        jobs,
-        emitWire: (e) => upstream.push(e),
-      }),
-    );
-    try {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/internal/notify',
-        headers: AUTH,
-        payload: { message: 'disk full', priority: 'urgent', callerChatId: chatId },
-      });
-      expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ ok: true, snoozed: true });
-      expect(daemon.chatState.get(chatId)?.snoozedUntil).not.toBeNull();
-      expect(daemon.chatState.get(chatId)?.declaredStatus).toMatchObject({
-        kind: 'report',
-        text: 'disk full',
-      });
-      expect(daemon.stateEvent.build(chatId)?.snoozeShown).toBe(true);
-      expect(upstream.some((e) => e.type === 'notify' && e.chatId === chatId)).toBe(true);
-    } finally {
-      await app.close();
-    }
-  });
-
   it('returns 404 for unknown caller', async () => {
     const { daemon, jobs } = setup();
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));

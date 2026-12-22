@@ -11,6 +11,7 @@ import { Dialog } from '../ui/Dialog';
 import { SheetHeader } from '../ui/SheetHeader';
 import { folderRoute } from '../../lib/filesRoutes';
 import { goHome } from '../../lib/goBack';
+import { GoalHeaderButton } from '../goal/GoalHeaderButton';
 import { deriveChatTitle } from '../../lib/labels';
 
 /** The chat screen's top bar: back, folder · host crumb over the title, find and the actions menu; plus the full-title modal. */
@@ -77,6 +78,7 @@ export function ChatHeader({
             {title}
           </Text>
         </Pressable>
+        <GoalHeaderButton row={row} />
         {chatId === SPECIAL_THREAD_IDS.manager ? (
           <Pressable
             testID="manager-settings"

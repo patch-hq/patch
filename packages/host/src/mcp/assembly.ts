@@ -7,6 +7,7 @@ import { registerScreens } from './screens.js';
 import { registerWatches } from './watches.js';
 import { registerWebhooks } from './webhooks.js';
 import { registerGoals } from './goals.js';
+import { registerJudge } from './judge.js';
 import { registerBackground } from './background.js';
 import { registerBrowser } from './browser.js';
 import { registerScreen } from './screen.js';
@@ -50,6 +51,11 @@ export interface PatchToolsServerOptions {
   browserTabsOpen?: boolean;
   /** Tools not offered to this chat (`--omit-tools=a,b`): Patch's versions of tools the provider keeps natively. */
   omitTools?: readonly string[];
+  /**
+   * `judge`: only a goal's judge tools, for a judge chat. `catalogue`: every tool including the
+   * judge's, for the list of tool prompts. Absent: every tool a chat has.
+   */
+  toolset?: 'judge' | 'catalogue';
 }
 
 /** Each Patch tool's built-in description, by tool name — what an edit replaces. */
@@ -58,6 +64,7 @@ export function patchToolDescriptions(): Record<string, string> {
     hostSocketPath: '/dev/null',
     chatId: 'defaults',
     localKey: 'defaults',
+    toolset: 'catalogue',
   });
   const registered = (
     server as unknown as { _registeredTools: Record<string, { description?: string }> }
@@ -96,7 +103,7 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     enableScreenTools: () => enableToolset('screen'),
   };
   // The order is the order of `tools/list`.
-  for (const register of [
+  const ordinary = [
     registerCrossChat,
     registerSpawn,
     registerTimers,
@@ -116,9 +123,14 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
     registerExperimental,
     registerManager,
     registerVoice,
-  ]) {
-    register(ctx);
-  }
+  ];
+  const registers =
+    opts.toolset === 'judge'
+      ? [registerJudge]
+      : opts.toolset === 'catalogue'
+        ? [...ordinary, registerJudge]
+        : ordinary;
+  for (const register of registers) register(ctx);
   if (opts.browserTabsOpen) enableBrowserTools();
   return server;
 }

@@ -89,11 +89,9 @@ export function createChatCommands(
       reminder: string | null,
       every: Parameters<Daemon['lifecycle']['setReminder']>[2],
     ) => daemon.lifecycle.setReminder(target(id), reminder, every),
-    askDone: (id: string, rejected: boolean) =>
-      daemon.lifecycle.resolveAsk(target(id), 'user', rejected),
     reportSeen: (id: string) => daemon.lifecycle.reportSeen(target(id)),
 
-    snooze: (id: string, until: number | null, opts?: { setId?: string; waitForSet?: boolean }) =>
+    snooze: (id: string, until: number | null, opts?: { setId?: string }) =>
       daemon.snooze.set(target(id), until, opts),
     clearSnoozeBack: (id: string) => daemon.snooze.clearBack(target(id)),
 
@@ -145,13 +143,9 @@ export const chatFrames = {
   'chat.delete_request': (c, e) => c.remove(e.chatId, e.deleted),
   'chat.rename_request': (c, e) => c.rename(e.chatId, e.name),
   'chat.reminder_request': (c, e) => c.reminder(e.chatId, e.reminder, e.every ?? null),
-  'chat.ask_done_request': (c, e) => c.askDone(e.chatId, e.rejected === true),
   'chat.report_seen_request': (c, e) => c.reportSeen(e.chatId),
   'chat.snooze_request': (c, e) =>
-    c.snooze(e.chatId, e.snoozedUntil, {
-      ...(e.setId !== undefined ? { setId: e.setId } : {}),
-      ...(e.waitForSet === true ? { waitForSet: true } : {}),
-    }),
+    c.snooze(e.chatId, e.snoozedUntil, e.setId !== undefined ? { setId: e.setId } : {}),
   'chat.snooze_back_clear_request': (c, e) => c.clearSnoozeBack(e.chatId),
   'chat.goal_request': (c, e) => c.goal(e.chatId, e.goals),
   'chat.todos_request': (c, e) => c.todos(e.chatId, e.todos),
@@ -164,7 +158,6 @@ export const chatFrames = {
         ? null
         : {
             message: e.loop.message,
-            ownedByGoal: false,
             ...(e.loop.every !== undefined ? { every: e.loop.every } : {}),
             ...(e.loop.at !== undefined ? { at: e.loop.at } : {}),
             ...(e.loop.in !== undefined ? { in: e.loop.in } : {}),

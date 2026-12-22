@@ -407,25 +407,16 @@ describe('Settings has no host switcher (spec/01 § Settings: shared settings be
 });
 
 describe('Settings → Goals (account-wide)', () => {
-  it('links the judge instructions and the extra guidance to their entries in Prompts', async () => {
+  it('links the judge instructions to their entry in Prompts, and offers nothing else to edit', async () => {
     vi.stubGlobal('fetch', makeFetch());
     renderSettings('/settings/goals');
-    expect((await screen.findByTestId('prompt-goal.judge.core-open')).getAttribute('href')).toBe(
-      '/app/settings/prompts?prompt=goal.judge.core',
-    );
+    expect(
+      (await screen.findByTestId('prompt-goal.judge.guidance-open')).getAttribute('href'),
+    ).toBe('/app/settings/prompts?prompt=goal.judge.guidance');
+    expect(screen.queryByTestId('prompt-goal.judge.core-open')).toBeNull();
     expect(screen.getByTestId('prompt-goal.judge.guidance-shown').textContent).toBe('None');
     expect(screen.getByTestId('prompt-goal.judge.guidance-state').textContent).toBe('Default');
     expect(screen.queryByTestId('prompt-goal.judge.guidance-edit')).toBeNull();
-  });
-
-  it('shows the stringency as 2 by default and writes the one picked', async () => {
-    const server = preferencesServer(() => ({ ...requirePreferences() }));
-    vi.stubGlobal('fetch', makeFetch({}, server.handler));
-    renderSettings('/settings/goals');
-    await screen.findByTestId('goal-stringency');
-    expect(screen.getByTestId('goal-stringency-2')).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByTestId('goal-stringency-3'));
-    await waitFor(() => expect(server.writes).toEqual([{ goalStringency: 3 }]));
   });
 
   it('shows Sonnet 5.5 as the judge model, kept as an option', async () => {

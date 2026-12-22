@@ -7,6 +7,12 @@ import type { DecisionRecord } from '@patch/wire';
 import { ContextDisclosure } from '../../ContextDisclosure';
 import { fonts, radii, space, textMin, useTheme } from '../../../lib/theme';
 
+const KIND_LABEL: Record<DecisionRecord['kind'], string> = {
+  answer: 'Answer',
+  decision: 'Decision',
+  ticked: 'Ticked',
+};
+
 export function DecisionRecordCard({
   record,
   turnText,
@@ -40,7 +46,7 @@ export function DecisionRecordCard({
           testID="decision-record-kind"
           style={{ color: colors.permission, fontSize: textMin, fontFamily: fonts.bodyBold }}
         >
-          {record.kind === 'answer' ? 'Answer' : 'Decision'}
+          {KIND_LABEL[record.kind]}
         </Text>
         {'  '}
         <Text testID="decision-record-title" style={{ fontFamily: fonts.bodyBold }}>

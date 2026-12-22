@@ -121,7 +121,6 @@ export async function handleSpawnRequest(
           daemon.wakes.schedule(spawnedChatId, {
             message: event.loop.message,
             every: event.loop.every,
-            ownedByGoal: false,
           });
         } catch (err) {
           logger.error({ op, chatId: spawnedChatId, err }, 'chat.spawn_request: loop failed');

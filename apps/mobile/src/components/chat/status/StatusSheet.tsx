@@ -14,7 +14,6 @@ import type { StatusItem } from './types';
 import { useNow } from '@patch/client';
 
 const TITLE: Record<string, string> = {
-  goal: 'Goal',
   tasks: 'Tasks',
   reminder: 'Reminder',
   wake: 'Wake',

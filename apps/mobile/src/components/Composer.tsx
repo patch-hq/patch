@@ -31,13 +31,7 @@ import { startDictationMode } from '../lib/dictationMode';
 import { joinQuotes } from '../lib/composerQuotes';
 import { deriveChatTitle } from '../lib/labels';
 import { space, useTheme } from '../lib/theme';
-import {
-  isRunning,
-  useChatStore,
-  useLinkDown,
-  isAskOutstanding,
-  useExperimental,
-} from '@patch/client';
+import { isRunning, useChatStore, useLinkDown, useExperimental } from '@patch/client';
 
 export type { NewChatSetup } from './composer/useChatSettings';
 
@@ -216,7 +210,9 @@ export function Composer({
         editing={editing}
         autoFocus={autoFocus ?? isNewChatDraft}
         resolving={send.resolving}
-        placeholder={isAskOutstanding(row) ? 'Answer, or say what to change' : 'Message'}
+        placeholder={
+          (row?.decisions?.length ?? 0) > 0 ? 'Answer, or say what to change' : 'Message'
+        }
         hostDisabled={link.hostDisabled}
         hostDisabledReason={link.hostReason}
         dictationOn={dictationOn}

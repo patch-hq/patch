@@ -3,7 +3,6 @@ import type { AgentEntry } from '@patch/wire';
 import { Composer } from '../Composer';
 import { AgentRow } from './AgentRow';
 import { DecisionCards } from './DecisionCards';
-import { NeedsYouCard } from './NeedsYouCard';
 import { SubscriptionAskCards } from './SubscriptionAskCard';
 
 export function ComposerArea({
@@ -17,7 +16,6 @@ export function ComposerArea({
 }): React.ReactElement {
   return (
     <>
-      <NeedsYouCard chatId={chatId} />
       <DecisionCards chatId={chatId} />
       <SubscriptionAskCards chatId={chatId} />
       <AgentRow agents={agents} />

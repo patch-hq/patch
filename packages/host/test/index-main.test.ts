@@ -4475,7 +4475,7 @@ describe('handleServerEvent', () => {
       sender,
       silent,
     );
-    expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.text).toBe('tests pass');
+    expect(daemon.chatState.get(chatId)?.goalSet?.goals[0]?.title).toBe('tests pass');
   });
 
   it('a chat command for a chat this host does not have answers chat_not_found', async () => {
@@ -4570,7 +4570,6 @@ describe('handleServerEvent', () => {
     expect(spy).toHaveBeenCalledWith(chatId, {
       message: 'check on the build',
       every: '5m',
-      ownedByGoal: false,
     });
     expect(daemon.wake.peek(chatId)?.every).toBe(5 * 60_000);
     expect(sent).toHaveLength(0);
@@ -4639,14 +4638,14 @@ describe('handleServerEvent', () => {
         hostId: 'd1',
         folder,
         chatId: 'chat-goal-1',
-        goals: goalSetOf([{ text: 'Clear the backlog' }], { strictness: 'review' }),
+        goals: goalSetOf([{ text: 'Clear the backlog' }]),
       },
       daemon,
       sender,
       silent,
     );
     expect(sent).toHaveLength(0);
-    expect(daemon.chatState.get('chat-goal-1')?.goalSet?.goals[0]?.text).toBe('Clear the backlog');
+    expect(daemon.chatState.get('chat-goal-1')?.goalSet?.goals[0]?.title).toBe('Clear the backlog');
   });
 
   it('chat.spawn_request with no goal leaves the new chat without one', async () => {

@@ -8,7 +8,6 @@ const emitted: string[] = [];
 function make(
   over: Partial<{
     watches: number;
-    unownedWatches: number;
     wake: Partial<WakeRecord> | null;
     delegates: boolean;
     activity: 'idle' | 'running';
@@ -20,7 +19,6 @@ function make(
 ) {
   const o = {
     watches: 0,
-    unownedWatches: 0,
     wake: null,
     delegates: false,
     activity: 'idle',
@@ -30,9 +28,9 @@ function make(
     permission: false,
     ...over,
   };
-  const open = { outcome: null } as unknown as StoredGoalSet;
+  const open = { endedAt: undefined } as unknown as StoredGoalSet;
   const host = {
-    watch: { count: () => o.watches + o.unownedWatches, countOwned: () => o.watches },
+    watch: { count: () => o.watches },
     wake: { peek: () => o.wake as WakeRecord | null },
     delegates: { running: () => (o.delegates ? [{}] : []) },
     sessionTurns: { owes: () => o.sessionOwes },
@@ -46,27 +44,14 @@ function make(
 }
 
 describe('PendingWork', () => {
-  it('a delegate, a watch or a wake that belongs to the goal keeps the goal waiting; one that does not, does not', () => {
-    expect(make({ watches: 1 }).awaitingOutside('c')).toBe(true);
-    expect(make({ delegates: true }).awaitingOutside('c')).toBe(true);
-    expect(make({ wake: { fireAt: 1 } }).awaitingOutside('c')).toBe(true);
-    expect(make({ wake: { fireAt: 1, every: 60_000 } }).awaitingOutside('c')).toBe(true);
-    expect(make({ wake: { fireAt: 1, ownedByGoal: true } }).awaitingOutside('c')).toBe(true);
-    expect(make({ unownedWatches: 1 }).awaitingOutside('c')).toBe(false);
-    expect(make({ wake: { fireAt: 1, ownedByGoal: false } }).awaitingOutside('c')).toBe(false);
-    expect(
-      make({ wake: { fireAt: 1, every: 60_000, ownedByGoal: false } }).awaitingOutside('c'),
-    ).toBe(false);
-  });
-
   it('a looping wake still counts as scheduled work that keeps a chat loaded', () => {
     expect(make({ wake: { fireAt: 1, every: 60_000 } }).hasScheduledWork('c')).toBe(true);
     expect(make().hasScheduledWork('c')).toBe(false);
   });
 
-  describe('stopped', () => {
+  describe('atRest', () => {
     it('is true when nothing at all is going on', () => {
-      expect(make().stopped('c')).toBe(true);
+      expect(make().atRest('c')).toBe(true);
     });
 
     it.each([
@@ -75,53 +60,30 @@ describe('PendingWork', () => {
       ['a message the agent still owes', { sessionOwes: true }],
       ['a permission waiting', { permission: true }],
       ['a delegate running', { delegates: true }],
-      ['a watch of the goal', { watches: 1 }],
-      ['a wake of the goal', { wake: { fireAt: 1 } }],
     ])('is false for %s, on its own', (_what, over) => {
-      expect(make(over).stopped('c')).toBe(false);
+      expect(make(over).atRest('c')).toBe(false);
     });
 
-    it('is true with only an unowned watch or wake', () => {
-      expect(make({ unownedWatches: 1 }).stopped('c')).toBe(true);
-      expect(make({ wake: { fireAt: 1, ownedByGoal: false } }).stopped('c')).toBe(true);
+    it('is true with a watch or a wake waiting: a goal is checked while they wait', () => {
+      expect(make({ watches: 1 }).atRest('c')).toBe(true);
+      expect(make({ wake: { fireAt: 1 } }).atRest('c')).toBe(true);
     });
 
     it('is false while the server queue holds work, until it says otherwise', () => {
       const work = make();
       work.setQueueHeld([{ chatId: 'c', held: true }], false);
-      expect(work.stopped('c')).toBe(false);
+      expect(work.atRest('c')).toBe(false);
       work.setQueueHeld([{ chatId: 'c', held: false }], false);
-      expect(work.stopped('c')).toBe(true);
+      expect(work.atRest('c')).toBe(true);
     });
   });
 
-  it('a snooze until done is held by anything that stops the chat being at rest, a goal, or a one-shot wake', () => {
-    for (const over of [
-      { activity: 'running' as const },
-      { turnRunning: true },
-      { goal: true },
-      { delegates: true },
-      { wake: { fireAt: 1 } },
-    ]) {
-      expect(make(over).holds('c'), JSON.stringify(over)).toBe(true);
-    }
-  });
-
-  it('nothing holds it, nor a watch alone, nor a looping wake alone', () => {
-    expect(make().holds('c')).toBe(false);
-    expect(make({ unownedWatches: 1 }).holds('c')).toBe(false);
-    expect(make({ wake: { fireAt: 1, every: 60_000, ownedByGoal: false } }).holds('c')).toBe(false);
-  });
-
-  it('work the server queue holds, or a message sent back and not yet answered, holds it until the server says otherwise', () => {
+  it('work the server queue holds, or a message sent back and not yet answered, is released when the server says otherwise', () => {
     const work = make();
     emitted.length = 0;
     work.holdQueue('c');
-    expect(work.holds('c')).toBe(true);
     work.setQueueHeld([{ chatId: 'c', held: true }], false);
-    expect(work.holds('c')).toBe(true);
     work.setQueueHeld([{ chatId: 'c', held: false }], false);
-    expect(work.holds('c')).toBe(false);
     expect(emitted).toEqual(['c']);
   });
 

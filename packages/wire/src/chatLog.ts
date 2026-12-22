@@ -267,7 +267,6 @@ export const HOST_INBOX_EVENT_TYPES: ReadonlySet<string> = new Set([
   'chat.snooze_back_clear_request',
   'chat.pin_request',
   'chat.hide_request',
-  'chat.ask_done_request',
   'chat.report_seen_request',
   'chat.settings',
   'chat.model_request',

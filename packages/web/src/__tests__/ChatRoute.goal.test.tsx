@@ -79,11 +79,9 @@ function typeAndSend(text: string): void {
 
 const SEQUENCE = (): GoalSetView => ({
   ...goalSetOf('Cadence designed', {
-    phase: 'needs_you',
-    checks: 1,
     items: [
       ['Pad published', 'done'],
-      ['My answers', 'needs_you'],
+      ['My answers', 'open'],
       ['I approve', 'open'],
     ],
   }),
@@ -91,7 +89,7 @@ const SEQUENCE = (): GoalSetView => ({
     ...goalSetOf('Cadence designed', {
       items: [
         ['Pad published', 'done'],
-        ['My answers', 'needs_you'],
+        ['My answers', 'open'],
         ['I approve', 'open'],
       ],
     }).goals,
@@ -123,22 +121,27 @@ describe('ChatRoute — goals', () => {
       expect(screen.queryByTestId('goal-chip')).not.toBeInTheDocument();
     });
 
+    it('working has no state chip: the goal is just there', () => {
+      seed(goalSetOf('Ship the release'));
+      renderChat();
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Ship the release');
+      expect(screen.queryByTestId('goal-state')).not.toBeInTheDocument();
+    });
+
     it.each([
-      ['working', 'Working'],
-      ['needs_you', 'Needs you'],
       ['waiting', 'Waiting'],
-      ['paused', 'Paused'],
-      ['met', 'Met'],
-      ['impossible', 'Impossible'],
+      ['check_failed', 'Check failed'],
+      ['complete', 'Complete'],
     ] as const)('says %s on its chip', (phase, label) => {
       seed(goalSetOf('Ship the release', { phase }));
       renderChat();
-      expect(screen.getByTestId('goal-chip')).toHaveTextContent(label);
+      expect(screen.getByTestId('goal-state')).toHaveTextContent(label);
     });
 
     it('folded, names the goal being worked on', () => {
       seed(SEQUENCE());
       renderChat();
+      expect(screen.getByTestId('goal-chip')).toHaveTextContent('1/2');
       expect(screen.getByTestId('goal-chip')).toHaveTextContent('Cadence designed');
       expect(screen.queryByTestId('goal-controls')).not.toBeInTheDocument();
     });
@@ -147,10 +150,10 @@ describe('ChatRoute — goals', () => {
       seed(goalSetOf('Ship the release'));
       renderChat();
       openChip();
-      expect(screen.getByTestId('goal-banner-meta')).not.toHaveTextContent('of 1');
+      expect(screen.getByTestId('goal-chip')).not.toHaveTextContent('1/1');
     });
 
-    it('opens to the goals in order with their checklists, then the totals and Edit goal', () => {
+    it('opens to the goals in order with their checklists, then Edit', () => {
       seed(SEQUENCE());
       renderChat();
       openChip();
@@ -161,33 +164,14 @@ describe('ChatRoute — goals', () => {
       const marks = within(screen.getByTestId('goal-controls'))
         .getAllByText(/Pad published|My answers|I approve/)
         .map((el) => el.closest('li')!.getAttribute('data-mark'));
-      expect(marks).toEqual(['done', 'needs_you', 'open']);
-      expect(screen.getByTestId('goal-banner-meta')).toHaveTextContent('1 check · Review · 1 of 2');
+      expect(marks).toEqual(['done', 'open', 'open']);
       expect(screen.getByTestId('goal-edit-link')).toBeInTheDocument();
     });
 
     it('a finished set is the same chip, with its outcome', () => {
-      seed(goalSetOf('Ship the release', { phase: 'met', endedAt: 61_000 }));
+      seed(goalSetOf('Ship the release', { phase: 'complete', endedAt: 61_000 }));
       renderChat();
-      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Met');
-    });
-
-    it('an archived chat’s open goal is Paused, and says why', () => {
-      seed(goalSetOf('Ship the release', { phase: 'needs_you' }), { status: 'archived' });
-      renderChat();
-      expect(screen.getByTestId('goal-chip')).toHaveTextContent('Paused');
-      expect(screen.getByTestId('goal-chip')).not.toHaveTextContent('Needs you');
-      openChip();
-      expect(screen.getByTestId('goal-banner-note')).toHaveTextContent('archived');
-    });
-
-    it('a goal paused because the person stopped the chat says so', () => {
-      seed(goalSetOf('Ship the release', { phase: 'paused' }));
-      renderChat();
-      openChip();
-      expect(screen.getByTestId('goal-banner-note')).toHaveTextContent(
-        'Paused because you stopped the chat',
-      );
+      expect(screen.getByTestId('goal-state')).toHaveTextContent('Complete');
     });
 
     it('Clear goal clears it at once, and puts it back if the host refuses', async () => {
@@ -217,7 +201,7 @@ describe('ChatRoute — goals', () => {
         expect(api.setGoal).toHaveBeenCalledWith(
           'c1',
           expect.objectContaining({
-            goals: [expect.objectContaining({ id: 'g1', text: 'Ship the release by Monday' })],
+            goals: [expect.objectContaining({ id: 'g1', title: 'Ship the release by Monday' })],
           }),
         ),
       );
@@ -263,7 +247,7 @@ describe('ChatRoute — goals', () => {
         expect(api.setGoal).toHaveBeenCalledWith(
           'c1',
           expect.objectContaining({
-            goals: [expect.objectContaining({ text: 'Ship the release by Friday' })],
+            goals: [expect.objectContaining({ title: 'Ship the release by Friday' })],
           }),
         ),
       );
@@ -318,26 +302,6 @@ describe('ChatRoute — goals', () => {
       statusItems: ['Video or audio?', 'Cloud or self-hosted?'],
     };
 
-    it('lists each item on its own line and asks for a reply in the composer', () => {
-      seed(SEQUENCE(), asking);
-      renderChat();
-      const items = within(screen.getByTestId('needs-you-bar')).getAllByRole('listitem');
-      expect(items.map((li) => li.textContent)).toEqual([
-        expect.stringContaining('Video or audio?'),
-        expect.stringContaining('Cloud or self-hosted?'),
-      ]);
-      expect(screen.getByTestId('composer-input')).toHaveAttribute(
-        'placeholder',
-        'Answer, or say what to change',
-      );
-    });
-
-    it('names the goal that needs the user', () => {
-      seed(SEQUENCE(), asking);
-      renderChat();
-      expect(screen.getByTestId('needs-you-bar')).toHaveTextContent('Goal: Cadence designed');
-    });
-
     it('typing a reply is an ordinary turn', async () => {
       seed(SEQUENCE(), asking);
       const ws = { send: vi.fn(), requestHistory: vi.fn() };
@@ -350,13 +314,6 @@ describe('ChatRoute — goals', () => {
           ),
         ).toBe(true),
       );
-    });
-
-    it('an ask with no items shows its summary as the one line', () => {
-      seed(null, { ...asking, statusItems: undefined, statusSummary: 'Plug it in' });
-      renderChat();
-      expect(within(screen.getByTestId('needs-you-bar')).getAllByRole('listitem')).toHaveLength(1);
-      expect(screen.getByTestId('needs-you-bar')).toHaveTextContent('Plug it in');
     });
   });
 });

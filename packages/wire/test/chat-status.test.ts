@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { GoalPhase, GoalSetView } from '../src/goals.js';
+import { goalStateChip, type GoalPhase, type GoalSetView } from '../src/goals.js';
 import {
   describeChatStatus,
-  goalStateWord,
   type ArtifactRef,
   liveItemOf,
   liveKindCount,
@@ -13,31 +12,9 @@ import {
 
 const NOW = Date.UTC(2026, 11, 11, 12, 0);
 
-const goalSet = (
-  titles: string[],
-  over: { phase?: GoalPhase; current?: number } = {},
-): GoalSetView => ({
-  goals: titles.map((text, i) => ({
-    id: `g${i}`,
-    kind: 'prose',
-    text,
-    title: null,
-    items: [],
-    outcome: null,
-  })),
-  strictness: 'review',
-  checkInEvery: null,
-  remindEvery: null,
-  current: over.current ?? 0,
-  phase: over.phase ?? 'working',
-  checks: 0,
-  startedAt: NOW,
-});
-
 const base: ChatStatusInput = {
   status: 'active',
   snoozedUntil: null,
-  goalSet: null,
   todos: [],
   reminder: null,
   pendingWake: null,
@@ -45,6 +22,22 @@ const base: ChatStatusInput = {
   running: [],
   artifacts: [],
 };
+
+const goalSet = (titles: string[], over: Partial<GoalSetView> = {}): GoalSetView => ({
+  goals: titles.map((title, i) => ({
+    id: `g${i}`,
+    title,
+    instructions: '',
+    items: [],
+    judgeChatId: null,
+    complete: false,
+  })),
+  current: 0,
+  phase: 'working',
+  lastCheck: null,
+  startedAt: 1,
+  ...over,
+});
 
 const describe_ = (over: Partial<ChatStatusInput> = {}) =>
   describeChatStatus({ ...base, ...over }, NOW);
@@ -124,9 +117,8 @@ describe('describeChatStatus', () => {
     expect(e[0]!.warn).toBe(true);
   });
 
-  it('warns on a goal that is paused or needs the person', () => {
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'paused' }) }).goal!.warn).toBe(true);
-    expect(describe_({ goalSet: goalSet(['g'], { phase: 'needs_you' }) }).goal!.warn).toBe(true);
+  it('warns on a goal whose check failed', () => {
+    expect(describe_({ goalSet: goalSet(['g'], { phase: 'check_failed' }) }).goal!.warn).toBe(true);
     expect(describe_({ goalSet: goalSet(['g'], { phase: 'waiting' }) }).goal!.warn).toBe(false);
   });
 
@@ -285,26 +277,20 @@ describe('items', () => {
   });
 });
 
-describe('goalStateWord', () => {
-  const word = (phase: GoalPhase, status: 'active' | 'archived' = 'active') =>
-    goalStateWord({ status, goalSet: goalSet(['g'], { phase }) });
+describe('goalStateChip', () => {
+  const chip = (phase: GoalPhase, needsYou = false) => goalStateChip({ phase }, needsYou);
 
-  it('is the set phase', () => {
-    expect(word('working')).toBe('Working');
-    expect(word('needs_you')).toBe('Needs you');
-    expect(word('waiting')).toBe('Waiting');
-    expect(word('paused')).toBe('Paused');
-    expect(word('met')).toBe('Met');
-    expect(word('impossible')).toBe('Impossible');
+  it('has none while the goal is simply being worked on', () => {
+    expect(chip('working')).toBeNull();
   });
-  it('is Paused when archived while the goal is open', () => {
-    expect(word('needs_you', 'archived')).toBe('Paused');
-    expect(word('waiting', 'archived')).toBe('Paused');
+  it('names a goal that is waiting, failed its check or is complete', () => {
+    expect(chip('waiting')).toEqual({ label: 'Waiting', tone: 'wait' });
+    expect(chip('check_failed')).toEqual({ label: 'Check failed', tone: 'bad' });
+    expect(chip('complete')).toEqual({ label: 'Complete', tone: 'ok' });
   });
-  it('keeps a finished goal’s outcome when archived', () => {
-    expect(word('met', 'archived')).toBe('Met');
-  });
-  it('refuses a chat with no goal', () => {
-    expect(() => goalStateWord({ status: 'active', goalSet: null })).toThrow();
+  it('says Needs you over a wait or a failure, but not over complete', () => {
+    expect(chip('working', true)).toEqual({ label: 'Needs you', tone: 'you' });
+    expect(chip('check_failed', true)!.label).toBe('Needs you');
+    expect(chip('complete', true)!.label).toBe('Complete');
   });
 });

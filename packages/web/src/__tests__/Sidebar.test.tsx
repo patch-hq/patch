@@ -462,7 +462,7 @@ describe('Sidebar', () => {
     expect(text!.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('goal marker is working while a goal is active, met once it finishes, absent when impossible', () => {
+  it('goal marker is working while a goal is active, met once it finishes', () => {
     const base = {
       hostId: 'd1',
       permissionMode: 'bypassPermissions' as const,
@@ -477,19 +477,12 @@ describe('Sidebar', () => {
     };
     useChatStore.getState().hydrate([
       { ...base, chatId: 'c-work', name: 'a', goalSet: goalSetOf('Ship it') },
-      { ...base, chatId: 'c-met', name: 'b', goalSet: goalSetOf('Ship it', { phase: 'met' }) },
-      {
-        ...base,
-        chatId: 'c-imp',
-        name: 'c',
-        goalSet: goalSetOf('Ship it', { phase: 'impossible' }),
-      },
+      { ...base, chatId: 'c-met', name: 'b', goalSet: goalSetOf('Ship it', { phase: 'complete' }) },
     ]);
     renderInRouter();
     expect(screen.getByTestId('goal-marker-c-work')).toHaveAttribute('data-goal-state', 'working');
     expect(screen.getByTestId('goal-marker-c-met')).toHaveAttribute('data-goal-state', 'met');
     expect(screen.getByTestId('goal-marker-c-met')).toHaveClass('is-met');
-    expect(screen.queryByTestId('goal-marker-c-imp')).not.toBeInTheDocument();
   });
 
   // spec/14 § Manager — a voice note and a call as icon-only buttons with
@@ -1297,31 +1290,11 @@ describe('Sidebar', () => {
     const setIds = snoozeSpy.mock.calls.map((c) => c[2]);
     expect(setIds[0]).toEqual(expect.any(String));
     expect(new Set(setIds).size).toBe(1);
-    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0], false, expect.anything());
-    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0], false, expect.anything());
-    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0], false, expect.anything());
+    expect(snoozeSpy).toHaveBeenCalledWith('s1', expected, setIds[0], expect.anything());
+    expect(snoozeSpy).toHaveBeenCalledWith('s2', expected, setIds[0], expect.anything());
+    expect(snoozeSpy).toHaveBeenCalledWith('s3', expected, setIds[0], expect.anything());
     expect(snoozeSpy.mock.calls.map((c) => c[0])).not.toContain(SPECIAL_THREAD_IDS.manager);
     vi.useRealTimers();
-  });
-
-  it('a project with one running chat offers Until complete, sent busy chat first with waitForSet', async () => {
-    useChatStore.getState().hydrate([
-      rowFixture({ chatId: 'u1', folder: '/home/tom/projects/untilc', lastUpdated: 2 }),
-      rowFixture({
-        chatId: 'u2',
-        folder: '/home/tom/projects/untilc',
-        chatStatus: { state: 'running', since: 0 },
-        lastUpdated: 1,
-        lastActivityAt: 1,
-      }),
-    ]);
-    const snoozeSpy = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
-    renderInRouter();
-    fireEvent.click(screen.getByTestId('folder-snooze-/home/tom/projects/untilc'));
-    fireEvent.click(screen.getByTestId('snooze-sheet-preset-until-done'));
-    await waitFor(() => expect(snoozeSpy).toHaveBeenCalledTimes(2));
-    expect(snoozeSpy.mock.calls.map((c) => c[0])).toEqual(['u2', 'u1']);
-    expect(snoozeSpy.mock.calls.every((c) => c[3] === true)).toBe(true);
   });
 
   it('has no whole-project snooze control on the nameless-folder header', () => {

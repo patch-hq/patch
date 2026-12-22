@@ -1,7 +1,6 @@
 import { providerLabelForModel, type HostChatFacts, type HostChatFactsEvent } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import { hasOpenDecisions } from './decisions.js';
-import type { ChatState } from '../chatState.js';
 import type { Waiting } from './runner/trackRunner.js';
 
 export type HostFactsHost = ChatPart<
@@ -120,9 +119,7 @@ export class HostFacts {
       owed: owedOf(wait),
       retrying: retryingOf(wait, s.model),
       ...(wait?.reason.kind === 'network' ? { waitingForConnection: true } : {}),
-      // Open decision cards wait on the user exactly as a declared question does (spec/09 § `patch_decide`).
-      declaredQuestion:
-        (s.statusKind === 'question' && s.declaredStatus !== null) || hasOpenDecisions(s),
+      declaredQuestion: hasOpenDecisions(s),
       toolSince: this.oldestToolInFlight(chatId),
       failed:
         s.activity === 'errored' && s.lastError
@@ -131,9 +128,4 @@ export class HostFacts {
       accountId: this.host.accounts.ranOn.get(chatId) ?? null,
     };
   }
-}
-
-/** The agent's declared status is a question the person has yet to answer. */
-export function isAskingQuestion(s: Pick<ChatState, 'declaredStatus' | 'statusKind'>): boolean {
-  return s.declaredStatus !== null && s.statusKind === 'question';
 }

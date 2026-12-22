@@ -9,8 +9,8 @@ import {
   FEATURE_OFFERS,
   OFFER_LABELS,
   type DecisionImage,
+  type DecisionKind,
   type FeatureOffer,
-  type WireEvent,
 } from '@patch/wire';
 import { decide, decisions, offerFeature } from '@patch/wire/control';
 import type { ServerApiRpc } from '../accountsClient.js';
@@ -22,18 +22,14 @@ import type { RouteKit } from './kit.js';
 export interface DecisionsDeps {
   daemon: Daemon;
   publishArtifact: PublishArtifact;
-  emitWire: (event: WireEvent) => void;
   /** The account's Agents can call you, as this host last heard it. */
   agentsCanCall: () => boolean;
 }
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 
-const DELIVERED_WHILE_SNOOZED_NOTE =
-  'This chat is snoozed: the user is not watching its output, but was still told about these cards.';
-
 export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: DecisionsDeps): void {
-  const { daemon, publishArtifact, emitWire } = deps;
+  const { daemon, publishArtifact } = deps;
   const { limit } = kit;
 
   /** Whether an offerable feature is on already, from the settings this host holds. */
@@ -127,25 +123,13 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
       callerChatId,
       cards.map((card, i) => ({ card, images: published[i]! })),
     );
-    const first = cards[0]!.title;
-    const more = cards.length > 1 ? ` and ${cards.length - 1} more` : '';
-    emitWire({
-      type: 'notify',
-      chatId: callerChatId,
-      kind: 'ask',
-      message: `${state.name ?? 'A chat'}: ${first}${more}`,
-      priority: 'normal',
-    });
     app.log.info({ chatId: callerChatId, ids }, 'patch_decide: cards posted');
-    const snoozed = state.snoozedUntil != null && state.snoozedUntil > Date.now();
-    return snoozed
-      ? { ok: true, ids, snoozed: true, note: DELIVERED_WHILE_SNOOZED_NOTE }
-      : { ok: true, ids };
+    return { ok: true, ids };
   });
 
   kit.route(app, offerFeature, ({ body: { feature, reason, callerChatId } }) => {
     limit(`offer:${callerChatId}`);
-    const state = chatOrRefuse(callerChatId);
+    chatOrRefuse(callerChatId);
     if (featureOn(feature)) return { ok: true, alreadyOn: true };
     const [id] = daemon.decisions.post(callerChatId, [
       {
@@ -159,16 +143,8 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
         offer: feature,
       },
     ]);
-    emitWire({
-      type: 'notify',
-      chatId: callerChatId,
-      kind: 'ask',
-      message: `${state.name ?? 'A chat'}: ${FEATURE_OFFERS[feature].title}`,
-      priority: 'normal',
-    });
     app.log.info({ chatId: callerChatId, feature, id }, 'patch_offer_feature: offer posted');
-    const snoozed = state.snoozedUntil != null && state.snoozedUntil > Date.now();
-    return { ok: true, id, ...(snoozed ? { snoozed: true } : {}) };
+    return { ok: true, id };
   });
 
   kit.route(app, decisions, async ({ body: { withdraw, callerChatId } }) => {
@@ -179,12 +155,13 @@ export function registerDecisions(app: FastifyInstance, kit: RouteKit, deps: Dec
       .slice(0, 50)
       .map((d) => ({
         id: d.id,
-        kind: d.kind as 'yesno' | 'choice' | 'text' | 'answer',
+        kind: d.kind as DecisionKind,
         title: d.title,
         status: d.status,
         createdAt: new Date(d.createdAt).toISOString(),
         ...(d.settledAt !== undefined ? { settledAt: new Date(d.settledAt).toISOString() } : {}),
         ...(d.answer !== undefined ? { answer: d.answer } : {}),
+        ...(d.items ? { items: d.items } : {}),
       }));
     return { decisions: list, ...(notOpen.length > 0 ? { notOpen } : {}) };
   });

@@ -459,9 +459,7 @@ describe('More options', () => {
     await waitFor(() => expect(sent(calls, 'PATCH')).toBeDefined());
     const action = (sent(calls, 'PATCH')?.body as { action: { goals: { goals: unknown[] } } })
       .action;
-    expect(action.goals.goals).toEqual([
-      expect.objectContaining({ kind: 'prose', text: 'tests pass' }),
-    ]);
+    expect(action.goals.goals).toEqual([expect.objectContaining({ title: 'tests pass' })]);
   });
 
   it('refuses a goal set whose goal has no text, and says why', async () => {

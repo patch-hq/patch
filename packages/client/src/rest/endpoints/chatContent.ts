@@ -1,12 +1,11 @@
-import type { BackgroundTaskStat, ChatJudgeRulingEvent, ContextManifest } from '@patch/wire';
+import type { BackgroundTaskStat, ContextManifest } from '@patch/wire';
 import { request, requestResponse } from '../request.js';
 
-/** What a chat's agent was handed: the capture in force, every capture, and the goal judge's rulings. */
+/** What a chat's agent was handed: the capture in force, and every capture. */
 export interface ChatContextAnswer {
   chatId: string;
   context: { seq: number; hash: string; manifest: ContextManifest } | null;
   captures: { seq: number; hash: string; capturedAt: number }[];
-  judgeRulings: Omit<ChatJudgeRulingEvent, 'type'>[];
 }
 
 export const chatContentApi = {

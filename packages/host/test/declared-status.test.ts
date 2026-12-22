@@ -50,22 +50,24 @@ async function setup() {
 describe('a declared status survives what would erase a generated one', () => {
   it('survives a host restart — every deploy performs one', async () => {
     const { home, daemon, chatId } = await setup();
-    await daemon.lifecycle.declareStatus(chatId, 'question', 'plug the drive in');
+    daemon.decisions.post(chatId, [
+      { card: { kind: 'todo', title: 'Needs you', items: ['plug the drive in'] }, images: [] },
+    ]);
     expect(daemon.chatState.get(chatId)?.status).toBe('active');
 
     // A second host over the same home is exactly what a deploy leaves behind.
     const restarted = makeHost(home, []);
     await restarted.startup.hydrate();
     const state = restarted.chatState.get(chatId);
-    expect(state?.declaredStatus).toMatchObject({ kind: 'question', text: 'plug the drive in' });
-    expect(state?.statusKind, 'the row must still say what it needs').toBe('question');
-    expect(state?.statusSummary).toBe('plug the drive in');
+    expect(restarted.decisions.hasOpenCard(chatId), 'the card must still be open').toBe(true);
     expect(state?.status, 'and it must not go back into hiding').toBe('active');
   });
 
   it('is NOT cleared by a machine turn — the chat carrying on is not somebody reading it', async () => {
     const { daemon, chatId } = await setup();
-    await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
+    daemon.decisions.post(chatId, [
+      { card: { kind: 'todo', title: 'Needs you', items: ['sign the form'] }, images: [] },
+    ]);
     await daemon.intake.sendInput({
       chatId,
       message: '[wake] checking again',
@@ -73,34 +75,32 @@ describe('a declared status survives what would erase a generated one', () => {
       origin: 'machine',
     });
     const state = daemon.chatState.get(chatId);
-    expect(state?.declaredStatus).toMatchObject({ kind: 'question' });
-    expect(state?.statusKind).toBe('question');
+    expect(daemon.decisions.hasOpenCard(chatId)).toBe(true);
+    expect(state?.decisions).toHaveLength(1);
   });
 
   it('IS cleared by a user turn — that is the one thing that means they saw it', async () => {
     const { daemon, chatId } = await setup();
-    await daemon.lifecycle.declareStatus(
-      chatId,
-      'report',
-      'the backup has been failing since Tuesday',
-    );
+    await daemon.lifecycle.declareReport(chatId, 'the backup has been failing since Tuesday');
     await daemon.intake.sendInput({ chatId, message: 'ok, looking', localId: 'u1' });
     const state = daemon.chatState.get(chatId);
     expect(state?.declaredStatus).toBeNull();
     expect(state?.statusKind).toBeNull();
   });
 
-  it('a question is cleared when the turn a user message started settles, not at accept time', async () => {
+  it('a user message leaves an open card standing; only settling it closes it', async () => {
     const { daemon, chatId } = await setup();
-    await daemon.lifecycle.declareStatus(chatId, 'question', 'sign the form');
+    daemon.decisions.post(chatId, [
+      { card: { kind: 'todo', title: 'Needs you', items: ['sign the form'] }, images: [] },
+    ]);
     await daemon.intake.sendInput({ chatId, message: 'side remark', localId: 'u2' });
-    expect(daemon.chatState.get(chatId)?.declaredStatus).toBeNull();
+    expect(daemon.decisions.hasOpenCard(chatId)).toBe(true);
   });
 
   it('a report on an already-active chat still lands, without an un-archive', async () => {
     const { daemon, folder } = await setup();
     const activeChat = await daemon.spawner.spawn({ folder });
-    await daemon.lifecycle.declareStatus(activeChat, 'report', 'found three duplicates');
+    await daemon.lifecycle.declareReport(activeChat, 'found three duplicates');
     const state = daemon.chatState.get(activeChat);
     expect(state?.status).toBe('active');
     expect(state?.statusKind).toBe('report');

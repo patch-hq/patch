@@ -1,13 +1,12 @@
 // "What the agent received": everything a chat's agent was handed, by where it came from, with how
-// much Patch knows about each piece. A bottom sheet opened from the chat's ⋯ menu and from a goal
-// row's ruling, over whatever is open (mounted once in the root layout).
+// much Patch knows about each piece. A bottom sheet opened from the chat's ⋯ menu over
+// whatever is open (mounted once in the root layout).
 //
 // Patch's own prompts link to their entry in Settings → Prompts. A user's file shows its path and
 // its text, fetched from the chat's host through the server on request (a host that is offline says
 // so). What Patch cannot see is marked not visible, and a capture that failed says why: nothing is
 // shown as empty and fine. It pads past the system navigation bar once (`insets.bottom`).
 
-import type { ChatContextAnswer } from '@patch/client';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -28,8 +27,6 @@ import { promptHref } from '../settings/rows/PromptRow';
 import { problemText } from '@patch/client';
 import { Chips, ErrorLine, GroupLabel, Muted, SettingsButton } from '../settings/ui';
 import { StateChip, type StateTone } from '../ui/StateChip';
-
-type Ruling = ChatContextAnswer['judgeRulings'][number];
 
 const TONE: Record<'ok' | 'wait' | 'bad', StateTone> = { ok: 'ok', wait: 'quiet', bad: 'bad' };
 
@@ -75,7 +72,7 @@ function ContextBody({
   openedAt: number | undefined;
   onClose: () => void;
 }): React.ReactElement {
-  // Now, or the capture in force at a record position (a goal row's ruling).
+  // Now, or the capture in force at a record position.
   const [atSeq, setAtSeq] = React.useState<number | undefined>(openedAt);
   React.useEffect(() => setAtSeq(openedAt), [openedAt]);
   const { data, error } = useLoaded(() => api.chatContext(chatId, atSeq), [chatId, atSeq]);
@@ -89,36 +86,9 @@ function ContextBody({
     );
   }
   if (data === undefined) return <Muted testID="context-loading">Loading</Muted>;
-  const { context, captures, judgeRulings } = data;
+  const { context, captures } = data;
   const sections = context ? groupContext(context.manifest) : [];
-  // The ruling a goal row opened this at: the latest one at or before it.
-  const focused =
-    openedAt === undefined ? undefined : judgeRulings.filter((r) => r.seq <= openedAt).at(-1);
-  // Newest first, except that the ruling a goal row opened this at leads.
-  const latest = [...judgeRulings].reverse().slice(0, 10);
-  const rulings =
-    focused === undefined
-      ? latest
-      : [focused, ...latest.filter((r) => r.rulingId !== focused.rulingId)];
   const choices = ['now', ...captures.map((c) => String(c.seq))];
-  // Opened from a goal row, the judge's rulings come first: that is what was asked for.
-  const judgeFirst = focused !== undefined;
-  const judgeGroup =
-    rulings.length > 0 ? (
-      <View testID="context-group-judge" style={{ gap: space.xs }}>
-        <GroupLabel>Goal judge</GroupLabel>
-        {rulings.map((r) => (
-          <RulingRow
-            key={r.rulingId}
-            chatId={chatId}
-            ruling={r}
-            open={focused?.rulingId === r.rulingId}
-            onOpenPrompt={onClose}
-          />
-        ))}
-      </View>
-    ) : null;
-
   return (
     <View testID="context-body" style={{ gap: space.md }}>
       {captures.length > 1 || atSeq !== undefined ? (
@@ -139,7 +109,6 @@ function ContextBody({
           message={`Context details unavailable: ${context.manifest.error}`}
         />
       ) : null}
-      {judgeFirst ? judgeGroup : null}
       {sections.map(({ group, items }) => (
         <View key={group} testID={`context-group-${group}`} style={{ gap: space.xs }}>
           <GroupLabel>{group}</GroupLabel>
@@ -148,7 +117,6 @@ function ContextBody({
           ))}
         </View>
       ))}
-      {judgeFirst ? null : judgeGroup}
     </View>
   );
 }
@@ -267,75 +235,4 @@ function BlobText({
     return <ErrorLine testID={`${testID}-error`} message={problemText(error)} />;
   if (data === undefined) return <Muted>Loading</Muted>;
   return <Mono testID={testID}>{data}</Mono>;
-}
-
-/** One ruling of the goal judge: what it was asked, by reference. */
-function RulingRow({
-  chatId,
-  ruling,
-  open: openedHere,
-  onOpenPrompt,
-}: {
-  chatId: string;
-  ruling: Ruling;
-  open: boolean;
-  onOpenPrompt: () => void;
-}): React.ReactElement {
-  const colors = useTheme();
-  const router = useRouter();
-  const [open, setOpen] = React.useState(openedHere);
-  React.useEffect(() => {
-    if (openedHere) setOpen(true);
-  }, [openedHere]);
-  const id = ruling.rulingId;
-  return (
-    <View testID={`context-ruling-${id}`} style={{ paddingVertical: space.xs, gap: 2 }}>
-      <Pressable
-        testID={`context-ruling-${id}-toggle`}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
-        style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}
-      >
-        <Text style={{ ...typography.rowTitle, color: colors.ink, flex: 1 }}>
-          {new Date(ruling.at).toLocaleString()}
-        </Text>
-        <StateChip tone="quiet">{String(ruling.strictness)}</StateChip>
-        <StateChip
-          tone={ruling.error === undefined ? 'ok' : 'bad'}
-          testID={`context-ruling-${id}-grade`}
-        >
-          {ruling.error === undefined ? 'Exact' : 'Unavailable'}
-        </StateChip>
-      </Pressable>
-      <Text style={{ ...typography.code, color: colors.ink3 }}>
-        {ruling.model} · {ruling.tools.join(', ')}
-      </Text>
-      {ruling.error !== undefined ? (
-        <Text
-          testID={`context-ruling-${id}-error`}
-          style={{ ...typography.meta, color: colors.red }}
-        >
-          Unavailable: {ruling.error}
-        </Text>
-      ) : null}
-      <SettingsButton
-        testID={`context-ruling-${id}-prompt`}
-        label="Judge instructions"
-        variant="quiet"
-        onPress={() => {
-          onOpenPrompt();
-          router.push(promptHref('goal.judge.core'));
-        }}
-      />
-      {open && ruling.promptHash !== undefined ? (
-        <BlobText chatId={chatId} hash={ruling.promptHash} testID={`context-ruling-${id}-text`} />
-      ) : null}
-      {open && ruling.history !== null ? (
-        <Muted testID={`context-ruling-${id}-history`}>
-          The chat record through message {ruling.history.throughSeq}
-        </Muted>
-      ) : null}
-    </View>
-  );
 }

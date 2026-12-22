@@ -130,7 +130,6 @@ describe('sidebar row context menu', () => {
       'Set goal',
       'Move to task…',
       'Snooze…',
-      'Snooze until done',
       'Hide',
       'Archive',
       'Delete',
@@ -207,19 +206,6 @@ describe('sidebar row context menu', () => {
 
     rightClick(screen.getByTestId('chat-row-c1'));
     fireEvent.click(screen.getByTestId(`${MENU}-snooze`));
-    expect(screen.queryByTestId(MENU)).toBeNull();
-    expect(useUiStore.getState().snoozeSheet).toEqual({ kind: 'chat', chatId: 'c1' });
-    expect(screen.getByTestId('snooze-sheet')).toBeTruthy();
-    expect(snooze).not.toHaveBeenCalled();
-  });
-
-  it('Snooze until done opens the snooze sheet and snoozes nothing', async () => {
-    useChatStore.getState().hydrate([rowFixture({ goalSet: goalSetOf('ship it') })]);
-    const snooze = vi.spyOn(clientApi, 'snoozeChat').mockResolvedValue(undefined as never);
-    renderSidebar();
-
-    rightClick(screen.getByTestId('chat-row-c1'));
-    fireEvent.click(screen.getByTestId(`${MENU}-snooze-until-done`));
     expect(screen.queryByTestId(MENU)).toBeNull();
     expect(useUiStore.getState().snoozeSheet).toEqual({ kind: 'chat', chatId: 'c1' });
     expect(screen.getByTestId('snooze-sheet')).toBeTruthy();

@@ -5,7 +5,7 @@
 
 import type { PermissionMode } from '../permission-mode.js';
 import type { SystemLine, SystemLineOf } from '../line.js';
-import type { GoalTriggerKind } from '../goals.js';
+import type { GoalTriggerKind, GoalVerdict } from '../goals.js';
 import { compactionFigures } from './summary.js';
 
 /** The icon vocabulary; each surface draws these from its own set. */
@@ -103,15 +103,35 @@ const GOAL_STEP: Record<GoalTriggerKind, { label: string; tone: LineTone }> = {
   question: { label: 'Goal question', tone: 'neutral' },
 };
 
+const CHECK_VERDICT: Record<GoalVerdict, { label: string; tone: LineTone }> = {
+  not_complete: { label: 'Not complete', tone: 'warn' },
+  waiting: { label: 'Waiting', tone: 'neutral' },
+  failed: { label: 'Check failed', tone: 'bad' },
+};
+
+const CHECK_FAILED = 'The judge stopped before deciding. It runs again at the next stop.';
+
+/** "Goal 2 of 3"; a line written before goals were counted keeps its old words. */
+const goalOf = (line: SystemLineOf<'goal'>, old: string, now: string): string =>
+  line.goals === undefined ? old : `Goal ${line.index + 1} of ${line.goals}${now}`;
+
 function describeGoal(line: SystemLineOf<'goal'>): LineView {
   const title = line.title;
   switch (line.kind) {
     case 'started':
       return withBody(
-        withDetail({ icon: 'target', label: 'Goal started', tone: 'neutral' }, title),
+        withDetail(
+          { icon: 'target', label: goalOf(line, 'Goal started', ''), tone: 'neutral' },
+          title,
+        ),
         line.told ?? '',
       );
     case 'checked': {
+      if (line.verdict !== undefined) {
+        const { label, tone } = CHECK_VERDICT[line.verdict];
+        const text = line.message ?? (line.verdict === 'failed' ? CHECK_FAILED : '');
+        return withBody({ icon: 'target', label, tone }, text);
+      }
       const view = withDetail(
         { icon: 'target', label: 'Goal checked', tone: 'neutral' },
         line.total > 0 ? `${line.done} of ${line.total} done` : undefined,
@@ -131,8 +151,15 @@ function describeGoal(line: SystemLineOf<'goal'>): LineView {
     }
     case 'met':
       return withBody(
-        withDetail({ icon: 'target', label: 'Goal met', tone: 'ok' }, title),
-        line.reason ?? '',
+        withDetail(
+          {
+            icon: 'target',
+            label: line.last ? 'All goals complete' : goalOf(line, 'Goal met', ' complete'),
+            tone: 'ok',
+          },
+          title,
+        ),
+        line.items?.join('\n') ?? line.reason ?? '',
       );
     case 'impossible':
       return withBody(

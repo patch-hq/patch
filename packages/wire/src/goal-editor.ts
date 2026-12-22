@@ -1,11 +1,4 @@
-import {
-  GoalSetInput,
-  type GoalInput,
-  type GoalKind,
-  type GoalSetView,
-  type GoalStrictness,
-  type ReminderEvery,
-} from './goals.js';
+import { GoalSetInput, type GoalInput, type GoalSetView } from './goals.js';
 
 // The goal editor's state and reducer, shared by web and mobile so neither
 // re-implements it. Ids are supplied by the caller (a uuid on a surface), which
@@ -13,49 +6,33 @@ import {
 
 export interface GoalEditorState {
   goals: GoalInput[];
-  strictness: GoalStrictness;
-  checkInEvery: ReminderEvery | null;
-  remindEvery: ReminderEvery | null;
 }
 
 export type GoalEditorAction =
   | { type: 'addGoal'; id: string }
   | { type: 'removeGoal'; goalId: string }
   | { type: 'moveGoal'; goalId: string; by: -1 | 1 }
-  | { type: 'setKind'; goalId: string; kind: GoalKind }
-  | { type: 'setText'; goalId: string; text: string }
+  | { type: 'setTitle'; goalId: string; title: string }
+  | { type: 'setInstructions'; goalId: string; instructions: string }
   | { type: 'addItem'; goalId: string; id: string }
   | { type: 'setItem'; goalId: string; itemId: string; text: string }
-  | { type: 'removeItem'; goalId: string; itemId: string }
-  | { type: 'setStrictness'; strictness: GoalStrictness }
-  | { type: 'setCheckIn'; every: ReminderEvery | null }
-  | { type: 'setRemind'; every: ReminderEvery | null };
+  | { type: 'removeItem'; goalId: string; itemId: string };
 
-const prose = (id: string, text = ''): GoalInput => ({ id, kind: 'prose', text, items: [] });
+const blank = (id: string, title = ''): GoalInput => ({ id, title, instructions: '', items: [] });
 
-/** A new set of one prose goal, or the editor on an existing set (input or view) with its ids kept. */
+/** A new set of one empty goal, or the editor on an existing set (input or view) with its ids kept. */
 export function goalEditorFrom(
   source: GoalSetInput | GoalSetView | null,
-  defaults: { id: string; strictness: GoalStrictness; text?: string },
+  defaults: { id: string; title?: string },
 ): GoalEditorState {
-  if (!source) {
-    return {
-      goals: [prose(defaults.id, defaults.text)],
-      strictness: defaults.strictness,
-      checkInEvery: null,
-      remindEvery: null,
-    };
-  }
+  if (!source) return { goals: [blank(defaults.id, defaults.title)] };
   return {
     goals: source.goals.map((g) => ({
       id: g.id,
-      kind: g.kind,
-      text: g.text,
-      items: g.kind === 'checklist' ? g.items.map(({ id, text }) => ({ id, text })) : [],
+      title: g.title,
+      instructions: g.instructions,
+      items: g.items.map(({ id, text }) => ({ id, text })),
     })),
-    strictness: source.strictness,
-    checkInEvery: source.checkInEvery,
-    remindEvery: source.remindEvery,
   };
 }
 
@@ -64,7 +41,7 @@ function editGoal(
   goalId: string,
   edit: (goal: GoalInput) => GoalInput,
 ): GoalEditorState {
-  return { ...state, goals: state.goals.map((g) => (g.id === goalId ? edit(g) : g)) };
+  return { goals: state.goals.map((g) => (g.id === goalId ? edit(g) : g)) };
 }
 
 export function goalEditorReduce(
@@ -73,25 +50,23 @@ export function goalEditorReduce(
 ): GoalEditorState {
   switch (action.type) {
     case 'addGoal':
-      return { ...state, goals: [...state.goals, prose(action.id)] };
+      return { goals: [...state.goals, blank(action.id)] };
     case 'removeGoal':
       return state.goals.length < 2
         ? state
-        : { ...state, goals: state.goals.filter((g) => g.id !== action.goalId) };
+        : { goals: state.goals.filter((g) => g.id !== action.goalId) };
     case 'moveGoal': {
       const from = state.goals.findIndex((g) => g.id === action.goalId);
       const to = from + action.by;
       if (from < 0 || to < 0 || to >= state.goals.length) return state;
       const goals = [...state.goals];
       [goals[from], goals[to]] = [goals[to]!, goals[from]!];
-      return { ...state, goals };
+      return { goals };
     }
-    case 'setKind':
-      return editGoal(state, action.goalId, (g) =>
-        g.kind === action.kind ? g : { ...g, kind: action.kind, items: [] },
-      );
-    case 'setText':
-      return editGoal(state, action.goalId, (g) => ({ ...g, text: action.text }));
+    case 'setTitle':
+      return editGoal(state, action.goalId, (g) => ({ ...g, title: action.title }));
+    case 'setInstructions':
+      return editGoal(state, action.goalId, (g) => ({ ...g, instructions: action.instructions }));
     case 'addItem':
       return editGoal(state, action.goalId, (g) => ({
         ...g,
@@ -107,56 +82,27 @@ export function goalEditorReduce(
         ...g,
         items: g.items.filter((i) => i.id !== action.itemId),
       }));
-    case 'setStrictness':
-      return { ...state, strictness: action.strictness };
-    case 'setCheckIn':
-      return { ...state, checkInEvery: action.every };
-    case 'setRemind':
-      return { ...state, remindEvery: action.every };
   }
 }
 
-/** The cadence picked when a unit is first chosen. */
-const DEFAULT_CADENCE_N = 5;
-
-/** A cadence after its unit is picked: `off` clears it, a unit keeps the count already set (else 5). */
-export function goalCadenceWithUnit(
-  current: ReminderEvery | null,
-  unit: ReminderEvery['unit'] | 'off',
-): ReminderEvery | null {
-  return unit === 'off' ? null : { unit, n: current?.n ?? DEFAULT_CADENCE_N };
-}
-
-/** Whether the editor is still the one empty prose goal it opens with: nothing has been asked for yet. */
+/** Whether the editor is still the one empty goal it opens with: nothing has been asked for yet. */
 export function goalEditorIsBlank(state: GoalEditorState): boolean {
   const [only] = state.goals;
-  return state.goals.length === 1 && only!.kind === 'prose' && only!.text.trim() === '';
-}
-
-/** Whether the editor needs its advanced layout: more than one goal, or any checklist. */
-export function goalEditorIsAdvanced(state: GoalEditorState): boolean {
-  return state.goals.length > 1 || state.goals.some((g) => g.kind === 'checklist');
+  return state.goals.length === 1 && only!.title.trim() === '' && only!.items.length === 0;
 }
 
 /** What stops the set being saved, one line each; empty when it can be. */
 export function goalEditorProblems(state: GoalEditorState): string[] {
-  const problems: string[] = [];
-  for (const [n, g] of state.goals.entries()) {
-    const label = `Goal ${n + 1}`;
-    if (!g.text.trim()) problems.push(`${label} has no text`);
-    if (g.kind === 'checklist' && !g.items.some((i) => i.text.trim()))
-      problems.push(`${label} has no items`);
-  }
-  return problems;
+  return state.goals.flatMap((g, n) => (g.title.trim() ? [] : [`Goal ${n + 1} has no title`]));
 }
 
 /** The request body for a valid editor: text trimmed and blank items dropped. */
 export function goalEditorInput(state: GoalEditorState): GoalSetInput {
   return GoalSetInput.parse({
-    ...state,
     goals: state.goals.map((g) => ({
       ...g,
-      text: g.text.trim(),
+      title: g.title.trim(),
+      instructions: g.instructions.trim(),
       items: g.items.filter((i) => i.text.trim()).map((i) => ({ ...i, text: i.text.trim() })),
     })),
   });

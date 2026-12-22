@@ -250,3 +250,26 @@ describe('groupByStatus', () => {
     expect(groupByStatus([])).toEqual([]);
   });
 });
+
+describe('an open goal that does not need the user', () => {
+  const goal = { goalSet: { phase: 'working' } as ChatRow['goalSet'] };
+  const goalRow = (over: Partial<ChatRow> = {}): ChatRow => row({ ...goal, ...over });
+
+  it('is Working, unread or read, and is not Ready', () => {
+    const unread = goalRow({ lastSeq: 5, lastMessageSeq: 5, readSeq: 1 });
+    expect(matchesStateFilter(unread, 'working')).toBe(true);
+    expect(matchesStateFilter(unread, 'done')).toBe(false);
+    expect(matchesStateFilter(goalRow(), 'working')).toBe(true);
+    expect(groupByStatus([unread, goalRow({ chatId: 'g2' })]).map((g) => g.key)).toEqual([
+      'status:working',
+    ]);
+  });
+
+  it('still shows as Waiting on you or Failed when it is', () => {
+    const waiting = goalRow({ chatStatus: { state: 'waiting_for_user', since: 0 } });
+    const failed = goalRow({ chatStatus: { state: 'failed', since: 0 } });
+    expect(matchesStateFilter(waiting, 'waiting')).toBe(true);
+    expect(matchesStateFilter(waiting, 'working')).toBe(false);
+    expect(matchesStateFilter(failed, 'failed')).toBe(true);
+  });
+});

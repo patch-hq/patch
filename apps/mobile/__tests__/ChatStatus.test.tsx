@@ -21,9 +21,7 @@ import { useUiStore } from '../src/stores/uiStore';
 import { routerMock } from './stubs/expo-router';
 import { openRow, openSheet, tapRow } from './testUtils/status';
 import { toastText } from './helpers/errorTitle';
-import { goalSetFixture, goalView } from './testUtils/goalSet';
-import { seedSettings, putSettings } from './testUtils/settingsFixtures';
-import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
+import { putSettings } from './testUtils/settingsFixtures';
 
 const wsSend = vi.hoisted(() => vi.fn());
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: wsSend, safeSend: vi.fn() }) }));
@@ -106,17 +104,12 @@ describe('ChatStatus — an ordinary chat', () => {
 
 describe('ChatStatus — tiers', () => {
   it('shows about-items as labelled chips in a fixed order, and lists them in the sheet', () => {
-    seed({ goalSet: goalSetFixture(), todos: TODOS, reminder: 'Careful', status: 'archived' });
+    seed({ todos: TODOS, reminder: 'Careful', status: 'archived' });
     const r = renderRN(<Harness />);
     const ids = findAllHost(r.root, (i) =>
       String(i.props.testID ?? '').startsWith('status-chip-'),
     ).map((i) => i.props.testID);
-    expect(ids).toEqual([
-      'status-chip-goal',
-      'status-chip-tasks',
-      'status-chip-reminder',
-      'status-chip-archived',
-    ]);
+    expect(ids).toEqual(['status-chip-tasks', 'status-chip-reminder', 'status-chip-archived']);
     expect(hasText(findHost(r.root, byTestId('status-chip-tasks')), '1/3')).toBe(true);
     expect(queryHost(r.root, byTestId('status-chip-agent'))).toBeNull();
     openSheet(r);
@@ -138,7 +131,7 @@ describe('ChatStatus — tiers', () => {
   it('aware lines sit above the icon line, most urgent first', () => {
     seed({
       chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'permission' },
-      goalSet: goalSetFixture(),
+      todos: TODOS,
     });
     usePresenceStore.getState().setConnection('offline');
     const r = renderRN(<Harness />);
@@ -147,80 +140,6 @@ describe('ChatStatus — tiers', () => {
       (i) => i.props.testID === 'status-permission' || i.props.testID === 'status-strip',
     ).map((i) => i.props.testID);
     expect(order).toEqual(['status-permission', 'status-strip']);
-  });
-});
-
-describe('Goal', () => {
-  it('its chip carries the goal; the sheet opens on its checklist', () => {
-    seed({
-      goalSet: goalSetFixture({
-        goals: [
-          goalView({
-            title: 'Get the bus tracker working',
-            items: [
-              { id: 'i1', text: 'Map renders', source: 'judge', mark: 'done', note: '' },
-              { id: 'i2', text: 'Tests pass', source: 'judge', mark: 'open', note: '' },
-            ],
-          }),
-        ],
-        checks: 2,
-      }),
-    });
-    const r = renderRN(<Harness />);
-    expect(
-      hasText(findHost(r.root, byTestId('status-chip-goal')), 'Get the bus tracker working'),
-    ).toBe(true);
-    openSheet(r);
-    const row = findHost(r.root, byTestId('status-goal-open'));
-    expect(hasText(row, 'Get the bus tracker working')).toBe(true);
-    expect(hasText(row, 'Working')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('goal-item-done')), '✓ Map renders')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('goal-item-open')), '○ Tests pass')).toBe(true);
-    expect(hasText(findHost(r.root, byTestId('goal-detail')), '2 checks · Review')).toBe(true);
-  });
-
-  it('a set of several goals says which one it is on, and a needs-you item is flagged', () => {
-    seed({
-      goalSet: goalSetFixture({
-        goals: [goalView({ id: 'a', text: 'First' }), goalView({ id: 'b', text: 'Second' })],
-        current: 1,
-        phase: 'needs_you',
-      }),
-    });
-    const r = renderRN(<Harness />);
-    openSheet(r);
-    const row = findHost(r.root, byTestId('status-goal-open'));
-    expect(hasText(row, 'Second')).toBe(true);
-    expect(hasText(row, 'Needs you · 2 of 2')).toBe(true);
-  });
-
-  it('Edit goal opens the editor on the chat’s goals', () => {
-    seed({ goalSet: goalSetFixture() });
-    seedSettings();
-    const r = renderRN(
-      <>
-        <Harness />
-        <GoalEditorSheet />
-      </>,
-    );
-    openRow(r, 'status-goal');
-    actSync(() => findHost(r.root, byTestId('goal-edit-link')).props.onPress());
-    expect(findHost(r.root, byTestId('goal-text')).props.value).toBe('Ship it');
-    expect(textOf(findHost(r.root, byTestId('goal-confirm')))).toBe('Save');
-  });
-
-  it('Clear goal clears it; a refused clear puts it back and says so', async () => {
-    const set = goalSetFixture();
-    seed({ goalSet: set });
-    apiMocks.setGoal.mockRejectedValueOnce(new Error('host offline'));
-    const r = renderRN(<Harness />);
-    openRow(r, 'status-goal');
-    actSync(() => findHost(r.root, byTestId('status-goal-clear')).props.onPress());
-    expect(useChatStore.getState().chats['c1']!.goalSet).toBeNull();
-    await flush();
-    expect(apiMocks.setGoal).toHaveBeenCalledWith('c1', null);
-    expect(useChatStore.getState().chats['c1']!.goalSet).toEqual(set);
-    expect(toastText(useUiStore.getState().errors.at(-1)!)).toBe('Clear goal failed: host offline');
   });
 });
 

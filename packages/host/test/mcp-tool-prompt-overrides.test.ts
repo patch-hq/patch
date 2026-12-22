@@ -39,16 +39,19 @@ describe('tool prompt overrides', () => {
     const before = await listTools();
     const params = (id: string) => GENERATED_TOOL_PROMPTS.patch.find((t) => t.name === id)!.params;
     const top = params('patch_peek')[0]!;
-    const nested = params('patch_goal_appeal').find((p) => p.path.includes('[]'))!;
+    const withNested = GENERATED_TOOL_PROMPTS.patch.find((t) =>
+      t.params.some((p) => p.path.includes('[]')),
+    )!;
+    const nested = withNested.params.find((p) => p.path.includes('[]'))!;
     const after = await listTools({
       [patchToolPromptId('patch_peek', top.path)]: 'Edited parameter.',
-      [patchToolPromptId('patch_goal_appeal', nested.path)]: 'Edited nested.',
+      [patchToolPromptId(withNested.name, nested.path)]: 'Edited nested.',
     });
     const schema = (tools: typeof before, n: string) =>
       JSON.stringify(tools.find((t) => t.name === n)?.inputSchema);
     expect(schema(after, 'patch_peek')).toContain('Edited parameter.');
     expect(schema(after, 'patch_peek')).not.toContain(top.description);
-    expect(schema(after, 'patch_goal_appeal')).toContain('Edited nested.');
+    expect(schema(after, withNested.name)).toContain('Edited nested.');
     expect(schema(after, 'patch_history')).toBe(schema(before, 'patch_history'));
     // The description is untouched by a parameter edit.
     expect(after.find((t) => t.name === 'patch_peek')?.description).toBe(

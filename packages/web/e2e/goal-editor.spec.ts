@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { FOLDER, cronJob, editJob, stubEditor } from './support/jobEditor.js';
 
 // The one goal editor (spec/04 § Goals) from each way in, in a real browser: the
-// header menu, the goal row, the sidebar menu, `/goal <text>`, snooze until done
+// header menu, the goal row, the sidebar menu, `/goal <text>`
 // and the job editor. Screenshots go to screenshots-goals/.
 const chat = (id: string): string => `/app/dev-harness.html?chat=${id}`;
 const SHOTS = 'screenshots-goals';
@@ -29,29 +29,19 @@ for (const [name, viewport] of [
   test.describe(`goal editor — ${name}`, () => {
     test.use({ viewport });
 
-    test('simple: one prose card, then Judge with its explanation, Check in, Remind agent', async ({
+    test('one card with a title, the judge’s instructions and no checklist; Confirm sends them', async ({
       page,
     }) => {
       const posted = await captureGoalPosts(page);
       await page.goto(chat('chat_goal_none'));
       await openGoalFromHeader(page);
-      const editor = page.getByTestId('goal-editor');
-      await expect(editor).toHaveAttribute('data-layout', 'simple');
       await expect(page.getByTestId('goal-card')).toHaveCount(1);
+      await expect(page.getByTestId('goal-item')).toHaveCount(0);
       await expect(page.getByTestId('goal-confirm')).toBeDisabled();
       await page.getByTestId('goal-text').fill('Ship the release');
-      await expect(page.getByTestId('goal-strictness-detail')).toHaveText(
-        'Investigates where in doubt',
-      );
-      await page.getByTestId('goal-strictness').selectOption('trust');
-      await expect(page.getByTestId('goal-strictness-detail')).toHaveText(
-        'Rules from the final message only',
-      );
-      await page.getByTestId('goal-checkin-unit').selectOption('minutes');
-      await page.getByTestId('goal-checkin-n').fill('15');
-      await page.getByTestId('goal-remind-unit').selectOption('turns');
+      await page.getByTestId('goal-instructions').fill('Be strict about the changelog');
       const card = (await page.getByTestId('goal-edit-modal').boundingBox())!;
-      for (const id of ['goal-text', 'goal-strictness', 'goal-checkin-n', 'goal-confirm']) {
+      for (const id of ['goal-text', 'goal-instructions', 'goal-confirm']) {
         const box = (await page.getByTestId(id).boundingBox())!;
         expect(box.x, id).toBeGreaterThanOrEqual(card.x);
         expect(box.x + box.width, id).toBeLessThanOrEqual(card.x + card.width);
@@ -62,56 +52,31 @@ for (const [name, viewport] of [
       await expect.poll(() => posted.length).toBe(1);
       expect(posted[0]).toMatchObject({
         goals: {
-          goals: [{ kind: 'prose', text: 'Ship the release', items: [] }],
-          strictness: 'trust',
-          checkInEvery: { unit: 'minutes', n: 15 },
-          remindEvery: { unit: 'turns', n: 5 },
+          goals: [{ title: 'Ship the release', instructions: 'Be strict about the changelog' }],
         },
       });
     });
 
-    test('advanced: numbered cards, Prose/Checklist toggle, checklist rows, + Add goal', async ({
-      page,
-    }) => {
+    test('numbered cards, checklist rows, + Add goal', async ({ page }) => {
       const posted = await captureGoalPosts(page);
       await page.goto(chat('chat_goal_sequence'));
       await page.getByTestId('goal-chip').click();
       await page.getByTestId('goal-edit-link').click();
-      const editor = page.getByTestId('goal-editor');
-      await expect(editor).toHaveAttribute('data-layout', 'advanced');
       const cards = page.getByTestId('goal-card');
       await expect(cards).toHaveCount(2);
-      await expect(cards.nth(0)).toHaveAttribute('data-kind', 'checklist');
       await expect(cards.nth(0).getByTestId('goal-item')).toHaveCount(3);
-      await expect(cards.nth(1)).toHaveAttribute('data-kind', 'prose');
-      const size = (id: string, card = 0) =>
-        cards
-          .nth(card)
-          .getByTestId(id)
-          .first()
-          .evaluate((n) => {
-            const s = getComputedStyle(n);
-            return { px: parseFloat(s.fontSize), weight: Number(s.fontWeight) };
-          });
-      const title = await size('goal-text');
-      const checkItem = await size('goal-item');
-      const proseText = await size('goal-text', 1);
-      expect(title.px).toBeGreaterThanOrEqual(checkItem.px);
-      expect(title.weight).toBe(500);
-      expect(proseText.px).toBe(checkItem.px);
       await page.getByTestId('goal-add').click();
       await expect(cards).toHaveCount(3);
-      await cards.nth(2).getByTestId('goal-kind-checklist').click();
       await cards.nth(2).getByTestId('goal-text').fill('Release');
       await cards.nth(2).getByTestId('goal-add-item').click();
       await cards.nth(2).getByTestId('goal-item').fill('Notes written');
       await page.screenshot({ path: `${SHOTS}/${name}-editor-advanced.png` });
       await page.getByTestId('goal-confirm').click();
       await expect.poll(() => posted.length).toBe(1);
-      const goals = (posted[0] as { goals: { goals: { kind: string; items: unknown[] }[] } }).goals
+      const goals = (posted[0] as { goals: { goals: { title: string; items: unknown[] }[] } }).goals
         .goals;
-      expect(goals.map((g) => g.kind)).toEqual(['checklist', 'prose', 'checklist']);
-      expect(goals[2]!.items).toHaveLength(1);
+      expect(goals.map((g) => g.items.length)).toEqual([3, 2, 1]);
+      expect(goals[2]!.title).toBe('Release');
     });
 
     test('the goal chip opens the editor; a refused save says so', async ({ page }) => {
@@ -171,7 +136,7 @@ test('/goal <text> opens the editor prefilled; Confirm sets the goal', async ({ 
   await page.screenshot({ path: `${SHOTS}/desktop-editor-slash.png` });
   await page.getByTestId('goal-confirm').click();
   await expect.poll(() => posted.length).toBe(1);
-  expect(posted[0]).toMatchObject({ goals: { goals: [{ text: 'Get Cadence calls built' }] } });
+  expect(posted[0]).toMatchObject({ goals: { goals: [{ title: 'Get Cadence calls built' }] } });
 });
 
 test('a bare /goal clears the goal and opens nothing', async ({ page }) => {
@@ -253,8 +218,8 @@ test.describe('job editor', () => {
     await page.getByTestId('job-save').click();
     await expect.poll(() => writes.patches.length).toBe(1);
     expect(
-      (writes.patches[0]!['action'] as { goals: { goals: { text: string }[] } }).goals.goals[0]!
-        .text,
+      (writes.patches[0]!['action'] as { goals: { goals: { title: string }[] } }).goals.goals[0]!
+        .title,
     ).toBe('Keep the index fresh');
   });
 });

@@ -1,12 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
 import { stubSettingsApi } from './settingsHarness.js';
 
-// "What the agent received", and the links into Settings → Prompts from a note row and a goal row.
+// "What the agent received", and the link into Settings → Prompts from a note row.
 // `chat_furniture` has one of each in its record; `chat_md` stands in for an ACP chat.
 
 const FURNITURE = '/app/dev-harness.html?chat=chat_furniture';
 const PLAIN = '/app/dev-harness.html?chat=chat_md';
-const SHA = 'a'.repeat(64);
 
 async function serveContext(page: Page, chatId: string, body: unknown): Promise<void> {
   await page.route(`**/api/chats/${chatId}/context**`, (route) => {
@@ -22,45 +21,9 @@ test('a note row links to the prompt it is', async ({ page }) => {
   await page.goto(FURNITURE);
   await page.getByTestId('note-prompt-link').click();
   await expect(page.getByTestId('settings-prompts')).toBeVisible();
-  const row = page.getByTestId('prompt-note.goal-reminder');
+  const row = page.getByTestId('prompt-note.periodic-reminder');
   await expect(row).toHaveAttribute('aria-current', 'location');
   await expect(row).toBeInViewport();
-});
-
-test('a goal row opens what the judge received', async ({ page }) => {
-  await stubSettingsApi(page);
-  await serveContext(page, 'chat_furniture', {
-    chatId: 'chat_furniture',
-    context: null,
-    captures: [],
-    judgeRulings: [
-      {
-        chatId: 'chat_furniture',
-        seq: 1,
-        rulingId: 'r1',
-        at: 1_700_000_000_000,
-        model: 'claude-haiku-5-5',
-        strictness: 'review',
-        promptHash: SHA,
-        promptBytes: 19,
-        tools: ['Read', 'Grep'],
-        history: { chatId: 'chat_furniture', throughSeq: 0 },
-      },
-    ],
-  });
-  await page.goto(FURNITURE);
-  await page.getByTestId('goal-judge-context-link').first().click();
-  const panel = page.getByTestId('context-panel');
-  await expect(panel).toBeVisible();
-  await expect(page.getByTestId('context-ruling-r1-grade')).toHaveText('Exact');
-  // The ruling the row came from is open, with its prompt.
-  await expect(page.getByTestId('context-ruling-r1')).toHaveAttribute('aria-current', 'location');
-  await expect(page.getByTestId('context-ruling-r1-text')).toHaveText('RULE ON THESE GOALS');
-  await page.getByTestId('context-ruling-r1-prompt').click();
-  await expect(page.getByTestId('prompt-goal.judge.core')).toHaveAttribute(
-    'aria-current',
-    'location',
-  );
 });
 
 test('the panel for an ACP chat marks what was not sent, and a capture that failed', async ({
@@ -107,7 +70,6 @@ test('the panel for an ACP chat marks what was not sent, and a capture that fail
       },
     },
     captures: [{ seq: 3, hash: 'h', capturedAt: 1_700_000_000_000 }],
-    judgeRulings: [],
   });
   await page.goto(PLAIN);
   await page.getByTestId('action-more').click();

@@ -55,15 +55,10 @@ export function isUnread(row: Pick<BadgeRow, 'lastMessageSeq' | 'readSeq'>): boo
   );
 }
 
-/** A finished turn is only something to read once the chat's goal is met, ruled impossible or needs the user. */
-function readyToRead(row: BadgeRow): boolean {
-  return isUnread(row) && (!goalSetOpen(row.goalSet) || row.goalSet!.phase === 'needs_you');
-}
-
 /**
  * The badge for a row. What the chat is doing is the server's status alone; the
- * row adds the account's read mark, the quiet work the server reports and the
- * goal still being pursued. A state the user must act on or wait out, or running
+ * row adds the goal still open, the account's read mark and the quiet work the
+ * server reports. A state the user must act on or wait out, or running
  * sub-agents, outrank an unread mark.
  */
 export function deriveBadge(row: BadgeRow): DisplayBadge {
@@ -78,10 +73,12 @@ export function deriveBadge(row: BadgeRow): DisplayBadge {
       return 'working';
   }
   if (isHostAway(row.chatStatus)) return 'away';
+  // A chat that does not need the user (settled above) but has a goal still open is still working.
+  if (goalSetOpen(row.goalSet)) return 'working';
   // Only a positive count is work in flight; null is "nobody measured". A chat
   // whose sub-agents are still going has not finished, so it is not unread yet.
   if (typeof row.runningAgents === 'number' && row.runningAgents > 0) return 'agents';
-  if (readyToRead(row)) return 'done';
+  if (isUnread(row)) return 'done';
   if (row.chatStatus?.state === 'paused') return 'paused';
   if (typeof row.backgroundTasks === 'number' && row.backgroundTasks > 0) return 'background';
   if (row.pendingWake) return 'monitoring';

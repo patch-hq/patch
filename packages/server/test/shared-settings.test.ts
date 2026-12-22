@@ -146,10 +146,10 @@ describe('SharedSettingsService', () => {
         name: expect.stringMatching(/^Patch agent [A-Za-z0-9_-]{8}$/),
       },
     });
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ goalStringency: 2 }));
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 2 }));
     expect(make().current()).toMatchObject({
       ...DEFAULT_SHARED_SETTINGS,
-      goalStringency: 2,
+      cleanupPeriodDays: 2,
       agentIdentity: { name: expect.stringMatching(/^Patch agent [A-Za-z0-9_-]{8}$/) },
     });
   });
@@ -166,7 +166,7 @@ describe('SharedSettingsService', () => {
     ]);
     // null removes that id and leaves the other; an unrelated write leaves both.
     service.update({ promptOverrides: { 'goal.judge.core': null } });
-    service.update({ goalStringency: 3 });
+    service.update({ cleanupPeriodDays: 3 });
     expect(service.current().promptOverrides).toEqual({ 'note.goal-set': edit('two') });
   });
 
@@ -177,7 +177,7 @@ describe('SharedSettingsService', () => {
     let refusal: unknown;
     try {
       service.update({
-        goalStringency: 3,
+        cleanupPeriodDays: 3,
         promptOverrides: {
           'note.goal-set': edit('fine'),
           'goal.slotted': edit('no slot, and {typo}'),
@@ -195,7 +195,7 @@ describe('SharedSettingsService', () => {
     expect(message).toContain('no.such.prompt: there is no prompt with that id');
     expect(service.currentVersion()).toBe(before);
     expect(service.current().promptOverrides).toEqual({});
-    expect(service.current().goalStringency).toBe(DEFAULT_SHARED_SETTINGS.goalStringency);
+    expect(service.current().cleanupPeriodDays).toBe(DEFAULT_SHARED_SETTINGS.cleanupPeriodDays);
   });
 
   it('has each experimental feature off by default, and a write persists across a restart', () => {
@@ -225,7 +225,7 @@ describe('SharedSettingsService', () => {
   });
 
   it('gains the shared tools and Claude Code settings from a settings file written before they existed', () => {
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ goalStringency: 2 }));
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 2 }));
     const settings = make().changedEvent().settings;
     expect(settings.harnessMcpServers).toEqual([]);
     expect(settings.claudeSettingsJson).toBe('');
@@ -243,7 +243,7 @@ describe('SharedSettingsService', () => {
   });
 
   it('refuses to start on a settings file with a key that is present and wrong', () => {
-    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ goalStringency: 'yes' }));
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ cleanupPeriodDays: 'yes' }));
     expect(() => make()).toThrow(/not valid settings/);
   });
 
@@ -498,7 +498,7 @@ describe('SharedSettingsService', () => {
     expect(existsSync(join(dir, 'secrets.json'))).toBe(true);
     online = ['d1'];
     service.hostOnline('d1');
-    service.update({ goalStringency: 2 });
+    service.update({ cleanupPeriodDays: 2 });
     expect(sent).toEqual([]);
     await expect(service.addClaude(TOKEN_B)).rejects.toMatchObject({
       status: 503,
@@ -1000,21 +1000,17 @@ describe('shared settings routes', () => {
     }
   });
 
-  it('PATCH /api/settings sets the goal judge model and stringency, and refuses bad values', async () => {
+  it('PATCH /api/settings sets the goal judge model, and refuses bad values', async () => {
     const { built, auth } = await boot();
     try {
       const patch = (payload: object) =>
         built.app.inject({ method: 'PATCH', url: '/api/settings', headers: auth, payload });
       const res = await patch({
         goalModel: 'claude-sonnet-5',
-        goalStringency: 3,
       });
       expect(res.statusCode).toBe(200);
-      expect(res.json().preferences).toMatchObject({
-        goalModel: 'claude-sonnet-5',
-        goalStringency: 3,
-      });
-      expect((await patch({ goalStringency: 4 })).statusCode).toBe(400);
+      expect(res.json().preferences).toMatchObject({ goalModel: 'claude-sonnet-5' });
+      expect((await patch({ goalStringency: 2 })).statusCode).toBe(400);
       expect((await patch({ goalEvalPrompt: 'old' })).statusCode).toBe(400);
       expect((await patch({ goalModel: '' })).statusCode).toBe(400);
     } finally {

@@ -1,11 +1,9 @@
-import { strictnessFromSetting } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { HostSettings } from './hostSettings.js';
 import type { AccountService } from './providerAdapters.js';
 import { type SdkBackend } from './sdkBackend.js';
 import { makeGoalDrafter } from './goalDraft.js';
 import { makeTitleGenerator } from './titleGen.js';
-import { makeGoalEvaluator } from './goalEvaluator.js';
 import { makeToolRunSummarizer } from './toolRunGen.js';
 import { makeBranchSendBackSummarizer } from './branchSendBackGen.js';
 import { makeRecurrenceTranslator } from './recurrenceTranslate.js';
@@ -16,7 +14,7 @@ import { makeRecurrenceTranslator } from './recurrenceTranslate.js';
 
 export interface AiJobsDeps {
   logger: Logger;
-  settings: Pick<HostSettings, 'smallJobModels' | 'goalModel' | 'goalStringency'>;
+  settings: Pick<HostSettings, 'smallJobModels'>;
   sdkBackend: SdkBackend;
   /** The backend that routes a chat to its own provider. */
   routedBackend: SdkBackend;
@@ -47,14 +45,6 @@ export function createAiJobs(d: AiJobsDeps) {
       endpoint: own,
       logger,
     }),
-    evaluateGoal: makeGoalEvaluator({
-      ...own,
-      settings: () => ({
-        model: settings.goalModel,
-      }),
-      logger,
-    }),
-    goalStrictness: () => strictnessFromSetting(settings.goalStringency),
     draftGoal: makeGoalDrafter({
       sdkBackend,
       runOnAccountWithCredit: d.runOnBackgroundAccount,

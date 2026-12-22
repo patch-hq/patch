@@ -84,30 +84,30 @@ describe('who stopped the turn', () => {
     return {
       stopped,
       lastEnd: facts?.lastEnd as Record<string, unknown> | null | undefined,
-      goalHeld: daemon.stateEvent.build(chatId)?.goalSet?.phase === 'paused',
+      checked: daemon.chatState.get(chatId)?.goalSet?.checkedTurnId !== null,
     };
   }
 
-  it("the surface user's Stop is stopped by the user and holds the goal", async () => {
-    const { stopped, lastEnd, goalHeld } = await stoppedBy('user');
+  it("the surface user's Stop is stopped by the user, and its goal is not checked", async () => {
+    const { stopped, lastEnd, checked } = await stoppedBy('user');
     expect(stopped).toMatchObject({ cause: 'stopped', stoppedBy: 'user', reason: 'user-stop' });
     expect(lastEnd).toMatchObject({ cause: 'stopped', stoppedBy: 'user' });
-    expect(goalHeld).toBe(true);
+    expect(checked).toBe(false);
   });
 
-  it('a stop by something else is stopped by other and leaves the goal live', async () => {
-    const { stopped, lastEnd, goalHeld } = await stoppedBy('other');
+  it('a stop by something else is stopped by other, and its goal is not checked', async () => {
+    const { stopped, lastEnd, checked } = await stoppedBy('other');
     expect(stopped).toMatchObject({ cause: 'stopped', stoppedBy: 'other' });
     expect(lastEnd).toMatchObject({ cause: 'stopped', stoppedBy: 'other' });
-    expect(goalHeld).toBe(false);
+    expect(checked).toBe(false);
   });
 
-  it('a newer message is interrupted, with no stoppedBy, and leaves the goal live', async () => {
-    const { stopped, lastEnd, goalHeld } = await stoppedBy('message');
+  it('a newer message is interrupted, with no stoppedBy, and its goal is not checked', async () => {
+    const { stopped, lastEnd, checked } = await stoppedBy('message');
     expect(stopped).toMatchObject({ cause: 'interrupted', reason: 'interrupted' });
     expect(stopped).not.toHaveProperty('stoppedBy');
     expect(lastEnd).toMatchObject({ cause: 'interrupted' });
     expect(lastEnd).not.toHaveProperty('stoppedBy');
-    expect(goalHeld).toBe(false);
+    expect(checked).toBe(false);
   });
 });

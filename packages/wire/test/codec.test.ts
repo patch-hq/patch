@@ -861,24 +861,20 @@ const FIXTURES: { [K in WireEventType]: Extract<WireEvent, { type: K }> } = {
     setId: 'set-1',
   },
   'chat.snooze_back_clear_request': { type: 'chat.snooze_back_clear_request', chatId: 'c1' },
-  'chat.ask_done_request': { type: 'chat.ask_done_request', chatId: 'c1' },
   'chat.delete_request': { type: 'chat.delete_request', chatId: 'c1', deleted: true },
   'chat.goal_request': {
     type: 'chat.goal_request',
     chatId: 'c1',
     goals: {
       goals: [
-        { id: 'g1', kind: 'prose', text: 'Ship it', items: [] },
+        { id: 'g1', title: 'Ship it', instructions: '', items: [] },
         {
           id: 'g2',
-          kind: 'checklist',
-          text: 'Write notes',
+          title: 'Write notes',
+          instructions: 'Check the outline',
           items: [{ id: 'i1', text: 'Outline' }],
         },
       ],
-      strictness: 'review',
-      checkInEvery: null,
-      remindEvery: { unit: 'turns', n: 3 },
     },
   },
   'chat.todos_request': {

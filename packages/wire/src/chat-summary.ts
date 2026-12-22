@@ -107,12 +107,6 @@ export interface ChatSummary {
   snoozedUntil: number | null;
   /** What each snooze was and what happened in it (spec/04 § Snooze), oldest first. */
   snoozeRecords: SnoozeRecord[];
-  /**
-   * The snoozed chat needs the user, so it is listed and notified as active until
-   * that is dealt with (spec/04 § Snooze). The host derives it; absent from rows
-   * stored before the field, and read as not shown.
-   */
-  snoozeShown?: boolean;
   /** ms epoch the current run began, or `null` when not running. */
   runningSince: number | null;
   /**

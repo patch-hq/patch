@@ -32,6 +32,7 @@ import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/th
 import { ChatMarkdown } from '../ChatMarkdown';
 import { ServedImage } from './timeline/FileCards';
 import { ZoomableImageViewer } from './timeline/ZoomableImageViewer';
+import { TodoItems } from './TodoItems';
 
 /** What the user has typed on a card and not yet sent, kept per chat+card so a re-render or a step to another card loses none. */
 interface Pending {
@@ -210,12 +211,28 @@ function DecisionCard({
   const patch = useDecisionPending((s) => s.patch);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [ticking, setTicking] = React.useState<ReadonlySet<string>>(new Set());
   const [viewer, setViewer] = React.useState<{ url: string; name: string } | null>(null);
 
   const isAnswer = card.kind === 'answer';
   const draftText = pending.draft ?? card.draft?.text;
   const supported =
-    card.kind === 'yesno' || card.kind === 'choice' || card.kind === 'text' || isAnswer;
+    card.kind === 'yesno' ||
+    card.kind === 'choice' ||
+    card.kind === 'text' ||
+    card.kind === 'todo' ||
+    isAnswer;
+
+  const tick = async (item: string): Promise<void> => {
+    setError(null);
+    setTicking((t) => new Set(t).add(item));
+    try {
+      await api.settleDecision(chatId, card.id, { action: 'tick', item });
+    } catch (e) {
+      setTicking((t) => new Set([...t].filter((id) => id !== item)));
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
 
   const submit = async (action: DecisionAction): Promise<void> => {
     if (busy) return;
@@ -306,9 +323,7 @@ function DecisionCard({
 
   const header = (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: space.lg }}>
-      <Text style={{ ...typography.label, color: colors.permission }}>
-        {isAnswer ? 'Answer' : 'Decision'}
-      </Text>
+      <Text style={{ ...typography.label, color: colors.permission }}>Needs you</Text>
       <Text
         testID="decision-position"
         style={{ color: colors.ink3, fontSize: textMin, marginLeft: space.sm, flex: 1 }}
@@ -420,6 +435,7 @@ function DecisionCard({
             ))}
           </View>
         ) : null}
+        {card.items ? <TodoItems items={card.items} ticking={ticking} onTick={tick} /> : null}
         {card.refs && card.refs.length > 0 ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
             {card.refs.map((r, i) => (

@@ -114,7 +114,7 @@ describe('AccountControl', () => {
     expect(labels.some((l) => l.includes('Other agent') || l.includes('Default'))).toBe(false);
   });
 
-  it('says Automatic, not a bare "Account", before any turn has run', () => {
+  it('says Auto, not a bare "Account", before any turn has run', () => {
     seed(null);
     render(<AccountControl chatId="c1" />);
     expect(screen.getByTestId('chat-account')).toHaveTextContent(/^Automatic$/);

@@ -298,11 +298,10 @@ describe('search, filter and sort', () => {
       wireChat('a', { snoozedUntil: day(0) + 3_600_000 }),
       wireChat('b', { snoozedUntil: day(1) }),
       wireChat('c', { snoozedUntil: day(9) }),
-      wireChat('d', { snoozedUntil: 8_640_000_000_000_000 }),
     ]);
     const r = screen('snoozed');
     await settle();
-    for (const head of ['Today', 'Tomorrow', 'Later', 'Until done']) {
+    for (const head of ['Today', 'Tomorrow', 'Later']) {
       expect(
         findAllHost(r.root, (i) => i.props.accessibilityRole === 'header' && hasText(i, head)),
       ).toHaveLength(1);

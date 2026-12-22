@@ -16,32 +16,11 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import { writeFileAtomicSync } from '../atomicWrite.js';
 
-/** How many judge rulings a chat keeps the stored render of (BUILD-PLAN § 2, defaults open to change). */
-export const JUDGE_RULINGS_KEPT = 20;
-
-/** One stored judge ruling: what it was asked, by reference (the history file is rebuilt from the chat's record). */
-export interface JudgeRulingRecord {
-  /** Unique within the chat. */
-  id: string;
-  at: number;
-  model: string;
-  strictness: string;
-  /** sha256 of the rendered prompt, held as a blob; null when it could not be kept (`error` says why). */
-  promptHash: string | null;
-  promptBytes: number;
-  error?: string;
-  /** The tools the judge had, by name. */
-  tools: string[];
-  /** The history file is not stored: Patch builds it deterministically from the chat's record up to `throughSeq`. */
-  history: { chatId: string; throughSeq: number } | null;
-}
-
 interface ChatRefs {
   /** The hash of the last manifest emitted for the chat, so an unchanged capture is not emitted again. */
   lastManifest?: string;
   /** Every blob any of the chat's manifests names. */
   manifestBlobs: string[];
-  judge: JudgeRulingRecord[];
 }
 
 interface Index {
@@ -101,7 +80,7 @@ export class ContextStore {
   }
 
   private refs(chatId: string): ChatRefs {
-    return (this.index.chats[chatId] ??= { manifestBlobs: [], judge: [] });
+    return (this.index.chats[chatId] ??= { manifestBlobs: [] });
   }
 
   /** Store `text` once under its hash. */
@@ -124,7 +103,7 @@ export class ContextStore {
   holds(chatId: string, hash: string): boolean {
     const refs = this.index.chats[chatId];
     if (!refs) return false;
-    return refs.manifestBlobs.includes(hash) || refs.judge.some((j) => j.promptHash === hash);
+    return refs.manifestBlobs.includes(hash);
   }
 
   lastManifest(chatId: string): string | undefined {
@@ -139,21 +118,6 @@ export class ContextStore {
     this.save();
   }
 
-  /** Keep a judge ruling; the oldest beyond `JUDGE_RULINGS_KEPT` is let go (collected by `gc`). */
-  addJudge(chatId: string, ruling: JudgeRulingRecord): void {
-    const refs = this.refs(chatId);
-    refs.judge.push(ruling);
-    if (refs.judge.length > JUDGE_RULINGS_KEPT) {
-      refs.judge.splice(0, refs.judge.length - JUDGE_RULINGS_KEPT);
-    }
-    this.save();
-    this.gc();
-  }
-
-  judgeRulings(chatId: string): readonly JudgeRulingRecord[] {
-    return this.index.chats[chatId]?.judge ?? [];
-  }
-
   /** The chat is gone: let go of everything it held. */
   release(chatId: string): void {
     if (!(chatId in this.index.chats)) return;
@@ -162,12 +126,11 @@ export class ContextStore {
     this.gc();
   }
 
-  /** How many chats (and judge rulings) reference `hash`. */
+  /** How many chats reference `hash`. */
   refCount(hash: string): number {
     let n = 0;
     for (const refs of Object.values(this.index.chats)) {
       n += refs.manifestBlobs.filter((b) => b === hash).length;
-      n += refs.judge.filter((j) => j.promptHash === hash).length;
     }
     return n;
   }
@@ -178,7 +141,6 @@ export class ContextStore {
     const live = new Set<string>();
     for (const refs of Object.values(this.index.chats)) {
       for (const b of refs.manifestBlobs) live.add(b);
-      for (const j of refs.judge) if (j.promptHash !== null) live.add(j.promptHash);
     }
     let removed = 0;
     for (const name of readdirSync(this.blobsDir)) {

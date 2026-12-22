@@ -1700,18 +1700,22 @@ describe('chat REST routes', () => {
           payload: payload as Record<string, unknown>,
         });
       const goals = {
-        goals: [{ id: 'a', kind: 'prose', text: 'Ship it', items: [] }],
-        strictness: 'review',
-        checkInEvery: { unit: 'minutes', n: 15 },
-        remindEvery: { unit: 'turns', n: 3 },
+        goals: [
+          { id: 'a', title: 'Ship it', instructions: '', items: [] },
+          {
+            id: 'b',
+            title: 'Tell them',
+            instructions: 'Check the email',
+            items: [{ id: 'i', text: 'sent' }],
+          },
+        ],
       };
       expect((await post({ goals })).statusCode).toBe(200);
       const sent = hostLink.sent.find((s) => s.event.type === 'chat.goal_request');
       expect(sent?.event).toEqual({ type: 'chat.goal_request', chatId: 'c1', goals });
-      const badCadence = { ...goals, remindEvery: { unit: 'days', n: 1 } };
-      expect((await post({ goals: badCadence })).statusCode).toBe(400);
-      const emptyChecklist = { ...goals, goals: [{ ...goals.goals[0], kind: 'checklist' }] };
-      expect((await post({ goals: emptyChecklist })).statusCode).toBe(400);
+      const untitled = { goals: [{ ...goals.goals[0], title: '' }] };
+      expect((await post({ goals: untitled })).statusCode).toBe(400);
+      expect((await post({ goals: { ...goals, strictness: 'review' } })).statusCode).toBe(400);
       expect((await post({ goal: 'Ship it' })).statusCode).toBe(400);
     } finally {
       await built.app.close();

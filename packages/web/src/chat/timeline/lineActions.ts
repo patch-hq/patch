@@ -21,8 +21,8 @@ function showAgent(id: string): void {
 
 const promptRef = (prompt: string): Ref => ({ kind: 'settings', page: 'prompts', prompt });
 
-/** The actions a line carries, keyed on its type; none for a line that only informs. `seq` is the line's place in the record. */
-export function useLineActions(line: SystemLine, chatId: string, seq?: number): LineAction[] {
+/** The actions a line carries, keyed on its type; none for a line that only informs. */
+export function useLineActions(line: SystemLine, chatId: string): LineAction[] {
   const pushError = useUiStore((s) => s.pushError);
   const continued = useChatStore((s) => s.chats[chatId]?.continuedIn !== undefined);
   const [drafting, setDrafting] = useState(false);
@@ -73,21 +73,6 @@ export function useLineActions(line: SystemLine, chatId: string, seq?: number): 
             },
           ];
     }
-    case 'goal':
-      // A ruling: what the judge was handed for this one. The panel links on to the judge's
-      // instructions, so the row carries one link and stays readable at phone width.
-      return line.kind === 'started'
-        ? []
-        : [
-            {
-              label: 'What the judge received',
-              testid: 'goal-judge-context-link',
-              onClick: () =>
-                useUiStore
-                  .getState()
-                  .openContextPanel({ chatId, ...(seq === undefined ? {} : { seq }) }),
-            },
-          ];
     default:
       return [];
   }

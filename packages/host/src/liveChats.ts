@@ -27,6 +27,8 @@ export function metaHasLiveWork(m: ChatMeta): boolean {
   // it (spec/04 § Snooze → Back): every member must be loaded to clear together.
   if (backRecord(m.snoozeRecords) !== null) return true;
   if (m.subagent !== undefined && m.subagent.outcome === undefined) return true;
+  // A chat waiting on the user is a fact the server reads its status from, so the host must hold it from the first frame.
+  if (m.decisions?.some((d) => d.status === 'open') === true) return true;
   return false;
 }
 

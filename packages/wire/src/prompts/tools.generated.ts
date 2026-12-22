@@ -99,8 +99,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_ask_human",
-      "description": "Say you are BLOCKED until the user does something themselves, in the world: grant a permission the OS will only take by hand, plug something in, sign a form, take a photo. Not for a decision (ask a question) and not for approving a tool (that already prompts) — this is for work only they can do. It pushes to their phone, pulls this chat out of Hidden (or Archived), and leaves the task ON the chat's row until they act on it — so a hidden job cannot sit blocked where nobody is looking, and a missed notification does not lose the request. Say the task as an instruction they could follow without reading the chat ('grant Screen Recording to Foreman Observer in System Settings'), and put the consequence in `why` ('until then I am judging your day from window titles alone'). If this chat has a goal, the goal goes to needs-you (not judged impossible) until they reply, and `until` schedules a goal-owned wake for when it resumes. Having called it, decide for yourself whether to wait or carry on with what is still possible. If the result says snoozed:true the chat is snoozed: the user is not watching it, and was still pushed. When you can see the action has happened (the user did it, or you checked), call it again with done:true and no task to clear the request: the chat's row stops waiting and, if it is snoozed, it drops back into its snooze.",
-      "blurb": "Says the agent is blocked until the user does something themselves, in the world.",
+      "description": "Same as a 'todo' card in patch_decide; kept for older instructions. task is the card's title and items its lines (without items, task is the one line); why is its context. done:true withdraws your open todo cards.",
+      "blurb": "Posts a to-do list card for things only the user can do, kept for older instructions.",
       "signature": "task?: string, items?: string[], done?: boolean, why?: string, until?: string",
       "params": [
         {
@@ -109,7 +109,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         },
         {
           "path": "until",
-          "description": "ISO time the blocker clears by itself; an armed goal resumes then."
+          "description": "No longer supported: use patch_wake_me."
         }
       ]
     },
@@ -486,14 +486,14 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_decide",
-      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open; the result says snoozed:true if the chat is snoozed.",
+      "description": "Put decisions, approvals and findings to the user as cards they settle when they get to them. Use it for ANYTHING you need from the user that they will not answer within the minute — never ask in prose, and use AskUserQuestion only for a quick question while they are plainly in the chat (it blocks and expires). Posting does not block: carry on with whatever does not depend on the answer. Each card is pinned on the chat until the user acts, so it must stand on its own an hour later with nothing else on screen. One decision per card (post several at once, up to 10). kind: 'yesno' (two buttons, one tap; set labels, e.g. ['Approve','Reject'] or ['Send',\"Don't send\"]), 'choice' (options, one tap; multi:true lets them pick several), 'text' (they type the answer), 'answer' (a finding or result to acknowledge, not a question), 'todo' (a list the user ticks off item by item: pass items, one line each; each tick reaches you as it happens as a '[Ticked]' turn). title is the question itself ('Send this to Mum?'), never 'What do you think?'. context is only what they need to decide — short, no history of how you got here. To approve something you wrote (a message, an email, a reply), put the actual text in draft with a label naming where it goes ('WhatsApp to Mum'); they can edit it before approving, and you must use their edited text. images are files in the chat folder, shown large on the card. refs are links (url, a path in the chat folder, or a Pad id) so PR numbers and file names stay out of the context. To ask for a review of a Pad, post a 'text' card with the Pad in refs. The user can change the Pad and press Send, or answer with a note; either settles the card. The answer arrives as a user turn starting '[Decision] <title>' or '[Answer] <title>' that restates the card, with any edited draft and note. A dismissed card, or an answer card acknowledged without a reply, sends you NOTHING — check patch_decisions if it matters. It pushes to the user and keeps the chat out of Hidden/Archived while cards are open.",
       "blurb": "Posts up to ten decision or answer cards the user can settle later without blocking the turn.",
       "signature": "cards: object[]",
       "params": []
     },
     {
       "name": "patch_decisions",
-      "description": "List this chat's decision cards (newest first) with their status: open, answered, acknowledged, dismissed or withdrawn, and the answer you were sent. Pass withdraw with card ids to take back open cards that no longer apply (the situation changed, you found the answer yourself); the user sees them go.",
+      "description": "List this chat's decision cards (newest first) with their status: open, answered, acknowledged, dismissed or withdrawn, and the answer you were sent. Pass withdraw with card ids to take back open cards that no longer apply (the situation changed, you found the answer yourself), or item ids to take back single items. Withdraw the card when you have enough. The user sees them go.",
       "blurb": "Lists this chat’s decision cards and how each was settled, or withdraws open ones.",
       "signature": "withdraw?: string[]",
       "params": []
@@ -546,49 +546,17 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       ]
     },
     {
-      "name": "patch_goal_appeal",
-      "description": "Dispute the goal judge's mark on one item of THIS chat's current goal. Name the item (its id is in patch_goal_get), say which mark you think is right (done, needs_you or open), argue why, and give evidence the judge can check itself: a step of a skill you are following (for example one that says to stop and confirm with the user), a message from the user, a file, or a tool result. The judge reads the evidence itself and answers your appeal specifically, accepting or rejecting with a reason; you get that reply back. If it accepts, the item takes that mark. If it rejects, carry on, or appeal again with better evidence. Use it when you think the mark is wrong, not to avoid work you can do yourself.",
-      "blurb": "Disputes the goal judge's mark on one checklist item, with an argument and evidence the judge checks itself.",
-      "signature": "itemId: string, mark: string, argument: string, evidence: object[]",
-      "params": [
-        {
-          "path": "itemId",
-          "description": "The id of the item whose mark you dispute."
-        },
-        {
-          "path": "mark",
-          "description": "The mark you say is right."
-        },
-        {
-          "path": "argument",
-          "description": "Why that mark is right and the ruling is not."
-        },
-        {
-          "path": "evidence[].kind",
-          "description": "What sort of evidence this is."
-        },
-        {
-          "path": "evidence[].where",
-          "description": "Where the judge finds it: the skill and step, the message, the file path, the tool call."
-        },
-        {
-          "path": "evidence[].quote",
-          "description": "The exact words, when it is text."
-        }
-      ]
-    },
-    {
       "name": "patch_goal_get",
-      "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, needs_you, waiting, paused, met, impossible). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
+      "description": "Read THIS chat's goals: each goal's checklist with the judge's marks and notes (open, done, needs_you), which goal is current, and the phase (working, waiting, check_failed, complete). `null` if no goal is set on this chat (none was ever set, or it was cleared).",
       "blurb": "Reads this chat's active goal + live progress, or its most recently finished one.",
       "signature": "(no params)",
       "params": []
     },
     {
       "name": "patch_goal_set",
-      "description": "Set THIS chat's goals — the same mechanism the goal editor and `/goal <condition>` set from the composer. One set per chat; calling this again REPLACES whatever goals were set before. Each goal is text, and a goal with `items` is a checklist whose items are the definition of done; goals run in order, each starting when the one before is met. When the chat has stopped, Patch's own judge marks the current goal's items against the conversation: work left continues with its reason as guidance, and when every item is done the next goal starts. Unlike the composer command, calling this tool does NOT also send the text as a turn — it only arms the judge, since you are already mid-conversation. Visible to the user the whole time, in a row above the chat. `strictness` is how far the judge goes (default: the account setting); `remindEvery` restates the goal to you every N turns or minutes; `checkInEvery` has the judge also say whether the work is on track every N turns or minutes (off track is told to the agent, so it corrects course without the user).",
-      "blurb": "Sets this chat's goals in order, each prose or a checklist; Patch's judge marks the current one when the chat stops.",
-      "signature": "goals: object[], strictness?: string, remindEvery?: object, checkInEvery?: object",
+      "description": "Set THIS chat's goals — the same mechanism the goal editor and `/goal <condition>` set from the composer. One set per chat; calling this again REPLACES whatever goals were set before. Each goal is text, and a goal with `items` is a checklist whose items are the definition of done; goals run in order, each starting when the one before is met. When the chat has stopped, Patch's own judge marks the current goal's items against the conversation: work left continues with its reason as guidance, and when every item is done the next goal starts. Unlike the composer command, calling this tool does NOT also send the text as a turn — it only arms the judge, since you are already mid-conversation. Visible to the user the whole time, in a row above the chat.",
+      "blurb": "Sets this chat's goals in order; Patch's judge marks the current one when the chat stops.",
+      "signature": "goals: object[]",
       "params": []
     },
     {
@@ -684,13 +652,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_loop",
       "description": "Arm a DURABLE recurring self-wake: Patch delivers `message` back into THIS chat as a new turn every `every`, forever — no need to re-arm it yourself each time (that is `patch_wake_me`; this is for the fixed-cadence case where the interval never changes). Same underlying timer as `patch_wake_me` — one pending wake per chat, arming a loop REPLACES any pending wake_me/loop and vice versa. `every` is a duration (\"10m\", \"1h30m\", \"90s\", or seconds) — by default the first fire is one `every` from now; set `startIn` (duration) or `startAt` (ISO 8601, at most one) to choose when it first fires, then every `every` thereafter. Optional `notAfter` (ISO 8601) stops the loop once a fire would land past it. Re-arming an identical loop (same message and cadence) keeps the existing schedule; a different one replaces it and the result reports what was replaced. Use `patch_wake_status` to check what is pending. Stop the loop with `patch_cancel_wake` — there is no separate stop tool.",
       "blurb": "Wakes the agent again with a message every fixed interval until cancelled.",
-      "signature": "message: string, every: string | number, startIn?: string | number, startAt?: string, notAfter?: string, belongsToGoal: boolean",
-      "params": [
-        {
-          "path": "belongsToGoal",
-          "description": "True if this belongs to the chat's goal, so the goal is not judged while it runs."
-        }
-      ]
+      "signature": "message: string, every: string | number, startIn?: string | number, startAt?: string, notAfter?: string",
+      "params": []
     },
     {
       "name": "patch_manager",
@@ -718,7 +681,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
     },
     {
       "name": "patch_notify",
-      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed the user is not watching its output, but this is still delivered, and the result says {snoozed:true} — so alert them with this for anything they need to see.",
+      "description": "Tell the user something they did not ask for right now — a build finished, a watched condition tripped, they are still up at 1am. NOT for replying to a turn they just sent. You choose two things and only two: what to say, and how much it matters. Where it lands is not yours to pick — Patch sends it to every computer, and to the phone as well when they are away from their computer, because only Patch knows where they are. importance: 'silent' makes no sound and asks for nothing now, it is simply there next time they look (a daily summary, a watcher's line); 'normal' is an ordinary notification, skipped on a device that is already showing this chat; 'urgent' goes to every device with a loud, unpleasant sound and is never skipped — only for something that is lost or blocked within the next few minutes and that you have no other way to get in front of them. Anything that can wait, a problem that has lasted a while, a finished job, a missed call or a result is 'normal'; when unsure, choose 'normal'. Tapping it opens this chat, unless deepLink names somewhere better to land (an installed app's custom-scheme or https URI, e.g. the task the notification is about). Your message must NAME where that link goes — say the app or the thing, e.g. 'open it in Citymapper' — because a link the message does not mention is refused and the tap opens this chat instead. quickReplies is at most 2 short strings (e.g. 'Yes', 'Snooze 10 min'); each renders as its own button on the notification that, tapped, sends that exact text back into this chat as the user's reply — use it when you can predict the answer, not as a substitute for asking a real question. spoken (urgent only, max 200 characters) is a short line Patch reads aloud automatically on the user's device when the alert arrives, so they hear it without looking — write it as one plain sentence meant to be heard (no links or formatting), and do not assume they will also read the notification text. If the chat is snoozed, nothing reaches the user until the snooze ends.",
       "blurb": "Sends the user a notification they did not ask for, at a chosen importance.",
       "signature": "message: string, importance: string, deepLink?: string, quickReplies?: string[], spoken?: string",
       "params": []
@@ -1339,13 +1302,8 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_wake_me",
       "description": "Schedule a DURABLE self-wake: Patch delivers `message` back into THIS chat as a new turn after a delay, then you decide what to do (re-arm for a loop, or stop). You do NOT wait — call this and END your turn; the host owns the timer and survives restarts. Use for a self-rescheduling reminder/check loop (e.g. nag every 10 min until done). Provide exactly one of `in` (relative: \"10m\", \"1h30m\", \"90s\", or seconds) or `at` (absolute ISO 8601 — compute the user's local time yourself). Optional `notAfter` (ISO) voids the wake if it would fire past it. Re-calling REPLACES the pending wake (one per chat); the result says what was replaced. Check with `patch_wake_status` instead of re-arming. This is NOT a job (jobs fire an external schedule into a new chat) — a job is for a different or new chat, this is for re-invoking THIS one.",
       "blurb": "Schedules the agent to be woken later with a message — the durable, self-wake timer.",
-      "signature": "message: string, in?: string | number, at?: string, notAfter?: string, belongsToGoal: boolean",
-      "params": [
-        {
-          "path": "belongsToGoal",
-          "description": "True if this belongs to the chat's goal, so the goal is not judged while it runs."
-        }
-      ]
+      "signature": "message: string, in?: string | number, at?: string, notAfter?: string",
+      "params": []
     },
     {
       "name": "patch_wake_status",
@@ -1358,7 +1316,7 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
       "name": "patch_watch",
       "description": "Run a command as a DURABLE background task this computer owns — the replacement for Bash's `run_in_background` (disabled: see the tool-call denial for why). Spawns `command` as a detached process this computer holds a real pid for, persists it, and returns immediately with `{ taskId }` — it does NOT block this turn. Patch polls it in the background and, once it exits (or, with `wakeOnMatch`, whenever an output line matches), delivers a `[watch]`-prefixed message into THIS chat as a new turn (survives a Patch restart either way — the task keeps running and is re-attached). Use for anything that takes longer than you want to wait: a build, a long test run, a download. Every line the command prints is its progress: the last one shows in the user's task strip, so print short status lines. A `timeoutSec` is required, and every hour you are sent a check-in asking whether it is still working as intended. `cwd` defaults to this chat's own folder.",
       "blurb": "Runs a shell command as a durable background task this computer owns, holds a real pid for, and can kill.",
-      "signature": "command: string, description: string, timeoutSec: number, checkInMinutes?: number, wakeOnMatch?: string, rerunOnReboot?: boolean, cwd?: string, belongsToGoal: boolean",
+      "signature": "command: string, description: string, timeoutSec: number, checkInMinutes?: number, wakeOnMatch?: string, rerunOnReboot?: boolean, cwd?: string",
       "params": [
         {
           "path": "description",
@@ -1379,10 +1337,6 @@ export const GENERATED_TOOL_PROMPTS: GeneratedToolPrompts = {
         {
           "path": "rerunOnReboot",
           "description": "Default true: if this computer reboots while this runs, Patch starts the same command again (same cwd, remaining timeout) and tells you in one line. Set false when running the command twice is not safe."
-        },
-        {
-          "path": "belongsToGoal",
-          "description": "True if this belongs to the chat's goal, so the goal is not judged while it runs."
         }
       ]
     },

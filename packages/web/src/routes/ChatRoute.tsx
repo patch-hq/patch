@@ -10,7 +10,7 @@ import { SPECIAL_THREAD_IDS, modelHasCapability, errorCopy, stopWarning } from '
 import { ContinuationDivider } from '../components/ContinuationDivider.js';
 import { ModelSwitchRule } from '../components/ModelSwitchRule.js';
 import { isHostAway } from '@patch/wire';
-import { type ChatRow, type Connection, useChatStore, isAskOutstanding } from '@patch/client';
+import { type ChatRow, type Connection, useChatStore } from '@patch/client';
 import { useChatStatus } from '../chat/useChatStatus.js';
 import { AgentRow } from '../components/AgentRow.js';
 import { ChatBar } from '../components/ChatBar.js';
@@ -46,7 +46,6 @@ import { BrowserHandoffPanel } from '../components/BrowserHandoffPanel.js';
 import { ScreenControlBar } from '../components/ScreenControlBar.js';
 import { SignInCard } from '../components/SignInCard.js';
 import { ChatDecisionCards } from '../components/DecisionCards.js';
-import { NeedsYouBar } from '../components/NeedsYouBar.js';
 import { useReadAloudOfFresh } from '../chat/useReadAloudOfFresh.js';
 import { useChatOpen } from '../chat/useChatOpen.js';
 import { useChatActions } from '../chat/useChatActions.js';
@@ -321,7 +320,6 @@ function ChatPane({
                 onSendAnyway={handleHookSendAnyway}
               />
             ) : null}
-            <NeedsYouBar chatId={chatId} />
             <ChatDecisionCards chatId={chatId} decisions={row.decisions} />
             <ChatHostBanner row={row} />
             <AgentRow agents={status.agents} />
@@ -342,7 +340,7 @@ function ChatPane({
               checking={hookChecking}
               {...(meetingShown
                 ? { placeholder: 'Ask about the meeting…' }
-                : isAskOutstanding(row)
+                : (row.decisions?.length ?? 0) > 0
                   ? { placeholder: 'Answer, or say what to change' }
                   : {})}
               {...(modelHasCapability(row.model, 'interrupt')

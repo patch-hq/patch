@@ -182,11 +182,6 @@ export class Intake {
     return {
       now: () => this.host.now(),
       rewrite: () => this.host.opts.preprocessInput?.(req),
-      recordGoalReminder: (chatId) =>
-        this.host.metaStore.update(chatId, (m) => ({
-          ...m,
-          goalSet: this.host.chatState.require(chatId).goalSet,
-        })),
       consumeSendBacks: (chatId) =>
         this.host.branches.consumeSendBacks(chatId, this.host.chatEvents.branchIdFor(chatId)),
       consumeVoice: (chatId) => this.host.voice.consume(chatId),

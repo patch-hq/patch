@@ -71,7 +71,6 @@ export * from './stores/notificationsStore.js';
 export * from './stores/batchStore.js';
 export * from './events/account.js';
 export * from './lib/accountKeys.js';
-export * from './lib/askDone.js';
 export * from './lib/jobTicks.js';
 export * from './lib/linkedChat.js';
 export * from './lib/renewal.js';

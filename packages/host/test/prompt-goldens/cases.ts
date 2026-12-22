@@ -13,7 +13,6 @@ import {
   CONTINUE_TEXT,
   formatAgentReturn,
   formatChatSend,
-  type GoalStrictness,
   type GoalView,
   type HookCheckRequestEvent,
   type VoiceProfile,
@@ -35,7 +34,6 @@ import { handoffSpeakerLine, speakerInstruction } from '../../src/audio/deviceVo
 import { providerSchema, type VoiceProvider } from '../../src/audio/toolSchemas.js';
 import { voiceHandoffReminder } from '../../src/chat/prompt.js';
 import { joinAppended } from '../../src/chat/appendedPrompt.js';
-import { notMetMessage } from '../../src/chat/goalRunner.js';
 import { buildHookAdviceBlock } from '../../src/chat/agentResponseHooks.js';
 import {
   APPROVAL_EXPIRED_MESSAGE,
@@ -47,10 +45,9 @@ import {
   autoBashDeniedMessage,
   questionExpiredMessage,
 } from '../../src/chat/permissionPolicy.js';
-import type { GoalAppeal, GoalEvalInput } from '../../src/goalEvalTypes.js';
 import { buildPrompt as buildGoalDraftPrompt } from '../../src/goalDraft.js';
-import { appealPrompt, buildPrompt as buildJudgePrompt, judgeCore } from '../../src/goalPrompt.js';
-import { verdictDefinitions, verdictTool } from '../../src/goalVerdictTool.js';
+import { judgeSystemPrompt } from '../../src/goalPrompt.js';
+import { verdictTool } from '../../src/goalVerdictTool.js';
 import { PromptStore, prompts as promptStore } from '../../src/promptStore.js';
 import { buildPromptHookQuery } from '../../src/hookCheck.js';
 import { buildBranchSendBackPrompt } from '../../src/branchSendBackGen.js';
@@ -68,7 +65,6 @@ import { skillRerunBlock } from '../../src/chat/prompt.js';
 import { handoffNote, managerFinishedNote } from '../../src/chat/specialThread.js';
 import { voiceConversationNote } from '../../src/chat/voiceBridge.js';
 import { sendBackNote } from '../../src/chat/branchGraph.js';
-import { backgroundText } from '../../src/chat/goalJudgeInput.js';
 import { documentEditedNote } from '../../src/hostFiles/userEdits.js';
 import { meetingContextNote } from '../../src/meeting.js';
 import {
@@ -92,7 +88,6 @@ import { buildPrompt as buildTitlePrompt } from '../../src/titleGen.js';
 import { buildToolRunPrompt } from '../../src/toolRunGen.js';
 import {
   buildGoalNote,
-  buildGoalReminder,
   buildHiddenNote,
   buildPeriodicReminder,
   buildTodoEditNote,
@@ -113,57 +108,20 @@ const withGuidance = new PromptStore({
   }),
 });
 
-const STRICTNESS: readonly GoalStrictness[] = ['trust', 'review', 'full'];
-
 // ---------------------------------------------------------------------------
 // Fixed slot values
 
-const GOALS: GoalView[] = [
-  {
-    id: 'g1',
-    kind: 'checklist',
-    text: 'Ship the release',
-    title: 'Ship the release',
-    items: [
-      { id: 'i1', text: 'Tests pass', source: 'user', mark: 'done', note: 'ran them' },
-      { id: 'i2', text: 'Changelog written', source: 'user', mark: 'open', note: '' },
-    ],
-    outcome: null,
-  },
-  {
-    id: 'g2',
-    kind: 'prose',
-    text: 'Tidy the docs folder',
-    title: null,
-    items: [],
-    outcome: null,
-  },
-];
-
-const APPEAL: GoalAppeal = {
-  itemId: 'i2',
-  mark: 'done',
-  argument: 'The changelog is in CHANGELOG.md.',
-  evidence: [
-    { kind: 'file', where: 'CHANGELOG.md', quote: '## 1.2.0' },
-    { kind: 'tool_result', where: 'tool call 14' },
+const GOAL: GoalView = {
+  id: 'g1',
+  title: 'Ship the release',
+  instructions: '',
+  items: [
+    { id: 'i1', text: 'Tests pass', mark: 'done', note: 'ran them' },
+    { id: 'i2', text: 'Changelog written', mark: 'open', note: '' },
   ],
-  previous: 'Changelog written: not found in the repo.',
+  judgeChatId: null,
+  complete: false,
 };
-
-function judgeInput(over: Partial<GoalEvalInput> & { strictness: GoalStrictness }): GoalEvalInput {
-  return {
-    chatId: 'chat-1',
-    folder: '/work/app',
-    goals: GOALS,
-    current: 0,
-    background:
-      'Running or pending now:\n- RUNNING watch: build\nRecently ended:\n- ended watch: lint: completed (exit 0)',
-    agentStatement: 'I have written the tests; the changelog is next.',
-    mayAsk: true,
-    ...over,
-  };
-}
 
 const SPEAKER_PROFILES: Record<'owner' | 'household' | 'guest', VoiceProfile> = {
   owner: { id: 'p1', name: 'Alex', access: 'owner', prompt: '' } as VoiceProfile,
@@ -225,72 +183,29 @@ export function buildPromptGoldens(): Goldens {
   Object.assign(g, toolGoldens());
 
   // --- Goal judge ----------------------------------------------------------------------------
-  for (const s of STRICTNESS) {
-    g[`goal.judge.core.${s}`] = judgeCore(s);
-    g[`goal.judge.prompt.${s}`] = buildJudgePrompt(
-      judgeInput({
-        strictness: s,
-        ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
-      }),
-    );
-    g[`goal.judge.prompt.${s}.guidance`] = buildJudgePrompt(
-      judgeInput({
-        strictness: s,
-        ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
-      }),
-      withGuidance,
-    );
-    g[`goal.judge.prompt.${s}.appeal`] = buildJudgePrompt(
-      judgeInput({
-        strictness: s,
-        appeal: APPEAL,
-        mayAsk: false,
-        ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
-      }),
-    );
-    g[`goal.judge.prompt.${s}.ask-checkin`] = buildJudgePrompt(
-      judgeInput({
-        strictness: s,
-        ask: 'Which of the two changelog files did you mean?',
-        checkIn: true,
-        current: 1,
-        ...(s === 'trust' ? {} : { historyFile: '/tmp/judge/chat-1.txt' }),
-      }),
-    );
-    g[`goal.judge.verdict-tool.${s}`] = JSON.stringify(
-      verdictTool({ mayAsk: s !== 'trust' }),
-      null,
-      2,
-    );
-    g[`goal.judge.verdict-tool.${s}.checkin`] = JSON.stringify(
-      verdictTool({ mayAsk: s !== 'trust', checkIn: true }),
-      null,
-      2,
-    );
-  }
-  g['goal.judge.appeal'] = appealPrompt();
-  g['goal.judge.verdict-definitions'] = JSON.stringify(verdictDefinitions(), null, 2);
+  g['goal.judge.core.trust'] = promptStore.render('goal.judge.core', { tools: '' });
+  g['goal.judge.prompt'] = judgeSystemPrompt(GOAL);
+  g['goal.judge.prompt.guidance'] = judgeSystemPrompt(
+    { ...GOAL, instructions: 'Check the changelog file itself.' },
+    withGuidance,
+  );
+  g['goal.judge.verdict-tool'] = JSON.stringify(
+    verdictTool(() => ({ ok: true, text: '' })),
+    null,
+    2,
+  );
   g['goal.judge.verdict-ack'] = promptStore.text('goal.verdict.ack');
   g['goal.draft'] = buildGoalDraftPrompt({
     chatId: 'chat-1',
     folder: '/work/app',
     transcript: 'User: please get the supplier quote\nAgent: looking now',
   });
-  g['goal.judge.background.none'] = backgroundText({ running: [], ended: [] });
-  g['goal.judge.background.running'] = backgroundText({
-    running: ['RUNNING watch: build'],
-    ended: ['ended watch: lint: exited (exit 0)'],
+  g['goal.nudge.not-met'] = promptStore.render('goal.nudge.not-met', {
+    goal: 'Ship the release',
+    reason: 'The changelog is still missing.',
+    'check-in': '',
   });
-  g['goal.judge.background.ended-only'] = backgroundText({
-    running: [],
-    ended: ['ended watch: lint: exited (exit 0)'],
-  });
-  g['goal.nudge.not-met'] = notMetMessage('Ship the release', 'The changelog is still missing.');
-  g['goal.nudge.not-met.off-track'] = notMetMessage(
-    'Ship the release',
-    'The changelog is still missing.',
-    'It has been going in circles on the build.',
-  );
+  g['goal.nudge.next'] = promptStore.render('goal.nudge.next', { goal: 'Tidy the docs folder' });
   g['goal.default-model'] = DEFAULT_GOAL_MODEL;
 
   // --- Bare one-shot profiles and one-shot jobs ----------------------------------------------
@@ -543,7 +458,6 @@ export function buildPromptGoldens(): Goldens {
   g['note.todo-fired'] = buildTodoFireNote('Ship it');
   g['note.goal-set'] = buildGoalNote('Ship the release');
   g['note.goal-cleared'] = buildGoalNote(null);
-  g['note.goal-reminder'] = buildGoalReminder('Ship the release');
   g['note.periodic-reminder'] = buildPeriodicReminder('Drink water.');
   g['note.hidden.hidden'] = buildHiddenNote('hidden');
   g['note.hidden.shown'] = buildHiddenNote('shown');

@@ -87,7 +87,8 @@ export type DelegatesHost = ChatPart<
   | 'lifecycle'
   | 'stopChat'
   | 'intake'
-  | 'running',
+  | 'running'
+  | 'goals',
   'generateChatId' | 'agentDefaultModel' | 'accountService'
 >;
 
@@ -117,6 +118,18 @@ export class Delegates {
     return this.host.chatState.get(chatId)?.subagent !== undefined;
   }
 
+  /** The chat is a goal's judge chat, which answers through its verdict and not as a report to its parent. */
+  isJudge(chatId: string): boolean {
+    return this.host.chatState.get(chatId)?.subagent?.judge !== undefined;
+  }
+
+  /** The parent's agents: its subagents but not the judge chats of its goals. */
+  private agentsOf(parentChatId: string): ChatState[] {
+    return this.host.chatState
+      .childrenOf(parentChatId)
+      .filter((s) => s.subagent!.judge === undefined);
+  }
+
   /** `chatId`'s parent when it is a subagent, without loading the chat. */
   parentOf(chatId: string): string | undefined {
     return (
@@ -134,8 +147,7 @@ export class Delegates {
 
   /** The parent's subagents that have not finished. */
   running(parentChatId: string): Array<{ chatId: string; label: string }> {
-    return this.host.chatState
-      .childrenOf(parentChatId)
+    return this.agentsOf(parentChatId)
       .filter((s) => s.subagent!.outcome === undefined)
       .map((s) => ({ chatId: s.chatId, label: s.subagent!.label }));
   }
@@ -173,7 +185,7 @@ export class Delegates {
 
   /** Every subagent the parent has loaded, newest first: cheap enough for every chat's state. */
   list(parentChatId: string): DelegateSummary[] {
-    return this.summarise(this.host.chatState.childrenOf(parentChatId));
+    return this.summarise(this.agentsOf(parentChatId));
   }
 
   /**
@@ -183,9 +195,13 @@ export class Delegates {
    */
   listAll(parentChatId: string): DelegateSummary[] {
     const out = new Map<string, ChatState>();
-    for (const s of this.host.chatState.childrenOf(parentChatId)) out.set(s.chatId, s);
+    for (const s of this.agentsOf(parentChatId)) out.set(s.chatId, s);
     for (const m of this.host.metaStore.list()) {
-      if (m.subagent?.parentChatId === parentChatId && !out.has(m.chatId)) {
+      if (
+        m.subagent?.parentChatId === parentChatId &&
+        m.subagent.judge === undefined &&
+        !out.has(m.chatId)
+      ) {
         out.set(m.chatId, chatStateFromMeta(m));
       }
     }
@@ -210,7 +226,7 @@ export class Delegates {
 
   /** The parent's subagents as running-list items: the live ones, and the most recently ended. */
   runningItems(parentChatId: string): RunningItem[] {
-    const items = this.host.chatState.childrenOf(parentChatId).map((s): RunningItem => {
+    const items = this.agentsOf(parentChatId).map((s): RunningItem => {
       const sub = s.subagent!;
       const status = this.statusOf(s);
       const live = status === 'running' || status === 'awaiting-permission';
@@ -455,6 +471,7 @@ export class Delegates {
     const state = this.host.chatState.get(chatId);
     const sub = state?.subagent;
     if (!state || !sub || sub.outcome !== undefined) return;
+    if (sub.judge !== undefined) return this.host.goals.judgeSettled(chatId);
     const wait = this.host.sessionTurns.waitOf(chatId);
     if (sub.userPaused) {
       // The stop that ended this turn is not a settle: it stays alive and unreported.

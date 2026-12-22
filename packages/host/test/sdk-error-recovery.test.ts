@@ -12,7 +12,7 @@ import { mkdtempSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { TurnFailedError } from '../src/providers/claude/limits.js';
@@ -144,20 +144,16 @@ describe('a failed turn is failed, with the provider’s error', () => {
   });
 });
 
-describe('an "until complete" snooze ends on a failed turn', () => {
-  it('ends with the error', async () => {
+describe('a snooze survives a failed turn', () => {
+  it('stays snoozed, and the record says it errored once it ends', async () => {
     const { backend } = alwaysThrows('the SDK refused the request: invalid options');
     const { daemon, folder } = makeHost(backend, 'snz-fail');
     const chatId = await daemon.spawner.spawn({ folder, prompt: 'never works' });
-    console.log('PRE', daemon.chatState.get(chatId)?.activity);
-    await daemon.snooze.set(chatId, SNOOZE_UNTIL_COMPLETE);
-    console.log(
-      'POST',
-      daemon.chatState.get(chatId)?.activity,
-      daemon.chatState.get(chatId)?.snoozedUntil,
-    );
+    const until = Date.now() + 3_600_000;
+    await daemon.snooze.set(chatId, until);
     await new Promise((r) => setTimeout(r, 200));
-    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(null);
+    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(until);
+    daemon.snooze.end(chatId, 'user');
     expect(daemon.chatState.get(chatId)!.snoozeRecords.at(-1)!.outcome.kind).toBe('errored');
     daemon.shutdown();
   });

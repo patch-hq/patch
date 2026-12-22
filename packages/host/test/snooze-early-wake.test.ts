@@ -9,7 +9,7 @@ import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
-import { SNOOZE_UNTIL_COMPLETE, type WireEvent } from '@patch/wire';
+import type { WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { createMetaStore } from '../src/meta.js';
 import { createMockSdkBackend } from '../src/providers/claude/mock.js';
@@ -126,21 +126,6 @@ describe('a snooze never ends before its wake time', () => {
     clock = until;
     await vi.advanceTimersByTimeAsync(31_000);
     expect(metaStore.read(chatId)?.snoozedUntil).toBe(null);
-    daemon.shutdown();
-  });
-
-  it('an until-complete snooze is never ended by the clock', async () => {
-    vi.useFakeTimers();
-    let clock = T0;
-    const { daemon, folder, metaStore } = setup(() => clock);
-    const chatId = await daemon.spawner.spawn({ folder });
-    // Needs running work to be accepted; seed it via meta so the sweep sees the sentinel.
-    daemon.chatState.get(chatId)!.snoozedUntil = SNOOZE_UNTIL_COMPLETE;
-    metaStore.update(chatId, (m) => ({ ...m, snoozedUntil: SNOOZE_UNTIL_COMPLETE }));
-    daemon.snooze.rearm(chatId);
-    clock = T0 + 400 * DAY;
-    await vi.advanceTimersByTimeAsync(5 * 60_000);
-    expect(daemon.chatState.get(chatId)?.snoozedUntil).toBe(SNOOZE_UNTIL_COMPLETE);
     daemon.shutdown();
   });
 

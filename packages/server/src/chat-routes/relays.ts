@@ -3,7 +3,14 @@
 
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { GoalSetInput, parseDelayMs, ReminderEvery, TodoItem, type WireEvent } from '@patch/wire';
+import {
+  GoalSetShape,
+  parseDelayMs,
+  ReminderEvery,
+  SNOOZE_UNTIL_COMPLETE,
+  TodoItem,
+  type WireEvent,
+} from '@patch/wire';
 import type { ChatSummary } from '@patch/wire';
 import { authed } from '../http/authed.js';
 import { knownChat } from './shared.js';
@@ -87,18 +94,8 @@ const SnoozeBody = z
     snoozedUntil: z.number().int().nullable(),
     /** One id per user action: a project snooze sends the same id for each chat. */
     setId: z.string().min(1).optional(),
-    /** Until-complete only: wait for the whole set. */
-    waitForSet: z.boolean().optional(),
   })
-  .strict()
-  .refine((b) => b.waitForSet !== true || b.setId !== undefined, {
-    message: 'waitForSet needs a setId',
-  });
-
-const notAsking = (row: ChatSummary) =>
-  row.statusKind === 'question' && row.statusDeclared === true
-    ? null
-    : { status: 409, body: { error: 'this chat is not waiting on an action' } };
+  .strict();
 
 export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps): void {
   relay(app, deps, {
@@ -121,30 +118,20 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
     refuse: (_row, b) =>
       b.snoozedUntil !== null && b.snoozedUntil <= Date.now()
         ? { status: 400, body: { error: `snoozedUntil is in the past: ${b.snoozedUntil}` } }
-        : null,
-    frame: (chatId, { snoozedUntil, setId, waitForSet }) => ({
+        : b.snoozedUntil === SNOOZE_UNTIL_COMPLETE
+          ? { status: 400, body: { error: 'snoozing until done is no longer supported' } }
+          : null,
+    frame: (chatId, { snoozedUntil, setId }) => ({
       type: 'chat.snooze_request',
       chatId,
       snoozedUntil,
       ...(setId !== undefined ? { setId } : {}),
-      ...(waitForSet === true ? { waitForSet: true } : {}),
     }),
   });
   // The user opened a chat that came back from a snooze: the host clears Back for its whole set.
   relay(app, deps, {
     path: '/api/chats/:id/snooze/back-clear',
     frame: (chatId) => ({ type: 'chat.snooze_back_clear_request', chatId }),
-  });
-  // The user did, or declined, what the chat's `patch_ask_human` asked; a stale answer is told so.
-  relay(app, deps, {
-    path: '/api/chats/:id/ask-done',
-    refuse: notAsking,
-    frame: (chatId) => ({ type: 'chat.ask_done_request', chatId }),
-  });
-  relay(app, deps, {
-    path: '/api/chats/:id/ask-reject',
-    refuse: notAsking,
-    frame: (chatId) => ({ type: 'chat.ask_done_request', chatId, rejected: true }),
   });
   relay(app, deps, {
     path: '/api/chats/:id/pin',
@@ -153,7 +140,7 @@ export function registerRelayRoutes(app: FastifyInstance, deps: ChatRoutesDeps):
   });
   relay(app, deps, {
     path: '/api/chats/:id/goal',
-    body: z.object({ goals: GoalSetInput.nullable() }).strict(),
+    body: z.object({ goals: GoalSetShape.nullable() }).strict(),
     frame: (chatId, b) => ({ type: 'chat.goal_request', chatId, goals: b.goals }),
   });
   // The whole task list: the host adopts it and tells the agent about the edit on its next turn.

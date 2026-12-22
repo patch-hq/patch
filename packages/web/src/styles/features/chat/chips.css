@@ -64,13 +64,6 @@
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-@container chat-bar (max-width: 700px) {
-  .chip-goal b,
-  .chip-goal .chip-count,
-  .chip-goal .chip-text {
-    display: none;
-  }
-}
 .chip-popover {
   width: min(480px, calc(100vw - 16px));
   padding: 6px;

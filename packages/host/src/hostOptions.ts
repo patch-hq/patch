@@ -1,6 +1,5 @@
 import type { ScreenMode } from '@patch/wire';
 import type { ScreenDriver } from './screen/driver.js';
-import type { JudgeAsked } from './context/capture.js';
 import type { SendInputOptions } from './sendOptions.js';
 import { type DurableTurnConfig } from './durableTurn.js';
 import type { SleepGuard } from './sleepGuard.js';
@@ -8,7 +7,7 @@ import type { DarkWake } from './darkWake.js';
 import { SharedMcpPool } from './sharedMcp.js';
 import type { Logger } from 'pino';
 import { ChatErrorCode } from '@patch/wire';
-import type { GoalStrictness, WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
+import type { WireEvent, RateLimitWindow, McpServerConfig } from '@patch/wire';
 import { type MetaStore } from './meta.js';
 import { type BedrockRun } from './providers/claude/env.js';
 import { type SdkBackend } from './sdkBackend.js';
@@ -16,7 +15,6 @@ import { type SessionProbe } from './history.js';
 import { type SdkPermissionMode } from './chatState.js';
 import type { WebBotAuthConfig } from './webBotAuth.js';
 import { BrowserManager, type AppBrowserLink } from './browser.js';
-import { type GoalEvalInput, type GoalEvalResult } from './goalEvalTypes.js';
 import { type ToolGroup } from '@patch/wire';
 import type { AccountService } from './providerAdapters.js';
 import { ChatLog } from './chatLog.js';
@@ -272,21 +270,10 @@ export interface HostOptions {
     /** The run is still open: narrate what is happening now, not what happened. */
     live?: boolean;
   }) => Promise<string>;
+  /** The model every goal's judge chat runs on (Settings → Goals), read per check. Absent: no goal is checked, and the check says so. */
+  goalModel?: () => string;
   /**
-   * Optional goal evaluator (spec/04 § Goals; `goalEvaluator.ts`). When set, the
-   * host fires it once a chat with an open goal has stopped, asynchronously, to
-   * rule on the goal's checklist. On null (failure) the host says so and the
-   * next stop tries again. Optional so existing host tests never touch the SDK
-   * for a goal.
-   */
-  evaluateGoal?: (
-    input: GoalEvalInput,
-    onAsked?: (asked: JudgeAsked) => void,
-  ) => Promise<GoalEvalResult | null>;
-  /** The strictness a goal set made by the host (`/goal <text>`, a job, the agent) starts with: Settings → Goals, read per goal. */
-  goalStrictness?: () => GoalStrictness;
-  /**
-   * Writes the goal offered to a chat snoozed "until done" that has none
+   * Writes the goal the editor offers from a chat's conversation
    * (`goalDraft.ts`). Null when it cannot, and the request then fails. Optional
    * so existing host tests never touch the SDK.
    */

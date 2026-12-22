@@ -1,7 +1,7 @@
 import { problemText } from '@patch/client';
 // ContextPanel — "What the agent received": everything a chat's agent was handed, by where it came
-// from, with how much Patch knows about each piece. Opened from the chat's ⋯ menu, and from a goal
-// row's ruling. It is its own column on the right, like the Tools panel.
+// from, with how much Patch knows about each piece. Opened from the chat's ⋯ menu.
+// It is its own column on the right, like the Tools panel.
 //
 // Patch's own prompts link to their entry in Settings → Prompts. A user's file shows its path and
 // its text, fetched from the chat's host through the server on request (a host that is offline says
@@ -9,7 +9,6 @@ import { problemText } from '@patch/client';
 // not visible, and a capture that failed says why: nothing is shown as empty and fine.
 
 import { useCloseOnEscape } from '../lib/dismissOnClickOff.js';
-import type { ChatContextAnswer } from '@patch/client';
 import { useEffect, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -28,8 +27,6 @@ import { ColumnDivider } from './ColumnDivider.js';
 import { CloseIcon } from './icons.js';
 import { OpenableLink } from './OpenableLink.js';
 import { Tag } from './Tag.js';
-
-type Ruling = ChatContextAnswer['judgeRulings'][number];
 
 export function ContextPanel(): JSX.Element | null {
   const target = useUiStore((s) => s.contextPanel);
@@ -88,7 +85,7 @@ function ContextBody({
   chatId: string;
   openedAt: number | undefined;
 }): JSX.Element {
-  // Now, or the capture in force at a record position (a goal row's ruling).
+  // Now, or the capture in force at a record position.
   const [atSeq, setAtSeq] = useState<number | undefined>(openedAt);
   useEffect(() => setAtSeq(openedAt), [openedAt]);
   const query = useQuery({
@@ -105,12 +102,8 @@ function ContextBody({
     );
   }
   if (!query.data) return <p className="ctx-note">Loading</p>;
-  const { context, captures, judgeRulings } = query.data;
+  const { context, captures } = query.data;
   const sections = context ? groupContext(context.manifest) : [];
-  const rulings = [...judgeRulings].reverse().slice(0, 10);
-  // The ruling a goal row opened this at: the latest one at or before it.
-  const focused =
-    openedAt === undefined ? undefined : judgeRulings.filter((r) => r.seq <= openedAt).at(-1);
 
   return (
     <div className="tools-scroll" data-testid="context-body">
@@ -148,21 +141,6 @@ function ContextBody({
           </ul>
         </section>
       ))}
-      {rulings.length > 0 ? (
-        <section className="tools-group" data-testid="context-group-judge">
-          <h3 className="tools-group-title">Goal judge</h3>
-          <ul className="tools-list">
-            {rulings.map((r) => (
-              <RulingRow
-                key={r.rulingId}
-                chatId={chatId}
-                ruling={r}
-                open={focused?.rulingId === r.rulingId}
-              />
-            ))}
-          </ul>
-        </section>
-      ) : null}
     </div>
   );
 }
@@ -270,70 +248,5 @@ function Text({
     <pre className="ctx-text" data-testid={testid}>
       {text.data}
     </pre>
-  );
-}
-
-/** One ruling of the goal judge: what it was asked, by reference. */
-function RulingRow({
-  chatId,
-  ruling,
-  open: openedHere,
-}: {
-  chatId: string;
-  ruling: Ruling;
-  open: boolean;
-}): JSX.Element {
-  const [open, setOpen] = useState(openedHere);
-  useEffect(() => {
-    if (openedHere) setOpen(true);
-  }, [openedHere]);
-  const id = ruling.rulingId;
-  return (
-    <li
-      className="tool-row"
-      data-testid={`context-ruling-${id}`}
-      aria-current={openedHere ? 'location' : undefined}
-    >
-      <div className="tool-row-head">
-        <button
-          type="button"
-          className="ctx-toggle"
-          aria-expanded={open}
-          data-testid={`context-ruling-${id}-toggle`}
-          onClick={() => setOpen(!open)}
-        >
-          <span className="tool-row-name">{new Date(ruling.at).toLocaleString()}</span>
-        </button>
-        <span className="ctx-chips">
-          <Tag>{ruling.strictness}</Tag>
-          <Tag tone="accent" data-testid={`context-ruling-${id}-grade`}>
-            {ruling.error === undefined ? 'Exact' : 'Unavailable'}
-          </Tag>
-        </span>
-      </div>
-      <code className="tool-row-def">
-        {ruling.model} · {ruling.tools.join(', ')}
-      </code>
-      {ruling.error !== undefined ? (
-        <p className="set-warning" data-testid={`context-ruling-${id}-error`}>
-          Unavailable: {ruling.error}
-        </p>
-      ) : null}
-      <OpenableLink
-        className="tool-prompt-btn"
-        opens={{ kind: 'settings', page: 'prompts', prompt: 'goal.judge.core' }}
-        data-testid={`context-ruling-${id}-prompt`}
-      >
-        Judge instructions
-      </OpenableLink>
-      {open && ruling.promptHash !== undefined ? (
-        <Text chatId={chatId} hash={ruling.promptHash} testid={`context-ruling-${id}-text`} />
-      ) : null}
-      {open && ruling.history !== null ? (
-        <p className="tool-row-desc" data-testid={`context-ruling-${id}-history`}>
-          The chat record through message {ruling.history.throughSeq}
-        </p>
-      ) : null}
-    </li>
   );
 }

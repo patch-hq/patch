@@ -16,7 +16,6 @@ const WakeBody = ChatBody.extend({
   every: z.union([z.string(), z.number()]).optional(),
   /** Drop the wake if it fires past this (ISO 8601). */
   notAfter: z.string().optional(),
-  ownedByGoal: z.boolean(),
 }).strict();
 
 const WatchStartBody = ChatBody.extend({
@@ -27,7 +26,6 @@ const WatchStartBody = ChatBody.extend({
   wakeOnMatch: z.string().min(1).optional(),
   rerunOnReboot: z.boolean().optional(),
   cwd: z.string().min(1).optional(),
-  ownedByGoal: z.boolean(),
 }).strict();
 
 const TimerRequestBody = TimersRequestEvent.omit({ type: true, requestId: true, deviceId: true });

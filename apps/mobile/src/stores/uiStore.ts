@@ -60,7 +60,7 @@ interface UiState {
    */
   taskAddChatId: string | null;
   setTaskAddChatId(chatId: string | null): void;
-  /** The "What the agent received" sheet: the chat, and the record `seq` it was opened at (a goal row's ruling). */
+  /** The "What the agent received" sheet: the chat, and the record `seq` it was opened at. */
   contextSheet: { chatId: string; seq?: number } | null;
   openContextSheet(target: { chatId: string; seq?: number } | null): void;
   /** An error toast: a title and an optional detail line. Stays until dismissed. */

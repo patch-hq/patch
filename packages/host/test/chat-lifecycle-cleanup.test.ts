@@ -4,8 +4,7 @@
 //     un-archive it with a continuation turn;
 //   - soft-deleting stops the chat the way archiving does.
 
-import { item, ruling } from './support/goalHarness.js';
-import type { Ruling } from '../src/chat/goalRuling.js';
+import { goalHarness, until, verdict as verdictArgs } from './support/goalHarness.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { existsSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,37 +46,24 @@ function setup(backend: SdkBackend, extra: Partial<ConstructorParameters<typeof 
 
 describe('a goal verdict that arrives after archiving', () => {
   it('is dropped: the chat stays archived and no continuation turn runs', async () => {
-    let turns = 0;
-    const backend: SdkBackend = withSessions({
-      async *run() {
-        turns += 1;
-        yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
-        yield { type: 'result', sessionId: 'sess' };
-      },
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const h = goalHarness(async () => {
+      await gate;
+      return verdictArgs('not_complete', 'nope');
     });
-    let release!: (v: Ruling) => void;
-    const verdict = new Promise<Ruling>((r) => (release = r));
-    let evaluations = 0;
-    // Only the first judgment is the held one; any later one ends the loop (null).
-    const { daemon, folder } = setup(backend, {
-      evaluateGoal: () => (++evaluations === 1 ? verdict : Promise.resolve(null)),
-    });
-    const chatId = await daemon.spawner.spawn({ folder });
-    await tick();
-    await daemon.goals.setProse(chatId, 'goal x');
-    void daemon.intake.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
-    await tick(80); // the turn has settled; the evaluator is in flight
-    expect(turns).toBe(1);
+    const chatId = await h.daemon.spawner.spawn({ folder: h.folder });
+    await h.daemon.goals.setProse(chatId, 'goal x');
+    await h.daemon.intake.sendInput({ chatId, message: 'hi', localId: 'u1', fromUser: true });
+    await until(() => h.judged.length === 1, 'the judge to be asked');
+    expect(h.prompts).toHaveLength(1);
 
-    // Archiving waits for the pump, which is waiting on the evaluator.
-    const archiving = daemon.lifecycle.setArchived(chatId, true);
-    await tick(20);
-    release(ruling([item('open', 'build')], { reason: 'nope' }));
-    await archiving;
-    await tick(80);
+    await h.daemon.lifecycle.setArchived(chatId, true);
+    release();
+    await tick(100);
 
-    expect(daemon.chatState.get(chatId)?.status).toBe('archived');
-    expect(turns).toBe(1);
+    expect(h.daemon.chatState.get(chatId)?.status).toBe('archived');
+    expect(h.prompts).toHaveLength(1);
   });
 });
 

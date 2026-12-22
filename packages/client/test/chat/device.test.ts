@@ -116,12 +116,11 @@ describe('what the device keeps', () => {
         lastActivityAt: 9,
         ...over,
       }) as unknown as WireEvent;
-    store().applyEvent(state({ snoozedUntil: null, hidden: false, snoozeShown: false }));
+    store().applyEvent(state({ snoozedUntil: null, hidden: false }));
     expect(saved).not.toHaveBeenCalled();
     store().applyEvent(state({ lastUpdated: 10, hidden: true }));
     store().applyEvent(state({ lastUpdated: 11, snoozedUntil: 5 }));
-    store().applyEvent(state({ lastUpdated: 12, snoozeShown: true }));
-    expect(saved).toHaveBeenCalledTimes(3);
+    expect(saved).toHaveBeenCalledTimes(2);
     persistence.saveList = saveList;
     device.list = keep;
   });

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_SHARED_SETTINGS, SNOOZE_UNTIL_COMPLETE, errorCopy } from '@patch/wire';
+import { DEFAULT_SHARED_SETTINGS, errorCopy } from '@patch/wire';
 import {
   api,
   chatsInProject,
@@ -76,28 +76,22 @@ describe('snooze targets', () => {
     expect(describeSnoozeTarget({ kind: 'chat', chatId: 'a' }, [a], title)).toEqual({
       name: 'title a',
       subtitle: 'title a',
-      scope: 'chat',
-      single: a,
     });
-    expect(describeSnoozeTarget({ kind: 'chat', chatId: 'x' }, [], title)).toMatchObject({
+    expect(describeSnoozeTarget({ kind: 'chat', chatId: 'x' }, [], title)).toEqual({
       name: '',
-      single: null,
+      subtitle: '',
     });
-    expect(describeSnoozeTarget({ kind: 'chats', chatIds: [] }, [a, chats.b], title)).toMatchObject(
-      {
-        name: '2 chats',
-        subtitle: '2 chats',
-        scope: 'set',
-        single: null,
-      },
-    );
+    expect(describeSnoozeTarget({ kind: 'chats', chatIds: [] }, [a, chats.b], title)).toEqual({
+      name: '2 chats',
+      subtitle: '2 chats',
+    });
     expect(
       describeSnoozeTarget(
         { kind: 'project', folder: '~/p', hostId: 'd1', name: 'proj' },
         [a],
         title,
       ),
-    ).toMatchObject({ name: 'proj', subtitle: 'proj · 1 chat', scope: 'set' });
+    ).toMatchObject({ name: 'proj', subtitle: 'proj · 1 chat' });
   });
 });
 
@@ -146,58 +140,34 @@ describe('chooseSnooze', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('picks a time as it resolves now', () => {
-    const to = { onPick: vi.fn(), onGoal: vi.fn() };
-    chooseSnooze('until-done', row('a', { goalSet: { x: 1 } as never }), to);
-    expect(to.onPick).toHaveBeenCalledWith(SNOOZE_UNTIL_COMPLETE);
-    expect(to.onGoal).not.toHaveBeenCalled();
-  });
-
-  it('asks for a goal first when Until done has nothing to wait on', () => {
-    const to = { onPick: vi.fn(), onGoal: vi.fn() };
-    chooseSnooze(
-      'until-done',
-      row('a', { goalSet: null, chatStatus: { state: 'idle', since: 0 } }),
-      to,
-    );
-    expect(to.onGoal).toHaveBeenCalled();
-    expect(to.onPick).not.toHaveBeenCalled();
+    const onPick = vi.fn();
+    chooseSnooze('1-hour', onPick);
+    expect(onPick).toHaveBeenCalledWith(expect.any(Number));
   });
 
   it('says so when the row is no longer offered', () => {
-    const to = { onPick: vi.fn(), onGoal: vi.fn() };
-    chooseSnooze('gone' as never, null, to);
-    expect(to.onPick).not.toHaveBeenCalled();
+    const onPick = vi.fn();
+    chooseSnooze('gone' as never, onPick);
+    expect(onPick).not.toHaveBeenCalled();
     expect(toasts.errors).toHaveLength(1);
   });
 });
 
 describe('snoozeDeps', () => {
-  it('sends the request and the goal through the shared api, and errors through the toast', async () => {
+  it('stores the snooze as a change, with or without a set id, and errors through the toast', async () => {
     const snoozeChat = vi.spyOn(api, 'snoozeChat').mockResolvedValue({} as never);
-    const setGoal = vi.spyOn(api, 'setGoal').mockResolvedValue({} as never);
     toasts.reset();
     const surface = { toast: vi.fn(), leave: vi.fn() };
     const deps = snoozeDeps(surface);
-    await deps.request('c', 5, 's', true);
-    await deps.setGoal('c', [] as never);
-    expect(snoozeChat).toHaveBeenCalledWith('c', 5, 's', true);
-    expect(setGoal).toHaveBeenCalledWith('c', []);
+    await deps.request('c1', 5, 's');
+    await deps.request('c2', null, undefined);
+    await vi.waitFor(() => expect(snoozeChat).toHaveBeenCalledTimes(2));
+    expect(snoozeChat).toHaveBeenCalledWith('c1', 5, 's', expect.anything());
+    expect(snoozeChat).toHaveBeenCalledWith('c2', null, undefined, expect.anything());
     expect(deps.toast).toBe(surface.toast);
     expect(deps.leave).toBe(surface.leave);
     deps.error('chooseTime' as never, 'why');
     expect(toasts.errors[0]?.opts?.detail).toBe('why');
-  });
-});
-
-describe('snoozeDeps without waiting for the set', () => {
-  it('stores the snooze as a change, with or without a set id', async () => {
-    const snoozeChat = vi.spyOn(api, 'snoozeChat').mockResolvedValue({} as never);
-    const deps = snoozeDeps({ toast: vi.fn(), leave: vi.fn() });
-    await deps.request('c1', 5, 's', false);
-    await deps.request('c2', null, undefined, false);
-    await vi.waitFor(() => expect(snoozeChat).toHaveBeenCalledTimes(2));
-    expect(snoozeChat).toHaveBeenCalledWith('c1', 5, 's', false, expect.anything());
-    expect(snoozeChat).toHaveBeenCalledWith('c2', null, undefined, false, expect.anything());
   });
 });
 
@@ -211,7 +181,7 @@ describe('useSnoozeChoices', () => {
       return null;
     };
     act(() => void create(createElement(Probe)));
-    expect(ids).toContain('until-done');
+    expect(ids).not.toContain('until-done');
     expect(ids).toContain('next-week');
   });
 });

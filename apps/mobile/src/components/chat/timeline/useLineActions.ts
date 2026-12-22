@@ -62,18 +62,6 @@ export function useLineActions(entry: ChatEventEntry, chatId: string): LineActio
             },
           ];
     }
-    case 'goal':
-      // A ruling: what the judge was handed for this one. The sheet links on to the judge's
-      // instructions, so the row carries one link and stays readable at phone width.
-      return line.kind === 'started'
-        ? []
-        : [
-            {
-              label: 'What the judge received',
-              testID: 'goal-judge-context-link',
-              onPress: () => useUiStore.getState().openContextSheet({ chatId, seq: entry.seq }),
-            },
-          ];
     default:
       return [];
   }
