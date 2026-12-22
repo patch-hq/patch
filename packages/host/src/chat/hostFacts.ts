@@ -115,7 +115,12 @@ export class HostFacts {
               ...(lastEnd.stoppedBy !== undefined ? { stoppedBy: lastEnd.stoppedBy } : {}),
             }
           : null,
-      pending: wait === undefined && sessionTurns.owes(chatId) ? 1 : 0,
+      // A wait that states a fact of its own (a limit, no connection, an outage) is read from that fact; one that does not
+      // (the host in a dark wake) is work held, which is running, not rest.
+      pending:
+        (wait === undefined || wait.reason.kind === 'darkWake') && sessionTurns.owes(chatId)
+          ? 1
+          : 0,
       owed: owedOf(wait),
       retrying: retryingOf(wait, s.model),
       ...(wait?.reason.kind === 'network' ? { waitingForConnection: true } : {}),
