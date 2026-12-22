@@ -216,8 +216,6 @@ test('the phone update is signed with the key the app’s certificate names, or 
   const update = join(r.dir, 'mobile-update.json');
   writeFileSync(update, JSON.stringify({ manifest: '{"id":"x"}' }));
 
-  await refuses(r, { ...r.args, updateKeyPath: undefined }, /PATCH_UPDATE_SIGNING_KEY is not set/);
-
   // A certificate and its key, made for the test: the committed one's key is not here.
   const certs = join(r.args.repoRoot, 'apps', 'mobile', 'certs');
   mkdirSync(certs, { recursive: true });
@@ -241,6 +239,7 @@ test('the phone update is signed with the key the app’s certificate names, or 
     ],
     { stdio: 'ignore' },
   );
+  await refuses(r, { ...r.args, updateKeyPath: undefined }, /PATCH_UPDATE_SIGNING_KEY is not set/);
   const other = join(certs, 'other.pem');
   writeFileSync(
     other,
