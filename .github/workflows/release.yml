@@ -64,10 +64,12 @@ permissions:
 #
 # A test run that was cancelled or failed also starts this workflow (the gate
 # skips it). Those runs take a group of their own, so they cannot replace a
-# waiting release for a green commit.
+# waiting release for a green commit. A rehearsal publishes nothing, so it
+# queues only behind rehearsals of its own branch.
 concurrency:
   group: >-
-    ${{ github.event_name == 'workflow_dispatch' ||
+    ${{ inputs.rehearsal && format('rehearsal-{0}', github.ref) ||
+        github.event_name == 'workflow_dispatch' ||
         (github.event.workflow_run.conclusion == 'success' &&
          github.event.workflow_run.event == 'push' &&
          github.event.workflow_run.head_branch == 'main')

@@ -105,3 +105,11 @@ test('a rehearsal publishes nothing and signs under its own namespace', () => {
   assert.match(jobs.sign, /inputs\.rehearsal && '--rehearsal' \|\| ''/);
   assert.match(condition('relay'), /!inputs\.rehearsal/);
 });
+
+test('a rehearsal never queues with releases', () => {
+  const group = /\nconcurrency:\n  group: >-\n((?:    .*\n)+)/.exec(workflow)[1];
+  assert.match(
+    group,
+    /^ +\$\{\{ inputs\.rehearsal && format\('rehearsal-\{0\}', github\.ref\) \|\|/,
+  );
+});
