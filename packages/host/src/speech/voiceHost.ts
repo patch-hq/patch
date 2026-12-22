@@ -29,7 +29,7 @@ import type { HostStateStore } from '../hostState.js';
 import { bundledBuildInfo, bundledSidecarDir } from '../installPaths.js';
 import type { ProviderKeyStore } from '../providerKeys.js';
 import { runProcess, uvCandidates } from '../sidecar.js';
-import { BUILD_TARGET } from '../version.js';
+import { BUILD_TARGET, VERSION } from '../version.js';
 import { voiceComponentDir, voiceComponentInstalled, voiceLocations } from '../voiceComponent.js';
 import { startSpeech, type Speech } from './index.js';
 import { sttEngineFor } from './sttEngines.js';
@@ -82,6 +82,7 @@ export function createVoiceHost(d: VoiceHostDeps) {
     hostId: d.hostId,
     serverUrl: d.serverUrl,
     ...(BUILD_TARGET !== undefined ? { target: BUILD_TARGET } : {}),
+    version: VERSION,
     emit: d.send,
     logger: logger.child({ component: 'components' }),
     onSettled: () => {

@@ -341,6 +341,27 @@ describe('app.ts — /api/daemon/:name (the host install + artifact channel)', (
     }
   });
 
+  it('serves the signed release manifest and its signature to hosts and the install script, with no credential', async () => {
+    writeFileSync(join(downloadsDir, 'release.json'), '{"version":"0.1.1"}\n');
+    writeFileSync(join(downloadsDir, 'release.json.sig'), 'SSHSIG\n');
+    const registry = Registry.load(dir);
+    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      for (const base of ['/api/host', '/api/daemon']) {
+        const manifest = await app.inject({ method: 'GET', url: `${base}/release.json` });
+        expect(manifest.statusCode).toBe(200);
+        expect(manifest.headers['content-type']).toContain('application/json');
+        expect(manifest.body).toBe('{"version":"0.1.1"}\n');
+        const sig = await app.inject({ method: 'GET', url: `${base}/release.json.sig` });
+        expect(sig.statusCode).toBe(200);
+        expect(sig.headers['content-type']).toContain('text/plain');
+        expect(sig.body).toBe('SSHSIG\n');
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
   it('404s on anything outside the published shapes, and when nothing is published', async () => {
     const registry = Registry.load(dir);
     const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });

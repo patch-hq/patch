@@ -114,6 +114,31 @@ describe('desktop feed', () => {
     expect(res.headers['content-length']).toBe(String(Buffer.byteLength(res.body)));
   });
 
+  it('serves the signed release manifest, its signature and the web bundle description, and 404s before one is mirrored', async () => {
+    const registry = Registry.load(dir);
+    const app = await build({ logger: false, registry, hostLink: new InProcessHostLink() });
+    try {
+      const get = (name: string) => app.inject({ method: 'GET', url: `/api/desktop/${name}` });
+      expect((await get('release.json')).statusCode).toBe(404);
+      writeFileSync(join(downloadsDir, 'release.json'), '{"version":"0.1.9"}\n');
+      writeFileSync(join(downloadsDir, 'release.json.sig'), 'SSHSIG\n');
+      writeFileSync(join(downloadsDir, 'web-bundle.json'), '{"version":"0.1.9","files":[]}');
+      const manifest = await get('release.json');
+      expect(manifest.statusCode).toBe(200);
+      expect(manifest.headers['content-type']).toContain('application/json');
+      expect(manifest.body).toBe('{"version":"0.1.9"}\n');
+      const sig = await get('release.json.sig');
+      expect(sig.headers['content-type']).toContain('text/plain');
+      expect(sig.body).toBe('SSHSIG\n');
+      const bundle = await get('web-bundle.json');
+      expect(bundle.headers['content-type']).toContain('application/json');
+      expect(bundle.json()).toEqual({ version: '0.1.9', files: [] });
+      expect((await get('release-mirror.json')).statusCode).toBe(404);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('serves the Linux feed and the AppImage it names', async () => {
     writeFileSync(join(downloadsDir, 'latest-linux.yml'), 'version: 0.1.9\n');
     writeFileSync(join(downloadsDir, 'Patch-0.1.9-x86_64.AppImage'), 'ELF');

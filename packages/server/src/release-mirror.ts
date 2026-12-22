@@ -11,14 +11,32 @@
 // operator's one choice, `patch-server channel stable|dev|off`. A server that
 // installed itself also installs the server release it mirrors (self-update.ts).
 //
-// NO FALLBACK: a release that is incomplete, a checksum that does not match, two
-// host manifests that disagree about the build, or a GitHub that will not answer
-// is an error that is logged and retried next time. The folder is never left
-// half-updated: everything is downloaded and checked in a staging directory
-// first, then moved into place, manifests last.
+// What is mirrored is what the project's release key signed (@patch/auth
+// release.ts): `release.json` is fetched and verified first, a release signed as
+// older than what this server runs or already serves is refused, and every file
+// is hashed on its way to disk and held to the digest the signed manifest gives.
+// Release tags are GitHub's and unsigned; they say which release was mirrored,
+// never which is newer.
+//
+// NO FALLBACK: a release that fails any of that, two host manifests that
+// disagree about the build, or a GitHub that will not answer is an error that is
+// logged and retried next time. The folder is never left half-updated:
+// everything is downloaded and checked in a staging directory first, then moved
+// into place, manifests last.
 
+import {
+  checkReleaseFile,
+  compareVersions,
+  RELEASE_MANIFEST,
+  RELEASE_PUBLIC_KEY,
+  RELEASE_SIGNATURE,
+  ReleaseRefused,
+  verifyRelease,
+  type ReleaseManifest,
+} from '@patch/auth';
 import { githubHeaders, ProblemReporter, RateLimitedError, throwIfRefused } from './github-api.js';
 import { MANIFEST, pruneDownloads } from './release-prune.js';
+import { VERSION } from './version.js';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -43,6 +61,7 @@ export interface Release {
 
 export interface MirrorState {
   tag: string;
+  /** The signed version of the release that was mirrored. */
   version: string;
   mirroredAt: string;
 }
@@ -51,20 +70,22 @@ export interface MirrorState {
 interface HostManifest {
   version: string;
   gitSha: string;
-  signingPublicKey: string;
   artifacts: { target: string }[];
   [k: string]: unknown;
 }
 
 const STATE_FILE = 'release-mirror.json';
+const RELEASE_FILES = [RELEASE_MANIFEST, RELEASE_SIGNATURE];
 
 /** Manifests clients poll; moved into place after the files they name. */
-const isManifest = (n: string) => n === 'host-latest.json' || MANIFEST.test(n);
+const isManifest = (n: string) =>
+  n === 'host-latest.json' || RELEASE_FILES.includes(n) || MANIFEST.test(n);
 
 /** The release a channel follows, or null when it has none. Pure. */
 export function selectRelease(releases: Release[], channel: Channel): Release | null {
   const live = releases.filter((r) => !r.draft && r.published_at);
-  const pool = channel === 'stable' ? live.filter((r) => !r.prerelease) : live;
+  // A stable release is a development build published again, so each channel has its own kind.
+  const pool = live.filter((r) => r.prerelease === (channel === 'dev'));
   const sorted = [...pool].sort(
     (a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!),
   );
@@ -73,8 +94,9 @@ export function selectRelease(releases: Release[], channel: Channel): Release | 
 
 /**
  * One manifest from the per-target ones a release carries
- * (`host-latest-<target>.json`). They must describe ONE build and ONE signing
- * key: mixing two would install code that claims to be a version it is not.
+ * (`host-latest-<target>.json`), for hosts that read `host-latest.json`. They
+ * must describe ONE build: mixing two would install code that claims to be a
+ * version it is not. Everything else in them is carried as published.
  */
 export function mergeHostManifests(manifests: HostManifest[]): HostManifest {
   const [first, ...rest] = manifests;
@@ -85,9 +107,6 @@ export function mergeHostManifests(manifests: HostManifest[]): HostManifest {
         `host manifests disagree: ${first.version} (${first.gitSha}) vs ${m.version} (${m.gitSha})`,
       );
     }
-    if (m.signingPublicKey !== first.signingPublicKey) {
-      throw new Error('host manifests were signed with different artifact keys');
-    }
   }
   const byTarget = new Map<string, HostManifest['artifacts'][number]>();
   for (const m of manifests) for (const a of m.artifacts) byTarget.set(a.target, a);
@@ -95,17 +114,26 @@ export function mergeHostManifests(manifests: HostManifest[]): HostManifest {
 }
 
 /** A file's sha256, read as a stream: release files are hundreds of megabytes. */
-async function sha256File(path: string): Promise<string> {
+export async function sha256File(path: string): Promise<string> {
   const hash = createHash('sha256');
   await pipeline(createReadStream(path), hash);
   return hash.digest('hex');
 }
 
-/** `<hex>  <name>` lines, as `sha256sum` writes them. */
-export function parseChecksum(text: string): string {
-  const hex = text.trim().split(/\s+/)[0] ?? '';
-  if (!/^[0-9a-f]{64}$/.test(hex)) throw new Error(`not a sha256 checksum: ${text.slice(0, 80)}`);
-  return hex;
+/**
+ * The signed manifest of the release in the downloads folder, verified as it is
+ * read; null when no signed release has been mirrored.
+ */
+export async function readServedRelease(
+  downloadsDir: string,
+  publicKey: string = RELEASE_PUBLIC_KEY,
+): Promise<ReleaseManifest | null> {
+  if (!existsSync(join(downloadsDir, RELEASE_MANIFEST))) return null;
+  return verifyRelease(
+    await readFile(join(downloadsDir, RELEASE_MANIFEST)),
+    await readFile(join(downloadsDir, RELEASE_SIGNATURE), 'utf8'),
+    publicKey,
+  );
 }
 
 /**
@@ -128,7 +156,7 @@ const HOST_MANIFEST = /^host-latest-.+\.json$/;
 const NOT_SERVED = [/^patch-server-.+\.tar\.gz$/, /^mobile-update-.+/];
 
 export interface MirrorPlan {
-  /** Into `server-release/`; the tarball is checked against its checksum. */
+  /** Into `server-release/`. */
   serverRelease: string[];
   /** Per-target host manifests, merged into one `host-latest.json`. */
   hostManifests: string[];
@@ -137,13 +165,13 @@ export interface MirrorPlan {
 }
 
 /**
- * Everything the mirror takes from a release, derived from the release's own
- * asset names: whatever the release publishes is served unless it is named
- * above as not to be. A new artifact or manifest kind is mirrored by being
- * published; it is not listed anywhere here.
+ * Everything the mirror takes from a release besides its signed manifest,
+ * derived from the release's own asset names: whatever the release publishes is
+ * served unless it is named above as not to be. A new artifact or manifest kind
+ * is mirrored by being published; it is not listed anywhere here.
  */
 export function planMirror(assetNames: string[]): MirrorPlan {
-  const rest = assetNames.filter((n) => !STABLE_ALIAS_ASSETS.has(n));
+  const rest = assetNames.filter((n) => !STABLE_ALIAS_ASSETS.has(n) && !RELEASE_FILES.includes(n));
   return {
     serverRelease: rest.filter((n) => SERVER_RELEASE.test(n)),
     hostManifests: rest.filter((n) => HOST_MANIFEST.test(n)),
@@ -157,7 +185,7 @@ export function planMirror(assetNames: string[]): MirrorPlan {
 /** True when everything the plan serves is already in the downloads folder. */
 function isServed(dir: string, plan: MirrorPlan): boolean {
   return (
-    plan.files.every((n) => existsSync(join(dir, n))) &&
+    [...RELEASE_FILES, ...plan.files].every((n) => existsSync(join(dir, n))) &&
     plan.serverRelease.every((n) => existsSync(join(dir, 'server-release', n))) &&
     (plan.hostManifests.length === 0 || existsSync(join(dir, 'host-latest.json')))
   );
@@ -177,6 +205,10 @@ export interface MirrorOptions {
   peekOnly?: boolean;
   /** Environment holding the GitHub token (PATCH_GITHUB_TOKEN); the process's by default. */
   env?: NodeJS.ProcessEnv;
+  /** The version this server runs; its own by default. */
+  running?: string;
+  /** The key releases must be signed with; the project's by default. Replaced in tests. */
+  publicKey?: string;
 }
 
 /**
@@ -194,6 +226,7 @@ const AVAILABLE_FILE = 'release-available.json';
 
 export interface AvailableRelease {
   tag: string;
+  /** The release's signed version. */
   version: string;
   seenAt: string;
 }
@@ -244,8 +277,9 @@ export function resetReleaseCheckProblem(): void {
 }
 
 /**
- * Check the channel once and mirror a newer release if there is one. Resolves to
- * the tag now mirrored, or null when there was nothing to do.
+ * Check the channel once and mirror its release if it is verified and not yet
+ * served. Resolves to the tag now mirrored, or null when there was nothing to
+ * do; throws ReleaseRefused for a release that must not be served.
  */
 export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
   const f = opts.fetchImpl ?? fetch;
@@ -288,81 +322,126 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
     log(`release mirror: ${opts.repo} has no ${opts.channel} release yet`);
     return null;
   }
-  if (opts.peekOnly) {
-    // Only a note of what is on offer; a mirrored release speaks for itself.
-    await mkdir(opts.downloadsDir, { recursive: true });
-    const available: AvailableRelease = {
-      tag: release.tag_name,
-      version: /\d+\.\d+\.\d+/.exec(release.tag_name)?.[0] ?? release.tag_name,
-      seenAt: new Date().toISOString(),
-    };
-    await writeFile(join(opts.downloadsDir, AVAILABLE_FILE), JSON.stringify(available));
-    return null;
-  }
   const served = readMirrorState(opts.downloadsDir, log);
   const assets = new Map(release.assets.map((a) => [a.name, a]));
   const plan = planMirror([...assets.keys()]);
-  // Done only when everything this code would serve from the release is in the
-  // folder. A release mirrored by older code that served less is mirrored again.
-  if (served?.tag === release.tag_name && isServed(opts.downloadsDir, plan)) return null;
+  // The tag only recognises a release this server has already dealt with, so an
+  // unchanged channel costs no download. A release mirrored by older code that
+  // served less is mirrored again.
+  const seen = opts.peekOnly
+    ? readAvailableRelease(opts.downloadsDir)?.tag
+    : isServed(opts.downloadsDir, plan) && served?.tag;
+  if (seen === release.tag_name) return null;
+
   const assetResponse = async (name: string): Promise<Response> => {
     const a = assets.get(name);
     if (!a) throw new Error(`release ${release.tag_name} has no ${name}`);
     return get(a.browser_download_url);
   };
-  // Streamed to disk: a release file is never held whole in memory or written in one blocking call.
+  if (!RELEASE_FILES.every((n) => assets.has(n))) {
+    throw new ReleaseRefused(
+      `release ${release.tag_name} carries no signed ${RELEASE_MANIFEST}: it cannot be verified, refusing it`,
+    );
+  }
+  const manifestBytes = Buffer.from(await (await assetResponse(RELEASE_MANIFEST)).arrayBuffer());
+  const signature = await (await assetResponse(RELEASE_SIGNATURE)).text();
+  const manifest = verifyRelease(manifestBytes, signature, opts.publicKey);
+
+  // The one rule for what may be taken: nothing signed as older than what this
+  // server runs or already serves. Its own version is taken, so it can serve
+  // the hosts and apps that belong to it; self-update.ts installs only a newer one.
+  for (const [have, what] of [
+    [opts.running ?? VERSION, 'this server runs'],
+    [served?.version, 'this server already serves'],
+  ] as const) {
+    if (have === undefined) continue;
+    const cmp = compareVersions(manifest.version, have);
+    if (cmp === null || cmp < 0) {
+      throw new ReleaseRefused(
+        `release ${release.tag_name} is signed as ${manifest.version}, ` +
+          `${cmp === null ? 'which cannot be compared with' : 'older than'} the ${have} ${what}: refusing it`,
+      );
+    }
+  }
+
+  await mkdir(opts.downloadsDir, { recursive: true });
+  if (opts.peekOnly) {
+    // Only a note of what is on offer; a mirrored release speaks for itself.
+    const available: AvailableRelease = {
+      tag: release.tag_name,
+      version: manifest.version,
+      seenAt: new Date().toISOString(),
+    };
+    await writeFile(join(opts.downloadsDir, AVAILABLE_FILE), JSON.stringify(available));
+    return null;
+  }
+  const record = async (): Promise<void> => {
+    const state: MirrorState = {
+      tag: release.tag_name,
+      version: manifest.version,
+      mirroredAt: new Date().toISOString(),
+    };
+    // Temp + rename, so a crash mid-write cannot leave a truncated record.
+    const stateFile = join(opts.downloadsDir, STATE_FILE);
+    await writeFile(`${stateFile}.tmp`, `${JSON.stringify(state)}\n`);
+    await rename(`${stateFile}.tmp`, stateFile);
+  };
+  // The same build under another tag (a stable release re-publishes a dev one).
+  if (served?.version === manifest.version && isServed(opts.downloadsDir, plan)) {
+    await record();
+    log(
+      `release mirror: ${release.tag_name} is the ${manifest.version} already served from ${served.tag}`,
+    );
+    return null;
+  }
+
+  // Streamed to disk and hashed on the way: a release file is never held whole
+  // in memory, and never kept unless it is the file the signed manifest names.
   const download = async (name: string, to: string): Promise<void> => {
     const body = (await assetResponse(name)).body;
     if (!body) throw new Error(`release ${release.tag_name}: ${name} has no body`);
-    await pipeline(Readable.fromWeb(body as WebReadableStream<Uint8Array>), createWriteStream(to));
+    const hash = createHash('sha256');
+    await pipeline(
+      Readable.fromWeb(body as WebReadableStream<Uint8Array>),
+      async function* (chunks: AsyncIterable<Uint8Array>) {
+        for await (const chunk of chunks) {
+          hash.update(chunk);
+          yield chunk;
+        }
+      },
+      createWriteStream(to),
+    );
+    checkReleaseFile(manifest, name, hash.digest('hex'));
   };
 
   // Everything below runs while the server serves, so none of it blocks the event loop.
+  // Files in the staging root go to the downloads root; its folders are handled by name.
   const staging = join(opts.downloadsDir, `.mirror-${release.tag_name.replace(/[^\w.-]/g, '_')}`);
+  const stagedHosts = join(staging, 'host-manifests');
   await rm(staging, { recursive: true, force: true });
   await mkdir(join(staging, 'server-release'), { recursive: true });
+  await mkdir(stagedHosts);
 
   try {
-    // The server release: the tarball must match the checksum published beside it.
     for (const name of plan.serverRelease) {
       await download(name, join(staging, 'server-release', name));
     }
-    if (plan.serverRelease.includes('patch-server.tar.gz')) {
-      const want = parseChecksum(
-        await readFile(join(staging, 'server-release', 'patch-server.tar.gz.sha256'), 'utf8'),
-      );
-      const got = await sha256File(join(staging, 'server-release', 'patch-server.tar.gz'));
-      if (got !== want)
-        throw new Error('patch-server.tar.gz does not match its published checksum');
-    }
-
-    // Everything else is copied as published. Hosts verify their own artifacts
-    // against the signing key they trust, so this server adds no trust of its own.
-    const names = [...assets.keys()];
     for (const name of plan.files) {
       await download(name, join(staging, name));
     }
-
-    // Host manifests are merged last, once everything they name has arrived.
-    const manifestNames = plan.hostManifests;
-    let version = release.tag_name;
-    if (manifestNames.length > 0) {
+    if (plan.hostManifests.length > 0) {
+      for (const name of plan.hostManifests) await download(name, join(stagedHosts, name));
       const merged = mergeHostManifests(
         await Promise.all(
-          manifestNames.map(async (n) => (await (await assetResponse(n)).json()) as HostManifest),
+          plan.hostManifests.map(
+            async (n) => JSON.parse(await readFile(join(stagedHosts, n), 'utf8')) as HostManifest,
+          ),
         ),
       );
-      for (const art of merged.artifacts) {
-        const tar = names.find((n) => n.endsWith(`-${art.target}.tar.gz`));
-        if (!tar || !existsSync(join(staging, tar)) || !existsSync(join(staging, `${tar}.sig`))) {
-          throw new Error(
-            `the manifest names ${art.target} but the release has no signed artifact for it`,
-          );
-        }
-      }
       await writeFile(join(staging, 'host-latest.json'), `${JSON.stringify(merged, null, 2)}\n`);
-      version = merged.version;
     }
+    await writeFile(join(staging, RELEASE_MANIFEST), manifestBytes);
+    await writeFile(join(staging, RELEASE_SIGNATURE), signature);
 
     // Into place: artifacts first, then the manifests clients poll, so a client
     // never sees a manifest whose files are not there yet.
@@ -370,24 +449,18 @@ export async function mirrorOnce(opts: MirrorOptions): Promise<string | null> {
       await mkdir(join(to, '..'), { recursive: true });
       await rename(from, to);
     };
-    const staged = (await readdir(staging)).filter((n) => n !== 'server-release');
+    const staged = (await readdir(staging, { withFileTypes: true }))
+      .filter((e) => e.isFile())
+      .map((e) => e.name);
     for (const n of staged.filter((n) => !isManifest(n)))
-      await move(join(staging, n), join(opts.downloadsDir, n));
-    for (const n of staged.filter((n) => isManifest(n)))
       await move(join(staging, n), join(opts.downloadsDir, n));
     for (const n of await readdir(join(staging, 'server-release'))) {
       await move(join(staging, 'server-release', n), join(opts.downloadsDir, 'server-release', n));
     }
-    const state: MirrorState = {
-      tag: release.tag_name,
-      version,
-      mirroredAt: new Date().toISOString(),
-    };
-    // Temp + rename, so a crash mid-write cannot leave a truncated record.
-    const stateFile = join(opts.downloadsDir, STATE_FILE);
-    await writeFile(`${stateFile}.tmp`, `${JSON.stringify(state)}\n`);
-    await rename(`${stateFile}.tmp`, stateFile);
-    log(`release mirror: ${opts.repo} ${release.tag_name} (${version}) is now served`);
+    for (const n of staged.filter((n) => isManifest(n)))
+      await move(join(staging, n), join(opts.downloadsDir, n));
+    await record();
+    log(`release mirror: ${opts.repo} ${release.tag_name} (${manifest.version}) is now served`);
     return release.tag_name;
   } finally {
     await rm(staging, { recursive: true, force: true });
@@ -410,7 +483,7 @@ export function startReleaseMirror(
     hold?: () => boolean;
     /** Receives a function that runs a check at once (after "Update everything"). */
     onCheckNow?: (checkNow: () => void) => void;
-    /** Receives problems (GitHub refusing, a bad release), once per distinct problem. */
+    /** Receives problems (GitHub refusing, a refused release, a self-update that cannot run), once per distinct problem. */
     logError?: (msg: string) => void;
   },
   everyMs = 2 * 60 * 1000,
@@ -421,6 +494,7 @@ export function startReleaseMirror(
   // A rate-limited GitHub is not asked again before its quota resets.
   let pausedUntil = 0;
   const problems = new ProblemReporter(opts.logError ?? log);
+  const updateProblems = new ProblemReporter(opts.logError ?? log);
   const tick = async () => {
     if (running || Date.now() < pausedUntil) return;
     running = true;
@@ -462,8 +536,11 @@ export function startReleaseMirror(
     }
     try {
       await opts.afterCheck?.();
+      updateProblems.clear();
     } catch (err: unknown) {
-      log(`self-update FAILED: ${err instanceof Error ? err.message : String(err)}`);
+      updateProblems.report(
+        `self-update FAILED: ${err instanceof Error ? err.message : String(err)}`,
+      );
     }
   };
   void tick();

@@ -9,6 +9,13 @@
 // Every outcome is recorded and reportable, failure included: "I checked and
 // there is nothing new" and "I could not check" never look the same.
 
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import type { ReleaseManifest, ReleaseVerifier } from './first-run-api';
+
 /** What the panel renders. Serialisable — crosses the IPC boundary as-is. */
 export interface UpdaterState {
   /** Version of the running shell. */
@@ -528,4 +535,65 @@ export function savePersisted(
   const tmp = `${file}.tmp`;
   fs.writeFile(tmp, JSON.stringify(state, null, 2));
   fs.rename(tmp, file);
+}
+
+export type Fetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
+
+/**
+ * One file of the release the server at `origin` publishes, beside the app's update feed.
+ * Asked without a credential, like the feed: what makes the answer trustworthy is the
+ * signature on release.json, not who was asked.
+ */
+export async function fetchReleaseFile(
+  origin: string,
+  name: string,
+  fetchImpl: Fetch,
+): Promise<Uint8Array> {
+  const res = await fetchImpl(`${origin}/api/desktop/${name}`, {
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) {
+    throw new Error(
+      `the server answered ${res.status} for ${name}, so its release cannot be verified: not updating from it`,
+    );
+  }
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/** The server's release.json, once its signature has verified. */
+export async function fetchRelease(
+  origin: string,
+  verifier: ReleaseVerifier,
+  fetchImpl: Fetch,
+): Promise<ReleaseManifest> {
+  const manifest = await fetchReleaseFile(origin, 'release.json', fetchImpl);
+  const signature = await fetchReleaseFile(origin, 'release.json.sig', fetchImpl);
+  return verifier.verifyRelease(manifest, Buffer.from(signature).toString('utf8'));
+}
+
+/**
+ * Downloads the app's update and returns its path once the signed release vouches for it:
+ * the release is newer than the running app and names this file with these bytes. Nothing
+ * is downloaded for a release that is refused, and a file that is refused is deleted.
+ */
+export async function downloadVerifiedUpdate(deps: {
+  release: () => Promise<ReleaseManifest>;
+  verifier: ReleaseVerifier;
+  /** The running app's version. */
+  running: string;
+  /** Resolves to the downloaded file, which carries its release file name. */
+  download: () => Promise<string>;
+}): Promise<string> {
+  const release = await deps.release();
+  deps.verifier.checkReleaseIsNewer(release, deps.running);
+  const file = await deps.download();
+  try {
+    const hash = createHash('sha256');
+    await pipeline(createReadStream(file), hash);
+    deps.verifier.checkReleaseFile(release, basename(file), hash.digest('hex'));
+  } catch (err) {
+    await rm(file, { force: true });
+    throw err;
+  }
+  return file;
 }

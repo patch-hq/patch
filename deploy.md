@@ -25,7 +25,10 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    that queue meanwhile collapse into one for the newest tested commit: the
    server and web release, the Linux and macOS hosts, the signed and notarised
    desktop app, the APK and the phone's over-the-air update. When all of it
-   builds, it is published as the prerelease `dev-<version>`.
+   builds, one job signs the lot with the project release key and publishes it
+   as the prerelease `dev-<version>` (spec/11 § Release verification). That job
+   is the only one that can write to the repository or see the release keys,
+   and it installs no dependencies.
 2. **Each server** follows a channel and checks GitHub every two minutes
    (`packages/server/src/release-mirror.ts`), authenticated with
    `PATCH_GITHUB_TOKEN` (a token with read access to public repositories;
@@ -70,7 +73,13 @@ node scripts/promote.mjs 1.1.42    # or no argument for the newest dev build
 A stable release also carries fixed-name copies the website links to through
 `https://github.com/patch-hq/patch/releases/latest/download/<name>`:
 `Patch-mac-arm64.zip`, `Patch-mac-arm64.dmg`, `Patch-linux-x86_64.AppImage`,
-`Patch-android.apk` and `install.sh`. A release missing one is not promoted.
+`Patch-android.apk` and `install.sh`. A release missing one, or missing
+`release.json` or `release.json.sig`, is not promoted. The signature made for
+the dev build covers the stable release too, because the files are the same.
+
+To rehearse a change to the release itself: `gh workflow run release.yml --ref <branch> -f rehearsal=true`.
+It builds, signs with the real keys and verifies as a release does, keeps the signed manifests as the run's `rehearsal-signed` artifact, and publishes and deploys nothing.
+Adding `-f without_mac=true` skips the Mac job in a rehearsal; a release cannot skip it.
 
 Versions are `<major>.<minor>.<commit count>` (`scripts/version.mjs`); bump
 `version` in the root `package.json` for a new headline number.
@@ -94,7 +103,8 @@ anything secret-shaped in the files a push changes.
 
 The release workflow's secrets are listed at the top of `release.yml`. Copies of
 every signing key are in the operator's password manager; losing the Android
-keystore or the artifact signing key means every installed copy refuses
+keystore or the release signing key (`PATCH_RELEASE_SIGNING_KEY`, whose public
+half is `release/patch-release.pub`) means every installed copy refuses
 updates.
 
 ## The server install
