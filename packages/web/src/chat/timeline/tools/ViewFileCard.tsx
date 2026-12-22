@@ -1,13 +1,13 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
 import { useChatStore } from '@patch/client';
-import { openFile } from '../../../lib/openFile.js';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
 import { Download, ExternalLink, FileText, FolderOpen } from 'lucide-react';
 import { ImageLightbox } from '../../../components/ImageLightbox.js';
 import { thumbUrl } from '../../../lib/thumbUrl.js';
 import { CopyImageButton } from '../messageParts.js';
 import { ChatVideo } from './ChatVideo.js';
+import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
 import { serverUrl } from '../../../lib/serverOrigin.js';
 
@@ -95,7 +95,6 @@ export function ViewFileCard({
   const [fileGone, setFileGone] = useState(false);
   const isImage = view.kind === 'image';
   const chatHostId = useChatStore((st) => st.chats[chatId]?.hostId ?? '');
-  const chatFolder = useChatStore((st) => st.chats[chatId]?.folder ?? '');
   const bridge = getDesktopBridge();
   const localHostBridge = bridge?.localHost;
   const openPathBridge = bridge?.openPath;
@@ -151,12 +150,6 @@ export function ViewFileCard({
       </div>
     ) : null;
   if (view.kind === 'file') {
-    // A file inside the chat's folder opens in a Patch tab (files are served relative to that folder).
-    const root = chatFolder.replace(/\/+$/, '');
-    const tabPath =
-      view.absPath !== undefined && root !== '' && view.absPath.startsWith(root + '/')
-        ? view.absPath.slice(root.length + 1)
-        : null;
     return (
       <div className="view-file view-file-file" data-testid="view-file" data-kind="file">
         <div className={`view-file-bar${view.previewUrl ? ' has-preview' : ''}`}>
@@ -169,17 +162,8 @@ export function ViewFileCard({
               {formatBytes(view.size)}
             </span>
           ) : null}
-          {tabPath !== null ? (
-            <button
-              type="button"
-              className="view-file-download"
-              data-testid="view-file-open-tab"
-              aria-label={`Open ${view.name} in a tab`}
-              title="Open in a tab"
-              onClick={() => void openFile({ chatId, path: tabPath, name: view.name }, 'add')}
-            >
-              <FileText size={14} aria-hidden />
-            </button>
+          {view.absPath !== undefined ? (
+            <OpenInFiles chatId={chatId} path={view.absPath} testId="view-file-in-files" />
           ) : null}
           {canOpen ? (
             <>

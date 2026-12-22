@@ -51,14 +51,6 @@ export interface ShortcutHandlers {
   onNextFolder(): void;
   onJumpManager(): void;
   onArchiveCurrent(): void;
-  onFilePicker(): void;
-  onDiffViewer(): void;
-  /**
-   * ⌘⇧' opens the file browser — the chat's own folder when a chat is
-   * focused, or the host-wide browser when there isn't one (spec/14 § File
-   * browser — open without a chat).
-   */
-  onFileBrowser(): void;
   /** `at`: the keydown's `timeStamp`, the clock every hold is measured on. */
   onVoiceHoldStart(at: number): void;
   /** `heldMs` is how long the chord was down — a tap and a press-and-hold are
@@ -72,10 +64,12 @@ export interface ShortcutHandlers {
   onPrevChat(): void;
   onNextChat(): void;
   onCheatSheet(): void;
-  /** Group 20 fix DX-6: ⌥E toggles the editor rail. */
-  onToggleEditor(): void;
   /** ⌃` toggles the chat's terminal drawer (spec/14 § Terminal). */
   onToggleTerminal(): void;
+  /** ⌘E — the sidebar's Chats / Files switch (spec/14 § Files). */
+  onToggleFiles(): void;
+  /** ⌘P — the find-a-file box (spec/14 § Files). */
+  onQuickOpen(): void;
   /** ⌘⇧K — send what is on screen to the server for agents to read. */
   onCaptureScreen(): void;
   /** ⌘W — close the active pane's active tab (spec/14 § Panes and tabs). */
@@ -247,40 +241,25 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
   { keys: '⌘ J', ids: ['jumpUnread'], action: 'Jump to oldest unread chat', scope: CHAT_VIEW },
   { keys: '⌘ ⌥ A', ids: ['archiveCurrent'], action: 'Archive current chat', scope: CHAT_VIEW },
   { keys: '⌘ ⇧ A', ids: ['toggleArchived'], action: 'Toggle archived view', scope: CHAT_VIEW },
-  {
-    keys: '⌘ ⇧ E',
-    action: 'Toggle fullscreen editor',
-    scope: other('Editor open'),
-    feature: 'experimentalEditor',
-  },
-  {
-    keys: "⌘ ⇧ '",
-    ids: ['fileBrowser'],
-    action: 'Open file browser',
-    scope: ANYWHERE,
-    feature: 'experimentalFiles',
-  },
   { keys: 'Esc', action: 'Exit fullscreen / cancel modal', scope: ANYWHERE },
-  {
-    keys: '⌥ E',
-    ids: ['toggleEditor'],
-    action: 'Toggle editor rail',
-    scope: other('Composer focused'),
-    feature: 'experimentalEditor',
-  },
-  {
-    keys: "⌘ '",
-    ids: ['diffViewer'],
-    action: 'Open diff for last edit',
-    scope: other('Chat focused'),
-    feature: 'experimentalEditor',
-  },
   {
     keys: '⌃ `',
     ids: ['toggleTerminal'],
     action: 'Toggle terminal',
     scope: other('Chat focused'),
     feature: 'experimentalTerminal',
+  },
+  {
+    keys: '⌘ E',
+    ids: ['toggleFiles'],
+    action: 'Switch the sidebar between Chats and Files',
+    scope: ANYWHERE,
+  },
+  {
+    keys: '⌘ P',
+    ids: ['quickOpen'],
+    action: 'Find a file',
+    scope: ANYWHERE,
   },
   {
     keys: '⌘ ⇧ K',
@@ -296,24 +275,7 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     scope: ANYWHERE,
   },
   { keys: '⌘ \\', ids: ['splitPane'], action: 'Split pane', scope: ANYWHERE },
-  {
-    keys: '⌘ P',
-    ids: ['filePicker'],
-    action: 'File picker (project-wide)',
-    scope: ANYWHERE,
-    feature: 'experimentalFiles',
-  },
   { keys: '⌘ ⇧ F', ids: ['searchChats'], action: 'Search all chats', scope: ANYWHERE },
-  {
-    keys: '⌃ G',
-    action: 'Go to line',
-    // Monaco's own built-in action (`editor.action.gotoLine`) — not bound by
-    // this file's handler, which is why it is listed here rather than wired
-    // into `handleKeyDown` below (spec/14 § Keyboard shortcuts).
-    scope: other('Editor showing a file'),
-  },
-  { keys: '⌘ E', action: 'Recent files', scope: other('File browser open') },
-  { keys: '⌘ S', action: 'Save the open file', scope: other('Editor showing a file') },
   // The rule the app used to state only for the composer (spec/14 § Keyboard
   // shortcuts): wherever a field has a save action, the chord runs it.
   {
@@ -532,23 +494,6 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
         handlers.onArchiveCurrent();
         return;
       }
-      if (is('filePicker')) {
-        e.preventDefault();
-        handlers.onFilePicker();
-        return;
-      }
-      // ⌘⇧' (file browser) is checked before ⌘' (last-edit diff): both default
-      // to the same physical key and differ only in shift.
-      if (is('fileBrowser')) {
-        e.preventDefault();
-        handlers.onFileBrowser();
-        return;
-      }
-      if (is('diffViewer')) {
-        e.preventDefault();
-        handlers.onDiffViewer();
-        return;
-      }
       // ⌃` — the terminal drawer, on the key every terminal-bearing app uses.
       // Checked before the ⌃Space voice hold so neither swallows the other.
       if (is('toggleTerminal')) {
@@ -556,14 +501,19 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
         handlers.onToggleTerminal();
         return;
       }
+      if (is('toggleFiles')) {
+        e.preventDefault();
+        handlers.onToggleFiles();
+        return;
+      }
+      if (is('quickOpen')) {
+        e.preventDefault();
+        handlers.onQuickOpen();
+        return;
+      }
       if (is('captureScreen')) {
         e.preventDefault();
         handlers.onCaptureScreen();
-        return;
-      }
-      if (is('toggleEditor')) {
-        e.preventDefault();
-        handlers.onToggleEditor();
         return;
       }
       if (is('globalVoice') && ctrlSpaceHeld.at === null) {

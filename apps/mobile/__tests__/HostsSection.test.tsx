@@ -112,7 +112,7 @@ function setSharedClaude(
   claude: { id: string; label: string; connected: boolean; email?: string }[],
 ) {
   putSettings({
-    preferences: { experimentalFiles: false, experimentalTerminal: false },
+    preferences: { experimentalTerminal: false },
     shared: {
       version: 1,
       settings: {},
@@ -570,32 +570,26 @@ describe('mobile Settings → Hosts → a host’s page', () => {
     });
   });
 
-  // spec/15 § Host files and terminal — a host's files and a shell on it,
+  // spec/15 § Host files and terminal — a shell on a host,
   // straight from its page, with no chat in between.
   describe('Tools', () => {
     const setExperimental = (on: boolean): void =>
       putSettings({
         ...currentSettings(),
-        preferences: { experimentalFiles: on, experimentalTerminal: on },
+        preferences: { experimentalTerminal: on },
       });
 
-    it('are absent while the Files and Terminal switches are off', () => {
+    it('are absent while the Terminal switch is off', () => {
       setExperimental(false);
       reportHost('host-a', { hostName: 'laptop' });
       const r = render(openHost('host-a'));
-      expect(r.root.findAll(byTestId('host-host-a-files'))).toHaveLength(0);
       expect(r.root.findAll(byTestId('host-host-a-terminal'))).toHaveLength(0);
     });
 
-    it('opens that host’s Files and Terminal', () => {
+    it('opens that host’s Terminal', () => {
       setExperimental(true);
       reportHost('host-a', { hostName: 'laptop' });
       const r = render(openHost('host-a'));
-      findHost(r.root, byTestId('host-host-a-files')).props.onPress();
-      expect(routerMock.push).toHaveBeenLastCalledWith({
-        pathname: '/hosts/[hostId]/files',
-        params: { hostId: 'host-a' },
-      });
       findHost(r.root, byTestId('host-host-a-terminal')).props.onPress();
       expect(routerMock.push).toHaveBeenLastCalledWith({
         pathname: '/hosts/[hostId]/terminal',
@@ -607,14 +601,12 @@ describe('mobile Settings → Hosts → a host’s page', () => {
       setExperimental(true);
       reportHost('host-a', { hostName: 'laptop' }, false);
       const offline = render(openHost('host-a'));
-      expect(findHost(offline.root, byTestId('host-host-a-files')).props.onPress).toBeUndefined();
       expect(
         findHost(offline.root, byTestId('host-host-a-terminal')).props.onPress,
       ).toBeUndefined();
       usePresenceStore.getState().setHostOnline('host-a', true);
       usePresenceStore.getState().setConnection('offline');
       const linkDown = render(openHost('host-a'));
-      expect(findHost(linkDown.root, byTestId('host-host-a-files')).props.onPress).toBeUndefined();
       expect(
         findHost(linkDown.root, byTestId('host-host-a-terminal')).props.onPress,
       ).toBeUndefined();

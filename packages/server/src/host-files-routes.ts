@@ -1,15 +1,15 @@
-// Host files REST (spec/03 § Host files, spec/15 § Host files and terminal).
+// Host files REST (spec/03 § Files): the one file service, on a named HOST, by
+// absolute path, with no chat in between.
 //
-// The phone's Files screen: list a directory, open a text file, save it back —
-// on a named HOST, by absolute path, with no chat in between. The chat-scoped
-// routes (`/api/chats/:id/files`) resolve every path through a chat's pinned
-// folder, which left anything outside a chat (a skill in `~/.claude/skills`, a
-// dotfile, a host with no chat on it) out of reach.
-//
-//   GET /api/hosts/:hostId/files?path=<abs>          list (no path = home)
-//   GET /api/hosts/:hostId/files/content?path=<abs>  read
-//   PUT /api/hosts/:hostId/files/content             write {path, content, baseVersion}
-//   GET /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
+//   GET  /api/hosts/:hostId/files?path=<abs>          list (no path = home)
+//   GET  /api/hosts/:hostId/files/content?path=<abs>  read
+//   PUT  /api/hosts/:hostId/files/content             write {path, content, baseVersion}
+//   POST /api/hosts/:hostId/files/create|mkdir|delete {path}
+//   POST /api/hosts/:hostId/files/rename              {path, to}
+//   GET  /api/hosts/:hostId/files/raw?path=<abs>      the bytes of an image or PDF
+//   GET  /api/hosts/:hostId/files/head|status?path=<abs>
+//   GET  /api/hosts/:hostId/files/places|recent
+//   GET  /api/hosts/:hostId/log?lines=N               the host's daemon log, last N lines
 //
 // Auth is exactly the folder browser's: a live surface credential, and a
 // hostId that names a host this account registered. Each call round-trips
@@ -37,8 +37,22 @@ export interface HostFilesRoutesDeps {
 /** Long enough for a megabyte each way over a slow link; still bounded. */
 export const HOST_FILES_TIMEOUT_MS = 10_000;
 
-/** A save's request body: up to 1 MiB of content, which JSON escaping can grow. */
-export const HOST_FILES_BODY_LIMIT = 8 * 1024 * 1024;
+/** A raw read moves up to 25 MiB (base64) over the host link. */
+export const HOST_FILES_RAW_TIMEOUT_MS = 60_000;
+
+/** The types `raw` serves: previews only, never an executable or page the browser would run. */
+export const RAW_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  pdf: 'application/pdf',
+};
+
+/** A save's request body: up to 8 MiB of content, which JSON escaping can grow. */
+export const HOST_FILES_BODY_LIMIT = 16 * 1024 * 1024;
 
 type Response = Extract<WireEvent, { type: 'patch.host_files.response' }>;
 type RequestBody = Omit<
@@ -55,13 +69,20 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   too_large: 413,
   binary: 415,
   conflict: 409,
+  exists: 409,
+  not_empty: 409,
   permission_denied: 403,
   internal: 502,
 };
 
 /** One host files round trip, for server code that needs a host's answer itself. */
 export interface HostFilesClient {
-  request(hostId: string, surfaceId: string, body: RequestBody): Promise<Response | 'timeout'>;
+  request(
+    hostId: string,
+    surfaceId: string,
+    body: RequestBody,
+    timeoutMs?: number,
+  ): Promise<Response | 'timeout'>;
 }
 
 export function registerHostFilesRoutes(
@@ -94,13 +115,14 @@ export function registerHostFilesRoutes(
     hostId: string,
     surfaceId: string,
     body: RequestBody,
+    timeoutMs = HOST_FILES_TIMEOUT_MS,
   ): Promise<Response | 'timeout'> {
     const requestId = deps.idGenerator();
     return new Promise<Response | 'timeout'>((resolve) => {
       const timeout = setTimeout(() => {
         pending.delete(requestId);
         resolve('timeout');
-      }, HOST_FILES_TIMEOUT_MS);
+      }, timeoutMs);
       pending.set(requestId, { resolve, timeout, hostId });
       deps.hostLink.sendTo(hostId, surfaceId, {
         type: 'patch.host_files.request',
@@ -123,6 +145,7 @@ export function registerHostFilesRoutes(
     reply: FastifyReply,
     auth: AuthedCaller,
     build: () => RequestBody | string,
+    timeoutMs?: number,
   ): Promise<Response | null> {
     const hostId = req.params.hostId;
     const unknownHost = checkRegisteredHost(deps.registry, hostId);
@@ -142,7 +165,7 @@ export function registerHostFilesRoutes(
       await reply.code(400).send({ error: 'path_invalid', message: body });
       return null;
     }
-    const result = await request(hostId, auth.surfaceId, body);
+    const result = await request(hostId, auth.surfaceId, body, timeoutMs);
     if (result === 'timeout') {
       await reply.code(504).send({ error: 'daemon_timeout' });
       return null;
@@ -157,49 +180,100 @@ export function registerHostFilesRoutes(
     return result;
   }
 
+  type Query = { Params: { hostId: string }; Querystring: { path?: string } };
+  type Post = { Params: { hostId: string }; Body: { path?: unknown; to?: unknown } };
+
+  /** The host's answer without its envelope: what a route sends back. */
+  const payload = ({ type: _t, requestId: _r, hostId: _h, ok: _o, ...rest }: Response) => rest;
+
+  function pathRoute(op: 'list' | 'read' | 'head' | 'status', url: string, optional = false): void {
+    app.get(
+      url,
+      authed<Query>(deps.registry, async (req, reply, auth) => {
+        const path = (req.query?.path ?? '').toString();
+        const res = await roundTrip(req, reply, auth, () =>
+          path || optional ? { op, ...(path ? { path } : {}) } : 'path is required',
+        );
+        return res ? reply.code(200).send(payload(res)) : reply;
+      }),
+    );
+  }
+  pathRoute('list', '/api/hosts/:hostId/files', true);
+  pathRoute('read', '/api/hosts/:hostId/files/content');
+  pathRoute('head', '/api/hosts/:hostId/files/head');
+  pathRoute('status', '/api/hosts/:hostId/files/status');
+
   app.get(
-    '/api/hosts/:hostId/files',
-    authed<{
-      Params: { hostId: string };
-      Querystring: { path?: string; recursive?: string; maxEntries?: string };
-    }>(deps.registry, async (req, reply, auth) => {
+    '/api/hosts/:hostId/files/raw',
+    authed<Query>(deps.registry, async (req, reply, auth) => {
       const path = (req.query?.path ?? '').toString();
-      const recursive = req.query?.recursive === '1' || req.query?.recursive === 'true';
-      const maxEntries = req.query?.maxEntries ? Number(req.query.maxEntries) : undefined;
-      const res = await roundTrip(req, reply, auth, () => ({
-        op: 'list',
-        ...(path ? { path } : {}),
-        ...(recursive ? { recursive: true } : {}),
-        ...(maxEntries !== undefined && Number.isFinite(maxEntries) ? { maxEntries } : {}),
-      }));
+      const type = RAW_CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1).toLowerCase()];
+      const res = await roundTrip(
+        req,
+        reply,
+        auth,
+        () => (path ? { op: 'raw', path } : 'path is required'),
+        HOST_FILES_RAW_TIMEOUT_MS,
+      );
       if (!res) return reply;
+      if (type === undefined || res.dataBase64 === undefined) {
+        return reply.code(415).send({ error: 'binary', message: `${path} is not an image or PDF` });
+      }
       return reply
         .code(200)
-        .send({ path: res.path, parent: res.parent ?? null, entries: res.entries ?? [] });
+        .header('Content-Type', type)
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Security-Policy', 'sandbox')
+        .header('Cache-Control', 'private, no-cache')
+        .header('ETag', `"${res.version}"`)
+        .send(Buffer.from(res.dataBase64, 'base64'));
     }),
   );
 
-  app.get(
-    '/api/hosts/:hostId/files/content',
-    authed<{ Params: { hostId: string }; Querystring: { path?: string; tailBytes?: string } }>(
-      deps.registry,
-      async (req, reply, auth) => {
-        const path = (req.query?.path ?? '').toString();
-        const tailRaw = req.query?.tailBytes;
-        const tailBytes = tailRaw ? Number(tailRaw) : undefined;
+  for (const op of ['places', 'recent'] as const) {
+    app.get(
+      `/api/hosts/:hostId/files/${op}`,
+      authed<{ Params: { hostId: string } }>(deps.registry, async (req, reply, auth) => {
+        const res = await roundTrip(req, reply, auth, () => ({ op }));
+        return res ? reply.code(200).send(payload(res)) : reply;
+      }),
+    );
+  }
+
+  for (const op of ['create', 'mkdir', 'delete', 'rename'] as const) {
+    app.post(
+      `/api/hosts/:hostId/files/${op}`,
+      authed<Post>(deps.registry, async (req, reply, auth) => {
+        const { path, to } = req.body ?? {};
         const res = await roundTrip(req, reply, auth, () => {
-          if (!path) return 'path is required';
-          if (tailBytes !== undefined && !(Number.isInteger(tailBytes) && tailBytes > 0)) {
-            return 'tailBytes must be a positive integer';
-          }
-          return { op: 'read', path, ...(tailBytes !== undefined ? { tailBytes } : {}) };
+          if (typeof path !== 'string' || path === '') return 'path is required';
+          if (op !== 'rename') return { op, path };
+          return typeof to === 'string' && to !== '' ? { op, path, to } : 'to is required';
         });
-        if (!res) return reply;
-        return reply
-          .code(200)
-          .send({ path: res.path, content: res.content, size: res.size, version: res.version });
-      },
-    ),
+        return res ? reply.code(200).send(payload(res)) : reply;
+      }),
+    );
+  }
+
+  app.put(
+    '/api/hosts/:hostId/files/content',
+    { bodyLimit: HOST_FILES_BODY_LIMIT },
+    authed<{
+      Params: { hostId: string };
+      Body: { path?: unknown; content?: unknown; baseVersion?: unknown };
+    }>(deps.registry, async (req, reply, auth) => {
+      const body = req.body ?? {};
+      const res = await roundTrip(req, reply, auth, () =>
+        typeof body.path === 'string' &&
+        body.path !== '' &&
+        typeof body.content === 'string' &&
+        typeof body.baseVersion === 'string' &&
+        body.baseVersion !== ''
+          ? { op: 'write', path: body.path, content: body.content, baseVersion: body.baseVersion }
+          : 'body must carry path, content and baseVersion',
+      );
+      return res ? reply.code(200).send(payload(res)) : reply;
+    }),
   );
 
   app.get(
@@ -230,30 +304,6 @@ export function registerHostFilesRoutes(
         return reply.code(status).send({ error: out.error.code, message: out.error.message });
       },
     ),
-  );
-
-  app.put(
-    '/api/hosts/:hostId/files/content',
-    // The editor's cap is 1 MiB of content; JSON escaping can grow that, and
-    // the server-wide default body limit is exactly 1 MiB.
-    { bodyLimit: HOST_FILES_BODY_LIMIT },
-    authed<{
-      Params: { hostId: string };
-      Body: { path?: unknown; content?: unknown; baseVersion?: unknown };
-    }>(deps.registry, async (req, reply, auth) => {
-      const body = req.body ?? {};
-      const res = await roundTrip(req, reply, auth, () =>
-        typeof body.path === 'string' &&
-        body.path !== '' &&
-        typeof body.content === 'string' &&
-        typeof body.baseVersion === 'string' &&
-        body.baseVersion !== ''
-          ? { op: 'write', path: body.path, content: body.content, baseVersion: body.baseVersion }
-          : 'body must carry path, content and baseVersion',
-      );
-      if (!res) return reply;
-      return reply.code(200).send({ path: res.path, size: res.size, version: res.version });
-    }),
   );
 
   return { request };

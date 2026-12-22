@@ -23,8 +23,6 @@ import { mockClientApi } from './mockClientApi.js';
 mockClientApi({
   getChatArtifacts: vi.fn(async () => ({ artifacts: [] })),
   markBatchOpened: vi.fn(async () => ({ batch: null, carryover: [] })),
-  getFileContent: vi.fn(async () => ({ path: '', content: '', size: 0 })),
-  getFileContentAtHead: vi.fn(async () => ({ path: '', content: '', size: 0 })),
   skills: vi.fn(async () => ({ skills: [] })),
   models: vi.fn(async () => ({ models: [], fetchedAt: '' })),
   continueChat: vi.fn(async () => ({

@@ -21,8 +21,8 @@ import type { ControlDeps } from './deps.js';
 import { registerDeviceLog } from './deviceLog.js';
 import { registerDiag } from './diag.js';
 import { registerExperimental } from './experimental.js';
+import { registerMeetingNotes } from './meetingNotes.js';
 import { registerManager } from './manager.js';
-import { registerDocs } from './docs.js';
 import { registerDecisions } from './decisions.js';
 import { installErrorHandlers } from './errors.js';
 import { installAccessLog } from '../accessLog.js';
@@ -96,7 +96,7 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   registerGoals(app, kit, deps);
   registerBrowser(app, kit, deps);
   registerScreen(app, kit, deps);
-  registerDocs(app, kit, deps);
+  registerMeetingNotes(app, kit, deps);
   registerArtifacts(app, kit, deps);
   registerExperimental(app, kit, deps);
   registerManager(app, kit, deps);

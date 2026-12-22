@@ -15,7 +15,6 @@ export type IntakeHost = ChatPart<
   | 'chatEvents'
   | 'chatLog'
   | 'delegates'
-  | 'docs'
   | 'goals'
   | 'hostFacts'
   | 'lifecycle'
@@ -24,6 +23,7 @@ export type IntakeHost = ChatPart<
   | 'sessionTurns'
   | 'turnControl'
   | 'turnOrigins'
+  | 'userEdits'
   | 'voice'
   | 'wake'
   | 'stopChat',
@@ -190,8 +190,8 @@ export class Intake {
       consumeSendBacks: (chatId) =>
         this.host.branches.consumeSendBacks(chatId, this.host.chatEvents.branchIdFor(chatId)),
       consumeVoice: (chatId) => this.host.voice.consume(chatId),
-      consumeDocumentDiffs: (chatId) => this.host.docs.consumeDiffs(chatId),
-      consumeDocumentComments: (chatId) => this.host.docs.consumeComments(chatId),
+      consumeDocumentDiffs: (chatId) =>
+        this.host.userEdits.consume(chatId, this.host.chatState.get(chatId)?.folder),
       directCallNote: (chatId) => this.host.opts.directCallNote?.(chatId),
       attachmentPath: (chatId, att) => this.host.attachments.resolvePath(chatId, att),
     };

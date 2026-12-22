@@ -22,6 +22,8 @@ import { configureMarkdownIt } from '../lib/markdownIt';
 import { fenceBoxDrawing } from '../lib/boxDrawing';
 import { useRouter } from 'expo-router';
 import { chatLinkRoute } from '../lib/deepLink';
+import { ChatHostContext, fileLinkTarget } from '../lib/fileLink';
+import { fileRoute, type FileAt } from '../lib/filesRoutes';
 import { copyMessageText } from './MessageActions';
 import { SKILL_HREF_PREFIX, SkillChip } from './SkillChip';
 import { fonts, radii, space, textMin, useTheme } from '../lib/theme';
@@ -39,6 +41,30 @@ function ChatLinkText({
   const router = useRouter();
   return (
     <Text style={style as never} onPress={() => router.push(route as never)}>
+      {children}
+    </Text>
+  );
+}
+
+// A link to a file on the chat's host opens it in Files, at the line the link names.
+function FileLinkText({
+  path,
+  at,
+  style,
+  children,
+}: {
+  path: string;
+  at: FileAt;
+  style: unknown;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const router = useRouter();
+  const hostId = React.useContext(ChatHostContext);
+  return (
+    <Text
+      style={style as never}
+      onPress={hostId === null ? undefined : () => router.push(fileRoute(hostId, path, at))}
+    >
       {children}
     </Text>
   );
@@ -145,6 +171,14 @@ function leafRules(selectable: boolean): RenderRules {
           <ChatLinkText key={node.key} route={chatRoute} style={styles['link']}>
             {children}
           </ChatLinkText>
+        );
+      }
+      const file = fileLinkTarget(href);
+      if (file) {
+        return (
+          <FileLinkText key={node.key} path={file.path} at={file.at} style={styles['link']}>
+            {children}
+          </FileLinkText>
         );
       }
       return (

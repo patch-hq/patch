@@ -153,7 +153,6 @@ describe('AskUserQuestion card', () => {
     useChatStore.getState()._reset();
     useQuestionDraftStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useUiStore.setState({ pendingDiffByChat: {} });
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);

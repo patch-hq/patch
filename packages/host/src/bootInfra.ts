@@ -11,6 +11,7 @@ import {
 import { validateKokoroModel } from './audio/kokoro.js';
 import { validateVadModel } from './audio/vad.js';
 import { validateWhisperCredentials } from './audio/whisper.js';
+import { verifyRipgrep } from './hostSearch/index.js';
 import { installCrashGuard } from './crashGuard.js';
 import { bundledBuildInfo } from './installPaths.js';
 import { checkLaunchPath } from './launchPath.js';
@@ -81,6 +82,9 @@ export async function startBootInfra(
   if (bundledBuildInfo() === undefined || config.audio.vadModelPath !== undefined) {
     validateVadModel(config.audio);
   }
+
+  // File search runs on the ripgrep that ships with the host; one that cannot run aborts boot.
+  await verifyRipgrep();
 
   const logger = opts.logStream ? pino(loggerOptions, opts.logStream) : pino(loggerOptions);
   const launchMove = checkLaunchPath(config.patchHome, process.execPath);

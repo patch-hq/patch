@@ -10,21 +10,21 @@ import {
 } from '../model/select.js';
 import { groupsOf } from '../model/tree.js';
 import type { Layout, Ref } from '../model/types.js';
-import { chat, file, group, jobs, layout, split, ws } from './layoutFixtures.js';
+import { chat, view, group, jobs, layout, split, ws } from './layoutFixtures.js';
 
 const run = (l: Layout, ref: Ref, intent: Intent, seq?: number): Layout =>
   commit(place(l, ref, intent, seq), true);
 const shownBy = (l: Layout, groupId: string) =>
   l.workspaces[groupsOf(l.root).find((g) => g.id === groupId)!.workspaceId]!;
 
-/** g1 shows chat a (+ file) | g2 shows chat c; a parked workspace for chat p. Focus g1. */
+/** g1 shows chat a (+ view) | g2 shows chat c; a parked workspace for chat p. Focus g1. */
 function two(): Layout {
   return layout(
     split('s', 'row', group('g1', 'wa'), group('g2', 'wc')),
     'g1',
-    ws('wa', [chat('a'), file('a', '/x')]),
+    ws('wa', [chat('a'), view('a', '/x')]),
     ws('wc', [chat('c')]),
-    ws('wp', [chat('p'), file('p', '/y')], 1),
+    ws('wp', [chat('p'), view('p', '/y')], 1),
   );
 }
 
@@ -44,7 +44,7 @@ describe('open a subject', () => {
   it('brings back a parked workspace as it was left', () => {
     const out = run(two(), chat('p'), 'open');
     expect(focusedWorkspace(out).id).toBe('wp');
-    expect(focusedRef(out)).toEqual(file('p', '/y'));
+    expect(focusedRef(out)).toEqual(view('p', '/y'));
   });
 
   it('leaves the active tab alone when nothing changes', () => {
@@ -88,20 +88,20 @@ describe('beside', () => {
 
 describe('open something that is not a subject', () => {
   it('goes to its home and navigates the active tab', () => {
-    const out = run(two(), file('c', '/z'), 'open');
+    const out = run(two(), view('c', '/z'), 'open');
     expect(out.focusedGroupId).toBe('g2');
-    expect(focusedRef(out)).toEqual(file('c', '/z'));
+    expect(focusedRef(out)).toEqual(view('c', '/z'));
     expect(focusedWorkspace(out).tabs).toHaveLength(1);
   });
 
   it('swaps to the home when it is not shown', () => {
-    const out = run(two(), file('q', '/z'), 'open');
+    const out = run(two(), view('q', '/z'), 'open');
     expect(focusedSubject(out)).toEqual(chat('q'));
-    expect(focusedRef(out)).toEqual(file('q', '/z'));
+    expect(focusedRef(out)).toEqual(view('q', '/z'));
   });
 
   it('activates the tab already showing it', () => {
-    const out = run(two(), file('a', '/x'), 'open');
+    const out = run(two(), view('a', '/x'), 'open');
     expect(focusedWorkspace(out).activeId).toBe('wa-t1');
   });
 
@@ -114,13 +114,13 @@ describe('open something that is not a subject', () => {
     };
     const out = run(
       { ...l, workspaces: { ...l.workspaces, wa: dirty } },
-      file('a', '/other'),
+      view('a', '/other'),
       'open',
     );
     expect(focusedWorkspace(out).tabs.map((t) => t.ref)).toEqual([
       chat('a'),
-      file('a', '/x'),
-      file('a', '/other'),
+      view('a', '/x'),
+      view('a', '/other'),
     ]);
   });
 
@@ -135,17 +135,17 @@ describe('open something that is not a subject', () => {
 
 describe('add', () => {
   it('inserts after the active tab of the focused workspace and activates it', () => {
-    const out = run(two(), file('a', '/n'), 'add');
+    const out = run(two(), view('a', '/n'), 'add');
     expect(focusedWorkspace(out).tabs.map((t) => t.ref)).toEqual([
       chat('a'),
-      file('a', '/n'),
-      file('a', '/x'),
+      view('a', '/n'),
+      view('a', '/x'),
     ]);
-    expect(focusedRef(out)).toEqual(file('a', '/n'));
+    expect(focusedRef(out)).toEqual(view('a', '/n'));
   });
 
   it('activates a tab already there instead of duplicating', () => {
-    const out = run(two(), file('a', '/x'), 'add');
+    const out = run(two(), view('a', '/x'), 'add');
     expect(focusedWorkspace(out).tabs).toHaveLength(2);
     expect(focusedWorkspace(out).activeId).toBe('wa-t1');
   });
@@ -159,9 +159,9 @@ describe('add', () => {
 
 describe('group', () => {
   it('opens a new group right of the focused one whose subject is the ref', () => {
-    const out = run(two(), file('a', '/x'), 'group');
+    const out = run(two(), view('a', '/x'), 'group');
     expect(groupsOf(out.root)).toHaveLength(3);
-    expect(focusedSubject(out)).toEqual(file('a', '/x'));
+    expect(focusedSubject(out)).toEqual(view('a', '/x'));
     expect(groupsOf(out.root)[1]!.id).toBe(out.focusedGroupId);
   });
 
@@ -185,13 +185,13 @@ describe('group', () => {
 
 describe('drops', () => {
   it('drop-tab inserts at the index of that group’s workspace', () => {
-    const out = run(two(), file('c', '/n'), { type: 'drop-tab', groupId: 'g2', index: 1 });
-    expect(shownBy(out, 'g2').tabs.map((t) => t.ref)).toEqual([chat('c'), file('c', '/n')]);
+    const out = run(two(), view('c', '/n'), { type: 'drop-tab', groupId: 'g2', index: 1 });
+    expect(shownBy(out, 'g2').tabs.map((t) => t.ref)).toEqual([chat('c'), view('c', '/n')]);
     expect(out.focusedGroupId).toBe('g2');
   });
 
   it('never drops in front of the subject tab', () => {
-    const out = run(two(), file('a', '/n'), { type: 'drop-tab', groupId: 'g1', index: 0 });
+    const out = run(two(), view('a', '/n'), { type: 'drop-tab', groupId: 'g1', index: 0 });
     expect(shownBy(out, 'g1').tabs[0]!.ref).toEqual(chat('a'));
   });
 

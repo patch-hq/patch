@@ -1,7 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { toolResult, type ToolCtx } from './ctx.js';
 import { registerCrossChat } from './crossChat.js';
-import { registerDocs } from './docs.js';
 import { registerSpawn } from './spawn.js';
 import { registerTimers } from './timers.js';
 import { registerScreens } from './screens.js';
@@ -99,7 +98,6 @@ export function buildPatchToolsServer(opts: PatchToolsServerOptions): McpServer 
   // The order is the order of `tools/list`.
   for (const register of [
     registerCrossChat,
-    registerDocs,
     registerSpawn,
     registerTimers,
     registerScreens,

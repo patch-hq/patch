@@ -7,7 +7,6 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { useState } from 'react';
 import { cleanup, configure } from '@testing-library/react';
-import { useUiStore } from '../stores/uiStore.js';
 import { useComposerDraftStore } from '@patch/client';
 import { useComposerAttachmentStore } from '../stores/composerAttachmentStore.js';
 import { EXPERIMENTAL_ON } from './experimentalOn.js';
@@ -169,21 +168,12 @@ afterEach(async () => {
   useComposerAttachmentStore.getState()._reset();
   // Unsent text lives in a module-level store keyed by chat too.
   useComposerDraftStore.getState()._reset();
-  // The file browser remembers where it was left — directory, open file, filter,
-  // unsaved draft — per chat, in the ui store and in localStorage (spec/14
-  // § File browser). Every test in a file shares one jsdom window and one store,
-  // so a test that opens a file hands that file to the next test rendering the
-  // same chat, and the next test then passes or fails on state it never set.
-  // Reset it centrally: it is per-user state no test should inherit, and a test
-  // that wants it asserts it by setting it.
-  useUiStore.setState({ browseByChat: {} });
   // What this device kept from the server is per test too.
   await import('../clientPlatform.js');
   const client = await import('@patch/client');
   client.clearDeviceCopies();
   for (const e of client.outbox.list())
     client.outbox.discard(e.kind === 'turn' ? e.chatId : e.lane, e.localId);
-  localStorage.removeItem('patch.browse.byChat.v1');
   // Unsaved job-form drafts persist per job; none may carry into the next test.
   useJobDraftStore.getState()._reset();
   // What is open is per test too.

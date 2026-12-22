@@ -10,6 +10,7 @@ import {
   usePreferencesStore,
   usePreference,
 } from '@patch/client';
+import { PermissionDiff } from '../../files/PermissionDiff.js';
 import { useUiStore } from '../../stores/uiStore.js';
 import { SCREEN_CONTROL_TOOL, ScreenControlCardBody } from './ScreenControlCard.js';
 import { getActiveWs } from '../../api/ws.js';
@@ -154,6 +155,7 @@ export function PermissionCard({
           {entry.permissionDescription ? ` — ${entry.permissionDescription}` : ''}
         </p>
       )}
+      {resolved ? null : <PermissionDiff chatId={chatId} tool={entry.tool} args={entry.toolArgs} />}
       {permissionCommand(entry.toolArgs) !== undefined ? (
         <pre className="permission-command" data-testid="permission-command">
           {permissionCommand(entry.toolArgs)}

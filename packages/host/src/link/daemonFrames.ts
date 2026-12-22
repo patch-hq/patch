@@ -181,7 +181,6 @@ export function daemonFrames(services: DaemonFrameServices): FrameTable {
           ? { userReason: e.reason.trim() }
           : {}),
       }),
-    'file.write': (e) => daemon.files.write(e.chatId, e.path, e.content),
   } as FrameTable;
   return guardAll(table, daemon, logger);
 }

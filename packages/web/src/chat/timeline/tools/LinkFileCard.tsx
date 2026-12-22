@@ -1,10 +1,9 @@
 import type { JSX } from 'react';
 import { useEffect, useState } from 'react';
-import { openRef } from '../../../lib/open.js';
 import { useChatStore } from '@patch/client';
-import { useUiStore } from '../../../stores/uiStore.js';
 import { getDesktopBridge } from '../../../lib/desktopBridge.js';
-import { ExternalLink, FileText, FolderOpen, SquarePen } from 'lucide-react';
+import { ExternalLink, FileText, FolderOpen } from 'lucide-react';
+import { OpenInFiles } from '../../../files/OpenInFiles.js';
 import { formatBytes } from './blobs.js';
 import { serverUrl } from '../../../lib/serverOrigin.js';
 
@@ -97,31 +96,6 @@ export function LinkFileCard({
       (err: unknown) => setOpenError(err instanceof Error ? err.message : String(err)),
     );
   };
-  // The in-app editor (host-files tab) works on any path on the chat's host, so unlike open/reveal it needs no desktop bridge.
-  const openInEditor = (): void => {
-    const cut = link.absPath.lastIndexOf('/');
-    const dir = cut > 0 ? link.absPath.slice(0, cut) : '/';
-    const ui = useUiStore.getState();
-    if (link.isDirectory) {
-      ui.setHostBrowse({
-        hostId: chatHostId,
-        path: link.absPath,
-        openFile: null,
-        draft: null,
-        version: null,
-      });
-    } else {
-      ui.setHostBrowse({
-        hostId: chatHostId,
-        path: dir,
-        openFile: { name: link.name, path: link.absPath },
-        draft: null,
-        version: null,
-      });
-      ui.addRecentHostFile({ hostId: chatHostId, path: link.absPath, name: link.name });
-    }
-    openRef({ kind: 'hostFiles' }, 'add');
-  };
   const Icon = link.isDirectory ? FolderOpen : FileText;
   return (
     <div className="view-file view-file-file" data-testid="link-file" data-kind="link">
@@ -135,18 +109,12 @@ export function LinkFileCard({
             {formatBytes(link.size)}
           </span>
         ) : null}
-        {chatHostId !== '' ? (
-          <button
-            type="button"
-            className="view-file-download"
-            data-testid="link-file-editor"
-            aria-label={`Open ${link.name} in the editor`}
-            title="Open in editor"
-            onClick={openInEditor}
-          >
-            <SquarePen size={14} aria-hidden />
-          </button>
-        ) : null}
+        <OpenInFiles
+          chatId={chatId}
+          path={link.absPath}
+          isDirectory={link.isDirectory}
+          testId="link-file-in-files"
+        />
         {canOpen ? (
           <>
             <button

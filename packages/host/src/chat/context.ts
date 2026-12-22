@@ -2,14 +2,14 @@ import type { Logger } from 'pino';
 import type { AppendedPiece } from './appendedPrompt.js';
 import type { WireEvent, AutoJobSettings, HarnessId } from '@patch/wire';
 import type { ChatLog, HistoryWriteError } from '../chatLog.js';
-import type { ChatFiles } from '../chatFiles.js';
+import type { AgentChanges } from '../hostFiles/agentChanges.js';
 import type { ChatAttachments } from '../chatAttachments.js';
 import type { ChatPermissionMode } from '../permissionMode.js';
 import type { ChatState, ChatStateMap } from '../chatState.js';
 import type { MetaStore } from '../meta.js';
 import type { HostOptions } from '../hostOptions.js';
 import type { BrowserService } from '../browserService.js';
-import type { DocEditor } from '../docEditor.js';
+import type { UserEdits } from '../hostFiles/userEdits.js';
 import type { LiveChats } from '../liveChats.js';
 import type { StopActor, TurnControl, TurnEnd } from '../turnControl.js';
 import type { ExtraMcpServer } from '../providers/claude/env.js';
@@ -76,6 +76,8 @@ export interface ChatContext {
   readonly runs: Map<string, Promise<unknown>>;
 
   readonly accounts: AccountRoute;
+  readonly agentChanges: AgentChanges;
+  readonly userEdits: UserEdits;
   readonly admission: Admission;
   readonly agentHooks: AgentResponseHooks;
   readonly attachments: ChatAttachments;
@@ -83,10 +85,8 @@ export interface ChatContext {
   readonly browser: BrowserService;
   readonly chatLog: ChatLog;
   readonly delegates: Delegates;
-  readonly docs: DocEditor;
   readonly envelopes: EnvelopeHandler;
   readonly contextCapture: ContextCapture;
-  readonly files: ChatFiles;
   readonly goalJudge: GoalJudgeInput;
   readonly goals: GoalRunner;
   readonly hostFacts: HostFacts;

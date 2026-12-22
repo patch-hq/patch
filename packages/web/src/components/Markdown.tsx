@@ -7,6 +7,7 @@
 // language detection + the `hljs` class scope. The highlight.js theme is loaded
 // once in index.css.
 
+import { PathRef } from '../files/PathRef.js';
 import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
@@ -15,8 +16,6 @@ import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js';
 import { Check, Copy, X } from 'lucide-react';
 import { SkillRef, SKILL_HREF_PREFIX } from './SkillRef.js';
-import { PathRef } from './PathRef.js';
-import { isHostPath } from '../lib/openHostPath.js';
 
 // react-markdown's `components` map supplies the `code`/`pre`/`a` overrides as
 // the ELEMENT TYPE for those tags — react-markdown (and the cached tree below)
@@ -183,16 +182,12 @@ const components = {
     const match = /language-(\w+)/.exec(className ?? '');
     const isBlock = match !== null || text.includes('\n');
     if (!isBlock) {
-      if (isHostPath(text))
-        return (
-          <PathRef path={text} code>
-            {children as JSX.Element}
-          </PathRef>
-        );
       return (
-        <code className="md-inline-code" {...props}>
-          {children as JSX.Element}
-        </code>
+        <PathRef path={text}>
+          <code className="md-inline-code" {...props}>
+            {children as JSX.Element}
+          </code>
+        </PathRef>
       );
     }
     const lang = match?.[1];
@@ -227,10 +222,12 @@ const components = {
     if (chatPath) return <ChatLink path={chatPath}>{children}</ChatLink>;
     const appPath = appLinkPath(href);
     if (appPath) return <ChatLink path={appPath}>{children}</ChatLink>;
-    // Any other root-relative href is a host path an agent wrote as a link.
     if (href && href.startsWith('/') && !href.startsWith('//')) {
-      if (APP_ROUTE.test(href)) return <ChatLink path={href}>{children}</ChatLink>;
-      return <PathRef path={href}>{children as JSX.Element}</PathRef>;
+      return APP_ROUTE.test(href) ? (
+        <ChatLink path={href}>{children}</ChatLink>
+      ) : (
+        <PathRef path={href}>{children as JSX.Element}</PathRef>
+      );
     }
     return (
       <a href={href} {...props}>

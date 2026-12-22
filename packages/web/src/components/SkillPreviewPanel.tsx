@@ -12,7 +12,7 @@
 
 import type { JSX } from 'react';
 import { resolveSkillLink } from '../routes/jobs/editor/pickers.js';
-import { openFile } from '../lib/openFile.js';
+import { openChatFile } from '../files/openFile.js';
 import { useChatIdIn } from '@patch/client';
 
 /** The highlighted (or touched) row this panel previews. */
@@ -95,7 +95,7 @@ export function SkillPreviewPanel({
           className="link-btn composer-skill-preview-edit"
           data-testid="composer-skill-preview-edit"
           onClick={() => {
-            void openFile(target);
+            openChatFile(target.chatId, target.path);
           }}
         >
           Edit

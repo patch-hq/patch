@@ -13,6 +13,7 @@ import {
   SquareTerminal,
 } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, headerPill } from '@patch/wire';
+import { useFilesUiStore } from '../files/filesUiStore.js';
 import { toggleRef, openRef, openPath } from '../lib/open.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { findTab } from '../model/select.js';
@@ -67,7 +68,6 @@ export function ChatBar({
 }): JSX.Element {
   const { chatId } = row;
   const special = isSpecialThread(chatId);
-  const filesOn = useExperimental('experimentalFiles');
   const terminalOn = useExperimental('experimentalTerminal');
   const terminalGlyphs = useActionGlyphs('toggleTerminal');
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
@@ -116,20 +116,23 @@ export function ChatBar({
             onOpenVoiceSettings={() => openPath('/settings/voice')}
           />
         </span>
-        {filesOn ? (
-          <ToolButton
-            tabRef={{ kind: 'files', chatId }}
-            label="Files"
-            icon={<Folder size={16} aria-hidden />}
-          />
+        {row.folder && row.hostId ? (
+          <button
+            type="button"
+            className="head-action group-tool"
+            data-testid="chat-tool-files"
+            aria-label="Files"
+            title="Files"
+            onClick={() => useFilesUiStore.getState().showFolder(row.hostId, row.folder)}
+          >
+            <Folder size={16} aria-hidden />
+          </button>
         ) : null}
-        {filesOn || terminalOn ? (
-          <ToolButton
-            tabRef={{ kind: 'browser', chatId }}
-            label="Browser"
-            icon={<Globe size={16} aria-hidden />}
-          />
-        ) : null}
+        <ToolButton
+          tabRef={{ kind: 'browser', chatId }}
+          label="Browser"
+          icon={<Globe size={16} aria-hidden />}
+        />
         {terminalOn ? (
           <ToolButton
             tabRef={{ kind: 'terminal', chatId }}

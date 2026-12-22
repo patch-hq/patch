@@ -18,8 +18,8 @@ function rng(seed: number): () => number {
 const REFS: Ref[] = [
   ...['a', 'b', 'c', 'd'].flatMap((id): Ref[] => [
     { kind: 'chat', chatId: id },
-    { kind: 'file', chatId: id, path: '/x' },
-    { kind: 'file', chatId: id, path: '/y' },
+    { kind: 'view', chatId: id, viewId: '/x' },
+    { kind: 'view', chatId: id, viewId: '/y' },
     { kind: 'terminal', chatId: id },
   ]),
   { kind: 'jobs' },

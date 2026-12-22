@@ -67,6 +67,7 @@ describe('WsHub — host search frames', () => {
       hostId: 'd1',
       searchId: 'srch1',
       root: '/home/tom/projects',
+      kind: 'content',
       query: 'findMe',
     };
     const cancel: WireEvent = { type: 'patch.host_search.cancel', searchId: 'srch1' };
@@ -134,6 +135,7 @@ describe('WsHub — host search frames', () => {
         hostId: 'd1',
         searchId: 'srch1',
         root: '/x',
+        kind: 'content',
         query: 'y',
       },
       silentLogger,

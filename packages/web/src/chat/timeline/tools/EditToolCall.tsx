@@ -1,11 +1,9 @@
 import type { JSX } from 'react';
 import { SquarePen } from 'lucide-react';
-import { errorCopy } from '@patch/wire';
-import { useUiStore } from '../../../stores/uiStore.js';
-import { openDiffForFile } from '../../../lib/openDiff.js';
+import { openEdited } from '../../../files/openFile.js';
 import { ToolDisclosure } from '../../../components/ToolDisclosure.js';
 
-// File-edit tool-call row: a click-to-open-editor summary plus a chevron that toggles the inline diff preview.
+// File-edit tool-call row: a summary plus a chevron that toggles the inline diff preview.
 export function EditToolCall({
   chatId,
   filePath,
@@ -37,17 +35,11 @@ export function EditToolCall({
             <button
               type="button"
               className="btn"
-              data-testid="tool-call-open-diff"
-              onClick={() => {
-                void openDiffForFile(chatId, filePath).catch((err) => {
-                  useUiStore
-                    .getState()
-                    .pushError(errorCopy.title('editorFailed'), { detail: err as Error });
-                });
-              }}
+              data-testid="tool-call-open-file"
+              onClick={() => void openEdited(chatId, filePath, newStr)}
             >
               <SquarePen size={14} aria-hidden />
-              Open in editor
+              Open file
             </button>
           </div>
           <InlineDiff filePath={filePath} oldStr={oldStr} newStr={newStr} />

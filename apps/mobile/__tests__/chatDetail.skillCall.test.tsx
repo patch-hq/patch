@@ -89,7 +89,7 @@ describe('Skill tool call row', () => {
     expect(link).toHaveLength(1);
     actSync(() => link[0]!.props.onPress());
     expect(routerMock.push).toHaveBeenCalledWith({
-      pathname: '/hosts/[hostId]/edit',
+      pathname: '/files/file',
       params: { hostId: 'h1', path: '/home/tom/project/.claude/skills/buy/SKILL.md' },
     });
   });

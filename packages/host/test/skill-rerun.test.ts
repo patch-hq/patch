@@ -11,7 +11,6 @@ const host = {
   consumeSendBacks: () => '',
   consumeVoice: () => '',
   consumeDocumentDiffs: () => '',
-  consumeDocumentComments: () => '',
 } as unknown as PromptHost;
 
 function setup() {

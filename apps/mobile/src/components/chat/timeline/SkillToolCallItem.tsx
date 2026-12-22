@@ -4,7 +4,7 @@ import { ExternalLink } from 'lucide-react-native';
 import { Pressable, Text } from 'react-native';
 import { ToolBox, boxTime } from '../../ToolBox';
 import { api } from '../../../api/rest';
-import { editRoute } from '../../../lib/hostFiles';
+import { fileRoute } from '../../../lib/filesRoutes';
 import { resolveSkillEditTarget } from '../../../lib/skillEditTarget';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { toolCallSummary } from '@patch/wire/rows';
@@ -68,7 +68,7 @@ export function SkillToolCallItem({
       {link ? (
         <Pressable
           testID="tool-call-skill-link"
-          onPress={() => router.push(editRoute(link.hostId, link.path))}
+          onPress={() => router.push(fileRoute(link.hostId, link.path))}
           accessibilityLabel={`Open skill ${skill}`}
           style={{ flexDirection: 'row', alignItems: 'center' }}
         >

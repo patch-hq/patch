@@ -43,7 +43,6 @@ function NavRow({
 }
 
 export function SidebarNav(): JSX.Element {
-  const filesNav = useExperimental('experimentalFiles');
   const inboxOn = useExperimental('experimentalInbox');
   const waitingOn = useExperimental('experimentalWaiting');
   const triageOn = useExperimental('experimentalTriage');
@@ -62,11 +61,6 @@ export function SidebarNav(): JSX.Element {
   return (
     <nav className="sb-bottom" data-testid="bottom-nav" onClick={closeDrawerAfterPick}>
       <div className="nav-tabs" data-testid="nav-tabs">
-        {filesNav && (
-          <NavRow to={{ kind: 'hostFiles' }} testId="nav-files">
-            Files
-          </NavRow>
-        )}
         {triageOn && (
           <NavRow to={{ kind: 'triage' }} testId="nav-triage">
             Triage

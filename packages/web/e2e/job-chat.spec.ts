@@ -116,35 +116,6 @@ test.describe('model', () => {
   });
 });
 
-test.describe('skill', () => {
-  test('Open shows the skill’s own file, with its content, ready to edit', async ({ page }) => {
-    await stubEditor(page, {
-      skills: { skills: ['plant'], paths: { plant: `${FOLDER}/.claude/skills/plant/SKILL.md` } },
-    });
-    await page.goto(`${NEW_JOB}&fileStub=skill`);
-    await expect(page.getByTestId('job-spawn-skill-edit')).toHaveCount(0);
-    await page.getByTestId('job-spawn-skill').selectOption('plant');
-    await page.getByTestId('job-spawn-skill-edit').click();
-    const editor = page.getByTestId('browse-editor');
-    await expect(editor).toContainText('SKILL.md');
-    await expect(editor).toContainText('Sow what is in season');
-    await expect(page.getByTestId('browse-save')).toBeVisible();
-  });
-
-  test('says why it cannot open a skill outside the folder, rather than failing on click', async ({
-    page,
-  }) => {
-    await stubEditor(page, {
-      skills: { skills: ['plant'], paths: { plant: '/home/tom/.claude/skills/plant.md' } },
-    });
-    await page.goto(NEW_JOB);
-    await page.getByTestId('job-spawn-skill').selectOption('plant');
-    const open = page.getByTestId('job-spawn-skill-edit');
-    await expect(open).toBeDisabled();
-    await expect(open).toHaveAttribute('title', 'skill lives outside this folder');
-  });
-});
-
 test.describe('chat options', () => {
   const KEYED = cronJob({
     action: {

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { api } from '../../../api/rest.js';
 import { useChatIdIn } from '@patch/client';
-import { openFile } from '../../../lib/openFile.js';
+import { openChatFile } from '../../../files/openFile.js';
 import { resolveSkillLink } from './pickers.js';
 
 interface SkillFieldProps {
@@ -60,7 +60,7 @@ export function SkillField({
               disabled={'reason' in target}
               title={'reason' in target ? target.reason : undefined}
               onClick={() => {
-                if (!('reason' in target)) void openFile(target);
+                if (!('reason' in target)) openChatFile(target.chatId, target.path);
               }}
             >
               <ExternalLink size={15} aria-hidden /> Open

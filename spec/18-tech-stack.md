@@ -89,7 +89,7 @@ No SQLite or other database.
 - Zustand for state. One store per concern (chats, presence, voice, ui).
 - TanStack Query for server-state caching where REST is involved (history pagination, jobs CRUD). WebSocket events update the cache directly.
 - Tailwind CSS v4 for styling. Design tokens from `design/hi-fi-tokens.css` lifted into `tailwind.config.ts`.
-- @monaco-editor/react for the embedded editor.
+- CodeMirror 6 for the embedded editor.
 - Fraunces, Figtree (with Inter as the metrics-compatible fallback) and JetBrains Mono via `@fontsource` packages, self-hosted.
 - Vitest for unit tests, Playwright for e2e.
 

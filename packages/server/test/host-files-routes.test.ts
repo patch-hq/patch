@@ -1,10 +1,10 @@
-// Host files REST (spec/03 § Host files).
+// Host files REST (spec/03 § Files).
 //
 // The server's half is a gate and a relay: authenticate the surface, refuse a
 // host that is not registered or not online, round-trip exactly one
 // `patch.host_files.request` to THAT host, and turn its answer (or its
 // silence) into an HTTP status. The host half is tested against real files in
-// packages/host/test/hostFiles.test.ts.
+// packages/host/test/hostFiles/.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -29,17 +29,18 @@ class FakeHostHost extends InProcessHostLink {
   ) {
     super();
   }
-  override sendTo(hostId: string, surfaceId: string, event: WireEvent): void {
-    super.sendTo(hostId, surfaceId, event);
-    if (event.type !== 'patch.host_files.request') return;
+  override sendTo(hostId: string, surfaceId: string, event: WireEvent): boolean {
+    const sent = super.sendTo(hostId, surfaceId, event);
+    if (event.type !== 'patch.host_files.request') return sent;
     this.asked.push({ hostId, event });
     const r = this.respond(event);
-    if (r === null) return; // never answers
+    if (r === null) return sent; // never answers
     const from = this.answerAs ?? hostId;
     this.emit(
       { type: 'patch.host_files.response', requestId: event.requestId, hostId: from, ...r },
       from,
     );
+    return sent;
   }
 }
 
@@ -120,28 +121,86 @@ describe('host files routes', () => {
     }
   });
 
-  it('passes recursive + maxEntries through (editor overhaul — host-wide ⌘P)', async () => {
-    const link = new FakeHostHost((e) => ({
-      ok: true,
-      path: e.path,
-      parent: '/',
-      entries: [{ name: 'src/a.ts', type: 'file' }],
-    }));
+  it('relays each other operation to the host with its own fields', async () => {
+    const link = new FakeHostHost((e) => ({ ok: true, path: e.path }));
     const { built, auth } = await boot(link);
     try {
-      const res = await built.app.inject({
+      const get = (url: string) => built.app.inject({ method: 'GET', url, headers: auth });
+      const post = (url: string, payload: object) =>
+        built.app.inject({ method: 'POST', url, headers: auth, payload });
+      const q = (p: string) => `?path=${encodeURIComponent(p)}`;
+      expect((await get(`/api/hosts/d1/files/head${q('/p/a.md')}`)).statusCode).toBe(200);
+      expect((await get(`/api/hosts/d1/files/status${q('/p')}`)).statusCode).toBe(200);
+      expect((await get('/api/hosts/d1/files/places')).statusCode).toBe(200);
+      expect((await get('/api/hosts/d1/files/recent')).statusCode).toBe(200);
+      expect((await post('/api/hosts/d1/files/create', { path: '/p/new.md' })).statusCode).toBe(
+        200,
+      );
+      expect((await post('/api/hosts/d1/files/mkdir', { path: '/p/dir' })).statusCode).toBe(200);
+      expect(
+        (await post('/api/hosts/d1/files/rename', { path: '/p/a', to: '/p/b' })).statusCode,
+      ).toBe(200);
+      expect((await post('/api/hosts/d1/files/delete', { path: '/p/b' })).statusCode).toBe(200);
+      expect(link.asked.map((a) => a.event)).toMatchObject([
+        { op: 'head', path: '/p/a.md' },
+        { op: 'status', path: '/p' },
+        { op: 'places' },
+        { op: 'recent' },
+        { op: 'create', path: '/p/new.md' },
+        { op: 'mkdir', path: '/p/dir' },
+        { op: 'rename', path: '/p/a', to: '/p/b' },
+        { op: 'delete', path: '/p/b' },
+      ]);
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('returns the host answer for places and recent without its envelope', async () => {
+    const link = new FakeHostHost((e) =>
+      e.op === 'places'
+        ? { ok: true, home: '/h', places: [{ kind: 'home', label: 'Home', path: '/h' }] }
+        : { ok: true, changes: [{ path: '/h/a', chatId: 'c', state: 'done', at: 1 }] },
+    );
+    const { built, auth } = await boot(link);
+    try {
+      const places = await built.app.inject({
         method: 'GET',
-        url: `/api/hosts/d1/files?path=${encodeURIComponent('/proj')}&recursive=1&maxEntries=500`,
+        url: '/api/hosts/d1/files/places',
         headers: auth,
       });
-      expect(res.statusCode).toBe(200);
-      expect(res.json()).toMatchObject({ entries: [{ name: 'src/a.ts', type: 'file' }] });
-      expect(link.asked[0]!.event).toMatchObject({
-        op: 'list',
-        path: '/proj',
-        recursive: true,
-        maxEntries: 500,
+      expect(places.json()).toEqual({
+        home: '/h',
+        places: [{ kind: 'home', label: 'Home', path: '/h' }],
       });
+      const recent = await built.app.inject({
+        method: 'GET',
+        url: '/api/hosts/d1/files/recent',
+        headers: auth,
+      });
+      expect(recent.json()).toEqual({
+        changes: [{ path: '/h/a', chatId: 'c', state: 'done', at: 1 }],
+      });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('refuses a missing path or destination before asking the host', async () => {
+    const link = new FakeHostHost(() => ({ ok: true }));
+    const { built, auth } = await boot(link);
+    try {
+      for (const [method, url, payload] of [
+        ['GET', '/api/hosts/d1/files/content', undefined],
+        ['GET', '/api/hosts/d1/files/head', undefined],
+        ['POST', '/api/hosts/d1/files/create', {}],
+        ['POST', '/api/hosts/d1/files/rename', { path: '/a' }],
+      ] as const) {
+        const res = await built.app.inject({ method, url, headers: auth, payload });
+        expect(res.statusCode, url).toBe(400);
+        expect(res.json()).toMatchObject({ error: 'path_invalid' });
+      }
+      expect(link.asked).toHaveLength(0);
     } finally {
       await built.app.close();
     }
@@ -170,6 +229,41 @@ describe('host files routes', () => {
         version: 'v1',
       });
       expect(link.asked[0]!.event).toMatchObject({ op: 'read', path: '/home/tom/SKILL.md' });
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it("serves an image's bytes with its type and no sniffing, and refuses other types", async () => {
+    const bytes = Buffer.from([1, 2, 3, 255]);
+    const link = new FakeHostHost((e) => ({
+      ok: true,
+      path: e.path,
+      size: 4,
+      version: 'v9',
+      dataBase64: bytes.toString('base64'),
+    }));
+    const { built, auth } = await boot(link);
+    try {
+      const url = (p: string) => `/api/hosts/d1/files/raw?path=${encodeURIComponent(p)}`;
+      const ok = await built.app.inject({ method: 'GET', url: url('/a/pic.PNG'), headers: auth });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.headers['content-type']).toBe('image/png');
+      expect(ok.headers['x-content-type-options']).toBe('nosniff');
+      expect(ok.headers.etag).toBe('"v9"');
+      expect(Buffer.compare(ok.rawPayload, bytes)).toBe(0);
+      const refused = await built.app.inject({
+        method: 'GET',
+        url: url('/a/run.sh'),
+        headers: auth,
+      });
+      expect(refused.statusCode).toBe(415);
+      const none = await built.app.inject({
+        method: 'GET',
+        url: '/api/hosts/d1/files/raw',
+        headers: auth,
+      });
+      expect(none.statusCode).toBe(400);
     } finally {
       await built.app.close();
     }
@@ -219,6 +313,8 @@ describe('host files routes', () => {
   it('maps each host refusal to its own status', async () => {
     const cases: Array<[NonNullable<Res['error']>['code'], number]> = [
       ['conflict', 409],
+      ['exists', 409],
+      ['not_empty', 409],
       ['not_found', 404],
       ['path_invalid', 400],
       ['not_a_file', 400],
@@ -228,10 +324,15 @@ describe('host files routes', () => {
       ['permission_denied', 403],
       ['internal', 502],
     ];
-    for (const [code, status] of cases) {
-      const link = new FakeHostHost(() => ({ ok: false, error: { code, message: `m-${code}` } }));
-      const { built, auth } = await boot(link);
-      try {
+    let answering: NonNullable<Res['error']>['code'] = 'internal';
+    const link = new FakeHostHost(() => ({
+      ok: false,
+      error: { code: answering, message: `m-${answering}` },
+    }));
+    const { built, auth } = await boot(link);
+    try {
+      for (const [code, status] of cases) {
+        answering = code;
         const res = await built.app.inject({
           method: 'PUT',
           url: '/api/hosts/d1/files/content',
@@ -240,13 +341,11 @@ describe('host files routes', () => {
         });
         expect(res.statusCode, code).toBe(status);
         expect(res.json()).toEqual({ error: code, message: `m-${code}` });
-      } finally {
-        await built.app.close();
       }
-      rmSync(dir, { recursive: true, force: true });
-      dir = mkdtempSync(join(tmpdir(), 'patch-host-files-'));
+    } finally {
+      await built.app.close();
     }
-  }, 60_000);
+  });
 
   it('requires a surface credential — before it says anything about the body', async () => {
     const link = new FakeHostHost(() => ({ ok: true }));
@@ -256,11 +355,13 @@ describe('host files routes', () => {
         ['GET', '/api/hosts/d1/files'],
         ['GET', '/api/hosts/d1/files/content?path=/x'],
         ['PUT', '/api/hosts/d1/files/content'],
+        ['POST', '/api/hosts/d1/files/delete'],
+        ['GET', '/api/hosts/d1/files/places'],
       ] as const) {
         const res = await built.app.inject({
           method,
           url,
-          payload: method === 'PUT' ? {} : undefined,
+          payload: method === 'GET' ? undefined : {},
         });
         expect(res.statusCode, url).toBe(401);
       }

@@ -101,7 +101,6 @@ describe('ChatRoute — composer focus on chat open', () => {
     vi.spyOn(chatPlatform(), 'isShown').mockReturnValue(true);
     useChatStore.getState()._reset();
     useUiStore.getState().clearToasts();
-    useUiStore.setState({ pendingDiffByChat: {} });
     usePresenceStore.getState().setConnection('connected');
     usePresenceStore.getState().setHostOnline('d1', true);
     setActiveWs(null);

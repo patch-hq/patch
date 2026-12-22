@@ -5,14 +5,13 @@
 // of offering a link that would 404 — same containment rule, same UX.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RoutedChat as ChatRoute } from './helpers/routedChat.js';
 import { useChatStore, usePresenceStore } from '@patch/client';
 import { resetOutbox } from '../lib/outbox.js';
 import { useUiStore } from '../stores/uiStore.js';
-import { findTab } from '../model/select.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { setActiveWs } from '../api/ws.js';
 
@@ -88,42 +87,6 @@ describe('ChatRoute — Skill tool call', () => {
     setActiveWs(null);
   });
 
-  it('renders a link on the skill name, with the description as its tooltip, and opens the file on click', async () => {
-    skillsMock.mockResolvedValue({
-      skills: ['plant'],
-      paths: { plant: '/home/tom/projects/bus/.claude/skills/plant/SKILL.md' },
-      descriptions: { plant: 'Sow what is in season.' },
-    });
-    seed();
-    useChatStore.getState().applyEvent({
-      type: 'chat.tool_call',
-      chatId: 'c1',
-      seq: 1,
-      tool: 'Skill',
-      args: { skill: 'plant' },
-      callId: 'call-1',
-    });
-    renderChat();
-
-    expect(screen.getByTestId('tool-call-summary').textContent).toContain('plant');
-    screen.getByTestId('tool-call-summary').click();
-    const link = await screen.findByTestId('tool-call-skill-link');
-    expect(link.getAttribute('title')).toBe('Sow what is in season.');
-    expect(screen.queryByTestId('tool-call-skill-unavailable')).toBeNull();
-
-    link.click();
-
-    await waitFor(() => {
-      expect(
-        findTab(useLayoutStore.getState(), {
-          kind: 'file',
-          chatId: 'c1',
-          path: '.claude/skills/plant/SKILL.md',
-        }),
-      ).toBeDefined();
-    });
-  });
-
   it('shows the reason instead of a link when the skill lives outside the chat folder', async () => {
     skillsMock.mockResolvedValue({
       skills: ['plant'],
@@ -145,42 +108,6 @@ describe('ChatRoute — Skill tool call', () => {
     const reason = await screen.findByTestId('tool-call-skill-unavailable');
     expect(reason.textContent).toContain('outside this folder');
     expect(screen.queryByTestId('tool-call-skill-link')).toBeNull();
-  });
-
-  it('draws a /skill in a sent user message as a named chip that opens its SKILL.md, and leaves unknown /words as text', async () => {
-    skillsMock.mockResolvedValue({
-      skills: ['plant'],
-      paths: { plant: '/home/tom/projects/bus/.claude/skills/plant/SKILL.md' },
-      descriptions: { plant: 'Sow what is in season.' },
-    });
-    seed();
-    useChatStore.getState().applyEvent({
-      type: 'chat.message',
-      chatId: 'c1',
-      seq: 1,
-      role: 'user',
-      content: '/plant tomatoes and /nothere',
-    } as never);
-    renderChat();
-
-    const link = await screen.findByTestId('msg-skill-link');
-    expect(link.textContent).toBe('Plant');
-    expect(link.className).toContain('msg-skill-chip');
-    expect(screen.getByText(/and \/nothere/)).toBeDefined();
-    expect(link.getAttribute('title')).toBe('Sow what is in season.');
-    expect(screen.getAllByTestId('msg-skill-link')).toHaveLength(1);
-
-    link.click();
-
-    await waitFor(() => {
-      expect(
-        findTab(useLayoutStore.getState(), {
-          kind: 'file',
-          chatId: 'c1',
-          path: '.claude/skills/plant/SKILL.md',
-        }),
-      ).toBeDefined();
-    });
   });
 
   it('draws a skill it cannot open as an inert chip whose tooltip says why', async () => {

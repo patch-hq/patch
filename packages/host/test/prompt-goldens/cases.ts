@@ -69,7 +69,7 @@ import { handoffNote, managerFinishedNote } from '../../src/chat/specialThread.j
 import { voiceConversationNote } from '../../src/chat/voiceBridge.js';
 import { sendBackNote } from '../../src/chat/branchGraph.js';
 import { backgroundText } from '../../src/chat/goalJudgeInput.js';
-import { documentEditedNote, newCommentNote } from '../../src/docEditor.js';
+import { documentEditedNote } from '../../src/hostFiles/userEdits.js';
 import { meetingContextNote } from '../../src/meeting.js';
 import {
   watchCheckInMessage,
@@ -87,7 +87,7 @@ import {
   INVESTIGATOR_SYSTEM_PROMPT,
   RESEARCH_SYSTEM_PROMPT,
 } from '../../src/providers/claude/options.js';
-import { docModeDenyMessage, detachDenyMessage } from '../../src/providers/claude/permissions.js';
+import { detachDenyMessage } from '../../src/providers/claude/permissions.js';
 import { buildPrompt as buildTitlePrompt } from '../../src/titleGen.js';
 import { buildToolRunPrompt } from '../../src/toolRunGen.js';
 import {
@@ -577,12 +577,6 @@ export function buildPromptGoldens(): Goldens {
     '2 min ago',
   );
   g['note.document-edited'] = documentEditedNote('notes.md', '@@ -1 +1 @@\n-old\n+new\n');
-  g['note.new-comment'] = newCommentNote({
-    path: 'notes.md',
-    threadId: 't1',
-    anchor: 'the intro',
-    text: 'Say more here.',
-  });
   g['note.meeting-context'] = meetingContextNote(
     {
       status: 'live',
@@ -659,8 +653,6 @@ export function buildPromptGoldens(): Goldens {
   g['denial.question-superseded'] = QUESTION_SUPERSEDED_MESSAGE;
   g['denial.permission-stopped'] = PERMISSION_STOPPED_MESSAGE;
   g['denial.question-cancelled'] = QUESTION_CANCELLED_MESSAGE;
-  g['denial.doc-mode.edit'] = docModeDenyMessage('Edit', 'suggest');
-  g['denial.doc-mode.write'] = docModeDenyMessage('Write', 'comment');
   g['denial.detach'] = detachDenyMessage();
 
   for (const [key, text] of Object.entries(g)) {

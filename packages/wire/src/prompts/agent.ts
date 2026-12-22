@@ -262,16 +262,6 @@ Classifier response: {reason}`,
     slots: [{ name: 'reason', meaning: 'what the user wrote', required: true }],
   }),
   denial({
-    id: 'denial.doc-mode',
-    title: 'Refused: editing a document open in suggest or comment mode',
-    default: `This document is open in {mode} mode — direct {tool} is refused. Use {instead} instead, or ask the user to switch the document back to Change mode.`,
-    slots: [
-      { name: 'mode', meaning: 'suggest or comment', required: true },
-      { name: 'tool', meaning: 'the editing tool it used', required: true },
-      { name: 'instead', meaning: 'the tool(s) to use instead', required: true },
-    ],
-  }),
-  denial({
     id: 'denial.detach',
     title: 'Refused: a command that detaches',
     default: `Refused: this command starts something meant to outlive it (nohup, setsid, disown or a backgrounded subshell). Nothing would tell you when it finished or hand you its output. Use patch_watch(command, description, timeoutSec) instead: the host runs it, keeps it across restarts, shows what it has printed with patch_watch_output, and wakes this chat with the result when it ends. A plain \`&\` that only needs to live as long as this command is fine.`,

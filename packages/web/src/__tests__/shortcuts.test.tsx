@@ -27,9 +27,6 @@ function makeHandlers(): ShortcutHandlers {
     onNextFolder: vi.fn(),
     onJumpManager: vi.fn(),
     onArchiveCurrent: vi.fn(),
-    onFilePicker: vi.fn(),
-    onDiffViewer: vi.fn(),
-    onFileBrowser: vi.fn(),
     onVoiceHoldStart: vi.fn(),
     onVoiceHoldEnd: vi.fn(),
     onGlobalVoiceStart: vi.fn(),
@@ -40,8 +37,9 @@ function makeHandlers(): ShortcutHandlers {
     onPrevChat: vi.fn(),
     onNextChat: vi.fn(),
     onCheatSheet: vi.fn(),
-    onToggleEditor: vi.fn(),
     onToggleTerminal: vi.fn(),
+    onToggleFiles: vi.fn(),
+    onQuickOpen: vi.fn(),
     onCaptureScreen: vi.fn(),
     onCloseTab: vi.fn(),
     onPrevTab: vi.fn(),
@@ -116,7 +114,7 @@ describe('useShortcuts — ⌘F focuses the page search field', () => {
 
   it('⌘F inside the code editor is left to the editor’s own find widget', () => {
     const host = document.createElement('div');
-    host.className = 'monaco-editor';
+    host.className = 'cm-editor';
     const ta = document.createElement('textarea');
     host.appendChild(ta);
     document.body.appendChild(host);
@@ -201,8 +199,6 @@ describe('useShortcuts — G2 required chords', () => {
     expect(handlers.onArchiveCurrent).toHaveBeenCalledTimes(1);
     press({ key: 'a', metaKey: true, shiftKey: true });
     expect(handlers.onToggleArchived).toHaveBeenCalledTimes(1);
-    press({ key: 'p', metaKey: true });
-    expect(handlers.onFilePicker).toHaveBeenCalledTimes(1);
   });
 
   it('Ctrl variants work too (Linux/Windows binary swaps ⌘→⌃)', () => {
@@ -474,22 +470,6 @@ describe('useShortcuts — chat-view scope', () => {
 });
 
 describe('useShortcuts — quote / voice / editor chords', () => {
-  it("⌘' opens the diff viewer; ⌘⇧' opens the file browser", () => {
-    press({ code: 'Quote', metaKey: true });
-    expect(handlers.onDiffViewer).toHaveBeenCalledTimes(1);
-    expect(handlers.onFileBrowser).not.toHaveBeenCalled();
-
-    press({ code: 'Quote', metaKey: true, shiftKey: true });
-    expect(handlers.onFileBrowser).toHaveBeenCalledTimes(1);
-  });
-
-  it("matches the quote key by e.key when e.code isn't 'Quote' (layout fallback)", () => {
-    press({ key: "'", metaKey: true });
-    expect(handlers.onDiffViewer).toHaveBeenCalledTimes(1);
-    press({ key: '"', metaKey: true, shiftKey: true });
-    expect(handlers.onFileBrowser).toHaveBeenCalledTimes(1);
-  });
-
   it('⌘⇧F focuses the global chat search, distinct from the bare ⌘F page-search chord', () => {
     press({ key: 'f', metaKey: true, shiftKey: true });
     expect(handlers.onSearch).toHaveBeenCalledTimes(1);
@@ -519,16 +499,9 @@ describe('useShortcuts — quote / voice / editor chords', () => {
     expect(second.onVoiceHoldEnd).toHaveBeenCalledTimes(1);
   });
 
-  it('⌘P and ⌘K still work with Caps Lock on (key arrives upper-case)', () => {
-    press({ key: 'P', code: 'KeyP', metaKey: true });
-    expect(handlers.onFilePicker).toHaveBeenCalledTimes(1);
+  it('⌘K still works with Caps Lock on (key arrives upper-case)', () => {
     press({ key: 'K', code: 'KeyK', metaKey: true });
     expect(handlers.onSearch).toHaveBeenCalledWith('k');
-  });
-
-  it('⌥E toggles the editor even where Option+E is a dead key (macOS)', () => {
-    press({ key: 'Dead', code: 'KeyE', altKey: true });
-    expect(handlers.onToggleEditor).toHaveBeenCalledTimes(1);
   });
 
   it('keyup for D when not held is a no-op', () => {
@@ -634,13 +607,6 @@ describe('useShortcuts — quote / voice / editor chords', () => {
     );
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', bubbles: true }));
     expect(handlers.onGlobalVoiceEnd).toHaveBeenCalledTimes(1);
-  });
-
-  it('⌥E (either case) toggles the editor rail, without requiring ⌘/⌃', () => {
-    press({ key: 'e', altKey: true });
-    expect(handlers.onToggleEditor).toHaveBeenCalledTimes(1);
-    press({ key: 'E', altKey: true });
-    expect(handlers.onToggleEditor).toHaveBeenCalledTimes(2);
   });
 
   // spec/14 § Reserved OS chords — ⌘A is select-all, everywhere.

@@ -28,7 +28,6 @@ import {
   type Overrides,
 } from '../lib/keymap.js';
 import { loadDictateChord, saveDictateChord, type DictateChord } from '../lib/dictateChord.js';
-import { useLayoutStore } from './layoutStore.js';
 
 // Column widths persist per-user across reloads (spec/14 ## Layout: "State
 // persists per-user"). localStorage is the surface-local store. NO FALLBACK
@@ -42,12 +41,6 @@ const DEFAULT_THREADS_PANEL_W = 420;
 // The Tools panel's column, same convention (spec/14 § Layout).
 const TOOLS_PANEL_W_KEY = 'patch.layout.toolsPanelWidth';
 const DEFAULT_TOOLS_PANEL_W = 320;
-// F1 (desktop review 2026-07-14): the file browser's directory tree is a
-// resizable + collapsible column. Its width and collapsed state persist
-// per-user across reloads (spec/14 ## Layout: "State persists per-user"), just
-// like the sidebar's width.
-const BROWSE_TREE_W_KEY = 'patch.layout.browseTreeWidth';
-const BROWSE_TREE_COLLAPSED_KEY = 'patch.browse.treeCollapsed';
 const DEFAULT_SIDEBAR_W = 280;
 // Mini sidebar: a rail of status dots. Dragging the sidebar narrower than this
 // (it can't go below 200 as a full sidebar) switches to it; dragging back out
@@ -55,7 +48,6 @@ const DEFAULT_SIDEBAR_W = 280;
 const SIDEBAR_MINI_KEY = 'patch.layout.sidebarMini';
 export const SIDEBAR_MINI_BELOW = 140;
 export const SIDEBAR_MINI_WIDTH = 52;
-const DEFAULT_BROWSE_TREE_W = 280;
 
 // Projects the user has collapsed in the sidebar's Folders list (spec/14
 // § Sidebar §4). Keyed on the folder's FULL PATH — two projects can share a
@@ -132,8 +124,6 @@ function persistWidth(key: string, value: number): void {
   localStorage.setItem(key, String(value));
 }
 
-// F1: load/persist the browse-tree collapsed flag. A missing/garbled value is a
-// legitimate first-run "expanded" default — no fallback hides a real error.
 function loadBool(key: string): boolean {
   /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
   if (typeof localStorage === 'undefined') return false;
@@ -146,20 +136,6 @@ function persistBool(key: string, value: boolean): void {
   localStorage.setItem(key, String(value));
 }
 
-// spec/14 § File browser — the browser reopens where it was left. Closing the
-// rail must not throw away the file that was open, the directory the tree was
-// parked in or the filter that was typed, and neither must a reload. Keyed per
-// chat: the browser is rooted at the chat's folder, so a path carries no meaning
-// without the chat it is relative to, and two chats are two different trees.
-//
-// Bounded to the most recently used chats. Unbounded, this map gains a row for
-// every chat whose files were ever browsed and never loses one, in a store with
-// a few megabytes for the whole app.
-const BROWSE_STATE_KEY = 'patch.browse.byChat.v1';
-const BROWSE_STATE_MAX = 12;
-const HOST_BROWSE_KEY = 'patch.browse.host.v1';
-const RECENT_HOST_FILES_KEY = 'patch.browse.host.recent.v1';
-
 // spec/14 § New windows: a window opened via one of the explicit "open in new
 // window" actions (lib/newWindow.ts) carries `?sidebar=hidden` and starts with
 // its OWN sidebar collapsed — read once from the URL at boot (not persisted:
@@ -170,359 +146,6 @@ function loadSidebarHiddenParam(): boolean {
   /* v8 ignore next -- jsdom always defines `window`; this SSR guard can't be hit under vitest+jsdom. */
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('sidebar') === 'hidden';
-}
-
-/**
- * Pending diff currently shown in the Monaco editor rail. Set when a
- * `chat.permission_request` for a file-edit tool arrives; cleared when the
- * user approves/denies. Group 19.
- */
-export interface PendingDiff {
-  requestId: string;
-  /** Owning chat — used to scope the diff to the active chat (group 20 fix DX-9). */
-  chatId: string;
-  tool: string;
-  filePath: string;
-  original: string;
-  modified: string;
-  description?: string;
-}
-
-/**
- * G3 (spec/14-design-web.md § Diff editor): a diff editor opened from an
- * agent edit. Unlike `PendingDiff` (which is tied to a `chat.permission_request`
- * and answered with `chat.permission_response`), a `FileDiff` represents an
- * already-applied agent edit that the user can tweak and re-commit to disk via
- * a `file.write` wire event. It carries the whole "change set" — every file in
- * the same edit — so the fullscreen takeover can navigate between files.
- */
-export interface FileDiffEntry {
-  /** Path relative to the chat folder. */
-  path: string;
-  /** Left side of the unified diff — the original (e.g. on-disk before edit, or HEAD). */
-  original: string;
-  /** Right side — the agent's edited content (the editable side). */
-  modified: string;
-}
-
-export interface FileDiff {
-  /** Owning chat — saves emit `file.write` for this chat. */
-  chatId: string;
-  /** All files in the same edit, for the change-set rail. */
-  changeSet: FileDiffEntry[];
-  /** Index into `changeSet` currently shown. */
-  activeIndex: number;
-}
-
-/**
- * Where one chat's file browser was left (spec/14 § File browser). Restored
- * when the rail is reopened, and reloaded from localStorage on a cold start.
- */
-export interface BrowseChatState {
-  /**
-   * Editor overhaul: the tree is now hierarchical (expand/collapse at any
-   * depth) instead of one directory shown at a time, so there is no more
-   * "current directory" to remember — this is the set of directories
-   * (full paths relative to the chat folder) the user has expanded, as an
-   * array (Zustand/localStorage-friendly; the component holds it as a Set).
-   * Top-level entries are always shown regardless of this list — there is no
-   * row for the root itself to expand/collapse.
-   */
-  expandedDirs: string[];
-  /** The file the editor pane is showing, or null when nothing is open. */
-  openFile: { name: string; path: string } | null;
-  /**
-   * The tree's filter. Narrows the WHOLE tree now (every depth), not just one
-   * directory — a match's ancestor directories stay visible (and effectively
-   * expanded) so the match itself is reachable. Distinct from ⌘P, which is
-   * the project-wide fuzzy jump-to-file.
-   */
-  filter: string;
-  /**
-   * Unsaved edits to `openFile`, or null when the pane still matches what was
-   * loaded. IN MEMORY ONLY — `persistBrowseState` strips it, deliberately:
-   * a file's whole content in localStorage would blow the few-megabyte budget
-   * on one large file and take the rest of the map down with it, and a draft
-   * restored after a restart is an edit against a file the host may have
-   * changed since, which Save would then write over without anyone having
-   * compared the two. Within a session the draft outlives closing the rail,
-   * which is where an unsaved edit actually gets lost.
-   */
-  draft: string | null;
-  /**
-   * Save-conflict check (spec/14 § File browser — save conflicts, Zed-style):
-   * the on-disk content `draft` was FIRST typed against — captured once, the
-   * moment `draft` transitions from null to non-null (the first keystroke),
-   * not read fresh on every render. Distinct from the live `file-content`
-   * query on purpose: that query can be invalidated and refetched out from
-   * under an open draft (the live `patch.file_changed` push, or simply a
-   * stale-cache refetch), and if the baseline were just "whatever
-   * `fileContent.content` currently says" it would silently follow that
-   * refetch too — hiding the very edit-since-open a conflict check exists to
-   * catch. `null` whenever `draft` is null (nothing to have a baseline for).
-   * IN MEMORY ONLY, same reasoning as `draft` below.
-   */
-  draftBaseline: string | null;
-  /**
-   * Editor overhaul (inline create): where a newly created "untitled" file/
-   * folder lands. Tracked as the directory of the last row the user
-   * interacted with (a directory row → itself; a file row, or the root → the
-   * root), '' by default. Simplest sensible default now that there is no
-   * single "current directory" — see `createEntry` in EditorRail.tsx.
-   */
-  lastActiveDir: string;
-  /**
-   * The entry an inline create/rename is editing, or null when nothing is
-   * mid-rename. Lives here rather than in `FilesPage`'s own `useState`
-   * because a freshly split pane's lazy-Monaco Suspense boundary trips a
-   * (benign, zustand-state-safe) React-internal consistency check that
-   * discards local component state on its way to recovering — a `FilesPage`
-   * `useState` loses the row it just put into rename mode the instant
-   * "New file" also opens the file in a split; a zustand field does not,
-   * same as `expandedDirs`/`filter` already don't. IN MEMORY ONLY, same
-   * reasoning as `draft` below — a rename mid-type has no business surviving
-   * a restart.
-   */
-  renamingPath: string | null;
-  /** The in-progress value of the `renamingPath` row's rename field. */
-  renameValue: string;
-  /** Recency stamp — which entries survive the `BROWSE_STATE_MAX` bound. */
-  touch: number;
-}
-
-export const EMPTY_BROWSE_STATE: BrowseChatState = {
-  expandedDirs: [],
-  openFile: null,
-  filter: '',
-  draft: null,
-  draftBaseline: null,
-  lastActiveDir: '',
-  renamingPath: null,
-  renameValue: '',
-  touch: 0,
-};
-
-/**
- * The host-wide browser's position (spec/14 § File browser — climb out of
- * the repo / open without a chat). `hostId: null` means no host is chosen
- * yet (a standalone open with more than one host shows the picker);
- * `path: null` means that host's home directory.
- */
-export interface HostBrowseState {
-  hostId: string | null;
-  path: string | null;
-  openFile: { name: string; path: string } | null;
-  /** In-memory draft of `openFile`'s content — same "never persisted" reasoning as `BrowseChatState.draft`. */
-  draft: string | null;
-  /** The `version` (SHA-256) the open draft was read at — what a save echoes back as `baseVersion`. */
-  version: string | null;
-}
-
-export const EMPTY_HOST_BROWSE_STATE: HostBrowseState = {
-  hostId: null,
-  path: null,
-  openFile: null,
-  draft: null,
-  version: null,
-};
-
-/** One entry in the host-wide browser's recent-files list. */
-export interface RecentHostFile {
-  hostId: string;
-  path: string;
-  name: string;
-  touch: number;
-}
-
-/** Recent-files list cap (mirrors `BROWSE_STATE_MAX`'s reasoning — a few are useful, hundreds are noise). */
-export const RECENT_HOST_FILES_MAX = 20;
-
-// Monotonic within a session and carried through localStorage, so a restored
-// map keeps the order it was saved in rather than restarting from zero and
-// evicting the entries it just loaded.
-let browseTouchSeq = 0;
-function nextBrowseTouch(): number {
-  browseTouchSeq += 1;
-  return browseTouchSeq;
-}
-
-// spec/14 § File browser — live updates: a local counter for `lastFileChanged`
-// entries (see its doc comment on the store field) — session-only, never
-// persisted, since the push it stamps is itself never persisted.
-let fileChangedSeq = 0;
-function nextFileChangedSeq(): number {
-  fileChangedSeq += 1;
-  return fileChangedSeq;
-}
-
-/**
- * Drop all but the `BROWSE_STATE_MAX` most recently touched chats. Exported so
- * the bound is testable without reaching through localStorage.
- */
-export function trimBrowseState(
-  map: Record<string, BrowseChatState>,
-): Record<string, BrowseChatState> {
-  const keys = Object.keys(map);
-  if (keys.length <= BROWSE_STATE_MAX) return map;
-  const keep = keys
-    .sort((a, b) => (map[b]?.touch ?? 0) - (map[a]?.touch ?? 0))
-    .slice(0, BROWSE_STATE_MAX);
-  const out: Record<string, BrowseChatState> = {};
-  for (const k of keep) out[k] = map[k] as BrowseChatState;
-  return out;
-}
-
-/**
- * Read the persisted map back. Exported so the parsing rules are testable on
- * their own — the store itself only reads it once, at module load.
- */
-export function loadBrowseState(): Record<string, BrowseChatState> {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return {};
-  const raw = localStorage.getItem(BROWSE_STATE_KEY);
-  if (raw === null) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-    const out: Record<string, BrowseChatState> = {};
-    for (const [chatId, value] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof value !== 'object' || value === null) continue;
-      const v = value as Record<string, unknown>;
-      const filter = typeof v['filter'] === 'string' ? v['filter'] : '';
-      const lastActiveDir = typeof v['lastActiveDir'] === 'string' ? v['lastActiveDir'] : '';
-      const rawExpanded = v['expandedDirs'];
-      const expandedDirs = Array.isArray(rawExpanded)
-        ? rawExpanded.filter((p): p is string => typeof p === 'string')
-        : [];
-      const of = v['openFile'];
-      let openFile: BrowseChatState['openFile'] = null;
-      if (typeof of === 'object' && of !== null) {
-        const o = of as Record<string, unknown>;
-        if (typeof o['name'] === 'string' && typeof o['path'] === 'string') {
-          openFile = { name: o['name'], path: o['path'] };
-        }
-      }
-      const touch = typeof v['touch'] === 'number' ? v['touch'] : 0;
-      browseTouchSeq = Math.max(browseTouchSeq, touch);
-      out[chatId] = {
-        expandedDirs,
-        openFile,
-        filter,
-        draft: null,
-        draftBaseline: null,
-        lastActiveDir,
-        renamingPath: null,
-        renameValue: '',
-        touch,
-      };
-    }
-    return trimBrowseState(out);
-  } catch {
-    // A garbled value is a first run, not a swallowed error: there is nothing to
-    // report to the user about a preference that failed to parse, and the
-    // browser simply opens at the chat's root.
-    return {};
-  }
-}
-
-function persistBrowseState(map: Record<string, BrowseChatState>): void {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return;
-  const out: Record<
-    string,
-    Omit<BrowseChatState, 'draft' | 'draftBaseline' | 'renamingPath' | 'renameValue'>
-  > = {};
-  for (const [chatId, v] of Object.entries(map)) {
-    out[chatId] = {
-      expandedDirs: v.expandedDirs,
-      openFile: v.openFile,
-      filter: v.filter,
-      lastActiveDir: v.lastActiveDir,
-      touch: v.touch,
-    };
-  }
-  localStorage.setItem(BROWSE_STATE_KEY, JSON.stringify(out));
-}
-
-/** Read the host-wide browser's last position back. Draft/version are never persisted — see `HostBrowseState`. */
-export function loadHostBrowseState(): HostBrowseState {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return EMPTY_HOST_BROWSE_STATE;
-  const raw = localStorage.getItem(HOST_BROWSE_KEY);
-  if (raw === null) return EMPTY_HOST_BROWSE_STATE;
-  try {
-    const v = JSON.parse(raw) as Record<string, unknown>;
-    const hostId = typeof v['hostId'] === 'string' ? v['hostId'] : null;
-    const path = typeof v['path'] === 'string' ? v['path'] : null;
-    const of = v['openFile'];
-    let openFile: HostBrowseState['openFile'] = null;
-    if (typeof of === 'object' && of !== null) {
-      const o = of as Record<string, unknown>;
-      if (typeof o['name'] === 'string' && typeof o['path'] === 'string') {
-        openFile = { name: o['name'], path: o['path'] };
-      }
-    }
-    return { hostId, path, openFile, draft: null, version: null };
-  } catch {
-    return EMPTY_HOST_BROWSE_STATE;
-  }
-}
-
-function persistHostBrowseState(s: HostBrowseState): void {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(
-    HOST_BROWSE_KEY,
-    JSON.stringify({ hostId: s.hostId, path: s.path, openFile: s.openFile }),
-  );
-}
-
-export function loadRecentHostFiles(): RecentHostFile[] {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return [];
-  const raw = localStorage.getItem(RECENT_HOST_FILES_KEY);
-  if (raw === null) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (e): e is RecentHostFile =>
-        typeof e === 'object' &&
-        e !== null &&
-        typeof (e as RecentHostFile).hostId === 'string' &&
-        typeof (e as RecentHostFile).path === 'string' &&
-        typeof (e as RecentHostFile).name === 'string' &&
-        typeof (e as RecentHostFile).touch === 'number',
-    );
-  } catch {
-    return [];
-  }
-}
-
-function persistRecentHostFiles(list: RecentHostFile[]): void {
-  /* v8 ignore next -- jsdom always defines localStorage; this SSR guard can't be hit under vitest+jsdom. */
-  if (typeof localStorage === 'undefined') return;
-  localStorage.setItem(RECENT_HOST_FILES_KEY, JSON.stringify(list));
-}
-
-/**
- * A request to open one specific file in the file browser, made from outside
- * the rail — today the job editor's Edit-skill link (spec/14 § Jobs view).
- * The browser tracks its own open file (`BrowseChatState`), so this is the
- * only way to point it somewhere; `BrowsePanel` consumes the request, records
- * it as that chat's place and clears it.
- *
- * `chatId` is which chat's folder the path is rooted in: the file API is
- * chat-scoped, so a path means nothing without one. The requester is
- * responsible for making that chat active — the rail only ever renders one.
- */
-export interface BrowseRequest {
-  /** The chat whose folder `path` is relative to. */
-  chatId: string;
-  /** Path relative to that chat's folder. */
-  path: string;
-  /** Display name for the editor tab (the file's basename). */
-  name: string;
 }
 
 /**
@@ -706,62 +329,8 @@ interface UiState {
   shortcutOverrides: Overrides;
   /** Rebind one action; `null` puts it back to its default. */
   setShortcutChord: (id: ActionId, chord: Chord | null) => void;
-  /** F1: width (px) of the file-browser directory tree column (resizable). */
-  browseTreeWidth: number;
-  /** F1: whether the file-browser directory tree is collapsed to a thin strip. */
-  browseTreeCollapsed: boolean;
   /** Running list also listing ended items? */
   runningListShowEnded: boolean;
-  /**
-   * Group 19/20: pending diffs keyed by chatId. spec/14 § Panes and tabs: a
-   * `FileEditorTab` reads its OWN chat's entry directly — there is no more
-   * single docked rail to need a convenience "the active one" getter for.
-   */
-  pendingDiffByChat: Record<string, PendingDiff>;
-  /**
-   * G3: the file diff currently shown in the diff editor (opened from an
-   * agent edit / file-browser meta strip). Saved via `file.write`. Null when
-   * the rail is in browse mode or no edit is selected.
-   */
-  fileDiff: FileDiff | null;
-  /**
-   * Where each chat's file tree was left (spec/14 § File browser) — tree
-   * position only now (expanded dirs, filter, last-active dir); the open
-   * file and its draft moved to `FileEditorTab`'s own per-tab state.
-   */
-  browseByChat: Record<string, BrowseChatState>;
-  /**
-   * spec/14 § File browser — live updates: the most recent `patch.file_changed`
-   * push per chat (`ws.ts`'s dispatch records it here — a plain store write,
-   * no TanStack Query import needed at that layer). `seq` is a LOCAL,
-   * monotonically-increasing counter, not the wire protocol's per-chat seq
-   * (this event carries none) — it exists only so a `BrowsePanel` effect keyed
-   * on this value can tell "a new push just arrived" apart from "the chat
-   * re-rendered for an unrelated reason" even when two pushes in a row name
-   * the exact same path.
-   */
-  lastFileChanged: Record<string, { path: string; seq: number }>;
-  /** Group 20 fix DX-8: global flag — when true the editor rail's file
-   *  picker opens immediately (regardless of the rail's current mode). */
-  filePickerOpen: boolean;
-  /**
-   * Where the host-wide browser was left: the hostId it's showing (null =
-   * no host chosen yet, so a standalone open with more than one host shows
-   * the picker), the absolute path it's rooted at (null = that host's home),
-   * and the open file. Global, not per-chat — a host path means the same
-   * thing regardless of which chat (if any) climbed out to reach it.
-   */
-  hostBrowse: HostBrowseState;
-  /**
-   * A chat's folder didn't have the full tree view — up to
-   * `RECENT_FILES_MAX` files most recently opened in the host-wide browser,
-   * newest first, each `{hostId, path, name}`. Backs ⌘E and ⌘P's empty
-   * state (spec/14 § File browser — recent files). Persisted; capped like
-   * `browseByChat`.
-   */
-  recentHostFiles: RecentHostFile[];
-  /** ⌘⇧F — the host-wide browser's search-in-files panel is open. */
-  searchInFilesOpen: boolean;
   /**
    * patch/todo.md — "Show the tools in the chat … allow the user to turn them on
    * and off". The chatId whose Tools panel is open (a modal listing every tool,
@@ -815,48 +384,7 @@ interface UiState {
   setToolsPanelWidth(w: number): void;
   /** Rebind the dictate shortcut (persisted per host). */
   setDictateChord(chord: DictateChord): void;
-  /** F1: set the browse-tree width (clamped + persisted). */
-  setBrowseTreeWidth(w: number): void;
-  /** F1: collapse/expand the browse-tree column (persisted). */
-  setBrowseTreeCollapsed(v: boolean): void;
   setRunningListShowEnded(v: boolean): void;
-  /** Record a pending permission diff for `d.chatId`. */
-  setPendingDiff(d: PendingDiff): void;
-  /**
-   * Clear `chatId`'s pending diff — but only if it is still the SAME request
-   * (`requestId`): resolving an inline card must not clear a diff a NEWER
-   * permission request has since replaced for that chat.
-   */
-  clearPendingDiffForChat(chatId: string, requestId: string): void;
-  /**
-   * G3: open the diff editor on a change set (agent edit / meta-strip link).
-   * Also opens each file in the change set as its own tab (spec/14 § Panes
-   * and tabs — "one tab per file").
-   */
-  openFileDiff(d: FileDiff): void;
-  /** G3: navigate the change-set rail to a different file in the same edit. */
-  setFileDiffIndex(i: number): void;
-  /** G3: clear the file diff (e.g. after save or close). */
-  clearFileDiff(): void;
-  /**
-   * Record where a chat's file browser is now. Merges into that chat's entry,
-   * marks it most-recently-used and persists the bounded map.
-   */
-  setBrowseState(chatId: string, patch: Partial<Omit<BrowseChatState, 'touch'>>): void;
-  /** Merges into the host-wide browser's position and persists it (minus draft/version). */
-  setHostBrowse(patch: Partial<HostBrowseState>): void;
-  /** Record a file just opened in the host-wide browser — ⌘E / ⌘P's empty state. */
-  addRecentHostFile(entry: Omit<RecentHostFile, 'touch'>): void;
-  setSearchInFilesOpen(v: boolean): void;
-  /**
-   * spec/14 § File browser — live updates: record a `patch.file_changed` push
-   * for `chatId`. Called from `ws.ts`'s dispatch on every inbound frame of
-   * that type — never called with intent to "clear" it, so there is no
-   * companion clear/reset; the record is just superseded by the next push.
-   */
-  recordFileChanged(chatId: string, path: string): void;
-  /** Group 20 fix DX-8: open/close the ⌘P file-picker modal. */
-  setFilePickerOpen(v: boolean): void;
   /** Open the Tools panel for a chat (pass null to close). */
   setToolsPanelChatId(chatId: string | null): void;
   openContextPanel(target: { chatId: string; seq?: number } | null): void;
@@ -928,17 +456,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     saveOverrides(next);
     set({ shortcutOverrides: next });
   },
-  browseTreeWidth: loadWidth(BROWSE_TREE_W_KEY, DEFAULT_BROWSE_TREE_W),
-  browseTreeCollapsed: loadBool(BROWSE_TREE_COLLAPSED_KEY),
   runningListShowEnded: loadBool(RUNNING_LIST_SHOW_ENDED_KEY),
-  pendingDiffByChat: {},
-  fileDiff: null,
-  browseByChat: loadBrowseState(),
-  lastFileChanged: {},
-  filePickerOpen: false,
-  hostBrowse: loadHostBrowseState(),
-  recentHostFiles: loadRecentHostFiles(),
-  searchInFilesOpen: false,
   toolsPanelChatId: null,
   contextPanel: null,
   taskAddChatId: null,
@@ -1055,91 +573,9 @@ export const useUiStore = create<UiState>((set, get) => ({
     saveDictateChord(chord);
     set({ dictateChord: chord });
   },
-  setBrowseTreeWidth(w) {
-    // Clamp to a usable range: wide enough to read filenames, capped so the
-    // editor pane always keeps room. Persisted so the width survives reload.
-    const clamped = Math.max(140, Math.min(560, w));
-    persistWidth(BROWSE_TREE_W_KEY, clamped);
-    set({ browseTreeWidth: clamped });
-  },
-  setBrowseTreeCollapsed(v) {
-    persistBool(BROWSE_TREE_COLLAPSED_KEY, v);
-    set({ browseTreeCollapsed: v });
-  },
   setRunningListShowEnded(v) {
     persistBool(RUNNING_LIST_SHOW_ENDED_KEY, v);
     set({ runningListShowEnded: v });
-  },
-  setPendingDiff(d) {
-    const next = { ...get().pendingDiffByChat, [d.chatId]: d };
-    set({ pendingDiffByChat: next });
-  },
-  clearPendingDiffForChat(chatId, requestId) {
-    const cur = get().pendingDiffByChat[chatId];
-    if (!cur || cur.requestId !== requestId) return;
-    const next = { ...get().pendingDiffByChat };
-    delete next[chatId];
-    set({ pendingDiffByChat: next });
-  },
-  openFileDiff(d) {
-    set({
-      fileDiff: { ...d, activeIndex: Math.max(0, Math.min(d.activeIndex, d.changeSet.length - 1)) },
-    });
-    // One tab per file in the change set, each as a new tab so a second file
-    // does not replace the first. The clicked file opens LAST so it is the one
-    // left focused.
-    const clampedIndex = Math.max(0, Math.min(d.activeIndex, d.changeSet.length - 1));
-    const ordered = d.changeSet.filter((_, i) => i !== clampedIndex);
-    const clicked = d.changeSet[clampedIndex];
-    if (clicked) ordered.push(clicked);
-    for (const entry of ordered) {
-      const layout = useLayoutStore.getState();
-      layout.place({ kind: 'file', chatId: d.chatId, path: entry.path }, 'add');
-    }
-  },
-  setFileDiffIndex(i) {
-    const cur = get().fileDiff;
-    if (!cur) return;
-    const clamped = Math.max(0, Math.min(i, cur.changeSet.length - 1));
-    set({ fileDiff: { ...cur, activeIndex: clamped } });
-  },
-  clearFileDiff() {
-    set({ fileDiff: null });
-  },
-  setBrowseState(chatId, patch) {
-    const cur = get().browseByChat[chatId] ?? EMPTY_BROWSE_STATE;
-    const next: BrowseChatState = { ...cur, ...patch, touch: nextBrowseTouch() };
-    const merged = trimBrowseState({ ...get().browseByChat, [chatId]: next });
-    persistBrowseState(merged);
-    set({ browseByChat: merged });
-  },
-  setHostBrowse(patch) {
-    const next: HostBrowseState = { ...get().hostBrowse, ...patch };
-    persistHostBrowseState(next);
-    set({ hostBrowse: next });
-  },
-  addRecentHostFile(entry) {
-    const touch = nextBrowseTouch();
-    const withoutDup = get().recentHostFiles.filter(
-      (f) => !(f.hostId === entry.hostId && f.path === entry.path),
-    );
-    const next = [{ ...entry, touch }, ...withoutDup].slice(0, RECENT_HOST_FILES_MAX);
-    persistRecentHostFiles(next);
-    set({ recentHostFiles: next });
-  },
-  setSearchInFilesOpen(v) {
-    set({ searchInFilesOpen: v });
-  },
-  recordFileChanged(chatId, path) {
-    set({
-      lastFileChanged: {
-        ...get().lastFileChanged,
-        [chatId]: { path, seq: nextFileChangedSeq() },
-      },
-    });
-  },
-  setFilePickerOpen(v) {
-    set({ filePickerOpen: v });
   },
   setToolsPanelChatId(chatId) {
     set({ toolsPanelChatId: chatId });

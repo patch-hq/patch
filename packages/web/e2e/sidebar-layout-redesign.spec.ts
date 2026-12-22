@@ -28,7 +28,7 @@ test.describe('sidebar layout redesign', () => {
   });
 
   test('bottom nav links are compact and stay inside the sidebar', async ({ page }) => {
-    const ids = ['nav-files', 'nav-pads', 'nav-jobs', 'nav-settings'];
+    const ids = ['nav-pads', 'nav-jobs', 'nav-settings'];
     const boxes = [];
     for (const id of ids) boxes.push((await page.getByTestId(id).boundingBox())!);
     expect(boxes[0]!.height).toBeLessThan(44);

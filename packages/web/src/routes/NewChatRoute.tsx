@@ -3,7 +3,7 @@
 // window, under the empty state. The first message creates the chat in the
 // chosen folder and this tab becomes that chat's tab, with no history entry.
 import { useEffect, useState, type JSX } from 'react';
-import { Edit3, FolderOpen, Home } from 'lucide-react';
+import { FolderOpen, Home } from 'lucide-react';
 import { errorCopy } from '@patch/wire';
 import type { RefOf } from '../model/types.js';
 import type { Connection } from '@patch/client';
@@ -14,7 +14,6 @@ import { Composer } from '../components/Composer.js';
 import { TerminalPanel } from '../components/TerminalPanel.js';
 import { getDesktopBridge } from '../lib/desktopBridge.js';
 import { startMeeting } from '../lib/meetingControl.js';
-import { openRef } from '../lib/open.js';
 import { useWholeChatDrop } from '../lib/wholeChatDrop.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { useUiStore } from '../stores/uiStore.js';
@@ -23,8 +22,6 @@ import { useFolderChoice } from './newchat/useFolderChoice.js';
 import { useModelChoice } from './newchat/useModelChoice.js';
 import { useNewChatSend } from './newchat/useNewChatSend.js';
 import { useNewChatDraftStore, useExperimental } from '@patch/client';
-
-const HEAD_ICON = 18;
 
 interface NewChatRouteProps {
   /** The tab's ref: its draft, and the folder, host and model the opener asked for. */
@@ -89,7 +86,6 @@ interface NewChatPanelProps {
 
 function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): JSX.Element {
   const terminalAllowed = useExperimental('experimentalTerminal');
-  const editorOn = useExperimental('experimentalEditor');
   const pushError = useUiStore((s) => s.pushError);
   const continuedFrom = useNewChatDraftStore((s) => s.drafts[draftId]?.continuedFrom);
   const draftFailure = useNewChatDraftStore((s) => s.drafts[draftId]?.failure);
@@ -168,27 +164,6 @@ function NewChatPanel({ draftId, tabId, folderParam, ws }: NewChatPanelProps): J
       ) : null}
       <header className="chat-head" data-testid="chat-head">
         <div className="chat-head-left" />
-        {/* Far right: Editor. A new chat has no session yet, so the button
-            spawns the chat first, then opens the file browser (see
-            createThenRun). Same control as a live chat's header, so the
-            new-chat header reads identically; Call lives in the composer
-            below, same as a live chat. */}
-        <div className="chat-head-actions" data-testid="chat-head-actions">
-          {editorOn ? (
-            <button
-              type="button"
-              className="head-action"
-              data-testid="new-chat-action-editor"
-              aria-label="Editor"
-              title="Editor"
-              onClick={() =>
-                void send.createThenRun((chatId) => openRef({ kind: 'files', chatId }, 'add'))
-              }
-            >
-              <Edit3 size={HEAD_ICON} aria-hidden />
-            </button>
-          ) : null}
-        </div>
       </header>
       <RemoteCallBanner />
       {/* spec/14 § Terminal — the Chat / Terminal strip. This screen has no

@@ -47,16 +47,6 @@ describe('openRefInNewWindow', () => {
     );
   });
 
-  it('keeps the ref’s own query', () => {
-    const openWindow = vi.fn();
-    (window as unknown as { patch?: unknown }).patch = { openWindow };
-    openRefInNewWindow({ kind: 'file', chatId: 'c1', path: 'src/a.ts' });
-    expect(openWindow).toHaveBeenCalledWith(
-      '/chats/c1/file?path=src%2Fa.ts&tabWindow=1&sidebar=hidden',
-      undefined,
-    );
-  });
-
   it('leaves the CURRENT window alone — it only ever calls the bridge/window.open', () => {
     const openWindow = vi.fn();
     (window as unknown as { patch?: unknown }).patch = { openWindow };

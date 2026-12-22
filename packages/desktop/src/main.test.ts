@@ -222,39 +222,6 @@ test('main.ts wires a webContents right-click context menu (copy/paste + link ac
   assert.match(mainBody, /attachWindowLinkPolicy\(win\)/);
 });
 
-test('context-menu handler skips the native menu inside a Monaco editor', () => {
-  // Regression: "file editor: proper right-click context menus". Monaco pops
-  // its own rich context menu (undo/redo, format, go to definition, ...) on
-  // the same right-click's DOM event, via a floating div — completely
-  // independent of Electron's native webContents 'context-menu' event, which
-  // always fires regardless of whether the page called preventDefault(). With
-  // no guard, attachWindowLinkPolicy's handler popped the generic native
-  // Cut/Copy/Paste menu on top of Monaco's own menu on every right-click
-  // inside the file editor, so the file editor showed two overlapping menus.
-  // The handler must check whether the click landed inside `.monaco-editor`
-  // (via executeJavaScript + elementFromPoint, using the click's own
-  // coordinates from ContextMenuParams) and skip its own popup there, leaving
-  // Monaco's menu as the only one.
-  const src = readFileSync(join(here, 'main.ts'), 'utf8');
-  const body = src.slice(
-    src.indexOf('function attachWindowLinkPolicy'),
-    src.indexOf('// Windows opened via `openChildWindow`'),
-  );
-  assert.match(body, /closest\(['"]\.monaco-editor['"]\)/);
-  assert.match(body, /elementFromPoint\(/);
-  assert.match(body, /executeJavaScript\(/);
-  // The Monaco check must run, and be able to bail, BEFORE the popup call —
-  // not just exist somewhere in the handler.
-  const menuIndex = body.indexOf("webContents.on('context-menu'");
-  const monacoCheckIndex = body.indexOf('monaco-editor', menuIndex);
-  const popupIndex = body.indexOf('.popup(', menuIndex);
-  assert.ok(menuIndex >= 0, 'context-menu handler not found');
-  assert.ok(
-    monacoCheckIndex > menuIndex && monacoCheckIndex < popupIndex,
-    'Monaco guard must sit between the handler start and the popup call',
-  );
-});
-
 test('context-menu handler stands down while the web app shows its own context menu', () => {
   // Regression: "patch right click copy from context menu does not work". The
   // web ContextMenu (message actions: Copy, Quote, ...) opens on the DOM

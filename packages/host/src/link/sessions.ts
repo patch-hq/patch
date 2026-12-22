@@ -6,7 +6,7 @@ import type { WireEvent } from '@patch/wire';
 import type { Logger } from 'pino';
 import type { FolderRegistry } from '../folders.js';
 import type { HostLifecycle } from '../hostLifecycle.js';
-import { HostSearchManager } from '../hostSearch.js';
+import { HostSearchManager } from '../hostSearch/index.js';
 import { JobRuns } from '../jobExec.js';
 import { TerminalSessions } from '../terminal.js';
 import { type FrameTable, rows } from './router.js';
@@ -73,10 +73,13 @@ export function createSessions(d: SessionsDeps) {
         terminals.handle(event);
       },
     ),
-    ...rows(['patch.host_search.request', 'patch.host_search.cancel'], (event, sender) => {
-      searchSend = sender;
-      search.handle(event);
-    }),
+    ...rows(
+      ['patch.host_search.request', 'patch.host_search.cancel', 'patch.host_search.close'],
+      (event, sender) => {
+        searchSend = sender;
+        search.handle(event);
+      },
+    ),
     'job.exec_request': (event) => jobRuns.start(event),
   };
 

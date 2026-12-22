@@ -4,7 +4,7 @@ import { NEW_JOB, editJob, stubEditor } from './support/jobEditor.js';
 // A `script` job is a GATE (@patch/wire `ScriptAction`): it fires on a tight
 // cron and decides whether there is work worth an agent turn. Its command is a
 // whole script, handed to `bash -lc`, which a four-row textarea cannot show.
-// These exercise the editor side against real Monaco; what each fire decided
+// These exercise the editor side against the real editor; what each fire decided
 // is shown by the runs tab.
 
 const FOLDER = '/home/claude-dev/projects/portfolio';
@@ -62,8 +62,8 @@ test.describe('script job — the command', () => {
     await expect(page.getByTestId('job-name')).toHaveValue(SCRIPT_JOB.name);
 
     const editor = page.getByTestId('job-script-editor');
-    const monaco = editor.locator('.monaco-editor');
-    await expect(monaco).toBeVisible({ timeout: 20_000 });
+    const cm = editor.locator('.cm-editor');
+    await expect(cm).toBeVisible({ timeout: 20_000 });
     await expect(editor.getByText('QUIET_FROM=23')).toBeVisible();
     await expect(page.getByTestId('group-instructions')).toHaveCount(0);
 
@@ -75,9 +75,8 @@ test.describe('script job — the command', () => {
     await expect
       .poll(async () => (await body.boundingBox())?.height ?? 0)
       .toBeGreaterThan(collapsed);
-    // Collapsed or expanded it is the same editable editor: proved by typing, as
-    // Monaco keeps a readonly textarea of its own.
-    await monaco.locator('.view-lines').click();
+    // Collapsed or expanded it is the same editable editor: proved by typing.
+    await cm.locator('.cm-content').click();
     await page.keyboard.press('Control+End');
     await page.keyboard.type('\nTYPED_OK=1');
     await expect(editor).toContainText('TYPED_OK=1');
@@ -90,7 +89,7 @@ test.describe('script job — the command', () => {
     });
     await page.goto(editJob(JOB_ID));
     const editor = page.getByTestId('job-script-editor');
-    await editor.locator('.view-lines').click();
+    await editor.locator('.cm-content').click();
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.press('Backspace');
     await page.getByTestId('job-save').click();
@@ -112,7 +111,7 @@ test.describe('gated job — the decision and the work are separate', () => {
     await expect(page.getByTestId('job-gate-folder')).toHaveAttribute('data-folder', FOLDER);
     await expect(page.getByTestId('job-gate-timeout')).toHaveValue('120000');
     const editor = page.getByTestId('job-gate-editor');
-    await expect(editor.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
+    await expect(editor.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
     await expect(editor).toContainText('QUIET_FROM=23');
     await expect(editor.getByText('Command')).toHaveAttribute('title', /Exit 1.*must print why/);
     // The action is still the job's own.
@@ -140,7 +139,7 @@ test.describe('gated job — the decision and the work are separate', () => {
     await expect(page.getByTestId('job-gate-editor')).toHaveCount(0);
     await page.locator(GATE_SWITCH).click();
     const editor = page.getByTestId('job-gate-editor');
-    await expect(editor.locator('.monaco-editor')).toBeVisible({ timeout: 20_000 });
+    await expect(editor.locator('.cm-editor')).toBeVisible({ timeout: 20_000 });
     const spawn = page.getByTestId('job-spawn-folder');
     await expect(page.getByTestId('job-gate-folder')).toHaveAttribute(
       'data-folder',
@@ -150,7 +149,7 @@ test.describe('gated job — the decision and the work are separate', () => {
       'data-host-id',
       (await spawn.getAttribute('data-host-id')) ?? '',
     );
-    await editor.locator('.view-lines').click();
+    await editor.locator('.cm-content').click();
     await page.keyboard.type('test -s queue || exit 1');
     await page.getByTestId('job-spawn-skill').selectOption('foreman');
     await page.getByTestId('job-save').click();

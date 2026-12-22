@@ -1,6 +1,6 @@
 // A skill named in the transcript, as a link to its own SKILL.md — the Edit-link
 // mechanism the Jobs view's Skill field uses (`resolveSkillLink`,
-// `openFile`). Shared by the Skill tool-call row and a `/skill` in a
+// `openChatFile`). Shared by the Skill tool-call row and a `/skill` in a
 // sent user message.
 
 import type { JSX } from 'react';
@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/rest.js';
 import { skillLabel, useChatIdIn, useChatStore } from '@patch/client';
 import { Sparkles } from 'lucide-react';
-import { openFile } from '../lib/openFile.js';
+import { openChatFile } from '../files/openFile.js';
 import { resolveSkillLink, type SkillLinkTarget } from '../routes/jobs/editor/pickers.js';
 
 /** The chat whose folder resolves skill names; Markdown rendered outside a chat has none. */
@@ -46,7 +46,7 @@ export function useSkillTarget(
     description: skillName ? data?.descriptions[skillName] || undefined : undefined,
     open: () => {
       if (!target || 'reason' in target) return;
-      void openFile(target);
+      openChatFile(target.chatId, target.path);
     },
   };
 }

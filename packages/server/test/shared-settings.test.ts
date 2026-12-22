@@ -202,7 +202,6 @@ describe('SharedSettingsService', () => {
     expect(service.current().experimentalTerminal).toBe(false);
     expect(service.update({ experimentalTerminal: true }).experimentalTerminal).toBe(true);
     expect(make().current().experimentalTerminal).toBe(true);
-    expect(make().current().experimentalFiles).toBe(false);
   });
 
   it('a file with neither switch gets the defaults: only titles and tool-run labels on', () => {

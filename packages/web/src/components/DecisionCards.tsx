@@ -3,6 +3,7 @@
 // first; one tap on a yes/no button or a single-choice row answers with it. Multi-choice and text
 // cards answer with Send. Settling a card steps to the next.
 
+import { openChatFile } from '../files/openFile.js';
 import { usePad } from '../lib/pads.js';
 import type { JSX, KeyboardEvent } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -233,16 +234,25 @@ function RefChip({
       </OpenableLink>
     );
   }
+  const path = r.path;
+  if (path === undefined) {
+    return (
+      <span className="chip dc-ref" data-testid="decision-ref">
+        <FileText size={14} aria-hidden />
+        {r.label}
+      </span>
+    );
+  }
   return (
-    <OpenableLink
+    <button
+      type="button"
       className="chip dc-ref"
       data-testid="decision-ref"
-      opens={{ kind: 'file', chatId, path: r.path ?? '' }}
-      intent="add"
+      onClick={() => openChatFile(chatId, path)}
     >
       <FileText size={14} aria-hidden />
       {r.label}
-    </OpenableLink>
+    </button>
   );
 }
 

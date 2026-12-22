@@ -527,7 +527,7 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
         // the web diff editor's change-set rail (spec/14 § Diff editor: "lists
         // every file in the same edit (one or many)") has a real multi-file
         // edit to list + navigate between. Each Edit is applied to disk so a
-        // subsequent file.write save (and HEAD/agent-baseline diff) has a real
+        // later save and diff has a real
         // target. The files are distinct so the rail shows >1 entry.
         const edits: Array<{ path: string; oldStr: string; newStr: string }> = [
           { path: 'note.txt', oldStr: 'hello world\n', newStr: 'hello patch\n' },
@@ -567,7 +567,7 @@ export function createMockSdkBackend(opts: MockSdkBackendOptions = {}): MockSdkB
         // G3 dev trigger: emit an APPLIED file-edit tool call (Edit) so the
         // web diff editor's "click a tool-call line → Monaco diff" path is
         // exercisable on the live mock stack. The mock also writes the file to
-        // disk so a subsequent file.write save has a real on-disk target.
+        // disk so a later save has a real on-disk target.
         const callId = `mock-edit-${Math.random().toString(36).slice(2, 8)}`;
         defaultScript.push(
           { type: 'assistant' as const, content: "I'll edit the file." },

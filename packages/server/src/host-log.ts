@@ -61,7 +61,7 @@ export async function readHostLogTail(
     return fail('sdk_error', home.error?.message ?? `${label} did not say where its home is`);
   }
   const path = `${home.path.replace(/\/$/, '')}/${DAEMON_LOG}`;
-  const read = await deps.hostFiles.request(hostId, surfaceId, { op: 'read', path, tailBytes });
+  const read = await deps.hostFiles.request(hostId, surfaceId, { op: 'tail', path, tailBytes });
   if (read === 'timeout') return fail('daemon_unavailable', `${label} did not answer in time`);
   if (!read.ok) return fail('sdk_error', read.error?.message ?? `${label} could not read its log`);
   const all = (read.content ?? '').split('\n');

@@ -205,8 +205,8 @@ describe('Composer — skill list and chip preview', () => {
       expect(
         findTab(useLayoutStore.getState(), {
           kind: 'file',
-          chatId: 'c1',
-          path: '.claude/skills/plant/SKILL.md',
+          hostId: 'd1',
+          path: '/proj/.claude/skills/plant/SKILL.md',
         }),
       ).toBeDefined();
     });

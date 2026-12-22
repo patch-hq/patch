@@ -14,7 +14,6 @@ import {
 } from 'react-native';
 import { create } from 'zustand';
 import { useRouter, type Href } from 'expo-router';
-import { docRoute, isOpenableDoc } from '../../lib/docEditor';
 import { padRoute } from '../../lib/pads';
 import { Check, ChevronLeft, ChevronRight, Pencil, X } from 'lucide-react-native';
 import {
@@ -100,10 +99,6 @@ export function refOpener(
   }
   if (r.pad !== undefined) {
     const href = padRoute(r.pad) as Href;
-    return () => push(href);
-  }
-  if (r.path !== undefined && isOpenableDoc(r.path)) {
-    const href = docRoute(chatId, r.path);
     return () => push(href);
   }
   return null;
