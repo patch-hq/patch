@@ -263,7 +263,7 @@ const BANNERS: {
     show: (page) =>
       page.evaluate(() => {
         const p = (window as unknown as { __presenceStore: Presence }).__presenceStore.getState();
-        p.noteWsOpen('ws://harness');
+        // A failed dial, not a resume: since #2479 only that shows the line.
         p.noteWsClose({ code: 1006, reason: '', at: Date.now() });
         p.setConnection('reconnecting');
       }),
