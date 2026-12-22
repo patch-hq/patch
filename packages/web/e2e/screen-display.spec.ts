@@ -216,7 +216,7 @@ test('a lone timer fills the screen; its buttons act on it', async ({ page }) =>
     .toEqual({ type: 'timer_stopped', timerId: 't1' });
 });
 
-test('a page fills the box under its tab, with each timer a bubble over it; the tab closes the page', async ({
+test('a page fills the box under its tab, with each timer in the bar above it; the tab closes the page', async ({
   page,
 }) => {
   const s = await open(page);
@@ -231,7 +231,8 @@ test('a page fills the box under its tab, with each timer a bubble over it; the 
   await expect(page.locator('.tab')).toHaveCount(2);
   await expect(page.locator('.tab.on')).toContainText('Carbonara');
   await expect(page.frameLocator('iframe').first().locator('#h')).toHaveText('Carbonara');
-  await expect(page.locator('.bub')).toHaveCount(2);
+  await expect(page.locator('.tchip')).toHaveCount(2);
+  await expect(page.locator('.bub')).toHaveCount(0);
 
   // Choosing another tab shows that page; the front page is only re-chosen when the server moves it.
   await page.locator('.tab', { hasText: 'Gravity' }).click();
@@ -293,7 +294,7 @@ test('a full-screen page has no tabs or frame, and a small close button', async 
 
 test('a bubble can be dragged anywhere, even across a page', async ({ page }) => {
   const s = await open(page);
-  s.screen([pageOf('a', 'A', '<p>page</p>')], 'a');
+  s.screen([pageOf('a', 'A', '<p>page</p>', true)], 'a');
   s.timers([timerOf('t1', 'Pasta')]);
   const bubble = page.locator('.bub');
   const from = (await bubble.boundingBox())!;
@@ -489,7 +490,8 @@ test('a chat opens as a thread with its state and recent messages, and the big b
   await expect(page.locator('.cd .chip')).toHaveText('Waiting on you');
   await expect(page.locator('.m.me')).toHaveText('Can you check why the release is stuck?');
   await expect(page.locator('.m.ag')).toHaveText('The build is green. Merge now, or hold?');
-  await expect(page.getByRole('button', { name: 'Call this chat' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Call', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'One-way call' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Dictate' })).toBeVisible();
   // The chat is the one the screen follows while it is open.
   await expect
@@ -565,6 +567,10 @@ for (const [name, size] of [
       await shoot('chats');
       await page.getByRole('button', { name: 'Open' }).click();
       await expect(page.locator('.m.ag')).toBeVisible();
+      for (const part of ['.cd .hd', '.thread', '.foot .acts']) {
+        const box = (await page.locator(part).boundingBox())!;
+        expect(box.x + box.width, `${part} runs off the side`).toBeLessThanOrEqual(size.width);
+      }
       await shoot('chat');
       await page.getByRole('button', { name: 'Chats' }).first().click();
       await page.getByRole('button', { name: 'Clock' }).click();
@@ -575,7 +581,7 @@ for (const [name, size] of [
         cards,
       );
       timers([timerOf('t1', 'Pasta')]);
-      await expect(page.locator('.bub')).toHaveCount(1);
+      await expect(page.locator('.tchip')).toHaveCount(1);
       await shoot('page');
 
       screen([], null);
@@ -723,4 +729,162 @@ test('a long chat title stays inside its card, and a list longer than the screen
       (el) => el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto',
     );
   expect(scrolls).toBe(true);
+});
+
+// --- in the kitchen: a page that remembers, a thread that scrolls, timers everywhere ---
+
+const TICKS = (v: string): string =>
+  `<!doctype html><h1>${v}</h1><button onclick="patch.save({n:(patch.state?patch.state.n:0)+1});show()">Tick</button>
+   <p id="n"></p><script>function show(){document.getElementById('n').textContent=patch.state?patch.state.n:0}show()</script>`;
+
+test('a page saves what is tapped, tells the server, and keeps it when the agent redraws it', async ({
+  page,
+}) => {
+  const s = await open(page);
+  s.screen([pageOf('a', 'Dinner', TICKS('one'))], 'a');
+  const frame = page.frameLocator('iframe');
+  await frame.getByRole('button').click();
+  await frame.getByRole('button').click();
+  await expect(frame.locator('#n')).toHaveText('2');
+  await expect
+    .poll(() => s.sent.filter((f) => f.type === 'screen_state').at(-1))
+    .toEqual({ type: 'screen_state', pageId: 'a', state: '{"n":2}' });
+  s.screen([pageOf('a', 'Dinner', TICKS('two'))], 'a');
+  await expect(frame.locator('h1')).toHaveText('two');
+  await expect(frame.locator('#n')).toHaveText('2');
+});
+
+test('a page opened afresh is handed what it saved before', async ({ page }) => {
+  const s = await open(page);
+  s.ws.send(
+    JSON.stringify({
+      type: 'screen',
+      pages: [pageOf('a', 'Dinner', TICKS('one'))],
+      focus: 'a',
+      cards: [],
+      states: { a: '{"n":7}' },
+    }),
+  );
+  await expect(page.frameLocator('iframe').locator('#n')).toHaveText('7');
+});
+
+const longChat = Array.from({ length: 40 }, (_, i) => ({
+  role: i % 2 === 0 ? ('user' as const) : ('assistant' as const),
+  content: i % 2 === 0 ? `Question ${i}` : `Answer ${i}. Baste the turkey, then turn the potatoes.`,
+}));
+
+test('a chat is large, opens at its newest line, scrolls back, and stays put while more arrives', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1333, height: 800 });
+  const s = await open(page, {
+    chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')],
+    messages: { c1: longChat },
+  });
+  s.screen([], null);
+  await page.locator('.edge').click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('.m.ag').last()).toBeInViewport();
+  const size = await page
+    .locator('.m.ag')
+    .last()
+    .evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  expect(size).toBeGreaterThan(40);
+
+  const msgs = page.locator('.msgs');
+  await msgs.hover();
+  await page.mouse.wheel(0, -1500);
+  await expect(page.getByRole('button', { name: 'Latest' })).toBeVisible();
+  const at = await msgs.evaluate((e) => e.scrollTop);
+  s.account.push({
+    type: 'chat.message',
+    chatId: 'c1',
+    seq: 40,
+    role: 'assistant',
+    content: 'New',
+  });
+  await expect(page.locator('.m.ag').last()).toHaveText('New');
+  expect(await msgs.evaluate((e) => e.scrollTop)).toBe(at);
+  await page.getByRole('button', { name: 'Latest' }).click();
+  await expect(page.locator('.m.ag').last()).toBeInViewport();
+});
+
+test('timers sit at the top of the chat and open from there; the page and the chat are one tap apart', async ({
+  page,
+}) => {
+  const s = await open(page, { chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')] });
+  s.screen([pageOf('a', 'Plan', '<p>plan</p>')], 'a');
+  s.timers([
+    timerOf('t2', 'Sprouts', { endsAt: Date.now() + 900_000 }),
+    timerOf('t1', 'Turkey', { endsAt: Date.now() + 300_000 }),
+  ]);
+  await page.locator('.edge').click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await expect(page.locator('.tchip .n')).toHaveText(['Turkey', 'Sprouts']);
+  const bar = (await page.locator('.tchip').first().boundingBox())!;
+  const head = (await page.locator('.cd .hd h1').boundingBox())!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(head.y);
+
+  await page.locator('.tchip', { hasText: 'Turkey' }).click();
+  await expect(page.locator('.tm-a .tl')).toHaveText('Turkey');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await expect(page.locator('.cd h1')).toHaveText('Christmas dinner');
+
+  await page.getByRole('button', { name: 'Plan' }).click();
+  await expect(page.locator('.tab.on')).toContainText('Plan');
+  await page.locator('.edge').click();
+  await expect(page.locator('.cd h1')).toHaveText('Christmas dinner');
+  // A page the agent puts up comes forward over the chat.
+  s.screen([pageOf('a', 'Plan', '<p>plan</p>'), pageOf('b', 'Gravy', '<p>gravy</p>')], 'b');
+  await expect(page.locator('.tab.on')).toContainText('Gravy');
+});
+
+test('a one-way call sends what is said after a pause and keeps listening', async ({ page }) => {
+  const s = await open(page, { chats: [chatOf('c1', 'Christmas dinner', 'waiting_for_user')] });
+  await page.route('**/api/auth/me', (r) =>
+    r.fulfill({ json: { account: { accountId: 'a', userPublicKey: 'k', createdAt: 0 } } }),
+  );
+  let sessions = 0;
+  await page.route('**/api/voice/token', (r) => {
+    sessions += 1;
+    return r.fulfill({
+      json: {
+        token: 't',
+        sessionId: `one${sessions}`,
+        audioUrl: `/audio/one${sessions}`,
+        expiresAt: Date.now() + 60_000,
+      },
+    });
+  });
+  await page.routeWebSocket(/\/audio\//, (ws) => {
+    ws.onMessage((m) => {
+      if (typeof m !== 'string') return;
+      const f = JSON.parse(m) as { type: string; sessionId: string };
+      if (f.type !== 'audio.session_start') return;
+      ws.send(JSON.stringify({ type: 'audio.state', sessionId: f.sessionId, state: 'listening' }));
+      if (f.sessionId !== 'one1') return;
+      ws.send(
+        JSON.stringify({
+          type: 'audio.transcript_partial',
+          sessionId: f.sessionId,
+          text: 'The turkey is in',
+        }),
+      );
+    });
+  });
+  await page.route('**/api/voice/transcribe', (r) =>
+    r.fulfill({ json: { ok: true, transcript: 'The turkey is in.' } }),
+  );
+  s.screen([], null);
+  await page.locator('.edge').click();
+  await page.getByRole('button', { name: 'Open' }).click();
+  await page.getByRole('button', { name: 'One-way call' }).click();
+  await expect(page.locator('.dict .w')).toHaveText('The turkey is in');
+  await expect
+    .poll(() => s.account.sent.find((f) => f.type === 'chat.input'))
+    .toMatchObject({ chatId: 'c1', message: 'The turkey is in.' });
+  await expect.poll(() => sessions).toBe(2);
+  await expect(page.locator('.dict .tp')).toContainText('Listening');
+  await page.getByRole('button', { name: 'End' }).click();
+  await expect(page.getByRole('button', { name: 'One-way call' })).toBeVisible();
 });
