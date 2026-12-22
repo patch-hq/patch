@@ -3,6 +3,7 @@
 import React from 'react';
 import { useWindowDimensions, type ViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAndroidKeyboardHeight } from './keyboardInset';
 import { space } from './theme';
 
 export interface Anchor {
@@ -86,7 +87,9 @@ export function usePopoverPlace(): {
 } {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
-  const win = { width, height, top: insets.top, bottom: insets.bottom };
+  // A popover's Modal window is never resized for the keyboard, so the keyboard is part of the bottom it must clear.
+  const keyboard = useAndroidKeyboardHeight();
+  const win = { width, height, top: insets.top, bottom: insets.bottom + keyboard };
   return {
     atEdge: (edge, span = 'right') => placeAtEdge(win, edge, span),
     beside: (a, align = 'auto', wanted = Infinity) => placeBeside(win, a, align, wanted),
