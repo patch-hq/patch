@@ -528,6 +528,7 @@ export * from './tts.js';
 export * from './autoJobs.js';
 export * from './history-ledger.js';
 export * from './voice-app-allowed.js';
+export * from './needs-person.js';
 
 // Client view logic with no framework or platform in it.
 export * from './quote-lines.js';
