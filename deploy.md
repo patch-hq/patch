@@ -9,7 +9,8 @@ Open a PR; when its tests pass it is merged, and the merge is the release.
    its diff can reach (all of them if it touches anything outside the packages
    but docs), and is merged, rebased onto main, as soon as that is green.
    There is no merge queue. Every push to `main` runs the whole gate: every
-   package and the browser layer in four shards. Main's runs queue, and only
+   package, plus the slow layers no PR waits on: the browser layer in four
+   shards and the desktop app's first run on a Mac. Main's runs queue, and only
    the newest waiting push is kept, so one run covers everything merged while
    the last one ran; a commit skipped that way is superseded and not released.
    A red main stops releases, not merges, until a fix lands.
