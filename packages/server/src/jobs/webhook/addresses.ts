@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import type { Logger } from 'pino';
 import type { Job, JobTriggerInput } from '../types.js';
 import type { Subscription, SubscriptionStore } from './subscriptions.js';
+import { heldBy, type AddressSecrets } from './address-secrets.js';
 import { DeliveryMemory, type Delivery } from './deliveries.js';
 import {
   HANDSHAKE_WINDOW_MS,
@@ -66,6 +67,7 @@ export class AddressStore {
     dataDir: string,
     private readonly logger: Logger,
     private readonly nowMs: () => number,
+    private readonly secrets: AddressSecrets,
   ) {
     this.dir = join(dataDir, 'addresses');
     this.deliveries = new DeliveryMemory(dataDir, logger, nowMs);
@@ -90,6 +92,20 @@ export class AddressStore {
         );
       }
     }
+    for (const file of this.cache.values()) {
+      const { address, rewrite } = secrets.join(file);
+      if (rewrite) this.write(address);
+      this.cache.set(address.id, address);
+    }
+    if (secrets.problem !== undefined)
+      logger.error({ problem: secrets.problem }, 'address secrets');
+  }
+
+  /** Why this address's secret cannot be had, when it needs one and the locked ones are unreadable. */
+  secretProblem(id: string): string | undefined {
+    const address = this.cache.get(id);
+    if (!address || address.check.type === 'none' || address.secret !== undefined) return undefined;
+    return this.secrets.problem;
   }
 
   list(): WebhookAddress[] {
@@ -219,6 +235,7 @@ export class AddressStore {
     assertValidAddressId(id);
     const path = join(this.dir, `${id}.json`);
     if (existsSync(path)) rmSync(path);
+    this.secrets.set(id, undefined);
     this.deliveries.forget(id);
     return true;
   }
@@ -227,7 +244,10 @@ export class AddressStore {
     assertValidAddressId(address.id);
     const path = join(this.dir, `${address.id}.json`);
     const tmp = `${path}.tmp-${process.pid}-${this.nowMs()}`;
-    writeFileSync(tmp, JSON.stringify(address, null, 2), 'utf8');
+    // The locked copy first: a file without the secret must never be all there is.
+    this.secrets.set(address.id, heldBy(address));
+    const file = JSON.stringify(this.secrets.strip(address), null, 2);
+    writeFileSync(tmp, file, { encoding: 'utf8', mode: 0o600 });
     const fd = openSync(tmp, 'r+');
     try {
       fsyncSync(fd);
@@ -242,6 +262,8 @@ export class AddressStore {
 export interface AddressBook {
   listAddresses(): WebhookAddressView[];
   getAddress(id: string): WebhookAddressView | null;
+  /** Why a signed request to this address cannot be checked, when its secret is unreadable. */
+  secretProblem(id: string): string | undefined;
   /** The jobs whose trigger names this address (not those on a group it is in). */
   jobsOnAddress(id: string): Job[];
   /** The jobs whose trigger names this group. */

@@ -262,6 +262,15 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           );
           return reply.code(404).send({ error: 'address not found' });
         }
+        // A signed address whose secret cannot be read takes nothing: unchecked is never accepted.
+        const unreadable = deps.jobs.secretProblem(addressId);
+        if (unreadable !== undefined) {
+          deps.logger.error(
+            { addressId, problem: unreadable },
+            'webhook: refused, cannot check it',
+          );
+          return reply.code(503).send({ error: 'secrets_unreadable' });
+        }
         const jobs: HookJob[] = [
           ...deps.jobs.jobsOnAddress(addressId),
           ...(address.groups ?? []).flatMap((g) => deps.jobs.jobsOnGroup(g)),
