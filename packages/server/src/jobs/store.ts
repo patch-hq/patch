@@ -8,6 +8,7 @@
 // webhook ingress, and REST routes all consume the same store.
 
 import { AddressStore, type NewAddress } from './webhook/addresses.js';
+import type { Delivery } from './webhook/deliveries.js';
 import { GroupStore } from './webhook/groups.js';
 import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
 import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
@@ -434,6 +435,20 @@ export class JobStore implements JobsInterface {
       throw new JobValidationError(`address not found: ${id}`, 'address');
     const a = this.addresses.endPrevious(id);
     return { ...a, jobCount: this.listenersOn(id) };
+  }
+
+  armHandshake(id: string): WebhookAddressView {
+    if (this.addresses.get(id)?.handshake?.type !== 'saveSecret') {
+      throw new JobValidationError(
+        `address ${id} has no handshake that sets its secret`,
+        'address',
+      );
+    }
+    return { ...this.addresses.armHandshake(id), jobCount: this.listenersOn(id) };
+  }
+
+  rememberDelivery(id: string, delivery: Delivery): 'new' | 'duplicate' | 'full' {
+    return this.addresses.rememberDelivery(id, delivery);
   }
 
   // ---- Groups (spec/08 § Webhook groups) ----------------------------------

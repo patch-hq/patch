@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Release gate: install the real, signed host artifact the way an update does
-// and prove it stays up. Run by release.yml on every host build, before the
-// artifact is uploaded for `publish`.
+// Release gate: install the real host artifact the way an update does and
+// prove it stays up. Run by release.yml on every host build, before the
+// artifact is uploaded for the `sign` job.
 //
 //   node scripts/host-smoke.mjs --artifact <patch-host-*.tar.gz> [--seconds 60] [--scan-only]
 //

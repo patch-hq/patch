@@ -3,7 +3,7 @@
 // McpServer transport (that is tested upstream by the MCP SDK).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -54,26 +54,43 @@ describe('runPatchToolsServerStdio', () => {
   const savedEnv: Record<string, string | undefined> = {
     PATCH_CHAT_ID: process.env['PATCH_CHAT_ID'],
     PATCH_HOST_SOCKET: process.env['PATCH_HOST_SOCKET'],
-    PATCH_HOST_LOCAL_KEY: process.env['PATCH_HOST_LOCAL_KEY'],
+    PATCH_HOST_LOCAL_KEY_FILE: process.env['PATCH_HOST_LOCAL_KEY_FILE'],
   };
+  let keyHome: string;
 
   beforeEach(() => {
     // The host always sets this for the children it starts; the individual
     // cases below override it to assert the missing-var failures.
-    process.env['PATCH_HOST_LOCAL_KEY'] = LOCAL_KEY;
+    keyHome = mkdtempSync(join(tmpdir(), 'patch-mcp-key-'));
+    writeFileSync(join(keyHome, 'local.key'), LOCAL_KEY, { mode: 0o600 });
+    process.env['PATCH_HOST_LOCAL_KEY_FILE'] = join(keyHome, 'local.key');
   });
   afterEach(() => {
-    if (savedEnv['PATCH_HOST_LOCAL_KEY'] === undefined) delete process.env['PATCH_HOST_LOCAL_KEY'];
-    else process.env['PATCH_HOST_LOCAL_KEY'] = savedEnv['PATCH_HOST_LOCAL_KEY'];
+    rmSync(keyHome, { recursive: true, force: true });
+    if (savedEnv['PATCH_HOST_LOCAL_KEY_FILE'] === undefined)
+      delete process.env['PATCH_HOST_LOCAL_KEY_FILE'];
+    else process.env['PATCH_HOST_LOCAL_KEY_FILE'] = savedEnv['PATCH_HOST_LOCAL_KEY_FILE'];
   });
 
   // A child with no key was not started by a host, and every call it made
   // would be refused. Failing here puts the reason where it is legible.
-  it('throws when PATCH_HOST_LOCAL_KEY is missing (NO FALLBACK)', async () => {
+  it('throws when PATCH_HOST_LOCAL_KEY_FILE is missing (NO FALLBACK)', async () => {
     process.env['PATCH_CHAT_ID'] = 'some-chat';
     process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
-    delete process.env['PATCH_HOST_LOCAL_KEY'];
-    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_LOCAL_KEY/);
+    delete process.env['PATCH_HOST_LOCAL_KEY_FILE'];
+    await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_LOCAL_KEY_FILE/);
+  });
+
+  it('does not take the key from the environment', async () => {
+    process.env['PATCH_CHAT_ID'] = 'some-chat';
+    process.env['PATCH_HOST_SOCKET'] = '/tmp/does-not-matter.sock';
+    delete process.env['PATCH_HOST_LOCAL_KEY_FILE'];
+    process.env['PATCH_HOST_LOCAL_KEY'] = LOCAL_KEY;
+    try {
+      await expect(runPatchToolsServerStdio()).rejects.toThrow(/PATCH_HOST_LOCAL_KEY_FILE/);
+    } finally {
+      delete process.env['PATCH_HOST_LOCAL_KEY'];
+    }
   });
 
   it('throws when PATCH_CHAT_ID is missing (NO FALLBACK)', async () => {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickDevTag, stableAliases } from './promote.mjs';
+import { readFileSync } from 'node:fs';
+import { pickDevTag, STABLE_ALIASES, stableAliases } from './promote.mjs';
 
 const releases = [
   { tagName: 'v1.1.10', isDraft: false, createdAt: '2026-10-16T10:00:00Z' },
@@ -33,6 +34,8 @@ const release = [
   'patch-1.1.42.apk',
   'install.sh',
   'patch-server.tar.gz',
+  'release.json',
+  'release.json.sig',
 ];
 
 test('a stable release carries every download under its fixed name', () => {
@@ -41,6 +44,8 @@ test('a stable release carries every download under its fixed name', () => {
     { from: 'Patch-1.1.42-x86_64.AppImage', to: 'Patch-linux-x86_64.AppImage' },
     { from: 'patch-1.1.42.apk', to: 'Patch-android.apk' },
     { from: 'install.sh', to: 'install.sh' },
+    { from: 'release.json', to: 'release.json' },
+    { from: 'release.json.sig', to: 'release.json.sig' },
     { from: 'Patch-1.1.42-arm64.dmg', to: 'Patch-mac-arm64.dmg' },
   ]);
 });
@@ -51,6 +56,12 @@ test('a release missing a download the website links to is not promoted', () => 
     /Patch-linux-x86_64\.AppImage/,
   );
   assert.throws(() => stableAliases(release.filter((n) => n !== 'install.sh')), /install\.sh/);
+  for (const signed of ['release.json', 'release.json.sig']) {
+    assert.throws(
+      () => stableAliases(release.filter((n) => n !== signed)),
+      new RegExp(`no file for ${signed.replaceAll('.', '\\.')} `),
+    );
+  }
 });
 
 test('the disk image is optional, and two candidates for one name are refused', () => {
@@ -71,5 +82,21 @@ test('promoting an already-promoted file set does not alias the aliases', () => 
   assert.deepEqual(
     stableAliases(again).map((a) => a.from),
     stableAliases(release).map((a) => a.from),
+  );
+});
+
+test('the copies promote adds are exactly the names a server skips as unsigned aliases', () => {
+  // release.json names the dev release's files; a server refuses any other file it would
+  // mirror, so each copy made here has to be one it leaves on the release.
+  const mirror = readFileSync(
+    new URL('../packages/server/src/release-mirror.ts', import.meta.url),
+    'utf8',
+  );
+  const skipped = /STABLE_ALIAS_ASSETS = new Set\(\[([^\]]+)\]/.exec(mirror)[1].match(/'[^']+'/g);
+  assert.deepEqual(
+    skipped.map((n) => n.slice(1, -1)).sort(),
+    STABLE_ALIASES.filter(({ alias, from }) => !from.test(alias))
+      .map((a) => a.alias)
+      .sort(),
   );
 });

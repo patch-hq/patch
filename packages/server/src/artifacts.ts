@@ -60,6 +60,8 @@ export interface ArtifactRoutesDeps {
   hostLink: HostLink;
   /** Root artifacts are written under: `<dir>/<chatId>/<artifactId>.html`. */
   artifactsDir: string;
+  /** Signs in-app and view links (artifact-links.ts). */
+  linkSecret: Buffer;
 }
 
 /** Ceiling on one artifact's stored key-value state (serialised JSON). */
@@ -87,7 +89,7 @@ function safeChatId(chatId: string): boolean {
 }
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
-  const links = createArtifactLinks(deps.artifactsDir);
+  const links = createArtifactLinks(deps.artifactsDir, deps.linkSecret);
 
   const storageFile = (chatId: string, artifactId: string): string =>
     join(deps.artifactsDir, chatId, `${artifactId}.storage.json`);

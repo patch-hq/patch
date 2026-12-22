@@ -76,6 +76,13 @@ function appendEvent(
 }
 
 describe('ChatLog', () => {
+  it.skipIf(process.platform === 'win32')('a transcript is readable by its owner alone', () => {
+    const home = tmp('chatlog-mode-');
+    const log = makeLog(home);
+    appendEvent(log, 'c1', msg('c1', log.allocate('c1', 0, 'c1-b0'), 'hello'), { sync: true });
+    expect(fs.statSync(join(home, 'chats', 'c1', 'events.jsonl')).mode & 0o777).toBe(0o600);
+  });
+
   it('knows the latest assistant message (never a user one), live and after a restart', () => {
     const home = tmp('chatlog-last-');
     const log = makeLog(home);

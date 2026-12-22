@@ -264,6 +264,19 @@ describe('Pad delivery is system input', () => {
     expect(o.jobTrigger).toBe(true);
     expect(o.fromUser).toBe(true);
   });
+  it('an MCP app’s message is neither a bubble nor the user’s activity', () => {
+    const source = { kind: 'mcp-app' as const, server: 'weather', tool: 'forecast' };
+    const o = chatInputToSendOptions({
+      type: 'chat.input',
+      chatId: 'c',
+      message: 'hello from the app',
+      localId: 'l',
+      source,
+    });
+    expect(o.jobTrigger).toBe(true);
+    expect(o.panel).toEqual(source);
+    expect(o.fromUser).toBeUndefined();
+  });
   it('a job fire carries what its sender stamped on it', () => {
     const source = { kind: 'job' as const, jobId: 'j', name: 'Delivery updates', event: { a: 1 } };
     const o = chatInputToSendOptions({

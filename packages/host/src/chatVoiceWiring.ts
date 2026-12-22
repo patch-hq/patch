@@ -116,14 +116,7 @@ export function createChatVoiceWiring(deps: ChatVoiceWiringDeps): ChatVoiceWirin
         .chat_state as never,
   });
 
-  const deliver = createChatDelivery({
-    daemon: {
-      get chatState() {
-        return daemon().chatState;
-      },
-    },
-    sendToViaServer: deps.sendToViaServer,
-  });
+  const deliver = createChatDelivery({ sendToViaServer: deps.sendToViaServer });
 
   const chatVoice = createChatVoice({
     replies: deps.replies,

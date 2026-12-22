@@ -15,9 +15,15 @@ import type { AccessStore } from './access.js';
 import type { SubscriptionDelivery } from './delivery.js';
 import type { Subscription } from './subscriptions.js';
 import { jobFires } from '../types.js';
-import type { WebhookAddress, WebhookReached, WebhookRejection } from '@patch/wire/jobs';
+import type {
+  WebhookAddress,
+  WebhookReached,
+  WebhookRejection,
+  WebhookRequestOutcome,
+} from '@patch/wire/jobs';
 import type { Job, JobsInterface } from '../types.js';
 import { verifyCheck, type SignatureDetail, type Verdict } from './check.js';
+import { deliveryOf } from './deliveries.js';
 import { echoReply, offeredSecret, type HandshakeReply } from './handshake.js';
 import { lastRequest, visibleHeaders } from './last.js';
 import { MASK, type RequestLog } from './requests.js';
@@ -264,7 +270,7 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
         const at = nowMs();
         /** Write the request to the log; a log that cannot be written is said so, never skipped. */
         const log = (
-          outcome: 'accepted' | 'rejected' | 'handshake',
+          outcome: WebhookRequestOutcome,
           extra: {
             rejected?: WebhookRejection;
             signature?: SignatureDetail;
@@ -293,8 +299,21 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
             );
           }
         };
-        // A handshake that hands over the secret is taken before the check, which has nothing to check with yet.
-        const offered = offeredSecret(address.handshake, address.secret, wreq);
+        const refuse = (verdict: Verdict & { ok: false }, status: number): FastifyReply => {
+          keepRejection(address, wreq, verdict);
+          log('rejected', {
+            rejected: verdict.rejection,
+            ...(verdict.signature ? { signature: verdict.signature } : {}),
+          });
+          deps.logger.warn({ addressId, verdict }, 'webhook: rejected');
+          return reply.code(status).send({ error: 'rejected' });
+        };
+        // A handshake that hands over the secret comes before the check, which has nothing to
+        // check with yet. It is taken only while the address's window for one is open.
+        const offered = offeredSecret(address, wreq, at);
+        if (offered === 'closed') {
+          return refuse({ ok: false, rejection: { code: 'handshake-closed' } }, 401);
+        }
         if (offered !== undefined) {
           deps.jobs.patchAddress(addressId, { secret: offered });
           note(address, wreq, 'handshake');
@@ -308,14 +327,16 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: WebhookIngress
           const old = verifyCheck(address.check, prev.secret, wreq, at);
           if (old.ok) verdict = old;
         }
-        if (!verdict.ok) {
-          keepRejection(address, wreq, verdict);
-          log('rejected', {
-            rejected: verdict.rejection,
-            ...(verdict.signature ? { signature: verdict.signature } : {}),
-          });
-          deps.logger.warn({ addressId, verdict }, 'webhook: rejected');
-          return reply.code(401).send({ error: 'rejected' });
+        if (!verdict.ok) return refuse(verdict, 401);
+        const delivery = deliveryOf(address.check, wreq);
+        const taken = delivery ? deps.jobs.rememberDelivery(addressId, delivery) : 'new';
+        if (taken === 'full') {
+          return refuse({ ok: false, rejection: { code: 'replay-memory-full' } }, 503);
+        }
+        if (taken === 'duplicate') {
+          log('duplicate');
+          deps.logger.warn({ addressId }, 'webhook: delivery already taken, not dispatched');
+          return reply.code(200).send({ status: 'duplicate' });
         }
         const handshake = echoReply(address.handshake, wreq);
         if (handshake) {

@@ -1,6 +1,7 @@
 // Starting the server from a loaded config: the app, listening, and — when a relay
 // is configured — the tunnel that makes it reachable through it (spec/10 § Relay).
 
+import { randomBytes } from 'node:crypto';
 import { hashedMachineId, readMachineId } from '@patch/wire/machine-id';
 import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -18,11 +19,13 @@ import { firmwareStateFile, startFirmwareWatch } from './voice-firmware-watch.js
 import { startReleaseMirror } from './release-mirror.js';
 import { githubTokenProblem } from './github-api.js';
 import { RELEASE_REPO, readChannel } from './release-channel.js';
-import { createSelfUpdater } from './self-update.js';
+import { createSelfUpdater, releaseKept } from './self-update.js';
 import { UpdateControl } from './update-control.js';
 import { portInUseMessage } from './port-holder.js';
 import { activatedFd } from './socket-activation.js';
 import { decideBoot, readEnded } from './server-move/marker.js';
+import type { SealedStore } from './sealed-store.js';
+import { INTERNAL_TOKEN, openServerSecrets, removePlainServerSecrets } from './server-secrets.js';
 import { defaultKeysDir, exportKeys, platformKeyStore } from './secrets-key/index.js';
 import { buildFrozen } from './server-move/frozen.js';
 import { MoveService } from './server-move/service.js';
@@ -174,6 +177,16 @@ export class ServerNotStarted extends Error {
   }
 }
 
+/**
+ * The data folder's secrets as a start finds them: sealed, and rid of the plain
+ * copies an older release needed once the installer has kept this one.
+ */
+export function openSecretsAtStart(dataDir: string, home: string | undefined): SealedStore {
+  const secrets = openServerSecrets(dataDir);
+  if (home && releaseKept(home)) removePlainServerSecrets(dataDir, secrets);
+  return secrets;
+}
+
 export async function startServer(
   config: ServerConfig,
   logger: boolean | object = { level: process.env.LOG_LEVEL ?? 'info' },
@@ -186,9 +199,8 @@ export async function startServer(
     throw new ServerNotStarted(0);
   }
   if (boot.kind === 'refused') throw new MoveRefusal(boot.message);
-  const relay = config.relayUrl
-    ? new RelayService({ dataDir: config.dataDir, url: config.relayUrl })
-    : undefined;
+  const secrets = openSecretsAtStart(config.dataDir, process.env.PATCH_SERVER_HOME);
+  const relay = config.relayUrl ? new RelayService({ secrets, url: config.relayUrl }) : undefined;
   let stopFor: (code: number) => void = () => undefined;
   // A move's route asks for the stop while it is still answering. Closing drops every
   // connection, so the stop begins on the next turn of the loop, after that answer is written.
@@ -223,7 +235,7 @@ export async function startServer(
     },
   });
   if (boot.kind === 'frozen') {
-    const app = await buildFrozen({ dataDir: config.dataDir, moves, logger });
+    const app = await buildFrozen({ dataDir: config.dataDir, moves, secrets, logger });
     stopFor = (code) => stopAndExit(app, code, exit);
     if (relay) app.addHook('onClose', async () => relay.stop());
     const port = await listenOn(app, config);
@@ -241,8 +253,11 @@ export async function startServer(
     logger,
     dataDir: config.dataDir,
     edge: config.edge,
+    secrets,
     updateControl,
-    internalToken: config.internalToken,
+    internalToken:
+      config.internalToken ??
+      secrets.getOrCreate(INTERNAL_TOKEN, () => randomBytes(24).toString('hex')),
     ...(config.webhooks
       ? { webhookRequestRetentionDays: config.webhooks.requestRetentionDays }
       : {}),

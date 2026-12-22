@@ -70,7 +70,7 @@ type Json = Record<string, unknown>;
 export interface McpAppHostApi {
   /** Run a tool on the app's own server. Rejects with the host's refusal. */
   callTool(name: string, args: Json | undefined): Promise<Json>;
-  /** Post a message from the app into the chat as the user. */
+  /** Send the app's message into the chat, marked as the app's. */
   sendMessage(text: string): void;
   /** Open a link outside the frame. */
   openLink(url: string): void;

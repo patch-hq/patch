@@ -19,6 +19,8 @@ import {
 import { join } from 'node:path';
 import { z } from 'zod';
 import { isLocalSurfaceId } from './local-admin.js';
+import type { SealedStore } from './sealed-store.js';
+import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
 import {
   generateUserKeypair,
   SURFACE_KINDS,
@@ -85,17 +87,17 @@ const DaemonKeyRecord = z
 export type DaemonKeyRecord = z.infer<typeof DaemonKeyRecord>;
 
 /**
- * The account record as persisted to the registry file. Includes the account
- * Ed25519 PRIVATE key — the server is the credential authority and mints every
- * surface/daemon credential with it. This key is server-internal: it is read
- * back only via `getAccountPrivateKey()` and is NEVER returned from
- * `getAccount()` (the public-safe view) nor serialised into any HTTP response.
+ * The account record as persisted to the registry file. The account's private
+ * key is in the sealed store (server-secrets.ts). `userPrivateKey` is the plain
+ * copy a build from before the sealed store wrote and still needs in order to
+ * start on this folder: it is carried through every rewrite and never read
+ * here, until `removePlainServerSecrets` takes it out.
  */
 const StoredAccountRecord = z
   .object({
     accountId: z.string().min(1),
     userPublicKey: z.string().min(1),
-    userPrivateKey: z.string().min(1),
+    userPrivateKey: z.string().min(1).optional(),
     createdAt: z.number().int(),
   })
   .strict();
@@ -188,17 +190,24 @@ export class Registry implements RevocationStoreInterface {
   /** Original `dataDir` arg from `load()` — used by other server subsystems
    * (e.g. the jobs store) that share the same data directory. */
   readonly dataDir: string;
+  private accountPrivateKey: string | null;
 
-  private constructor(path: string, dataDir: string, state: RegistryFile) {
+  private constructor(
+    path: string,
+    dataDir: string,
+    state: RegistryFile,
+    private readonly secrets: SealedStore,
+  ) {
     this.path = path;
     this.dataDir = dataDir;
     this.state = state;
+    this.accountPrivateKey = state.account ? (secrets.get(ACCOUNT_SIGNING_KEY) ?? null) : null;
   }
 
-  static load(dataDir: string): Registry {
+  static load(dataDir: string, secrets: SealedStore = openServerSecrets(dataDir)): Registry {
     const path = join(dataDir, 'registry.json');
     if (!existsSync(path)) {
-      const r = new Registry(path, dataDir, structuredClone(EMPTY));
+      const r = new Registry(path, dataDir, structuredClone(EMPTY), secrets);
       r.flush();
       return r;
     }
@@ -206,7 +215,7 @@ export class Registry implements RevocationStoreInterface {
     // The Manager's home used to be recorded here; it is the chat row's host now.
     const { managerHostId: _home, managerHandover: _handover, ...kept } = JSON.parse(raw);
     const parsed = RegistryFile.parse(kept);
-    const registry = new Registry(path, dataDir, parsed);
+    const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
     return registry;
   }
@@ -215,7 +224,7 @@ export class Registry implements RevocationStoreInterface {
   private flush(): void {
     const tmp = `${this.path}.tmp.${process.pid}.${Date.now()}`;
     // registry.json holds daemonKeys (the credential hosts authenticate
-    // with) and the account private key. Owner-only. The mode goes on the tmp
+    // with). Owner-only. The mode goes on the tmp
     // file because rename() preserves it from there.
     writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: 'utf8', mode: 0o600 });
     const fd = openSync(tmp, 'r');
@@ -243,12 +252,13 @@ export class Registry implements RevocationStoreInterface {
    * Returns null if no account has been bootstrapped yet.
    */
   getAccountPrivateKey(): string | null {
-    return this.state.account?.userPrivateKey ?? null;
+    return this.accountPrivateKey;
   }
 
   /**
    * Bootstrap the singleton account. The SERVER is the credential authority:
-   * it generates the account Ed25519 keypair itself and persists BOTH keys.
+   * it generates the account Ed25519 keypair itself; the private key goes to
+   * the sealed store before the account is recorded.
    * `accountId` is the public key. Throws `AccountConflictError` if an account
    * already exists (the route maps this to 409).
    *
@@ -265,9 +275,10 @@ export class Registry implements RevocationStoreInterface {
     const record: StoredAccountRecord = {
       accountId: keypair.publicKey,
       userPublicKey: keypair.publicKey,
-      userPrivateKey: keypair.privateKey,
       createdAt: nowMs,
     };
+    this.secrets.set(ACCOUNT_SIGNING_KEY, keypair.privateKey);
+    this.accountPrivateKey = keypair.privateKey;
     this.state.account = record;
     this.flush();
     return { accountId: record.accountId, userPublicKey: record.userPublicKey, createdAt: nowMs };

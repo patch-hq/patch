@@ -15,6 +15,28 @@ const auth = (exp: number, refresh = 'secret-refresh') =>
   JSON.stringify({
     tokens: { account_id: 'pool', access_token: token(exp), refresh_token: refresh },
   });
+it('gives hosts an MCP sign-in without what renews it', () => {
+  const secrets = structuredClone(EMPTY_SHARED_SECRETS);
+  secrets.mcpOAuth = {
+    'https://mcp.example/': {
+      authorizationServerUrl: 'https://auth.example/',
+      clientId: 'client',
+      clientSecret: 'client-secret',
+      accessToken: 'access',
+      refreshToken: 'refresh',
+      expiresAt: 1,
+    },
+  };
+  expect(hostSecrets(secrets).mcpOAuth).toEqual({
+    'https://mcp.example/': {
+      authorizationServerUrl: 'https://auth.example/',
+      clientId: 'client',
+      accessToken: 'access',
+      expiresAt: 1,
+    },
+  });
+  expect(secrets.mcpOAuth['https://mcp.example/']!.refreshToken).toBe('refresh');
+});
 it('gives hosts access credentials without either provider refresh token', () => {
   const secrets = structuredClone(EMPTY_SHARED_SECRETS);
   secrets.claude.push({

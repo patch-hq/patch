@@ -116,10 +116,10 @@ maybe(
   () => {
     // The control socket is gated as a whole (spec/02 § Control IPC): every
     // `/internal/*` call must present the host's local key as a Bearer, and
-    // the MCP child reads it from the environment the host sets for it
+    // the MCP child reads it from the file the host names in its environment
     // (production: index.ts `mintLocalKey` → buildControl({ localKey }) +
-    // mcpServer.env.PATCH_HOST_LOCAL_KEY). This harness builds the stack
-    // itself, so it must mirror both halves — without the env var the child
+    // mcpServer.env.PATCH_HOST_LOCAL_KEY_FILE). This harness builds the stack
+    // itself, so it must mirror both halves — without the file the child
     // hard-fails at startup (NO FALLBACK) and the whole patch_* toolset simply
     // does not exist in the session.
     const localKey = 'real-sdk-integration-local-key';
@@ -153,6 +153,7 @@ maybe(
     beforeAll(async () => {
       home = makeTempDir('patch-mcp-real-home-');
       socketPath = join(home, 'host.sock');
+      writeFileSync(join(home, 'local.key'), localKey, { mode: 0o600 });
       callerFolder = makeTempDir('patch-mcp-real-caller-');
       targetFolder = makeTempDir('patch-mcp-real-target-');
       spawnTargetFolder = makeTempDir('patch-mcp-real-spawned-');
@@ -197,7 +198,10 @@ maybe(
         mcpServer: {
           command: process.execPath,
           args: [mcpBin],
-          env: { PATCH_HOST_SOCKET: socketPath, PATCH_HOST_LOCAL_KEY: localKey },
+          env: {
+            PATCH_HOST_SOCKET: socketPath,
+            PATCH_HOST_LOCAL_KEY_FILE: join(home, 'local.key'),
+          },
         },
       });
       // emitWire mirrors production wiring (index.ts: `emitWire: emit`) so the

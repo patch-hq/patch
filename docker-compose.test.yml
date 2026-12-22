@@ -39,6 +39,8 @@ services:
       PATCH_DATA_DIR: /data
     volumes:
       - /tmp/patch-data:/data
+      # The keys that lock /data, apart from it (PATCH_KEY_DIR=/keys in the image).
+      - patch-keys:/keys
     entrypoint:
       - /sbin/tini
       - --
@@ -86,6 +88,8 @@ services:
         {"type":"service_account","project_id":"patch-test-fixture","private_key_id":"fixturekeyid","private_key":"-----BEGIN PRIVATE KEY-----\nMIGfixturenotrealkeymaterialaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n-----END PRIVATE KEY-----\n","client_email":"fixture@patch-test-fixture.iam.gserviceaccount.com","client_id":"000000000000000000000","token_uri":"https://oauth2.googleapis.com/token"}
     volumes:
       - /tmp/patch-data:/data
+      # The keys that lock /data, apart from it (PATCH_KEY_DIR=/keys in the image).
+      - patch-keys:/keys
     depends_on:
       seed:
         # The server loads registry.json ONCE at startup, so the account +
@@ -167,3 +171,6 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:
       - server
+
+volumes:
+  patch-keys:

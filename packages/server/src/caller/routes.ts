@@ -314,6 +314,7 @@ export const ROUTES = {
   'POST /api/addresses': ['account'],
   'DELETE /api/addresses/:id': ['account'],
   'POST /api/addresses/:id/rotate-secret': ['account'],
+  'POST /api/addresses/:id/arm-handshake': ['account'],
   'POST /api/addresses/:id/end-previous-secret': ['account'],
   'PUT /api/addresses/:id/groups': ['account'],
   'GET /api/addresses/:id/requests': ['account'],

@@ -251,6 +251,18 @@ describe('ServerQueue', () => {
     expect(q.hasWaiting('c1')).toBe(true);
   });
 
+  test('shows a held message from another chat as waiting from that chat', async () => {
+    const q = make();
+    await hostFrame(q, state('idle'));
+    online = false;
+    const source = { kind: 'chat', chatId: 'c9', title: 'Release' };
+    q.enqueue('srf-1', input('L1', { origin: 'machine', source } as never));
+    expect(injected.find((e) => e.type === 'chat.queued')).toMatchObject({
+      localId: 'L1',
+      from: { chatId: 'c9', title: 'Release' },
+    });
+  });
+
   describe('a host that is away', () => {
     const expiredWith = (): Array<[string, string, number]> => [];
 

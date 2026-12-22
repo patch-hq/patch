@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { artifactsDirOf } from '../account-data.js';
+import { loadLinkSecret } from '../artifact-links.js';
 import { registerArtifactRoutes } from '../artifacts.js';
 import { CaptureStore, registerCaptureRoutes } from '../captures.js';
 import { registerPadRoutes } from '../pads/routes.js';
@@ -9,7 +11,7 @@ import { configuredPublicUrl } from '../public-url.js';
 import type { CoreArea } from './core.js';
 
 export interface ArtifactsArea {
-  /** Where published pages live, and where signed pad links take their secret from. */
+  /** Where published pages live. */
   artifactsDir: string;
   /** Sends the pending changes on a chat's Pads; called when the user messages that chat. */
   sendPendingPads: (chatId: string) => Promise<void>;
@@ -27,11 +29,13 @@ export function buildArtifactsArea(
   settings: SharedSettingsService,
 ): ArtifactsArea {
   const { log, registry, accountDir, idGenerator, hostLink } = core;
-  const artifactsDir = process.env['PATCH_ARTIFACTS_DIR'] ?? join(accountDir, 'artifacts');
+  const artifactsDir = artifactsDirOf(accountDir);
+  const linkSecret = loadLinkSecret(core.secrets);
   registerArtifactRoutes(app, {
     logger: log.child({ component: 'artifacts' }),
     hostLink,
     artifactsDir,
+    linkSecret,
   });
   const captures = new CaptureStore(join(accountDir, 'captures'));
   registerCaptureRoutes(app, { store: captures });
@@ -44,7 +48,7 @@ export function buildArtifactsArea(
     idGenerator,
     publicUrl: configuredPublicUrl,
     padsDir: process.env['PATCH_PADS_DIR'] ?? join(accountDir, 'pads'),
-    secretDir: artifactsDir,
+    linkSecret,
   });
   registerViewRoutes(app, {
     logger: log.child({ component: 'views' }),

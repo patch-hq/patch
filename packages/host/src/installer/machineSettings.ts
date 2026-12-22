@@ -6,7 +6,8 @@
 // rewrite the service unit without it. Anything named on the re-run wins; anything not
 // named is what it already was.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import { PLAIN_HTTP_OPT_IN } from '../serverAddress.js';
 import type { JoinRelay } from './join.js';
@@ -62,7 +63,7 @@ export function readMachineSettings(patchHome: string): MachineSettings {
 }
 
 export function writeMachineSettings(patchHome: string, settings: MachineSettings): void {
-  mkdirSync(patchHome, { recursive: true });
+  privateDir(patchHome);
   writeFileSync(machineSettingsPath(patchHome), `${JSON.stringify(settings, null, 2)}\n`, {
     encoding: 'utf8',
     mode: 0o600,

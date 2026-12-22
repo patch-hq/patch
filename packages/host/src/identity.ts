@@ -13,7 +13,8 @@
 // NO FALLBACK: a malformed identity file is an error, not a reason to mint a new
 // identity — silently re-minting would register the host twice.
 
-import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import { generateUserKeypair, loadUserIdentity } from '@patch/auth';
 import { ulid } from 'ulid';
@@ -78,7 +79,7 @@ export function loadOrCreateHostIdentity(
     createdAt: (opts.now?.() ?? new Date()).toISOString(),
   };
   const path = hostIdentityPath(patchHome);
-  mkdirSync(patchHome, { recursive: true });
+  privateDir(patchHome);
   const tmp = `${path}.tmp.${process.pid}.${Date.now()}`;
   writeFileSync(tmp, `${JSON.stringify(identity, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
   renameSync(tmp, path);

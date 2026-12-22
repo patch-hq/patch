@@ -25,6 +25,8 @@ describe('GET /api/server-release/:name', () => {
       join(downloads, 'server-release', 'patch-server.tar.gz.sha256'),
       'abc  patch-server.tar.gz\n',
     );
+    writeFileSync(join(downloads, 'release.json'), '{"version":"1.2.3"}\n');
+    writeFileSync(join(downloads, 'release.json.sig'), 'SSHSIG\n');
     writeFileSync(join(downloads, 'secret.txt'), 'nope');
     process.env['PATCH_DOWNLOADS_DIR'] = downloads;
   });
@@ -59,6 +61,27 @@ describe('GET /api/server-release/:name', () => {
       });
       expect(sum.statusCode).toBe(200);
       expect(sum.body).toBe('abc  patch-server.tar.gz\n');
+    } finally {
+      await built.app.close();
+    }
+  });
+
+  it('serves the signed manifest the installer checks the tarball against, beside the tarball', async () => {
+    const built = await makeApp();
+    try {
+      const manifest = await built.app.inject({
+        method: 'GET',
+        url: '/api/server-release/release.json',
+      });
+      expect(manifest.statusCode).toBe(200);
+      expect(manifest.headers['content-type']).toContain('application/json');
+      expect(manifest.body).toBe('{"version":"1.2.3"}\n');
+      const sig = await built.app.inject({
+        method: 'GET',
+        url: '/api/server-release/release.json.sig',
+      });
+      expect(sig.statusCode).toBe(200);
+      expect(sig.body).toBe('SSHSIG\n');
     } finally {
       await built.app.close();
     }

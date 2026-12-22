@@ -1,9 +1,21 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { encrypt } from '../src/secrets-key/crypto.js';
+import { checkKeyDir } from '../src/secrets-key/key-dir.js';
 import { keychainStore, KEYCHAIN_SERVICE } from '../src/secrets-key/keychain.js';
 import { CommandFailed, KeyStoreError, type Run } from '../src/secrets-key/store.js';
 import { systemdCredsStore } from '../src/secrets-key/systemd-creds.js';
@@ -25,13 +37,21 @@ describe('the Keychain backend', () => {
   const fakeSecurity = () => {
     const items = new Map<string, string>();
     const calls: string[][] = [];
-    const run: Run = (cmd, args) => {
+    const run: Run = (cmd, argv, input) => {
       expect(cmd).toBe('security');
-      calls.push(args);
+      // A write is one command on stdin (`security -i`), each value quoted.
+      const args =
+        argv[0] === '-i'
+          ? input!
+              .trim()
+              .split(' ')
+              .map((a) => a.replace(/^"|"$/g, ''))
+          : argv;
+      calls.push(argv[0] === '-i' ? ['-i', ...args] : args);
       const account = args[args.indexOf('-a') + 1]!;
       expect(args[args.indexOf('-s') + 1]).toBe(KEYCHAIN_SERVICE);
       if (args[0] === 'add-generic-password') {
-        items.set(account, args[args.indexOf('-w') + 1]!);
+        items.set(account, Buffer.from(args[args.indexOf('-X') + 1]!, 'hex').toString('utf8'));
         return '';
       }
       const found = items.get(account);
@@ -55,6 +75,17 @@ describe('the Keychain backend', () => {
     const { run, calls } = fakeSecurity();
     keychainStore('main', run).set(KEY);
     expect(calls[0]).toContain('-U');
+  });
+
+  it('never puts the key on a command line, and says so when the Keychain did not keep it', () => {
+    const argv: string[][] = [];
+    const run: Run = (_cmd, args) => {
+      argv.push(args);
+      if (args[0] === '-i') return '';
+      throw new CommandFailed(44, 'The specified item could not be found');
+    };
+    expect(() => keychainStore('main', run).set(KEY)).toThrow(/did not keep/);
+    expect(argv.flat().join(' ')).not.toContain(KEY.toString('base64'));
   });
 
   it('says so when there is no Keychain tool', () => {
@@ -146,7 +177,12 @@ describe('the systemd credentials backend', () => {
 });
 
 describe('choosing the backend', () => {
-  const spot = { accountDir: join('/data', 'accounts', 'main'), keysDir: '/home/keys' };
+  const spot = {
+    accountDir: join('/data', 'accounts', 'main'),
+    dataDir: '/data',
+    keysDir: '/home/keys',
+    keyDir: undefined,
+  };
 
   it('uses the Keychain on a Mac and systemd credentials on Linux', () => {
     const seen: string[] = [];
@@ -163,6 +199,131 @@ describe('choosing the backend', () => {
     const store = real.platformKeyStore({ ...spot, platform: 'win32' });
     expect(() => store.get()).toThrow(/can't keep its keys safe on this kind of computer/);
     expect(() => store.set(KEY)).toThrow(/win32/);
+  });
+});
+
+describe('a machine with no key store', () => {
+  const none: Run = () => {
+    throw new CommandFailed('ENOENT', '');
+  };
+  const old: Run = () => 'systemd 255 (255.4-1ubuntu8)\n';
+  const noSession: Run = (_cmd, args) => {
+    if (args[0] === '--version') return 'systemd 257 (257.1-1)\n';
+    throw new CommandFailed(1, 'Failed to connect to bus');
+  };
+  const at = (run: Run) => ({
+    dataDir: '/data',
+    keysDir: '/home/keys',
+    keyDir: undefined,
+    platform: 'linux' as const,
+    run,
+  });
+
+  it('refuses, naming PATCH_KEY_DIR as what to provide, and never picks a folder itself', () => {
+    for (const run of [none, old, noSession]) {
+      expect(() => real.usableKeyStore(at(run))).toThrow(KeyStoreError);
+      expect(() => real.usableKeyStore(at(run))).toThrow(/set PATCH_KEY_DIR to a folder outside/);
+    }
+    expect(() =>
+      real.platformKeyStore({ ...at(old), accountDir: '/data/accounts/main' }).set(KEY),
+    ).toThrow(/set PATCH_KEY_DIR/);
+    expect(() => real.usableKeyStore({ ...at(none), platform: 'win32' })).toThrow(
+      /set PATCH_KEY_DIR/,
+    );
+  });
+
+  it('says which store a machine that has one uses', () => {
+    const creds: Run = (_cmd, args, input) =>
+      args[0] === '--version'
+        ? 'systemd 257 (257.1-1)\n'
+        : args[1] === 'encrypt'
+          ? `wrapped:${input}`
+          : input!.replace(/^wrapped:/, '');
+    expect(real.usableKeyStore(at(creds))).toBe('systemd user credentials');
+    expect(real.usableKeyStore({ ...at(none), platform: 'darwin' })).toBe('the Keychain');
+  });
+});
+
+describe('the key folder the operator names (PATCH_KEY_DIR)', () => {
+  let data: string;
+  let keys: string;
+  beforeEach(() => {
+    data = join(dir, 'data');
+    keys = join(dir, 'keys');
+    mkdirSync(data);
+    mkdirSync(keys, { mode: 0o700 });
+  });
+  const never: Run = (cmd) => {
+    throw new Error(`asked ${cmd}`);
+  };
+  const spot = (keyDir: string, platform: NodeJS.Platform = 'linux') => ({
+    accountDir: join(data, 'accounts', 'main'),
+    dataDir: data,
+    keysDir: '/home/keys',
+    keyDir,
+    platform,
+    run: never,
+  });
+
+  it('is the store when set, whatever the platform has, with each key an owner-only file', () => {
+    for (const platform of ['linux', 'darwin'] as const) {
+      const store = real.platformKeyStore(spot(keys, platform));
+      store.set(KEY);
+      expect(store.get()).toEqual(KEY);
+    }
+    expect(statSync(join(keys, 'main.key')).mode & 0o777).toBe(0o600);
+    expect(readdirSync(keys)).toEqual(['main.key']);
+    expect(real.platformKeyStore({ ...spot(keys), accountDir: join(data, 'other') }).get()).toBe(
+      undefined,
+    );
+    expect(real.usableKeyStore(spot(keys))).toContain('PATCH_KEY_DIR');
+  });
+
+  it('comes from the environment when the caller names none', () => {
+    vi.stubEnv('PATCH_KEY_DIR', keys);
+    try {
+      const { keyDir: _unset, ...fromEnv } = spot(keys);
+      real.platformKeyStore(fromEnv).set(KEY);
+      expect(existsSync(join(keys, 'main.key'))).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('is refused inside the data folder, through a link too', () => {
+    const inside = join(data, 'keys');
+    mkdirSync(inside, { mode: 0o700 });
+    expect(() => real.platformKeyStore(spot(inside))).toThrow(/inside the data folder/);
+    expect(() => real.platformKeyStore(spot(data))).toThrow(/inside the data folder/);
+    const link = join(dir, 'link');
+    symlinkSync(inside, link);
+    expect(() => real.platformKeyStore(spot(link))).toThrow(/inside the data folder/);
+    expect(() => real.usableKeyStore(spot(link))).toThrow(KeyStoreError);
+  });
+
+  it('is refused when it does not exist or is not a folder', () => {
+    expect(() => real.platformKeyStore(spot(join(dir, 'nowhere')))).toThrow(/does not exist/);
+    const file = join(dir, 'file');
+    writeFileSync(file, '');
+    expect(() => real.platformKeyStore(spot(file))).toThrow(/not a folder/);
+  });
+
+  it('is refused when others can open it', () => {
+    for (const mode of [0o750, 0o705, 0o755]) {
+      chmodSync(keys, mode);
+      expect(() => real.platformKeyStore(spot(keys))).toThrow(/others can open it \(mode 7/);
+    }
+  });
+
+  it("is refused when it is not the server user's", () => {
+    expect(() => checkKeyDir(keys, data, (process.getuid?.() ?? 0) + 1)).toThrow(
+      /not owned by the user the server runs as/,
+    );
+  });
+
+  it('refuses a file that is not a key', () => {
+    writeFileSync(join(keys, 'main.key'), 'nope');
+    expect(() => real.platformKeyStore(spot(keys)).get()).toThrow(KeyStoreError);
   });
 });
 
