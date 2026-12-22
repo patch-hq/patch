@@ -1945,3 +1945,11 @@ button:disabled {
 .pg.beside:not(.full) {
   right: 9vmin;
 }
+.cd .hd .btn.tint {
+  flex: none;
+}
+@media (orientation: portrait) {
+  .cd .hd .chip {
+    display: none;
+  }
+}
