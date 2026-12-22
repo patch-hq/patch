@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { type JSX } from 'react';
 import { Check } from 'lucide-react';
 import { formatGoalDuration, goalOrdinal, type SystemLineOf } from '@patch/wire';
 import { describeLine, type LineFormat } from '@patch/wire/rows';
@@ -37,7 +37,7 @@ function Complete({ line, all }: { line: SystemLineOf<'goal'>; all: boolean }): 
   );
 }
 
-export function GoalLine({ line, chatId, format }: GoalLineProps): JSX.Element {
+export function GoalLine({ line, format }: GoalLineProps): JSX.Element {
   if (line.kind === 'started') {
     return (
       <div className="goal-start" data-testid="goal-start">
