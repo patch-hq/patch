@@ -321,10 +321,9 @@ export class EnvelopeHandler {
         const isError = r.isError === true;
         run.toolsInFlight.delete(r.callId);
         const ownTurn = run.policy.settlesChat;
-        if (ownTurn) {
-          host.hostFacts.emit(chatId);
-          host.agentChanges.toolFinished(chatId, r.callId);
-        }
+        // Whichever run started the call finishes it; one that never started it finds nothing.
+        host.agentChanges.toolFinished(chatId, r.callId);
+        if (ownTurn) host.hostFacts.emit(chatId);
         run.events.emit({
           type: 'chat.tool_result',
           chatId,

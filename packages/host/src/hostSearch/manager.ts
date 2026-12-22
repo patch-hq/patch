@@ -154,8 +154,8 @@ export class HostSearchManager {
     if (existing?.root === event.root) return existing;
     this.dropSession(id);
     let kill = (): void => {};
-    const index = listFiles(event.root, (k) => (kill = k)).then((paths) =>
-      buildIndex(event.root, paths),
+    const index = listFiles(event.root, (k) => (kill = k)).then((listing) =>
+      buildIndex(event.root, listing),
     );
     // A failed listing is not kept: the next keystroke lists again.
     index.catch(() => {

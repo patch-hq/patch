@@ -134,3 +134,23 @@ describe('AgentChanges', () => {
     expect(c.list()).toHaveLength(1);
   });
 });
+
+describe('AgentChanges.runEnded', () => {
+  it('closes the calls a run never got a result for, for that chat only', () => {
+    const c = make();
+    c.toolStarted('c1', 'Edit', 'k1', { file_path: '/work/proj/a.ts' });
+    c.toolStarted('c1', 'Write', 'k2', { file_path: '/work/proj/b.ts' });
+    c.toolStarted('c2', 'Edit', 'k3', { file_path: '/other/c.ts' });
+    events.length = 0;
+    c.runEnded('c1');
+    expect(events.map((e) => e.type === 'patch.host_file_activity' && [e.path, e.state])).toEqual([
+      ['/work/proj/a.ts', 'done'],
+      ['/work/proj/b.ts', 'done'],
+    ]);
+    c.toolFinished('c2', 'k3');
+    expect(c.list().find((x) => x.path === '/other/c.ts')?.state).toBe('done');
+    events.length = 0;
+    c.runEnded('c1');
+    expect(events).toEqual([]);
+  });
+});
