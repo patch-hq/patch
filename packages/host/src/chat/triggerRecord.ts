@@ -1,4 +1,4 @@
-import { triggerLineOf, userTurnLine, type TriggerFacts } from '@patch/wire/rows';
+import { panelOf, triggerLineOf, userTurnLine, type TriggerFacts } from '@patch/wire/rows';
 import type { ChatMessageEvent, JobSource, TurnOrigin } from '@patch/wire';
 
 /** What a turn says about who started it, from the request that began it or the ledger entry that carried it. */
@@ -12,7 +12,10 @@ export interface TurnTrigger extends TriggerFacts {
 export function triggerRecord(
   t: TurnTrigger,
   content: string,
-): Pick<ChatMessageEvent, 'origin' | 'jobTrigger' | 'hookTrigger' | 'goalTrigger' | 'line'> {
+): Pick<
+  ChatMessageEvent,
+  'origin' | 'jobTrigger' | 'hookTrigger' | 'goalTrigger' | 'line' | 'from' | 'panel'
+> {
   const line = triggerLineOf(t, content) ?? userTurnLine({ content, ...t });
   return {
     ...(t.jobTrigger ? { jobTrigger: true as const } : {}),
@@ -20,5 +23,7 @@ export function triggerRecord(
     ...(t.goalTrigger ? { goalTrigger: t.goalTrigger } : {}),
     ...(t.origin === 'machine' ? { origin: t.origin } : {}),
     ...(line ? { line } : {}),
+    ...(t.from ? { from: t.from } : {}),
+    ...(t.panel ? { panel: panelOf(t.panel) } : {}),
   };
 }

@@ -1,3 +1,4 @@
+import { unmarked } from '@patch/wire';
 import type { SdkEnvelope } from '../sdkBackend.js';
 import type { ChatPart } from '../chat/context.js';
 import type { TurnRun } from '../chat/turnRun.js';
@@ -106,7 +107,7 @@ export function settleChat(host: SettleHost, run: TurnRun): boolean {
   host.chatState.setActivity(chatId, 'idle');
   if (policy.broadcast) host.emitState(chatId);
   // A first title that failed every attempt cleared its guard; the settled turn is the next chance.
-  host.titles.generate(chatId, run.prompt);
+  host.titles.generate(chatId, unmarked(run.prompt, run.req.job?.mark));
   // Only once settled idle: the next todo and the response hooks each start more work.
   host.todos.advance(chatId);
   if (host.opts.checkAgentResponseHooks === true) host.agentHooks.check(chatId);

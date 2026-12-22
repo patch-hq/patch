@@ -1,4 +1,11 @@
-import type { GoalTriggerKind, JobSource, NativeRef, TurnOrigin } from '@patch/wire';
+import type {
+  ChatSender,
+  GoalTriggerKind,
+  JobSource,
+  NativeRef,
+  PanelSource,
+  TurnOrigin,
+} from '@patch/wire';
 import type { ChatStateMap } from '../chatState.js';
 import type { TurnPolicy } from './turnRun.js';
 
@@ -45,6 +52,8 @@ export interface TurnRequest {
   drawnSeq?: number;
   jobTrigger?: boolean;
   job?: JobSource;
+  from?: ChatSender;
+  panel?: PanelSource;
   hookTrigger?: HookTriggerInfo;
   goalTrigger?: GoalTriggerInfo;
   /** The track it runs on; absent is the chat's main track. */

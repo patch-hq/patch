@@ -164,7 +164,7 @@ function McpAppFrame({
           }
         },
         sendMessage: (text) => {
-          void sendMessage(chatId, text, []);
+          void sendMessage(chatId, text, [], { fromApp: { server, tool } });
         },
         openLink: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
         resize: (h) => setHeight(Math.min(MAX_HEIGHT, h)),

@@ -2,7 +2,7 @@ import { isHostAway } from '../chat-status-label.js';
 import { isTransientChatError, type WireEvent } from '../events.js';
 import { isTurnFailureCode } from '../turn-failure.js';
 import { isLogged, isTurnStart, type Entry, type HeldEntry } from './entry.js';
-import { lineOf } from './lineOf.js';
+import { lineOf, sentFrom } from './lineOf.js';
 import { userTurnLine } from './turnLine.js';
 import {
   get,
@@ -58,6 +58,8 @@ function messageFields(e: Of<'chat.message'>, spoken: boolean): Partial<Entry> {
     attachments: e.attachments?.length ? e.attachments : undefined,
     messageAt: e.createdAt,
     line: lineOf(e) ?? undefined,
+    from: sentFrom(e) ?? undefined,
+    panel: e.panel,
     branchSendBack: e.branchSendBack,
     voiceHandoff: e.role === 'user' && isVoiceHandoff(e.content),
     voice: spoken,
@@ -406,6 +408,7 @@ function onQueued(w: Work, e: Of<'chat.queued'>): void {
       queued: true,
       ...stated({
         line: userTurnLine({ content: e.message }) ?? undefined,
+        from: e.from && { ...e.from, message: e.message },
       }),
       ...flags,
     });

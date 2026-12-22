@@ -9,7 +9,13 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeFileAtomicSync } from '../atomicWrite.js';
-import { CONTINUE_TEXT, type AttachmentRef, type JobSource } from '@patch/wire';
+import {
+  CONTINUE_TEXT,
+  type AttachmentRef,
+  type ChatSender,
+  type JobSource,
+  type PanelSource,
+} from '@patch/wire';
 import type { SessionMessage } from '../providers/session.js';
 
 export type EntryState = 'accepted' | 'handed' | 'started' | 'completed' | 'cancelled';
@@ -27,6 +33,8 @@ export interface TurnMeta {
   origin?: 'machine';
   jobTrigger?: boolean;
   job?: JobSource;
+  from?: ChatSender;
+  panel?: PanelSource;
   hookTrigger?: { hooks: Array<{ hookId: string; hookName: string }> };
   goalTrigger?: { kind?: string; reason: string };
   /** The bubble in the record this message folds back onto. */

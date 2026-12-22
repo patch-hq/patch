@@ -34,6 +34,12 @@ const STATUS: Record<WebhookServiceError['code'], number> = {
   conflict: 409,
 };
 
+/**
+ * The surfaces only a person drives. A terminal's credential is the one an
+ * agent's CLI calls with, so it is not one of them.
+ */
+const PERSONS_APP: ReadonlySet<string> = new Set(['web', 'desktop', 'mobile', 'screen']);
+
 /** The service's refusals as the status they mean; anything else is a bug and is thrown. */
 function send(reply: FastifyReply, run: () => unknown): unknown {
   try {
@@ -101,6 +107,20 @@ export function registerWebhookManagementRoutes(
     authed<Id>(registry, async (req, reply) =>
       send(reply, () => service.endPreviousSecret(req.params.id)),
     ),
+  );
+  app.post(
+    '/api/addresses/:id/arm-handshake',
+    rl,
+    authed<Id>(registry, async (req, reply, auth) => {
+      if (!PERSONS_APP.has(auth.surfaceKind)) {
+        return reply.code(403).send({
+          error: 'needs_person',
+          message:
+            'POST /api/addresses/:id/arm-handshake needs a person in the app: a terminal, a host or an agent cannot do this',
+        });
+      }
+      return send(reply, () => service.armHandshake(req.params.id));
+    }),
   );
   app.put(
     '/api/addresses/:id/groups',

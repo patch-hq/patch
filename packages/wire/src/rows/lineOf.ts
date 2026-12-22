@@ -1,3 +1,4 @@
+import { parseChatSend, type ChatSend } from '../chat-send.js';
 import type { ChatMessageEvent } from '../events.js';
 import type { SystemLine } from '../line.js';
 
@@ -7,6 +8,14 @@ import type { SystemLine } from '../line.js';
  */
 export function lineOf(e: ChatMessageEvent): SystemLine | null {
   return e.line ?? null;
+}
+
+/** The chat that sent a message and what it said, or null when no chat did. */
+export function sentFrom(e: ChatMessageEvent): ChatSend | null {
+  if (e.from !== undefined) return { ...e.from, message: e.content };
+  // A record from before `from`: the sending host's tag, on what only a machine could have sent.
+  const old = e.role === 'user' && e.origin === 'machine' && e.line === undefined;
+  return old ? parseChatSend(e.content) : null;
 }
 
 /**

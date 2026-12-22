@@ -55,11 +55,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FireDir } from './fire-dir.js';
-import { cappedEvent } from './webhook/source.js';
 import { HostOutbox, type HostOutageInfo } from './host-outbox.js';
 
 export type { HostOutageInfo };
-import Mustache from 'mustache';
 import { monotonicFactory } from 'ulid';
 import type { Logger } from 'pino';
 import type {
@@ -69,7 +67,6 @@ import type {
   JobExecResultEvent,
   WireEvent,
 } from '@patch/wire';
-import type { ChatInputSource } from '@patch/wire';
 import {
   ensureChatId,
   ensureChatKeySlug,
@@ -79,7 +76,6 @@ import {
   jobAutonomyPrompt,
   parseScriptChatId,
   SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
-  scriptVerdictLine,
 } from '@patch/wire/jobs';
 import type { JobGate } from '@patch/wire/jobs';
 import type { HostLink } from '../host-link.js';
@@ -88,12 +84,14 @@ import { evaluateFilter, filterContext } from './filter.js';
 import { jobFires, type Job, type JobAction, type JobsInterface } from './types.js';
 import { turnPhase, type TurnPhase } from '../chat-status.js';
 import { defaultPromptText, type PromptText } from '../prompt-text.js';
-
-// Escaping is off for every render here, passed PER RENDER: nothing rendered is
-// HTML (a prompt is a user turn in a chat, a key is a chat-key slug). Assigning
-// `Mustache.escape` on the shared module would silently change escaping for any
-// other consumer of `mustache` in the server.
-const NO_ESCAPE = { escape: (s: string): string => s };
+import {
+  fireView,
+  jobSource,
+  renderKey,
+  renderPrompt,
+  webhookMark,
+  type GatePassed,
+} from './fire-prompt.js';
 
 const DEFAULT_PENDING_CAP_PER_JOB = 100;
 /**
@@ -399,80 +397,6 @@ function gateFaultMessage(exitCode: number | null, hostError: string | undefined
   }
   if (hostError !== undefined) return hostError;
   return `gate exited ${exitCode === null ? 'without a code' : String(exitCode)}`;
-}
-
-/**
- * What a PASSING gate hands to the fire it let through (spec/08 § Gate).
- *
- * Two different readers, which is why it is two fields. `gateOutput` is both
- * streams, tailed, and it is what the run row shows a human. `gateStdout` is
- * the half the ACTION may read.
- */
-interface GatePassed {
-  gateOutput: string;
-  gateStdout: string;
-}
-
-/**
- * The view a fire's templates render against: the trigger envelope, plus what
- * this fire's gate said if it had one.
- *
- * Every trigger wraps its own payload as `{ payload }` before dispatching
- * (`cron.ts`, `webhook/ingress.ts`), which is why prompts say
- * `{{payload.…}}`. A gate's words arrive alongside it, not inside it — the
- * payload is what the world sent, the gate is what this host made of it:
- *
- *   {{gate.stdout}}   everything the gate printed, trimmed
- *   {{gate.verdict}}  its last line — the verdict, by the same convention the
- *                     run row's headline already uses (`scriptVerdictLine`)
- *
- * A gate's stdout was, before this, written only on the run row, where nothing
- * but a person ever reads it. But the gate is the half of the job that has
- * already done the looking — which photos landed, which basket crossed its
- * threshold, whether this is the 21:00 audit — so handing it forward is what
- * stops the model paying to discover, expensively, what a shell script
- * established a second ago.
- *
- * STDOUT ONLY, never stderr. The gate contract is that stdout is what the gate
- * MEANT to say and stderr is where its accidents land; a python traceback read
- * as a briefing is how a broken gate becomes a confidently wrong agent.
- *
- * The envelope is always an object, so the type guard is not a fallback for a
- * shape this is legitimately handed — it is there so a hand-built payload
- * cannot throw inside a fire whose gate has already approved it.
- */
-/**
- * Where a job's fire came from, as typed facts: the host frames the agent's text and draws the
- * row from them, so the message carries only what the job wrote. A webhook trigger's request
- * rides along when the action has a prompt for it to follow, unless the job opted out (spec/08 §
- * Action).
- */
-function jobSource(
-  job: Job,
-  view: unknown,
-  autonomy: string,
-): Extract<ChatInputSource, { kind: 'job' }> {
-  const { action } = job;
-  const withEvent =
-    job.trigger.type === 'webhook' &&
-    action.type !== 'script' &&
-    action.includePayload !== false &&
-    action.prompt !== undefined &&
-    action.prompt.length > 0;
-  return {
-    kind: 'job',
-    jobId: job.id,
-    name: job.name,
-    autonomy,
-    ...(withEvent ? { event: cappedEvent(view) } : {}),
-  };
-}
-
-function renderView(payload: unknown, gated: GatePassed | undefined): unknown {
-  if (gated === undefined) return payload;
-  const stdout = gated.gateStdout.trim();
-  const envelope = typeof payload === 'object' && payload !== null ? payload : {};
-  return { ...envelope, gate: { stdout, verdict: scriptVerdictLine(stdout) ?? '' } };
 }
 
 /**
@@ -1908,29 +1832,6 @@ export class JobDispatcher {
     return { status: 'rejected', id: fireId };
   }
 
-  /** Render an action's first user-turn with mustache substitution: only what the job wrote, with no framing. */
-  static renderPrompt(action: JobAction, payload: unknown, gated?: GatePassed): string | undefined {
-    // A `script` action delivers no user turn — there is no chat (spec/08 §
-    // Action). Nothing to render.
-    if (action.type === 'script') return undefined;
-    const hasSkill = action.skill !== undefined && action.skill.length > 0;
-    const hasPrompt = action.prompt !== undefined && action.prompt.length > 0;
-    const view = renderView(payload, gated);
-    const renderedPrompt = hasPrompt
-      ? Mustache.render(action.prompt as string, view, {}, NO_ESCAPE)
-      : undefined;
-    if (hasSkill) {
-      // Skill + prompt → invoke the skill with the user's prompt as its body.
-      // Skill alone → the trigger payload as JSON is the skill's input
-      // (spec/08 ## Action) — and a gated job's includes what its gate said,
-      // so a skill-only job inherits the gate's findings without anyone
-      // writing a template for them.
-      const body = renderedPrompt ?? JSON.stringify(view, null, 2);
-      return `/${action.skill}\n\n${body}`;
-    }
-    return renderedPrompt;
-  }
-
   /**
    * Dispatch one fire and OWN its run entry: nothing is written here except
    * `buffered` (the host is down, the fire is queued against it —
@@ -1984,7 +1885,7 @@ export class JobDispatcher {
     gated: GatePassed | undefined,
   ): string | null | undefined {
     if (key === undefined) return undefined;
-    return ensureChatKeySlug(Mustache.render(key, renderView(payload, gated), {}, NO_ESCAPE));
+    return ensureChatKeySlug(renderKey(key, fireView(payload, gated)));
   }
 
   // -------------------------------------------------------------------------
@@ -2131,7 +2032,7 @@ export class JobDispatcher {
       // The gate is spent; from here the fire is an ordinary one and takes the
       // slot, the queue and the buffering it always did. The gate's own words go
       // on the row the ACTION writes, so one fire is still one row — and into
-      // the action's prompt as `{{gate.stdout}}` (`renderView`), so the work the
+      // the action's prompt as `{{gate.stdout}}` (`fireView`), so the work the
       // gate already did is not work the model has to repeat.
       void this.fire(job, payload, trigger, { gateOutput: output, gateStdout: stdout }).catch(
         (err) =>
@@ -2171,12 +2072,10 @@ export class JobDispatcher {
   ): DispatchResult {
     const action = job.action;
     const fireId = this.idGenerator();
-    const rendered = JobDispatcher.renderPrompt(action, payload, gated) ?? '';
-    const source = jobSource(
-      job,
-      renderView(payload, gated),
-      jobAutonomyPrompt(job, this.autonomyPrompt()),
-    );
+    const view = fireView(payload, gated);
+    const mark = webhookMark(job);
+    const rendered = renderPrompt(action, view, mark) ?? '';
+    const source = jobSource(job, view, jobAutonomyPrompt(job, this.autonomyPrompt()), mark);
     // Every fire carries the same localId across its event and its run waiter.
     const localId = `job-${job.id}-${fireId}`;
 
@@ -2187,9 +2086,7 @@ export class JobDispatcher {
     const limit = queueing?.mode === 'queue' ? (queueing.concurrency ?? 1) : job.concurrency;
     let scope: string | undefined;
     if (queueing?.mode === 'queue' && queueing.key !== undefined) {
-      const slug = ensureChatKeySlug(
-        Mustache.render(queueing.key, renderView(payload, gated), {}, NO_ESCAPE),
-      );
+      const slug = ensureChatKeySlug(renderKey(queueing.key, view));
       if (slug === null) {
         // NO FALLBACK: collapsing onto the job-wide queue would serialise
         // unrelated subjects behind each other, which is what the key is for.
@@ -2229,7 +2126,7 @@ export class JobDispatcher {
         timeoutMs: action.timeoutMs ?? SCRIPT_ACTION_DEFAULT_TIMEOUT_MS,
         // What fired it, with the gate's words if a gate passed it — the view
         // a prompt would render against (spec/08 § The command gets the trigger event).
-        payload: renderView(payload, gated),
+        payload: view,
       };
     } else if (action.type === 'spawn') {
       const chatId = this.idGenerator();
@@ -2282,7 +2179,7 @@ export class JobDispatcher {
       let keySlug: string | undefined;
       if (action.key !== undefined) {
         // The same view the prompt renders against, so a gated `continue` can
-        // name its subject from what the gate found (`renderView`) rather than
+        // name its subject from what the gate found (`fireView`) rather than
         // only from what the trigger happened to carry.
         const slug = this.keySlugOf(action.key, payload, gated);
         if (slug === null || slug === undefined) {
