@@ -271,6 +271,20 @@ describe('host restart statuses', () => {
     back.ws.close();
   });
 
+  it('a restart announced over a link that never drops stops reading Host restarting when the window ends', async () => {
+    const s = await surface();
+    const h = await host();
+    await s.log.until(() => s.log.has('host.online'), 'host.online');
+    spawn(h.ws, 'quiet');
+    await new Promise((r) => setTimeout(r, 50));
+    h.ws.send(encode({ type: 'host.restarting', hostId: 'daemon-1', reason: 'update' }));
+    await s.log.until(() => s.log.statuses('quiet').includes('host_restarting'), 'restarting');
+    // The host never went: once the window ends the chat reads its own status, not offline.
+    await s.log.until(() => s.log.statuses('quiet').at(-1) === 'idle', 'idle again', 3000);
+    expect(s.log.statuses('quiet')).not.toContain('host_offline');
+    h.ws.close();
+  });
+
   it('an unannounced drop takes idle chats to Host offline too', async () => {
     const s = await surface();
     const h = await host();

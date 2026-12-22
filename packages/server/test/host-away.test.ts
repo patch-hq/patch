@@ -17,6 +17,7 @@ describe('HostAway', () => {
   let away: Array<[string, HostAwayKind]>;
   let announced: Array<[string, string, string | undefined]>;
   let lost: string[];
+  let back: string[];
   let clock: number;
   const make = (hostIds: string[] = []) =>
     new HostAway({
@@ -27,6 +28,7 @@ describe('HostAway', () => {
       announce: (h, s, reason) => announced.push([h, s, reason]),
       lost: (h) => lost.push(h),
       away: (h, k) => away.push([h, k]),
+      back: (h) => back.push(h),
     });
 
   beforeEach(() => {
@@ -35,6 +37,7 @@ describe('HostAway', () => {
     away = [];
     announced = [];
     lost = [];
+    back = [];
     clock = 1_000;
   });
   afterEach(() => vi.useRealTimers());
@@ -199,5 +202,31 @@ describe('HostAway', () => {
     up.add('h1');
     a.linkChanged('h1', 'online');
     expect(a.takeReturn('h1')).toEqual({ from: 1_000, to: 400_000 });
+  });
+
+  it('a restart announced over a link that never drops ends with the window, and the chats are told', () => {
+    const a = make();
+    a.announceRestart('h1', 'update');
+    expect(a.awayOf('h1')?.kind).toBe('restarting');
+    vi.advanceTimersByTime(120_000);
+    expect(a.awayOf('h1')).toBeNull();
+    expect(back).toEqual(['h1']);
+    expect(announced).toEqual([]);
+  });
+
+  it('a host that returns after being away tells its chats it is back; a blip that never was away does not', () => {
+    const a = make();
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    expect(back).toEqual([]);
+    a.announceRestart('h1', 'restart');
+    up.delete('h1');
+    a.linkChanged('h1', 'offline');
+    up.add('h1');
+    a.linkChanged('h1', 'online');
+    expect(a.awayOf('h1')).toBeNull();
+    expect(back).toEqual(['h1']);
   });
 });

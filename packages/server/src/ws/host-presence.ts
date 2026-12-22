@@ -77,6 +77,12 @@ export class HostPresence {
         void this.markChatsAway(hostId, kind, this.awayNow(hostId)).catch((err) =>
           deps.logger.error({ err, hostId }, 'host presence: could not mark the host chats away'),
         ),
+      back: (hostId) =>
+        void deps.chatState
+          .hostAwayChanged(hostId, null)
+          .catch((err) =>
+            deps.logger.error({ err, hostId }, 'host presence: could not mark the host chats back'),
+          ),
     });
   }
 

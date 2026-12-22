@@ -60,6 +60,8 @@ export interface HostAwayDeps {
   lost: (hostId: string) => void;
   /** The host's chats are away. Called again when a restart turns into offline. */
   away: (hostId: string, kind: HostAwayKind) => void;
+  /** The host is no longer away: its chats read their own status again. */
+  back: (hostId: string) => void;
 }
 
 /** The span a host was offline, once it is back. */
@@ -126,6 +128,7 @@ export class HostAway {
       }
       // A drop that came back inside the grace was never announced.
       if (!pending) this.deps.announce(hostId, 'online');
+      if (was) this.deps.back(hostId);
       return;
     }
     if (this.graceMs <= 0 || immediate) {
@@ -166,7 +169,11 @@ export class HostAway {
     this.clearWindow(hostId);
     const timer = setTimeout(() => {
       this.windowTimers.delete(hostId);
-      if (this.deps.isLinkUp(hostId)) return;
+      // A restart announced over a link that never dropped: the host did not go, so it is not away.
+      if (this.deps.isLinkUp(hostId)) {
+        if (this.away.delete(hostId)) this.deps.back(hostId);
+        return;
+      }
       const reason = this.away.get(hostId)?.reason;
       this.deps.announce(hostId, 'offline', reason && NOT_BACK[reason]);
       this.markOffline(hostId);
