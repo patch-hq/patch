@@ -32,6 +32,12 @@ export const ScreenCallReport = z.object({
 export type ScreenCallReport = z.infer<typeof ScreenCallReport>;
 export type ScreenCall = NonNullable<ScreenCallReport['call']>;
 
+/** Day and night on a display (spec/16 § Screens): dark from 19:00 to 07:00 by its own clock. */
+export function displaySchemeAt(now: Date): 'light' | 'dark' {
+  const h = now.getHours();
+  return h >= 19 || h < 7 ? 'dark' : 'light';
+}
+
 /** App → page: a press on the call notification's buttons. */
 export const SCREEN_CALL_ACTIONS = ['stop', 'mute', 'mode', 'resume', 'pause'] as const;
 export type ScreenCallAction = (typeof SCREEN_CALL_ACTIONS)[number];

@@ -87,8 +87,6 @@ button {
 }
 .lbl {
   font-size: 2.4vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
 }
@@ -209,8 +207,6 @@ button {
 }
 .edge .v {
   writing-mode: vertical-rl;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   font-size: 2.4vmin;
   font-weight: 600;
 }
@@ -259,8 +255,6 @@ button {
 }
 .gc .k {
   font-size: 2.3vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
 }
@@ -366,8 +360,6 @@ button {
 }
 .i-c .pill b {
   font-size: 2.1vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
 }
@@ -429,8 +421,6 @@ button {
 }
 .turn .s {
   font-size: 2.3vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin-bottom: 0.8vmin;
@@ -651,8 +641,6 @@ button {
 }
 .grp {
   font-size: 2.4vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin: 1.6vmin 0 -0.4vmin 1vmin;
@@ -766,8 +754,6 @@ button {
 }
 .m .s {
   font-size: 2.3vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin-bottom: 0.8vmin;
@@ -826,8 +812,6 @@ button {
   font-size: 2.7vmin;
   color: var(--voice);
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 .dict .tp .num {
   margin-left: auto;
@@ -1023,8 +1007,6 @@ button {
 }
 .rec h3 {
   font-size: 2.4vmin;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--ink-faint);
   font-weight: 600;
   margin-bottom: 2.4vmin;
@@ -1243,8 +1225,6 @@ button {
 }
 .al .l {
   font-size: 3.4vmin;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
   opacity: 0.8;
   font-weight: 600;
 }
@@ -1951,5 +1931,149 @@ button:disabled {
 @media (orientation: portrait) {
   .cd .hd .chip {
     display: none;
+  }
+}
+
+/* labels are sentence case, large enough to read across a kitchen */
+.edge .v,
+.grp,
+.turn .s,
+.dict .tp {
+  font-size: 3vmin;
+}
+.grp {
+  color: var(--ink-3);
+  margin: 1.6vmin 0 0 1vmin;
+}
+.min-row {
+  padding: 2.6vmin 4vmin;
+  font-size: 3.6vmin;
+}
+.min-row + .min-row {
+  border-top: 1.5px solid var(--line-soft);
+}
+/* an open page's tab is paper, so only timers are solid green */
+.tab {
+  border: 2px solid transparent;
+}
+.tab.on {
+  background: var(--bg-elevated);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.tab.on .x {
+  background: var(--bg-soft);
+}
+.hd .btn.page {
+  max-width: 42vmin;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  flex: none;
+}
+.barred .tabs,
+.barred .hd {
+  padding-top: 2.4vmin;
+}
+.pg {
+  top: 16vmin;
+}
+.barred .pg {
+  top: 26vmin;
+}
+.lst2 {
+  top: 15vmin;
+}
+.barred .lst2 {
+  top: 12.4vmin;
+}
+/* the clock with timers under it */
+.i-a .bar-t {
+  height: auto;
+  max-width: 100%;
+  padding: 0 12vmin;
+  margin-top: 5vmin;
+  flex-wrap: wrap;
+  justify-content: center;
+  overflow: visible;
+}
+.i-a .bar-t .tchip {
+  height: 11vmin;
+}
+.i-a.busy .time {
+  font-size: min(26vmin, 28vw);
+}
+.i-a.busy .gl {
+  margin-top: 4vmin;
+}
+/* above Latest the thread fades out, so the button never sits on words */
+.thread.up .msgs {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 4vmin,
+    #000 calc(100% - 18vmin),
+    transparent calc(100% - 11vmin)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 4vmin,
+    #000 calc(100% - 18vmin),
+    transparent calc(100% - 11vmin)
+  );
+}
+/* the alarm: a bell in the rings, the name under it */
+.al-c {
+  gap: 4vmin;
+}
+.al-c .pulse {
+  width: 22vmin;
+  margin-bottom: 3vmin;
+}
+.al-c .pulse svg {
+  width: 13vmin;
+  fill: none;
+  stroke: var(--waiting);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.al-c > .w {
+  font-size: min(16vmin, 13vw);
+  max-width: 92vw;
+}
+.al .l {
+  color: var(--ink-3);
+  opacity: 1;
+  font-size: 4vmin;
+  margin-bottom: 2vmin;
+}
+@media (orientation: portrait) {
+  /* the timers share the width, so none starts off the edge until there are too many to read */
+  .bar-host .tchip {
+    flex: 1 1 0;
+    min-width: 21vmin;
+    max-width: 44vmin;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0;
+    padding: 0 2vmin;
+    border-radius: 3.4vmin;
+  }
+  .bar-host .tchip.call {
+    flex-direction: row;
+    gap: 1.4vmin;
+  }
+  .bar-host .tchip .n {
+    font-size: 2.6vmin;
+    max-width: 100%;
+  }
+  .bar-host .tchip .tm {
+    font-size: 4.6vmin;
+    line-height: 1.1;
+  }
+  .i-a .bar-t {
+    padding: 0 6vmin;
   }
 }

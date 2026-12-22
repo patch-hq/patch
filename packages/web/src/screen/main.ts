@@ -37,6 +37,7 @@ import {
   idleView,
   pageView,
   timerView,
+  type BarProps,
   type ChatFoot,
   type ChatProps,
   type ChatView,
@@ -638,6 +639,30 @@ function timerChoice(t: ScreenTimer, count: number, back?: () => void): Choice {
   };
 }
 
+/** The chat being talked to, by a call or a one-way call. */
+function talkingTo(): string | null {
+  return useVoiceStore.getState().call?.chatId ?? oneWay?.chatId ?? null;
+}
+
+/** The timers, soonest first, and the call under way on a chat that is not showing. */
+function barProps(): BarProps {
+  const talking = talkingTo();
+  const here = state.nav.at === 'chat' ? state.nav.chatId : null;
+  const away = talking !== null && talking !== here ? talking : null;
+  return {
+    timers: [...state.timers].sort((a, b) => a.endsAt - b.endsAt),
+    skewMs: state.skewMs,
+    call: away === null ? null : 'On a call',
+    open: (id) => {
+      state.timer = id;
+      render();
+    },
+    toCall: () => {
+      if (away !== null) go({ at: 'chat', chatId: away });
+    },
+  };
+}
+
 function choose(now: number): Choice {
   const timers = chooseView(state.pages, state.active, state.timers);
   const clock = (n: number) => clockText(new Date(n));
@@ -646,6 +671,7 @@ function choose(now: number): Choice {
   const count = activeCount(chats);
   const voice = useVoiceStore.getState();
   const theme = document.documentElement.dataset['theme'];
+  const callPatch = talkingTo() === null ? () => call(MANAGER_CHAT) : null;
 
   if (timers.kind === 'alarm') {
     const t = timers.timer;
@@ -701,14 +727,20 @@ function choose(now: number): Choice {
 
   if (interactive && state.nav.at === 'chats') {
     return {
-      signature: JSON.stringify(['chats', chats, Math.floor(now / 60_000), theme]),
+      signature: JSON.stringify([
+        'chats',
+        chats,
+        Math.floor(now / 60_000),
+        theme,
+        callPatch === null,
+      ]),
       build: () =>
         chatsView({
           chats,
           now,
           home: () => go({ at: 'home' }),
           homeName: pageName() ?? 'Clock',
-          callPatch: () => call(MANAGER_CHAT),
+          callPatch,
           open: (chatId) => go({ at: 'chat', chatId }),
         }),
     };
@@ -739,6 +771,7 @@ function choose(now: number): Choice {
         state.cards,
         count,
         theme,
+        callPatch === null,
       ]),
       build: () =>
         pageView({
@@ -753,7 +786,7 @@ function choose(now: number): Choice {
           },
           dismissPage,
           dismissCard,
-          callPatch: () => call(MANAGER_CHAT),
+          callPatch,
           openChats,
         }),
     };
@@ -761,13 +794,23 @@ function choose(now: number): Choice {
 
   if (timers.kind === 'one-timer') return timerChoice(timers.timer, count);
 
+  const onClock = barProps();
   return {
-    signature: JSON.stringify(['idle', state.cards, count, theme]),
+    signature: JSON.stringify([
+      'idle',
+      state.cards,
+      count,
+      theme,
+      onClock.timers,
+      onClock.call,
+      state.skewMs,
+    ]),
     build: () =>
       idleView({
         cards: state.cards,
         interactive,
         count,
+        bar: onClock,
         clock,
         dismissCard,
         callPatch: () => call(MANAGER_CHAT),
@@ -778,26 +821,12 @@ function choose(now: number): Choice {
 
 /** The bar, or nothing when there is nothing for it to hold. */
 function syncBar(on: boolean, now: number): void {
-  const timers = on ? [...state.timers].sort((a, b) => a.endsAt - b.endsAt) : [];
-  const talking = useVoiceStore.getState().call?.chatId ?? oneWay?.chatId ?? null;
-  const here = state.nav.at === 'chat' ? state.nav.chatId : null;
-  const away = on && talking !== null && talking !== here ? talking : null;
-  const has = timers.length > 0 || away !== null;
+  const p = barProps();
+  const has = on && (p.timers.length > 0 || p.call !== null);
   document.body.classList.toggle('barred', has);
-  const signature = JSON.stringify([has, timers, away]);
+  const signature = JSON.stringify([has, p.timers, p.call]);
   if (bar?.signature !== signature) {
-    const view = barView({
-      timers,
-      skewMs: state.skewMs,
-      call: away === null ? null : 'On a call',
-      open: (id) => {
-        state.timer = id;
-        render();
-      },
-      toCall: () => {
-        if (away !== null) go({ at: 'chat', chatId: away });
-      },
-    });
+    const view = barView(p);
     barEl.replaceChildren(...(has ? [view.root] : []));
     bar = { signature, view };
   }
@@ -825,13 +854,12 @@ function render(): void {
   boxEl.classList.toggle('beside', interactive);
   dismissFull.hidden = !(onPage && page?.fullscreen);
   syncPages(page);
-  // Timers sit in the bar over everything but the clock, the alarm, one timer filling the
-  // screen, and a full-screen page, which has nothing over it but bubbles.
+  // Timers sit in the bar over everything but the clock (which draws them itself), the alarm,
+  // one timer filling the screen, and a full-screen page, which has nothing over it but bubbles.
   const full = onPage && page?.fullscreen === true;
   const barred = !full && !/^(\["(idle|timer)"|alarm:)/.test(shown.signature);
   syncBar(barred, now);
-  const onBubbles = full || shown.signature.startsWith('["idle"');
-  syncBubbles(onBubbles && 'bubbles' in timers ? timers.bubbles : [], now);
+  syncBubbles(full && 'bubbles' in timers ? timers.bubbles : [], now);
   setRinging(timers.kind === 'alarm');
 }
 

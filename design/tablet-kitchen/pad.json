@@ -19,6 +19,11 @@
       "id": "timer",
       "name": "Timer",
       "path": "timer.html"
+    },
+    {
+      "id": "suggestion-buttons",
+      "name": "Suggestion: talk buttons",
+      "path": "suggestion-buttons.html"
     }
   ]
 }
