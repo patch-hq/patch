@@ -4,7 +4,13 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { api as clientApi, usePreferencesStore, useReportsStore } from '@patch/client';
+import {
+  type ChatRow,
+  api as clientApi,
+  useChatStore,
+  usePreferencesStore,
+  useReportsStore,
+} from '@patch/client';
 import type { ReportView } from '@patch/wire';
 
 vi.mock('../api/rest.js', () => ({
@@ -68,6 +74,30 @@ describe('InboxPage', () => {
     expect(cards.map((c) => c.dataset['testid'])).toEqual(['inbox-report-r2', 'inbox-report-r1']);
     expect(cards[0]!.querySelectorAll('.md li')).toHaveLength(2);
     expect(screen.getByTestId('inbox-count').textContent).toBe('2 waiting');
+  });
+
+  it('lists open decision cards from every live chat, oldest first', () => {
+    const chat = (chatId: string, over: Partial<ChatRow>): ChatRow =>
+      ({ chatId, status: 'active', ...over }) as ChatRow;
+    const ask = (id: string, title: string, createdAt: number) => ({
+      id,
+      kind: 'text' as const,
+      title,
+      createdAt,
+    });
+    useChatStore.setState({
+      chats: {
+        c1: chat('c1', { name: 'christmas', decisions: [ask('x', 'Newer', 20)] }),
+        c2: chat('c2', { name: 'garden', decisions: [ask('y', 'Older', 10)] }),
+        gone: chat('gone', { status: 'archived', decisions: [ask('z', 'Archived', 1)] }),
+      },
+    });
+    renderPage();
+    const deck = within(screen.getByTestId('inbox-decisions'));
+    expect(deck.getByTestId('decision-title').textContent).toBe('Older');
+    expect(deck.getByTestId('decision-chat').textContent).toBe('garden');
+    expect(deck.getByTestId('decision-position').textContent).toBe('1 of 2');
+    useChatStore.setState({ chats: {} });
   });
 
   it('Done hands the report to the store and marks the chat read', async () => {

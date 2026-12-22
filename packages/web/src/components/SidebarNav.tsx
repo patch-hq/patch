@@ -44,7 +44,6 @@ function NavRow({
 
 export function SidebarNav(): JSX.Element {
   const inboxOn = useExperimental('experimentalInbox');
-  const waitingOn = useExperimental('experimentalWaiting');
   const triageOn = useExperimental('experimentalTriage');
   // Below the breakpoint the sidebar is a drawer over the page: picking a page
   // from here must dismiss it or the page opens hidden behind it. Modified
@@ -69,11 +68,6 @@ export function SidebarNav(): JSX.Element {
         {inboxOn && (
           <NavRow to={{ kind: 'inbox' }} testId="nav-inbox">
             Inbox
-          </NavRow>
-        )}
-        {waitingOn && (
-          <NavRow to={{ kind: 'waiting' }} testId="nav-waiting">
-            Waiting
           </NavRow>
         )}
         <NavRow to={{ kind: 'pads' }} testId="nav-pads">

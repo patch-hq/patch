@@ -4290,34 +4290,6 @@ else if (params.get('counts') !== 'route') {
   }) as typeof window.fetch;
 }
 
-// `/waiting` reads the jobs list: serve one one-off job that messages a seeded
-// chat, so the page shows an event wait beside the seeded timers. Only on that
-// route: every other page that reads the jobs list (Jobs, the job tick bar, the
-// specs that stub /api/jobs) must get its own answer, not this job.
-if (new URLSearchParams(window.location.search).get('route') === '/waiting') {
-  const prevFetch = window.fetch.bind(window);
-  window.fetch = ((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    if (new URL(url, window.location.origin).pathname !== '/api/jobs')
-      return prevFetch(input, init);
-    const job = {
-      id: 'j_wait1',
-      name: 'PR 412 merged',
-      enabled: true,
-      oneOff: true,
-      createdAt: Date.now() - 25 * 60_000,
-      trigger: { type: 'webhook', path: 'github', check: { type: 'none' }, preset: 'github' },
-      action: { type: 'message', chatId: 'chat_bus', prompt: 'the PR merged, carry on' },
-    };
-    return Promise.resolve(
-      new Response(JSON.stringify({ jobs: [job] }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
-  }) as typeof window.fetch;
-}
-
 // `?meeting=demo` plays a scripted call into a live meeting, a line every 3 s,
 // so the panel can be watched filling up. Harness only, never in production.
 if (params.get('meeting') === 'demo') {

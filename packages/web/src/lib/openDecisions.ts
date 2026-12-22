@@ -1,5 +1,5 @@
 // Every open decision card across chats, oldest first (spec/14 § Decision cards):
-// the deck the Waiting view and the Inbox both draw.
+// the deck the Inbox draws.
 
 import { useMemo } from 'react';
 import { useChatRows } from '@patch/client';
