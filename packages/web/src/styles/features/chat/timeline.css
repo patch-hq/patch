@@ -20,11 +20,10 @@
      which is what made the page read as cramped. Deeper at the foot than the
      head because the composer sits right below it. */
   padding: var(--space-xxl) var(--space-xxl) 40px;
-  /* The scroll box ends where the composer's own 14px top padding begins, so a
-     message scrolling past was cut off hard with a dead band between the cut
-     and the input. Run the box down under that transparent padding
-     (`.chat-foot` paints above it) so text scrolls right up to the input, and
-     add the same 14px back to the padding so the resting gap is unchanged. */
+  /* Run the box 14px down under `.chat-foot`'s transparent top padding so a
+     message scrolling past is cut at the first thing below the transcript, not
+     14px above it; the same 14px goes back on the padding so the resting gap is
+     unchanged. */
   margin-bottom: -14px;
   padding-bottom: 54px;
   display: flex;
@@ -40,12 +39,18 @@
   --measure: 780px;
   --measure-slack: max(0px, calc((100cqw - var(--measure)) / 2));
 }
-/* Everything under the transcript. One stacking layer above `.chat-stream`, so
-   the 14px it runs underneath shows only through transparent padding: messages
-   are positioned (`.msg`), and would otherwise paint over any static strip here. */
+/* Everything under the transcript. Its transparent 14px top padding is the band
+   `.chat-stream` runs under, whatever sits first here (agents, tasks, cards or
+   the composer). One stacking layer above `.chat-stream`: messages are
+   positioned (`.msg`), and would otherwise paint over any static strip here. */
 .chat-foot {
   position: relative;
   z-index: 1;
+  padding-top: 14px;
+}
+/* The band stands in for the composer's own top padding when nothing is above it. */
+.chat-foot > .composer:first-child {
+  padding-top: 0;
 }
 @container (min-width: 600px) {
   .chat-stream-content {

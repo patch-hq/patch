@@ -57,9 +57,8 @@
   background: transparent;
   color: var(--ink-2);
   font-size: var(--text-min);
-  /* 14px more on top: .chat-stream runs 14px down under whatever follows it.
-     Sides: the same centred 780px column as the composer below it. */
-  margin: 22px max(20px, calc((100% - 780px) / 2)) 8px;
+  /* Sides: the same centred 780px column as the composer below it. */
+  margin: 8px max(20px, calc((100% - 780px) / 2));
   border: 1px solid var(--line-soft);
   border-radius: 14px;
   overflow: hidden;
