@@ -26,12 +26,12 @@ test.describe('voice hotkey chords', () => {
     );
 
     // Lift the character key first, then the modifiers.
-    await page.keyboard.down('Meta');
+    await page.keyboard.down('ControlOrMeta');
     await page.keyboard.down('Shift');
     await page.keyboard.down('D');
     await page.keyboard.up('D');
     await page.keyboard.up('Shift');
-    await page.keyboard.up('Meta');
+    await page.keyboard.up('ControlOrMeta');
     expect(await calls(page)).toEqual(['voiceHoldStart', 'voiceHoldEnd']);
 
     // Lift the MODIFIER first. macOS withholds the character's keyup while ⌘ is down,
@@ -40,10 +40,10 @@ test.describe('voice hotkey chords', () => {
     await page.evaluate(() => {
       (window as unknown as { __shortcutCalls: string[] }).__shortcutCalls.length = 0;
     });
-    await page.keyboard.down('Meta');
+    await page.keyboard.down('ControlOrMeta');
     await page.keyboard.down('Shift');
     await page.keyboard.down('D');
-    await page.keyboard.up('Meta');
+    await page.keyboard.up('ControlOrMeta');
     await page.keyboard.up('Shift');
     await page.keyboard.up('D');
     expect(await calls(page)).toEqual(['voiceHoldStart', 'voiceHoldEnd']);
