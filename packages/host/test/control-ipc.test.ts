@@ -13,6 +13,7 @@ import { rootBranch, type WireEvent } from '@patch/wire';
 import { Daemon } from '../src/chatRunner.js';
 import { ChatNotFoundError } from '../src/chat/errors.js';
 import { RemoteRelayError } from '../src/remote-relay.js';
+import { ChatLookupError } from '../src/audio/chatLookup.js';
 import { buildControl } from '../src/control/app.js';
 import { testControlDeps, chatAuth } from './helpers/controlDeps.js';
 import { loopbackServer } from './helpers/loopbackServer.js';
@@ -109,7 +110,7 @@ const silent = pino({ level: 'silent' });
 const LOCAL_KEY = 'local-secret';
 const AUTH = { authorization: `Bearer ${LOCAL_KEY}` };
 
-function setup() {
+function setup(agentsControlChats = false) {
   const home = mkdtempSync(join(tmpdir(), 'patch-ctl-'));
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-folder-')));
   mkdirSync(folder, { recursive: true });
@@ -125,6 +126,7 @@ function setup() {
     logger: silent,
     now: () => 1_700_000_000_000,
     generateChatId: () => `chat-${++id}`,
+    agentsControlChats: () => agentsControlChats,
   });
   const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
   return { daemon, sdk, jobs, folder, home, events };
@@ -934,6 +936,7 @@ describe('control.ts error handler', () => {
   it('the same chatId collision on /internal/spawn is mapped to sdk_error (502), not folder_not_found', async () => {
     const home = mkdtempSync(join(tmpdir(), 'patch-ctl-dup2-'));
     const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-ctl-dup2-folder-')));
+    let spawned = 0;
     const daemon = new Daemon({
       hostId: 'd1',
       metaStore: createMetaStore(home),
@@ -942,8 +945,9 @@ describe('control.ts error handler', () => {
       emit: () => undefined,
       logger: silent,
       now: () => 1_700_000_000_000,
-      generateChatId: () => 'always-the-same-id-2',
+      generateChatId: () => (spawned++ === 0 ? 'caller' : 'always-the-same-id-2'),
     });
+    await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const jobs = new MemoryJobsStore({ now: () => 1_700_000_000_000 });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
@@ -1987,6 +1991,7 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
 
   it('rate-limits the spawn tool per callerChatId', async () => {
     const { daemon, jobs, folder } = setup();
+    const caller = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const limiter = new RateLimiter({ windowMs: 60_000, max: 1, now: () => 1 });
     const app = await buildControl(
       testControlDeps({ localKey: LOCAL_KEY, daemon, jobs, rateLimiter: limiter }),
@@ -1995,14 +2000,14 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('c1'),
+        headers: chatAuth(caller),
         payload: { folder },
       });
       expect(ok.statusCode).toBe(200);
       const limited = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('c1'),
+        headers: chatAuth(caller),
         payload: { folder },
       });
       expect(limited.statusCode).toBe(429);
@@ -2012,13 +2017,14 @@ describe('C1 Control IPC: POST /internal/spawn — remaining branches', () => {
   });
 
   it('folder_not_found maps to 404', async () => {
-    const { daemon, jobs } = setup();
+    const { daemon, jobs, folder } = setup();
+    const caller = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('c'),
+        headers: chatAuth(caller),
         payload: { folder: '/no/such/xyz-987' },
       });
       expect(res.statusCode).toBe(404);
@@ -2464,7 +2470,7 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
   });
 
   it('ends the calling chat call, passing the goodbye, and reports whether one was open', async () => {
-    const { daemon, jobs } = setup();
+    const { daemon, jobs } = setup(true);
     const calls: Array<[string, string | undefined]> = [];
     const app = await buildControl(
       testControlDeps({
@@ -2503,19 +2509,21 @@ describe('C1 Control IPC: POST /internal/end_call', () => {
 });
 
 describe('C1 Control IPC: POST /internal/switch_call', () => {
-  it('moves the calling chat call, and says when none is open or the move is refused', async () => {
-    const { daemon, jobs } = setup();
+  it('moves the calling chat call to the chat the name means, and says when none is open or the name fits no chat', async () => {
+    const { daemon, jobs } = setup(true);
     const asked: Array<[string, string]> = [];
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,
         daemon,
         jobs,
+        callChatNamed: async (_from, chat) => {
+          if (chat === 'nowhere') throw new ChatLookupError('no such chat');
+          return 'c2';
+        },
         switchOpenCall: async (from, chat) => {
           asked.push([from, chat]);
           if (from === 'c9') return { open: false };
-          if (chat === 'nowhere')
-            return { open: true, outcome: { ok: false, message: 'no such chat' } };
           return {
             open: true,
             outcome: { ok: true, chatId: 'c2', name: 'Mockups', context: 'ctx' },
@@ -2546,9 +2554,8 @@ describe('C1 Control IPC: POST /internal/switch_call', () => {
       expect(refused.statusCode).toBe(409);
       expect(refused.json().message).toBe('no such chat');
       expect(asked).toEqual([
-        ['c1', 'mockups'],
-        ['c9', 'mockups'],
-        ['c1', 'nowhere'],
+        ['c1', 'c2'],
+        ['c9', 'c2'],
       ]);
     } finally {
       await app.close();
@@ -3525,12 +3532,13 @@ describe('non-Error throw handling (err instanceof Error ? err.message : String(
 describe('POST /internal/spawn — remaining spread branches (name/model/permissionMode; prompt fallback)', () => {
   it('passes through name/model/permissionMode when all given', async () => {
     const { daemon, jobs, folder } = setup();
+    const caller = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('c'),
+        headers: chatAuth(caller),
         payload: {
           folder,
           name: 'n',
@@ -3797,33 +3805,6 @@ describe('host-scoped control endpoints (spec/02 § Control IPC)', () => {
         deferred: true,
         message: 'update to 0.2.0 will apply once 1 running turn finishes',
       });
-    } finally {
-      await app.close();
-    }
-  });
-});
-
-describe('C1 Control IPC: a tool server started before protocol 18', () => {
-  it('still arms a wake and starts a watch when it sends ownedByGoal', async () => {
-    const { daemon, jobs, folder } = setup();
-    const chatId = await daemon.spawner.spawn({ folder });
-    const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
-    try {
-      const wake = await app.inject({
-        method: 'POST',
-        url: '/internal/wake',
-        headers: chatAuth(chatId),
-        payload: { message: 'x', in: '10m', ownedByGoal: true },
-      });
-      expect(wake.statusCode).toBe(200);
-      const watch = await app.inject({
-        method: 'POST',
-        url: '/internal/watch',
-        headers: chatAuth(chatId),
-        payload: { command: 'true', description: 'd', timeoutSec: 5, ownedByGoal: false },
-      });
-      expect(watch.statusCode).toBe(200);
-      expect(watch.json().taskId).toEqual(expect.any(String));
     } finally {
       await app.close();
     }

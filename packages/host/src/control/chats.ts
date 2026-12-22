@@ -8,7 +8,7 @@ import type { Daemon } from '../chatRunner.js';
 import type { ChatState } from '../chatState.js';
 import { expandHome } from '../expandHome.js';
 import { createChatCommands } from '../link/chatCommands.js';
-import { callerId, listedChats, reaching } from './caller.js';
+import { callerId, hostOnly, listedChats, reaching } from './caller.js';
 import { linkFailure, parseCli, refuse, relayFailure } from './errors.js';
 import type { CrossChatDeps } from './crossChat.js';
 import {
@@ -89,7 +89,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   const { daemon } = deps;
   // Chats this host could not load at all, for `patch doctor`. Only this host can know;
   // every list of chats and their status comes from the server.
-  kit.cliRoute(app, chatsUnreadable, () => ({ unreadable: daemon.unreadableChats() }));
+  kit.cliRoute(app, chatsUnreadable, () => ({ unreadable: daemon.unreadableChats() }), hostOnly);
 
   // Host-mediated folder discovery for the CLI's picker and `--folder` completion, from this
   // host's filesystem wherever the CLI runs.
@@ -238,8 +238,8 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   app.post('/spawn-chat', async (req) => {
     const body = parseCli(SpawnBody, req.body);
     const preferredAccountId = spawnAccount(deps.heldAccounts, body);
-    const start = spawnStart(daemon, req, body);
     try {
+      const start = spawnStart(daemon, req, body);
       return { chatId: await daemon.spawner.spawn(spawnOptions(body, preferredAccountId, start)) };
     } catch (err) {
       if (err instanceof FolderNotFoundError) throw refuse(400, 'folder_not_found', err);
@@ -257,7 +257,7 @@ export function registerChats(app: FastifyInstance, kit: RouteKit, deps: ChatsDe
   });
 
   // Removes meta.json entries for chats Claude Code has lost (`patch host clean`).
-  kit.cliRoute(app, hostClean, () => daemon.cleanup.cleanStaleChats());
+  kit.cliRoute(app, hostClean, () => daemon.cleanup.cleanStaleChats(), hostOnly);
 
   // The entries under a chat's pinned folder, for the surfaces' file-browser tree.
   app.get<{ Params: { chatId: string }; Querystring: { path?: string } }>(

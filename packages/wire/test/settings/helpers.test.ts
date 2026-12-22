@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SHARED_SETTINGS, type SharedSettings } from '../../src/index.js';
+import {
+  AGENTS_CONTROL_CHATS_HINT,
+  DEFAULT_SHARED_SETTINGS,
+  type SharedSettings,
+} from '../../src/index.js';
 import {
   SETTINGS,
   appliesTo,
@@ -222,7 +226,7 @@ describe('choices and hints', () => {
     const pause = SETTINGS['dictation-pause'];
     expect(hintOf(pause, with_({ dictationTurnDetection: false }))).toBeNull();
     expect(hintOf(pause, with_({ dictationTurnDetection: true }))).toMatch(/backstop/);
-    expect(hintOf(SETTINGS['agents-control-chats-toggle'], base)).toMatch(/snooze/);
+    expect(hintOf(SETTINGS['agents-control-chats-toggle'], base)).toBe(AGENTS_CONTROL_CHATS_HINT);
     expect(hintOf(SETTINGS['default-model'], base)).toBeNull();
   });
 

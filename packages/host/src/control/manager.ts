@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { SPECIAL_THREAD_IDS, type ManagerFinishedStatus } from '@patch/wire';
 import { hostsList, managerSet, managerStatus } from '@patch/wire/control';
 import type { ServerApiAnswer, ServerApiCall, ServerApiRpc } from '../accountsClient.js';
+import { hostOnly } from './caller.js';
 import { linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -73,26 +74,31 @@ export function registerManager(app: FastifyInstance, kit: RouteKit, deps: Manag
 
   kit.route(app, managerStatus, () => state());
 
-  kit.route(app, managerSet, async ({ body: { autoManager } }) => {
-    await call('switching the Manager', {
-      method: 'POST',
-      path: `${MANAGER_PATH}/disable`,
-      body: { disabled: !autoManager },
-    });
-    // The server relays the switch to the Manager's home host, which confirms it on the chat row: wait for that,
-    // so the answer is what is true now, and say so when the host never confirms.
-    const deadline = Date.now() + APPLY_WAIT_MS;
-    for (;;) {
-      const now = await state();
-      if (now.autoManager === autoManager) return now;
-      if (Date.now() >= deadline) {
-        throw refuse(
-          504,
-          'not_applied',
-          `the Manager is still ${autoManager ? 'off' : 'on'}: its home host did not confirm the change`,
-        );
+  kit.route(
+    app,
+    managerSet,
+    async ({ body: { autoManager } }) => {
+      await call('switching the Manager', {
+        method: 'POST',
+        path: `${MANAGER_PATH}/disable`,
+        body: { disabled: !autoManager },
+      });
+      // The server relays the switch to the Manager's home host, which confirms it on the chat row: wait for that,
+      // so the answer is what is true now, and say so when the host never confirms.
+      const deadline = Date.now() + APPLY_WAIT_MS;
+      for (;;) {
+        const now = await state();
+        if (now.autoManager === autoManager) return now;
+        if (Date.now() >= deadline) {
+          throw refuse(
+            504,
+            'not_applied',
+            `the Manager is still ${autoManager ? 'off' : 'on'}: its home host did not confirm the change`,
+          );
+        }
+        await new Promise((r) => setTimeout(r, APPLY_POLL_MS));
       }
-      await new Promise((r) => setTimeout(r, APPLY_POLL_MS));
-    }
-  });
+    },
+    hostOnly,
+  );
 }

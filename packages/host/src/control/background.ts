@@ -96,13 +96,8 @@ export function registerBackground(
 
   kit.route(app, watch, async ({ body, req }) => {
     const chatId = callerChat(req);
-    // ownedByGoal comes only from a pre-18 tool server; nothing reads it now.
-    const { command, description, timeoutSec, ownedByGoal: _ignored, ...optional } = body;
-    void _ignored;
     limit(`watch:${chatId}`);
-    const rec = await viaChat(() =>
-      daemon.watches.start(chatId, { command, description, timeoutSec, ...optional }),
-    );
+    const rec = await viaChat(() => daemon.watches.start(chatId, body));
     return { ok: true, taskId: rec.taskId };
   });
 

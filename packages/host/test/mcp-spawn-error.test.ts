@@ -6,7 +6,7 @@
 // failure — named host, real reason — not a success shape.
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -33,8 +33,8 @@ interface ToolResult {
 
 describe('patch_spawn as the agent sees it', () => {
   const home = mkdtempSync(join(tmpdir(), 'patch-mcp-spawn-err-'));
-  const folder = mkdtempSync(join(tmpdir(), 'patch-mcp-spawn-folder-'));
-  mkdirSync(folder, { recursive: true });
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-mcp-spawn-folder-')));
+  let spawned = 0;
   const socketPath = join(home, 'host.sock');
   const daemon = new Daemon({
     hostId: 'host-a',
@@ -43,6 +43,7 @@ describe('patch_spawn as the agent sees it', () => {
     ...withAvailability(fakeAccountService()),
     emit: () => undefined,
     logger: silent,
+    generateChatId: () => (spawned++ === 0 ? 'caller-1' : `chat-${spawned}`),
   });
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -51,6 +52,7 @@ describe('patch_spawn as the agent sees it', () => {
   let client: any;
 
   beforeAll(async () => {
+    await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,

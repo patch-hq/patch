@@ -67,6 +67,33 @@ export function callerChat(req: FastifyRequest): string {
   return caller.chatId;
 }
 
+/** Refuses a chat, on a route that changes this host or the account for everyone on it. */
+export function hostOnly(req: FastifyRequest): void {
+  if (callerOf(req).kind === 'chat') {
+    throw refuse(
+      403,
+      'host_only',
+      `${req.method} ${req.routeOptions.url} is done by a person, at the host's own terminal or on a Patch surface. An agent cannot do it.`,
+    );
+  }
+}
+
+/**
+ * Refuses a chat while `agentsControlChats` is off, on a route that acts with this host's whole
+ * authority on the account rather than on one chat.
+ */
+export function acrossAccount(req: FastifyRequest, daemon: Pick<Daemon, 'opts'>): void {
+  if (callerOf(req).kind === 'chat' && !daemon.opts.agentsControlChats()) {
+    throw refuse(
+      403,
+      'agents_control_chats_off',
+      agentsControlChatsOff(
+        `${req.method} ${req.routeOptions.url}, which acts on the whole account,`,
+      ),
+    );
+  }
+}
+
 /** The caller as the id a relay or a rate limit names it by. */
 export function callerId(req: FastifyRequest): string {
   const caller = callerOf(req);
@@ -75,17 +102,21 @@ export function callerId(req: FastifyRequest): string {
 
 type Reached = Pick<Daemon, 'chatState' | 'opts' | 'listAll'>;
 
+/** Whether the caller reaches `targetChatId` on this host: a person's own terminal any chat, a chat what `mayReach` gives it. */
+export function reaches(req: FastifyRequest, targetChatId: string, daemon: Reached): boolean {
+  const caller = callerOf(req);
+  return (
+    caller.kind === 'host' ||
+    mayReach(caller.chatId, targetChatId, daemon.chatState, daemon.opts.agentsControlChats())
+  );
+}
+
 /**
- * `targetChatId`, on a route this host serves without the server's reach gate. A person's own
- * terminal reaches any chat; a chat reaches what `mayReach` gives it, and is refused the rest
- * before the route says whether the target exists.
+ * `targetChatId`, on a route this host serves without the server's reach gate. A caller that
+ * does not reach it is refused before the route says whether the target exists.
  */
 export function reaching(req: FastifyRequest, targetChatId: string, daemon: Reached): string {
-  const caller = callerOf(req);
-  if (
-    caller.kind === 'chat' &&
-    !mayReach(caller.chatId, targetChatId, daemon.chatState, daemon.opts.agentsControlChats())
-  ) {
+  if (!reaches(req, targetChatId, daemon)) {
     throw refuse(
       403,
       'agents_control_chats_off',

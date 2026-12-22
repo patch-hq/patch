@@ -1,8 +1,8 @@
 // CLI configuration loader.
 //
 // Reads ~/.patch/config.json (server URL, default folder, voice prefs) and
-// falls back to the host's machine.json serverUrl, and allows env overrides via PATCH_SERVER_URL / PATCH_HOST_SOCKET /
-// PATCH_HOST_LOCAL_KEY. NO FALLBACKS: a malformed config crashes loud.
+// falls back to the host's machine.json serverUrl, and allows env overrides via PATCH_SERVER_URL / PATCH_HOST_SOCKET.
+// NO FALLBACKS: a malformed config crashes loud.
 
 import { readFileSync, existsSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -137,10 +137,8 @@ export function loadConfig(): ResolvedConfig {
   // Inside a chat the host has put that chat's token in the environment, and
   // the CLI calls as the chat. Anywhere else it is a person's terminal: the
   // host mints `local.key` and writes it beside the socket, and the CLI reads
-  // it from that file (spec/02 § Control IPC). PATCH_HOST_LOCAL_KEY stands in
-  // for the file where a test or a dev rig runs its own host.
-  const envBearer = process.env.PATCH_CHAT_TOKEN || process.env.PATCH_HOST_LOCAL_KEY;
-  let hostBearer: string | null = envBearer ? envBearer : null;
+  // it from that file (spec/02 § Control IPC).
+  let hostBearer: string | null = process.env.PATCH_CHAT_TOKEN || null;
   if (hostBearer === null) {
     const keyPath = defaultLocalKeyPath();
     if (existsSync(keyPath)) {

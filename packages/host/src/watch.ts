@@ -104,6 +104,12 @@ export interface WatchSchedulerDeps {
   deliver(chatId: string, message: string): void | Promise<void>;
   /** The chat's on-disk dir (where `watch/` lives) — mirrors wake.ts's dep. */
   dirForChat(chatId: string): string;
+  /**
+   * What the chat's command is given on top of the host's environment: the chat's id and its
+   * control-socket token, so `patch` run inside a watch calls as that chat. Read at every
+   * spawn, a re-run after a reboot included; nothing of it is kept in the record.
+   */
+  chatEnv(chatId: string): Record<string, string>;
   /** Every chatId known on disk — scanned each poll tick. */
   allChatIds(): string[];
   /** A watch record was written for this chat: it now has work the host must find at start. */
@@ -500,6 +506,7 @@ export class WatchScheduler {
         argv: ['sh', '-c', command],
         exitFile,
         cwd,
+        env: { ...process.env, ...this.deps.chatEnv(chatId) },
         stdio: ['ignore', fd, fd],
       });
     } finally {

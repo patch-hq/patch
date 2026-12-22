@@ -6,9 +6,10 @@ import type { CrossChatDeps } from './crossChat.js';
 import { spawn, type SpawnBody } from '@patch/wire/control';
 import { RemoteRelayError } from '../remote-relay.js';
 import { startUnder } from '../chat/confinement.js';
+import { FolderNotFoundError } from '../chat/errors.js';
 import type { Daemon } from '../chatRunner.js';
 import { callerId, callerOf } from './caller.js';
-import { RemoteSpawnError, chatFailure, refuse } from './errors.js';
+import { Refusal, RemoteSpawnError, chatFailure, refuse, relayedStatus } from './errors.js';
 import type { RouteKit } from './kit.js';
 
 type SpawnInput = z.infer<typeof SpawnBody>;
@@ -29,6 +30,7 @@ export function spawnAccount(
 /**
  * What the caller changes about the spawn it asks for on `hostId`: nothing from a person's own
  * terminal, and from a chat the folder and mode it may start under, and that it started it.
+ * A `FolderNotFoundError` is thrown as it is, for the route to answer as it does the spawner's.
  */
 export function spawnStart(
   daemon: Pick<Daemon, 'chatState' | 'delegates' | 'opts' | 'hostId'>,
@@ -54,7 +56,7 @@ export function spawnStart(
     );
     return { folder, permissionMode, spawnedByChatId: caller.chatId };
   } catch (err) {
-    throw chatFailure(err);
+    throw err instanceof FolderNotFoundError ? err : chatFailure(err);
   }
 }
 
@@ -77,7 +79,7 @@ export function spawnOptions(
 
 type SpawnDeps = Pick<CrossChatDeps, 'daemon' | 'heldAccounts' | 'spawnViaServer'>;
 
-/** The status a spawn's refusal is answered with: a missing folder or catalogue is the caller's to fix, an unreachable host is a conflict. */
+/** The status a spawn's refusal is answered with, where it is not `relayedStatus`: a missing folder or catalogue is the caller's to fix, an unreachable host is a conflict. */
 const SPAWN_REFUSAL_STATUS: Record<string, number> = {
   folder_not_found: 404,
   no_model_catalogue: 409,
@@ -90,11 +92,11 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
   kit.route(app, spawn, async ({ body: input, req }) => {
     const { host, model, prompt, name, hidden, goal } = input;
     const hostId = host ?? daemon.hostId;
-    const { folder, permissionMode } = { ...input, ...spawnStart(daemon, req, input, hostId) };
     const sourceChatId = callerId(req);
-    kit.limit(`spawn:${sourceChatId}`);
-    const preferredAccountId = spawnAccount(deps.heldAccounts, input);
     try {
+      const { folder, permissionMode } = { ...input, ...spawnStart(daemon, req, input, hostId) };
+      kit.limit(`spawn:${sourceChatId}`);
+      const preferredAccountId = spawnAccount(deps.heldAccounts, input);
       const created = await deps.spawnViaServer({
         host: hostId,
         sourceChatId,
@@ -109,9 +111,14 @@ export function registerSpawnTool(app: FastifyInstance, kit: RouteKit, deps: Spa
       });
       return { chatId: created.chatId, host: hostId };
     } catch (err) {
+      if (err instanceof Refusal) throw err;
       const code =
-        err instanceof RemoteSpawnError || err instanceof RemoteRelayError ? err.code : 'sdk_error';
-      throw refuse(SPAWN_REFUSAL_STATUS[code] ?? 502, code, err);
+        err instanceof RemoteSpawnError || err instanceof RemoteRelayError
+          ? err.code
+          : err instanceof FolderNotFoundError
+            ? 'folder_not_found'
+            : 'sdk_error';
+      throw refuse(SPAWN_REFUSAL_STATUS[code] ?? relayedStatus(code), code, err);
     }
   });
 }

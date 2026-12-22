@@ -14,6 +14,7 @@ import type { ServerApiRpc } from '../accountsClient.js';
 import { callerChat, reaching } from './caller.js';
 import { Refusal, linkFailure, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
+import { ChatLookupError } from '../audio/chatLookup.js';
 import type { MoveCallOutcome } from '../audio/chatVoice.js';
 import { ClipSourceError, loadClip } from '../audio/clipSource.js';
 import type { ClipOutcome } from '../audio/server.js';
@@ -31,6 +32,8 @@ export interface VoiceDeps {
   endOpenCall: (chatId: string, goodbye?: string) => Promise<boolean>;
   /** Backs `patch_play_audio`: play 24 kHz mono PCM into the open app call on a chat once its voice has spoken what is queued. */
   playCallClip: (chatId: string, pcm24: Int16Array) => Promise<ClipOutcome>;
+  /** The id of the one chat a name or id means to a call on `fromChatId`; rejects with a `ChatLookupError` for none or several. */
+  callChatNamed: (fromChatId: string, chat: string) => Promise<string>;
   /** Backs `patch_switch_call`: move the open app call on a chat to another chat. */
   switchOpenCall: (fromChatId: string, chat: string, message?: string) => Promise<MoveCallOutcome>;
   /** One REST call to the server over the link: `patch_report` keeps its report there. */
@@ -220,12 +223,11 @@ export function registerVoice(app: FastifyInstance, kit: RouteKit, deps: VoiceDe
   });
 
   kit.route(app, switchCall, async ({ body: { chatId, chat, message }, req }) => {
-    const callerChatId = callerChat(req);
-    const moved = await deps.switchOpenCall(
-      reaching(req, chatId ?? callerChatId, daemon),
-      chat,
-      message,
-    );
+    const from = reaching(req, chatId ?? callerChat(req), daemon);
+    const named = await deps.callChatNamed(from, chat).catch((err: unknown) => {
+      throw err instanceof ChatLookupError ? refuse(409, 'switch_refused', err) : err;
+    });
+    const moved = await deps.switchOpenCall(from, reaching(req, named, daemon), message);
     if (!moved.open) return { ok: true, moved: false };
     if (!moved.outcome.ok) throw refuse(409, 'switch_refused', moved.outcome.message);
     return { ok: true, moved: true, chatId: moved.outcome.chatId, name: moved.outcome.name };

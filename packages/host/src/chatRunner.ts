@@ -264,6 +264,13 @@ export class Daemon implements ChatContext {
       deliver: (chatId, message) => this.watches.deliver(chatId, message),
       dirForChat: (chatId) => chatDirOf(this.metaStore, chatId),
       allChatIds: () => this.startup.liveChatIds(),
+      chatEnv: (chatId) => {
+        const token = this.chatTokenFor(chatId);
+        return {
+          PATCH_CHAT_ID: chatId,
+          ...(token !== undefined ? { PATCH_CHAT_TOKEN: token } : {}),
+        };
+      },
       onPersisted: (chatId) => this.liveChats.add(chatId),
       onChange: (chatId, o) => this.running.changed(chatId, o),
       now: () => this.opts.now(),

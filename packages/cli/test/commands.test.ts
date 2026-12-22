@@ -49,7 +49,6 @@ function withSetup<T>(
       };
       // Ensure socket env is absent so we go REST.
       delete env['PATCH_HOST_SOCKET'];
-      delete env['PATCH_HOST_LOCAL_KEY'];
       Promise.resolve(fn(env, url))
         .then((r) => {
           server.close(() => {
@@ -1238,7 +1237,7 @@ test('activity --json: over the host socket it asks /internal/activity as the ca
     assert.equal(r.code, 0, `stderr=${r.stderr}`);
     assert.match(seen, /^\/internal\/activity\?since=1&until=2$/);
     delete env['PATCH_CHAT_TOKEN'];
-    env['PATCH_HOST_LOCAL_KEY'] = 'k';
+    writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['activity', '--since', '1', '--until', '2', '--json'], env);
     assert.notEqual(bad.code, 0);
     assert.match(bad.stdout, /needs PATCH_CHAT_TOKEN/);
@@ -1295,7 +1294,7 @@ test('chats send-to over the host socket sends the calling chat so the host can 
       message: 'hi',
     });
     delete env['PATCH_CHAT_TOKEN'];
-    env['PATCH_HOST_LOCAL_KEY'] = 'k';
+    writeFileSync(join(dir, 'local.key'), 'k');
     const bad = await runCli(['chats', 'send-to', '01M6M96YR9EG5TZ6J8SPPSC50D', 'hi'], env);
     assert.notEqual(bad.code, 0);
   } finally {
@@ -1371,8 +1370,8 @@ test('chats list, threads list, list and doctor over the host socket read the se
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_HOST_LOCAL_KEY: 'k',
     };
+    writeFileSync(join(dir, 'local.key'), 'k');
     delete env['PATCH_CHAT_TOKEN'];
 
     const threads = await runCli(['threads', 'list'], env);
@@ -1417,8 +1416,8 @@ test('chats list --json: over the host socket it works from a plain terminal, wi
       ...process.env,
       PATCH_HOME: dir,
       PATCH_HOST_SOCKET: sock,
-      PATCH_HOST_LOCAL_KEY: 'k',
     };
+    writeFileSync(join(dir, 'local.key'), 'k');
     delete env['PATCH_CHAT_TOKEN'];
     const r = await runCli(['chats', 'list', '--json'], env);
     assert.equal(r.code, 0, `stdout=${r.stdout} stderr=${r.stderr}`);

@@ -13,7 +13,7 @@ import {
   UserHandedBackError,
 } from '../browser.js';
 import type { BrowserService } from '../browserService.js';
-import { callerChat } from './caller.js';
+import { callerChat, reaches, reaching } from './caller.js';
 import { refuse, Refusal } from './errors.js';
 import {
   browserClick,
@@ -76,7 +76,20 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   const browser = (): BrowserService => daemon.browser;
   const manager = (): BrowserManager => browser().manager;
 
-  /** One JSON in, one JSON out; every browser failure answers through `browserFailure`. The manager's answer is passed through, so it is asserted to be the route's result. */
+  /** Whether the caller sees `tabId`: a tab is its opening chat's, and one with no chat recorded is anyone's. */
+  const seesTab = (req: FastifyRequest, tabId: string): boolean => {
+    const owner = manager().ownerOf(tabId);
+    return owner === undefined || reaches(req, owner, daemon);
+  };
+
+  /** `tabId`, on a route that acts on that tab. */
+  const tabOf = (req: FastifyRequest, tabId: string): string => {
+    const owner = manager().ownerOf(tabId);
+    if (owner !== undefined) reaching(req, owner, daemon);
+    return tabId;
+  };
+
+  /** One JSON in, one JSON out; a body naming a tab passes `tabOf` first; every browser failure answers through `browserFailure`. The manager's answer is passed through, so it is asserted to be the route's result. */
   const browserRoute = <D extends RouteDef & { body: object }>(
     entry: D,
     run: (
@@ -87,6 +100,8 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   ): void => {
     kit.route(app, entry, async ({ body, req, reply }) => {
       try {
+        const { tabId } = body as { tabId?: string };
+        if (tabId !== undefined) tabOf(req, tabId);
         const result = await run(body, req, reply);
         return {
           ok: true,
@@ -154,11 +169,13 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   browserRoute(browserWait, ({ tabId, ...c }) => manager().waitFor(tabId, c));
   browserRoute(browserInteract, ({ tabId, ...req }) => manager().interact(tabId, req));
   browserRoute(browserDialog, ({ tabId, ...req }) => manager().dialog(tabId, req));
-  browserRoute(browserDownloads, async (b) => ({
-    downloads: await manager().downloadsOf(
-      b.tabId,
-      b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
-    ),
+  browserRoute(browserDownloads, async (b, req) => ({
+    downloads: (
+      await manager().downloadsOf(
+        b.tabId,
+        b.waitSeconds !== undefined ? b.waitSeconds * 1000 : undefined,
+      )
+    ).filter((d) => seesTab(req, d.tabId)),
   }));
   browserRoute(browserState, async ({ tabId, ...req }) => {
     const result = await browser().state(tabId, req);
@@ -173,8 +190,8 @@ export function registerBrowser(app: FastifyInstance, kit: RouteKit, deps: Brows
   }));
   browserRoute(browserNetwork, ({ tabId, ...o }) => browser().network(tabId, o));
   browserRoute(browserViewport, ({ tabId, ...req }) => manager().setViewport(tabId, req));
-  kit.route(app, browserTabs, async () => ({
+  kit.route(app, browserTabs, async ({ req }) => ({
     ok: true,
-    tabs: await manager().tabs(),
+    tabs: (await manager().tabs()).filter((t) => seesTab(req, t.tabId)),
   }));
 }

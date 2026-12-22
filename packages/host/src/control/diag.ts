@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Daemon } from '../chatRunner.js';
-import { reaching } from './caller.js';
+import { hostOnly, reaching } from './caller.js';
 import { parse, refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -27,10 +27,16 @@ const FloodBufferBody = z
 export function registerDiag(app: FastifyInstance, _kit: RouteKit, deps: DiagDeps): void {
   const { daemon, serverLink } = deps;
 
-  app.get('/internal/diag/link', async () => serverLink.diagnostics());
+  app.get('/internal/diag/link', async (req) => {
+    hostOnly(req);
+    return serverLink.diagnostics();
+  });
 
   // Severs the upstream socket while the host stays alive; outbound events buffer and backoff reconnect fires.
-  app.post('/internal/diag/drop-link', async () => ({ dropped: serverLink.dropLink() }));
+  app.post('/internal/diag/drop-link', async (req) => {
+    hostOnly(req);
+    return { dropped: serverLink.dropLink() };
+  });
 
   // Drives the bounded-buffer cap on the running host, where an organic flood is infeasible (cross-chat
   // send-to is rate-limited). Drop the link first so events buffer, then read /link to see the cap.

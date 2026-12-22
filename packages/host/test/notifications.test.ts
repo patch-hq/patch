@@ -246,7 +246,7 @@ describe('UDS /internal/call', () => {
   it('uses the explicit chatId when provided', async () => {
     const { daemon, jobs, folder, upstream } = setup();
     const callerId = await daemon.spawner.spawn({ folder });
-    const targetId = await daemon.spawner.spawn({ folder });
+    const targetId = await daemon.spawner.spawn({ folder, spawnedByChatId: callerId });
     const app = await buildControl(
       testControlDeps({
         localKey: LOCAL_KEY,

@@ -621,8 +621,11 @@ describe('patch-tools MCP server — full client round-trip', () => {
       })) as { content: { text: string }[] };
       expect(JSON.parse(speak.content[0]!.text)).toEqual({ ok: true });
 
-      // chatId + message BOTH set (rings a DIFFERENT chat than the caller).
-      const otherChatId = await daemon.spawner.spawn({ folder });
+      // chatId + message BOTH set (rings a DIFFERENT chat than the caller: one it started).
+      const otherChatId = await daemon.spawner.spawn({
+        folder,
+        spawnedByChatId: notifyCallerId,
+      });
       const callFull = (await c3.callTool({
         name: 'patch_call',
         arguments: { chatId: otherChatId, message: 'pick up' },

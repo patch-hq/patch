@@ -13,6 +13,7 @@ import {
   hostUpdate,
   models,
 } from '@patch/wire/control';
+import { hostOnly } from './caller.js';
 import { refuse } from './errors.js';
 import type { RouteKit } from './kit.js';
 
@@ -72,18 +73,28 @@ export function registerHostSettings(
   kit.cliRoute(app, hostDescribe, () => host.describe());
   kit.cliRoute(app, foldersList, () => host.folders.snapshot());
 
-  kit.cliRoute(app, foldersAdd, ({ body: { path } }) => {
-    // A root that is not a directory on THIS host would publish a picker entry whose every spawn fails.
-    refusing('folder_invalid', () => host.folders.add(path));
-    return { ok: true, ...host.folders.snapshot() };
-  });
+  kit.cliRoute(
+    app,
+    foldersAdd,
+    ({ body: { path } }) => {
+      // A root that is not a directory on THIS host would publish a picker entry whose every spawn fails.
+      refusing('folder_invalid', () => host.folders.add(path));
+      return { ok: true, ...host.folders.snapshot() };
+    },
+    hostOnly,
+  );
 
-  kit.cliRoute(app, foldersRemove, ({ body: { path } }) => {
-    if (!host.folders.remove(path)) {
-      throw refuse(404, 'folder_not_registered', `not a project root: ${path}`);
-    }
-    return { ok: true, ...host.folders.snapshot() };
-  });
+  kit.cliRoute(
+    app,
+    foldersRemove,
+    ({ body: { path } }) => {
+      if (!host.folders.remove(path)) {
+        throw refuse(404, 'folder_not_registered', `not a project root: ${path}`);
+      }
+      return { ok: true, ...host.folders.snapshot() };
+    },
+    hostOnly,
+  );
 
   kit.cliRoute(app, backends, () => ({
     backends: host.backends.list(),
@@ -96,24 +107,35 @@ export function registerHostSettings(
     [componentInstall, 'install'],
     [componentRemove, 'remove'],
   ] as const) {
-    kit.cliRoute(app, entry, ({ body: { componentId } }) => {
-      refusing('component_not_offered', () => host.components[action](componentId));
-      return { ok: true, components: host.describe().components };
-    });
+    kit.cliRoute(
+      app,
+      entry,
+      ({ body: { componentId } }) => {
+        refusing('component_not_offered', () => host.components[action](componentId));
+        return { ok: true, components: host.describe().components };
+      },
+      hostOnly,
+    );
   }
 
   // A host that knows of no newer build says so rather than reporting a no-op as an applied update.
-  kit.cliRoute(app, hostUpdate, async ({ reply }) => {
-    const result = await host.update();
-    // Accepted, but held until this host's running turns finish.
-    if (result.deferred) {
-      return reply.code(202).send({ ok: true, deferred: true, message: result.message });
-    }
-    if (!result.applied) throw refuse(409, 'no_update_available', result.message);
-    return { ok: true, message: result.message };
-  });
+  kit.cliRoute(
+    app,
+    hostUpdate,
+    async ({ reply }) => {
+      const result = await host.update();
+      // Accepted, but held until this host's running turns finish.
+      if (result.deferred) {
+        return reply.code(202).send({ ok: true, deferred: true, message: result.message });
+      }
+      if (!result.applied) throw refuse(409, 'no_update_available', result.message);
+      return { ok: true, message: result.message };
+    },
+    hostOnly,
+  );
 
-  app.post('/stop', async () => {
+  app.post('/stop', async (req) => {
+    hostOnly(req);
     // Reply first so the client gets a clean 200 before the process tears down.
     setImmediate(onShutdown);
     return { ok: true };

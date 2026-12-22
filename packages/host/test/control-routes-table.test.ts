@@ -176,6 +176,7 @@ function wiredDeps(daemon: Daemon) {
     } as never,
     padRequest: async () => [],
     endOpenCall: async () => false,
+    callChatNamed: async (from) => from,
     switchOpenCall: async () => ({ open: false }),
     onShutdown: () => undefined,
     heldAccounts: () => [],

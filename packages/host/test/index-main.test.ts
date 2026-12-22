@@ -452,6 +452,8 @@ interface Boot {
   fakeServer: FakeServer;
   home: string;
   localKey: string;
+  /** The headers of a control call made as `chatId`. */
+  chatAuth(chatId: string): { authorization: string };
   audioPort: number;
   healthzPort: number;
   /** A voice token signed by the account key whose public half is in this host's host.key. */
@@ -3266,10 +3268,14 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       // The roster update is an inbound WS frame: let it land before asking.
       await new Promise((r) => setTimeout(r, 150));
       const folder = makeFolder();
+      const mgr = await boot.ready.daemon.spawner.spawn({
+        folder,
+        permissionMode: 'bypassPermissions',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: boot.chatAuth('mgr'),
+        headers: boot.chatAuth(mgr),
         payload: { folder, host: 'host-b', model: 'claude-opus-5' },
       });
       const req = (await boot.fakeServer.waitForFrame(
@@ -3280,7 +3286,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: true,
@@ -3303,10 +3309,14 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       // The roster update is an inbound WS frame: let it land before asking.
       await new Promise((r) => setTimeout(r, 150));
       const folder = makeFolder();
+      const mgr = await boot.ready.daemon.spawner.spawn({
+        folder,
+        permissionMode: 'bypassPermissions',
+      });
       const pending = boot.ready.app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: boot.chatAuth('mgr'),
+        headers: boot.chatAuth(mgr),
         payload: { folder, host: 'host-b' },
       });
       const req = (await boot.fakeServer.waitForFrame(
@@ -3315,7 +3325,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: false,
@@ -3332,7 +3342,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       boot.fakeServer.send({
         type: 'patch.spawn.response',
         requestId: req.requestId!,
-        sourceChatId: 'mgr',
+        sourceChatId: mgr,
         hostId: 'host-b',
         folder,
         ok: true,

@@ -93,7 +93,7 @@ async function startHost(): Promise<HostStack> {
 
   const app = await buildControl(
     testControlDeps({
-      bearer: LOCAL_KEY,
+      localKey: LOCAL_KEY,
       daemon,
       jobs,
       emitWire: (e) => upstream.push(e),
@@ -243,7 +243,7 @@ describe('TC3 [test-runner] special-thread first turn after a host RESTART (real
     const jobs = new MemoryJobsStore({ now: () => Date.now() });
     const app = await buildControl(
       testControlDeps({
-        bearer: LOCAL_KEY,
+        localKey: LOCAL_KEY,
         daemon,
         jobs,
         emitWire: (e) => upstream.push(e),

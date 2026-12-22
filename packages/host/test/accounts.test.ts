@@ -120,6 +120,7 @@ describe('/internal/spawn account', () => {
 
   it('sends the resolved id with a cross-host spawn', async () => {
     const { daemon, jobs, folder } = setup();
+    const mgr = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const calls: Array<{ preferredAccountId?: string }> = [];
     const app = await buildControl(
       testControlDeps({
@@ -137,7 +138,7 @@ describe('/internal/spawn account', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('mgr'),
+        headers: chatAuth(mgr),
         payload: { folder, host: 'host-b', account: 'Work' },
       });
       expect(res.statusCode).toBe(200);

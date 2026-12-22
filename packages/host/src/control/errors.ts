@@ -71,11 +71,23 @@ export async function viaChat<T>(call: () => T | Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * The status a refusal relayed from the server is answered with. `forbidden` is the server's reach
+ * gate with `agentsControlChats` off, and its message says so. Any other code is a 502.
+ */
+export const relayedStatus = (code: string): number =>
+  code === 'chat_not_found'
+    ? 404
+    : code === 'capability_unsupported'
+      ? 409
+      : code === 'forbidden'
+        ? 403
+        : 502;
+
 /** A failed read of, or request to, a chat on another host. */
 export function relayFailure(err: unknown): Refusal {
   const code = err instanceof RemoteRelayError ? err.code : 'sdk_error';
-  const status = code === 'chat_not_found' ? 404 : code === 'capability_unsupported' ? 409 : 502;
-  return refuse(status, code, err);
+  return refuse(relayedStatus(code), code, err);
 }
 
 /** Answers a thrown `Refusal` with its status and body; anything else is not this module's to answer. */

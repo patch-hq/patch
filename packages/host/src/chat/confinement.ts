@@ -1,5 +1,8 @@
-// What a chat may start: a spawned chat, a sub-agent or a watch runs with the starting chat's
-// permission mode, folder and switched-off tools. A request narrows them and never widens them.
+// What a chat may start: a spawned chat, a sub-agent or a watch runs within the starting chat's
+// permission mode and folder, and a request narrows them and never widens them. A sub-agent also
+// inherits the starting chat's switched-off tools. A spawned chat cannot yet: a spawn carries no
+// tool list to the host that runs it, so `spawnStart` (control/spawn.ts) passes on only the
+// folder and the mode.
 // A person's own terminal starts things without a starting chat and is not subject to this.
 
 import { realpathSync } from 'node:fs';

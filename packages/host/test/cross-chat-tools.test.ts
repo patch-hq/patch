@@ -420,12 +420,13 @@ describe('UDS internal endpoints — patch_send_to', () => {
 describe('UDS internal endpoints — patch_spawn', () => {
   it('spawns + returns chatId; folder_not_found yields 404', async () => {
     const { daemon, jobs, folder } = setup();
+    const caller = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const ok = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('caller'),
+        headers: chatAuth(caller),
         payload: { folder },
       });
       expect(ok.statusCode).toBe(200);
@@ -434,7 +435,7 @@ describe('UDS internal endpoints — patch_spawn', () => {
       const bad = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('caller'),
+        headers: chatAuth(caller),
         payload: { folder: '/no/such-99' },
       });
       expect(bad.statusCode).toBe(404);
@@ -490,18 +491,19 @@ describe('agents cannot start agents', () => {
 describe('patch_spawn records the chat that launched the new one', () => {
   it('announces parentChatId on chat.spawned and keeps it in meta', async () => {
     const { daemon, jobs, folder, events } = setup();
+    const caller = await daemon.spawner.spawn({ folder, permissionMode: 'bypassPermissions' });
     const app = await buildControl(testControlDeps({ localKey: LOCAL_KEY, daemon, jobs }));
     try {
       const res = await app.inject({
         method: 'POST',
         url: '/internal/spawn',
-        headers: chatAuth('caller-chat'),
+        headers: chatAuth(caller),
         payload: { folder },
       });
       const { chatId } = res.json();
       const spawned = events.find((e) => e.type === 'chat.spawned' && e.chatId === chatId);
-      expect(spawned).toMatchObject({ parentChatId: 'caller-chat' });
-      expect(daemon.chatState.get(chatId)?.spawnedByChatId).toBe('caller-chat');
+      expect(spawned).toMatchObject({ parentChatId: caller });
+      expect(daemon.chatState.get(chatId)?.spawnedByChatId).toBe(caller);
 
       // A chat nobody spawned carries no parent.
       const plain = await daemon.spawner.spawn({ folder });

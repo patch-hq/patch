@@ -126,6 +126,7 @@ describe('a host restart keeps the other long-running work going', () => {
       new WatchScheduler({
         deliver: (_c, m) => void delivered.push(m),
         dirForChat: () => dir,
+        chatEnv: () => ({}),
         allChatIds: () => ['c'],
         now: () => Date.now(),
         logger: silent,
