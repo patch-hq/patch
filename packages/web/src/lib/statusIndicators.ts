@@ -14,7 +14,7 @@ import { deriveBadge } from '@patch/wire';
 // A call outranks working: it is what holds the microphone.
 
 import { useEffect } from 'react';
-import { useChatStore } from '@patch/client';
+import { listedRows, useChatStore } from '@patch/client';
 import { useVoiceStore, type VoiceCallState } from '../stores/voiceStore.js';
 import { deriveChatTitle } from './chatTitle.js';
 import { endVoiceCall } from './voiceController.js';
@@ -59,7 +59,7 @@ export function useCallIndicatorLabel(): string | null {
 /** True while any non-archived chat's badge is `working`. */
 export function useAnyAgentWorking(): boolean {
   return useChatStore((s) =>
-    Object.values(s.chats).some((c) => c.status !== 'archived' && deriveBadge(c) === 'working'),
+    listedRows(s.chats).some((c) => c.status !== 'archived' && deriveBadge(c) === 'working'),
   );
 }
 

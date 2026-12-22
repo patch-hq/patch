@@ -40,6 +40,17 @@ describe('deriveWaiting', () => {
     expect(rows.map((r) => r.key)).toEqual(['wake:c2', 'wake:c1', 'job:b', 'job:a']);
   });
 
+  it('leaves out a subagent that holds a wake', () => {
+    const chats = {
+      agent: chat('agent', { subagentOf: 'c1', pendingWake: { message: 'x', fireAt: 1 } }),
+    };
+    expect(
+      deriveWaiting(chats, [
+        job('a', { action: { type: 'message', chatId: 'agent', prompt: 'go' } }),
+      ]),
+    ).toEqual([]);
+  });
+
   it('ignores recurring, disabled, expired, archived and non-message jobs, and archived chats', () => {
     const chats = {
       c1: chat('c1'),

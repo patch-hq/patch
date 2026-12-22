@@ -56,6 +56,19 @@ const seed = (rows: ChatRow[]): void =>
 const put = (r: ChatRow): void => seedChats({ ...useChatStore.getState().chats, [r.chatId]: r });
 
 beforeEach(() => useChatStore.getState()._reset());
+
+describe('a subagent', () => {
+  it('is in no section, attention queue or recent list', () => {
+    seed([
+      row('parent'),
+      row('agent', { subagentOf: 'parent', lastSeq: 9, readSeq: 1, lastUpdated: 99 }),
+    ]);
+    expect(roster.folders().flatMap(([, ids]) => [...ids])).toEqual(['parent']);
+    expect(roster.attention().has('agent')).toBe(false);
+    expect(roster.ready()).not.toContain('agent');
+  });
+});
+
 afterEach(() => vi.useRealTimers());
 
 describe('sections and order', () => {
