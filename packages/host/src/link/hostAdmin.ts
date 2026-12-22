@@ -22,7 +22,7 @@ export interface HostAdminDeps {
   logger: Logger;
   settings: HostSettings;
   describe: () => HostInfoEvent;
-  harness: Pick<Harness, 'refreshMcpTools'>;
+  harness: Pick<Harness, 'refreshMcpTools'> & { claudeMcp: Pick<Harness['claudeMcp'], 'setOn'> };
   sleepGuard: Pick<SleepGuard, 'holdWhilePluggedIn' | 'releasePluggedInHold'>;
   codexAccounts: Pick<CodexAccounts, 'runtime' | 'add' | 'refresh' | 'report'>;
   claudeAccounts: Pick<ClaudeAccounts, 'refreshAndOfferContinue' | 'buildReport'>;
@@ -92,6 +92,9 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
         else deps.sleepGuard.releasePluggedInHold();
         logger.info({ keepAwakeOnAc: event.keepAwakeOnAc }, 'keep awake on AC toggled');
       }
+      if (event.claudeMcpSet !== undefined) {
+        harness.claudeMcp.setOn(event.claudeMcpSet.name, event.claudeMcpSet.on);
+      }
       if (event.refreshMcpTools === true) void harness.refreshMcpTools();
       reply(send);
     },
@@ -154,6 +157,16 @@ export function createHostAdmin(deps: HostAdminDeps): FrameTable {
         reply(send);
       }
     },
+    ...rows(['host.claude_mcp_save', 'host.claude_mcp_remove'], async (event, send) => {
+      try {
+        if (event.type === 'host.claude_mcp_save') {
+          await deps.hostOps.claudeMcp.save(event.origin, event.name, event.server);
+        } else await deps.hostOps.claudeMcp.remove(event.origin, event.name);
+      } catch (err) {
+        if (!(err instanceof HostOpError)) throw err;
+        refuseHostOp(send, logger, event.type, err.code, err.message);
+      }
+    }),
     ...rows(['host.folder_add', 'host.folder_remove'], (event, send) => {
       try {
         if (event.type === 'host.folder_add') {

@@ -1,8 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { join } from 'node:path';
 import { Cron } from 'croner';
 import type { BuildOptions } from '../app.js';
-import { turnPhase } from '../chat-status.js';
 import { HookRunner } from '../hooks/runner.js';
 import { registerHookRoutes } from '../hooks/routes.js';
 import { HookStore } from '../hooks/store.js';
@@ -13,13 +11,14 @@ import { CronScheduler } from '../jobs/cron.js';
 import { JobDispatcher } from '../jobs/dispatcher.js';
 import { withSubscriptionJobs } from '../jobs/legacy-subscription-jobs.js';
 import { HostWaker } from '../jobs/host-wake.js';
-import { hostOutageNotices } from '../jobs/late-fire.js';
+import { hostOutageNotices } from '../jobs/host-outage.js';
 import { JobLogs } from '../jobs/logs.js';
 import { nextOccurrence, RecurrenceScheduler } from '../jobs/recurrence.js';
 import { registerJobRoutes } from '../jobs/routes.js';
 import { JobStore } from '../jobs/store.js';
 import type { JobsInterface } from '../jobs/types.js';
 import type { AddressBook } from '../jobs/webhook/addresses.js';
+import { importWebhookOutbox } from '../jobs/legacy-import.js';
 import { SubscriptionDelivery } from '../jobs/webhook/delivery.js';
 import { registerWebhookRoutes } from '../jobs/webhook/ingress.js';
 import { AccessStore } from '../jobs/webhook/access.js';
@@ -74,17 +73,8 @@ export function buildJobsArea(
     notifications: NotificationsArea;
   },
 ): JobsArea {
-  const {
-    log,
-    registry,
-    accountDir,
-    secret,
-    idGenerator,
-    notificationLog,
-    jobChatLinks,
-    chatState,
-    hostLink,
-  } = core;
+  const { log, registry, accountDir, secret, idGenerator, notificationLog, chatState, hostLink } =
+    core;
   const { jobs, settings, notifications } = deps;
   // The catalogue text the jobs write, read at each send so a Settings edit reaches the next fire.
   const promptText = promptTextFrom(() => settings.current().promptOverrides);
@@ -119,19 +109,21 @@ export function buildJobsArea(
     onLate: outageNotices.onLate,
     onHostBack: outageNotices.onHostBack,
     timeZone: () => accountZone(settings.current()),
-    // `ensure` actions spawn or message by whether their persistent chat is in the mirror.
+    // A `continue` fire spawns or messages by whether its chat is in the roster; the roster is read in before the fire decides.
     chatsReady: async (chatIds) =>
       void (await Promise.all(chatIds.map((id) => chatState.open(id)))),
-    chatExists: (chatId) => chatState.held(chatId) !== undefined,
+    chatExists: (chatId) => chatState.held(chatId) !== undefined && !chatState.lostOnHost(chatId),
     // A `message` action's host is the one its target chat lives on.
     chatHost: (chatId) => chatState.held(chatId)?.hostId ?? null,
     chatModel: (chatId) => chatState.held(chatId)?.model ?? null,
-    // After a restart the mirror is empty until each host re-announces its chats: a miss before that is "unknown", not "missing".
-    hostReported: (hostId) => chatState.hasSynced(hostId),
-    // The concurrency gate holds a slot until its chat stops working.
-    chatPhase: (chatId) => turnPhase(chatState.held(chatId)?.chatStatus) ?? null,
-    // Recorded when a `spawn` allocates its chatId, so the sidebar can tag the chat before the host confirms.
-    chatLinks: jobChatLinks,
+    // The concurrency gate holds a slot until its chat stops holding work.
+    chatStatus: {
+      onStatus: (listener) => chatState.onStatus(listener),
+      onHostSynced: (listener) => chatState.onHostSynced(listener),
+      status: (chatId) => chatState.held(chatId)?.chatStatus,
+      expectSpawn: (chatId, spawn) => chatState.expectSpawn(chatId, spawn),
+      jobOf: (chatId) => chatState.held(chatId)?.jobId ?? null,
+    },
     // Read per fire so a change in Settings reaches the next one.
     defaultModel: () => settings.current().jobDefaultModel ?? DEFAULT_SETTINGS.jobDefaultModel,
     promptText,
@@ -277,12 +269,13 @@ export function buildJobsArea(
       });
     },
   });
+  importWebhookOutbox(accountDir, log, (hostId, event) =>
+    hostLink.sendTo(hostId, 'webhook-delivery', event),
+  );
   const delivery = new SubscriptionDelivery({
-    dir: join(accountDir, 'subscription-outbox'),
     hostLink,
     logger: log.child({ component: 'subscription-delivery' }),
     chatHost,
-    timeZone: () => accountZone(settings.current()),
   });
   registerWebhookRoutes(app, {
     jobs,
@@ -327,7 +320,6 @@ export function buildJobsArea(
   app.addHook('onClose', async () => {
     unwatchSections();
     hostWaker.stop();
-    delivery.close();
     cronScheduler.stop();
     recurrenceScheduler.stop();
     jobDispatcher.close();

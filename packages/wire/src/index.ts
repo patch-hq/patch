@@ -21,8 +21,8 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * told to update and dropped.
  */
 export const WIRE_PROTOCOL_VERSION = 20;
-export const MIN_HOST_PROTOCOL = 19;
-export const MIN_SERVER_PROTOCOL = 19;
+export const MIN_HOST_PROTOCOL = 20;
+export const MIN_SERVER_PROTOCOL = 20;
 /**
  * The oldest protocol a surface (web, desktop, phone) may speak. Below this the
  * server answers `CLOSE_CLIENT_TOO_OLD` and the surface updates itself.
@@ -30,7 +30,7 @@ export const MIN_SERVER_PROTOCOL = 19;
  * The wire compatibility contract (`compat/contract.json`, spec/03 § Compatibility
  * contract) is reset only when the lowest of the three minimums rises.
  */
-export const MIN_SURFACE_PROTOCOL = 19;
+export const MIN_SURFACE_PROTOCOL = 20;
 
 // Server healthz response — kept here because it's the one shape every
 // surface needs even before WS auth, and putting it next to the wire types
