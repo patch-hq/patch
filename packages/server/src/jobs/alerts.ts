@@ -36,6 +36,9 @@ interface StoredAlert {
   error: string;
 }
 
+/** How the run-log error of a fire refused by its job's budget begins (spec/08 § Fire budget). */
+export const FIRE_BUDGET_REACHED = 'fire budget reached';
+
 const REFUSED = /refused the action: ([a-z_]+)(?:: |$)/;
 
 const BY_CODE: Record<string, { reason: string; fix: string; fixPath?: string }> = {
@@ -83,6 +86,12 @@ export function describeFailure(
     return {
       reason: `The job's gate broke, so the job did not run: ${error}`,
       fix: "Fix the gate script, then check the job's run log.",
+    };
+  }
+  if (error.startsWith(FIRE_BUDGET_REACHED)) {
+    return {
+      reason: error,
+      fix: "If that many fires is expected, raise the job's fire budget (`fireBudget`, fires an hour). Then switch the job on again, which starts its hour afresh.",
     };
   }
   const code = REFUSED.exec(error)?.[1];
