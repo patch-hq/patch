@@ -55,10 +55,9 @@ interface Entry {
 }
 
 export interface ModelCatalogOptions {
-  /** Read on every call, so a source added or removed is picked up without wiring. */
+  /** Read on every call, so a source added or removed is picked up. */
   sources: () => ModelSource[];
   now?: () => number;
-  ttlMs?: number;
   waitMs?: number;
   /** After each successful read of a source. */
   onRefreshed?: () => void;
@@ -67,12 +66,10 @@ export interface ModelCatalogOptions {
 export class ModelCatalog {
   private readonly entries = new Map<string, Entry>();
   private readonly now: () => number;
-  private readonly ttlMs: number;
   private readonly waitMs: number;
 
   constructor(private readonly o: ModelCatalogOptions) {
     this.now = o.now ?? (() => Date.now());
-    this.ttlMs = o.ttlMs ?? MODELS_TTL_MS;
     this.waitMs = o.waitMs ?? FIRST_READ_WAIT_MS;
   }
 
@@ -85,7 +82,7 @@ export class ModelCatalog {
     for (const source of sources) {
       const entry = this.entry(source);
       const blocking = entry.at === undefined || entry.version !== source.version;
-      const due = blocking || this.now() - entry.at! >= this.ttlMs;
+      const due = blocking || this.now() - entry.at! >= MODELS_TTL_MS;
       if (due && !entry.run) entry.run = this.refresh(source, entry);
       if (blocking && entry.run) waits.push(this.within(entry.run));
     }

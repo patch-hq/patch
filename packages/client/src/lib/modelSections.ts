@@ -1,7 +1,11 @@
-import { isReservedSpecialThread, type ProviderId } from '@patch/wire';
+import {
+  isReservedSpecialThread,
+  providerDescriptor,
+  providerForModel,
+  type ProviderId,
+} from '@patch/wire';
 import type { ChatRow } from '../chat/row.js';
 import type { ModelOption } from '../stores/modelCatalogStore.js';
-import { groupModelsByProvider } from './modelGroups.js';
 
 /** How many models "Recent" offers. */
 const RECENT = 3;
@@ -26,13 +30,22 @@ export function modelSections(
   const needle = query.trim().toLowerCase();
   const matches = (m: ModelOption): boolean =>
     m.label.toLowerCase().includes(needle) || m.id.toLowerCase().includes(needle);
-  const groups = groupModelsByProvider(models.filter(matches)).map(
-    (g): ModelSection => ({ key: g.providerId, label: g.label, models: g.models }),
+  const groups = new Map<ProviderId, ModelOption[]>();
+  for (const m of models.filter(matches)) {
+    const id = providerForModel(m.id);
+    groups.set(id, [...(groups.get(id) ?? []), m]);
+  }
+  const providers = [...groups].map(
+    ([key, list]): ModelSection => ({
+      key,
+      label: key === 'codex' ? 'ChatGPT' : providerDescriptor(key).label,
+      models: list.sort(newestFirst),
+    }),
   );
   const recents = needle === '' ? recent(models, chats, hostId) : [];
   return recents.length === 0
-    ? groups
-    : [{ key: 'recent', label: 'Recent', models: recents }, ...groups];
+    ? providers
+    : [{ key: 'recent', label: 'Recent', models: recents }, ...providers];
 }
 
 function recent(
@@ -57,4 +70,21 @@ function recent(
     if (picks.size === RECENT) break;
   }
   return [...picks];
+}
+
+/** "Opus 5.5" gives [5, 5]; a label with no number sorts after every numbered one. */
+function versionOf(label: string): number[] {
+  const m = /\d+(?:\.\d+)*/.exec(label);
+  return m ? m[0].split('.').map(Number) : [];
+}
+
+function newestFirst(a: { label: string }, b: { label: string }): number {
+  const x = versionOf(a.label);
+  const y = versionOf(b.label);
+  if (x.length === 0 || y.length === 0) return x.length === y.length ? 0 : x.length === 0 ? 1 : -1;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (y[i] ?? 0) - (x[i] ?? 0);
+    if (d !== 0) return d;
+  }
+  return 0;
 }

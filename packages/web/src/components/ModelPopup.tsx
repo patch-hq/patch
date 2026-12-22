@@ -1,15 +1,15 @@
-import { useState, type JSX } from 'react';
+import { useState, type JSX, type ReactNode } from 'react';
 import {
   anyProviderConnected,
+  modelErrorCopy,
   modelSections,
   useChatStore,
   useHostModels,
   usePreferencesStore,
 } from '@patch/client';
-import { errorCopy } from '@patch/wire';
+import { compactModelLabel } from '@patch/wire';
 import { modelSpentReason, useCredit } from '../lib/credit.js';
 import { ErrorDetail } from './ErrorDetail.js';
-import { ModelSectionList } from './ModelSectionList.js';
 
 interface ModelPopupProps {
   hostId: string | null;
@@ -17,6 +17,14 @@ interface ModelPopupProps {
   lockedAccountId: string | null;
   note: string | null;
   onSelect: (modelId: string) => void;
+}
+
+function Status({ testId, children }: { testId: string; children: ReactNode }): JSX.Element {
+  return (
+    <div className="model-popup-status" data-testid={testId}>
+      {children}
+    </div>
+  );
 }
 
 /** The popover body: search, then Recent and the provider groups, or why there is no list. */
@@ -35,23 +43,20 @@ export function ModelPopup({
   const noAccount = usePreferencesStore((s) => anyProviderConnected(s.shared)) === false;
   const noProvider = noAccount && catalog.models.length === 0;
   const sections = hostId === null ? [] : modelSections(catalog.models, chats, hostId, query);
+  const reasonOf = (id: string): string | null =>
+    modelSpentReason(id, credit.rows, credit.apiKeyProviders);
+  const firstUsable = sections.flatMap((s) => s.models).find((m) => reasonOf(m.id) === null);
 
-  const firstUsable = sections
-    .flatMap((s) => s.models)
-    .find((m) => modelSpentReason(m.id, credit.rows, credit.apiKeyProviders) === null);
-
-  let body: JSX.Element;
+  let body: JSX.Element | JSX.Element[];
   if (noProvider) {
     body = (
-      <div className="model-popup-status" data-testid="model-popup-no-provider">
-        Models appear once you connect a provider.
-      </div>
+      <Status testId="model-popup-no-provider">Models appear once you connect a provider.</Status>
     );
   } else if (catalog.status === 'error') {
-    const problem = errorCopy.fromCode({ code: catalog.error }, 'models');
+    const problem = modelErrorCopy(catalog.error);
     body = (
       <div className="model-popup-status model-popup-error" data-testid="model-popup-error">
-        <span>{problem.title.text}</span>
+        <span>{problem.text}</span>
         <button type="button" className="set-link model-retry" onClick={catalog.reload}>
           Retry
         </button>
@@ -59,26 +64,60 @@ export function ModelPopup({
       </div>
     );
   } else if (catalog.models.length === 0) {
-    body = (
-      <div className="model-popup-status" data-testid="model-popup-loading">
-        Loading models…
-      </div>
-    );
+    body = <Status testId="model-popup-loading">Loading models…</Status>;
   } else if (sections.length === 0) {
-    body = (
-      <div className="model-popup-status" data-testid="model-popup-empty">
-        No models match
-      </div>
-    );
+    body = <Status testId="model-popup-empty">No models match</Status>;
   } else {
-    body = (
-      <ModelSectionList
-        sections={sections}
-        selected={selected}
-        credit={credit}
-        onSelect={onSelect}
-      />
-    );
+    body = sections.map((s) => {
+      const reasons = s.models.map((m) => reasonOf(m.id));
+      const sectionReason =
+        s.key !== 'recent' && reasons[0] != null && reasons.every((r) => r === reasons[0])
+          ? reasons[0]
+          : null;
+      return (
+        <div key={s.key} data-testid={`model-group-${s.key}`}>
+          <div className="model-group-label">{s.label}</div>
+          {sectionReason !== null ? (
+            <Status testId={`model-group-${s.key}-limit`}>{sectionReason}</Status>
+          ) : (
+            <ul className="model-popup-list">
+              {s.models.map((m, i) => {
+                const reason = reasons[i] ?? null;
+                return (
+                  <li key={m.id}>
+                    <button
+                      type="button"
+                      className={`menu-item model-option ${m.id === selected ? 'selected' : ''} ${reason !== null ? 'is-spent' : ''}`}
+                      data-testid={`${s.key === 'recent' ? 'model-recent' : 'model-option'}-${m.id}`}
+                      role="option"
+                      aria-selected={m.id === selected}
+                      disabled={reason !== null}
+                      title={reason ?? undefined}
+                      onClick={() => onSelect(m.id)}
+                    >
+                      <span className="model-option-name">{compactModelLabel(m.id, m.label)}</span>
+                      {reason !== null ? (
+                        <span
+                          className="model-option-reason"
+                          data-testid={`model-option-reason-${m.id}`}
+                        >
+                          {reason}
+                        </span>
+                      ) : null}
+                      {m.id === selected ? (
+                        <span className="model-option-check" aria-hidden>
+                          ✓
+                        </span>
+                      ) : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      );
+    });
   }
 
   return (
@@ -107,21 +146,17 @@ export function ModelPopup({
         {body}
         {catalog.status === 'ready' && !noProvider
           ? (catalog.backendErrors ?? []).map((e) => {
-              const h = errorCopy.fromCode({ code: e.code, message: e.message }, 'models');
+              const h = modelErrorCopy(e.code, e.message);
               return (
-                <div
-                  key={e.backend}
-                  className="model-popup-status"
-                  data-testid={`model-popup-backend-error-${e.backend}`}
-                >
+                <Status key={e.backend} testId={`model-popup-backend-error-${e.backend}`}>
                   <span>
-                    {e.backend}: {h.title.text}
+                    {e.backend}: {h.text}
                   </span>
                   <ErrorDetail
                     detail={h.detail}
                     testId={`model-popup-backend-error-detail-${e.backend}`}
                   />
-                </div>
+                </Status>
               );
             })
           : null}

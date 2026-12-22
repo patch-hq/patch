@@ -30,7 +30,6 @@ export * from './lib/directCallLine.js';
 export * from './lib/useSettled.js';
 export * from './lib/timerView.js';
 export * from './lib/viewPosition.js';
-export * from './lib/modelGroups.js';
 export * from './lib/modelSections.js';
 export * from './lib/questionCountdown.js';
 export * from './lib/hostUpdates.js';

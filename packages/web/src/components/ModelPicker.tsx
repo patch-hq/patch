@@ -1,19 +1,14 @@
-// ModelPicker — the app's ONE model control (spec/14 § Model selector).
+// The app's ONE model control (spec/14 § Model selector): the new-chat setup
+// row picks the model a chat STARTS on, the chat header's crumb changes the
+// model a live chat runs on from its next turn (spec/04 § Model). Same question,
+// so the same control — a second pill would drift in styling, error reporting
+// and which host's catalogue it reads.
 //
-// It is used in two places: the new-chat setup row, where it picks the model a
-// chat will START on, and the chat header's model crumb, where it changes the
-// model a live chat runs on from its next turn (spec/04 § Model). Those are the
-// same question asked twice, so they are the same control — a second pill built
-// beside this one would drift in styling, in how it reports a catalogue error,
-// and in which host's catalogue it reads.
+// Not a native <select>: beside the custom folder pill, native dropdown chrome
+// reads as two different apps.
 //
-// Deliberately NOT a native <select>: in the setup row it sits directly beside
-// the custom folder pill, and native dropdown chrome next to a custom pill reads
-// as two different apps.
-//
-// Open state is CONTROLLED by the caller. The new-chat row has three pop-ups
-// that must be mutually exclusive, and only the caller knows about its
-// siblings; owning `open` here would let two lists overlap.
+// `open` is CONTROLLED by the caller: the new-chat row has three pop-ups that
+// must be mutually exclusive, and only the caller knows its siblings.
 
 import { useHostModels } from '@patch/client';
 import type { ReactNode, RefObject, JSX } from 'react';
@@ -22,10 +17,7 @@ import { compactModelLabel } from '@patch/wire';
 import { ModelPopup } from './ModelPopup.js';
 
 export interface ModelPickerProps {
-  /**
-   * The model in force, as an id. `null` when there is none to name — the pill
-   * then reads `placeholder` rather than inventing an id.
-   */
+  /** The model in force, as an id; `null` when there is none to name, and the pill reads `placeholder`. */
   selected: string | null;
   /** The host whose catalogue the picker lists; the catalogue is per host. */
   hostId: string | null;
@@ -34,51 +26,25 @@ export interface ModelPickerProps {
   onSelect: (modelId: string) => void;
   open: boolean;
   onToggle: () => void;
-  /**
-   * The anchor element's ref. Supplied by the caller because click-off
-   * dismissal is coordinated across every open pop-up on the screen, which only
-   * the caller can see (see `useDismissOnClickOff`).
-   */
+  /** Supplied by the caller because click-off dismissal is coordinated across every open pop-up (see `useDismissOnClickOff`). */
   anchorRef: RefObject<HTMLDivElement | null>;
   /** `data-testid` for the pill; the pop-up's ids are shared between callers. */
   testId: string;
-  /**
-   * `crumb` renders the pill as a header breadcrumb segment — the readout and
-   * the control are one thing there (spec/14 § Chat panel header).
-   */
+  /** `crumb` renders the pill as a header breadcrumb segment (spec/14 § Chat panel header). */
   variant?: 'pill' | 'crumb';
   disabled?: boolean;
   placeholder?: string;
-  /**
-   * A line printed above the list, e.g. which turn a change will affect. The
-   * chat header uses it while a turn is running; presenting a switch as instant
-   * would misdescribe the reply streaming underneath it.
-   */
+  /** A line printed above the list, e.g. which turn a change will affect while a turn is running. */
   note?: string | null;
-  /**
-   * True while a chosen model is awaiting the host's confirmation. The pill
-   * already reads the chosen model (the caller passes it as `selected`); this
-   * only marks it as not-yet-settled.
-   */
+  /** A chosen model is awaiting the host's confirmation. */
   pending?: boolean;
-  /**
-   * Text for the pill in place of the model's name — for a place that offers
-   * the change as an action ("Change model", "More…") rather than reading the
-   * model.
-   */
+  /** Pill text in place of the model's name, for a place that offers the change as an action. */
   triggerLabel?: string;
   /** Glyph drawn before the name. */
   icon?: ReactNode;
-  /**
-   * True when the pill itself is what shows the chosen model — the new-chat
-   * row draws it filled then, like a pressed chip, because no chip beside it
-   * carries the choice.
-   */
+  /** The pill itself shows the chosen model, so it is drawn filled like a pressed chip. */
   active?: boolean;
-  /**
-   * Read the model by its short name ("Opus 5.5") — the composer's row has no
-   * room for "Claude Opus 5.5", let alone a dated id (spec/14 § Composer).
-   */
+  /** Read the model by its short name ("Opus 5.5") — the composer's row has no room for more (spec/14 § Composer). */
   compact?: boolean;
 }
 
@@ -101,39 +67,15 @@ export function ModelPicker({
   compact = false,
   lockedAccountId = null,
 }: ModelPickerProps): JSX.Element {
-  // The selectable models are LIVE: loaded from the host's catalogue, which
-  // reads the backend's model list. NO baked-in array — that is what let the
-  // picker go stale.
   const catalog = useHostModels(hostId);
-  // The model always reads by its short name (`Opus 5`), the same one setup
-  // and the chat header use — with or without a catalogue, which is absent
-  // until an AI is connected. An id with no short form (a model retired since
-  // the chat started, an unknown provider's id) shows as itself — surfaced,
-  // never silently blanked.
+  // The short name, with or without a catalogue (absent until an AI is
+  // connected). An id with no short form shows as itself — surfaced, never blanked.
   const catalogueLabel =
     selected === null ? undefined : catalog.models.find((m) => m.id === selected)?.label;
   const label = selected === null ? placeholder : compactModelLabel(selected, catalogueLabel);
   const rawId = selected !== null && label === selected;
 
-  const popup = !open ? null : (
-    <Popover
-      anchorRef={anchorRef}
-      onClose={onToggle}
-      role="listbox"
-      testId="model-popup"
-      className="model-popup has-search"
-    >
-      <ModelPopup
-        hostId={hostId}
-        selected={selected}
-        lockedAccountId={lockedAccountId}
-        note={note}
-        onSelect={onSelect}
-      />
-    </Popover>
-  );
-
-  const trigger = (
+  return (
     <div className={`model-picker ${variant === 'crumb' ? 'as-crumb' : ''}`} ref={anchorRef}>
       <button
         type="button"
@@ -153,8 +95,23 @@ export function ModelPicker({
           ▾
         </span>
       </button>
-      {popup}
+      {open ? (
+        <Popover
+          anchorRef={anchorRef}
+          onClose={onToggle}
+          role="listbox"
+          testId="model-popup"
+          className="model-popup has-search"
+        >
+          <ModelPopup
+            hostId={hostId}
+            selected={selected}
+            lockedAccountId={lockedAccountId}
+            note={note}
+            onSelect={onSelect}
+          />
+        </Popover>
+      ) : null}
     </div>
   );
-  return trigger;
 }

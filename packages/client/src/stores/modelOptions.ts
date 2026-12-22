@@ -43,13 +43,19 @@ export function useModelOptions(value: string): {
       : catalogueHost === null
         ? { kind: 'no-host', text: 'The model list isn’t available yet.' }
         : catalogue.status === 'error'
-          ? { kind: 'error', ...modelListFailure(catalogue.error) }
+          ? { kind: 'error', ...modelErrorCopy(catalogue.error) }
           : null,
   };
 }
 
 /** A failed load, said in words; the host's own code goes in `detail`. */
-function modelListFailure(code: string | null | undefined): { text: string; detail: string } {
-  const { title, detail } = errorCopy.fromCode({ code: code ?? 'unknown error' }, 'models');
+export function modelErrorCopy(
+  code: string | null | undefined,
+  message?: string,
+): { text: string; detail: string } {
+  const { title, detail } = errorCopy.fromCode(
+    { code: code ?? 'unknown error', message },
+    'models',
+  );
   return { text: title.text, detail };
 }
