@@ -232,6 +232,20 @@ test.describe('keyboard', () => {
     await expect(tabs(page).last()).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('⌘2 picks the second tab, ⌘1 the first and ⌘9 the last', async ({ page }) => {
+    await page.goto(HARNESS);
+    await openInNewTab(page, 'nav-jobs');
+    await openInNewTab(page, 'nav-pads');
+    await expect(tabs(page)).toHaveCount(3);
+
+    await page.keyboard.press('ControlOrMeta+2');
+    await expect(tabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+1');
+    await expect(tabs(page).first()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('ControlOrMeta+9');
+    await expect(tabs(page).last()).toHaveAttribute('aria-selected', 'true');
+  });
+
   test('⌘\\ on a chat adds an empty group; on another tab it splits that tab out', async ({
     page,
   }) => {

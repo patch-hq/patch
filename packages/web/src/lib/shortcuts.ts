@@ -10,7 +10,8 @@
 //   ⌘↑/⌘↓  prev/next chat in sidebar
 //   ⌘←/⌘→  back/forward through the focused tab's history (handled by TopBar,
 //          not this file)
-//   ⌘1   jump to Manager
+//   ⌘⇧M  jump to Manager
+//   ⌘1–⌘8  the focused group's tab at that position, ⌘9 its last tab
 //   ⌘⌥A  archive current chat (⌘A is left to the OS: select all)
 //   ⌘⇧A  toggle archived view
 //   ⌘P   open the editor rail's file picker
@@ -30,7 +31,14 @@ import { useEffect, useRef } from 'react';
 import type { ExperimentalFeatureKey } from '@patch/wire';
 
 import { useUiStore } from '../stores/uiStore.js';
-import { actionGlyphs, matchesAction, matchesDictate, type ActionId } from './keymap.js';
+import {
+  actionGlyphs,
+  matchesAction,
+  matchesChord,
+  matchesDictate,
+  parseChord,
+  type ActionId,
+} from './keymap.js';
 import { isMacKeyboard, type KeyboardPlatformProbe } from './sendChord.js';
 import { isEditorFindTarget, type SearchChord } from './searchTarget.js';
 
@@ -76,6 +84,8 @@ export interface ShortcutHandlers {
   /** ⌘⌥←/→ — switch tabs within the active pane. */
   onPrevTab(): void;
   onNextTab(): void;
+  /** ⌘1–⌘9 — the tab at `index` in the active pane; -1 is the last. */
+  onSelectTab(index: number): void;
   /** ⌘\ — split the active pane, moving its active tab into a new pane
    *  beside it. */
   onSplitPane(): void;
@@ -231,7 +241,7 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     scope: other('Chat panel shown, no field focused'),
   },
   {
-    keys: '⌘ 1',
+    keys: '⌘ ⇧ M',
     ids: ['jumpManager'],
     action: 'Jump to Manager',
     scope: CHAT_VIEW,
@@ -273,6 +283,7 @@ export const SHORTCUT_TABLE: ShortcutEntry[] = [
     action: 'Previous / next tab',
     scope: ANYWHERE,
   },
+  { keys: '⌘ 1–9', action: 'Go to tab (⌘ 9: last tab)', scope: ANYWHERE },
   { keys: '⌘ \\', ids: ['splitPane'], action: 'Split pane', scope: ANYWHERE },
   { keys: '⌘ ⇧ F', ids: ['searchChats'], action: 'Search all chats', scope: ANYWHERE },
   // The rule the app used to state only for the composer (spec/14 § Keyboard
@@ -335,6 +346,9 @@ export function actionVisible(id: ActionId, on: ExperimentalOn): boolean {
 export function isChatViewPath(pathname: string): boolean {
   return pathname === '/' || pathname === '/chats/new' || /^\/chats\/[^/]+$/.test(pathname);
 }
+
+/** ⌘1 to ⌘9, the browser's tab chords: the Nth tab, and ⌘9 the last whatever the count. */
+const TAB_CHORDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => parseChord(`⌘${n}`));
 
 /** What the caller currently shows — the one fact `chat-view` scope needs. */
 export interface ShortcutScopeState {
@@ -556,6 +570,12 @@ export function useShortcuts(handlers: ShortcutHandlers, scope: ShortcutScopeSta
         e.preventDefault();
         handlers.onSplitPane();
         return;
+      }
+      // After every rebindable action, so a chord the user gave one of them still wins.
+      const tab = TAB_CHORDS.findIndex((chord) => matchesChord(e, chord));
+      if (tab !== -1) {
+        e.preventDefault();
+        handlers.onSelectTab(tab === TAB_CHORDS.length - 1 ? -1 : tab);
       }
     }
 

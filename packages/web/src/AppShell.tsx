@@ -541,6 +541,7 @@ export function AppShell(): JSX.Element {
       },
       onPrevTab: () => useLayoutStore.getState().cycleTab(-1),
       onNextTab: () => useLayoutStore.getState().cycleTab(1),
+      onSelectTab: (index) => useLayoutStore.getState().selectTab(index),
       onSplitPane: () => useLayoutStore.getState().split(),
       onBack: () => useLayoutStore.getState().go(-1),
       onForward: () => useLayoutStore.getState().go(1),

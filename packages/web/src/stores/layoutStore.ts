@@ -61,6 +61,8 @@ export interface LayoutState extends Layout {
   /** Split the active tab into a group of its own (⌘\\); on the subject tab, a new group. */
   split(): void;
   cycleTab(delta: number): void;
+  /** Activate the focused workspace's tab at `index`; negative counts from the end. Nothing if there is none. */
+  selectTab(index: number): void;
   resize(splitId: string, index: number, delta: number): void;
   setDirty(tabId: string, dirty: boolean): void;
   setPage(tabId: string, page: NonNullable<Tab['page']>): void;
@@ -161,6 +163,10 @@ export const useLayoutStore = create<LayoutState>((set, get) => {
       const i = workspace.tabs.findIndex((t) => t.id === workspace.activeId);
       const next = workspace.tabs[(i + delta + workspace.tabs.length) % workspace.tabs.length]!;
       get().setActive(get().focusedGroupId, next.id);
+    },
+    selectTab: (index) => {
+      const tab = focusedWorkspace(get()).tabs.at(index);
+      if (tab) get().setActive(get().focusedGroupId, tab.id);
     },
     resize: (splitId, index, delta) => set({ root: resize(get().root, splitId, index, delta) }),
     setDirty: (tabId, dirty) => editTab(tabId, (t) => setDirty(t, dirty)),
