@@ -446,6 +446,7 @@ describe('WS hub relay', () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(34));
     const registry = Registry.load(dir);
     registry.bootstrapAccount({ keypair: user });
+    registry.setDaemonKey({ hostId: 'd1', publicKey: 'pk-d1', issuedAt: 1 });
     const h = await startServer({ registry });
     try {
       const client = await makeAuthedClient(h, user, 'srf-attacker');
