@@ -1,4 +1,4 @@
-import { api } from '@patch/client';
+import { api, useFilesStore } from '@patch/client';
 import { errorCopy } from '@patch/wire';
 import { parentOf } from '@patch/client';
 import { useUiStore } from '../../stores/uiStore.js';
@@ -46,7 +46,11 @@ export async function rename(hostId: string, path: string): Promise<void> {
     confirmLabel: 'Rename',
   });
   if (name && name !== current) {
-    await attempt(() => api.hostFileRename(hostId, path, join(parentOf(path), name)));
+    const to = join(parentOf(path), name);
+    await attempt(async () => {
+      await api.hostFileRename(hostId, path, to);
+      await useFilesStore.getState().rename(hostId, path, to);
+    });
   }
 }
 
@@ -58,5 +62,10 @@ export async function remove(hostId: string, path: string): Promise<void> {
     confirmLabel: 'Delete',
     danger: true,
   });
-  if (ok) await attempt(() => api.hostFileDelete(hostId, path));
+  if (ok) {
+    await attempt(async () => {
+      await api.hostFileDelete(hostId, path);
+      useFilesStore.getState().forget(hostId, path);
+    });
+  }
 }

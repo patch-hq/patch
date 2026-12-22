@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { hostNameOf, usePresenceStore } from '@patch/client';
 import { useFilesUiStore } from './filesUiStore.js';
 import { openFile } from './openFile.js';
+import { normalizeTypedPath, pathErrorText } from './typedPath.js';
 import { useExplorerHost, useExplorerRoot } from './explorer/useExplorer.js';
 
 const SHOWN = 50;
@@ -21,8 +22,7 @@ interface Hit {
 }
 
 /** What a typed absolute path means: open the file, or show the folder. */
-async function openTyped(hostId: string, typed: string, home: string): Promise<void> {
-  const path = typed.startsWith('~') ? home + typed.slice(1) : typed;
+async function openTyped(hostId: string, path: string): Promise<void> {
   try {
     await api.hostFilesList(hostId, path);
     useFilesUiStore.getState().showFolder(hostId, path);
@@ -108,11 +108,14 @@ function Box({
   ];
   const hits = sections.flatMap(([, group]) => group);
   const typedPath = query.startsWith('/') || query.startsWith('~');
+  const target = typedPath ? normalizeTypedPath(query, home) : null;
+  const [openError, setOpenError] = useState<string | null>(null);
 
   const choose = (hit: Hit | undefined): void => {
     if (typedPath) {
-      void openTyped(hostId, query, home).then(close, (err: unknown) =>
-        console.error('open path failed:', err),
+      if (target === null) return;
+      void openTyped(hostId, target).then(close, (err: unknown) =>
+        setOpenError(pathErrorText(err)),
       );
       return;
     }
@@ -133,6 +136,7 @@ function Box({
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
+              setOpenError(null);
               setAt(0);
             }}
             onKeyDown={(e) => {
@@ -149,15 +153,22 @@ function Box({
         </div>
         {typedPath ? (
           <div className="fx-pal-list">
-            <button
-              type="button"
-              className="fx-pal-row on"
-              data-testid="quick-open-path"
-              onClick={() => choose(undefined)}
-            >
-              <Folder size={14} aria-hidden />
-              Open <code>{query}</code>
-            </button>
+            {target !== null ? (
+              <button
+                type="button"
+                className="fx-pal-row on"
+                data-testid="quick-open-path"
+                onClick={() => choose(undefined)}
+              >
+                <Folder size={14} aria-hidden />
+                Open <code>{target}</code>
+              </button>
+            ) : null}
+            {openError ? (
+              <div className="fx-pal-sec" role="alert" data-testid="quick-open-error">
+                {openError}
+              </div>
+            ) : null}
           </div>
         ) : (
           <div className="fx-pal-list">

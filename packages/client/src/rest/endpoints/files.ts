@@ -40,10 +40,15 @@ export const filesApi = {
   hostFileRead: (hostId: string, path: string) =>
     request<HostFileContent>(at(`${base(hostId)}/files/content`, path)),
   /** Saves only over the version it was opened at: a file changed on disk since is a 409 `conflict`. */
-  hostFileWrite: (hostId: string, body: { path: string; content: string; baseVersion: string }) =>
+  hostFileWrite: (
+    hostId: string,
+    body: { path: string; content: string; baseVersion: string },
+    opts: { keepalive?: boolean } = {},
+  ) =>
     request<{ path: string; size: number; version: string }>(`${base(hostId)}/files/content`, {
       method: 'PUT',
       body,
+      ...(opts.keepalive ? { keepalive: true } : {}),
     }),
   hostFileCreate: (hostId: string, path: string) =>
     request<{ path: string }>(`${base(hostId)}/files/create`, { method: 'POST', body: { path } }),

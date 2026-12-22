@@ -231,3 +231,160 @@ describe('the cache', () => {
     expect(() => store().edit(H, '/nope', () => 'x')).toThrow(/not open/);
   });
 });
+
+describe('review fixes', () => {
+  beforeEach(() => {
+    read.mockReset();
+    write.mockReset();
+  });
+
+  const opened = async (path = P) => {
+    read.mockResolvedValueOnce(disk('one', 'v1', path));
+    await store().open(H, path, { mounted: true });
+  };
+
+  it('never evicts a file with a mounted editor, and may once it is released', async () => {
+    await opened();
+    for (let i = 0; i < MAX_CACHED_FILES + 5; i++) {
+      read.mockResolvedValueOnce(disk('x', 'v1', `/p/f${i}.md`));
+      await store().open(H, `/p/f${i}.md`);
+    }
+    expect(store().files[key()]).toBeDefined();
+    await store().release(H, P);
+    read.mockResolvedValueOnce(disk('x', 'v1', '/p/last.md'));
+    await store().open(H, '/p/last.md');
+    expect(store().files[key()]).toBeUndefined();
+  });
+
+  it('keeps the file while one of two editors is still mounted', async () => {
+    await opened();
+    read.mockResolvedValueOnce(disk('one', 'v1'));
+    await store().open(H, P, { mounted: true });
+    let text = 'draft';
+    store().edit(H, P, () => text);
+    write.mockRejectedValueOnce(new Error('offline'));
+    await store().release(H, P);
+    expect(file().draft).toBeNull();
+    text = 'later';
+    write.mockRejectedValueOnce(new Error('offline'));
+    await store().release(H, P);
+    expect(file().draft).toBe('later');
+  });
+
+  it('freezes the text of a release whose save failed as the draft, until the next edit', async () => {
+    await opened();
+    let text = 'unsaved';
+    store().edit(H, P, () => text);
+    write.mockRejectedValueOnce(new Error('offline'));
+    await store().release(H, P);
+    text = 'editor gone';
+    expect(file()).toMatchObject({ dirty: true, draft: 'unsaved', content: 'one' });
+    store().edit(H, P, () => 'typed again');
+    expect(file().draft).toBeNull();
+  });
+
+  it('a saved release leaves no draft', async () => {
+    await opened();
+    store().edit(H, P, () => 'ok');
+    write.mockResolvedValueOnce({ path: P, size: 2, version: 'v2' });
+    await store().release(H, P);
+    expect(file().draft).toBeNull();
+  });
+
+  it('keep mine rebases the text onto the disk version and saves it', async () => {
+    await opened();
+    write.mockRejectedValueOnce(new ApiError(409, 'conflict', { error: 'conflict' }));
+    read.mockResolvedValueOnce(disk('elsewhere', 'v9'));
+    store().edit(H, P, () => 'mine');
+    await store().save(H, P);
+    expect(file().conflict).not.toBeNull();
+    write.mockResolvedValueOnce({ path: P, size: 4, version: 'v10' });
+    await store().keepMine(H, P);
+    expect(write).toHaveBeenLastCalledWith(H, { path: P, content: 'mine', baseVersion: 'v9' });
+    expect(file()).toMatchObject({ conflict: null, dirty: false, version: 'v10', saveError: null });
+  });
+
+  it('keep mine with no conflict just saves', async () => {
+    await opened();
+    store().edit(H, P, () => 'plain');
+    write.mockResolvedValueOnce({ path: P, size: 5, version: 'v2' });
+    await store().keepMine(H, P);
+    expect(file()).toMatchObject({ dirty: false, version: 'v2' });
+  });
+
+  it('clears a conflict that is the version its own save returned', async () => {
+    await opened();
+    let answer!: (r: { path: string; size: number; version: string }) => void;
+    write.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    store().edit(H, P, () => 'mine');
+    const saving = store().save(H, P);
+    read.mockResolvedValueOnce(disk('mine', 'v2'));
+    await store().invalidate(H, P);
+    expect(file().conflict).toEqual({ content: 'mine', version: 'v2' });
+    answer({ path: P, size: 4, version: 'v2' });
+    await saving;
+    expect(file()).toMatchObject({ conflict: null, dirty: false, version: 'v2' });
+  });
+
+  it('keeps a conflict that is another version than the save returned', async () => {
+    await opened();
+    let answer!: (r: { path: string; size: number; version: string }) => void;
+    write.mockReturnValueOnce(new Promise((r) => (answer = r)));
+    store().edit(H, P, () => 'mine');
+    const saving = store().save(H, P);
+    read.mockResolvedValueOnce(disk('theirs', 'v7'));
+    await store().invalidate(H, P);
+    answer({ path: P, size: 4, version: 'v2' });
+    await saving;
+    expect(file().conflict).toEqual({ content: 'theirs', version: 'v7' });
+  });
+
+  it('flushAll saves every file with unsaved text, with keepalive', async () => {
+    await opened();
+    await opened('/p/b.md');
+    store().edit(H, P, () => 'one!');
+    write.mockResolvedValueOnce({ path: P, size: 4, version: 'v2' });
+    await store().flushAll();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(
+      H,
+      { path: P, content: 'one!', baseVersion: 'v1' },
+      { keepalive: true },
+    );
+  });
+
+  it('rename moves the entry and its unsaved text to the new path and saves it there', async () => {
+    await opened();
+    store().edit(H, P, () => 'edited');
+    write.mockResolvedValueOnce({ path: '/p/z.md', size: 6, version: 'v2' });
+    await store().rename(H, P, '/p/z.md');
+    expect(store().files[key()]).toBeUndefined();
+    expect(write).toHaveBeenCalledWith(H, {
+      path: '/p/z.md',
+      content: 'edited',
+      baseVersion: 'v1',
+    });
+    expect(file('/p/z.md')).toMatchObject({ path: '/p/z.md', dirty: false, version: 'v2' });
+    await store().release(H, P);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('rename of a clean or unknown file only moves it', async () => {
+    await store().rename(H, '/nope', '/nope2');
+    expect(store().files[key('/nope2')]).toBeUndefined();
+    await opened();
+    await store().rename(H, P, '/p/z.md');
+    expect(file('/p/z.md')).toMatchObject({ content: 'one', dirty: false });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('forget drops the entry, its text and its pending save', async () => {
+    await opened();
+    store().edit(H, P, () => 'doomed');
+    store().forget(H, P);
+    expect(store().files[key()]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_MS * 2);
+    await store().release(H, P);
+    expect(write).not.toHaveBeenCalled();
+  });
+});

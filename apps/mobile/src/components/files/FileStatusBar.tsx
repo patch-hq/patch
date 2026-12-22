@@ -9,9 +9,12 @@ import { space, typography, useTheme } from '../../lib/theme';
 export function FileStatusBar({
   status,
   cursor,
+  onKeepMine,
 }: {
   status: StatusInput;
   cursor: { line: number; col: number } | null;
+  /** Given when the disk changed under unsaved text: keep the text over it. */
+  onKeepMine?: () => void;
 }): React.ReactElement {
   const colors = useTheme();
   const line = fileStatus(status);
@@ -37,6 +40,16 @@ export function FileStatusBar({
       >
         {line.text}
       </Text>
+      {status.conflict && onKeepMine ? (
+        <Text
+          testID="file-keep-mine"
+          accessibilityRole="button"
+          onPress={onKeepMine}
+          style={{ ...typography.meta, color: colors.ink, textDecorationLine: 'underline' }}
+        >
+          Keep mine
+        </Text>
+      ) : null}
       {cursor ? (
         <Text style={{ ...typography.meta, color: colors.ink3 }}>
           Ln {cursor.line}, Col {cursor.col}

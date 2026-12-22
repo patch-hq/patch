@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { EditorBridge } from '../src/lib/editorBridge';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { EditorBridge, FLUSH_TIMEOUT_MS } from '../src/lib/editorBridge';
 import type { PageCommand } from '../src/lib/editorPage';
 
 function setup(at?: { line?: number; find?: string }) {
@@ -162,5 +162,42 @@ describe('page messages', () => {
     expect(onCursor).toHaveBeenCalledWith(expect.objectContaining({ line: 3, col: 4 }));
     expect(onChunks).toHaveBeenCalledWith(2);
     expect(onError).toHaveBeenCalledWith('boom');
+  });
+});
+
+describe('leaving', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('gives up on a page that never answers, leaves with the last text it sent, and says so', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { bridge, file } = setup();
+    file('a');
+    bridge.message({ type: 'ready' });
+    bridge.message({ type: 'dirty' });
+    const flushed = bridge.flush();
+    await vi.advanceTimersByTimeAsync(FLUSH_TIMEOUT_MS);
+    await flushed;
+    expect(bridge.text).toBe('a');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('did not answer'));
+    // An answer that comes late is still taken.
+    bridge.message({ type: 'text', id: 1, text: 'late' });
+    expect(bridge.text).toBe('late');
+    warn.mockRestore();
+  });
+
+  it('opens on the text a closed editor left unsaved, not on the disk text', () => {
+    const { bridge, sent } = setup();
+    bridge.update({ content: 'disk', dirty: true, draft: 'my unsaved text', conflict: null });
+    bridge.message({ type: 'ready' });
+    expect(sent[0]).toMatchObject({ type: 'open', doc: 'my unsaved text' });
+    expect(bridge.text).toBe('my unsaved text');
+  });
+
+  it('opens on the disk text when the draft is gone', () => {
+    const { bridge, sent } = setup();
+    bridge.update({ content: 'disk', dirty: false, draft: null, conflict: null });
+    bridge.message({ type: 'ready' });
+    expect(sent[0]).toMatchObject({ doc: 'disk' });
   });
 });

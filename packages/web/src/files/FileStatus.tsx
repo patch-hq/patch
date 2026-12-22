@@ -1,4 +1,4 @@
-import { useChangesStore, useChatStore, type FileState } from '@patch/client';
+import { useChangesStore, useChatStore, useFilesStore, type FileState } from '@patch/client';
 import type { JSX } from 'react';
 import { deriveChatTitle } from '../lib/chatTitle.js';
 
@@ -26,6 +26,16 @@ export function FileStatus({ file, cursor, language }: FileStatusProps): JSX.Ele
       <span data-testid="file-save-state" data-error={file.saveError !== null || undefined}>
         {saveText(file)}
       </span>
+      {file.conflict !== null ? (
+        <button
+          type="button"
+          className="fx-keep"
+          data-testid="file-keep-mine"
+          onClick={() => void useFilesStore.getState().keepMine(file.hostId, file.path)}
+        >
+          Keep mine
+        </button>
+      ) : null}
       {file.agentEditing && editing ? (
         <span className="fx-note" data-testid="file-agent-note">
           <span className="fx-live" />
