@@ -40,8 +40,8 @@ export function ToolCallItem({
 }): React.ReactElement {
   const hostId = useChatStore((s) => s.chats[chatId]?.hostId) || undefined;
   // Cards for delegate / view_file / link_file / TodoWrite / ask_human / send_to / Skill calls. An invalid
-  // ack or args fall through to the ordinary row. Each branch is stable per entry, so the hooks below
-  // are never skipped conditionally.
+  // ack or args fall through to the ordinary row. Hooks live only above the branches; the ordinary
+  // row is its own component.
   if (
     entry.tool &&
     (toolLabel(entry.tool) === 'patch_agent' || toolLabel(entry.tool) === 'patch_delegate')
@@ -83,6 +83,22 @@ export function ToolCallItem({
   if (typeof skillName === 'string' && skillName !== '') {
     return <SkillToolCallItem chatId={chatId} skill={skillName} entry={entry} result={result} />;
   }
+  return <PlainToolCall chatId={chatId} entry={entry} result={result} hostId={hostId} />;
+}
+
+// The ordinary row. Its own component so its hooks never sit behind the card branches above, which
+// flip when the result arrives (a view_file call is a plain row until its ack lands).
+function PlainToolCall({
+  chatId,
+  entry,
+  result,
+  hostId,
+}: {
+  chatId: string;
+  entry: ChatEventEntry;
+  result?: ChatEventEntry;
+  hostId: string | undefined;
+}): React.ReactElement {
   const diff = diffFromToolCall(entry.tool, entry.toolArgs);
   const edited = editedFile(entry.tool, entry.toolArgs);
   // A lone call is a run of one: the host narrates it, so it is never a bare static row.
