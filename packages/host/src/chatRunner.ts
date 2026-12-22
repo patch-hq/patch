@@ -183,6 +183,12 @@ export class Daemon implements ChatContext {
       discoverMcpServers: options.discoverMcpServers ?? (() => []),
       sharedMcp:
         options.sharedMcp ?? (options.sdkBackendKind === 'real' ? new SharedMcpPool() : undefined),
+      // A chat on its way to another host is the server's no longer: it refuses what this host still says of it.
+      emit: (event) => {
+        const chatId = (event as { chatId?: unknown }).chatId;
+        if (typeof chatId === 'string' && this.lifecycle.movingOut.has(chatId)) return;
+        options.emit(event);
+      },
     };
     this.metaStore = options.metaStore;
     this.logger = options.logger;

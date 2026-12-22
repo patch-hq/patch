@@ -22,6 +22,11 @@ const flag = (name) => {
 const SESSION = flag('--session-id') ?? flag('--resume') ?? 'sess';
 appendFileSync('argv.jsonl', `${JSON.stringify(process.argv.slice(2))}\n`);
 
+// With a file `deaf` in the cwd it ignores interrupts and SIGTERM, so only SIGKILL ends it.
+process.on('SIGTERM', () => {
+  if (!existsSync('deaf')) process.exit(0);
+});
+
 const say = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
 const queue = [];
 let working = false;
@@ -109,7 +114,9 @@ createInterface({ input: process.stdin })
     const m = JSON.parse(line);
     if (m.type === 'control_request') {
       const sub = m.request.subtype;
-      if (sub === 'interrupt') {
+      if (sub === 'interrupt' && existsSync('deaf')) {
+        // A claude wedged in a tool: it never answers an interrupt.
+      } else if (sub === 'interrupt') {
         // The running turn ends in an error result, as the real CLI's does, and its message is cancelled.
         if (working) {
           clearInterval(timer);

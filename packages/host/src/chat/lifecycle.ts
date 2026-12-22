@@ -145,8 +145,8 @@ export class ChatLifecycle {
   async setDeleted(chatId: string, deleted: boolean): Promise<void> {
     if (!this.moveTo(chatId, deleted ? 'deleted' : 'active', false)) return;
     if (deleted) {
-      await this.stopAllWork(chatId);
       await this.host.sessionTurns.close(chatId, 'delete');
+      await this.stopAllWork(chatId);
       this.host.browser.closeForChat(chatId);
     }
     this.host.emitState(chatId);
@@ -335,11 +335,13 @@ export class ChatLifecycle {
   /**
    * The chat lives on another host now. Everything running for it stops and its runner is ended before its
    * directory is set aside, so a host that restarts part-way still holds the chat and is told to leave it again.
-   * Works mid-turn: the move is the user's choice to leave.
+   * Works mid-turn: the move is the user's choice to leave, so the agent is ended outright rather than asked to
+   * stop, and nothing more is said of the chat from here on (see `Daemon.opts.emit`).
    */
   async leaveChat(chatId: string): Promise<void> {
     if (!this.host.chatState.get(chatId)) return;
     this.movingOut.add(chatId);
+    await this.host.sessionTurns.close(chatId, 'delete');
     await this.stopAllWork(chatId);
     await this.host.sessionTurns.endRunners(chatId);
     this.host.browser.closeForChat(chatId);
