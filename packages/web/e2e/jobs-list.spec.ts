@@ -186,7 +186,7 @@ test.describe('desktop', () => {
     await page.goto(ROUTE);
     await page.getByTestId('job-more-alpha').click();
     await page.getByTestId('job-menu-archive').click();
-    await expect(page.getByTestId('job-alpha')).toContainText('Not sent: nope');
+    await expect(page.getByTestId('job-alpha')).toContainText('Not sent: Host refused');
   });
 
   test('search narrows the rows and says when nothing matches', async ({ page }) => {
