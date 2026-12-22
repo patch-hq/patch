@@ -296,7 +296,7 @@ describe('SharedSettingsService', () => {
     service.hostOnline('d1');
     const snap = snapshots('d1');
     expect(snap).toHaveLength(1);
-    expect(snap[0]!.event.secrets!.codex.map((a) => a.id)).toEqual(['good']);
+    expect(snap[0]!.event.secrets.codex.map((a) => a.id)).toEqual(['good']);
     expect(service.changedEvent().problem).toContain('Broken');
   });
 
@@ -382,7 +382,7 @@ describe('SharedSettingsService', () => {
     await new Promise((r) => setTimeout(r, 10));
     const snap = snapshots('d1').at(-1)!.event;
     expect(snap.settings.modelEndpoints).toHaveLength(2);
-    expect(snap.secrets!.endpointKeys).toEqual({
+    expect(snap.secrets.endpointKeys).toEqual({
       router: 'sk-1234',
       ollama: 'sk-a-much-longer-endpoint-key-9876',
     });
@@ -419,11 +419,11 @@ describe('SharedSettingsService', () => {
     online = ['d1'];
     service.hostOnline('d1');
     await new Promise((r) => setTimeout(r, 10));
-    expect(snapshots('d1').at(-1)!.event.secrets!.mcpOAuth?.[url]?.accessToken).toBe('old-access');
+    expect(snapshots('d1').at(-1)!.event.secrets.mcpOAuth?.[url]?.accessToken).toBe('old-access');
 
     await service.refreshCredentials();
     expect(service.secretsSummary().mcpOAuth?.[0]?.error).toBeUndefined();
-    const renewed = snapshots('d1').at(-1)!.event.secrets!.mcpOAuth?.[url];
+    const renewed = snapshots('d1').at(-1)!.event.secrets.mcpOAuth?.[url];
     expect(renewed?.accessToken).toBe('new-access');
 
     // Not near expiry: left alone. Near expiry and refused: shown on the row, token kept.
@@ -445,12 +445,12 @@ describe('SharedSettingsService', () => {
     service.setMcpToken(url, ' ha-token-123 ');
     expect(service.secretsSummary().mcpTokens).toEqual([url]);
     expect(JSON.stringify(service.secretsSummary())).not.toContain('ha-token-123');
-    expect(snapshots('d1').at(-1)!.event.secrets!.mcpTokens).toEqual({ [url]: 'ha-token-123' });
+    expect(snapshots('d1').at(-1)!.event.secrets.mcpTokens).toEqual({ [url]: 'ha-token-123' });
     expect(() => service.setMcpToken(url, 'has space')).toThrow(/whitespace/);
 
     service.revokeMcpToken(url);
     expect(service.secretsSummary().mcpTokens).toBeUndefined();
-    expect(snapshots('d1').at(-1)!.event.secrets!.mcpTokens).toBeUndefined();
+    expect(snapshots('d1').at(-1)!.event.secrets.mcpTokens).toBeUndefined();
     expect(() => service.revokeMcpToken(url)).toThrow(/no token/);
   });
 
@@ -681,7 +681,7 @@ describe('SharedSettingsService', () => {
       dataDir: dir,
       keyStore: memoryKeyStore(dir),
       sendToHost: (_hostId, event) => {
-        if (event.type === 'settings.snapshot') snapshots.push(event.secrets!);
+        if (event.type === 'settings.snapshot') snapshots.push(event.secrets);
       },
       hostProtocol: () => 20,
       onlineHostIds: () => online,

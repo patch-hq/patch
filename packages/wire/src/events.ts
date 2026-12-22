@@ -4096,8 +4096,11 @@ export const SettingsSnapshotEvent = z
     hostId: z.string().min(1),
     version: z.number().int().nonnegative(),
     settings: SharedSettings,
-    /** Every credential, to a host below protocol 21 only. */
-    secrets: SharedSecrets.optional(),
+    /**
+     * Every credential, to a host below protocol 21. A later host is sent it
+     * empty and reads `held`; it stays required while an older host is served.
+     */
+    secrets: SharedSecrets,
     /** Which credentials exist, to a host on protocol 21 or later. */
     held: HeldCredentials.optional(),
     /**

@@ -143,11 +143,11 @@ describe('ACP accounts in the shared settings', () => {
           (e): e is Extract<WireEvent, { type: 'settings.snapshot' }> =>
             e.type === 'settings.snapshot',
         );
-    expect(snapshots().at(-1)?.secrets!.acp).toEqual([
+    expect(snapshots().at(-1)?.secrets.acp).toEqual([
       { id: account.id, agentId: 'gemini', label: 'Work', apiKey: KEY_A },
     ]);
     await svc.replaceAcpKey('gemini', account.id, KEY_B);
-    expect(snapshots().at(-1)?.secrets!.acp).toEqual([
+    expect(snapshots().at(-1)?.secrets.acp).toEqual([
       { id: account.id, agentId: 'gemini', label: 'Work', apiKey: KEY_B },
     ]);
     // Removing the last one leaves the field absent, as an older host expects.
