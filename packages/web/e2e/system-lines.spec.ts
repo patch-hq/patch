@@ -52,7 +52,8 @@ test.describe('system lines', () => {
   test('lines are 15px text with 17px icons, and the tone sits on icon and label only', async ({
     page,
   }) => {
-    const line = page.locator('[data-line-type="goal"]').last();
+    // A line with a tone: a legacy goal line is drawn quiet now that goal events have their own card.
+    const line = page.locator('.sysline.ok, .sysline.bad').last();
     const size = await line.evaluate((el) => getComputedStyle(el).fontSize);
     expect(size).toBe('15px');
     const icon = await line.locator('svg').first().boundingBox();
