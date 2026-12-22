@@ -485,7 +485,7 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRoutesDeps): 
         return reply.code(401).send({
           error: 'local_secret_required',
           message:
-            "A server's account is made from the machine it runs on, by someone who can read its local-admin secret in the data folder. Run `patch-server pair` there.",
+            "A server's account is made from the machine it runs on, by someone who can read its local-admin secret in the data folder. Run `patch-server pair` there (in a container: `node dist/scripts/pair.js`).",
         });
       }
       const parsed = AccountBootstrapBody.safeParse(req.body);
