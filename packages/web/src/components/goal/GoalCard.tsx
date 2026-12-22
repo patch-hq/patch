@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type JSX } from 'react';
+import type { Dispatch, JSX } from 'react';
 import { X } from 'lucide-react';
 import type { GoalEditorAction, GoalInput } from '@patch/wire';
 import { newId } from './useGoalEditor.js';
@@ -16,7 +16,6 @@ export function GoalCard({
   dispatch: Dispatch<GoalEditorAction>;
 }): JSX.Element {
   const goalId = goal.id;
-  const [judging, setJudging] = useState(goal.instructions !== '');
   return (
     <li className="gc" data-testid="goal-card">
       <span className="gc-n">{number}</span>
@@ -64,29 +63,17 @@ export function GoalCard({
             </button>
           </li>
         </ul>
-        {judging ? (
-          <textarea
-            className="gc-t gc-i"
-            data-testid="goal-instructions"
-            aria-label="Judge instructions for this goal"
-            placeholder="Judge instructions for this goal"
-            value={goal.instructions}
-            rows={1}
-            autoFocus={goal.instructions === ''}
-            onChange={(e) =>
-              dispatch({ type: 'setInstructions', goalId, instructions: e.target.value })
-            }
-          />
-        ) : (
-          <button
-            type="button"
-            className="status-link gc-add"
-            data-testid="goal-add-instructions"
-            onClick={() => setJudging(true)}
-          >
-            + Judge instructions
-          </button>
-        )}
+        <textarea
+          className="gc-t gc-i"
+          data-testid="goal-instructions"
+          aria-label="Judge instructions for this goal"
+          placeholder="Judge instructions for this goal"
+          value={goal.instructions}
+          rows={1}
+          onChange={(e) =>
+            dispatch({ type: 'setInstructions', goalId, instructions: e.target.value })
+          }
+        />
       </div>
       {removable && (
         <button

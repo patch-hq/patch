@@ -142,3 +142,34 @@ describe('the call button', () => {
     expect(screen.getByTestId('call-btn')).toBeDisabled();
   });
 });
+
+describe('a chat that needs the user', () => {
+  const waiting = { state: 'waiting_for_user', since: 0, waitingOn: 'question' } as const;
+  const set = (phase: 'working' | 'complete') =>
+    ({
+      goals: [
+        { id: 'g', title: 'Ship', instructions: '', items: [], judgeChatId: null, complete: false },
+      ],
+      current: 0,
+      phase,
+      lastCheck: null,
+      startedAt: 0,
+    }) as ChatRow['goalSet'];
+
+  it('without a goal shows the pill', () => {
+    render(<ChatBar row={row({ chatStatus: waiting })} />);
+    expect(screen.getByTestId('waiting-on-you')).toHaveTextContent('Needs your answer');
+  });
+
+  it('with an open goal shows one indicator: the goal row says Needs you, and there is no pill', () => {
+    render(<ChatBar row={row({ chatStatus: waiting, goalSet: set('working') })} />);
+    expect(screen.getByTestId('goal-state')).toHaveTextContent('Needs you');
+    expect(screen.queryByTestId('waiting-on-you')).toBeNull();
+  });
+
+  it('with a complete goal the chip says Complete, so the pill stays', () => {
+    render(<ChatBar row={row({ chatStatus: waiting, goalSet: set('complete') })} />);
+    expect(screen.getByTestId('goal-state')).toHaveTextContent('Complete');
+    expect(screen.getByTestId('waiting-on-you')).toBeInTheDocument();
+  });
+});

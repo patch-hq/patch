@@ -20,8 +20,6 @@ for (const [name, viewport] of [
       const cards = page.getByTestId('goal-card');
       await expect(cards).toHaveCount(4);
       await expect(cards.nth(2).getByTestId('goal-item')).toHaveCount(4);
-      await expect(cards.nth(2).getByTestId('goal-add-instructions')).toBeVisible();
-      await cards.nth(2).getByTestId('goal-add-instructions').click();
       await expect(cards.nth(2).getByTestId('goal-instructions')).toBeVisible();
       await expect(page.getByTestId('goal-draft')).toBeVisible();
       await expect(page.getByTestId('goal-strictness')).toHaveCount(0);

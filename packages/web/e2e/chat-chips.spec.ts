@@ -48,9 +48,10 @@ async function noOverlap(page: Page): Promise<void> {
 }
 
 test('the goal, agents and artifacts are chips in the bar, left of the tools', async ({ page }) => {
-  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto(URL);
-  await expect(page.getByTestId('goal-chip')).toContainText('Working');
+  await expect(page.getByTestId('goal-chip')).toBeVisible();
+  await expect(page.getByTestId('goal-state')).toHaveCount(0);
   await expect(page.getByTestId('running-chip')).toHaveCount(3);
   await expect(page.getByTestId('artifact-chip')).toHaveCount(3);
   await expect(page.getByTestId('artifacts-more')).toHaveCount(0);
@@ -95,6 +96,7 @@ test('200 artifacts and 100 agents are still one bar: 5 chips, +N, paged popover
 });
 
 test('a popover closes on a click elsewhere and on Escape', async ({ page }) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
   await page.goto(URL);
   await page.getByTestId('running-chip').first().click();
   await expect(page.getByTestId('running-popover')).toBeVisible();

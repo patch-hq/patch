@@ -18,7 +18,6 @@ import { type ChatRow, useChatStore, usePreferencesStore } from '@patch/client';
 import { useUiStore } from '../stores/uiStore.js';
 import { useLayoutStore } from '../stores/layoutStore.js';
 import { focusedRef } from '../model/select.js';
-import { api } from '../api/rest.js';
 import { api as clientApi } from '@patch/client';
 import { chat, single } from './layoutFixtures.js';
 

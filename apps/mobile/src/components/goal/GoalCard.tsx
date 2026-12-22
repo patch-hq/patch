@@ -19,7 +19,6 @@ export function GoalCard({
 }): React.ReactElement {
   const colors = useTheme();
   const goalId = goal.id;
-  const [judging, setJudging] = React.useState(goal.instructions !== '');
   return (
     <View
       testID="goal-card"
@@ -82,29 +81,18 @@ export function GoalCard({
         >
           <Text style={{ color: colors.leaf, fontSize: textMin }}>+ Item</Text>
         </Pressable>
-        {judging ? (
-          <TextInput
-            testID="goal-instructions"
-            accessibilityLabel="Judge instructions for this goal"
-            placeholder="Judge instructions for this goal"
-            placeholderTextColor={colors.ink3}
-            value={goal.instructions}
-            autoFocus={goal.instructions === ''}
-            onChangeText={(instructions) =>
-              dispatch({ type: 'setInstructions', goalId, instructions })
-            }
-            multiline
-            style={{ ...typography.secondary, color: colors.ink2, padding: 0 }}
-          />
-        ) : (
-          <Pressable
-            testID="goal-add-instructions"
-            accessibilityRole="button"
-            onPress={() => setJudging(true)}
-          >
-            <Text style={{ color: colors.leaf, fontSize: textMin }}>+ Judge instructions</Text>
-          </Pressable>
-        )}
+        <TextInput
+          testID="goal-instructions"
+          accessibilityLabel="Judge instructions for this goal"
+          placeholder="Judge instructions for this goal"
+          placeholderTextColor={colors.ink3}
+          value={goal.instructions}
+          onChangeText={(instructions) =>
+            dispatch({ type: 'setInstructions', goalId, instructions })
+          }
+          multiline
+          style={{ ...typography.secondary, color: colors.ink2, padding: 0 }}
+        />
       </View>
       {removable ? (
         <Pressable

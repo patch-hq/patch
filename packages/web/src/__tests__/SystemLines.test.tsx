@@ -136,7 +136,7 @@ describe('SystemLines', () => {
       expect(screen.queryByTestId('note-prompt-link')).toBeNull();
     });
 
-    it('a goal check opens the judge chat, with its message', () => {
+    it('a goal check reads the judge chat read-only, with its message', () => {
       draw([
         {
           type: 'goal',
@@ -152,7 +152,9 @@ describe('SystemLines', () => {
       ]);
       expect(screen.getByTestId('goal-check')).toHaveTextContent('Not complete');
       expect(screen.getByTestId('goal-check')).toHaveTextContent('Tests still fail');
-      expect(screen.getByTestId('goal-judge-open')).toHaveAttribute('href', '/app/chats/j1');
+      fireEvent.click(screen.getByTestId('goal-judge-open'));
+      expect(screen.getByTestId('goal-judge-modal')).toBeInTheDocument();
+      expect(screen.getByTestId('delegate-transcript-stream')).toBeInTheDocument();
     });
 
     it('a failed check says the judge stopped and will run again', () => {

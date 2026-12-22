@@ -33,7 +33,6 @@
   --icon-btn-size: 24px;
 }
 
-
 /* spec/14 § Side threads panel — resizable column on the right of the chat,
    like the Tools sidebar above, but drag-resizable (§ Layout — "All column
    dividers are drag-resizable") since a side thread is read at length, not

@@ -1,6 +1,5 @@
 import type { JSX } from 'react';
 import { goalSetOpen, type GoalSetView } from '@patch/wire';
-import { OpenableLink } from '../OpenableLink.js';
 import { formatClock } from '../../lib/formatDateTime.js';
 import { setGoal } from './setGoal.js';
 
@@ -16,10 +15,12 @@ export function GoalPanel({
   chatId,
   set,
   onEdit,
+  onOpenJudge,
 }: {
   chatId: string;
   set: GoalSetView;
   onEdit: () => void;
+  onOpenJudge: (judgeChatId: string) => void;
 }): JSX.Element {
   const current = set.goals[Math.min(set.current, set.goals.length - 1)]!;
   const check = set.lastCheck;
@@ -85,13 +86,14 @@ export function GoalPanel({
             </span>
             <span className="sp" />
             {current.judgeChatId ? (
-              <OpenableLink
-                className="goal-open"
+              <button
+                type="button"
+                className="goal-open status-link"
                 data-testid="goal-judge-open"
-                opens={{ kind: 'chat', chatId: current.judgeChatId }}
+                onClick={() => onOpenJudge(current.judgeChatId!)}
               >
                 Open
-              </OpenableLink>
+              </button>
             ) : null}
           </div>
           {check.message ? <p className="goal-check-msg">“{check.message}”</p> : null}

@@ -3,11 +3,13 @@ import { goalFraction, goalStateChip } from '@patch/wire';
 import type { ChatRow } from '@patch/client';
 import { ChipPopover } from '../chips/ChipPopover.js';
 import { GoalPanel } from './GoalPanel.js';
+import { JudgeTranscript } from './JudgeTranscript.js';
 
 /** The chat header's goal: where the set is, the goal being worked on, and a chip only when it is not simply working. */
 export function GoalRow({ row, onEdit }: { row: ChatRow; onEdit: () => void }): JSX.Element | null {
   const set = row.goalSet;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [judge, setJudge] = useState<string | null>(null);
   if (!set) return null;
   const shown = set.goals[Math.min(set.current, set.goals.length - 1)]!;
   const position = set.goals.length > 1 ? goalFraction(set) : null;
@@ -41,12 +43,19 @@ export function GoalRow({ row, onEdit }: { row: ChatRow; onEdit: () => void }): 
           <GoalPanel
             chatId={row.chatId}
             set={set}
+            onOpenJudge={(id) => {
+              setAnchor(null);
+              setJudge(id);
+            }}
             onEdit={() => {
               setAnchor(null);
               onEdit();
             }}
           />
         </ChipPopover>
+      ) : null}
+      {judge ? (
+        <JudgeTranscript chatId={row.chatId} judgeChatId={judge} onClose={() => setJudge(null)} />
       ) : null}
     </>
   );

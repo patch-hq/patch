@@ -33,7 +33,7 @@
   align-items: center;
   gap: var(--space-sm);
   min-width: 0;
-  max-width: 560px;
+  max-width: 320px;
   height: var(--space-xxl);
   padding: 0 10px;
   border: 1px solid var(--line);
@@ -191,10 +191,6 @@
   margin: 0;
   color: var(--ink-2);
 }
-.goal-open {
-  color: var(--accent);
-  text-decoration: underline;
-}
 
 /* Goal lines in the timeline: a start line, one line per check, and the completion cards. */
 .goal-start,
@@ -214,7 +210,16 @@
   min-width: 0;
 }
 @container chat-bar (max-width: 520px) {
-  .goal-title {
+  .goal-row {
+    flex: none;
+    padding: 0 var(--space-xs);
+  }
+  .goal-row .goal-state {
+    padding: 2px var(--space-xs);
+  }
+  .goal-title,
+  .goal-row:has(.goal-state) .goal-dot,
+  .goal-row:has(.goal-state) .goal-pos {
     display: none;
   }
 }
@@ -448,4 +453,15 @@
   padding: 2px var(--space-lg) var(--space-md);
   max-height: 40vh;
   overflow-y: auto;
+}
+
+.goal-open {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.goal-judge-modal {
+  width: 90%;
+  max-width: 640px;
+  max-height: 86vh;
+  overflow: auto;
 }

@@ -5,7 +5,6 @@ import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
 import {
   archiveLosesGoal,
-  isSnoozed,
   type ChatRow,
   relativeTime,
   useSettled,

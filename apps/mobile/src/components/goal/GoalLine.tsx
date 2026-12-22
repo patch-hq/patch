@@ -1,10 +1,10 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useRouter, type Href } from 'expo-router';
 import { Check } from 'lucide-react-native';
 import { formatGoalDuration, goalOrdinal, type SystemLineOf } from '@patch/wire';
 import { describeLine } from '@patch/wire/rows';
 import { FORMAT } from '../chat/timeline/lineIcons';
+import { JudgeSheet } from './JudgeSheet';
 import { fonts, radii, space, textMin, typography, useTheme } from '../../lib/theme';
 
 type Line = SystemLineOf<'goal'>;
@@ -65,9 +65,9 @@ function Complete({ line, all }: { line: Line; all: boolean }): React.ReactEleme
 }
 
 /** A goal line with a design of its own: the start line, a judged check, or a completion card. */
-export function GoalLine({ line }: { line: Line }): React.ReactElement {
+export function GoalLine({ line, chatId }: { line: Line; chatId: string }): React.ReactElement {
   const colors = useTheme();
-  const router = useRouter();
+  const [judging, setJudging] = React.useState(false);
   if (line.kind === 'started') {
     return (
       <View
@@ -126,7 +126,7 @@ export function GoalLine({ line }: { line: Line }): React.ReactElement {
             testID="goal-judge-open"
             accessibilityRole="button"
             hitSlop={8}
-            onPress={() => router.push(`/chats/${line.judgeChatId}` as Href)}
+            onPress={() => setJudging(true)}
           >
             <Text
               style={{
@@ -140,6 +140,13 @@ export function GoalLine({ line }: { line: Line }): React.ReactElement {
           </Pressable>
         ) : null}
       </View>
+      {judging && line.judgeChatId ? (
+        <JudgeSheet
+          chatId={chatId}
+          judgeChatId={line.judgeChatId}
+          onClose={() => setJudging(false)}
+        />
+      ) : null}
       <Text style={{ ...typography.secondary, color: colors.ink }}>
         {line.verdict === 'not_complete' ? `“${text}”` : text}
       </Text>

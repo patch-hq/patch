@@ -12,7 +12,7 @@ import {
   Settings,
   SquareTerminal,
 } from 'lucide-react';
-import { SPECIAL_THREAD_IDS, headerPill } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, goalStateChip, headerPill } from '@patch/wire';
 import { toggleRef, openRef, openPath } from '../lib/open.js';
 import { shortcutTitle, useActionGlyphs } from '../lib/shortcuts.js';
 import { findTab } from '../model/select.js';
@@ -62,7 +62,13 @@ export function ChatBar({ row }: { row: ChatRow }): JSX.Element {
   const terminalOn = useExperimental('experimentalTerminal');
   const terminalGlyphs = useActionGlyphs('toggleTerminal');
   const archiveGlyphs = useActionGlyphs('archiveCurrent');
-  const pill = headerPill(row.chatStatus);
+  // The goal row already says "Needs you"; the pill is for a chat without that chip.
+  const needsYou = row.chatStatus?.state === 'waiting_for_user';
+  const goalSaysNeedsYou =
+    row.goalSet !== null &&
+    row.goalSet !== undefined &&
+    goalStateChip(row.goalSet, needsYou)?.label === 'Needs you';
+  const pill = goalSaysNeedsYou ? null : headerPill(row.chatStatus);
   const archived = row.status === 'archived';
   const more = useContextMenu();
   const connected = usePresenceStore((s) => s.connection) === 'connected';

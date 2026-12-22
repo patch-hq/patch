@@ -109,7 +109,7 @@ function ActionControl({ action }: { action: LineAction }): JSX.Element {
 export const SystemLine = memo(function SystemLine(props: SystemLineProps): JSX.Element {
   const { line } = props;
   return line.type === 'goal' && goalLineIsEvent(line) ? (
-    <GoalLine line={line} format={FORMAT} />
+    <GoalLine line={line} chatId={props.chatId} format={FORMAT} />
   ) : (
     <PlainLine {...props} />
   );

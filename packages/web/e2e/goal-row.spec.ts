@@ -46,6 +46,7 @@ for (const [name, viewport] of [
       test(`state chip: ${label}`, async ({ page }) => {
         await page.goto(chat(id));
         await expect(page.getByTestId('goal-state')).toHaveText(label);
+        if (label === 'Needs you') await expect(page.getByTestId('waiting-on-you')).toHaveCount(0);
         await noOverflow(page);
         await page.screenshot({ path: `${SHOTS}/${name}-row-${label.replace(' ', '-')}.png` });
       });
@@ -103,15 +104,6 @@ for (const [name, viewport] of [
       await expect(page.getByTestId('toast').first()).toBeVisible();
     });
 
-    test('Needs you lists one item per line and sits on the composer', async ({ page }) => {
-      await page.goto(chat('chat_goal_sequence'));
-      const bar = page.getByTestId('needs-you-bar');
-      await expect(bar.locator('li')).toHaveCount(6);
-      const b = (await bar.boundingBox())!;
-      const c = (await page.getByTestId('composer-input').boundingBox())!;
-      expect(b.y + b.height).toBeLessThanOrEqual(c.y + 1);
-    });
-
     test('timeline: start line, checks with their message, completion cards', async ({ page }) => {
       await page.goto(chat('chat_goal_ember'));
       await expect(page.getByTestId('goal-start')).toContainText('Goal 3 of 4');
@@ -140,6 +132,29 @@ for (const [name, viewport] of [
       const content = await marker.evaluate((el) => getComputedStyle(el, '::after').content);
       expect(content).toBe('"3/4"');
       await noOverflow(page);
+    });
+
+    test('Open reads the judge chat read-only, through the chat it judges', async ({ page }) => {
+      await page.route('**/api/chats/chat_goal_ember/delegates/chat_judge_e3/history*', (r) =>
+        r.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            events: [
+              { seq: 1, role: 'user', content: 'The agent stopped.' },
+              { seq: 2, role: 'assistant', content: 'Widgets.kt is still one file.' },
+            ],
+          }),
+        }),
+      );
+      await page.goto(chat('chat_goal_ember'));
+      await page.getByTestId('goal-check').first().getByTestId('goal-judge-open').click();
+      const modal = page.getByTestId('goal-judge-modal');
+      await expect(modal.getByTestId('delegate-transcript-msg')).toHaveCount(2);
+      await expect(modal).toContainText('Widgets.kt is still one file.');
+      await expect(modal.getByTestId('composer-input')).toHaveCount(0);
+      await noOverflow(page);
+      await page.screenshot({ path: `${SHOTS}/${name}-judge.png` });
     });
 
     test('all goals complete: a card with the count and the time', async ({ page }) => {

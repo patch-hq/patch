@@ -106,15 +106,6 @@ const base = {
   lastActivityAt: 0,
 };
 
-const QUESTIONS = [
-  'Video or audio only?',
-  'LiveKit Cloud or self-hosted?',
-  'Which voice model?',
-  'Where transcripts are stored',
-  'Who can join a call',
-  'When the agent speaks',
-];
-
 export const GOAL_ROWS: RowInput[] = [
   {
     ...base,
@@ -148,12 +139,25 @@ export const GOAL_ROWS: RowInput[] = [
     ...base,
     chatId: 'chat_goal_sequence',
     name: 'cadence-calls',
-    chatStatus: { state: 'waiting_for_user', since: 0 },
+    chatStatus: { state: 'waiting_for_user', since: 0, waitingOn: 'question' },
     goalSet: sequence(),
-    statusKind: 'question',
-    statusDeclared: true,
-    statusSummary: 'Six questions to answer',
-    statusItems: QUESTIONS,
+    // Only on its own page, so the Waiting page's card list stays the fixed set the decision specs count.
+    decisions:
+      new URLSearchParams(globalThis.location?.search).get('chat') === 'chat_goal_sequence'
+        ? [
+            {
+              id: 'd-todo',
+              kind: 'todo' as const,
+              title: 'Things only you can do',
+              context: 'Tick each as you finish it; I carry on as you go.',
+              items: [
+                { id: 'i1', text: 'Answer the six open questions', done: false },
+                { id: 'i2', text: 'Approve the Pad', done: false },
+              ],
+              createdAt: 1,
+            },
+          ]
+        : [],
   },
   {
     ...base,

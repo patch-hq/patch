@@ -13,7 +13,7 @@ import {
   textOf,
 } from './testUtils/render';
 import { useUiStore } from '../src/stores/uiStore';
-import { routerMock, __resetRouterMock } from './stubs/expo-router';
+import { __resetRouterMock } from './stubs/expo-router';
 import { toastText } from './helpers/errorTitle';
 import { goalSetFixture, goalView } from './testUtils/goalSet';
 import { seedSettings } from './testUtils/settingsFixtures';
@@ -22,6 +22,7 @@ import { GoalHeaderButton } from '../src/components/goal/GoalHeaderButton';
 import { mockClientApi } from './testUtils/mockClientApi';
 
 vi.mock('../src/api/ws', () => ({ getWs: () => ({ send: vi.fn(), safeSend: vi.fn() }) }));
+const getDelegateHistory = vi.hoisted(() => vi.fn(async () => ({ events: [] })));
 const apiMocks = vi.hoisted(() => ({ setGoal: vi.fn(async () => undefined) }));
 vi.mock('../src/api/rest', () => ({ api: apiMocks }));
 
@@ -74,7 +75,7 @@ const SEQUENCE = goalSetFixture({
 beforeEach(() => {
   vi.clearAllMocks();
   __resetRouterMock();
-  mockClientApi({});
+  mockClientApi({ getDelegateHistory });
   useChatStore.getState()._reset();
   useUiStore.setState({ errors: [] });
   usePresenceStore.setState({ hosts: {} });
@@ -130,12 +131,13 @@ describe('the goal sheet', () => {
     expect(hasText(findHost(r.root, byTestId('goal-last-check')), 'Tests still fail')).toBe(true);
   });
 
-  it('Open goes to the judge chat', () => {
+  it('Open reads the judge chat read-only, through the chat it judges', () => {
     seed({ goalSet: SEQUENCE });
     const r = renderRN(<Harness />);
     press(r, 'goal-chip');
     press(r, 'goal-judge-open');
-    expect(routerMock.push).toHaveBeenCalledWith('/chats/j1');
+    expect(findHost(r.root, byTestId('goal-judge-sheet'))).toBeTruthy();
+    expect(getDelegateHistory).toHaveBeenCalledWith('c1', 'j1');
   });
 
   it('Edit opens the editor on the chat’s goals', () => {

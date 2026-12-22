@@ -1,10 +1,10 @@
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import { Check } from 'lucide-react';
 import { formatGoalDuration, goalOrdinal, type SystemLineOf } from '@patch/wire';
 import { describeLine, type LineFormat } from '@patch/wire/rows';
-import { OpenableLink } from '../../components/OpenableLink.js';
+import { JudgeTranscript } from '../../components/goal/JudgeTranscript.js';
 
-type GoalLineProps = { line: SystemLineOf<'goal'>; format: LineFormat };
+type GoalLineProps = { line: SystemLineOf<'goal'>; chatId: string; format: LineFormat };
 
 function Complete({ line, all }: { line: SystemLineOf<'goal'>; all: boolean }): JSX.Element {
   const last = line.last;
@@ -37,7 +37,7 @@ function Complete({ line, all }: { line: SystemLineOf<'goal'>; all: boolean }): 
   );
 }
 
-export function GoalLine({ line, format }: GoalLineProps): JSX.Element {
+export function GoalLine({ line, chatId, format }: GoalLineProps): JSX.Element {
   if (line.kind === 'started') {
     return (
       <div className="goal-start" data-testid="goal-start">
@@ -54,6 +54,7 @@ export function GoalLine({ line, format }: GoalLineProps): JSX.Element {
       </>
     );
   }
+  const [open, setOpen] = useState(false);
   const view = describeLine(line, format);
   const text = view.body && 'text' in view.body ? view.body.text : '';
   return (
@@ -61,13 +62,21 @@ export function GoalLine({ line, format }: GoalLineProps): JSX.Element {
       <span className={`goal-lab${view.tone === 'bad' ? ' bad' : ''}`}>{view.label}</span>
       <span>{line.verdict === 'not_complete' ? <q>“{text}”</q> : text}</span>
       {line.judgeChatId ? (
-        <OpenableLink
-          className="goal-open"
+        <button
+          type="button"
+          className="goal-open status-link"
           data-testid="goal-judge-open"
-          opens={{ kind: 'chat', chatId: line.judgeChatId }}
+          onClick={() => setOpen(true)}
         >
           Open
-        </OpenableLink>
+        </button>
+      ) : null}
+      {open && line.judgeChatId ? (
+        <JudgeTranscript
+          chatId={chatId}
+          judgeChatId={line.judgeChatId}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </div>
   );
