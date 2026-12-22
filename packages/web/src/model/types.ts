@@ -21,7 +21,6 @@ export const KINDS = {
   pads: { id: [], data: [], home: 'self' },
   pad: { id: ['padId'], data: [], home: 'pads' },
   newPad: { id: ['chatId?'], data: [], home: 'pads' },
-  triage: { id: [], data: [], home: 'self' },
   inbox: { id: [], data: [], home: 'self' },
   artifact: { id: ['chatId', 'artifactId'], data: [], home: 'chat' },
   view: { id: ['chatId', 'viewId'], data: [], home: 'chat' },

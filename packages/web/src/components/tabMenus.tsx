@@ -36,7 +36,6 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
   const pads = usePads();
   const terminalOn = useExperimental('experimentalTerminal');
   const inboxOn = useExperimental('experimentalInbox');
-  const triageOn = useExperimental('experimentalTriage');
   return useMemo(() => {
     if (!open) return [];
     const entry = (id: string, label: string, ref: Ref, section: string): ContextMenuItem => ({
@@ -84,14 +83,13 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
       }
     }
     out.push(
-      ...(triageOn ? [entry('new-triage', 'Triage', { kind: 'triage' }, 'Pages')] : []),
       ...(inboxOn ? [entry('new-inbox', 'Inbox', { kind: 'inbox' }, 'Pages')] : []),
       entry('new-pads', 'Pads', { kind: 'pads' }, 'Pages'),
       entry('new-jobs', 'Jobs', { kind: 'jobs' }, 'Pages'),
       entry('new-settings', 'Settings', { kind: 'settings' }, 'Pages'),
     );
     return out;
-  }, [open, chatId, chatName, timeline, pads, terminalOn, triageOn, inboxOn]);
+  }, [open, chatId, chatName, timeline, pads, terminalOn, inboxOn]);
 }
 
 /** A tab's right-click menu: Rename (a chat), Open in new window, Close tab (group, for the subject), Close other tabs. */

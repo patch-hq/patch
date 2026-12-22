@@ -6,7 +6,7 @@ export * from './lib/lastUsedSkill.js';
 export * from './lib/toolsCatalog.js';
 export * from './lib/chatStates.js';
 export * from './lib/sidebarView.js';
-export * from './lib/triageQueue.js';
+export * from './lib/inboxQueue.js';
 export * from './lib/chatListSaver.js';
 export * from './lib/questionAnswers.js';
 export * from './lib/slashParsers.js';

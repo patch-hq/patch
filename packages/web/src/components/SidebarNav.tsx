@@ -1,4 +1,4 @@
-// The sidebar's page links: Files, Triage, Inbox, Pads, Jobs, Settings. Shared by
+// The sidebar's page links: Files, Inbox, Pads, Jobs, Settings. Shared by
 // the regular and batch sidebar bodies. The page that is the focused group's subject gets the
 // `active` class with the accent-tint background (spec/14 § Sidebar §7).
 import { useExperimental } from '@patch/client';
@@ -44,7 +44,6 @@ function NavRow({
 
 export function SidebarNav(): JSX.Element {
   const inboxOn = useExperimental('experimentalInbox');
-  const triageOn = useExperimental('experimentalTriage');
   // Below the breakpoint the sidebar is a drawer over the page: picking a page
   // from here must dismiss it or the page opens hidden behind it. Modified
   // clicks open a new window and leave this one as it was; the standalone
@@ -60,11 +59,6 @@ export function SidebarNav(): JSX.Element {
   return (
     <nav className="sb-bottom" data-testid="bottom-nav" onClick={closeDrawerAfterPick}>
       <div className="nav-tabs" data-testid="nav-tabs">
-        {triageOn && (
-          <NavRow to={{ kind: 'triage' }} testId="nav-triage">
-            Triage
-          </NavRow>
-        )}
         {inboxOn && (
           <NavRow to={{ kind: 'inbox' }} testId="nav-inbox">
             Inbox

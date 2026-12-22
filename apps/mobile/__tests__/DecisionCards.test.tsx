@@ -16,7 +16,12 @@ import {
 import { api } from '../src/api/rest';
 import { answerExplainer, usePermissionGate } from '../src/lib/permissionGate';
 import { useChatStore } from '@patch/client';
-import { DecisionCards, refOpener, useDecisionPending } from '../src/components/chat/DecisionCards';
+import {
+  DecisionCard,
+  DecisionCards,
+  refOpener,
+  useDecisionPending,
+} from '../src/components/chat/DecisionCards';
 import { DecisionRecordCard } from '../src/components/chat/timeline/DecisionRecordCard';
 import { MessageBubble } from '../src/components/chat/timeline/MessageBubble';
 import {
@@ -255,14 +260,20 @@ describe('DecisionCards', () => {
     expect(api.settleDecision).toHaveBeenCalledWith('c1', 'a', { action: 'dismiss' });
   });
 
-  it('names its chat when given one, and not otherwise', () => {
-    seed([card({ id: 'a' })]);
-    const named = renderRN(<DecisionCards chatId="c1" chatName="Christmas shopping" />);
-    expect(hasText(findHost(named.root, byTestId('decision-chat')), 'Christmas shopping')).toBe(
-      true,
+  it('listed in the Inbox, heads the card with its chat in place of a position', async () => {
+    const card = { id: 'x', kind: 'yesno', title: 'Nuts OK?', createdAt: 1 } as DecisionView;
+    const onOpenChat = vi.fn();
+    const r = renderRN(
+      <DecisionCard
+        chatId="c1"
+        card={card}
+        listed={{ chatName: 'Christmas', at: 1, onOpenChat }}
+      />,
     );
-    const plain = renderRN(<DecisionCards chatId="c1" />);
-    expect(plain.root.findAll((n) => n.props.testID === 'decision-chat')).toHaveLength(0);
+    expect(hasText(findHost(r.root, byTestId('inbox-title')), 'Christmas')).toBe(true);
+    expect(r.root.findAll((n) => n.props.testID === 'decision-position')).toHaveLength(0);
+    findHost(r.root, byTestId('inbox-open-chat')).props.onPress();
+    expect(onOpenChat).toHaveBeenCalled();
   });
 
   it('arrows step through the cards, keeping what was typed on each', () => {

@@ -3,13 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReportView } from '@patch/wire';
-import {
-  api,
-  openReportFor,
-  registerReportEvents,
-  useReportsStore,
-  visibleReports,
-} from '../src/index.js';
+import { api, registerReportEvents, useReportsStore, visibleReports } from '../src/index.js';
 import { harness } from './connection/support.js';
 
 const r = (id: string, chatId: string, createdAt: number): ReportView => ({
@@ -49,14 +43,6 @@ describe('reports store', () => {
     expect(s.loadError).toBe('Could not read x.json');
   });
 
-  it("a chat's card shows its newest open report", () => {
-    useReportsStore
-      .getState()
-      .apply({ type: 'reports.state', open: [r('b', 'c1', 3), r('a', 'c1', 2), r('z', 'c2', 1)] });
-    expect(openReportFor(useReportsStore.getState(), 'c1')?.id).toBe('b');
-    expect(openReportFor(useReportsStore.getState(), 'c3')).toBeNull();
-  });
-
   it('Done hides it at once and keeps it hidden until the server drops it', async () => {
     vi.spyOn(api, 'markReportDone').mockResolvedValue({ ...r('a', 'c1', 2), doneAt: 9 });
     useReportsStore.getState().apply({ type: 'reports.state', open: [r('a', 'c1', 2)] });
@@ -74,5 +60,19 @@ describe('reports store', () => {
     useReportsStore.getState().apply({ type: 'reports.state', open: [r('a', 'c1', 2)] });
     await expect(useReportsStore.getState().markDone('a')).rejects.toThrow('server said no');
     expect(visibleReports(useReportsStore.getState()).map((x) => x.id)).toEqual(['a']);
+  });
+
+  it('Done on a chat takes all its reports, asking nothing when it has none', async () => {
+    const ask = vi.spyOn(api, 'markChatReportsDone').mockResolvedValue({ done: ['a', 'b'] });
+    useReportsStore
+      .getState()
+      .apply({ type: 'reports.state', open: [r('b', 'c1', 3), r('a', 'c1', 2), r('z', 'c2', 1)] });
+    await useReportsStore.getState().markChatDone('c1');
+    expect(visibleReports(useReportsStore.getState()).map((x) => x.id)).toEqual(['z']);
+    await useReportsStore.getState().markChatDone('c3');
+    expect(ask.mock.calls).toEqual([['c1']]);
+    ask.mockRejectedValueOnce(new Error('no'));
+    await expect(useReportsStore.getState().markChatDone('c2')).rejects.toThrow('no');
+    expect(visibleReports(useReportsStore.getState()).map((x) => x.id)).toEqual(['z']);
   });
 });

@@ -109,9 +109,9 @@ The server keeps every report an agent writes with `patch_report` (`09-notificat
 - `GET /api/reports` (`?done=true`&`before=<createdAt>`&`limit=`) — the open reports newest first; with `done=true` the done ones, newest done first, a page at a time (`limit` 1–100, default 30) so a long history never loads whole.
 - `GET /api/reports/:id` — one report, open or done (the phone's report screen); an unknown id is 404.
 - `POST /api/reports/:id/done` — marks one done. Done on a done report is a no-op that answers the report; an unknown id is 404.
-- `POST /api/reports/done {chatId}` — marks every open report of that chat done (Triage handling a chat's card). Answers the ids it marked.
+- `POST /api/reports/done {chatId}` — marks every open report of that chat done (the Inbox handling a chat's card). Answers the ids it marked.
 
-After every change the server sends every connected surface `reports.state {open, loadError?}` — the whole open list, newest first, capped at 200 — and sends it on every connect, as `tasks.state` is (`03-wire-protocol.md` § Surface events). A surface draws the Inbox and the Triage card from it, never from its own copy of a write.
+After every change the server sends every connected surface `reports.state {open, loadError?}` — the whole open list, newest first, capped at 200 — and sends it on every connect, as `tasks.state` is (`03-wire-protocol.md` § Surface events). A surface draws the Inbox's reports from it, never from its own copy of a write.
 
 ## Stack
 

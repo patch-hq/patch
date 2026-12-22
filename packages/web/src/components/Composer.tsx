@@ -76,7 +76,7 @@ export interface ComposerProps {
   placeholder?: string;
   /** The main composer re-sending an earlier turn: `text` fills the box (bump `n` to refill); sending forks from it. */
   editingTurn?: { text: string; n: number; onCancel(): void };
-  /** Only the input (Add, the text, dictation) and Send, in one row: Triage's reply box (spec/14 § Triage). */
+  /** Only the input (Add, the text, dictation) and Send, in one row: the Inbox's reply box (spec/14 § Inbox). */
   minimal?: boolean;
 }
 
