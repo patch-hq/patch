@@ -10,7 +10,6 @@ const machine = () => ({
   PATCH_SERVER_HOME: '/home/someone/.patch-server',
   PATCH_HOST_SOCKET: '/home/someone/.patch/host.sock',
   PATCH_WORK_SLICE: 'patch-work.slice',
-  DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
   PATCH_REAL_CLAUDE: '1',
 });
 
@@ -19,19 +18,17 @@ test('a run gets its own home and loses every pointer to an installed Patch', ()
   const restore = isolate(env);
   try {
     const run = env[RUN_DIR_ENV];
-    assert.ok(env.HOME.startsWith(`${run}/`));
+    assert.match(env.HOME, /\/test-results\/home-[^/]+$/);
     assert.equal(env.TMPDIR, run);
     assert.ok(env.XDG_CONFIG_HOME.startsWith(`${env.HOME}/`));
     assert.ok(env.XDG_RUNTIME_DIR.startsWith(`${run}/`));
-    for (const name of [
-      'PATCH_SERVER_HOME',
-      'PATCH_HOST_SOCKET',
-      'PATCH_WORK_SLICE',
-      'DBUS_SESSION_BUS_ADDRESS',
-    ]) {
+    for (const name of ['PATCH_SERVER_HOME', 'PATCH_HOST_SOCKET', 'PATCH_WORK_SLICE']) {
       assert.equal(env[name], undefined, name);
     }
     assert.equal(env.PATCH_REAL_CLAUDE, '1', 'an opt-in is the runner’s own choice and stays');
+    if (process.platform === 'linux') {
+      assert.equal(env.PLAYWRIGHT_BROWSERS_PATH, '/home/someone/.cache/ms-playwright');
+    }
   } finally {
     restore();
   }
@@ -59,10 +56,10 @@ test('a nested runner reuses the run, and the run is put back and removed at the
   const home = env.HOME;
   isolate(env)();
   assert.equal(env.HOME, home);
-  assert.ok(existsSync(run));
+  assert.ok(existsSync(run) && existsSync(home));
   restore();
   assert.deepEqual(env, before);
-  assert.ok(!existsSync(run));
+  assert.ok(!existsSync(run) && !existsSync(home));
 });
 
 test('this run is itself isolated', () => {
@@ -70,5 +67,5 @@ test('this run is itself isolated', () => {
     process.env[RUN_DIR_ENV],
     'test:scripts runs under scripts/test-isolation/register.mjs',
   );
-  assert.ok(process.env.HOME.startsWith(process.env[RUN_DIR_ENV]));
+  assert.match(process.env.HOME, /\/test-results\/home-[^/]+$/);
 });

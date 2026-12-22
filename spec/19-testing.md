@@ -78,7 +78,7 @@ So a surface test reads the navigation the app paints, opens whatever it finds, 
 
 ## Isolation
 
-Every test run is a machine of its own, whichever machine and user start it (`scripts/test-isolation/isolate.mjs`, the globalSetup of every vitest config and the `--import` of every `node --test` run): its own home, temp and XDG folders, none of the variables an installed Patch hands the processes it starts, and a service manager that refuses (`systemctl`, `systemd-run`, `launchctl`). A test that needs one puts its own stub first on PATH. A test that needs the user's real login takes it from the environment (`CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_HOME`), never from the home folder. The server installer also refuses to replace a `patch-server` unit that runs a different home.
+Every test run is a machine of its own, whichever machine and user start it (`scripts/test-isolation/isolate.mjs`, the globalSetup of every vitest config and the `--import` of every `node --test` run): its own home (on disk, under the checkout's ignored `test-results/`), temp and XDG folders, none of the variables an installed Patch hands the processes it starts, and a service manager that refuses (`systemctl`, `systemd-run`, `launchctl`). A test that needs one puts its own stub first on PATH. A test that needs the user's real login takes it from the environment (`CLAUDE_CODE_OAUTH_TOKEN`, `CODEX_HOME`), never from the home folder. The server installer also refuses to replace a `patch-server` unit that runs a different home.
 
 A test never reads or writes the host's own Patch state. Every test that boots a host supplies its own state directory and its own control socket, and a test whose state resolves inside the host's own directory fails naming that path rather than running.
 

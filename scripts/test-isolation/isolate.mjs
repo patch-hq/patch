@@ -1,8 +1,8 @@
 // Every test run gets a machine of its own: its own home folder, temp folder and
-// XDG folders, no pointer to an installed Patch, and no reach into the user's
-// service manager. A run on a box that also runs Patch, as the same user, then
-// cannot find that install's keys, units or sockets, and cannot stop, restart or
-// signal its services (22 Dec: a scripts run on the production server restarted
+// XDG folders, no pointer to an installed Patch, and a service manager that
+// refuses. A run on a box that also runs Patch, as the same user, then cannot
+// find that install's keys, units or sockets, and cannot stop, restart or signal
+// its services (22 Dec: a scripts run on the production server restarted
 // patch-server a dozen times and wrote test keys into its key folder).
 //
 // Every child a test spawns inherits this, because it is set before the test
@@ -10,8 +10,9 @@
 // on PATH, which wins over the refusing one here.
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** Set on an isolated run, to the run's folder; a nested runner reuses the run. */
 export const RUN_DIR_ENV = 'PATCH_TEST_RUN_DIR';
@@ -40,12 +41,26 @@ const INSTALL_POINTERS = [
   'PATCH_CHAT_ID',
   'PATCH_TURN_TAG',
   'PATCH_WORK_SLICE',
-  // The user's session bus is how systemd-run and `systemctl --user` reach the
-  // user's manager even when called by absolute path.
-  'DBUS_SESSION_BUS_ADDRESS',
 ];
 
 const SERVICE_MANAGERS = ['systemctl', 'systemd-run', 'launchctl'];
+
+/**
+ * Homes live on disk in the checkout's ignored test output, not in the temp
+ * folder: a home under /tmp is scratch to Patch's folder rules, and what a run
+ * installs into its home (Codex, the Claude CLI) does not belong in a RAM disk.
+ */
+const HOMES = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'test-results');
+
+/** Where Playwright keeps its browsers for the user `env` belongs to. */
+function playwrightBrowsers(env) {
+  const home = env['HOME'] ?? homedir();
+  if (process.platform === 'darwin') return join(home, 'Library', 'Caches', 'ms-playwright');
+  if (process.platform === 'win32') {
+    return join(env['LOCALAPPDATA'] ?? join(home, 'AppData', 'Local'), 'ms-playwright');
+  }
+  return join(env['XDG_CACHE_HOME'] ?? join(home, '.cache'), 'ms-playwright');
+}
 
 /**
  * Isolates `env` (process.env by default) and returns the function that puts it
@@ -60,10 +75,11 @@ export function isolate(env = process.env) {
   const base = process.platform === 'darwin' ? realpathSync('/tmp') : tmpdir();
   mkdirSync(base, { recursive: true });
   const runDir = mkdtempSync(join(base, 'patch-test-run-'));
-  const home = join(runDir, 'home');
+  mkdirSync(HOMES, { recursive: true });
+  const home = mkdtempSync(join(HOMES, 'home-'));
   const runtime = join(runDir, 'runtime');
   const bin = join(runDir, 'bin');
-  for (const dir of [home, runtime, bin]) mkdirSync(dir, { mode: 0o700 });
+  for (const dir of [runtime, bin]) mkdirSync(dir, { mode: 0o700 });
   for (const name of SERVICE_MANAGERS) {
     writeFileSync(
       join(bin, name),
@@ -75,6 +91,8 @@ export function isolate(env = process.env) {
   const previous = { ...env };
   for (const name of INSTALL_POINTERS) delete env[name];
   Object.assign(env, {
+    // The browsers Playwright installed are this machine's tools, not Patch state.
+    PLAYWRIGHT_BROWSERS_PATH: env['PLAYWRIGHT_BROWSERS_PATH'] ?? playwrightBrowsers(env),
     [RUN_DIR_ENV]: runDir,
     HOME: home,
     USERPROFILE: home,
@@ -91,5 +109,6 @@ export function isolate(env = process.env) {
     for (const name of Object.keys(env)) if (!(name in previous)) delete env[name];
     Object.assign(env, previous);
     rmSync(runDir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
   };
 }
