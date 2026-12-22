@@ -27,6 +27,7 @@ export function rowFromServer(c: ChatSummaryRow): RowInput {
     lastMessageSeq: c.lastMessageSeq,
     ...(c.createdAt !== undefined ? { createdAt: c.createdAt } : {}),
     jobId: c.jobId,
+    ...(c.subagentOf !== undefined ? { subagentOf: c.subagentOf } : {}),
     backgroundTasks: c.backgroundTasks,
     runningAgents: c.runningAgents,
     ...(c.chatStatus ? { chatStatus: c.chatStatus } : {}),

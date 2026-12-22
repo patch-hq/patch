@@ -4,7 +4,7 @@
 
 import { deriveBadge, isReservedSpecialThread } from '@patch/wire';
 import type { ChatEventEntry } from '../chat/index.js';
-import type { ChatRow } from '../chat/row.js';
+import { isListed, type ChatRow } from '../chat/row.js';
 
 /** A chat the user can answer with a reply: finished-unread, or left on a question / report. */
 export function awaitsReply(row: ChatRow): boolean {
@@ -20,7 +20,12 @@ function asking(row: ChatRow): boolean {
 
 /** Live, visible and not the Manager (a channel thread, not a chat to answer). */
 function listable(row: ChatRow): boolean {
-  return row.status === 'active' && row.hidden !== true && !isReservedSpecialThread(row.chatId);
+  return (
+    isListed(row) &&
+    row.status === 'active' &&
+    row.hidden !== true &&
+    !isReservedSpecialThread(row.chatId)
+  );
 }
 
 /**

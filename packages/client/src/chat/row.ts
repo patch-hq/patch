@@ -273,6 +273,25 @@ export function statusOf(row: { chatStatus?: { state: string } } | undefined): s
   return row?.chatStatus?.state;
 }
 
+/** Whether a list may show this chat. A subagent is reached by id from its parent and is in no list, count or queue. */
+export function isListed(row: { subagentOf?: string } | undefined): boolean {
+  return row !== undefined && row.subagentOf === undefined;
+}
+
+/** The rows a list may draw, from the store's by-id record. */
+export function listedRows<R extends { subagentOf?: string }>(
+  chats: Readonly<Record<string, R>>,
+): R[] {
+  return Object.values(chats).filter(isListed);
+}
+
+/** The listed rows by chat id. */
+export function listedById<R extends { chatId: string; subagentOf?: string }>(
+  chats: Readonly<Record<string, R>>,
+): Record<string, R> {
+  return Object.fromEntries(listedRows(chats).map((r) => [r.chatId, r]));
+}
+
 /** The server says a turn is in flight on this chat. */
 export function isRunning(row: { chatStatus?: { state: string } } | undefined): boolean {
   return statusOf(row) === 'running';

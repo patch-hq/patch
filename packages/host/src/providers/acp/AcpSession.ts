@@ -428,7 +428,7 @@ export class AcpSession implements ProviderSession {
   private fail(prompt: Prompt, err: unknown): void {
     this.emit({
       type: 'failed',
-      failure: { error: this.ctx.classify(err, prompt.toolsRan), startedUuids: [prompt.uuid] },
+      failure: { error: this.ctx.classify(err, prompt.toolsRan) },
     });
   }
 
@@ -511,7 +511,7 @@ export class AcpSession implements ProviderSession {
     if (fault !== undefined)
       this.emit({
         type: 'failed',
-        failure: { error: new Error(fault), startedUuids: this.inflight.map((p) => p.uuid) },
+        failure: { error: new Error(fault) },
       });
     for (const w of this.idleWaiters.splice(0)) w();
     this.emit({ type: 'exited', code: exit?.code ?? null, signal: exit?.signal ?? null });

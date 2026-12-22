@@ -23,6 +23,7 @@ import type { Harness } from './harness.js';
 import { claudeBackendEntry, describeHost as buildHostDescription } from './host.js';
 import type { HostSettings } from './hostSettings.js';
 import { patchToolDescriptions } from './mcp.js';
+import { SPECIAL_THREAD_IDS, specialThreadFolder } from './specialThreads.js';
 import type { HostEnv } from './hostEnv.js';
 import type { UpdateService } from './update/service.js';
 import type { createServerLink } from './serverLink.js';
@@ -33,6 +34,7 @@ import { BUILT_AT, GIT_SHA, VERSION } from './version.js';
 /** The live parts a description reads; looked up at each call, so they may be built after this. */
 export interface HostDescriptionParts {
   hostId: string;
+  patchHome: string;
   link: Pick<ReturnType<typeof createServerLink>, 'send'>;
   daemon: Pick<Daemon, 'permissionMode' | 'settings' | 'strays'>;
   claudeAccounts: Pick<ClaudeAccounts, 'awsProfiles' | 'credentialOk'>;
@@ -62,6 +64,9 @@ export function createHostDescription(settings: HostSettings, parts: () => HostD
     const firstChunkMs = p.speech()?.tts.firstChunkMs();
     return buildHostDescription({
       awsProfiles: p.claudeAccounts.awsProfiles(),
+      chatFolders: Object.fromEntries(
+        SPECIAL_THREAD_IDS.map((id) => [id, specialThreadFolder(p.patchHome, id)]),
+      ),
       hostId: p.hostId,
       hostName: settings.hostName,
       hostVersion: VERSION,

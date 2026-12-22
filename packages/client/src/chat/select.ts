@@ -1,7 +1,7 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useChatStore } from './store.js';
-import type { ChatRow } from './row.js';
+import { listedById, listedRows, type ChatRow } from './row.js';
 
 /** One chat's row; the caller renders again only when that row changes. */
 export function useChatRow(chatId: string): ChatRow | undefined {
@@ -16,18 +16,18 @@ export function useChatRowsOf(chatIds: readonly string[]): Array<ChatRow | undef
 /** The first chat open in this folder on this host; the caller renders again only when that answer changes. */
 export function useChatIdIn(hostId: string, folder: string): string | undefined {
   return useChatStore(
-    (s) => Object.values(s.chats).find((c) => c.hostId === hostId && c.folder === folder)?.chatId,
+    (s) => listedRows(s.chats).find((c) => c.hostId === hostId && c.folder === folder)?.chatId,
   );
 }
 
-/** Every row, taken again when any row moves. For views that list the whole roster. */
+/** Every listed row, taken again when any row moves. For views that list the whole roster. */
 export function useChatList(): ChatRow[] {
   const version = useChatStore((s) => s.rowsVersion);
-  return React.useMemo(() => Object.values(useChatStore.getState().chats), [version]);
+  return React.useMemo(() => listedRows(useChatStore.getState().chats), [version]);
 }
 
-/** Every row by chat id, taken again when any row moves. For views that list the whole roster and look chats up by id. */
+/** Every listed row by chat id, taken again when any row moves. For views that list the whole roster and look chats up by id. */
 export function useChatRows(): Record<string, ChatRow> {
   const version = useChatStore((s) => s.rowsVersion);
-  return React.useMemo(() => ({ ...useChatStore.getState().chats }), [version]);
+  return React.useMemo(() => listedById(useChatStore.getState().chats), [version]);
 }

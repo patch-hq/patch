@@ -114,6 +114,12 @@ test.describe('Tasks grouping', () => {
     page,
   }) => {
     await page.goto(HARNESS);
+    // Let the scroll event from bringing the row into view land before the
+    // right-click: a scroll that moves the opener closes its context menu.
+    await page.getByTestId('chat-row-chat_furniture').scrollIntoViewIfNeeded();
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
     await page.getByTestId('chat-row-chat_furniture').click({ button: 'right' });
     await page.getByTestId('chat-context-menu-chat_furniture-move-to-task').click();
     const modal = page.getByTestId('choice-modal');

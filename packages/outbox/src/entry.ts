@@ -133,9 +133,18 @@ export interface QueueStats {
   nextExpiry: number | null;
 }
 
+/**
+ * Counted by what the person did: a new chat is one action, though it holds a spawn and its first turn,
+ * so a turn in a lane that still holds the spawn adds nothing of its own.
+ */
 export function statsOf(entries: Iterable<QueueEntry>, now: number): QueueStats {
   const stats: QueueStats = { waiting: 0, notSent: 0, nextExpiry: null };
-  for (const entry of entries) {
+  const all = [...entries];
+  const spawning = new Set(
+    all.flatMap((e) => (e.kind === 'change' && e.name === 'chat.spawn' ? [e.lane] : [])),
+  );
+  for (const entry of all) {
+    if (entry.kind === 'turn' && spawning.has(entry.chatId)) continue;
     if (phaseOf(entry, now) === 'notSent') {
       stats.notSent += 1;
       continue;

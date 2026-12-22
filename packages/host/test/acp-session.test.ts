@@ -262,7 +262,6 @@ describe('an ACP session', () => {
       { type: 'failed' }
     >;
     expect(failed.failure.error.message).toBe('Fake ACP does not accept images.');
-    expect(failed.failure.startedUuids).toEqual([messageUuid('i')]);
   }, 30_000);
 
   it('refuses what ACP cannot do rather than pretending', async () => {

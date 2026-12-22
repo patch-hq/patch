@@ -2647,6 +2647,24 @@ describe('src/index.ts main() — full host boot', () => {
     }
   });
 
+  it('offers the Manager folder under its own home for a move here, and the folder exists', async () => {
+    const boot = await bootMain();
+    try {
+      await boot.fakeServer.waitForHello();
+      boot.fakeServer.authNow();
+      const described = await boot.fakeServer.waitForFrame(
+        (e) => e.type === 'host.host' && e.chatFolders !== undefined,
+      );
+      const folder = join(boot.home, 'threads', 'manager');
+      expect((described as { chatFolders?: unknown }).chatFolders).toEqual({
+        thread_manager: folder,
+      });
+      expect(existsSync(folder)).toBe(true);
+    } finally {
+      await boot.cleanup();
+    }
+  });
+
   // spec/10 § Backend credentials — Claude on Amazon Bedrock. A fake AWS
   // config in a temp dir (never the real ~/.aws), and no AWS CLI is run: the
   // profile asked about is one the host does not have.

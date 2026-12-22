@@ -152,4 +152,6 @@ export const pendingChatRow = (spawn: Spawn): ChatRow => ({
   ...emptyRow(spawn.chatId, spawn.folder),
   hostId: spawn.hostId,
   name: spawn.name ?? null,
+  model: spawn.model ?? null,
+  ...(spawn.permissionMode ? { permissionMode: spawn.permissionMode } : {}),
 });

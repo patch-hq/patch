@@ -96,8 +96,9 @@ export async function stubEditor(page: Page, opts: Options = {}): Promise<Writes
   return writes;
 }
 
-export const editJob = (id: string): string => `/app/dev-harness.html?route=/jobs/${id}`;
-export const NEW_JOB = '/app/dev-harness.html?route=/jobs/new';
+export const editJob = (id: string): string =>
+  `/app/dev-harness.html?route=/jobs/${id}&models=route`;
+export const NEW_JOB = '/app/dev-harness.html?route=/jobs/new&models=route';
 
 export function cronJob(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {

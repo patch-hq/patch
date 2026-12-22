@@ -135,9 +135,12 @@ describe('a server that does not start', () => {
     try {
       pool = new SharedMcpPool(opts);
       await pool.listen();
+      // Asked at once, as chats in several folders do when the host starts.
+      await Promise.all([
+        expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow(),
+        expect(connect(pool.urlFor(silent(out), tmpdir()))).rejects.toThrow(),
+      ]);
       await expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow();
-      await expect(connect(pool.urlFor(silent(out), dir))).rejects.toThrow();
-      await expect(connect(pool.urlFor(silent(out), tmpdir()))).rejects.toThrow();
       expect(starts(out)).toHaveLength(1);
       await vi.waitFor(() => expect(alive(starts(out)[0]!)).toBe(false), { timeout: 5_000 });
       expect(onFailed).toHaveBeenCalledOnce();

@@ -59,6 +59,7 @@ export default function ChatMoveScreen(): React.ReactElement {
   }, [byHost, hostId, row?.hostId, row?.folder]);
   const router = useRouter();
   const current = row ? hosts[row.hostId] : undefined;
+  const ownFolder = hostId && row ? hosts[hostId]?.host?.chatFolders?.[row.chatId] : undefined;
   const [folder, setFolder] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
@@ -75,9 +76,9 @@ export default function ChatMoveScreen(): React.ReactElement {
       chosenRef.current = false;
     }
     if (chosenRef.current) return;
-    setFolder(row ? (defaultMoveFolder(row.folder, folders) ?? '') : '');
+    setFolder(row ? (defaultMoveFolder(row.folder, folders, ownFolder) ?? '') : '');
     setError(null);
-  }, [hostId, folders, row?.folder]);
+  }, [hostId, folders, row?.folder, ownFolder]);
   const chooseFolder = (f: string): void => {
     chosenRef.current = true;
     setFolder(f);

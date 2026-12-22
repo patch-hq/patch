@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react';
 import { Eye, Layers } from 'lucide-react';
-import type { ChatStatusView } from '@patch/wire';
+import { count, type ChatStatusView } from '@patch/wire';
 import { type ChatRow } from '@patch/client';
 import { ArtifactsPopover } from './ArtifactsPopover.js';
 import { ChipPopover } from './ChipPopover.js';
@@ -59,7 +59,7 @@ export function ChatChips({
           className="chat-chip chip-count-btn"
           data-testid="items-chip"
           title={POPOVER_LABEL.items}
-          aria-label={`${items.length} artifacts and pads`}
+          aria-label={count(items.length, 'artifact or pad', 'artifacts and pads')}
           aria-expanded={open?.kind === 'items'}
           onClick={toggle('items')}
         >

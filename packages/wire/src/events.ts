@@ -4401,6 +4401,8 @@ export const HostInfoEvent = z
      * Bedrock accounts (spec/10 § Backend credentials); absent, it does not.
      */
     awsProfiles: z.array(AwsProfileInfo).optional(),
+    /** The folder each fixed-id chat (the Manager) runs in on this host by default: its own, under its own HOME. */
+    chatFolders: z.record(z.string(), z.string()).optional(),
   })
   .strict();
 export type HostInfoEvent = z.infer<typeof HostInfoEvent>;

@@ -181,7 +181,7 @@ export class ClaudeSession implements ProviderSession {
     } catch (err) {
       this.emit({
         type: 'failed',
-        failure: { error: err instanceof Error ? err : new Error(String(err)), startedUuids: [] },
+        failure: { error: err instanceof Error ? err : new Error(String(err)) },
       });
     } finally {
       this.sup?.stop();
@@ -254,7 +254,7 @@ export class ClaudeSession implements ProviderSession {
       this.limitEvents.assertNotAnError(msg);
     } catch (error) {
       if (this.interrupted) return;
-      this.emit({ type: 'failed', failure: { error: error as Error, startedUuids: [] } });
+      this.emit({ type: 'failed', failure: { error: error as Error } });
       return;
     }
     this.emit({ type: 'output', output: { envelopes } satisfies ClaudeOutput });

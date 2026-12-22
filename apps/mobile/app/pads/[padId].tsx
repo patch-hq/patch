@@ -24,7 +24,14 @@ import { ArrowLeft, MessageSquare, Trash2 } from 'lucide-react-native';
 import { api } from '../../src/api/rest';
 import { apiUrl } from '../../src/config';
 import { isRelayed } from '../../src/lib/servedFile';
-import { padCopy, submitChange, useChatStore, useLaneChanges, useLinkDown } from '@patch/client';
+import {
+  padCopy,
+  submitChange,
+  useChatStore,
+  useLaneChanges,
+  useLinkDown,
+  usePresenceStore,
+} from '@patch/client';
 import { NotLoaded } from '../../src/components/NotLoaded';
 import { hasOpenedPad, markPadOpened } from '../../src/lib/padOpened';
 import { useUiStore } from '../../src/stores/uiStore';
@@ -46,6 +53,9 @@ export default function PadScreen(): React.ReactElement {
   const [name, setName] = React.useState<string | null>(null);
   const [frameError, setFrameError] = React.useState<string | null>(null);
   const linkDown = useLinkDown();
+  const hasInternet = usePresenceStore((s) => s.hasInternet);
+  // The same notion of offline as the quiet line: no internet. A link down with internet is still tried.
+  const offline = linkDown && !hasInternet;
   const renamed = useLaneChanges(padId).flatMap(({ entry }) => {
     const to = entry.kind === 'change' ? (entry.body as { name?: string }).name : undefined;
     return to === undefined ? [] : [to];
@@ -90,6 +100,29 @@ export default function PadScreen(): React.ReactElement {
   if (pad === null) {
     return (
       <View testID="pad-screen" style={{ flex: 1, backgroundColor: colors.paper }}>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.sm,
+            paddingTop: space.md,
+            paddingHorizontal: space.md,
+            paddingBottom: space.sm,
+          }}
+        >
+          <Pressable
+            testID="pad-back"
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            onPress={goBack}
+            hitSlop={space.sm}
+          >
+            <ArrowLeft size={22} color={colors.ink2} />
+          </Pressable>
+          <Text numberOfLines={1} style={{ ...typography.title, color: colors.ink }}>
+            Pad
+          </Text>
+        </View>
         {copy.error ? (
           <Text testID="pad-error" style={{ color: colors.red, padding: space.md }}>
             Failed to load this pad: {copy.error}
@@ -189,7 +222,7 @@ export default function PadScreen(): React.ReactElement {
           The Pad editor needs a direct connection to the server; this phone reaches it through a
           relay.
         </Text>
-      ) : linkDown && (frameError !== null || !hasOpenedPad(padId)) ? (
+      ) : offline && (frameError !== null || !hasOpenedPad(padId)) ? (
         <NotLoaded />
       ) : frameError !== null ? (
         <Text testID="pad-frame-error" style={{ color: colors.red, padding: space.md }}>

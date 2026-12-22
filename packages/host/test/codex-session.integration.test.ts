@@ -168,7 +168,7 @@ const newSeen = () => ({
   settles: 0,
   texts: [] as string[],
   started: [] as string[],
-  failed: [] as Array<{ error: Error; startedUuids: string[] }>,
+  failed: [] as Array<{ error: Error }>,
   cutOff: [] as string[][],
 });
 
@@ -460,7 +460,6 @@ describe('a Codex chat session over a real runner', () => {
     await session.send({ localId: 'a', content: 'limit please' });
     await until(() => seen.failed.length === 1, 'the failure');
     const first = noteRunner();
-    expect(seen.failed[0]!.startedUuids).toEqual([messageUuid('a')]);
     const error = seen.failed[0]!.error as CodexTurnError;
     expect(error).toBeInstanceOf(CodexTurnError);
     expect(error.retrySafe).toBe(true);

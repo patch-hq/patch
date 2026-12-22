@@ -125,6 +125,21 @@ describe('what the device keeps', () => {
     device.list = keep;
   });
 
+  it('keeps the one-line preview in the saved list, so a cold start paints it', () => {
+    store().hydrate([row('a')]);
+    store().applyEvent({
+      type: 'chat.state',
+      chatId: 'a',
+      permissionMode: 'auto',
+      folder: '/f',
+      lastUpdated: 9,
+      lastActivityAt: 9,
+      lastMessagePreview: 'the last thing said',
+    } as unknown as WireEvent);
+    const saved = device.list as unknown as Array<{ chatId: string; lastReply?: string }>;
+    expect(saved.find((r) => r.chatId === 'a')?.lastReply).toBe('the last thing said');
+  });
+
   it('prunes the saved transcripts to the chats the list still holds', () => {
     device.shown = new Set();
     device.transcripts.set('gone', {

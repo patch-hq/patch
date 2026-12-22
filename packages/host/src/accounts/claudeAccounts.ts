@@ -210,7 +210,15 @@ export class ClaudeAccounts {
       usageOf: (id) => this.usage.get(id),
       spent: this.ledger.entries(),
       signInError: (id) => this.#signIn.error(id),
+      startsOn: this.#startsOn(),
     });
+  }
+
+  /** Where an Automatic chat's next turn would run, by the chooser's own answer. */
+  #startsOn(): string | undefined {
+    if (!this.hasAccounts) return undefined;
+    const choice = this.#o.state.chooser.choose({ scope: 'claude' });
+    return 'account' in choice ? choice.account.id : undefined;
   }
 
   credentialedIds(): string[] {

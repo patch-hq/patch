@@ -499,7 +499,6 @@ export class ChatSession {
         type: 'failed',
         failure: {
           error: error instanceof Error ? error : new Error(String(error)),
-          startedUuids: [],
         },
       });
     });
@@ -554,9 +553,8 @@ export class ChatSession {
         this.closing ??= 'failed';
         this.failureHandled = true;
         return andThen(observer.failed(event.failure), (again) => {
-          const started = event.failure.startedUuids.flatMap((u) =>
-            ledger.in('started').filter((e) => e.uuid === u),
-          );
+          // What had started is what failed, whatever the provider reported: the ledger is the record of it.
+          const started = ledger.in('started');
           if (again) ledger.retry(started);
           else for (const e of started) ledger.advance(e.uuid, 'cancelled');
           from.provider.close();

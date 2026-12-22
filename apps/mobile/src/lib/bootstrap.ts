@@ -15,7 +15,12 @@ import { resumeOutbox } from './hookGate';
 import { initPush, resetPush } from './push';
 import { startNotificationLevelSync } from './notificationLevelSync';
 import { useUiStore } from '../stores/uiStore';
-import { projectsCopy, useNotificationsStore, usePreferencesStore } from '@patch/client';
+import {
+  projectsCopy,
+  restoreHostsFromCopy,
+  useNotificationsStore,
+  usePreferencesStore,
+} from '@patch/client';
 import { useFolderStore } from '../stores/folderStore';
 import { refreshRoster } from './rosterRefresh';
 import '../stores/pendingRows';
@@ -49,6 +54,7 @@ export async function bootstrap(): Promise<void> {
   // cold-start fetches below — means the host reads as connected effectively
   // instantly, instead of only after the user taps through the first-launch
   // permission dialogs (spec/12 § connection state). connect() is non-blocking.
+  restoreHostsFromCopy();
   getWs().connect();
   // Patch Voice sets up less (spec/07 § Voice-only app): no outbox to resume, no push
   // token, no incoming-call service, no usage stats, notifications or folders — the

@@ -12,7 +12,7 @@ import { useActiveChatStore } from '../src/stores/activeChatStore';
 import { GoalEditorSheet } from '../src/components/goal/GoalEditorSheet';
 import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { SPECIAL_THREAD_IDS } from '@patch/wire';
+import { SPECIAL_THREAD_IDS, type ChatSummaryRow } from '@patch/wire';
 import {
   renderRN as renderRNUntracked,
   findHost,
@@ -25,7 +25,7 @@ import {
   actSync,
   textOf,
 } from './testUtils/render';
-import { useChatStore, usePresenceStore } from '@patch/client';
+import { rowFromServer, useChatStore, usePresenceStore } from '@patch/client';
 import { useReadAloud } from '../src/lib/readAloud';
 import { useVoiceStore } from '../src/stores/voiceStore';
 import { __pressBack } from './stubs/react-native';
@@ -194,6 +194,38 @@ describe('chat-detail header', () => {
     const r = renderRN(<ChatDetailScreen />);
     expect(textOf(findHost(r.root, byTestId('chat-folder')))).toBe('Refactor offline');
     expect(hasText(r.root, 'Offline core: plan')).toBe(true);
+  });
+
+  it('a subagent loaded from the server names its parent in the crumb', () => {
+    const summary = (chatId: string, name: string, subagentOf?: string) =>
+      ({
+        chatId,
+        name,
+        preview: null,
+        hostId: 'h1',
+        permissionMode: 'auto',
+        folder: '~/project',
+        status: 'active',
+        pinned: false,
+        pinnedAt: null,
+        lastUpdated: 1,
+        disabled: false,
+        snoozeRecords: [],
+        runningSince: null,
+        statusItems: [],
+        jobId: null,
+        ...(subagentOf !== undefined ? { subagentOf } : {}),
+      }) as unknown as ChatSummaryRow;
+    useChatStore
+      .getState()
+      .hydrate([
+        rowFromServer(summary('parent', 'Refactor offline')),
+        rowFromServer(summary('c1', 'Offline core: plan', 'parent')),
+      ]);
+    __setLocalSearchParams({ chatId: 'c1' });
+    useActiveChatStore.getState().setActiveChat('c1');
+    const r = renderRN(<ChatDetailScreen />);
+    expect(textOf(findHost(r.root, byTestId('chat-folder')))).toBe('Refactor offline');
   });
 
   it('crumb omits the host segment when the chat has no host yet', () => {
