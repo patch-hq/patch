@@ -1,4 +1,4 @@
-import type { BackgroundTaskStat, ChatJudgeRulingEvent, ContextManifest } from '@patch/wire';
+import type { BackgroundTaskStat, ContextManifest } from '@patch/wire';
 import { request, requestResponse } from '../request.js';
 
 /** What a chat's agent was handed: the capture in force, and every capture. */
