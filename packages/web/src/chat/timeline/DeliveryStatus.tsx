@@ -84,7 +84,7 @@ export function NotSentChanges({ lane }: { lane: string }): JSX.Element | null {
   );
   if (failed.length === 0) return null;
   return (
-    <div data-testid="not-sent-changes">
+    <div className="not-sent-changes" data-testid="not-sent-changes">
       {failed.map((c) => (
         <NotSentLine
           key={c.entry.localId}
