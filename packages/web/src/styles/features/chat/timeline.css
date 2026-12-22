@@ -22,8 +22,8 @@
   padding: var(--space-xxl) var(--space-xxl) 40px;
   /* The scroll box ends where the composer's own 14px top padding begins, so a
      message scrolling past was cut off hard with a dead band between the cut
-     and the input. Run the box down under that transparent padding (the
-     composer paints above it) so text scrolls right up to the input, and
+     and the input. Run the box down under that transparent padding
+     (`.chat-foot` paints above it) so text scrolls right up to the input, and
      add the same 14px back to the padding so the resting gap is unchanged. */
   margin-bottom: -14px;
   padding-bottom: 54px;
@@ -39,6 +39,13 @@
   container-type: inline-size;
   --measure: 780px;
   --measure-slack: max(0px, calc((100cqw - var(--measure)) / 2));
+}
+/* Everything under the transcript. One stacking layer above `.chat-stream`, so
+   the 14px it runs underneath shows only through transparent padding: messages
+   are positioned (`.msg`), and would otherwise paint over any static strip here. */
+.chat-foot {
+  position: relative;
+  z-index: 1;
 }
 @container (min-width: 600px) {
   .chat-stream-content {
