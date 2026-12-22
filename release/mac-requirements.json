@@ -1,0 +1,12 @@
+{
+  "app": {
+    ".": "dev.patchhq.app",
+    "Contents/Frameworks/Patch Helper.app": "dev.patchhq.app.helper",
+    "Contents/Resources/bin/patch-audio": "patch-audio"
+  },
+  "host": {
+    "Patch Host.app": "io.github.patch-hq.host",
+    "Patch Host.app/Contents/MacOS/patch-screen": "io.github.patch-hq.host.screen"
+  },
+  "requirement": "identifier \"%IDENTIFIER%\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = HQB8J2B78P"
+}

@@ -491,7 +491,8 @@ A failure at any of these refuses the update and says why where that updater
 reports its status. There is no other check to fall back to.
 
 The signature is made in one place, the `sign` job of `release.yml`. It is the
-only job that can write to the repository and the only one given the keys. It
+only job that can write to the repository and the only one given the release,
+artifact, phone-update and Android keys. It
 installs no dependencies and runs one script, `scripts/sign-release.mjs`,
 which imports only Node's own modules, so nothing a build job installed runs
 beside a key. The script refuses a key that is not the committed public key's
@@ -514,6 +515,16 @@ The APKs are built under a key made for the run and thrown away; the sign job
 puts the Android release key's signature on them and refuses to publish one whose
 certificate is not `release/android-certificate.sha256`, the certificate installed
 apps have.
+
+The Mac host and app are built unsigned, too. The `mac-sign` job alone holds the
+Developer ID certificate and the Apple notarisation key; it installs nothing and
+runs `scripts/mac-sign.mjs`, which signs the host, puts it in the app, signs and
+notarises the app and disk image and writes `latest-mac.yml`. Entitlements and
+identifiers come from the checkout, and the signed code must satisfy the
+requirements in `release/mac-requirements.json`, which installed copies check
+before they accept an update or keep a macOS permission. `mac-verify`, which has
+no secrets, runs the result before anything is published. This keeps a build
+dependency from reading the keys, not from putting code into what is signed.
 
 ## Desktop web bundle
 

@@ -73,7 +73,7 @@ const DAEMON = join(REPO_ROOT, 'packages', 'host');
  * `codesign --verify`, and every Allow is saved and then never matches.
  * The plist carries no version, so the bundle only changes when node does.
  */
-const HOST_APP_NAME = 'Patch Host.app';
+export const HOST_APP_NAME = 'Patch Host.app';
 const HOST_APP_ICON = 'patch-host';
 
 function hostAppInfoPlist() {
@@ -218,7 +218,7 @@ export const TARGETS = [
 ];
 
 /** Signing identifier of the macOS runtime = bundle id of the installed host app (installer/main.ts). */
-const HOST_APP_BUNDLE_ID = (() => {
+export const HOST_APP_BUNDLE_ID = (() => {
   const src = readFileSync(join(DAEMON, 'src', 'installer', 'service', 'ops.ts'), 'utf8');
   const m = /export const SERVICE_LABEL = '([^']+)'/.exec(src);
   if (!m) die('SERVICE_LABEL not found in packages/host/src/installer/service/ops.ts');
@@ -620,7 +620,7 @@ function codesignMacArtifact(outDir, machos) {
 }
 
 /** Tar `<outRoot>/<name>` into `<name>.tar.gz`. Used for the host and for voice. */
-function pack(outRoot, name) {
+export function pack(outRoot, name) {
   const tar = join(outRoot, `${name}.tar.gz`);
   rmSync(tar, { force: true });
   // COPYFILE_DISABLE stops macOS bsdtar writing an AppleDouble `._<file>` next

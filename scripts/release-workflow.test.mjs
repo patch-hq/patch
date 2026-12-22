@@ -28,6 +28,16 @@ test('only the sign job holds the project keys and a write token', () => {
   assert.match(workflow, /\npermissions:\n  contents: read\n/);
 });
 
+test('only the mac-sign job holds the Apple certificate and key', () => {
+  for (const [name, text] of Object.entries(jobs)) {
+    assert.equal(/secrets\.(PATCH_MAC|APPLE)_/.test(text), name === 'mac-sign', name);
+  }
+  const job = jobs['mac-sign'];
+  assert.doesNotMatch(job, /pnpm|npm |corepack|setup-node/);
+  assert.deepEqual(job.match(/node scripts\/[\w-]+\.mjs/g), ['node scripts/mac-sign.mjs']);
+  for (const uses of job.match(/uses: .*/g)) assert.match(uses, /@[0-9a-f]{40} /);
+});
+
 test('the sign job installs nothing and runs one script', () => {
   assert.doesNotMatch(jobs.sign, /pnpm|npm |corepack|setup-node/);
   assert.deepEqual(jobs.sign.match(/node scripts\/[\w-]+\.mjs/g), [
@@ -63,17 +73,19 @@ test('signing needs every build to have succeeded, but for the Mac job a rehears
     'server',
     'host',
     'mac',
+    'mac-sign',
+    'mac-verify',
     'linux-desktop',
     'android',
     'tv',
     'mobile-update',
   ]);
-  for (const need of needs.filter((n) => n !== 'mac')) {
+  for (const need of needs.filter((n) => !n.startsWith('mac'))) {
     assert.ok(sign.includes(`needs.${need}.result == 'success'`), need);
   }
   assert.ok(
     sign.includes(
-      "(needs.mac.result == 'success' || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
+      "((needs.mac.result == 'success' && needs.mac-sign.result == 'success' && needs.mac-verify.result == 'success') || (inputs.rehearsal && inputs.without_mac && needs.mac.result == 'skipped'))",
     ),
   );
   assert.equal(sign.match(/skipped/g).length, 1);
