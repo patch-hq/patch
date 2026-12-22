@@ -20,6 +20,7 @@ import {
 } from '@patch/auth';
 import { buildAll, type BuildOptions } from '../src/app.js';
 import { Registry } from '../src/registry.js';
+import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
 /**
@@ -84,10 +85,15 @@ describe('auth REST routes', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  const localSecret = (): Record<string, string> => ({
+    [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
+  });
+
   async function makeApp(registry: Registry, extra: Partial<BuildOptions> = {}) {
     const built = await buildAll({
       logger: false,
       registry,
+      dataDir: dir,
       hostLink: new InProcessHostLink(),
       ...extra,
     });
@@ -102,6 +108,7 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-1',
@@ -427,6 +434,31 @@ describe('auth REST routes', () => {
     }
   });
 
+  it('POST /api/auth/account refuses a caller without the local secret, and makes no account', async () => {
+    const registry = Registry.load(dir);
+    const { app } = await makeApp(registry);
+    try {
+      const body = {
+        clientType: 'surface-cli',
+        deviceId: 'device-1',
+        devicePublicKey: generateUserKeypair().publicKey,
+      };
+      for (const headers of [{}, { [LOCAL_ADMIN_HEADER]: 'f'.repeat(64) }]) {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/auth/account',
+          headers,
+          payload: body,
+        });
+        expect(res.statusCode).toBe(401);
+        expect(res.json().error).toBe('local_secret_required');
+      }
+      expect(registry.getAccount()).toBeNull();
+    } finally {
+      await app.close();
+    }
+  });
+
   it('POST /api/auth/account returns 400 on garbage devicePublicKey', async () => {
     const registry = Registry.load(dir);
     const { app } = await makeApp(registry);
@@ -434,6 +466,7 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-3',
@@ -457,6 +490,7 @@ describe('auth REST routes', () => {
       const r1 = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-4',
@@ -469,6 +503,7 @@ describe('auth REST routes', () => {
       const r2 = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-mobile',
           deviceId: 'device-5',
@@ -718,6 +753,7 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         // Missing required devicePublicKey + an unknown field (.strict()).
         payload: { clientType: 'surface-web', deviceId: 'device-10', extraField: 'nope' },
       });
@@ -745,6 +781,7 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-11',
@@ -766,10 +803,12 @@ describe('auth REST routes', () => {
       // Remove the backing directory out from under the (already-loaded)
       // registry so bootstrapAccount()'s flush() throws a plain ENOENT — not
       // an AccountConflictError — exercising the route's rethrow path.
+      const headers = localSecret();
       rmSync(dir, { recursive: true, force: true });
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers,
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-12',
@@ -794,6 +833,7 @@ describe('auth REST routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-13',
@@ -1047,6 +1087,7 @@ describe('auth REST routes', () => {
       const tooLong = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-16',
@@ -1061,6 +1102,7 @@ describe('auth REST routes', () => {
       const badChars = await app.inject({
         method: 'POST',
         url: '/api/auth/account',
+        headers: localSecret(),
         payload: {
           clientType: 'surface-web',
           deviceId: 'device-17',

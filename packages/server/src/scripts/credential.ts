@@ -74,7 +74,7 @@ async function main(): Promise<void> {
   try {
     token = readLocalAdminToken(dataDir);
   } catch (e) {
-    fail(`cannot read the local-admin secret: ${(e as Error).message}`);
+    fail((e as Error).message);
   }
   const res = await post('/api/auth/local/credential', { label }, token).catch((e: Error) =>
     fail(`cannot reach the server: ${e.message}`),

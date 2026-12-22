@@ -180,7 +180,7 @@ A request lasts five minutes and at most five wait at once; with several waiting
 
 ## Local credentials
 
-Something running on the server's own machine (a scheduled check, an agent driving the web app headlessly) gets a surface credential without another device approving it: `patch-server credential --label <name> [--out <file>]`. The server keeps a random secret in its sealed store (spec/01 § Starting with no settings), and `POST /api/auth/local/credential` issues a web credential to whoever presents it. Opening that store takes the data folder and the server user's key store, which is what signing for the account takes, so the secret asks for no more trust than the server itself holds. One device per label: issuing again renews it, and a label removed from Linked devices is refused rather than restored.
+Something running on the server's own machine (a scheduled check, an agent driving the web app headlessly) gets a surface credential without another device approving it: `patch-server credential --label <name> [--out <file>]`. The server keeps a random secret in its sealed store (spec/01 § Starting with no settings), and `POST /api/auth/local/credential` issues a web credential to whoever presents it. `POST /api/auth/account` asks for the same secret (§ Host registration). Opening that store takes the data folder and the server user's key store, which is what signing for the account takes, so the secret asks for no more trust than the server itself holds. One device per label: issuing again renews it, and a label removed from Linked devices is refused rather than restored.
 
 ## Relay
 
@@ -219,7 +219,12 @@ its credential from the server's administrator: `patch-server pair` on the
 server prints a pairing code that makes the account the first time it is run
 (`11-deployment.md` § Server installation), and `patch auth bootstrap`
 (`17-cli.md` § Commands) does the same from a terminal, before any host can be
-added.
+added. Making the account takes the server's local-admin secret (§ Local
+credentials), so only someone on the server's own machine can do it: reaching a
+fresh server over the network is not enough to own it. `patch-server pair`
+reads the secret itself; the desktop app's own server and `patch auth
+bootstrap` are given it by `patch-server local-secret`, which prints it. A
+request without it is refused and no account is made.
 
 Registration is per host and idempotent: re-running the installer on a host
 that is already registered re-uses its stored `daemonKey` rather than creating a

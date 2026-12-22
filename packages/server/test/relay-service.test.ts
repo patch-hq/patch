@@ -20,6 +20,7 @@ import {
   WIRE_PROTOCOL_VERSION,
 } from '@patch/wire';
 import { buildAll } from '../src/app.js';
+import { LOCAL_ADMIN_HEADER, readLocalAdminToken } from '../src/local-admin.js';
 import { RelayService } from '../src/relay-service.js';
 import { RELAY_KEY, openServerSecrets } from '../src/server-secrets.js';
 
@@ -110,7 +111,10 @@ describe('a device with only a pairing code', () => {
     const owner = generateUserKeypair();
     const made = await fetch(`${base}/api/auth/account`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        [LOCAL_ADMIN_HEADER]: readLocalAdminToken(dir),
+      },
       body: JSON.stringify({
         clientType: 'surface-cli',
         deviceId: 'device-23',
