@@ -26,9 +26,18 @@ import {
 } from './model.js';
 import { applyTheme } from './theme.js';
 import { NOTIFICATION_SOUNDS, TIMER_RING_S } from '../lib/notificationSoundSynth.js';
-import { activeCount, callTurns, groupForScreen, threadItems } from './chats.js';
+import {
+  activeCount,
+  callTurns,
+  chatArtifacts,
+  groupForScreen,
+  threadItems,
+  type ChatArtifact,
+} from './chats.js';
+import { onArtifactRefresh } from '../lib/artifactRefresh.js';
 import {
   alarmView,
+  artifactView,
   barView,
   callView,
   chatView,
@@ -97,7 +106,12 @@ function readToken(): string | null {
 
 // --- state ---------------------------------------------------------------
 
-type Nav = { at: 'home' } | { at: 'chats' } | { at: 'chat'; chatId: string };
+type Nav =
+  | { at: 'home' }
+  | { at: 'chats' }
+  | { at: 'chat'; chatId: string }
+  /** An artifact, over the chat that made it. */
+  | { at: 'artifact'; chatId: string; artifactId: string };
 
 const state = {
   pages: [] as ScreenPage[],
@@ -214,9 +228,9 @@ function showChat(chatId: string | null): void {
 }
 
 function go(nav: Nav): void {
-  const wasChat = state.nav.at === 'chat' ? state.nav.chatId : null;
+  const wasChat = 'chatId' in state.nav ? state.nav.chatId : null;
   state.nav = nav;
-  const next = nav.at === 'chat' ? nav.chatId : null;
+  const next = 'chatId' in nav ? nav.chatId : null;
   if (next !== null) state.lastChat = next;
   state.timer = null;
   if (wasChat !== next) {
@@ -493,6 +507,30 @@ function syncPages(active: ScreenPage | null): void {
   }
 }
 
+// --- an artifact -----------------------------------------------------------
+
+/** The artifact last opened, kept so that going back to it finds it as it was left. */
+let artifact: { url: string; frame: HTMLIFrameElement } | null = null;
+
+function syncArtifact(open: ChatArtifact | null): void {
+  if (open && artifact?.url !== open.url) {
+    artifact?.frame.remove();
+    const frame = createContentFrame();
+    frame.src = open.url;
+    boxEl.append(frame);
+    artifact = { url: open.url, frame };
+  }
+  if (!artifact) return;
+  artifact.frame.hidden = open === null;
+  if (open) artifact.frame.title = open.title;
+}
+
+onArtifactRefresh((pathname) => {
+  if (artifact && new URL(artifact.url, location.origin).pathname === pathname) {
+    artifact.frame.src = artifact.url;
+  }
+});
+
 // --- the alarm sound -------------------------------------------------------
 
 let audio: AudioContext | null = null;
@@ -605,15 +643,22 @@ function chatFoot(chatId: string): ChatFoot {
   };
 }
 
+function artifactsOf(chatId: string): ChatArtifact[] {
+  return chatArtifacts(useChatStore.getState().timelines[chatId] ?? []);
+}
+
 function chatProps(chatId: string, row: ChatRow): ChatProps {
+  const openArtifact = (artifactId: string): void => go({ at: 'artifact', chatId, artifactId });
+  const made = artifactsOf(chatId).at(-1);
   return {
     row,
     items: threadItems(useChatStore.getState().timelines[chatId] ?? []),
     status: row.chatStatus?.message ?? null,
     foot: chatFoot(chatId),
-    page: pageName(),
+    page: made?.title ?? pageName(),
     back: () => go({ at: 'chats' }),
-    toPage: () => go({ at: 'home' }),
+    toPage: () => (made ? openArtifact(made.artifactId) : go({ at: 'home' })),
+    openArtifact,
     earlier: () => getActiveWs()?.loadEarlier(chatId),
   };
 }
@@ -743,6 +788,18 @@ function choose(now: number): Choice {
     };
   }
 
+  if (interactive && state.nav.at === 'artifact') {
+    const { chatId, artifactId } = state.nav;
+    const made = artifactsOf(chatId).find((a) => a.artifactId === artifactId);
+    if (made) {
+      return {
+        signature: JSON.stringify(['artifact', artifactId, made.title]),
+        build: () => artifactView({ title: made.title, back: () => go({ at: 'chat', chatId }) }),
+      };
+    }
+    state.nav = { at: 'chat', chatId };
+  }
+
   if (interactive && state.nav.at === 'chat') {
     const chatId = state.nav.chatId;
     const row = useChatStore.getState().chats[chatId];
@@ -843,11 +900,17 @@ function render(): void {
   shown.view.tick?.(now);
 
   const onPage = shown.signature.startsWith('["page"');
-  boxEl.hidden = !onPage;
+  const nav = state.nav;
+  const made =
+    nav.at === 'artifact' && shown.signature.startsWith('["artifact"')
+      ? artifactsOf(nav.chatId).find((a) => a.artifactId === nav.artifactId)!
+      : null;
+  syncArtifact(made);
+  boxEl.hidden = !onPage && made === null;
   boxEl.className = onPage && page?.fullscreen ? 'pg full' : 'pg';
-  boxEl.classList.toggle('carded', state.cards.length > 0);
+  boxEl.classList.toggle('carded', onPage && state.cards.length > 0);
   dismissFull.hidden = !(onPage && page?.fullscreen);
-  syncPages(page);
+  syncPages(onPage ? page : null);
   // Timers sit in the bar over everything but the clock (which draws them itself), the alarm,
   // one timer filling the screen, and a full-screen page, which has nothing over it but bubbles.
   const full = onPage && page?.fullscreen === true;

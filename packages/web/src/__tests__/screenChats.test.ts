@@ -4,6 +4,7 @@ import { describe, it, expect } from 'vitest';
 import {
   activeCount,
   callTurns,
+  chatArtifacts,
   groupForScreen,
   stateLabel,
   stateOf,
@@ -123,5 +124,29 @@ describe('callTurns', () => {
     expect(callTurns([], '', 'Hello there', 'MANAGER')).toEqual([
       { who: 'Patch', text: 'Hello there', you: false, now: true },
     ]);
+  });
+});
+
+describe('artifacts in a thread', () => {
+  const made = (id: string, seq: number, kind: string): ChatEventEntry =>
+    ({
+      key: `a${id}`,
+      seq,
+      kind: 'artifact',
+      artifactId: id,
+      artifactTitle: `Page ${id}`,
+      artifactUrl: `/${id}`,
+      artifactRef: { kind },
+    }) as unknown as ChatEventEntry;
+  const entries = [made('x', 9, 'artifact'), made('y', 4, 'artifact'), made('p', 10, 'pad')];
+
+  it('are cards that open; a Pad, which needs the app, is not', () => {
+    expect(threadItems(entries).map((i) => [i.kind, i.artifactId])).toEqual([
+      ['artifact', 'x'],
+      ['artifact', 'y'],
+    ]);
+  });
+  it('are ordered by when each was last published', () => {
+    expect(chatArtifacts(entries).map((a) => a.artifactId)).toEqual(['y', 'x']);
   });
 });
