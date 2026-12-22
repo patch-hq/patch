@@ -31,6 +31,9 @@ export function metaHasLiveWork(m: ChatMeta): boolean {
   if (m.subagent !== undefined && m.subagent.outcome === undefined) return true;
   // A turn parked on exhausted credit re-sends when the account resets.
   if (m.lastError?.outOfCredit === true) return true;
+  // A chat waiting on the user is a fact the server reads its status from, so the host must hold it from the first frame.
+  if (m.decisions?.some((d) => d.status === 'open') === true) return true;
+  if (m.declaredStatus?.kind === 'question') return true;
   return false;
 }
 

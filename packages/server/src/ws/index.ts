@@ -108,6 +108,7 @@ export function assembleWsHub(deps: WsHubDeps, ports: WsHubPorts): WsPieces {
     roster: deps.roster,
     composerDrafts: deps.composerDrafts,
     onUserInput: deps.onUserInput,
+    onChatOpened: deps.onChatOpened,
     serverQueue: deps.serverQueue,
     connections,
     hostPresence,

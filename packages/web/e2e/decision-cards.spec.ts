@@ -101,7 +101,7 @@ test.describe('decision cards', () => {
     await page.goto('/app/dev-harness.html?route=/waiting');
     const deck = page.getByTestId('waiting-decisions');
     await expect(deck.getByTestId('decision-chat')).toHaveText('christmas shopping');
-    await expect(deck.getByTestId('decision-position')).toHaveText('1 of 5');
+    await expect(deck.getByTestId('decision-position')).toHaveText('1 of 6');
   });
 
   test('the keyboard drives the deck: arrows step, numbers answer, Esc dismisses', async ({

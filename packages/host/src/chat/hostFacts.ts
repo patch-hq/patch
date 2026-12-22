@@ -1,7 +1,6 @@
 import { providerLabelForModel, type HostChatFacts, type HostChatFactsEvent } from '@patch/wire';
 import type { ChatPart } from './context.js';
 import { hasOpenDecisions } from './decisions.js';
-import type { ChatState } from '../chatState.js';
 import { RETRY_POLICY } from '../retryPolicy.js';
 import type { Wait } from './park.js';
 
@@ -111,9 +110,7 @@ export class HostFacts {
       ...(this.host.parks.waitOf(chatId)?.cause === 'network'
         ? { waitingForConnection: true }
         : {}),
-      // Open decision cards wait on the user exactly as a declared question does (spec/09 § `patch_decide`).
-      declaredQuestion:
-        (s.statusKind === 'question' && s.declaredStatus !== null) || hasOpenDecisions(s),
+      declaredQuestion: hasOpenDecisions(s),
       toolSince: this.oldestToolInFlight(chatId),
       failed:
         this.host.refusals.refused.get(chatId) ??
@@ -123,9 +120,4 @@ export class HostFacts {
       accountId: this.host.accounts.ranOn.get(chatId) ?? null,
     };
   }
-}
-
-/** The agent's declared status is a question the person has yet to answer. */
-export function isAskingQuestion(s: Pick<ChatState, 'declaredStatus' | 'statusKind'>): boolean {
-  return s.declaredStatus !== null && s.statusKind === 'question';
 }

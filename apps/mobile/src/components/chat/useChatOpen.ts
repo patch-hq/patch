@@ -2,6 +2,7 @@ import React from 'react';
 import { useActiveChatStore } from '../../stores/activeChatStore';
 import { type ChatRow, openChat, useChatStore } from '@patch/client';
 import { AppState } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { api } from '../../api/rest';
 import { backRecord, errorCopy } from '@patch/wire';
 import { dismissChatNotifications } from '../../lib/chatNotifications';
@@ -31,21 +32,30 @@ export function useChatOpen(chatId: string, row: ChatRow | undefined): void {
         console.error('dismissChatNotifications failed', e),
       );
     clear();
-    // spec/09 § `### push` — tell the server which chat is in front, so a notification for any OTHER chat
-    // still reaches the user. Only while foregrounded.
-    const reportFocus = (open: boolean) =>
-      getWs().safeSend({ type: 'chat.focus_change', chatId: open ? chatId : null });
-    if (AppState.currentState === 'active') reportFocus(true);
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') clear();
-      reportFocus(s === 'active');
     });
     return () => {
       sub.remove();
-      reportFocus(false);
       useActiveChatStore.getState().setActiveChat(null);
     };
   }, [chatId]);
+
+  // spec/09 § `### push` — tell the server which chat is in front, so a notification for any OTHER chat
+  // still reaches the user and a chat's needs-you reminders stop once it is opened. Only while this screen is
+  // focused and the app foregrounded: a screen pushed over the chat (a Pad, a file) is not the chat open.
+  useFocusEffect(
+    React.useCallback(() => {
+      const reportFocus = (open: boolean) =>
+        getWs().safeSend({ type: 'chat.focus_change', chatId: open ? chatId : null });
+      if (AppState.currentState === 'active') reportFocus(true);
+      const sub = AppState.addEventListener('change', (s) => reportFocus(s === 'active'));
+      return () => {
+        sub.remove();
+        reportFocus(false);
+      };
+    }, [chatId]),
+  );
 
   // spec/15 § Batch view — opening a chat anywhere counts; the server no-ops unless `chatId` is in the
   // running batch. Best-effort.

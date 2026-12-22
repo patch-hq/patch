@@ -2,15 +2,7 @@
 
 import { hrefOf } from '../layout/url.js';
 import { leaveChats } from '../lib/leaveChats.js';
-import {
-  archiveLosesGoal,
-  useChatStore,
-  type ChatRow,
-  isAskOutstanding,
-  pressAskDone,
-  pressAskReject,
-  relativeTime,
-} from '@patch/client';
+import { archiveLosesGoal, useChatStore, type ChatRow, relativeTime } from '@patch/client';
 import { confirmArchive } from '../lib/confirmArchive.js';
 import { openClicks, openItems } from '../lib/useOpenable.js';
 import { refDragSource } from './useTabDrag.js';
@@ -34,9 +26,8 @@ import {
   EyeOff,
   Target,
   MailOpen,
-  Check,
 } from 'lucide-react';
-import { CloseIcon, DeleteIcon } from './icons.js';
+import { DeleteIcon } from './icons.js';
 import {
   chatStatusLabel,
   errorCopy,
@@ -331,22 +322,6 @@ export const ChatRowView = memo(function ChatRowView({
               label: 'Mark as unread',
               icon: <MailOpen size={14} aria-hidden />,
               run: () => void setChatsRead([row.chatId], false),
-            },
-          ]
-        : []),
-      ...(isAskOutstanding(row)
-        ? [
-            {
-              id: 'ask-done',
-              label: 'Action done',
-              icon: <Check size={14} aria-hidden />,
-              run: () => pressAskDone(row.chatId),
-            },
-            {
-              id: 'ask-reject',
-              label: 'Reject action',
-              icon: <CloseIcon size={14} aria-hidden />,
-              run: () => pressAskReject(row.chatId),
             },
           ]
         : []),

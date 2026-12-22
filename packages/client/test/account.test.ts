@@ -16,10 +16,7 @@ import {
   draftLinkedChat,
   formatEvery,
   formatWakeCountdown,
-  isAskOutstanding,
   linkedChatError,
-  pressAskDone,
-  pressAskReject,
   refreshJobTicks,
   registerAccountStateEvents,
   soonestTick,
@@ -137,36 +134,6 @@ describe('account events', () => {
     expect(useCardsStore.getState().cards).toEqual([{ id: 'k' }]);
     expect(usePreferencesStore.getState().shared?.version).toBe(4);
     expect(load).toHaveBeenCalled();
-  });
-});
-
-describe('asking the user', () => {
-  it('knows an ask is outstanding only for a declared question', () => {
-    expect(isAskOutstanding(undefined)).toBe(false);
-    const row = (statusKind: string | null): never =>
-      ({
-        statusKind,
-        statusDeclared: true,
-        statusSummary: 'plug it in',
-        chatStatus: { state: 'waiting_for_user' },
-        pendingPermissions: [],
-      }) as never;
-    expect(isAskOutstanding(row('question'))).toBe(true);
-    expect(isAskOutstanding(row(null))).toBe(false);
-  });
-
-  it('asks the server, and says it when that fails', async () => {
-    const done = vi.spyOn(api, 'askDone').mockResolvedValue({ ok: true });
-    const reject = vi.spyOn(api, 'askReject').mockResolvedValue({ ok: true });
-    pressAskDone('c1');
-    pressAskReject('c1');
-    expect(done).toHaveBeenCalledWith('c1');
-    expect(reject).toHaveBeenCalledWith('c1');
-    done.mockRejectedValue(new Error('no'));
-    reject.mockRejectedValue(new Error('no'));
-    pressAskDone('c1');
-    pressAskReject('c1');
-    await vi.waitFor(() => expect(toasts.errors).toHaveLength(2));
   });
 });
 

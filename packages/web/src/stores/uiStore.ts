@@ -878,7 +878,7 @@ interface UiState {
    * what it does, its definition, and an on/off switch), or null when closed.
    */
   toolsPanelChatId: string | null;
-  /** The "What the agent received" column: the chat, and the record `seq` it was opened at (a goal row's ruling). */
+  /** The "What the agent received" column: the chat, and the record `seq` it was opened at. */
   contextPanel: { chatId: string; seq?: number } | null;
   /**
    * The chat whose task bar was summoned from the ⋯ menu's "Add tasks" (a chat

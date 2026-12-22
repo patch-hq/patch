@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { openEnum, type Open } from './openEnum.js';
 
-export const DECISION_KINDS = ['yesno', 'choice', 'text', 'answer'] as const;
+export const DECISION_KINDS = ['yesno', 'choice', 'text', 'answer', 'todo'] as const;
 export type DecisionKind = (typeof DECISION_KINDS)[number];
 
 export const DECISION_LIMITS = {
@@ -20,6 +20,7 @@ export const DECISION_LIMITS = {
   images: 6,
   refs: 8,
   options: { min: 2, max: 8, label: 80 },
+  items: { max: 20, text: 200 },
   label: 40,
   draft: 4000,
   note: 4000,
@@ -73,6 +74,11 @@ const cardFields = {
     .max(DECISION_LIMITS.options.max)
     .optional(),
   multi: z.boolean().optional(),
+  items: z
+    .array(z.string().min(1).max(DECISION_LIMITS.items.text))
+    .min(1)
+    .max(DECISION_LIMITS.items.max)
+    .optional(),
   labels: z
     .tuple([
       z.string().min(1).max(DECISION_LIMITS.label),
@@ -97,6 +103,8 @@ export const DecisionCardInput = z
     if (c.kind !== 'choice' && c.options !== undefined) bad('options are only for a choice card');
     if (c.kind !== 'choice' && c.multi !== undefined) bad('multi is only for a choice card');
     if (c.kind !== 'yesno' && c.labels !== undefined) bad('labels are only for a yesno card');
+    if (c.kind === 'todo' && c.items === undefined) bad('a todo card needs items');
+    if (c.kind !== 'todo' && c.items !== undefined) bad('items are only for a todo card');
     if (c.kind === 'choice' && c.options && new Set(c.options).size !== c.options.length) {
       bad('options must be different from each other');
     }
@@ -129,6 +137,10 @@ export const DecisionView = z.object({
     .optional(),
   draft: z.object({ label: z.string(), text: z.string() }).optional(),
   options: z.array(z.string()).optional(),
+  /** A todo card's items still to do or already ticked; an item the agent withdrew is not here. */
+  items: z
+    .array(z.object({ id: z.string().min(1), text: z.string(), done: z.boolean() }))
+    .optional(),
   labels: z.tuple([z.string(), z.string()]).optional(),
   images: z.array(DecisionImage).optional(),
   /** An offer to switch a feature on (spec/09 § Offering a feature that is off): Turn on switches it on. */
@@ -150,7 +162,9 @@ export type DecisionStatus = (typeof DECISION_STATUSES)[number];
 /** The user settling a card from a surface. */
 export const DecisionAction = z
   .object({
-    action: z.enum(['answer', 'dismiss']),
+    action: z.enum(['answer', 'dismiss', 'tick']),
+    /** The item a `tick` ticks. */
+    item: z.string().min(1).optional(),
     picks: z.array(z.string().min(1)).max(DECISION_LIMITS.options.max).optional(),
     text: z.string().max(DECISION_LIMITS.note).optional(),
     note: z.string().max(DECISION_LIMITS.note).optional(),
@@ -159,7 +173,7 @@ export const DecisionAction = z
   .strict();
 export type DecisionAction = z.infer<typeof DecisionAction>;
 
-type Answerable = Pick<DecisionView, 'kind' | 'options' | 'multi' | 'labels' | 'draft'>;
+type Answerable = Pick<DecisionView, 'kind' | 'options' | 'multi' | 'labels' | 'draft' | 'items'>;
 
 /** The two button labels a yesno card shows. */
 export function decisionLabels(card: Pick<DecisionView, 'labels'>): [string, string] {
@@ -172,6 +186,8 @@ export function decisionLabels(card: Pick<DecisionView, 'labels'>): [string, str
  */
 export function decisionAnswerProblem(card: Answerable, a: DecisionAction): string | null {
   if (a.action === 'dismiss') return null;
+  if (card.kind === 'todo') return todoProblem(card, a);
+  if (a.action === 'tick') return 'only a todo card has items to tick';
   const picks = a.picks ?? [];
   const text = a.text?.trim() ?? '';
   // A note on its own is always an answer: none of the options fit.
@@ -199,10 +215,21 @@ export function decisionAnswerProblem(card: Answerable, a: DecisionAction): stri
   }
 }
 
+function todoProblem(card: Pick<Answerable, 'items'>, a: DecisionAction): string | null {
+  if (a.action === 'tick') {
+    const item = card.items?.find((i) => i.id === a.item);
+    if (item === undefined) return 'tick one of the items on the card';
+    return item.done ? 'that item is already ticked' : null;
+  }
+  return (a.note?.trim() ?? '') === '' ? 'write a note' : null;
+}
+
 /** Whether settling `card` with `a` sends a turn to the agent. */
 export function decisionSendsTurn(card: Pick<DecisionView, 'kind'>, a: DecisionAction): boolean {
   if (a.action === 'dismiss') return false;
-  if (card.kind === 'answer') return (a.note?.trim() ?? '') !== '';
+  if (card.kind === 'answer' || card.kind === 'todo') {
+    return a.action === 'tick' || (a.note?.trim() ?? '') !== '';
+  }
   return true;
 }
 
@@ -213,6 +240,12 @@ export const DECISION_NOTHING_TO_ADD = 'Nothing to add';
 
 const DECISION_TAG = '[Decision] ';
 const ANSWER_TAG = '[Answer] ';
+const TICKED_TAG = '[Ticked] ';
+
+/** The turn a tick becomes: the item, and what is left on the list. */
+export function formatTickTurn(title: string, item: string, left: number): string {
+  return `${TICKED_TAG}${item}\n${left === 0 ? 'All done on' : `${left} left on`}: ${title}`;
+}
 
 /**
  * The user turn an answer becomes. It restates the whole card (context, options, the draft as
@@ -225,7 +258,7 @@ export function formatDecisionTurn(
   const note = a.note?.trim() ?? '';
   const lines: string[] = [];
   if (card.context) lines.push(`Context:\n${card.context}`);
-  if (card.kind === 'answer') {
+  if (card.kind === 'answer' || card.kind === 'todo') {
     return [`${ANSWER_TAG}${card.title}`, ...lines, `Reply: ${note}`].join('\n');
   }
   if (card.options?.length) lines.push(`Options: ${card.options.join(' | ')}`);
@@ -248,7 +281,7 @@ export function formatDecisionTurn(
 }
 
 export interface DecisionRecord {
-  kind: 'decision' | 'answer';
+  kind: 'decision' | 'answer' | 'ticked';
   title: string;
   answer: string | null;
   draft: string | null;
@@ -257,6 +290,12 @@ export interface DecisionRecord {
 
 /** Read an answer turn back for drawing, or null when `text` is not one. */
 export function parseDecisionTurn(text: string): DecisionRecord | null {
+  if (text.startsWith(TICKED_TAG)) {
+    const [item, left] = text.slice(TICKED_TAG.length).split('\n');
+    return left === undefined
+      ? null
+      : { kind: 'ticked', title: item!, answer: left, draft: null, note: null };
+  }
   const isAnswer = text.startsWith(ANSWER_TAG);
   if (!isAnswer && !text.startsWith(DECISION_TAG)) return null;
   const nl = text.indexOf('\n');

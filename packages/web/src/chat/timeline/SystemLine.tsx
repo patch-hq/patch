@@ -108,15 +108,12 @@ function ActionControl({ action }: { action: LineAction }): JSX.Element {
 export const SystemLine = memo(function SystemLine({
   line,
   chatId,
-  seq,
 }: {
   line: Exclude<Line, { type: 'call_reply' }>;
   chatId: string;
-  /** Where the line sits in the chat's record, when it has a place in it. */
-  seq?: number;
 }): JSX.Element {
   const view = describeLine(line, FORMAT);
-  const actions = useLineActions(line, chatId, seq);
+  const actions = useLineActions(line, chatId);
   const [open, setOpen] = useState(false);
   const Icon = ICONS[view.icon];
   const text = (
@@ -173,7 +170,7 @@ export function SystemLines({
         return line.type === 'call_reply' ? (
           <CallReplyCard key={e.key} reply={line} />
         ) : (
-          <SystemLine key={e.key} line={line} chatId={chatId} seq={e.seq} />
+          <SystemLine key={e.key} line={line} chatId={chatId} />
         );
       })}
     </div>

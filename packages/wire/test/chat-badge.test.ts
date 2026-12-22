@@ -46,7 +46,7 @@ describe('deriveBadge', () => {
 
   it('shows working for an open goal that does not need the user, read or unread', () => {
     const idle = { ...unread, chatStatus: status('idle') };
-    for (const phase of ['working', 'waiting', 'paused', 'needs_you'] as const) {
+    for (const phase of ['working', 'waiting', 'check_failed'] as const) {
       expect(deriveBadge({ ...idle, goalSet: { phase } })).toBe('working');
       expect(deriveBadge({ ...idle, readSeq: 5, goalSet: { phase } })).toBe('working');
     }
@@ -54,15 +54,13 @@ describe('deriveBadge', () => {
       'working',
     );
     expect(
-      deriveBadge({ ...idle, chatStatus: status('paused'), goalSet: { phase: 'paused' } }),
+      deriveBadge({ ...idle, chatStatus: status('paused'), goalSet: { phase: 'working' } }),
     ).toBe('working');
   });
 
-  it('leaves a met or impossible goal, and no goal, to the ordinary badges', () => {
+  it('leaves a complete goal, and no goal, to the ordinary badges', () => {
     const idle = { ...unread, chatStatus: status('idle') };
-    for (const phase of ['met', 'impossible'] as const) {
-      expect(deriveBadge({ ...idle, goalSet: { phase } })).toBe('done');
-    }
+    expect(deriveBadge({ ...idle, goalSet: { phase: 'complete' } })).toBe('done');
     expect(deriveBadge({ ...idle, goalSet: null })).toBe('done');
   });
 

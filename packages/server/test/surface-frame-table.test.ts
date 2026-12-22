@@ -61,7 +61,6 @@ const ACCEPTED_SURFACE_FRAMES = [
   'chat.archive_request',
   'chat.snooze_request',
   'chat.snooze_back_clear_request',
-  'chat.ask_done_request',
   'chat.hide_request',
   'file.write',
   'chat.settings',

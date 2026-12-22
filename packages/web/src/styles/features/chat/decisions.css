@@ -313,6 +313,54 @@
   border-color: var(--accent);
 }
 
+/* A to-do card: each item ticks on its own. */
+.dc-tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dc-tasks li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 0;
+  border-top: 1px solid var(--line-soft);
+  line-height: 1.4;
+}
+.dc-tasks li:first-child {
+  border-top: 0;
+}
+.dc-cb {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+  padding: 0;
+  border: 1.5px solid var(--ink-3);
+  border-radius: 5px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  color: var(--on-accent);
+  cursor: pointer;
+}
+.dc-tasks li.done {
+  color: var(--ink-3);
+}
+.dc-tasks li.done .dc-task-text {
+  text-decoration: line-through;
+}
+.dc-tasks li.done .dc-cb {
+  background: var(--accent);
+  border-color: var(--accent);
+  cursor: default;
+}
+.dc-tasks li.done .dc-cb::after {
+  content: '✓';
+  font-size: var(--text-min);
+  line-height: 1;
+}
+
 .decision-wrap .decision {
   max-height: 62vh;
 }
