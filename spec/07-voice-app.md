@@ -358,7 +358,7 @@ It does not ring: an agent's call, a Manager call and an incoming-call notificat
 
 Patch Voice pairs like any surface (`10-auth.md` § Surface linking) and declares itself `surface-voice-app`, so its credential's kind is `voice-app`. Two ways in:
 
-- On the same phone: Patch → Settings → Voice calls → Voice-only app → Set up on this phone. The phone app opens a pairing window and hands its code to Patch Voice through the `patch-voice://pair` link; Patch Voice completes the pairing and lands on Chats. If Patch Voice is not installed the button says so and offers the APK from the server's latest release.
+- On the same phone: Patch → Settings → Voice calls → Voice-only app → Set up on this phone. The phone app opens a pairing window and hands its code to Patch Voice through the `patch-voice://pair` link. Patch Voice asks `Use this pairing link?`, naming the server the code names (and, for one reached through a relay, its key fingerprint); only Pair completes the pairing and lands on Chats, and Cancel leaves any pairing it has as it was. If Patch Voice is not installed the button says so and offers the APK from the server's latest release.
 - From any linked surface: Link a device shows a code, and Patch Voice's Scan a code reads it. Link a device does not know the code is for Patch Voice, so its code names the address the linking surface uses; Patch Voice pairs through that address and then moves to its own (below). A code that names an address Patch Voice cannot reach cannot be helped: use Set up on this phone, which makes the code from the account's Voice-only app address.
 
 Its device identity is the phone's Android id with a `voice:` prefix, so pairing it never merges it with the phone app on the same phone.
@@ -390,7 +390,7 @@ Four rules keep it to its own calls, which the allowlist alone would not:
 
 ### Building and updating it
 
-The phone app's Android project builds both apps as two product flavours, `main` (`dev.patchhq.app`) and `voice` (`dev.patchhq.voice`), from one JavaScript bundle: the bundle reads which app it is running in from the application id and shows the voice-only screens in Patch Voice. Both share a runtime version, so one OTA update reaches both. The release builds both APKs (`patch-<version>.apk`, `patch-voice-<version>.apk`) and its own sidecar `android-voice-latest.json`, and Patch Voice updates itself the way the phone app does (`11-deployment.md` § Mobile updates).
+The phone app's Android project builds both apps as two product flavours, `main` (`dev.patchhq.app`) and `voice` (`dev.patchhq.voice`), from one JavaScript bundle: the bundle reads which app it is running in from the application id and shows the voice-only screens in Patch Voice. Both share a runtime version, so one OTA update reaches both. The release builds both APKs (`patch-<version>.apk`, `patch-voice-<version>.apk`) and its own sidecar `android-voice-latest.json`, and Patch Voice updates itself the way the phone app does (`11-deployment.md` § Mobile updates). Tapping its ready-to-install notification opens Settings, whose Updates gets the build from the server; a notification never supplies a download.
 
 ## Surfaces covered here
 
