@@ -13,15 +13,19 @@ import { MenuButton } from '../../components/MenuButton.js';
 import { focusedChatId } from '../../model/select.js';
 import { useLayoutStore } from '../../stores/layoutStore.js';
 import { useFilesUiStore } from '../filesUiStore.js';
+import { normalizeTypedPath, pathErrorText } from '../typedPath.js';
 import { HostSwitch } from './HostSwitch.js';
 
 const SUGGESTIONS = 8;
 
 /** Absolute `typed` (a leading `~` is the host's home) split into the folder to list and the name being typed. */
 function split(typed: string, home: string): { folder: string; partial: string } {
-  const full = typed.startsWith('~') ? home + typed.slice(1) : typed;
-  const cut = full.lastIndexOf('/');
-  return { folder: full.slice(0, cut + 1) || '/', partial: full.slice(cut + 1) };
+  const cut = typed.lastIndexOf('/');
+  const folder = normalizeTypedPath(typed === '~' ? '~/' : typed.slice(0, cut + 1), home);
+  return {
+    folder: cut < 0 && typed !== '~' ? '/' : (folder ?? '/'),
+    partial: typed.slice(cut + 1),
+  };
 }
 
 function GoToFolder({
@@ -34,6 +38,7 @@ function GoToFolder({
   done: () => void;
 }): JSX.Element {
   const [typed, setTyped] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const { folder, partial } = split(typed, home);
   const listed = useDirStore((s) => s.lists[fileKey(hostId, folder)]);
   const names = (listed?.entries ?? [])
@@ -53,19 +58,28 @@ function GoToFolder({
         autoFocus
         onChange={(e) => {
           setTyped(e.target.value);
+          setError(null);
           const next = split(e.target.value, home).folder;
           if (e.target.value.includes('/')) void useDirStore.getState().list(hostId, next);
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Enter' || typed === '') return;
-          const { folder: where, partial: last } = split(typed, home);
-          const target = last === '' ? where : `${where === '/' ? '' : where}/${last}`;
+          const target = normalizeTypedPath(typed, home);
+          if (target === null) {
+            setError('Type an absolute path, or one starting with ~');
+            return;
+          }
           void api.hostFilesList(hostId, target).then(
             () => go(target),
-            (err: unknown) => console.error('go to folder failed:', err),
+            (err: unknown) => setError(pathErrorText(err)),
           );
         }}
       />
+      {error ? (
+        <div className="fx-menu-sec" role="alert" data-testid="goto-error">
+          {error}
+        </div>
+      ) : null}
       {names.map((e) => (
         <button
           key={e.name}

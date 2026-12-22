@@ -72,9 +72,17 @@ export default function FileScreen(): React.ReactElement {
               hostId={hostId}
               path={path}
               onRenamed={(to) =>
-                router.replace({ pathname: '/files/file', params: { hostId, path: to } })
+                // What the page last sent goes with the file, and is saved at its new name.
+                void (editor.current?.flush() ?? Promise.resolve())
+                  .then(() => useFilesStore.getState().rename(hostId, path, to))
+                  .then(() =>
+                    router.replace({ pathname: '/files/file', params: { hostId, path: to } }),
+                  )
               }
-              onDeleted={goBack}
+              onDeleted={() => {
+                useFilesStore.getState().forget(hostId, path);
+                goBack();
+              }}
             />
           </>
         }
@@ -107,6 +115,11 @@ export default function FileScreen(): React.ReactElement {
           />
           <FileStatusBar
             cursor={cursor}
+            onKeepMine={() =>
+              void (editor.current?.flush() ?? Promise.resolve()).then(() =>
+                useFilesStore.getState().keepMine(hostId, path),
+              )
+            }
             status={{
               error: file?.content == null ? (file?.error ?? null) : null,
               saveError: file?.saveError ?? null,

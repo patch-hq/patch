@@ -21,6 +21,7 @@ import {
   loadCredential,
   maybeAcceptDevCredential,
 } from './lib/credential.js';
+import { flushFilesOnLeave } from './files/flushOnLeave.js';
 import { initWindowChrome } from './lib/windowChrome.js';
 import { bootLayout } from './layout/boot.js';
 import { APP_BASE } from './layout/url.js';
@@ -83,6 +84,7 @@ if (!root) throw new Error('#root missing');
 // bar the shell hid paints its traffic-light inset immediately instead of
 // jumping one frame in. No-op in a browser (no shell, so no chrome to offset).
 initWindowChrome();
+flushFilesOnLeave();
 // The saved layout and the URL are read once, here; after this the layout is the only state.
 bootLayout();
 

@@ -25,17 +25,26 @@ export function FileEditor({ hostId, path, line, tabId, focused }: FileEditorPro
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const loaded = file?.content != null;
 
+  const seen = useRef(false);
   useEffect(() => {
-    void files().open(hostId, path);
+    seen.current = false;
+    void files().open(hostId, path, { mounted: true });
     return () => void files().release(hostId, path);
   }, [hostId, path]);
+
+  // The entry went (the file was deleted): read it again, which says what became of it.
+  const gone = file === undefined;
+  if (!gone) seen.current = true;
+  useEffect(() => {
+    if (gone && seen.current) void files().open(hostId, path, { mounted: true });
+  }, [gone, hostId, path]);
 
   useEffect(() => {
     const held = files().files[key];
     if (!loaded || editor.current || !host.current || held?.content == null) return;
     editor.current = createEditor(host.current, {
       path,
-      doc: held.content,
+      doc: held.draft ?? held.content,
       baseline: held.conflict?.content ?? useBaselineStore.getState().byFile[key] ?? null,
       ...(line !== undefined ? { line } : {}),
       onChange: (e) => files().edit(hostId, path, e.getText),
@@ -82,7 +91,7 @@ export function FileEditor({ hostId, path, line, tabId, focused }: FileEditorPro
 
   useSaveHotkey(focused && loaded, () => void files().save(hostId, path), host);
 
-  const unsaved = file?.saveError != null;
+  const unsaved = file?.saveError != null || file?.conflict != null;
   useEffect(() => {
     useLayoutStore.getState().setDirty(tabId, unsaved);
     return () => useLayoutStore.getState().setDirty(tabId, false);

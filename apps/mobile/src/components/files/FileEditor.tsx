@@ -67,7 +67,7 @@ export const FileEditor = React.forwardRef<
   );
 
   React.useEffect(() => {
-    void useFilesStore.getState().open(hostId, path);
+    void useFilesStore.getState().open(hostId, path, { mounted: true });
     void api
       .hostFileHead(hostId, path)
       .then((head) => bridge.setHead(head.hasBaseline ? (head.content ?? null) : null));
@@ -78,9 +78,10 @@ export const FileEditor = React.forwardRef<
   const content = file?.content ?? null;
   const dirty = file?.dirty ?? false;
   const conflict = file?.conflict ?? null;
+  const draft = file?.draft ?? null;
   React.useEffect(() => {
-    bridge.update({ content, dirty, conflict });
-  }, [bridge, content, dirty, conflict]);
+    bridge.update({ content, dirty, draft, conflict });
+  }, [bridge, content, dirty, draft, conflict]);
 
   React.useEffect(() => {
     if (ready.current) send(editorTheme(colors));

@@ -27,6 +27,8 @@ export interface FileState {
   version: string | null;
   /** The editor holds text that is not on the disk. */
   dirty: boolean;
+  /** The unsaved text a closed editor left behind; the next editor starts from it, not from `content`. */
+  draft: string | null;
   loading: boolean;
   /** Why the last read failed. The held content stays. */
   error: string | null;
@@ -42,14 +44,22 @@ export interface FileState {
 
 interface FilesState {
   files: Record<string, FileState>;
-  /** Show what is held and read the file again. */
-  open(hostId: string, path: string): Promise<void>;
+  /** Show what is held and read the file again. An editor passes `mounted` and pairs it with `release`. */
+  open(hostId: string, path: string, opts?: { mounted?: boolean }): Promise<void>;
   /** The user changed the text, which `source` reads; saves once typing pauses. Settles a conflict. */
   edit(hostId: string, path: string, source: () => string): void;
-  /** Save now (blur, ⌘S). */
-  save(hostId: string, path: string): Promise<void>;
+  /** Save now (blur, ⌘S). `keepalive` lets the request outlive a closing page. */
+  save(hostId: string, path: string, opts?: { keepalive?: boolean }): Promise<void>;
+  /** Save every file with unsaved text, for a page that is going away. */
+  flushAll(): Promise<void>;
+  /** The conflict is settled in favour of the unsaved text: it is saved over the disk's version. */
+  keepMine(hostId: string, path: string): Promise<void>;
   /** The editor is going away: save what it holds, and keep that text until the save lands. */
   release(hostId: string, path: string): Promise<void>;
+  /** The file was renamed: what is held, and its unsaved text, now belongs to `to`, and is saved there. */
+  rename(hostId: string, path: string, to: string): Promise<void>;
+  /** The file was deleted: nothing of it is kept. */
+  forget(hostId: string, path: string): void;
   /** The disk may have changed: read it again unless `version` is what is held. */
   invalidate(hostId: string, path: string, version?: string): Promise<void>;
   setAgentEditing(hostId: string, path: string, editing: boolean): void;
@@ -62,6 +72,8 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const reads = new Map<string, number>();
 const writes = new Map<string, Promise<void>>();
 const sources = new Map<string, () => string>();
+/** Editors mounted on each file; a file with one is never evicted. */
+const mounted = new Map<string, number>();
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -75,7 +87,7 @@ export const useFilesStore = create<FilesState>((set, get) => {
   const evict = (): void => {
     const { files } = get();
     const idle = Object.entries(files)
-      .filter(([, f]) => !f.dirty && f.conflict === null && !f.saving)
+      .filter(([key, f]) => !f.dirty && f.conflict === null && !f.saving && !mounted.get(key))
       .sort(([, a], [, b]) => a.touchedAt - b.touchedAt);
     let count = Object.keys(files).length;
     let chars = Object.values(files).reduce((n, f) => n + (f.content?.length ?? 0), 0);
@@ -93,6 +105,12 @@ export const useFilesStore = create<FilesState>((set, get) => {
       return { files: next };
     });
   };
+
+  /** A conflict settled: the disk's version is the one the text is now based on. */
+  const rebase = (held: FileState): Partial<FileState> =>
+    held.conflict
+      ? { content: held.conflict.content, version: held.conflict.version, conflict: null }
+      : {};
 
   const read = async (hostId: string, path: string): Promise<void> => {
     const key = fileKey(hostId, path);
@@ -126,7 +144,11 @@ export const useFilesStore = create<FilesState>((set, get) => {
     }
   };
 
-  const write = async (hostId: string, path: string): Promise<void> => {
+  const write = async (
+    hostId: string,
+    path: string,
+    opts: { keepalive?: boolean } = {},
+  ): Promise<void> => {
     const key = fileKey(hostId, path);
     for (;;) {
       const held = get().files[key];
@@ -135,24 +157,27 @@ export const useFilesStore = create<FilesState>((set, get) => {
         return;
       const sent = source();
       if (sent === held.content) {
-        patch(key, { dirty: false, saveError: null });
+        patch(key, { dirty: false, draft: null, saveError: null });
         return;
       }
       patch(key, { saving: true });
       try {
-        const done = await api.hostFileWrite(hostId, {
-          path,
-          content: sent,
-          baseVersion: held.version,
-        });
-        if (!get().files[key]) return;
+        const body = { path, content: sent, baseVersion: held.version };
+        const done = await (opts.keepalive
+          ? api.hostFileWrite(hostId, body, { keepalive: true })
+          : api.hostFileWrite(hostId, body));
+        const now = get().files[key];
+        if (!now) return;
         const unchanged = sources.get(key)?.() === sent;
         patch(key, {
           content: sent,
           version: done.version,
           dirty: !unchanged,
+          ...(unchanged && { draft: null }),
           saving: false,
           saveError: null,
+          // A disk change heard before this answer can be our own save.
+          ...(now.conflict?.version === done.version && { conflict: null }),
         });
         if (unchanged) return;
       } catch (err) {
@@ -165,8 +190,9 @@ export const useFilesStore = create<FilesState>((set, get) => {
 
   return {
     files: {},
-    async open(hostId, path) {
+    async open(hostId, path, opts) {
       const key = fileKey(hostId, path);
+      if (opts?.mounted) mounted.set(key, (mounted.get(key) ?? 0) + 1);
       set((s) => ({
         files: {
           ...s.files,
@@ -176,6 +202,7 @@ export const useFilesStore = create<FilesState>((set, get) => {
             content: null,
             version: null,
             dirty: false,
+            draft: null,
             loading: false,
             error: null,
             saving: false,
@@ -195,14 +222,7 @@ export const useFilesStore = create<FilesState>((set, get) => {
       const held = get().files[key];
       if (!held) throw new Error(`edit of a file that is not open: ${path}`);
       sources.set(key, source);
-      patch(key, {
-        dirty: true,
-        ...(held.conflict && {
-          content: held.conflict.content,
-          version: held.conflict.version,
-          conflict: null,
-        }),
-      });
+      patch(key, { dirty: true, draft: null, ...rebase(held) });
       clearTimeout(timers.get(key));
       timers.set(
         key,
@@ -212,24 +232,72 @@ export const useFilesStore = create<FilesState>((set, get) => {
         }, AUTOSAVE_MS),
       );
     },
-    save(hostId, path) {
+    save(hostId, path, opts) {
       const key = fileKey(hostId, path);
       clearTimeout(timers.get(key));
       timers.delete(key);
       const running = writes.get(key);
       if (running) return running;
-      const run = write(hostId, path).finally(() => writes.delete(key));
+      const run = write(hostId, path, opts).finally(() => writes.delete(key));
       writes.set(key, run);
       return run;
     },
+    async flushAll() {
+      const dirty = Object.values(get().files).filter((f) => f.dirty);
+      await Promise.all(dirty.map((f) => get().save(f.hostId, f.path, { keepalive: true })));
+    },
+    keepMine(hostId, path) {
+      const key = fileKey(hostId, path);
+      const held = get().files[key];
+      if (held?.conflict) patch(key, rebase(held));
+      return get().save(hostId, path);
+    },
     async release(hostId, path) {
       const key = fileKey(hostId, path);
+      const left = (mounted.get(key) ?? 0) - 1;
+      if (left > 0) mounted.set(key, left);
+      else mounted.delete(key);
       const source = sources.get(key);
-      if (!source) return;
+      if (!source || left > 0) return;
       const text = source();
       sources.set(key, () => text);
+      if (get().files[key]?.dirty) patch(key, { draft: text });
       await get().save(hostId, path);
       if (!get().files[key]?.dirty) sources.delete(key);
+    },
+    async rename(hostId, path, to) {
+      const from = fileKey(hostId, path);
+      const held = get().files[from];
+      if (!held) return;
+      const key = fileKey(hostId, to);
+      clearTimeout(timers.get(from));
+      timers.delete(from);
+      reads.delete(from);
+      // Editors keep their own mount counts: the old one releases under the old name.
+      const source = sources.get(from);
+      sources.delete(from);
+      if (source) sources.set(key, source);
+      set((s) => {
+        const next = { ...s.files };
+        delete next[from];
+        next[key] = { ...held, path: to };
+        return { files: next };
+      });
+      if (held.dirty) await get().save(hostId, to);
+    },
+    forget(hostId, path) {
+      const key = fileKey(hostId, path);
+      clearTimeout(timers.get(key));
+      timers.delete(key);
+      reads.delete(key);
+      writes.delete(key);
+      sources.delete(key);
+      mounted.delete(key);
+      set((s) => {
+        const next = { ...s.files };
+        delete next[key];
+        return { files: next };
+      });
     },
     invalidate(hostId, path, version) {
       const held = get().files[fileKey(hostId, path)];
@@ -248,6 +316,7 @@ export const useFilesStore = create<FilesState>((set, get) => {
       reads.clear();
       writes.clear();
       sources.clear();
+      mounted.clear();
       set({ files: {} });
     },
   };

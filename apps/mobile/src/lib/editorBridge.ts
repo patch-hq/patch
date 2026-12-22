@@ -11,9 +11,14 @@
 
 import type { PageCommand, PageMessage } from './editorPage';
 
+/** How long a leave waits for the page to hand over its latest text. */
+export const FLUSH_TIMEOUT_MS = 1500;
+
 export interface BridgeFile {
   content: string | null;
   dirty: boolean;
+  /** Unsaved text a closed editor left in the store: the page opens on it, not on `content`. */
+  draft?: string | null;
   conflict: { content: string } | null;
 }
 
@@ -54,15 +59,16 @@ export class EditorBridge {
     if (!this.ready || file.content === null) return;
     if (!this.opened) {
       this.opened = true;
-      this.mirror = file.content;
+      const doc = file.dirty && file.draft != null ? file.draft : file.content;
+      this.mirror = doc;
       this.baseline = null;
       this.o.send({
         type: 'open',
         path: this.o.path,
-        doc: file.content,
+        doc,
         baseline: null,
         readOnly: false,
-        ...this.lineToOpen(file.content),
+        ...this.lineToOpen(doc),
       });
     } else if (!file.dirty && file.content !== this.mirror) {
       this.mirror = file.content;
@@ -104,7 +110,17 @@ export class EditorBridge {
     if (!this.unsent) return Promise.resolve();
     const id = this.nextId++;
     return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        console.warn(
+          `[files] the editor page did not answer in ${FLUSH_TIMEOUT_MS} ms; leaving with the last text it sent (${this.o.path})`,
+        );
+        resolve();
+      }, FLUSH_TIMEOUT_MS);
+      this.waiting.set(id, () => {
+        clearTimeout(timer);
+        resolve();
+      });
       this.o.send({ type: 'text', id });
     });
   }

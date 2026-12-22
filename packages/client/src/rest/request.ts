@@ -53,6 +53,8 @@ export interface RequestOptions {
   signal?: AbortSignal | undefined;
   /** The answer is read as it arrives. */
   stream?: boolean;
+  /** The request outlives the page that sent it (a save on the way out). */
+  keepalive?: boolean;
 }
 
 /** The message for a non-2xx body: the code, with the host's detail when it sent one. */
@@ -109,6 +111,7 @@ async function attemptOnce(path: string, init: RequestOptions): Promise<Response
     headers,
     body,
     ...(init.signal ? { signal: init.signal } : {}),
+    ...(init.keepalive ? { keepalive: true } : {}),
   });
   if (res.ok) return res;
   const parsed = await readBody(res);

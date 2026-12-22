@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_EXPIRED } from '@patch/wire';
 import {
+  api,
   ApiError,
   configureClient,
   isHostOffline,
@@ -68,6 +69,18 @@ describe('what a request carries', () => {
     await request('/api/x', { method: 'PUT', body: { a: 1 }, signal });
     expect(sent('content-type')).toBe('application/json');
     expect(lastInit()).toMatchObject({ method: 'PUT', body: '{"a":1}', signal });
+  });
+
+  it('lets a request outlive the page when asked', async () => {
+    await request('/api/x', { method: 'PUT', body: {}, keepalive: true });
+    expect(lastInit().keepalive).toBe(true);
+    await request('/api/x');
+    expect(lastInit()).not.toHaveProperty('keepalive');
+    const body = { path: '/a', content: 'c', baseVersion: 'v' };
+    await api.hostFileWrite('h', body, { keepalive: true });
+    expect(lastInit().keepalive).toBe(true);
+    await api.hostFileWrite('h', body);
+    expect(lastInit()).not.toHaveProperty('keepalive');
   });
 
   it('sends a form through the surface, with the headers it asks for', async () => {

@@ -255,6 +255,33 @@ describe('the file screen', () => {
     }
   });
 
+  it('offers Keep mine when the disk moved under unsaved text, and saves the text over it', async () => {
+    const write = vi
+      .spyOn(api, 'hostFileWrite')
+      .mockResolvedValue({ path: '/p/a.md', size: 6, version: 'v3' });
+    const r = await open('/p/a.md');
+    const page = findHost(r.root, byTestId('file-editor')).props;
+    const send = (m: object) =>
+      actSync(() => page.onMessage({ nativeEvent: { data: JSON.stringify(m) } }));
+    send({ type: 'ready' });
+    expect(queryHost(r.root, byTestId('file-keep-mine'))).toBeNull();
+    send({ type: 'dirty' });
+    send({ type: 'text', id: 0, text: 'mine' });
+    vi.spyOn(api, 'hostFileRead').mockResolvedValue({
+      path: '/p/a.md',
+      content: 'theirs',
+      size: 6,
+      version: 'v2',
+    });
+    await useFilesStore.getState().invalidate(H, '/p/a.md');
+    await flush();
+    const keep = findHost(r.root, byTestId('file-keep-mine'));
+    actSync(() => keep.props.onPress());
+    await flush();
+    expect(write).toHaveBeenCalledWith(H, { path: '/p/a.md', content: 'mine', baseVersion: 'v2' });
+    expect(queryHost(r.root, byTestId('file-keep-mine'))).toBeNull();
+  });
+
   it('shows an image as an image, with no editor', async () => {
     const r = await open('/p/pic.png');
     expect(queryHost(r.root, byTestId('file-editor'))).toBeNull();
