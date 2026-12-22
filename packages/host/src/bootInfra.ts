@@ -219,13 +219,17 @@ export interface HostIdentity {
 }
 
 /** Read `daemon.key`, running the QR pairing flow when there is none, and mint the local control key. */
-export async function pairHost(config: HostConfig, logger: Logger): Promise<HostIdentity> {
+export async function pairHost(
+  config: HostConfig,
+  logger: Logger,
+  serverUrl: () => string,
+): Promise<HostIdentity> {
   let daemonKey = readDaemonKey(config.patchHome);
   if (daemonKey === undefined) {
     logger.warn('patch-daemon: no daemon.key found — starting QR registration');
     const prePairedNonce = process.env['PATCH_PAIR_NONCE'];
     const reg = await registerHost({
-      serverUrl: config.serverUrl,
+      serverUrl: serverUrl(),
       patchHome: config.patchHome,
       logger,
       ...(prePairedNonce !== undefined && prePairedNonce.length > 0 ? { prePairedNonce } : {}),

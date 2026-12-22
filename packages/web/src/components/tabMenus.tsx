@@ -4,7 +4,8 @@ import { useMemo, type JSX } from 'react';
 import { ExternalLink, Pencil, PanelTopClose } from 'lucide-react';
 import { SPECIAL_THREAD_IDS, stripMarkdown } from '@patch/wire';
 import { TAB_KINDS } from '../layout/tabKinds.js';
-import { openRef } from '../lib/open.js';
+import { newChatPath } from '../lib/newChat.js';
+import { openPath, openRef } from '../lib/open.js';
 import { chatIdOf, activeTab } from '../model/select.js';
 import type { Ref, Tab, Workspace } from '../model/types.js';
 import { useChatRow, useChatStore, useExperimental } from '@patch/client';
@@ -24,8 +25,8 @@ const iconOf = (ref: Ref): JSX.Element => {
 };
 
 /**
- * The + menu: the active tab's chat's things (its tools, artifacts and Pads), then
- * the app's pages. Everything is added as a tab of the workspace the + belongs to;
+ * The + menu: a new chat, the active tab's chat's things (its tools, artifacts and
+ * Pads), then the app's pages. Everything is added as a tab of the workspace the + belongs to;
  * searching filters across both.
  */
 export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenuItem[] {
@@ -46,7 +47,14 @@ export function useNewTabItems(workspace: Workspace, open: boolean): ContextMenu
       run: () => openRef(ref, 'add'),
       section,
     });
-    const out: ContextMenuItem[] = [];
+    const out: ContextMenuItem[] = [
+      {
+        id: 'new-draft',
+        label: 'New chat',
+        icon: iconOf({ kind: 'newChat' }),
+        run: () => openPath(newChatPath(), 'add'),
+      },
+    ];
     if (chatId !== null) {
       const here = chatTitle(chatId, chatName);
       out.push(

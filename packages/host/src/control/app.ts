@@ -51,16 +51,16 @@ export async function buildControl(deps: ControlDeps): Promise<FastifyInstance> 
   const limiter = deps.rateLimiter ?? new RateLimiter({ windowMs: 60_000, max: 60 });
   const kit = createRouteKit({ limiter });
 
-  kit.route(
-    app,
-    hostHealthz,
-    (): HealthzResponse => ({
+  kit.route(app, hostHealthz, (): HealthzResponse => {
+    const serverRefused = deps.serverRefusal?.();
+    return {
       ok: true,
       version: VERSION,
       gitSha: GIT_SHA,
       loopLag: processLoopLag.summary(),
-    }),
-  );
+      ...(serverRefused !== undefined ? { serverRefused } : {}),
+    };
+  });
 
   // The whole socket is gated, not just the CLI half: `/internal/*` spawns
   // chats, fires notifications and edits jobs with the host user's authority

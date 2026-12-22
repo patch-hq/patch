@@ -82,7 +82,7 @@ function run(
   const ctx: InstallerContext = {
     artifactDir: artifact,
     env: { HOME: home, PATH: '/usr/bin:/bin', ...over.env },
-    argv: over.argv ?? ['--non-interactive', '--server', 'http://s'],
+    argv: over.argv ?? ['--non-interactive', '--server', 'https://s'],
     io: { out: () => undefined, err: (l) => seen.err.push(l) },
     platform: 'linux',
     arch: 'x64',

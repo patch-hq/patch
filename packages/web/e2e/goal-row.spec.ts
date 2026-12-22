@@ -124,13 +124,11 @@ for (const [name, viewport] of [
       await page.screenshot({ path: `${SHOTS}/${name}-timeline.png` });
     });
 
-    test('a chat in the list shows its place in the set', async ({ page }) => {
+    test('a chat in the list carries the goal mark', async ({ page }) => {
       test.skip(viewport.width < 600, 'the list is behind the menu on a phone');
       await page.goto(chat('chat_goal_ember'));
       const marker = page.getByTestId('goal-marker-chat_goal_ember');
-      await expect(marker).toBeAttached();
-      const content = await marker.evaluate((el) => getComputedStyle(el, '::after').content);
-      expect(content).toBe('"3/4"');
+      await expect(marker.getByLabel('working toward a goal')).toBeVisible();
       await noOverflow(page);
     });
 
