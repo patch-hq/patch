@@ -1,7 +1,8 @@
 import React from 'react';
 import * as Clipboard from 'expo-clipboard';
 import { Hand } from 'lucide-react-native';
-import { Linking, Text } from 'react-native';
+import { Text } from 'react-native';
+import { openLink } from '../../../lib/openLink';
 import { space, typography, useTheme } from '../../../lib/theme';
 import { Group } from '../../ui/Group';
 import { Row } from '../../ui/Row';
@@ -19,7 +20,7 @@ export function ActionText({ text }: { text: string }): React.ReactElement {
               testID="ask-human-link"
               accessibilityRole="link"
               style={{ color: colors.leaf, textDecorationLine: 'underline' }}
-              onPress={() => void Linking.openURL(seg.href)}
+              onPress={() => openLink(seg.href)}
             >
               {seg.text}
             </Text>
