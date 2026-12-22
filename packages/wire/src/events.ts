@@ -71,6 +71,8 @@ import {
 import {
   RecentVoice,
   VOICE_MATCH_THRESHOLD,
+  VOICE_TRUSTED_DEVICES_MAX,
+  VoiceProfileAccess,
   VOICE_PROFILES_MAX,
   VOICEPRINT_DIM,
   VoiceProfile,
@@ -3050,6 +3052,14 @@ export const SharedSettings = z
     /** How sure a voice match must be (cosine similarity); Settings offers relaxed, normal and strict. */
     voiceMatchThreshold: z.number().min(0.5).max(0.99),
     /**
+     * Voice devices and screens (by surface id) the owner chose to trust: everyone who speaks to
+     * one is the owner unless recognised as someone else (spec/16 § Who is speaking).
+     */
+    voiceTrustedDevices: z
+      .array(z.string().min(1).max(64))
+      .max(VOICE_TRUSTED_DEVICES_MAX)
+      .default([]),
+    /**
      * Dictation mode: quiet this long after speech sends what was said, finished
      * or not (spec/07 § Dictation mode). With turn detection on, this is the
      * backstop for a turn the model never called finished.
@@ -3516,6 +3526,7 @@ export const DEFAULT_SHARED_SETTINGS: SharedSettings = {
   voiceStartMessages: DEFAULT_VOICE_START_MESSAGES,
   voiceProfiles: [],
   voiceMatchThreshold: VOICE_MATCH_THRESHOLD,
+  voiceTrustedDevices: [],
   dictationPauseSeconds: 10,
   dictationTurnDetection: true,
   shareAppVersions: false,
@@ -4658,11 +4669,27 @@ export const McpAppRef = z
   .strict();
 export type McpAppRef = z.infer<typeof McpAppRef>;
 
+/**
+ * Who spoke, on a shared voice device (spec/16 § Who is speaking), as the host judged it. Absent on
+ * a person's own phone or computer, where whoever speaks is signed in as them.
+ */
+export const SpeakerStamp = z
+  .object({
+    role: VoiceProfileAccess,
+    /** The person recognised; absent when nobody was. */
+    name: z.string().optional(),
+    /** `voiceprint`: recognised. `trusted-device`: the owner trusts everyone at this device. `none`: neither. */
+    by: z.enum(['voiceprint', 'trusted-device', 'none']),
+  })
+  .strict();
+export type SpeakerStamp = z.infer<typeof SpeakerStamp>;
+
 export const ChatInputSource = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('voice-device'),
       deviceId: z.string().min(1),
+      speaker: SpeakerStamp.optional(),
     })
     .strict(),
   /**
@@ -4687,6 +4714,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
       kind: z.literal('voice-app'),
       surfaceKind: VoiceAppSurfaceKind,
       sessionId: z.string().min(1).optional(),
+      /** Set when the app is a shared screen (spec/16 § Screens). */
+      speaker: SpeakerStamp.optional(),
     })
     .strict(),
   /**

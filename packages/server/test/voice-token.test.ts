@@ -270,6 +270,52 @@ describe('POST /api/voice/token', () => {
     }
   });
 
+  it.each([
+    ['screen', 21, true],
+    ['screen', 20, undefined],
+    ['web', 21, undefined],
+  ] as const)(
+    'tells a host who is speaking must be judged: %s surface, host protocol %i',
+    async (kind, protocol, shared) => {
+      const user = generateUserKeypair(() => new Uint8Array(32).fill(79));
+      const registry = Registry.load(dir);
+      registry.bootstrapAccount({ keypair: user });
+      const app = Fastify({ logger: false });
+      registerVoiceTokenRoute(app, {
+        logger: {
+          warn: () => undefined,
+          info: () => undefined,
+        } as unknown as import('pino').Logger,
+        registry,
+        roster: knownChats('c1'),
+        mintVoice: signer(user.privateKey),
+        isHostOnline: () => true,
+        hostProtocol: () => protocol,
+        recordSessionHost: () => undefined,
+        verifyCredential: async () => ({
+          sub: user.publicKey,
+          surface_id: 'srf-1',
+          surface_kind: kind,
+          label: 'Kitchen',
+          iat: 1,
+          exp: Math.floor(Date.now() / 1000) + 600,
+        }),
+      });
+      try {
+        const res = await app.inject({
+          method: 'POST',
+          url: '/api/voice/token',
+          headers: { authorization: 'Bearer stubbed' },
+          payload: { chatId: 'c1', role: 'voice-call', surfaceKind: 'web' },
+        });
+        const { token } = res.json() as { token: string };
+        expect((await verifyVoiceToken({ publicKey: user.publicKey, token })).shared).toBe(shared);
+      } finally {
+        await app.close();
+      }
+    },
+  );
+
   it('still refuses an exp-less credential for any other surface kind', async () => {
     const user = generateUserKeypair(() => new Uint8Array(32).fill(78));
     const registry = Registry.load(dir);
@@ -282,6 +328,7 @@ describe('POST /api/voice/token', () => {
       roster,
       mintVoice: signer(user.privateKey),
       isHostOnline: () => true,
+      hostProtocol: () => 21,
       recordSessionHost: () => undefined,
       // A web credential with no exp: mintSurfaceCredential always gives web
       // one, so the verifier's answer is stubbed.
@@ -392,6 +439,7 @@ describe('POST /api/voice/token', () => {
       roster: knownChats(),
       mintVoice: signer(ACCOUNT.privateKey),
       isHostOnline: () => true,
+      hostProtocol: () => 21,
       recordSessionHost: () => undefined,
     });
     try {
@@ -429,6 +477,7 @@ describe('POST /api/voice/token', () => {
       roster,
       mintVoice: signer(user.privateKey),
       isHostOnline: () => true,
+      hostProtocol: () => 21,
       recordSessionHost: () => undefined,
       sessionIdFactory: () => 'fixed-session-id',
       jtiFactory: () => 'fixed-jti',

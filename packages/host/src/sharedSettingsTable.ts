@@ -146,6 +146,10 @@ function table(d: SharedSettingsDeps): Entry[] {
       log: ['voice match threshold changed', 'voiceMatchThreshold'],
     },
     {
+      take: ['voiceTrustedDevices'],
+      log: ['trusted voice devices changed', 'voiceTrustedDevices'],
+    },
+    {
       take: ['managerContextWindow'],
       apply: () => daemon.specialThread.setContextWindow(s.managerContextWindow),
       log: ['manager context window changed', 'managerContextWindow'],

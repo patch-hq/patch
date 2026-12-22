@@ -70,6 +70,8 @@ export interface HostLink {
   onlineHostIds(): string[];
   /** Is this host's link live? */
   isOnline(hostId: string): boolean;
+  /** The wire protocol the host said it speaks; this server's own until it has said. */
+  protocolOf(hostId: string): number;
   /**
    * Send an event to ONE named host. An inbox event (`isInboxEvent`) is written
    * to the server's disk first and throws if that fails; any other event is sent
@@ -252,6 +254,11 @@ export class InboundHostLink implements HostLink {
 
   /** Host and chat pairs already told the chat lives elsewhere. */
   private readonly strays = new Set<string>();
+
+  /** The wire protocol the host said it speaks; this server's own until it has said. */
+  protocolOf(hostId: string): number {
+    return this.linkFor(hostId).protocol;
+  }
 
   private linkFor(hostId: string): HostLinkState {
     let link = this.hosts.get(hostId);

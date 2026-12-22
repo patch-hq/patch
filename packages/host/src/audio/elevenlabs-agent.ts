@@ -416,7 +416,7 @@ class ElevenLabsAgentAdapter implements EngineAdapter {
     turn.set(text);
     turn.finish();
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.deps.link.answerPermission(this.host.call.chatId, text);
+    this.host.answerPermission(text);
     this.host.setState('thinking');
   }
 

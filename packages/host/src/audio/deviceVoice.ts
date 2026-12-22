@@ -1,21 +1,24 @@
-// A voice device's session (spec/16 § Who is speaking).
+// A shared voice device or screen (spec/16 § Who is speaking).
 //
-// A device sits in a room: once the account has enrolled voice profiles, the
-// voice is told who is speaking and what that
-// person may have. Enforcement is not left to the prompt: someone Patch does
-// not recognise gets no chat history and no hand-off to the agent, decided
-// here in code.
+// Anyone near it can speak, so a speaker is a guest unless recognised by voice,
+// or unless the owner chose to trust everyone at this device. {@link SpeakerGate}
+// makes that judgement, once, for every voice engine. Enforcement is not left to
+// the prompt: what a speaker may not do is refused here in code.
 
 import {
-  PROMPT_CATALOGUE,
+  identifyVoice,
   voicePersonPrompt,
   type RecentVoice,
+  type SpeakerStamp,
   type VoiceProfile,
+  type VoiceProfileAccess,
 } from '@patch/wire';
 import { prompts, type PromptStore } from '../promptStore.js';
-import type { RecentVoices } from './speakerId.js';
+import { MIN_VOICEPRINT_SECONDS, type RecentVoices } from './speakerId.js';
 
 export interface DeviceVoiceDeps {
+  /** Whether the owner chose to trust everyone who speaks to this surface. */
+  trusted: (surfaceId: string) => boolean;
   /** The account's voice profiles. */
   profiles: () => readonly VoiceProfile[];
   /** What the voice is told about anyone not recognised (`voice.guest`). */
@@ -64,14 +67,159 @@ export function appSpeakerInstruction(
   return owner === null ? '' : voicePersonPrompt(owner, guestPrompt);
 }
 
-/** Whether this speaker may be told the chat's history and hand work to the agent. */
-export function mayUseAgent(profile: VoiceProfile | null): boolean {
-  return profile !== null && profile.access !== 'guest';
+/** What a guest may still ask for: nothing of the owner's is read or changed. */
+const GUEST_TOOLS: ReadonlySet<string> = new Set([
+  'end_call',
+  'set_timer',
+  'list_timers',
+  'update_timer',
+  'cancel_timer',
+]);
+/** A household member may also ask the agent for things. */
+const HOUSEHOLD_TOOLS: ReadonlySet<string> = new Set([
+  ...GUEST_TOOLS,
+  'pass_to_agent',
+  'check_status',
+]);
+
+/** Whether someone with this access may be given, and may run, a voice tool. */
+export function mayUseTool(role: VoiceProfileAccess, tool: string): boolean {
+  if (role === 'owner') return true;
+  return (role === 'household' ? HOUSEHOLD_TOOLS : GUEST_TOOLS).has(tool);
 }
 
-/** Whether this speaker may hear the chat's history. */
-export function mayHearHistory(profile: VoiceProfile | null): boolean {
-  return profile !== null && profile.access === 'owner';
+/** How someone at a shared device can be let do more, for the voice to say. */
+export const SPEAKER_SETUP_HINT =
+  'The owner can change this in Patch under Settings, Voice calls: by setting up their voice, or by trusting everyone who speaks to this device.';
+/** The answer to a request made in too few words to tell who made it. */
+export const TOO_SHORT_TO_TELL =
+  'Refused: that was too short to tell who is speaking. Ask them to say it again as a full sentence.';
+
+type Log = (event: string, fields?: Record<string, unknown>, level?: 'info' | 'warn') => void;
+
+/** What a session judges with when nothing is known about its shared device: everyone is a guest. */
+export const UNKNOWN_DEVICE: DeviceVoiceDeps = {
+  trusted: () => false,
+  profiles: () => [],
+  guestPrompt: () => prompts.text('voice.guest'),
+};
+
+/**
+ * Who a session takes the speaker to be, and what that lets them do. Built for
+ * every session: `device` is what a shared one is judged with, and a person's
+ * own phone or computer has none, so whoever speaks there is the owner.
+ */
+export class SpeakerGate {
+  private who: VoiceProfile | null = null;
+  /** Whether the latest utterance was long enough to say it was `who`. */
+  private sure = false;
+  /** Settled at session start: take a voiceprint of each utterance before acting on it. */
+  readonly recognising: boolean;
+
+  constructor(
+    readonly device: DeviceVoiceDeps | undefined,
+    private readonly surfaceId: string,
+    private readonly log: Log = () => {},
+  ) {
+    this.recognising = recognisesSpeakers(device) && device?.embed !== undefined;
+  }
+
+  /** The gate of a session nothing wired one for: a voice device's is all guests, never the owner. */
+  static unwired(surfaceKind: string, surfaceId: string): SpeakerGate {
+    return new SpeakerGate(surfaceKind === 'device' ? UNKNOWN_DEVICE : undefined, surfaceId);
+  }
+
+  /** The person recognised (null: nobody). */
+  get speaker(): VoiceProfile | null {
+    return this.who;
+  }
+
+  private get trusted(): boolean {
+    return this.device!.trusted(this.surfaceId);
+  }
+
+  /** The access the session stands at: what its instructions, tools and pushes are chosen by. */
+  get role(): VoiceProfileAccess {
+    if (!this.device) return 'owner';
+    if (this.who) return this.who.access;
+    return this.trusted ? 'owner' : 'guest';
+  }
+
+  /**
+   * The access whoever just spoke has: what a tool call or a spoken yes is
+   * judged by. An utterance too short to tell is nobody's, whoever spoke before it.
+   */
+  get acting(): VoiceProfileAccess {
+    if (!this.device) return 'owner';
+    if (this.who && this.sure) return this.who.access;
+    return this.trusted ? this.role : 'guest';
+  }
+
+  /** Why `tool` may not be run for whoever just spoke; null when it may. */
+  refusal(tool: string): string | null {
+    if (mayUseTool(this.acting, tool)) return null;
+    if (mayUseTool(this.role, tool)) return TOO_SHORT_TO_TELL;
+    return `${prompts.text('voice.speaker.handoff-refused')} ${SPEAKER_SETUP_HINT}`;
+  }
+
+  /** Who spoke, for the record of a turn. Undefined on a person's own device. */
+  stamp(): SpeakerStamp | undefined {
+    if (!this.device) return undefined;
+    const known = this.who !== null && this.sure ? this.who : null;
+    return {
+      role: this.acting,
+      ...(known ? { name: known.name } : {}),
+      by: known ? 'voiceprint' : this.trusted ? 'trusted-device' : 'none',
+    };
+  }
+
+  /** What the instructions add about who is speaking. */
+  instruction(): string[] {
+    if (!this.device) return [];
+    const guestPrompt = this.device.guestPrompt();
+    if (this.who) return [speakerInstruction(this.who, guestPrompt)];
+    if (this.trusted) return [];
+    return [`${speakerInstruction(null, guestPrompt)}\n\n${SPEAKER_SETUP_HINT}`];
+  }
+
+  /**
+   * An utterance of 16 kHz speech ended: keep its voiceprint for enrolment and,
+   * when recognising, settle who spoke. Returns the recent-voice entry's id.
+   */
+  async identify(pcm: Int16Array, words?: () => string | undefined): Promise<string | undefined> {
+    const device = this.device;
+    this.sure = false;
+    const seconds = pcm.length / 16000;
+    // Too short to tell ("yes", "thanks"): the session stands where it was, but acts for nobody.
+    if (seconds < MIN_VOICEPRINT_SECONDS || !device?.embed) return undefined;
+    try {
+      const voiceprint = await device.embed(pcm);
+      const match = identifyVoice(voiceprint, device.profiles(), device.threshold?.());
+      const recentId = device.recent?.add({
+        at: Date.now(),
+        text: words?.() ?? '',
+        seconds: Number(seconds.toFixed(1)),
+        voiceprint: voiceprint.map((x) => Math.round(x * 1e5) / 1e5),
+        ...(match.profile ? { matchedProfileId: match.profile.id } : {}),
+        score: Number(match.score.toFixed(3)),
+      });
+      this.log('voice heard', {
+        seconds: Number(seconds.toFixed(1)),
+        speaker: match.profile?.name ?? null,
+        score: Number(match.score.toFixed(3)),
+      });
+      if (this.recognising) {
+        this.who = match.profile;
+        this.sure = true;
+      }
+      return recentId;
+    } catch (err) {
+      // Nobody is recognised: the previous speaker's access does not carry over to these words.
+      this.who = null;
+      this.log('voiceprint failed', { err: (err as Error).message }, 'warn');
+      return undefined;
+    }
+  }
 }
 
 /** What a hand-off's request is prefixed with, so the agent knows who asked. */
@@ -81,9 +229,6 @@ export function handoffSpeakerLine(profile: VoiceProfile, store: PromptStore = p
   );
   return store.render('voice.speaker.handoff-line', { name: profile.name, role });
 }
-
-/** The answer a hand-off gets when the speaker may not use the agent. Decided here, never asked of the agent. */
-export const HANDOFF_REFUSED = PROMPT_CATALOGUE.get('voice.speaker.handoff-refused').default;
 
 /**
  * The last stretch of a session's microphone, so an utterance the provider's

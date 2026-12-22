@@ -23,8 +23,10 @@ import type {
   ChatVoiceHandoffEvent,
   VoiceRelayInstructions,
   WireEvent,
+  SpeakerStamp,
 } from '@patch/wire';
 import { parseYesNo, type SessionDeps, type SessionInit, type VoiceTurnSource } from './session.js';
+import { speakerTag } from '../specialThreads.js';
 import type { VoiceReplyBridge } from './replyBridge.js';
 import type { VoiceSessionLike, VoiceTimeline } from './voice-session-like.js';
 import {
@@ -60,9 +62,8 @@ import {
 
 /** How a spoken turn is tagged in the chat: its ingress, and whether the voice agent handed it off. */
 export function voiceTag(source: VoiceTurnSource, handoff: boolean): string {
-  return source.kind === 'voice-device'
-    ? `[voice${handoff ? ' hand-off' : ''} • device:${source.deviceId}] `
-    : `[voice${handoff ? ' hand-off' : ''} • ${source.surfaceKind}] `;
+  const from = source.kind === 'voice-device' ? `device:${source.deviceId}` : source.surfaceKind;
+  return `[voice${handoff ? ' hand-off' : ''} • ${from}${speakerTag(source.speaker)}] `;
 }
 
 /** A spoken turn's localId: unique per turn, so its own message and turn can be recognised. */
@@ -106,7 +107,7 @@ export interface ChatVoiceHost {
 export type MoveCallOutcome = { open: false } | { open: true; outcome: SwitchOutcome };
 
 export interface ChatVoice {
-  makeTimeline(init: SessionInit): VoiceTimeline;
+  makeTimeline(init: SessionInit, speaker?: () => SpeakerStamp | undefined): VoiceTimeline;
   /** The voice agent's tools that the host answers. */
   link: VoiceAgentLink;
   /** A call's transcribed turn, sent to its chat; resolves with the agent's spoken reply. */
@@ -587,7 +588,7 @@ export function createChatVoice(deps: {
       });
     },
 
-    checkStatus(sessionId, chatId) {
+    checkStatus(sessionId, chatId, include) {
       const t = now();
       const mine = [...handoffs.values()].filter((h) => h.sessionId === sessionId);
       const lines: string[] = [];
@@ -610,7 +611,7 @@ export function createChatVoice(deps: {
           );
         }
       }
-      lines.push(...chatNowLines(chatId));
+      if (include.chat) lines.push(...chatNowLines(chatId));
       return lines.join('\n');
     },
 
@@ -982,12 +983,10 @@ export function createChatVoice(deps: {
       c.handoffs.set(handoffId, c.replySeqs.length);
     },
 
-    makeTimeline(init) {
+    makeTimeline(init, speaker) {
       callChats.set(init.sessionId, init.chatId);
-      const tag =
-        init.surfaceKind === 'device'
-          ? `[voice • device:${init.deviceId ?? 'unknown'}] `
-          : `[voice • ${init.surfaceKind}] `;
+      const from =
+        init.surfaceKind === 'device' ? `device:${init.deviceId ?? 'unknown'}` : init.surfaceKind;
       // A timeline write runs inside a provider socket's message handler, so a
       // failure is logged loudly here rather than thrown into the socket.
       const guard = (what: string, chatId: string, fn: () => void): void => {
@@ -1025,7 +1024,8 @@ export function createChatVoice(deps: {
             written = said;
             writtenUnspoken = unspoken;
             // Tagged, so every surface can mark it as spoken.
-            const content = `${tag}${said}`;
+            const who = role === 'user' ? speakerTag(speaker?.()) : '';
+            const content = `[voice • ${from}${who}] ${said}`;
             const rest =
               unspoken.trim() === ''
                 ? {}

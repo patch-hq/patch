@@ -242,7 +242,7 @@ class OpenAIDirectAdapter implements EngineAdapter {
     if (frame.text !== '') {
       this.host.countTurn();
       // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-      this.deps.link.answerPermission(this.host.call.chatId, frame.text);
+      this.host.answerPermission(frame.text);
     }
     this.releaseHeldReplies();
   }

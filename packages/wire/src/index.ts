@@ -20,7 +20,7 @@ export { pickHost, type NamedHost } from './pick-host.js';
  * person did not type (`chat.input.source` kind `chat`, `fromApp`). A peer below the minimum is
  * told to update and dropped.
  */
-export const WIRE_PROTOCOL_VERSION = 20;
+export const WIRE_PROTOCOL_VERSION = 21;
 export const MIN_HOST_PROTOCOL = 19;
 export const MIN_SERVER_PROTOCOL = 19;
 /**

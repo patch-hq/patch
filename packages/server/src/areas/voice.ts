@@ -39,6 +39,7 @@ export function buildVoiceArea(
     roster: core.store.roster,
     mintVoice,
     isHostOnline: (hostId) => hostLink.isOnline(hostId),
+    hostProtocol: (hostId) => hostLink.protocolOf(hostId),
     recordSessionHost: (sessionId, hostId) => devices.audioSessions.record(sessionId, hostId),
     noteSession: (surfaceId, chatId) =>
       core.connections.surfaceCalls.noteSession(surfaceId, chatId),

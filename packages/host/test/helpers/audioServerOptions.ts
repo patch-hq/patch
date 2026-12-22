@@ -1,4 +1,5 @@
 import pino from 'pino';
+import { sharedDevice } from './sharedDevice.js';
 import {
   DEFAULT_CALL_MODE,
   DEFAULT_VOICE_AGENT,
@@ -57,6 +58,7 @@ export function audioServerOptions(
     getTtsBackend: () => 'kokoro',
     resolveSpeechToText: () => merged.whisper,
     voiceFacts: () => factsFor(merged),
+    deviceVoice: () => sharedDevice(),
   };
   const merged: AudioServerOptions = { ...base, ...overrides };
   return merged;

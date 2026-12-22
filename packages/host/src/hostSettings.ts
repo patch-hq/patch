@@ -54,6 +54,7 @@ const KEPT = {
   voiceStartMessages: 'live',
   voiceProfiles: 'live',
   voiceMatchThreshold: 'live',
+  voiceTrustedDevices: 'live',
   sttNoSpeechThreshold: 'live',
   sttLogprobThreshold: 'live',
   meetingResearchSeconds: 'live',

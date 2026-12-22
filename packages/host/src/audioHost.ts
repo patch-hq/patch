@@ -111,8 +111,9 @@ export async function startAudioHost(deps: AudioHostDeps): Promise<AudioServerHa
     getCallCostLimits: () => settings.callCostLimits,
     managerVoice: deps.managerVoice,
     voiceToolbox: deps.voiceToolbox,
-    // A device is heard by whoever is in the room.
+    // A voice device or a screen is heard by whoever is in the room.
     deviceVoice: () => ({
+      trusted: (surfaceId) => settings.voiceTrustedDevices.includes(surfaceId),
       profiles: () => settings.voiceProfiles,
       guestPrompt: () => prompts.text('voice.guest'),
       threshold: () => settings.voiceMatchThreshold,

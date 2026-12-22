@@ -24,6 +24,12 @@ export interface VoiceTokenClaims {
   jti: string;
   /** Voice agent setup for this one session, instead of the account's. */
   agent?: VoiceAgentSetting;
+  /**
+   * The surface is one anyone nearby can speak into (a voice device, a screen): the host judges
+   * who is speaking (spec/16 § Who is speaking). Minted only for a host on protocol 21 or later,
+   * which is the first that reads it.
+   */
+  shared?: true;
 }
 
 export type VoiceTokenErrorCode = 'malformed' | 'bad_signature' | 'expired' | 'invalid_claims';
@@ -45,6 +51,7 @@ export interface MintVoiceTokenOptions {
   sessionId: string;
   chatId: string;
   agent?: VoiceAgentSetting;
+  shared?: true;
   nowMs?: number;
   jti?: string;
   ttlMs?: number;
@@ -77,6 +84,7 @@ export async function mintVoiceToken(
     exp: (opts.nowMs ?? Date.now()) + (opts.ttlMs ?? VOICE_TOKEN_TTL_MS),
     jti: opts.jti ?? randomBytes(16).toString('hex'),
     ...(opts.agent ? { agent: opts.agent } : {}),
+    ...(opts.shared ? { shared: true as const } : {}),
   };
   const token = await new CompactSign(new TextEncoder().encode(JSON.stringify(claims)))
     .setProtectedHeader({ alg: 'EdDSA', typ: VOICE_TOKEN_TYP })
@@ -133,6 +141,7 @@ const CLAIM_KEYS = new Set([
   'exp',
   'jti',
   'agent',
+  'shared',
 ]);
 
 function parseClaims(value: unknown): VoiceTokenClaims {
@@ -170,6 +179,12 @@ function parseClaims(value: unknown): VoiceTokenClaims {
     exp,
     jti: str('jti'),
   };
+  if (raw['shared'] !== undefined) {
+    if (raw['shared'] !== true) {
+      throw new VoiceTokenError('invalid_claims', 'voice token: claim "shared" must be true');
+    }
+    claims.shared = true;
+  }
   if (raw['agent'] !== undefined) {
     const agent = VoiceAgentSetting.safeParse(raw['agent']);
     if (!agent.success) {

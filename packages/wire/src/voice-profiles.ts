@@ -40,6 +40,9 @@ export const VOICEPRINT_DIM = 256;
 /** The most people an account can enrol. */
 export const VOICE_PROFILES_MAX = 20;
 
+/** The most voice devices and screens an account can mark as trusted. */
+export const VOICE_TRUSTED_DEVICES_MAX = 100;
+
 /**
  * - `owner`: everything: the chat's history and whatever the agent can do.
  * - `household`: may ask the agent for things. Not told the chat's history;

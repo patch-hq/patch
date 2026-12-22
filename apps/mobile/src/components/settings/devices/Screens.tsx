@@ -10,6 +10,7 @@ import { Row } from '../../ui/Row';
 import { useRouter } from 'expo-router';
 import { setScreenToken } from '../../../lib/screenMode';
 import { reportFailure } from '../../../lib/dialogs';
+import { VoiceTrustRow } from './VoiceTrust';
 
 /**
  * Screens (spec/16 § Screens): displays that show what Patch puts on them. This
@@ -46,26 +47,28 @@ export function ScreensSection(): React.ReactElement {
           ) : (
             <>
               {screens.map((d) => (
-                <Row
-                  key={d.surfaceId}
-                  testID={`screen-${d.surfaceId}`}
-                  leading={<Dot on={d.status === 'online'} />}
-                  title={friendlyDeviceName(d.surfaceKind, d.label)}
-                  subtitle={deviceSubtitle(d)}
-                  right={
-                    <SettingsButton
-                      testID={`screen-revoke-${d.surfaceId}`}
-                      label="Revoke"
-                      variant="danger"
-                      onPress={() => {
-                        void api
-                          .revoke(d.surfaceId)
-                          .then(() => usePreferencesStore.getState().load())
-                          .catch((e: Error) => reportFailure('revoke', e));
-                      }}
-                    />
-                  }
-                />
+                <React.Fragment key={d.surfaceId}>
+                  <Row
+                    testID={`screen-${d.surfaceId}`}
+                    leading={<Dot on={d.status === 'online'} />}
+                    title={friendlyDeviceName(d.surfaceKind, d.label)}
+                    subtitle={deviceSubtitle(d)}
+                    right={
+                      <SettingsButton
+                        testID={`screen-revoke-${d.surfaceId}`}
+                        label="Revoke"
+                        variant="danger"
+                        onPress={() => {
+                          void api
+                            .revoke(d.surfaceId)
+                            .then(() => usePreferencesStore.getState().load())
+                            .catch((e: Error) => reportFailure('revoke', e));
+                        }}
+                      />
+                    }
+                  />
+                  <VoiceTrustRow surfaceId={d.surfaceId} />
+                </React.Fragment>
               ))}
             </>
           );

@@ -1784,10 +1784,42 @@ export function voiceDeviceState(d: Pick<DeviceUseFacts, 'status' | 'lastSeenAt'
   return { text: 'Offline', state: 'off' };
 }
 
-/** Whether the account's calls tell voices apart: only the OpenAI voice agent does (spec/16 § Who is speaking). */
+/**
+ * Whether the account's voice devices tell voices apart (spec/16 § Who is speaking): the OpenAI
+ * voice agent does, and so does a device the chat's agent answers directly.
+ */
 export function speakersRecognised(callMode: CallMode, provider: string): boolean {
-  return callMode === 'proxy' && provider === 'openai';
+  return callMode === 'direct' || provider === 'openai';
 }
+
+/**
+ * Who a shared voice device or screen acts for (spec/16 § Who is speaking), for Settings to say:
+ * `trusted` (everyone near it), `owner-voice` (the owner, when recognised) or `guests` (nobody).
+ */
+export function sharedDeviceAccess(
+  prefs: {
+    voiceTrustedDevices: readonly string[];
+    voiceProfiles: readonly { access: string; voiceprint?: number[] | undefined }[];
+    callMode: CallMode;
+    voiceAgent: { provider: string };
+  },
+  surfaceId: string,
+): 'trusted' | 'owner-voice' | 'guests' {
+  if (prefs.voiceTrustedDevices.includes(surfaceId)) return 'trusted';
+  const enrolled = prefs.voiceProfiles.some(
+    (p) => p.access === 'owner' && p.voiceprint !== undefined,
+  );
+  return enrolled && speakersRecognised(prefs.callMode, prefs.voiceAgent.provider)
+    ? 'owner-voice'
+    : 'guests';
+}
+
+/** What Settings says under the "trust everyone" switch for each of those. */
+export const SHARED_DEVICE_ACCESS_LINE = {
+  trusted: 'Anyone nearby can act as you',
+  'owner-voice': 'Acts for voices it recognises; anyone else is a guest',
+  guests: 'Guests only: turn this on, or set up your voice under Who is speaking',
+} as const;
 
 // ── The self-preview on a call (spec/07 § Video on a call) ──────────────────
 // A small window that floats over the conversation. Web, desktop and the phone

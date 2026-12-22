@@ -529,7 +529,7 @@ class GeminiLiveAdapter implements EngineAdapter {
     this.userTurn?.finish();
     this.deps.sendAudio({ type: 'audio.transcript_final', sessionId: this.host.sessionId, text });
     // spec/07 § Permission prompts during voice — a spoken yes / no answers a waiting permission.
-    this.deps.link.answerPermission(this.host.call.chatId, text);
+    this.host.answerPermission(text);
   }
 
   /** Hands-free: the shared gate heard the user speak over the reply. Gemini has no message to cancel one, so the rest is dropped here. */

@@ -40,6 +40,8 @@ export interface VoiceTokenRouteOpts {
   mintVoice: MintVoice;
   /** Whether a host is connected — scopes a `draft:<hostId>` dictation preview (no chat yet). */
   isHostOnline: (hostId: string) => boolean;
+  /** The wire protocol the host speaks: what of a voice token it can read. */
+  hostProtocol: (hostId: string) => number;
   /**
    * Records which host this session belongs to, so the `/audio/:sessionId`
    * relay (`audio-relay.ts`) knows where to send it — the chat's OWN host,
@@ -58,6 +60,9 @@ export interface VoiceTokenRouteOpts {
   /** Test hook: stub credential verifier (defaults to @patch/auth). */
   verifyCredential?: typeof verifySurfaceCredential;
 }
+
+/** The first host protocol that reads a voice token's `shared` claim. */
+const SPEAKER_VERDICT_PROTOCOL = 21;
 
 const MintRequestBody = z
   .object({
@@ -169,6 +174,12 @@ export function registerVoiceTokenRoute(app: FastifyInstance, opts: VoiceTokenRo
       sessionId,
       chatId: parsed.data.chatId,
       ...(parsed.data.agent ? { agent: parsed.data.agent } : {}),
+      // A screen or a voice device is spoken into by whoever is near it, so the host is told to judge
+      // who speaks. A host before protocol 21 refuses a claim it does not know, and judges nobody.
+      ...(isDeviceSurfaceKind(claims.surface_kind) &&
+      opts.hostProtocol(chat.hostId) >= SPEAKER_VERDICT_PROTOCOL
+        ? { shared: true as const }
+        : {}),
       nowMs: now,
       ...(opts.jtiFactory ? { jti: opts.jtiFactory() } : {}),
     });
