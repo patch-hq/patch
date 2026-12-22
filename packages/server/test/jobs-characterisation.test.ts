@@ -182,8 +182,9 @@ class Rig {
     return result;
   }
 
+  /** The trace with each webhook mark masked: a mark is new every run by design. */
   snapshot(): string[] {
-    return this.trace;
+    return this.trace.map((line) => line.replace(/"mark":"[0-9a-f]{16}"/g, '"mark":"MARK"'));
   }
 }
 
