@@ -415,9 +415,17 @@ test('inside the TV app the page opens no socket: the app hands it frames and ta
   const sockets: string[] = [];
   page.on('websocket', (ws) => ws.url().includes('/device/control') && sockets.push(ws.url()));
   await page.addInitScript((t) => {
-    const w = window as unknown as { PatchTv: object; sentToApp: string[] };
+    const w = window as unknown as { PatchTvChannel: object; sentToApp: string[] };
     w.sentToApp = [];
-    w.PatchTv = { send: (j: string) => w.sentToApp.push(j), token: () => t };
+    const channel = {
+      onmessage: null as ((e: { data: string }) => void) | null,
+      postMessage(m: string) {
+        const message = JSON.parse(m) as { kind: string; frame?: object };
+        if (message.kind === 'token') channel.onmessage?.({ data: t });
+        else w.sentToApp.push(JSON.stringify(message.frame));
+      },
+    };
+    w.PatchTvChannel = channel;
   }, TOKEN);
   await page.goto(PAGE);
   await page.evaluate(
