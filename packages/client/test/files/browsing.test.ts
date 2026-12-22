@@ -159,12 +159,14 @@ describe('recents and the remembered folder', () => {
     useNavStore.getState().noteOpened(H, '/p/a');
     useNavStore.getState().setLocation(H, '/p');
     useNavStore.getState().setLast({ hostId: H, path: '/p/a', kind: 'file' });
+    useNavStore.getState().setHost(H);
     useNavStore.getState()._reset();
     restoreNav();
     expect(useNavStore.getState()).toMatchObject({
       recents: { [H]: ['/p/a'] },
       location: { [H]: '/p' },
       last: { hostId: H, path: '/p/a', kind: 'file' },
+      host: H,
     });
   });
 

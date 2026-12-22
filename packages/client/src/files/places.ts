@@ -60,36 +60,46 @@ interface Nav {
   recents: Record<string, string[]>;
   location: Record<string, string>;
   last: LastShown | null;
+  /** The host the Files top level shows. */
+  host: string | null;
 }
 
 interface NavState extends Nav {
   noteOpened(hostId: string, path: string): void;
   /** The folder the tree was last showing on `hostId`. */
   setLocation(hostId: string, path: string): void;
-  setLast(last: LastShown): void;
+  /** The screen to reopen; null once the user is back at the top level. */
+  setLast(last: LastShown | null): void;
+  setHost(hostId: string): void;
   _reset(): void;
 }
 
 function readNav(): Nav {
   const raw = platform().storage.getString(NAV_KEY);
-  if (raw === undefined) return { recents: {}, location: {}, last: null };
+  if (raw === undefined) return { recents: {}, location: {}, last: null, host: null };
   try {
     const nav = JSON.parse(raw) as Partial<Nav>;
-    return { recents: nav.recents ?? {}, location: nav.location ?? {}, last: nav.last ?? null };
+    return {
+      recents: nav.recents ?? {},
+      location: nav.location ?? {},
+      last: nav.last ?? null,
+      host: nav.host ?? null,
+    };
   } catch (err) {
     console.error('stored file places unreadable, dropped:', (err as Error).message);
     platform().storage.remove(NAV_KEY);
-    return { recents: {}, location: {}, last: null };
+    return { recents: {}, location: {}, last: null, host: null };
   }
 }
 
-const saveNav = ({ recents, location, last }: Nav): void =>
-  platform().storage.set(NAV_KEY, JSON.stringify({ recents, location, last }));
+const saveNav = ({ recents, location, last, host }: Nav): void =>
+  platform().storage.set(NAV_KEY, JSON.stringify({ recents, location, last, host }));
 
 export const useNavStore = create<NavState>((set, get) => ({
   recents: {},
   location: {},
   last: null,
+  host: null,
   noteOpened(hostId, path) {
     const held = get().recents[hostId] ?? [];
     const recents = {
@@ -108,7 +118,11 @@ export const useNavStore = create<NavState>((set, get) => ({
     set({ last });
     saveNav({ ...get(), last });
   },
-  _reset: () => set({ recents: {}, location: {}, last: null }),
+  setHost(host) {
+    set({ host });
+    saveNav({ ...get(), host });
+  },
+  _reset: () => set({ recents: {}, location: {}, last: null, host: null }),
 }));
 
 /** Load what this device kept of recents and folders; call once the platform is configured. */
