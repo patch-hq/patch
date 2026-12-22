@@ -7,6 +7,10 @@
 // to match the message. A move shows where the element came from, a deletion
 // shows what went, a note sits where he pinned it, a drawing as he drew it.
 //
+// The design is agent-written, so the browser that draws it is fenced in: pages
+// load over HTTP from the Pad's own file route (sandboxed, as anywhere else) and
+// every request that is not under that route is aborted.
+//
 // NO FALLBACK: if a picture cannot be drawn the Send fails and stays pending.
 // A change whose element is no longer on its screen still gets a picture of
 // the screen, captioned as such, rather than being skipped.
@@ -15,6 +19,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Change } from './store.js';
+import type { Browser, BrowserContext } from 'playwright';
 import type { Screen } from './screens.js';
 
 const DEFAULT_VIEWPORT = { w: 1280, h: 800 };
@@ -30,25 +35,48 @@ export interface Picture {
 }
 
 /** playwright is heavy and only Send and thumbnails need it: load it on demand. */
-async function launch() {
+async function launch(): Promise<Browser> {
   const { chromium } = await import('playwright');
   return chromium.launch();
+}
+
+/** A browser context that can reach `filesUrl` (one Pad's files, ending in `/`) and nothing else. */
+async function fencedContext(
+  browser: Browser,
+  filesUrl: string,
+  size: { width: number; height: number; deviceScaleFactor: number },
+): Promise<BrowserContext> {
+  const ctx = await browser.newContext({
+    viewport: { width: size.width, height: size.height },
+    deviceScaleFactor: size.deviceScaleFactor,
+    serviceWorkers: 'block',
+  });
+  await ctx.route('**/*', (route) =>
+    route.request().url().startsWith(filesUrl) ? route.continue() : route.abort(),
+  );
+  await ctx.routeWebSocket('**', (ws) => ws.close());
+  return ctx;
+}
+
+function screenUrl(filesUrl: string, path: string, query = ''): string {
+  const [file, hash] = path.split('#') as [string, string | undefined];
+  return `${filesUrl}${file}${query}${hash !== undefined ? `#${hash}` : ''}`;
 }
 
 export async function renderChangePictures(opts: {
   changes: Change[];
   screens: Screen[];
   /** Where the pad's files are served, ending in `/`. */
-  baseUrl: string;
+  filesUrl: string;
   outDir: string;
   prefix: string;
 }): Promise<Picture[]> {
-  const { changes, screens, baseUrl, outDir, prefix } = opts;
+  const { changes, screens, filesUrl, outDir, prefix } = opts;
   if (!changes.length) return [];
   mkdirSync(outDir, { recursive: true });
   const src = ANNOTATE_SRC();
   const browser = await launch();
-  const contexts = new Map<string, Awaited<ReturnType<typeof browser.newContext>>>();
+  const contexts = new Map<string, BrowserContext>();
   try {
     const out: Picture[] = [];
     for (const [i, c] of changes.entries()) {
@@ -63,22 +91,19 @@ export async function renderChangePictures(opts: {
       if (!contexts.has(vkey)) {
         contexts.set(
           vkey,
-          await browser.newContext({
-            viewport: { width: vp.w, height: vp.h },
+          await fencedContext(browser, filesUrl, {
+            width: vp.w,
+            height: vp.h,
             deviceScaleFactor: 2,
           }),
         );
       }
       const page = await contexts.get(vkey)!.newPage();
       try {
-        const [file, hash] = screen.path.split('#') as [string, string | undefined];
-        await page.goto(
-          `${baseUrl}${file}?pad-picture=${n}${hash !== undefined ? `#${hash}` : ''}`,
-          {
-            waitUntil: 'load',
-            timeout: 20_000,
-          },
-        );
+        await page.goto(screenUrl(filesUrl, screen.path, `?pad-picture=${n}`), {
+          waitUntil: 'load',
+          timeout: 20_000,
+        });
         await page.waitForTimeout(250);
         const sameScreen = changes.filter((x) => x.screen === c.screen);
         const run = (): Promise<{ found: boolean; needHeight: number }> =>
@@ -112,19 +137,25 @@ export async function renderChangePictures(opts: {
 
 /** Card thumbnails: each screen at the pad's device size. One browser for the batch. */
 export async function renderThumbnails(opts: {
-  items: { url: string; out: string }[];
+  /** Where the pad's files are served, ending in `/`. */
+  filesUrl: string;
+  /** Each screen's `path` in the pad, and the file its picture goes to. */
+  items: { path: string; out: string }[];
   device: 'desktop' | 'phone';
 }): Promise<void> {
   if (!opts.items.length) return;
   const browser = await launch();
   try {
     const vp = opts.device === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 };
-    const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
+    const ctx = await fencedContext(browser, opts.filesUrl, { ...vp, deviceScaleFactor: 1 });
     for (const item of opts.items) {
       mkdirSync(dirname(item.out), { recursive: true });
       const page = await ctx.newPage();
       try {
-        await page.goto(item.url, { waitUntil: 'load', timeout: 20_000 });
+        await page.goto(screenUrl(opts.filesUrl, item.path), {
+          waitUntil: 'load',
+          timeout: 20_000,
+        });
         await page.waitForTimeout(300);
         await page.screenshot({ path: item.out });
       } finally {

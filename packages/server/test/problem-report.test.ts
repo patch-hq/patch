@@ -38,16 +38,50 @@ describe('scrubLog', () => {
     domains: ['example.co.uk'],
   };
 
-  it('drops named-content fields at any depth and keeps what happened', () => {
+  it('keeps a string only under a structural key, at any depth', () => {
     const line = JSON.stringify({
       time: 1,
-      msg: 'call started',
+      level: 'info',
+      msg: 'tool call finished',
+      component: 'turn',
+      ms: 12,
+      ok: true,
       hostname: 'studio-mac.local',
-      chatName: 'Boiler',
+      instructions: 'book the boiler service',
+      args: { said: 'my card number is on the fridge', count: 2 },
+      result: ['the weather is fine'],
       fields: { text: 'hello there', route: 'bluetooth' },
     });
     const out = JSON.parse(scrubLog(line, opts)) as Record<string, unknown>;
-    expect(out).toEqual({ time: 1, msg: 'call started', fields: { route: 'bluetooth' } });
+    expect(out).toEqual({
+      time: 1,
+      level: 'info',
+      msg: 'tool call finished',
+      component: 'turn',
+      ms: 12,
+      ok: true,
+      args: { count: 2 },
+      result: [],
+      fields: { route: 'bluetooth' },
+    });
+  });
+
+  it('replaces whatever sits under an id key, and keeps only the frames of a stack', () => {
+    const line = JSON.stringify({
+      addressId: 'boiler-hook',
+      err: {
+        type: 'Error',
+        code: 'ENOENT',
+        message: 'no such chat: Boiler',
+        stack: 'Error: no such chat: Boiler\n    at run (file.js:1:2)',
+      },
+    });
+    const out = JSON.parse(scrubLog(line, opts)) as {
+      addressId: string;
+      err: Record<string, unknown>;
+    };
+    expect(out.addressId).toMatch(/^id-[0-9a-f]{8}$/);
+    expect(out.err).toEqual({ type: 'Error', code: 'ENOENT', stack: '    at run (file.js:1:2)' });
   });
 
   it('replaces ids with pseudonyms that stay the same within a report and differ across reports', () => {
@@ -72,11 +106,8 @@ describe('scrubLog', () => {
 
   it('removes every hostname under the server’s own domain', () => {
     expect(
-      scrubLog(
-        '{"err":"getaddrinfo ENOTFOUND patch-link.example.co.uk","url2":"example.co.uk"}',
-        opts,
-      ),
-    ).toBe('{"err":"getaddrinfo ENOTFOUND <host>","url2":"<host>"}');
+      scrubLog('{"msg":"getaddrinfo ENOTFOUND patch-link.example.co.uk"}\nexample.co.uk', opts),
+    ).toBe('{"msg":"getaddrinfo ENOTFOUND <host>"}\n<host>');
     expect(scrubLog('fetch api.github.com and notexample.co.uk.ts', opts)).toBe(
       'fetch api.github.com and notexample.co.uk.ts',
     );

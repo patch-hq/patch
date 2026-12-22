@@ -19,8 +19,10 @@ import {
 import { join } from 'node:path';
 import { z } from 'zod';
 import { isLocalSurfaceId } from './local-admin.js';
+import type { SealedStore } from './sealed-store.js';
+import { ACCOUNT_SIGNING_KEY, openServerSecrets } from './server-secrets.js';
 import { generateUserKeypair, SURFACE_KINDS, type UserKeypair } from '@patch/auth';
-import { isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
+import { DEVICE_CREDENTIAL_TTL_SECONDS, isDeviceSurfaceKind, type SurfaceKind } from '@patch/auth';
 
 const SurfaceRecord = z
   .object({
@@ -54,9 +56,21 @@ const SurfaceRecord = z
      * it). Once set, no other key renews or binds this surface until it pairs again.
      */
     devicePublicKey: z.string().min(1).optional(),
+    /**
+     * Unix seconds a hardware credential (screen, TV, voice device) stops
+     * working: the device is then added again. Every other kind's expiry is in
+     * the credential, which renews.
+     */
+    expiresAt: z.number().int().optional(),
   })
   .strict();
 export type SurfaceRecord = z.infer<typeof SurfaceRecord>;
+
+/** How long after its issue a credential may bind a key to a surface that has none on record. */
+export const KEY_BINDING_WINDOW_SECONDS = 24 * 60 * 60;
+
+/** How long after the upgrade sign-ins from before it may still bind their key. */
+export const KEY_BINDING_GRACE_SECONDS = 30 * 24 * 60 * 60;
 
 /** How long a registered host may go without ever reporting in before it is removed. */
 export const UNREPORTED_HOST_TTL_MS = 24 * 60 * 60 * 1000;
@@ -91,17 +105,17 @@ const DaemonKeyRecord = z
 export type DaemonKeyRecord = z.infer<typeof DaemonKeyRecord>;
 
 /**
- * The account record as persisted to the registry file. Includes the account
- * Ed25519 PRIVATE key — the server is the credential authority and mints every
- * surface/daemon credential with it. This key is server-internal: it is read
- * back only via `getAccountPrivateKey()` and is NEVER returned from
- * `getAccount()` (the public-safe view) nor serialised into any HTTP response.
+ * The account record as persisted to the registry file. The account's private
+ * key is in the sealed store (server-secrets.ts). `userPrivateKey` is the plain
+ * copy a build from before the sealed store wrote and still needs in order to
+ * start on this folder: it is carried through every rewrite and never read
+ * here, until `removePlainServerSecrets` takes it out.
  */
 const StoredAccountRecord = z
   .object({
     accountId: z.string().min(1),
     userPublicKey: z.string().min(1),
-    userPrivateKey: z.string().min(1),
+    userPrivateKey: z.string().min(1).optional(),
     createdAt: z.number().int(),
   })
   .strict();
@@ -160,6 +174,8 @@ const RegistryFile = z
     projectFolders: z.array(ProjectFoldersRecord).optional(),
     /** Set once the rows made before devices had a fixed identity have been merged. */
     surfacesMerged: z.boolean().optional(),
+    /** Unix seconds the upgrade's key-binding grace ends; set on the first start that keeps it. */
+    keyBindingGraceUntil: z.number().int().optional(),
   })
   .strict();
 export type RegistryFile = z.infer<typeof RegistryFile>;
@@ -186,6 +202,7 @@ const EMPTY: RegistryFile = {
   account: null,
   surfaces: [],
   daemonKeys: [],
+  keyBindingGraceUntil: 0,
 };
 
 export class Registry {
@@ -194,17 +211,24 @@ export class Registry {
   /** Original `dataDir` arg from `load()` — used by other server subsystems
    * (e.g. the jobs store) that share the same data directory. */
   readonly dataDir: string;
+  private accountPrivateKey: string | null;
 
-  private constructor(path: string, dataDir: string, state: RegistryFile) {
+  private constructor(
+    path: string,
+    dataDir: string,
+    state: RegistryFile,
+    private readonly secrets: SealedStore,
+  ) {
     this.path = path;
     this.dataDir = dataDir;
     this.state = state;
+    this.accountPrivateKey = state.account ? (secrets.get(ACCOUNT_SIGNING_KEY) ?? null) : null;
   }
 
-  static load(dataDir: string): Registry {
+  static load(dataDir: string, secrets: SealedStore = openServerSecrets(dataDir)): Registry {
     const path = join(dataDir, 'registry.json');
     if (!existsSync(path)) {
-      const r = new Registry(path, dataDir, structuredClone(EMPTY));
+      const r = new Registry(path, dataDir, structuredClone(EMPTY), secrets);
       r.flush();
       return r;
     }
@@ -212,16 +236,36 @@ export class Registry {
     // The Manager's home used to be recorded here; it is the chat row's host now.
     const { managerHostId: _home, managerHandover: _handover, ...kept } = JSON.parse(raw);
     const parsed = RegistryFile.parse(kept);
-    const registry = new Registry(path, dataDir, parsed);
+    const registry = new Registry(path, dataDir, parsed, secrets);
     registry.mergeDuplicateSurfaces();
+    registry.upgradeCredentialRecords(Math.floor(Date.now() / 1000));
     return registry;
+  }
+
+  /**
+   * Records written before credentials expired or keys were bound once: each
+   * hardware row gets a full lifetime from now, and existing sign-ins get the
+   * grace to bind their key. Nobody is signed out by the upgrade.
+   */
+  private upgradeCredentialRecords(nowSec: number): void {
+    let changed = false;
+    if (this.state.keyBindingGraceUntil === undefined) {
+      this.state.keyBindingGraceUntil = nowSec + KEY_BINDING_GRACE_SECONDS;
+      changed = true;
+    }
+    this.state.surfaces.forEach((s, i) => {
+      if (!isDeviceSurfaceKind(s.surfaceKind) || s.expiresAt !== undefined) return;
+      this.state.surfaces[i] = { ...s, expiresAt: nowSec + DEVICE_CREDENTIAL_TTL_SECONDS };
+      changed = true;
+    });
+    if (changed) this.flush();
   }
 
   /** Atomic write: temp + fsync + rename. */
   private flush(): void {
     const tmp = `${this.path}.tmp.${process.pid}.${Date.now()}`;
     // registry.json holds daemonKeys (the credential hosts authenticate
-    // with) and the account private key. Owner-only. The mode goes on the tmp
+    // with). Owner-only. The mode goes on the tmp
     // file because rename() preserves it from there.
     writeFileSync(tmp, JSON.stringify(this.state, null, 2), { encoding: 'utf8', mode: 0o600 });
     const fd = openSync(tmp, 'r');
@@ -249,12 +293,13 @@ export class Registry {
    * Returns null if no account has been bootstrapped yet.
    */
   getAccountPrivateKey(): string | null {
-    return this.state.account?.userPrivateKey ?? null;
+    return this.accountPrivateKey;
   }
 
   /**
    * Bootstrap the singleton account. The SERVER is the credential authority:
-   * it generates the account Ed25519 keypair itself and persists BOTH keys.
+   * it generates the account Ed25519 keypair itself; the private key goes to
+   * the sealed store before the account is recorded.
    * `accountId` is the public key. Throws `AccountConflictError` if an account
    * already exists (the route maps this to 409).
    *
@@ -271,9 +316,10 @@ export class Registry {
     const record: StoredAccountRecord = {
       accountId: keypair.publicKey,
       userPublicKey: keypair.publicKey,
-      userPrivateKey: keypair.privateKey,
       createdAt: nowMs,
     };
+    this.secrets.set(ACCOUNT_SIGNING_KEY, keypair.privateKey);
+    this.accountPrivateKey = keypair.privateKey;
     this.state.account = record;
     this.flush();
     return { accountId: record.accountId, userPublicKey: record.userPublicKey, createdAt: nowMs };
@@ -416,6 +462,9 @@ export class Registry {
       ...(prior?.lastSeenAt !== undefined ? { lastSeenAt: prior.lastSeenAt } : {}),
       ...(prior?.credentialsFrom !== undefined ? { credentialsFrom: prior.credentialsFrom } : {}),
       ...(prior?.devicePublicKey !== undefined ? { devicePublicKey: prior.devicePublicKey } : {}),
+      ...(isDeviceSurfaceKind(input.surfaceKind)
+        ? { expiresAt: prior?.expiresAt ?? input.issuedAt + DEVICE_CREDENTIAL_TTL_SECONDS }
+        : {}),
     };
     if (existing >= 0) {
       this.state.surfaces[existing] = record;
@@ -429,33 +478,62 @@ export class Registry {
   /**
    * A device has just paired or signed in (`issuedAt` is its new credential's).
    * On a row it already had, every credential from before is dead and the key
-   * it proved is forgotten: the new pairing proves its own.
+   * it proved is forgotten. `devicePublicKey` is the new pairing's, passed only
+   * by a client that keeps it: no other key then binds this surface.
    */
-  pairSurface(input: Parameters<Registry['upsertSurface']>[0]): SurfaceRecord {
-    const { devicePublicKey: _forgotten, ...record } = this.upsertSurface(input);
-    return this.replaceSurface({ ...record, credentialsFrom: input.issuedAt });
+  pairSurface(
+    input: Parameters<Registry['upsertSurface']>[0] & { devicePublicKey?: string },
+  ): SurfaceRecord {
+    const { devicePublicKey, ...surface } = input;
+    const { devicePublicKey: _forgotten, ...record } = this.upsertSurface(surface);
+    return this.replaceSurface({
+      ...record,
+      credentialsFrom: input.issuedAt,
+      ...(devicePublicKey !== undefined ? { devicePublicKey } : {}),
+    });
   }
 
   /**
    * Why the server does not stand behind a correctly signed surface credential,
    * or null when it does: it must be the credential of a row that exists, is
-   * not revoked, and has not been paired again since it was issued.
+   * not revoked or expired, and has not been paired again since it was issued.
    */
-  surfaceCredentialRefusal(claims: {
-    surface_id: string;
-    iat: number;
-  }): 'unknown' | 'revoked' | 'superseded' | null {
+  surfaceCredentialRefusal(
+    claims: { surface_id: string; iat: number },
+    nowSec: number = Math.floor(Date.now() / 1000),
+  ): 'unknown' | 'revoked' | 'superseded' | 'expired' | null {
     const row = this.getSurface(claims.surface_id);
     if (!row) return 'unknown';
     if (row.revoked === true) return 'revoked';
     if (row.credentialsFrom !== undefined && claims.iat < row.credentialsFrom) return 'superseded';
+    if (row.expiresAt !== undefined && row.expiresAt <= nowSec) return 'expired';
     return null;
   }
 
-  /** Whether `publicKey` may renew or be bound to this surface: it has proved no other. */
+  /** Whether `publicKey` may renew this surface: it has proved no other. */
   surfaceKeyAllows(surfaceId: string, publicKey: string): boolean {
     const proved = this.getSurface(surfaceId)?.devicePublicKey;
     return proved === undefined || proved === publicKey;
+  }
+
+  /**
+   * Whether a live credential may bind `publicKey`. The key on record always
+   * may. A surface with none takes one only from a fresh credential (or during
+   * the upgrade's grace), so an old copy of a credential cannot make itself
+   * renewable with a key of its own.
+   */
+  surfaceBindAllows(
+    claims: { surfaceId: string; issuedAt: number },
+    publicKey: string,
+    nowSec: number,
+  ): boolean {
+    const row = this.getSurface(claims.surfaceId);
+    if (!row) return false;
+    if (row.devicePublicKey !== undefined) return row.devicePublicKey === publicKey;
+    return (
+      nowSec - claims.issuedAt <= KEY_BINDING_WINDOW_SECONDS ||
+      nowSec < (this.state.keyBindingGraceUntil ?? 0)
+    );
   }
 
   /** The surface has proved it holds `publicKey` (the caller checked `surfaceKeyAllows`). */

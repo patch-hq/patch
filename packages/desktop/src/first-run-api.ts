@@ -8,7 +8,21 @@ export type SetupChoice =
   | { kind: 'code'; code: string; host: { name: string } }
   | { kind: 'remote'; input: string; host?: { name: string } };
 
-export interface FirstRunApi {
+/** A release whose signature has verified against the project key (@patch/auth release.ts). */
+export interface ReleaseManifest {
+  version: string;
+  files: Record<string, { bytes: number; sha256: string }>;
+}
+
+/** @patch/auth's release verification: the one check before anything downloaded is installed. Each refusal throws its reason. */
+export interface ReleaseVerifier {
+  verifyRelease(manifest: Uint8Array, signature: string): ReleaseManifest;
+  checkReleaseFile(manifest: ReleaseManifest, name: string, sha256Hex: string): void;
+  checkReleaseIsNewer(manifest: ReleaseManifest, running: string): void;
+  compareVersions(a: string, b: string): number | null;
+}
+
+export interface FirstRunApi extends ReleaseVerifier {
   launch(env: {
     userData: string;
     home: string;
@@ -35,6 +49,8 @@ export interface FirstRunApi {
     installedHost?: true;
     stop(): Promise<void>;
   }>;
+  /** The Content-Security-Policy of the app's screens when they talk to the server at `server` (an origin). */
+  appPolicy(server: string): string;
   /** The name the person gave this computer. */
   machineName(): string;
   welcomeUrl(url: string, mode: 'local' | 'remote' | 'relay'): string;

@@ -23,7 +23,6 @@ installation). Build them all with:
 
 ```sh
 PATCH_BUILD_VENDOR=/path/to/vendor \
-PATCH_ARTIFACT_SIGNING_KEY=/path/to/artifact-signing.key \
 PATCH_CODESIGN_IDENTITY="Patch Self-Signed Test" \
 pnpm build:host
 ```
@@ -41,10 +40,9 @@ onnxruntime-node/<os>-<arch>/                the prebuilt addon + its shared lib
 models/silero_vad.onnx                       the VAD weights (~2 MB)
 ```
 
-`PATCH_ARTIFACT_SIGNING_KEY` is the project's Ed25519 signing identity (a
-base64url 32-byte seed). Every artifact gets a detached `.tar.gz.sig` over its
-sha256 and the public half goes into `host-latest.json`; that is what the
-self-update path verifies against. On macOS every Mach-O is additionally
+A build is not signed where it is built: the release's sign job names every
+tarball by sha256 in the signed `release.json`, which is what the self-update
+path verifies (spec/11 § Release verification). On macOS every Mach-O is additionally
 codesigned with hardened runtime against `installer/host-entitlements.plist`
 (override with `PATCH_CODESIGN_ENTITLEMENTS`) — **the entitlements are mandatory**
 (`allow-jit`, `allow-unsigned-executable-memory`, `disable-library-validation`),

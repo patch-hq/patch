@@ -17,6 +17,9 @@ import {
  */
 export const SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS = 90 * 24 * 60 * 60;
 
+/** How long a screen's, TV's or voice device's credential lasts. Nothing renews it: the device is added again. */
+export const DEVICE_CREDENTIAL_TTL_SECONDS = 365 * 24 * 60 * 60;
+
 /** Allow 60s of clock skew when checking that `iat` isn't in the future. */
 const IAT_FUTURE_TOLERANCE_SECONDS = 60;
 
@@ -33,9 +36,9 @@ export const SURFACE_KINDS = [
 export type SurfaceKind = (typeof SURFACE_KINDS)[number];
 
 /**
- * The surface kinds that are hardware a person sets up once with a long-lived
- * credential (a voice device, a screen). Their credentials carry no `exp`;
- * revoking the device ends them. Every other kind must expire.
+ * The surface kinds that are hardware a person sets up with a long-lived
+ * credential (a voice device, a screen, a TV). One issued before they expired
+ * carries no `exp`; the server's record of the device holds its expiry.
  */
 export const DEVICE_SURFACE_KINDS = ['voice-device', 'screen', 'tv'] as const;
 export type DeviceSurfaceKind = (typeof DEVICE_SURFACE_KINDS)[number];
@@ -71,11 +74,7 @@ export interface MintSurfaceCredentialOptions {
   surfaceId: string;
   surfaceKind: SurfaceKind;
   label: string;
-  /**
-   * Unix seconds. REQUIRED for every surfaceKind except `voice-device`
-   * (voice devices want long-lived, hardware-bound credentials).
-   * If omitted for non-voice surfaces, defaults to `nowSec + 90 days`.
-   */
+  /** Unix seconds. Omitted: `iat` plus 90 days, or a year for hardware. */
   expiresAt?: number;
   /** Override `iat` (test hook). Unix seconds. */
   now?: number;
@@ -130,17 +129,14 @@ export async function mintSurfaceCredential(opts: MintSurfaceCredentialOptions):
 
   const iat = opts.now ?? Math.floor(Date.now() / 1000);
 
-  // Surface JWTs are bearer tokens — they MUST expire. Device credentials
-  // (voice devices, screens) are the exception (long-lived hardware-bound). For every
-  // other surface kind we require an explicit expiresAt, or default to a
-  // 90-day ceiling so a missed call site doesn't accidentally mint a
-  // permanent token.
-  let exp: number | undefined;
-  if (opts.expiresAt !== undefined) {
-    exp = opts.expiresAt;
-  } else if (!isDeviceSurfaceKind(opts.surfaceKind)) {
-    exp = iat + SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS;
-  }
+  // Surface JWTs are bearer tokens and always expire: a ceiling applies to a
+  // call site that names none, longer for hardware.
+  const exp =
+    opts.expiresAt ??
+    iat +
+      (isDeviceSurfaceKind(opts.surfaceKind)
+        ? DEVICE_CREDENTIAL_TTL_SECONDS
+        : SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS);
 
   const claims: Record<string, unknown> = {
     surface_id: opts.surfaceId,
@@ -155,9 +151,7 @@ export async function mintSurfaceCredential(opts: MintSurfaceCredentialOptions):
     .setSubject(publicKey)
     .setIssuedAt(iat);
 
-  if (exp !== undefined) {
-    builder.setExpirationTime(exp);
-  }
+  builder.setExpirationTime(exp);
 
   return builder.sign(key);
 }
@@ -215,7 +209,7 @@ export async function verifySurfaceCredential(
 
   // Surface JWTs are bearer tokens; reject anything without an `exp` unless
   // the caller explicitly opts out (e.g. daemon-key/voice-device flows) or it
-  // is a screen, which is revoked rather than expired.
+  // is a screen, whose older tokens expire on the server's record instead.
   if (
     !opts.expectAnyExp &&
     typeof payload.exp !== 'number' &&

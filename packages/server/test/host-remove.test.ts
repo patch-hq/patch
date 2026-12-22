@@ -171,14 +171,14 @@ describe('DELETE /api/hosts/:hostId', () => {
     }
   });
 
-  it('refuses a caller without a live surface credential, and removes nothing', async () => {
+  it('refuses a caller that is not a person on a surface, and removes nothing', async () => {
     const s = await setup();
     try {
       expect((await s.remove('host-b', null)).statusCode).toBe(401);
       expect((await s.remove('host-b', 'not-a-jwt')).statusCode).toBe(401);
-      // A host's key is not a surface credential: a host cannot remove
-      // another one.
-      expect((await s.remove('host-b', await s.daemonKey('host-a'))).statusCode).toBe(401);
+      const asHost = await s.remove('host-b', await s.daemonKey('host-a'));
+      expect(asHost.statusCode).toBe(403);
+      expect(asHost.json()).toMatchObject({ error: 'needs_person' });
       expect(s.registry.registeredHostIds()).toEqual(['host-a', 'host-b']);
     } finally {
       await s.built.app.close();

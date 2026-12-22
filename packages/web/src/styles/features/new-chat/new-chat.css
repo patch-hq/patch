@@ -38,13 +38,6 @@
 .new-chat-split-toggle:hover {
   opacity: 0.85;
 }
-.new-chat-split-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: var(--z-dropdown);
-}
 .new-chat-split-item {
   padding: var(--space-sm) 10px;
 }

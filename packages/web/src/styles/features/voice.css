@@ -520,7 +520,8 @@ button.cb-chat:focus-visible {
   outline: 2px solid var(--call-accent);
   outline-offset: 2px;
 }
-.cb-btn.on {
+.cb-btn.on,
+.cb-btn[aria-expanded='true'] {
   background: var(--call-muted);
 }
 .cb-btn[aria-disabled='true'] {

@@ -8,6 +8,7 @@
 // reads them through `lineOf` (rows/lineOf.ts) and nothing else does.
 
 import { z } from 'zod';
+import { openEnum } from './openEnum.js';
 import { parseCallReply } from './chat-send.js';
 import { GoalLineFields, GoalTriggerKind } from './goals.js';
 import { PermissionMode } from './permission-mode.js';
@@ -29,6 +30,10 @@ export const TriggerSource = z.enum([
   'automated',
 ]);
 export type TriggerSource = z.infer<typeof TriggerSource>;
+
+/** Something the agent put in front of the person that wrote back into the chat (`chat.message.panel`). */
+export const Panel = openEnum(['pad', 'view', 'mcp_app']);
+export type Panel = z.infer<typeof Panel>;
 
 export const SystemLine = z.discriminatedUnion('type', [
   z

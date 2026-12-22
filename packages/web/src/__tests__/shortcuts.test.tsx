@@ -47,6 +47,7 @@ function makeHandlers(): ShortcutHandlers {
     onCloseTab: vi.fn(),
     onPrevTab: vi.fn(),
     onNextTab: vi.fn(),
+    onSelectTab: vi.fn(),
     onSplitPane: vi.fn(),
     onBack: vi.fn(),
     onForward: vi.fn(),
@@ -197,7 +198,7 @@ describe('useShortcuts — G2 required chords', () => {
     expect(handlers.onToggleSidebar).toHaveBeenCalledTimes(1);
     press({ key: '.', metaKey: true });
     expect(handlers.onToggleZen).toHaveBeenCalledTimes(1);
-    press({ key: '1', metaKey: true });
+    press({ key: 'm', metaKey: true, shiftKey: true });
     expect(handlers.onJumpManager).toHaveBeenCalledTimes(1);
     press({ key: 'å', code: 'KeyA', metaKey: true, altKey: true });
     expect(handlers.onArchiveCurrent).toHaveBeenCalledTimes(1);
@@ -255,6 +256,29 @@ describe('useShortcuts — panes and tabs chords', () => {
     expect(handlers.onNextChat).not.toHaveBeenCalled();
   });
 
+  it('⌘1–⌘8 pick that tab and ⌘9 the last, from a text field too', () => {
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    for (const key of ['1', '8', '9']) {
+      const ev = new KeyboardEvent('keydown', {
+        bubbles: true,
+        cancelable: true,
+        key,
+        metaKey: true,
+      });
+      input.dispatchEvent(ev);
+      expect(ev.defaultPrevented).toBe(true);
+    }
+    expect(vi.mocked(handlers.onSelectTab).mock.calls).toEqual([[0], [7], [-1]]);
+    document.body.removeChild(input);
+  });
+
+  it('a tab chord needs ⌘ alone: ⌘⇧1 and ⌘⌥1 are not tab chords', () => {
+    press({ key: '!', code: 'Digit1', metaKey: true, shiftKey: true });
+    press({ key: '¡', code: 'Digit1', metaKey: true, altKey: true });
+    expect(handlers.onSelectTab).not.toHaveBeenCalled();
+  });
+
   it('⌘\\ splits the active pane', () => {
     press({ key: '\\', metaKey: true });
     expect(handlers.onSplitPane).toHaveBeenCalledTimes(1);
@@ -291,7 +315,7 @@ describe('useShortcuts — chat-view scope', () => {
     { name: 'onNextChat', init: { key: 'ArrowDown', metaKey: true } },
     { name: 'onPrevFolder', init: { key: 'ArrowUp', metaKey: true, shiftKey: true } },
     { name: 'onNextFolder', init: { key: 'ArrowDown', metaKey: true, shiftKey: true } },
-    { name: 'onJumpManager', init: { key: '1', metaKey: true } },
+    { name: 'onJumpManager', init: { key: 'm', metaKey: true, shiftKey: true } },
     { name: 'onJumpOldestUnread', init: { key: 'j', metaKey: true } },
     { name: 'onToggleArchived', init: { key: 'a', metaKey: true, shiftKey: true } },
     { name: 'onArchiveCurrent', init: { key: 'å', code: 'KeyA', metaKey: true, altKey: true } },
@@ -472,7 +496,7 @@ describe('useShortcuts — chat-view scope', () => {
 
   it('the cheat sheet labels every chat-scoped row "Chat view"', () => {
     const chatViewRows = SHORTCUT_TABLE.filter((r) =>
-      ['⌘ ↑ / ⌘ ↓', '⌘ ⇧ ↑ / ⌘ ⇧ ↓', '⌘ 1', '⌘ J', '⌘ ⌥ A', '⌘ ⇧ A'].includes(r.keys),
+      ['⌘ ↑ / ⌘ ↓', '⌘ ⇧ ↑ / ⌘ ⇧ ↓', '⌘ ⇧ M', '⌘ J', '⌘ ⌥ A', '⌘ ⇧ A'].includes(r.keys),
     );
     expect(chatViewRows).toHaveLength(6);
     for (const row of chatViewRows) {

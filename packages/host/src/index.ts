@@ -7,6 +7,7 @@ import { acquireHomeLock, type HomeLock } from './homeLock.js';
 import { createLifecycle } from './hostLifecycle.js';
 import type { StepReport } from './shutdownSteps.js';
 import { mkdirSync, realpathSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { startBootInfra, pairHost } from './bootInfra.js';
@@ -86,7 +87,7 @@ export async function main(testHooks?: MainTestHooks): Promise<void> {
   });
   // One host per state directory, checked before anything is read or written,
   // and let go again if startup fails.
-  mkdirSync(config.patchHome, { recursive: true });
+  privateDir(config.patchHome);
   const homeLock = acquireHomeLock(config.patchHome);
   process.once('exit', () => homeLock.release());
   try {
@@ -114,8 +115,6 @@ async function startHost(
       }
     },
   });
-  // The per-home lock was acquired by main before any state was read.
-  mkdirSync(config.patchHome, { recursive: true });
   // The folder `chatFolders` offers for a move here must already exist for a surface to browse it.
   for (const id of SPECIAL_THREAD_IDS) {
     mkdirSync(specialThreadFolder(config.patchHome, id), { recursive: true });
@@ -126,14 +125,15 @@ async function startHost(
   // (spec/02 § Provider keys): no key file, no environment variable.
   const providerKeys = new ProviderKeyStore();
 
-  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger);
-  const relayEnv = relayBridgeEnv(process.env);
   const endpoint = await ServerEndpoint.open({
     patchHome: config.patchHome,
-    http: config.serverUrl,
-    ws: config.serverWsUrl,
-    relay: relayEnv,
+    ...config.configuredServer,
+    env: process.env,
+    relay: relayBridgeEnv(process.env),
   });
+  const { selfHostId, accountPublicKey, daemonKey, localKey } = await pairHost(config, logger, () =>
+    endpoint.http(),
+  );
   const serverMove = createServerMove({
     hostId: selfHostId,
     hostName: config.hostName,
@@ -205,6 +205,7 @@ async function startHost(
 
   const voice = createVoiceHost({
     config,
+    serverUrl: () => endpoint.http(),
     logger,
     lifecycle,
     settings,
@@ -324,7 +325,7 @@ async function startHost(
   });
   const remote = createRemoteHost({
     hostId: selfHostId,
-    serverUrl: config.serverUrl,
+    configuredServerUrl: config.configuredServer.http,
     logger,
     ...port,
   });
@@ -508,7 +509,6 @@ async function startHost(
     hostId: selfHostId,
     config,
     logger,
-    localKey,
     settings,
     hostState: hostStateStore,
     metaStore,
@@ -727,7 +727,6 @@ async function startHost(
   link.start();
   void serverMove.mover.resume();
   sessions.adopt();
-  logger.info({ url: config.serverWsUrl }, 'patch-daemon: dialing patch-server WS');
 
   // POST /stop (control IPC) calls this; assigned once the graceful-shutdown
   // closure is defined below. Until then the endpoint 503s.
@@ -749,6 +748,7 @@ async function startHost(
     lifecycle,
     settings,
     localKey,
+    serverRefusal: () => endpoint.refusal(),
     daemon,
     emit,
     serverLink: link,

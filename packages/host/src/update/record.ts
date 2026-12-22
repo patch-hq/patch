@@ -10,6 +10,7 @@
 // file is reported loudly, set aside, and read as empty. It never stops the host.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
 import type { UPDATE_CODES, UPDATE_PHASES, UPDATE_RESULTS } from '@patch/wire';
 import { writeFileAtomicSync } from '../atomicWrite.js';
@@ -82,7 +83,7 @@ const LOCK_STALE_MS = 10_000;
 
 async function withLock<T>(patchHome: string, body: () => T): Promise<T> {
   const lock = `${updateRecordPath(patchHome)}.lock`;
-  mkdirSync(patchHome, { recursive: true });
+  privateDir(patchHome);
   for (let waited = 0; ; waited += 25) {
     try {
       mkdirSync(lock);

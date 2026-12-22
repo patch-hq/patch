@@ -1,13 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { JSX } from 'react';
 import { MenuButton } from '../components/MenuButton.js';
 
-function Harness(): JSX.Element {
+function Harness({ onOpen }: { onOpen?: () => void }): JSX.Element {
   return (
     <MenuButton
-      triggerClassName="t"
-      triggerTestId="trigger"
+      triggerProps={{ className: 't', 'data-testid': 'trigger' }}
+      onOpen={onOpen}
       popup="menu"
       popupClassName="menu"
       popupTestId="panel"
@@ -48,5 +48,23 @@ describe('MenuButton', () => {
     open();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(screen.queryByTestId('panel')).toBeNull();
+  });
+
+  it('draws the panel outside the page flow, so no container clips it', () => {
+    const { container } = render(<Harness />);
+    fireEvent.click(screen.getByTestId('trigger'));
+    const panel = screen.getByTestId('panel');
+    expect(container.contains(panel)).toBe(false);
+    expect(panel.style.position).toBe('fixed');
+  });
+
+  it('tells the caller each time it opens, not when it closes', () => {
+    const onOpen = vi.fn();
+    render(<Harness onOpen={onOpen} />);
+    fireEvent.click(screen.getByTestId('trigger'));
+    fireEvent.click(screen.getByTestId('trigger'));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('trigger'));
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 });

@@ -8,6 +8,7 @@
 //
 // NO FALLBACK: a template that will not load shows the error, not a blank frame.
 
+import { SandboxedFrame } from './SandboxedFrame.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { api, ApiError } from '../api/rest.js';
@@ -164,7 +165,7 @@ function McpAppFrame({
           }
         },
         sendMessage: (text) => {
-          void sendMessage(chatId, text, []);
+          void sendMessage(chatId, text, [], { fromApp: { server, tool } });
         },
         openLink: (url) => window.open(url, '_blank', 'noopener,noreferrer'),
         resize: (h) => setHeight(Math.min(MAX_HEIGHT, h)),
@@ -202,12 +203,11 @@ function McpAppFrame({
       data-testid="mcp-app"
       data-server={server}
     >
-      <iframe
+      <SandboxedFrame
         ref={frameRef}
         className="mcp-app-frame"
         data-testid="mcp-app-frame"
-        title={`${server} · ${tool}`}
-        sandbox="allow-scripts"
+        label={`${server} · ${tool}`}
         srcDoc={srcDoc}
         style={{ height }}
       />

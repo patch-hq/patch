@@ -294,7 +294,7 @@ test("a decided action is sent to the renderer over 'patch:notification-send', k
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
   assert.match(src, /pendingNotificationSends/);
   assert.match(src, /sendWhenReady\(mainWindow, ['"]patch:notification-send['"]/);
-  assert.match(src, /ipcMain\.on\(\s*['"]patch:notification-send-result['"]/);
+  assert.match(src, /ipc\.on\(\s*['"]patch:notification-send-result['"]/);
 });
 
 test('a failed send keeps the typed text/decision for retry, and a successful one shows Sent', () => {
@@ -320,8 +320,8 @@ test('the updater controller wires electron-updater with every outcome recorded'
 test('the updater diagnoses WHY it is inert rather than silently returning', () => {
   const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
   assert.match(src, /diagnoseUpdater\(/);
-  assert.match(src, /ipcMain\.handle\(['"]patch:updater:get-state['"]/);
-  assert.match(src, /ipcMain\.handle\(['"]patch:updater:check['"]/);
+  assert.match(src, /ipc\.handle\(['"]patch:updater:get-state['"]/);
+  assert.match(src, /ipc\.handle\(['"]patch:updater:check['"]/);
 });
 
 test('preload.ts exposes the updater bridge for the version panel', () => {
@@ -339,7 +339,7 @@ test('the system presence reaches the renderer over IPC, and a lock or sleep is 
   assert.match(main, /new SystemPresence\(powerMonitor,/);
   assert.match(
     main,
-    /ipcMain\.handle\(\s*['"]patch:system-presence['"],\s*\(\) => systemPresence\.read\(\)/,
+    /ipc\.handle\(\s*['"]patch:system-presence['"],\s*'app',\s*\(\) => systemPresence\.read\(\)/,
   );
   assert.match(main, /webContents\.send\(['"]patch:system-away-changed['"]\)/);
   assert.match(main, /systemPresence\.start\(\)/);
@@ -359,7 +359,7 @@ test("the page is given this computer's id and name for its hello", () => {
   const preload = readFileSync(join(here, 'preload.ts'), 'utf8');
   const main = readFileSync(join(here, 'main.ts'), 'utf8');
   assert.match(preload, /sendSync\(['"]patch:device-identity['"]\)/);
-  assert.match(main, /ipcMain\.on\(['"]patch:device-identity['"]/);
+  assert.match(main, /ipc\.sync\(['"]patch:device-identity['"]/);
   assert.match(main, /deviceId: machineId\(\), deviceName: machineName\(\)/);
 });
 
@@ -373,7 +373,7 @@ test('main.ts raises the main window on an incoming call via patch:request-raise
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
   // The IPC handler is wired, the raise helper foregrounds + steals focus on
   // macOS (renderer window.focus() can't raise a backgrounded Electron window).
-  assert.match(src, /ipcMain\.on\(['"]patch:request-raise['"]/);
+  assert.match(src, /ipc\.on\(['"]patch:request-raise['"]/);
   assert.match(src, /export function raiseMainWindow/);
   assert.match(src, /app\.focus\(\{\s*steal:\s*true\s*\}\)/);
   assert.match(src, /mainWindow\.show\(\)/);
@@ -475,8 +475,8 @@ test('main.ts registers patch:window:open — opens a NEW window, never routed t
   // still holds; this is a deliberately separate path).
   const src = readFileSync(join(here, 'main.ts'), 'utf8');
   const handler = src.slice(
-    src.indexOf("ipcMain.on('patch:window:open'"),
-    src.indexOf("ipcMain.on('patch:window:open'") + 400,
+    src.indexOf("ipc.on('patch:window:open'"),
+    src.indexOf("ipc.on('patch:window:open'") + 400,
   );
   assert.ok(handler.length > 0, 'patch:window:open handler not found');
   assert.match(handler, /openChildWindow\(\s*path,\s*parseWindowSize\(payload\?\.size\)\)/);
@@ -609,7 +609,7 @@ test('install-to-applications re-registers the fresh bundle with Launch Services
 
 test('a page behind the server is told to the shell, which checks and never installs', () => {
   const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  const handler = src.slice(src.indexOf("ipcMain.on('patch:updater:page-stale'"));
+  const handler = src.slice(src.indexOf("ipc.on('patch:updater:page-stale'"));
   assert.match(handler.slice(0, 900), /checkForUpdates\(\)/);
   assert.doesNotMatch(
     handler.slice(0, 900),
@@ -618,7 +618,7 @@ test('a page behind the server is told to the shell, which checks and never inst
   );
   assert.match(
     src,
-    /ipcMain\.on\(['"]patch:updater:check-now['"]/,
+    /ipc\.on\(['"]patch:updater:check-now['"]/,
     'pages up to 1.1.2901 still say this',
   );
 });
@@ -662,7 +662,7 @@ test('the only install path sets the quit flag first and reports a refusal', () 
 
 test('Restart installs what is already staged — no re-check, no wait for a newer build', () => {
   const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.match(src, /ipcMain\.on\('patch:updater:install', \(\) => void restart\(deps\)\)/);
+  assert.match(src, /ipc\.on\('patch:updater:install', 'app', \(\) => void restart\(deps\)\)/);
   const body = src.slice(src.indexOf('async function restart('));
   assert.doesNotMatch(body.slice(0, 900), /checkForUpdates/);
 });
@@ -671,7 +671,7 @@ test('the updater log records launch, install press and banner reports', () => {
   const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
   assert.match(src, /logUpdate\(\s*'launch'/);
   assert.match(src, /logUpdate\('install-requested'/);
-  assert.match(src, /ipcMain\.on\('patch:updater:log-banner'/);
+  assert.match(src, /ipc\.on\(\s*'patch:updater:log-banner'/);
   assert.match(readFileSync(join(here, 'preload.ts'), 'utf8'), /logUpdateBanner\(/);
 });
 
@@ -701,12 +701,20 @@ test('a finished download does NOT install itself', () => {
   assert.equal(src.match(/quitAndInstall\(/g)?.length, 1, 'one install path');
 });
 
-test('autoInstallOnAppQuit is never disabled — the patient path must keep working', () => {
+test('an update lands on the next ordinary quit, and only once the signed release has vouched for it', () => {
   // Ignoring the banner forever is a supported outcome precisely because the
-  // update lands on the next ordinary quit. Turning this off would strand a
-  // user who never presses Restart on an ever-older build.
+  // update lands on the next ordinary quit. That install is off while a download
+  // is unverified and back on, for good, the moment it verifies.
   const src = readFileSync(join(here, 'updater-controller.ts'), 'utf8');
-  assert.doesNotMatch(src, /autoInstallOnAppQuit\s*=\s*false/);
+  const off = src.indexOf('autoUpdater.autoInstallOnAppQuit = false');
+  const download = src.indexOf('autoUpdater.downloadUpdate()');
+  const verified = src.indexOf('}).then(', download);
+  const on = src.indexOf('autoUpdater.autoInstallOnAppQuit = true');
+  assert.ok(off > 0 && off < download, 'off before every download starts');
+  assert.ok(on > verified, 'on only after downloadVerifiedUpdate resolves');
+  assert.equal(src.match(/autoInstallOnAppQuit = true/g)?.length, 1);
+  assert.equal(src.match(/downloadUpdate\(\)/g)?.length, 1, 'one download path');
+  assert.equal(src.match(/squirrel\.checkForUpdates\(\)/g)?.length, 1, 'one hand-over to Squirrel');
 });
 
 test('main window placement is restored and persisted (spec/05 § Window placement)', () => {

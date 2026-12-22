@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { createHmac } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { generateUserKeypair, mintSurfaceCredential, type UserKeypair } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { unmarked, type WireEvent } from '@patch/wire';
 import { buildAll, type BuiltApp } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -692,15 +692,22 @@ describe('jobs E2E [running server]', () => {
       return h.hostLink.sent.slice(before).at(-1)!.event;
     };
 
-    // spawn + skill → first turn is "/skill\n\n<json>"
+    // What a fire says with the webhook mark taken out; the mark itself must be on the text.
+    const shown = (event: any, text: string): string => {
+      expect(text).toContain(`⟦webhook ${event.source.mark}⟧`);
+      return unmarked(text, event.source.mark);
+    };
+
+    // spawn + skill → first turn is "/skill\n\n<json>", the json inside the mark
     const j1 = await mkHook({ type: 'spawn', hostId: 'd1', folder: '/w', skill: 'bus-watch' });
     const e1 = await fire(j1, { stop: 'X' });
     expect(e1.type).toBe('chat.spawn_request');
     const e1Prefix = '/bus-watch\n\n';
     expect(e1).toMatchObject(autonomous);
-    expect(e1.prompt.startsWith(`${e1Prefix}{`)).toBe(true);
+    const e1Shown = shown(e1, e1.prompt);
+    expect(e1Shown.startsWith(`${e1Prefix}{`)).toBe(true);
     // The first turn is the filter's root object: `{ payload, headers, now }` (spec/08 § Filter).
-    expect(JSON.parse(e1.prompt.slice(e1Prefix.length))).toEqual({
+    expect(JSON.parse(e1Shown.slice(e1Prefix.length))).toEqual({
       payload: { stop: 'X' },
       headers: expect.objectContaining({ 'content-type': 'application/json' }),
       now: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
@@ -715,7 +722,8 @@ describe('jobs E2E [running server]', () => {
     });
     const e2 = await fire(j2, { who: 'Tom' });
     expect(e2.type).toBe('chat.spawn_request');
-    expect(e2).toMatchObject({ prompt: 'Hi Tom', ...autonomous });
+    expect(e2).toMatchObject(autonomous);
+    expect(shown(e2, e2.prompt)).toBe('Hi Tom');
 
     // message + skill → chat.input with "/skill\n\n<json>"
     const j3 = await mkHook({ type: 'message', chatId: 'c_existing', skill: 'handler' });
@@ -723,7 +731,7 @@ describe('jobs E2E [running server]', () => {
     expect(e3.type).toBe('chat.input');
     expect(e3.chatId).toBe('c_existing');
     expect(e3).toMatchObject(autonomous);
-    expect(e3.message.startsWith('/handler\n\n{')).toBe(true);
+    expect(shown(e3, e3.message).startsWith('/handler\n\n{')).toBe(true);
 
     // message + prompt → chat.input with substituted prompt
     const j4 = await mkHook({
@@ -733,7 +741,8 @@ describe('jobs E2E [running server]', () => {
     });
     const e4 = await fire(j4, { title: 'My PR' });
     expect(e4.type).toBe('chat.input');
-    expect(e4).toMatchObject({ message: 'PR: My PR', ...autonomous });
+    expect(e4).toMatchObject(autonomous);
+    expect(shown(e4, e4.message)).toBe('PR: My PR');
   });
 
   // Issue #41: a verified todoist hit lands in webhooks.jsonl.

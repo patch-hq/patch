@@ -115,10 +115,13 @@ export function FolderMenu({ hostId, root }: { hostId: string; root: string }): 
   };
   return (
     <MenuButton
-      triggerClassName="fx-ib"
-      triggerTestId="folder-menu"
-      ariaLabel="Go to a folder or place"
+      triggerProps={{
+        className: 'fx-ib',
+        'data-testid': 'folder-menu',
+        'aria-label': 'Go to a folder or place',
+      }}
       popup="dialog"
+      align="end"
       popupClassName="fx-menu"
       popupTestId="folder-menu-panel"
       trigger={<ChevronDown size={15} aria-hidden />}

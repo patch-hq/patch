@@ -45,6 +45,7 @@ vi.mock('node:fs', async (importOriginal) => {
 // bindings (vi.mock is hoisted above imports by vitest regardless of
 // declaration order, but importing dynamically here keeps intent explicit).
 const { JobDispatcher } = await import('../src/jobs/dispatcher.js');
+const { renderPrompt } = await import('../src/jobs/fire-prompt.js');
 
 // A dispatcher keeps retry timers and queued pumps alive until closed; one a
 // test never closed would scan its data dir after afterEach has deleted it.
@@ -86,7 +87,7 @@ describe('JobDispatcher', () => {
   });
 
   it('mustache-substitutes prompt with payload values', async () => {
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       {
         type: 'spawn',
         hostId: 'd1',
@@ -107,7 +108,7 @@ describe('JobDispatcher', () => {
   it('renders a prompt unescaped WITHOUT mutating the shared Mustache module', async () => {
     const Mustache = (await import('mustache')).default;
     const before = Mustache.escape;
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       {
         type: 'spawn',
         hostId: 'd1',
@@ -124,7 +125,7 @@ describe('JobDispatcher', () => {
   });
 
   it('skill action turns into /skill\\n\\n<json-payload>', async () => {
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       { type: 'spawn', hostId: 'd1', folder: '/x', skill: 'todoist-handler' },
       { payload: { task: { id: 1 } } },
     );
@@ -134,7 +135,7 @@ describe('JobDispatcher', () => {
   });
 
   it('skill + prompt → /skill\\n\\n<rendered prompt> (prompt is the skill body, payload via mustache)', async () => {
-    const out = JobDispatcher.renderPrompt(
+    const out = renderPrompt(
       {
         type: 'spawn',
         hostId: 'd1',
@@ -186,6 +187,7 @@ describe('JobDispatcher', () => {
         name: 'test',
         autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
         event: payload,
+        mark: expect.stringMatching(/^[0-9a-f]{16}$/),
       });
     });
 
@@ -224,7 +226,7 @@ describe('JobDispatcher', () => {
 
     it('a script action renders nothing', async () => {
       const script = { type: 'script', hostId: 'd1', folder: '/x', command: 'true' } as const;
-      expect(JobDispatcher.renderPrompt(script, payload)).toBeUndefined();
+      expect(renderPrompt(script, payload)).toBeUndefined();
     });
   });
 
@@ -389,7 +391,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_00000000000000000000notify',
+      id: 'j_00000000000000000000N0T1FY',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -419,7 +421,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_0000000000000000000contperm',
+      id: 'j_000000000000000000C0NTPERM',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -452,7 +454,7 @@ describe('JobDispatcher', () => {
       chatLinks: { get: () => null, record: (chatId, jobId) => recorded.push([chatId, jobId]) },
     });
     const job = makeJob({
-      id: 'j_0000000000000000000silent',
+      id: 'j_00000000000000000000S1ZENT',
       action: {
         type: 'spawn',
         hostId: 'd1',
@@ -462,7 +464,7 @@ describe('JobDispatcher', () => {
       },
     });
     await disp.dispatch(job, {}, 'cron');
-    expect(recorded).toEqual([['chat-silenced', 'j_0000000000000000000silent']]);
+    expect(recorded).toEqual([['chat-silenced', 'j_00000000000000000000S1ZENT']]);
     disp.close();
   });
 
@@ -683,7 +685,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_0000000000000000000000hide',
+      id: 'j_0000000000000000000000H1DE',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -716,7 +718,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_0000000000000000000000goal',
+      id: 'j_0000000000000000000000G0AZ',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -749,7 +751,7 @@ describe('JobDispatcher', () => {
       idGenerator: () => 'fid',
     });
     const job = makeJob({
-      id: 'j_00000000000000000000000key',
+      id: 'j_00000000000000000000000KEY',
       action: {
         type: 'continue',
         hostId: 'd1',
@@ -782,7 +784,7 @@ describe('JobDispatcher', () => {
     });
     await disp.dispatch(
       makeJob({
-        id: 'j_000000000000000000000shown',
+        id: 'j_000000000000000000000SH0WN',
         action: { type: 'continue', hostId: 'd1', folder: '/persist', prompt: 'tick' },
       }),
       {},
@@ -851,6 +853,7 @@ describe('JobDispatcher', () => {
       name: 'Delivery updates',
       autonomy: DEFAULT_JOB_AUTONOMY_PROMPT,
       event: request,
+      mark: expect.stringMatching(/^[0-9a-f]{16}$/),
     });
     disp.close();
   });

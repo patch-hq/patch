@@ -5,13 +5,14 @@ import {
   ChatErrorCode,
   providerDescriptor,
   requireKnown,
+  unmarked,
   type ChatMessageEvent,
 } from '@patch/wire';
 import { HistoryWriteError } from '../chatLog.js';
 import { lastAssistantMessage, type ChatState } from '../chatState.js';
 import { survivingTurn } from '../durableTurn.js';
 import { harnessOfModel, harnessOfSessionId, harnessTraitsForModel } from '../harnesses.js';
-import { persistedUserContent } from '../history.js';
+import { recordedUserContent } from '../history.js';
 import type { OAuthCheckResult } from '../hostOptions.js';
 import { extractNotes, noteFor } from '../notes.js';
 import { chatDirOf } from '../meta.js';
@@ -129,7 +130,7 @@ export class Preflight {
 
     // The first message's snippet is the chat's durable `preview`, labelling otherwise-unnamed sidebar rows.
     if (state.preview === null) {
-      const snippet = makePreviewSnippet(run.prompt);
+      const snippet = makePreviewSnippet(unmarked(run.prompt, run.req.job?.mark));
       if (snippet !== null) {
         state.preview = snippet;
         host.metaStore.update(chatId, (m) => ({
@@ -141,7 +142,7 @@ export class Preflight {
       }
     }
 
-    host.titles.generate(chatId, run.prompt);
+    host.titles.generate(chatId, unmarked(run.prompt, run.req.job?.mark));
   }
 
   /** What the Manager's message is read after: its prompt, and on a fresh session every open chat. A roster that cannot be read fails the turn. */
@@ -271,7 +272,7 @@ export class Preflight {
       host.abandonTurnOnHistoryFailure(run, err);
       return false;
     }
-    const userContent = persistedUserContent(run.prompt);
+    const userContent = recordedUserContent(run.prompt, run.req.job);
     const reattachesDrawnTurn = run.req.resumes === true;
     const deliversDrawnTurn = !reattachesDrawnTurn && deliverDrawn !== undefined;
     const ownSession =
@@ -339,7 +340,7 @@ export class Preflight {
    * the turn that later starts delivers that bubble rather than drawing another. The seq it took, if drawn.
    */
   drawWaiting(run: TurnRun): number | undefined {
-    const content = persistedUserContent(run.prompt);
+    const content = recordedUserContent(run.prompt, run.req.job);
     if (content === null || content.trim() === '') return undefined;
     run.branchId ??= run.track ?? this.host.events.branchIdFor(run.chatId);
     this.drawBubble(run, content);

@@ -83,6 +83,13 @@ ENV PATCH_WEB_DIST=/app/web/dist
 COPY --from=builder /out/server /app
 COPY --from=builder /out/web/dist /app/web/dist
 
+# A container has no key store of its own, so the keys that lock the data folder
+# are kept in this folder (spec/01 § Starting with no settings). Mount a volume
+# here, apart from the data volume, or the keys go with the container.
+ENV PATCH_KEY_DIR=/keys
+RUN mkdir -m 700 /keys
+VOLUME /keys
+
 ENV PORT=3000
 EXPOSE 3000
 HEALTHCHECK --interval=10s --timeout=3s --start-period=5s \

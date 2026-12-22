@@ -15,11 +15,11 @@ import { dirname } from 'node:path';
  * is fixed per target: a crash leaves at most one leftover, which the next
  * write replaces, and a failed write removes its own.
  */
-export function writeFileAtomicSync(path: string, data: string | Buffer, mode = 0o644): void {
+export function writeFileAtomicSync(path: string, data: string | Buffer): void {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = `${path}.patch-tmp`;
   try {
-    writeFileSync(tmp, data, { mode });
+    writeFileSync(tmp, data, { mode: 0o600 });
     const fd = openSync(tmp, 'r');
     try {
       fsyncSync(fd);

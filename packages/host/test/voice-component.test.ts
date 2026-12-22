@@ -2,7 +2,6 @@
 // on first use, verified, and absent-by-default on an installed host.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { ComponentManager, COMPONENT_SPECS } from '../src/components.js';
+import { TEST_KEY, releaseKey, serving, sha256, signedRelease } from './update/helpers.js';
 import {
   VoiceComponentMissingError,
   ortModuleSpecifier,
@@ -102,50 +102,39 @@ describe('ComponentManager: the voice component', () => {
     expect(spec?.source).toBe('host-release');
   });
 
-  /** A release server: manifest + a real signed tarball laid out like the build's. */
-  function release(opts: { tamper?: 'digest' | 'signature' | 'no-voice' } = {}) {
+  /** A release server: the signed manifest and a real tarball laid out like the build's. */
+  function release(opts: { tamper?: 'digest' | 'signature' | 'unnamed' | 'no-voice' } = {}) {
     const name = 'patch-voice-1.0.0-linux-x64';
+    const file = `${name}.tar.gz`;
     const staging = join(tmp, 'staging');
     layOut(join(staging, name), { record: false });
-    const tar = join(tmp, `${name}.tar.gz`);
+    const tar = join(tmp, file);
     execFileSync('tar', ['-czf', tar, '-C', staging, name]);
     const bytes = readFileSync(tar);
-    const sha = createHash('sha256').update(bytes).digest();
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-    const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-    const other = generateKeyPairSync('ed25519').privateKey;
-    const sig = sign(null, sha, opts.tamper === 'signature' ? other : privateKey);
-    const manifest = {
-      version: '1.0.0',
-      gitSha: 'abc',
-      builtAt: 'now',
-      signingPublicKey: raw.toString('base64url'),
-      artifacts: [
-        {
-          target: 'linux-x64',
-          file: 'patch-host-1.0.0-linux-x64.tar.gz',
-          bytes: 1,
-          sha256: 'x',
-          sig: 'x',
-          ...(opts.tamper === 'no-voice'
+    const signed = signedRelease(
+      {
+        version: '1.0.0',
+        files:
+          opts.tamper === 'unnamed'
             ? {}
             : {
-                voice: {
-                  file: `${name}.tar.gz`,
+                [file]: {
                   bytes: bytes.length,
-                  sha256: opts.tamper === 'digest' ? '0'.repeat(64) : sha.toString('hex'),
-                  sig: sig.toString('base64url'),
+                  sha256: opts.tamper === 'digest' ? '0'.repeat(64) : sha256(bytes),
                 },
-              }),
-        },
-      ],
-    };
-    const fetchImpl = (async (url: string) => {
-      if (url.endsWith('/api/host/host-latest.json')) return new Response(JSON.stringify(manifest));
-      if (url.endsWith(`/api/host/${name}.tar.gz`)) return new Response(bytes);
-      return new Response('nope', { status: 404 });
-    }) as unknown as typeof fetch;
-    return { fetchImpl };
+              },
+        hosts: [
+          {
+            target: 'linux-x64',
+            file: 'patch-host-1.0.0-linux-x64.tar.gz',
+            ...(opts.tamper === 'no-voice' ? {} : { voice: file }),
+          },
+        ],
+      },
+      opts.tamper === 'signature' ? releaseKey().privateKey : undefined,
+    );
+    const asked: string[] = [];
+    return { fetchImpl: serving({ ...signed, [file]: bytes }, asked), asked };
   }
 
   function manager(over: Partial<ConstructorParameters<typeof ComponentManager>[0]>) {
@@ -153,11 +142,13 @@ describe('ComponentManager: the voice component', () => {
     const m = new ComponentManager({
       root: join(tmp, 'components'),
       hostId: 'h',
-      serverUrl: 'http://server',
+      serverUrl: () => 'https://server',
       target: 'linux-x64',
+      version: '1.0.0',
       emit: (e) => events.push(e),
       logger,
       onSettled: () => {},
+      releasePublicKey: TEST_KEY.publicKey,
       ...over,
     });
     return { m, events };
@@ -181,8 +172,9 @@ describe('ComponentManager: the voice component', () => {
   });
 
   it.each([
-    ['digest', /digest mismatch/],
-    ['signature', /signature does not verify/],
+    ['digest', /patch-voice-1\.0\.0-linux-x64\.tar\.gz does not match release 1\.0\.0/],
+    ['signature', /release\.json is not signed by the Patch release key/],
+    ['unnamed', /release 1\.0\.0 does not include patch-voice-1\.0\.0-linux-x64\.tar\.gz/],
     ['no-voice', /no voice component for linux-x64/],
   ] as const)('refuses a %s failure and leaves nothing installed', async (tamper, message) => {
     const { m } = manager({ fetchImpl: release({ tamper }).fetchImpl });
@@ -191,7 +183,26 @@ describe('ComponentManager: the voice component', () => {
     const s = state(m);
     expect(s?.state).toBe('failed');
     expect(s?.error).toMatch(message);
+    const dir = join(tmp, 'components', 'voice');
+    expect(voiceComponentInstalled(dir)).toBe(false);
+    expect(existsSync(join(dir, 'patch-voice-1.0.0-linux-x64.tar.gz'))).toBe(false);
+  });
+
+  it('a validly signed release older than the host is not a source of components', async () => {
+    const { m } = manager({ fetchImpl: release().fetchImpl, version: '1.0.1' });
+    m.install('voice');
+    await wait(m);
+    expect(state(m)?.error).toMatch(/release 1\.0\.0 is older than this host's 1\.0\.1/);
     expect(voiceComponentInstalled(join(tmp, 'components', 'voice'))).toBe(false);
+  });
+
+  it('a release signed by the test key is refused when the key trusted is the project’s own, and the older manifest is never asked for', async () => {
+    const { fetchImpl, asked } = release();
+    const { m } = manager({ fetchImpl, releasePublicKey: undefined });
+    m.install('voice');
+    await wait(m);
+    expect(state(m)?.error).toMatch(/not signed by the Patch release key/);
+    expect(asked).toEqual(['release.json', 'release.json.sig']);
   });
 
   it('a host that is not running from a release says so instead of downloading', async () => {

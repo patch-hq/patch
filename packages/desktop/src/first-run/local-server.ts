@@ -5,7 +5,7 @@
 // the host on this Mac both talk to it there; a phone reaches it through the
 // relay (`PATCH_RELAY_URL`).
 
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { copyFile, cp } from 'node:fs/promises';
 import {
   existsSync,
@@ -139,6 +139,41 @@ async function seed(from: string, to: string): Promise<void> {
     else if (!existsSync(dest) || statSync(dest).size !== statSync(src).size)
       await copyFile(src, dest);
   }
+}
+
+/**
+ * The local-admin secret of the server whose home is `opts.home`, which making its
+ * account takes. Asked of the server's own launcher, which knows where it is kept.
+ */
+export function readLocalSecret(
+  opts: Pick<LocalServerOptions, 'releaseDir' | 'home' | 'node'>,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(
+      '/bin/sh',
+      [join(opts.releaseDir, 'patch-server'), 'local-secret'],
+      {
+        env: {
+          PATH: process.env['PATH'] ?? '/usr/bin:/bin',
+          ...opts.node.env,
+          PATCH_SERVER_HOME: opts.home,
+          PATCH_NODE: opts.node.execPath,
+        },
+      },
+      (err, stdout, stderr) => {
+        const secret = stdout.trim();
+        if (err || !secret) {
+          reject(
+            new Error(
+              `This computer’s Patch server did not give its local secret: ${stderr.trim() || err?.message || 'it printed nothing'}`,
+            ),
+          );
+          return;
+        }
+        resolve(secret);
+      },
+    );
+  });
 }
 
 export async function startLocalServer(opts: LocalServerOptions): Promise<LocalServer> {

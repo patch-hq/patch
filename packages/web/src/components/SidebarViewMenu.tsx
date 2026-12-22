@@ -38,10 +38,12 @@ export function SidebarViewMenu(): JSX.Element {
     <MenuButton
       testId="sidebar-view-menu"
       className="sidebar-view-menu"
-      triggerClassName={`sidebar-view-trigger ${view !== 'all' ? 'active' : ''}`}
-      triggerTestId="sidebar-view-trigger"
+      triggerProps={{
+        className: `sidebar-view-trigger ${view !== 'all' ? 'active' : ''}`,
+        'data-testid': 'sidebar-view-trigger',
+      }}
       popup="listbox"
-      popupClassName="menu sidebar-view-popup"
+      popupClassName="sidebar-view-popup"
       popupTestId="sidebar-view-popup"
       popupLabel="Sidebar view"
       trigger={

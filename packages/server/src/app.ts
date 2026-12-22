@@ -31,6 +31,7 @@ import { buildWebArea } from './areas/web.js';
 import type { UpdateControl } from './update-control.js';
 import type { HostAwayTimers } from './host-away.js';
 import type { Registry } from './registry.js';
+import type { SealedStore } from './sealed-store.js';
 import type { PresenceTracker } from './presence.js';
 import type { HostLink } from './host-link.js';
 import type { WsHub } from './ws-hub.js';
@@ -70,6 +71,8 @@ export interface BuildOptions {
   logger?: boolean | object;
   /** Names at the top of the data folder the server itself holds open, such as its listening socket. */
   keepInDataDir?: string[];
+  /** Which proxy header names the caller (edge/trusted-proxy.ts). Absent: none is believed. */
+  edge?: import('./edge/index.js').TrustedProxySetting;
   /** Where an address is, for sign-in requests (`ip-geo.ts` when unset). Tests inject. */
   locateIp?: (ip: string) => Promise<GeoResult>;
   webDistDir?: string;
@@ -82,6 +85,8 @@ export interface BuildOptions {
   terminalLossWindowMs?: number;
   /** Inject a registry directly (tests); otherwise loaded from dataDir. */
   registry?: Registry;
+  /** The data folder's sealed store, when the caller already opened it; otherwise opened here. */
+  secrets?: SealedStore;
   /** Inject the host link (tests). Production uses InboundHostLink. */
   hostLink?: HostLink;
   /**

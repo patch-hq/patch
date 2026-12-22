@@ -721,6 +721,7 @@ export class ServerQueue {
     // Already in the chat where it was said: a waiting chip would draw it twice.
     if (item.event.drawnAtSeq !== undefined) return;
     item.shown = true;
+    const { source } = item.event;
     this.deps.inject({
       type: 'chat.queued',
       chatId,
@@ -729,6 +730,7 @@ export class ServerQueue {
       queueSeq: item.queueSeq,
       ...(ownsTurn(item.event) ? { ownTurn: true } : {}),
       ...(item.delivery ? { delivery: item.delivery } : {}),
+      ...(source?.kind === 'chat' ? { from: { chatId: source.chatId, title: source.title } } : {}),
     });
   }
 

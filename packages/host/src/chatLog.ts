@@ -696,7 +696,7 @@ export class ChatLog {
     try {
       if (state.fd === undefined) {
         this.fs.mkdirSync(dirname(state.path), { recursive: true });
-        state.fd = this.fs.openSync(state.path, 'a');
+        state.fd = this.fs.openSync(state.path, 'a', 0o600);
         state.size = this.fs.fstatSync(state.fd).size;
       }
       const offset = state.size;
@@ -952,7 +952,7 @@ export class ChatLog {
   /** Write `buf` to `path` via a temp file + rename, fsynced before the rename. */
   private writeFileAtomic(path: string, buf: Buffer): void {
     const tmp = `${path}.${process.pid}.tmp`;
-    const fd = this.fs.openSync(tmp, 'w');
+    const fd = this.fs.openSync(tmp, 'w', 0o600);
     try {
       const n = this.fs.writeSync(fd, buf, 0, buf.length, 0);
       if (n !== buf.length) throw new Error(`short blob write: ${n} of ${buf.length} bytes`);

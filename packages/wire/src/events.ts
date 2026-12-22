@@ -48,7 +48,7 @@ import {
 import { CompatVerdict } from './compat-verdict.js';
 import { HostUpdateStatus, SandboxState, UserEnvState } from './host-update-status.js';
 import { PermissionMode } from './permission-mode.js';
-import { SystemLine } from './line.js';
+import { Panel, SystemLine } from './line.js';
 import { isValidTimeZone } from './cron-tz.js';
 import {
   CatalogProvider,
@@ -818,6 +818,19 @@ export const MessageCompaction = z
   .strict();
 export type MessageCompaction = z.infer<typeof MessageCompaction>;
 
+/**
+ * The chat a message came from (`patch_send_to`, a call's send to chat). The server states it from
+ * its own record of the sending chat, so it is never read out of a message's text.
+ */
+export const ChatSender = z
+  .object({
+    chatId: z.string().min(1),
+    /** The sending chat's name when it sent; null when it had none. */
+    title: z.string().nullable(),
+  })
+  .strict();
+export type ChatSender = z.infer<typeof ChatSender>;
+
 export const ChatMessageEvent = z
   .object({
     type: z.literal('chat.message'),
@@ -863,6 +876,18 @@ export const ChatMessageEvent = z
      * draws its `content`.
      */
     line: SystemLine.optional().catch(undefined),
+    /**
+     * Present ONLY on a user message another chat sent: which chat. Written by the host from the
+     * `chat` source the server stamped. A surface that does not know it draws the message's
+     * `trigger` line.
+     */
+    from: ChatSender.optional(),
+    /**
+     * Present ONLY on a user message a Pad, a view or an MCP app wrote: which. Written by the host
+     * from the source the server stamped. It is beside the `trigger` line, not on it, because a
+     * surface that does not know it must still read that line.
+     */
+    panel: Panel.optional(),
     /**
      * Present ONLY on the `system` message marking a context compression
      * (spec/02 § Context compression). Additive/optional for the same reason as
@@ -2378,6 +2403,8 @@ export const ChatQueuedEvent = z
      * changes. Absent when the server has not worked it out: a surface then does.
      */
     delivery: QueueDelivery.optional(),
+    /** The chat that sent it, when another chat did (`chat.message.from`). */
+    from: ChatSender.optional(),
     ...forSurfaceIdField,
   })
   .strict();
@@ -4619,6 +4646,18 @@ export type FoldersUpdatedEvent = z.infer<typeof FoldersUpdatedEvent>;
 export const VoiceAppSurfaceKind = z.enum(['web', 'desktop', 'mobile']);
 export type VoiceAppSurfaceKind = z.infer<typeof VoiceAppSurfaceKind>;
 
+/**
+ * Another chat's message (`patch_send_to`, a call's send to chat). Set only by the server's relay,
+ * which checks that the host asking owns the sending chat and takes the title from its own record.
+ */
+const ChatSource = ChatSender.extend({ kind: z.literal('chat') }).strict();
+
+/** The MCP app a message came from: its server and the tool whose result it draws. */
+export const McpAppRef = z
+  .object({ server: z.string().min(1).max(200), tool: z.string().min(1).max(200) })
+  .strict();
+export type McpAppRef = z.infer<typeof McpAppRef>;
+
 export const ChatInputSource = z.discriminatedUnion('kind', [
   z
     .object({
@@ -4667,6 +4706,11 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
       autonomy: z.string().optional(),
       /** The webhook request that fired it, whole. The host shows it to the agent after the message. */
       event: z.record(z.string(), z.unknown()).optional(),
+      /**
+       * On a webhook's fire: the mark its request's text is wrapped in, in the message and in
+       * `event` (`markWebhookText`). The host says what it means and records the message without it.
+       */
+      mark: z.string().min(1).optional(),
     })
     .strict(),
   /**
@@ -4679,6 +4723,8 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('pad'),
       padId: z.string().min(1),
+      /** The Pad's name: what the row and the agent's label say it came from. */
+      name: z.string().optional(),
     })
     .strict(),
   /**
@@ -4689,12 +4735,23 @@ export const ChatInputSource = z.discriminatedUnion('kind', [
     .object({
       kind: z.literal('view'),
       viewId: z.string().min(1),
+      /** The view's title. */
+      name: z.string().optional(),
     })
     .strict(),
+  /**
+   * A message an MCP app's frame asked to send (`ui/message`). The text is the app's, whether or
+   * not the person pressed anything in it. Set only by the server, from the `fromApp` the surface
+   * declared; the names are the surface's word for which app it was drawing.
+   */
+  McpAppRef.extend({ kind: z.literal('mcp-app') }).strict(),
+  ChatSource,
 ]);
 export type ChatInputSource = z.infer<typeof ChatInputSource>;
 /** A job's fire into a chat, as the server's dispatcher stamped it. */
 export type JobSource = Extract<ChatInputSource, { kind: 'job' }>;
+/** Something the agent put in front of the person that wrote back into the chat: its text was made there, not typed. */
+export type PanelSource = Extract<ChatInputSource, { kind: 'pad' | 'view' | 'mcp-app' }>;
 
 export const ChatInputEvent = z
   .object({
@@ -4716,6 +4773,11 @@ export const ChatInputEvent = z
      * sidecar context.
      */
     source: ChatInputSource.optional(),
+    /**
+     * A surface's statement that this text came from an MCP app it was drawing, not from the
+     * person. The server replaces it with a `source` of kind `mcp-app`; a host never sees it.
+     */
+    fromApp: McpAppRef.optional(),
     /**
      * Composer attachments (spec/14 & spec/15 § Composer — "Attachments
      * (images + files)"). Refs only (bytes were uploaded to
@@ -7154,6 +7216,8 @@ export const PatchSendToEvent = z
     goal: z.string().min(1).optional(),
     /** The sender was told the target is archived and still wants to wake it. */
     confirmArchived: z.boolean().optional(),
+    /** The sending chat, on the frame the server forwards to the owning host. Set only by the server. */
+    source: ChatSource.optional(),
   })
   .strict();
 export type PatchSendToEvent = z.infer<typeof PatchSendToEvent>;

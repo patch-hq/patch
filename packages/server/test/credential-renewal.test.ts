@@ -204,7 +204,7 @@ describe('POST /api/auth/device-key', () => {
       live,
     );
     expect(res.statusCode).toBe(403);
-    expect(res.json()).toEqual({ error: 'another key is bound' });
+    expect(res.json()).toEqual({ error: 'this credential cannot bind a new device key' });
   });
 
   it('a credential from before the device paired again is refused', async () => {

@@ -8,6 +8,7 @@
 import {
   SCREEN_CALL_ACTIONS,
   SCREEN_CALL_GLOBAL,
+  SCREEN_CALL_KEY_GLOBAL,
   type ScreenCall,
   type ScreenCallAction,
   type ScreenCallReport,
@@ -33,6 +34,7 @@ declare global {
   interface Window {
     ReactNativeWebView?: AppWebView;
     [SCREEN_CALL_GLOBAL]?: (action: string) => void;
+    [SCREEN_CALL_KEY_GLOBAL]?: string;
   }
 }
 
@@ -92,6 +94,9 @@ export function reportCallToApp(
   webView: AppWebView | undefined = window.ReactNativeWebView,
 ): () => void {
   if (webView === undefined) return () => {};
+  // Held here and taken off the window, so the key is nowhere a page shown on this screen could find it.
+  const key = window[SCREEN_CALL_KEY_GLOBAL];
+  delete window[SCREEN_CALL_KEY_GLOBAL];
   let last = '';
   const report = (): void => {
     const voice = useVoiceStore.getState();
@@ -99,6 +104,7 @@ export function reportCallToApp(
     const name = chatId === null ? null : (useChatStore.getState().chats[chatId]?.name ?? null);
     const message: ScreenCallReport = {
       type: 'patch.screen.call',
+      ...(key === undefined ? {} : { key }),
       call: screenCallOf(voice.call, name, voice.session?.sessionId ?? null),
     };
     const json = JSON.stringify(message);

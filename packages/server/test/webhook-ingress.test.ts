@@ -2,15 +2,22 @@
 // header redaction, the shared URL and its old Todoist address, the size limit,
 // and the record of the last request.
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHmac } from 'node:crypto';
-import { WEBHOOK_PRESETS, webhookPreset, type JobCreateBody } from '@patch/wire/jobs';
+import {
+  HANDSHAKE_WINDOW_MS,
+  WEBHOOK_PRESETS,
+  webhookPreset,
+  type JobCreateBody,
+} from '@patch/wire/jobs';
+import { DELIVERY_MEMORY_CAP } from '../src/jobs/webhook/deliveries.js';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { JobLogs } from '../src/jobs/logs.js';
+import { RequestLog } from '../src/jobs/webhook/requests.js';
 import type { JobStore } from '../src/jobs/store.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 
@@ -47,7 +54,10 @@ describe('webhook ingress', () => {
       headers: Record<string, string> = { 'content-type': 'application/json' },
       method: 'POST' | 'GET' | 'HEAD' = 'POST',
     ) => built.app.inject({ method, url, headers, payload });
-    return { built, link, hook, spawns, last, post, addr };
+    /** The address's request log, newest first. */
+    const requests = async (id: string) =>
+      (await new RequestLog(dir, console).read([{ id, name: id }], {})).requests;
+    return { built, link, hook, spawns, last, post, addr, requests };
   }
 
   describe('bodies', () => {
@@ -180,7 +190,7 @@ describe('webhook ingress', () => {
         };
         expect((await post(`/api/webhooks/${addr(j)}`, body, headers)).json().status).toBe('sent');
         const prompt = (spawns()[0]!.event as { prompt: string }).prompt;
-        expect(prompt).toContain('event push');
+        expect(prompt).toMatch(/^event ⟦webhook (\w+)⟧push⟦\/webhook \1⟧$/);
         for (const secret of ['leaked-token', 'leaked-cookie', headers['x-hub-signature-256']]) {
           expect(prompt).not.toContain(secret);
           expect(JSON.stringify(last(addr(j)))).not.toContain(secret);
@@ -254,6 +264,172 @@ describe('webhook ingress', () => {
         });
         expect(good.json().status).toBe('sent');
         expect(spawns()).toHaveLength(1);
+      } finally {
+        await built.app.close();
+      }
+    });
+  });
+
+  describe('a handshake that sets the secret', () => {
+    const notion = webhookPreset('notion')!;
+    const offer = (token: string) => JSON.stringify({ verification_token: token });
+
+    it('is refused and logged once the address’s window has closed', async () => {
+      const { built, hook, post, last, addr, requests } = await setup();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        const j = hook({ check: notion.check, handshake: notion.handshake });
+        const url = `/api/webhooks/${addr(j)}`;
+        const store = built.jobs as JobStore;
+        expect(store.getAddress(addr(j))?.handshakeUntil).toBe(Date.now() + HANDSHAKE_WINDOW_MS);
+        vi.setSystemTime(Date.now() + HANDSHAKE_WINDOW_MS);
+        expect((await post(url, offer('attacker'))).statusCode).toBe(401);
+        expect(store.getAddress(addr(j))).not.toHaveProperty('secret');
+        expect(last(addr(j)).rejected?.rejected).toEqual({ code: 'handshake-closed' });
+        expect((await requests(addr(j))).map((r) => [r.outcome, r.rejected?.code])).toEqual([
+          ['rejected', 'handshake-closed'],
+        ]);
+      } finally {
+        vi.useRealTimers();
+        await built.app.close();
+      }
+    });
+
+    it('takes one caller’s secret inside the window; a second caller’s is an unsigned request', async () => {
+      const { built, hook, post, addr, requests } = await setup();
+      try {
+        const j = hook({ check: notion.check, handshake: notion.handshake });
+        const url = `/api/webhooks/${addr(j)}`;
+        const store = built.jobs as JobStore;
+        expect((await post(url, offer('first'))).json()).toEqual({ status: 'handshake' });
+        expect(store.getAddress(addr(j))).not.toHaveProperty('handshakeUntil');
+        expect((await post(url, offer('second'))).statusCode).toBe(401);
+        expect(store.getAddress(addr(j))?.secret).toBe('first');
+        expect((await requests(addr(j))).map((r) => r.outcome)).toEqual(['rejected', 'handshake']);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('is taken again only after the address is re-armed, which drops the old secret', async () => {
+      const { built, hook, post, addr } = await setup();
+      try {
+        const j = hook({ check: notion.check, handshake: notion.handshake });
+        const url = `/api/webhooks/${addr(j)}`;
+        const store = built.jobs as JobStore;
+        await post(url, offer('first'));
+        store.rotateSecret(addr(j), 'rotated', Date.now() + 60_000);
+        const armed = store.armHandshake(addr(j));
+        expect(armed).not.toHaveProperty('secret');
+        expect(armed).not.toHaveProperty('previousSecret');
+        expect(armed.handshakeUntil).toBeGreaterThan(Date.now());
+        expect((await post(url, offer('again'))).json()).toEqual({ status: 'handshake' });
+        expect(store.getAddress(addr(j))?.secret).toBe('again');
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('does not open by a handshake being set on an address, or a secret being cleared', async () => {
+      const { built, hook, post, addr } = await setup();
+      try {
+        const j = hook({ check: notion.check, secret: 'mine' });
+        const store = built.jobs as JobStore;
+        store.patchAddress(addr(j), { handshake: notion.handshake, secret: null });
+        expect(store.getAddress(addr(j))).not.toHaveProperty('handshakeUntil');
+        expect((await post(`/api/webhooks/${addr(j)}`, offer('attacker'))).statusCode).toBe(401);
+        // An address made with its own secret never waits for one.
+        const own = hook({ check: notion.check, handshake: notion.handshake, secret: 'mine' });
+        expect(store.getAddress(addr(own))).not.toHaveProperty('handshakeUntil');
+        // One with no such handshake has nothing to re-arm.
+        const plain = hook({ check: NONE });
+        expect(() => store.armHandshake(addr(plain))).toThrow(/no handshake/);
+        expect(() => store.armHandshake('a_missing')).toThrow(/no handshake/);
+      } finally {
+        await built.app.close();
+      }
+    });
+  });
+
+  describe('a delivery sent again', () => {
+    const slack = webhookPreset('slack')!;
+    const signed = (body: string, ts = String(Math.floor(Date.now() / 1000))) => ({
+      'content-type': 'application/json',
+      'x-slack-request-timestamp': ts,
+      'x-slack-signature': `v0=${createHmac('sha256', 'k').update(`v0:${ts}:${body}`).digest('hex')}`,
+    });
+
+    it('is answered `duplicate`, logged, and not dispatched', async () => {
+      const { built, hook, spawns, post, addr, requests } = await setup();
+      try {
+        const j = hook({ check: slack.check, secret: 'k' });
+        const url = `/api/webhooks/${addr(j)}`;
+        const body = '{"event":"order.paid"}';
+        const headers = signed(body);
+        expect((await post(url, body, headers)).json().status).toBe('sent');
+        const again = await post(url, body, headers);
+        expect(again.statusCode).toBe(200);
+        expect(again.json()).toEqual({ status: 'duplicate' });
+        expect(spawns()).toHaveLength(1);
+        expect((await requests(addr(j))).map((r) => [r.outcome, r.reached.length])).toEqual([
+          ['duplicate', 0],
+          ['accepted', 1],
+        ]);
+        // Another delivery, a second later, is its own.
+        const next = signed(body, String(Math.floor(Date.now() / 1000) + 1));
+        expect((await post(url, body, next)).json().status).toBe('sent');
+        expect(spawns()).toHaveLength(2);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('is taken every time by an address whose check cannot tell, as the address says', async () => {
+      const { built, hook, spawns, post, addr } = await setup();
+      try {
+        const j = hook({
+          check: { type: 'token', from: { in: 'header', name: 'x-k' } },
+          secret: 's',
+        });
+        const headers = { 'content-type': 'application/json', 'x-k': 's' };
+        await post(`/api/webhooks/${addr(j)}`, '{}', headers);
+        await post(`/api/webhooks/${addr(j)}`, '{}', headers);
+        expect(spawns()).toHaveLength(2);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('is refused, and said so, when the address can remember no more', async () => {
+      const { built, hook, spawns, post, last, addr } = await setup();
+      try {
+        const j = hook({ check: slack.check, secret: 'k' });
+        const store = built.jobs as JobStore;
+        const until = Date.now() + 60_000;
+        for (let i = 0; i < DELIVERY_MEMORY_CAP; i++) {
+          store.rememberDelivery(addr(j), { key: `k${i}`, until });
+        }
+        const res = await post(`/api/webhooks/${addr(j)}`, '{}', signed('{}'));
+        expect(res.statusCode).toBe(503);
+        expect(last(addr(j)).rejected?.rejected).toEqual({ code: 'replay-memory-full' });
+        expect(spawns()).toHaveLength(0);
+      } finally {
+        await built.app.close();
+      }
+    });
+
+    it('is forgotten with its address', async () => {
+      const { built, hook, addr } = await setup();
+      try {
+        const j = hook({ check: slack.check, secret: 'k' });
+        const store = built.jobs as JobStore;
+        const id = addr(j);
+        store.rememberDelivery(id, { key: 'k', until: Date.now() + 60_000 });
+        const file = join(dir, 'webhook-deliveries', `${id}.jsonl`);
+        expect(existsSync(file)).toBe(true);
+        store.delete(j.id);
+        expect(store.getAddress(id)).toBeNull();
+        expect(existsSync(file)).toBe(false);
       } finally {
         await built.app.close();
       }

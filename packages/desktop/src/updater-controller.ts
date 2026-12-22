@@ -1,12 +1,14 @@
 // The shell's updater, wired: electron-updater and Squirrel.Mac on one side, the
 // banner and the Settings panel on the other. updater.ts holds the state machine.
 //
-// Each version is handed to Squirrel once. A check reads the feed and stages
-// only when the feed names a version that is not already staged or staging;
+// Each version is handed to Squirrel once, and only after the signed release has
+// vouched for the downloaded file (updater.ts downloadVerifiedUpdate). A check reads the
+// feed and stages only when the feed names a version that is not already staged or staging;
 // every hand-over spawns an installer and replaces the staged bundle, so
 // repeating it while an install runs destroys the bundle being copied.
 
-import { app, autoUpdater as squirrel, BrowserWindow, ipcMain } from 'electron';
+import { app, autoUpdater as squirrel, BrowserWindow } from 'electron';
+import type { IpcRegistry } from './ipc-registry';
 import { autoUpdater } from 'electron-updater';
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -18,7 +20,9 @@ import {
   conciseReason,
   createCheckRunner,
   diagnoseUpdater,
+  downloadVerifiedUpdate,
   emptyPersisted,
+  fetchRelease,
   initialUpdaterState,
   parsePersisted,
   persistedOf,
@@ -37,6 +41,7 @@ const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const IDLE_APPLY_INTERVAL_MS = 60_000;
 
 export interface UpdaterDeps {
+  ipc: IpcRegistry;
   /** The server this app is connected to, or '' while it has none. */
   serverUrl: string;
   /**
@@ -280,18 +285,22 @@ export function startUpdater(deps: UpdaterDeps): void {
   );
 
   // The renderer reports what the banners said, since only it knows.
-  ipcMain.on('patch:updater:log-banner', (_e, payload: { shown: boolean; text: string }) => {
-    logUpdate(payload.shown ? 'prompt-shown' : 'prompt-cleared', payload.text);
-    if (payload.shown) logUpdate('banner', payload.text);
-  });
-  ipcMain.handle('patch:updater:get-state', () => state);
-  ipcMain.handle('patch:updater:check', async () => {
+  deps.ipc.on(
+    'patch:updater:log-banner',
+    'app',
+    (_e, payload: { shown: boolean; text: string }) => {
+      logUpdate(payload.shown ? 'prompt-shown' : 'prompt-cleared', payload.text);
+      if (payload.shown) logUpdate('banner', payload.text);
+    },
+  );
+  deps.ipc.handle('patch:updater:get-state', 'app', () => state);
+  deps.ipc.handle('patch:updater:check', 'app', async () => {
     await checkForUpdates();
     return state;
   });
-  ipcMain.on('patch:updater:install', () => void restart(deps));
+  deps.ipc.on('patch:updater:install', 'app', () => void restart(deps));
   // A window reports whether its page is behind the server, and again when that changes.
-  ipcMain.on('patch:updater:page-stale', (e, since: string | null) => {
+  deps.ipc.on('patch:updater:page-stale', 'app', (e, since: string | null) => {
     // An app that carries its screens decides for itself what is staged; the page only says the server has moved.
     if (deps.webBundle) {
       if (since !== null) void checkForUpdates();
@@ -308,10 +317,10 @@ export function startUpdater(deps: UpdaterDeps): void {
     if (earliest !== null) void checkForUpdates();
   });
   // Pages before 1.1.2901 say "a deploy landed" this way, with no state to carry.
-  ipcMain.on('patch:updater:check-now', () => void checkForUpdates());
+  deps.ipc.on('patch:updater:check-now', 'app', () => void checkForUpdates());
   // The server refused this page's bundle as too old (spec/05 § Desktop web bundle): fetch the
   // server's, run it, and reload. Says plainly when there is nothing newer to run.
-  ipcMain.handle('patch:web-bundle:update', async () => {
+  deps.ipc.handle('patch:web-bundle:update', 'app', async () => {
     if (!deps.webBundle) throw new Error('this app takes its screens from no server');
     await deps.webBundle.sync.check();
     if (!deps.webBundle.applyAndReload()) return 'current';
@@ -353,25 +362,53 @@ export function startUpdater(deps: UpdaterDeps): void {
   // The app's own build comes from the feed; its screens come from the server directly (below), so a
   // build with no feed still keeps its screens current.
   const feedLive = shouldPollFeed({ hasUpdateConfig, feedUrl }) && feedUrl !== null;
-  if (feedLive) {
+  if (feedLive && origin !== null) {
     autoUpdater.logger = createFileLogger(join(app.getPath('userData'), 'updater.log'));
     autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl, channel: 'latest' });
     autoUpdater.autoDownload = false;
-    autoUpdater.on('update-available', (info: { version: string }) => {
-      apply({ type: 'available', version: info.version, at: now() });
-      if (handedOver === info.version) return;
-      handedOver = info.version;
-      void autoUpdater.downloadUpdate().catch(() => undefined); // reported by the 'error' event
-    });
-    autoUpdater.on('update-not-available', () => apply({ type: 'up-to-date', at: now() }));
-    // electron-updater says "downloaded" ~12s before Squirrel has staged anything.
+    const verifier = loadFirstRun();
+    // electron-updater reports its own failures through 'error'; this is the last one it reported.
+    let feedError: Error | null = null;
     // Only Squirrel's own event means quitting installs; Linux has no Squirrel.
     const staged = (): void => {
       if (handedOver !== null) apply({ type: 'downloaded', version: handedOver, at: now() });
     };
     if (process.platform === 'darwin') squirrel.on('update-downloaded', staged);
-    else autoUpdater.on('update-downloaded', staged);
+    autoUpdater.on('update-available', (info: { version: string }) => {
+      apply({ type: 'available', version: info.version, at: now() });
+      if (handedOver === info.version) return;
+      handedOver = info.version;
+      downloadVerifiedUpdate({
+        release: () => fetchRelease(origin, verifier, fetch),
+        verifier,
+        running: app.getVersion(),
+        download: async () => {
+          // While this is off electron-updater hands a download to nothing: not to Squirrel,
+          // not to its install on quit. It goes back on below, for a verified file only.
+          autoUpdater.autoInstallOnAppQuit = false;
+          return (await autoUpdater.downloadUpdate())[0]!;
+        },
+      }).then(
+        () => {
+          autoUpdater.autoInstallOnAppQuit = true;
+          // What electron-updater would have done at the end of the download: Squirrel
+          // fetches the zip and stages it; the AppImage is installed by the next quit.
+          if (process.platform === 'darwin') squirrel.checkForUpdates();
+          else {
+            (autoUpdater as unknown as { addQuitHandler(): void }).addQuitHandler();
+            staged();
+          }
+        },
+        (err: Error) => {
+          if (err === feedError) return;
+          handedOver = null;
+          apply({ type: 'error', kind: 'check', message: err.message, at: now() });
+        },
+      );
+    });
+    autoUpdater.on('update-not-available', () => apply({ type: 'up-to-date', at: now() }));
     autoUpdater.on('error', (err: Error) => {
+      feedError = err;
       // A failure while staging is retried by the next check; once staged, an
       // error is only about a check and must not hand the same version over again.
       if (!state?.downloaded) handedOver = null;

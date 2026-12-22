@@ -6,7 +6,12 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Fastify from 'fastify';
 import { mintSurfaceCredential } from '@patch/auth';
 import { NEEDS_PERSON_ERROR, VOICE_APP_FORBIDDEN, needsPerson } from '@patch/wire';
-import { registerCallerAuthority, registeredRoutes, routeKey } from '../src/caller/authority.js';
+import {
+  accessOf,
+  registerCallerAuthority,
+  registeredRoutes,
+  routeKey,
+} from '../src/caller/authority.js';
 import { ROUTES } from '../src/caller/routes.js';
 import { authed } from '../src/http/authed.js';
 import { callerRig } from './helpers/caller-rig.js';
@@ -39,6 +44,14 @@ describe('the route table', () => {
         "Add `'GET /api/another': [...]` to packages/server/src/caller/routes.ts. " +
         "Add `'PUT /api/another': [...]` to packages/server/src/caller/routes.ts.",
     );
+  });
+
+  it('a `/*` entry covers the routes beneath it, and nothing covers the whole server', () => {
+    expect(accessOf('GET', '/app/assets/index.js')).toBe('public');
+    expect(accessOf('GET', '/api/padx/:id/:link/f/deep/file.png')).toBe('public');
+    expect(accessOf('POST', '/app/assets/index.js')).toBeUndefined();
+    expect(accessOf('GET', '/nowhere')).toBeUndefined();
+    expect(accessOf('GET', '/nowhere/at/all')).toBeUndefined();
   });
 
   it('answers HEAD as it answers GET', async () => {

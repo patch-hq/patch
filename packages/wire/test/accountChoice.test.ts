@@ -60,7 +60,7 @@ describe('accountChoice', () => {
 
   it('reads Automatic, with the account a turn ran on, or the pinned account', () => {
     expect(choose().label).toBe('Automatic');
-    expect(choose({ ranOnId: 'b' }).label).toBe('Automatic · on Default');
+    expect(choose({ ranOnId: 'b' }).label).toBe('Auto (Default)');
     expect(choose({ ranOnId: 'b' }).automaticOn).toBe('Default');
     expect(choose({ pinnedId: 'a', ranOnId: 'b' })).toMatchObject({ pinned: 'a', label: 'work' });
   });

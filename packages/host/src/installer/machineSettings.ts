@@ -6,8 +6,10 @@
 // rewrite the service unit without it. Anything named on the re-run wins; anything not
 // named is what it already was.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { privateDir } from '@patch/wire/private-dir';
 import { join } from 'node:path';
+import { PLAIN_HTTP_OPT_IN } from '../serverAddress.js';
 import type { JoinRelay } from './join.js';
 
 /**
@@ -27,6 +29,7 @@ export const PASSTHROUGH_ENV = [
   'HTTP_PROXY',
   'NO_PROXY',
   'NODE_EXTRA_CA_CERTS',
+  PLAIN_HTTP_OPT_IN,
 ] as const;
 
 /** Passed-through variables that are credentials, kept out of the unit file. */
@@ -60,17 +63,9 @@ export function readMachineSettings(patchHome: string): MachineSettings {
 }
 
 export function writeMachineSettings(patchHome: string, settings: MachineSettings): void {
-  mkdirSync(patchHome, { recursive: true });
+  privateDir(patchHome);
   writeFileSync(machineSettingsPath(patchHome), `${JSON.stringify(settings, null, 2)}\n`, {
     encoding: 'utf8',
     mode: 0o600,
   });
-}
-
-/** Derive the WebSocket URL the host dials from the server's HTTP URL. */
-export function wsUrlFor(serverUrl: string): string {
-  const u = new URL(serverUrl);
-  u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
-  u.pathname = `${u.pathname.replace(/\/+$/, '')}/ws`;
-  return u.toString();
 }

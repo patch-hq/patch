@@ -3,14 +3,15 @@
 // no other device asked to approve it.
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair } from '@patch/auth';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
-import { LOCAL_ADMIN_HEADER, LOCAL_ADMIN_TOKEN_FILE } from '../src/local-admin.js';
+import { LOCAL_ADMIN_HEADER } from '../src/local-admin.js';
+import { LOCAL_ADMIN_TOKEN, openServerSecrets } from '../src/server-secrets.js';
 
 describe('POST /api/auth/local/credential', () => {
   let dir: string;
@@ -36,7 +37,7 @@ describe('POST /api/auth/local/credential', () => {
       gcalSubscriptions: false,
     });
     close = () => built.app.close();
-    const secret = readFileSync(join(dir, LOCAL_ADMIN_TOKEN_FILE), 'utf8').trim();
+    const secret = openServerSecrets(dir).get(LOCAL_ADMIN_TOKEN)!;
     const issue = (label: string, token: string | null = secret) =>
       built.app.inject({
         method: 'POST',
@@ -47,9 +48,10 @@ describe('POST /api/auth/local/credential', () => {
     return { built, registry, issue, secret };
   }
 
-  it('writes the secret owner-only and issues a working credential for it', async () => {
+  it('seals the secret, never a plain file, and issues a working credential for it', async () => {
     const { built, issue } = await makeApp();
-    expect(statSync(join(dir, LOCAL_ADMIN_TOKEN_FILE)).mode & 0o777).toBe(0o600);
+    expect(existsSync(join(dir, 'local-admin.token'))).toBe(false);
+    expect(statSync(join(dir, 'server-secrets.json')).mode & 0o777).toBe(0o600);
     const res = await issue('Agent checks');
     expect(res.statusCode).toBe(200);
     const { credential, surfaceId } = res.json() as { credential: string; surfaceId: string };

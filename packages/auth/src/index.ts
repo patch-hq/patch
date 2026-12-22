@@ -18,6 +18,7 @@ export {
   isDeviceSurfaceKind,
   type DeviceSurfaceKind,
   SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
+  DEVICE_CREDENTIAL_TTL_SECONDS,
   type SurfaceKind,
   type SurfaceCredentialClaims,
   type MintSurfaceCredentialOptions,
@@ -170,3 +171,18 @@ export {
   type ChatGPTLogin,
   type ChatGPTTokens,
 } from './chatgpt-signin.js';
+
+export {
+  RELEASE_PUBLIC_KEY,
+  RELEASE_MANIFEST,
+  RELEASE_SIGNATURE,
+  RELEASE_NAMESPACE,
+  ReleaseRefused,
+  verifyRelease,
+  checkReleaseFile,
+  checkReleaseIsNewer,
+  compareVersions,
+  type ReleaseManifest,
+  type ReleaseFile,
+  type ReleaseHost,
+} from './release.js';

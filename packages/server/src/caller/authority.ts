@@ -4,6 +4,7 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { AUTH_CLOSE_REASONS, VOICE_APP_FORBIDDEN, needsPerson } from '@patch/wire';
+import { routeOf } from '../logging.js';
 import type { Registry } from '../registry.js';
 import { deriveCaller, InternalCallers, isHostSide, isVoiceOnly, type Caller } from './caller.js';
 import { ROUTES, type RouteAccess } from './routes.js';
@@ -28,7 +29,8 @@ export function accessOf(method: string, route: string): RouteAccess | undefined
   const table = ROUTES as Record<string, RouteAccess | undefined>;
   const own = table[routeKey(method, route)];
   if (own !== undefined) return own;
-  for (let cut = route.lastIndexOf('/'); cut >= 0; cut = route.lastIndexOf('/', cut - 1)) {
+  // Stops above the root: no `/*` entry can cover the whole server.
+  for (let cut = route.lastIndexOf('/'); cut > 0; cut = route.lastIndexOf('/', cut - 1)) {
     const covering = table[routeKey(method, `${route.slice(0, cut)}/*`)];
     if (covering !== undefined) return covering;
   }
@@ -47,7 +49,7 @@ export function registeredRoutes(app: FastifyInstance): ReadonlySet<string> {
 /** The refusal for a caller whose scopes the matched route does not accept. */
 export function replyForbidden(req: FastifyRequest, reply: FastifyReply): FastifyReply {
   const { caller } = req;
-  const route = routeKey(req.method, req.routeOptions.url ?? req.url);
+  const route = routeKey(req.method, routeOf(req));
   req.log.warn({ route, caller: caller.kind }, 'caller refused');
   if (isHostSide(caller)) return reply.code(403).send(needsPerson(route));
   if (isVoiceOnly(caller)) return reply.code(403).send(VOICE_APP_FORBIDDEN);

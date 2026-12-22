@@ -1,37 +1,50 @@
 // Who may open an artifact (spec/14 § Artifacts — Serving, Sharing).
 //
 // A page loads in a frame or a browser tab that cannot attach a bearer, so access
-// rides in the query string. There are three kinds of link:
-//   - in-app (`?sig=`): signed over (chat, artifact); what the chat card carries.
-//   - view (`?exp=&sig=`): minted for a signed-in browser that opened the bare
-//     address (the sign-in page), signed over its expiry.
-//   - shared (`?share=`): the artifact's "anyone with the link" token, stored next
-//     to it; turning sharing off deletes it, which kills the link.
-// The bare address carries none of them, so it needs sign-in.
+// rides in the query string:
+//   - `?link=`: a link from `links.ts`. A signed-in browser that opened the bare
+//     address is given one that may also save the page's state; "anyone with the
+//     link" sharing gives one that may only read.
+//   - `?sig=`: what the chat card carries, signed over (chat, artifact).
+// The bare address carries neither, so it needs sign-in.
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { createLinks, type LinkRefusal, type LinkScope } from './links.js';
+import type { SealedStore } from './sealed-store.js';
+import { ARTIFACT_LINK_SECRET } from './server-secrets.js';
 
 const VIEW_TTL_MS = 7 * 24 * 3600 * 1000;
-const TOKEN_RE = /^[0-9a-f]{64}$/;
+const SHARE_TTL_MS = 30 * 24 * 3600 * 1000;
+/** A `.share` file that holds a bare token: the `?share=<token>` form of share link. */
+const OLD_SHARE_RE = /^[0-9a-f]{64}$/;
 
-export type LinkQuery = { sig?: string; exp?: string; share?: string };
+export type LinkQuery = { sig?: string; link?: string; share?: string };
 
-/** The signing secret outlives restarts (links in transcripts must keep working)
- * and is created once. A malformed file is a loud failure: regenerating it
- * would silently kill every link already issued. */
-export function loadLinkSecret(artifactsDir: string): Buffer {
-  mkdirSync(artifactsDir, { recursive: true });
-  const file = join(artifactsDir, '.link-secret');
-  if (!existsSync(file)) {
-    const tmp = `${file}.tmp`;
-    writeFileSync(tmp, randomBytes(32).toString('hex'), { encoding: 'utf8', mode: 0o600 });
-    renameSync(tmp, file);
-  }
-  const secret = Buffer.from(readFileSync(file, 'utf8').trim(), 'hex');
-  if (secret.length !== 32) throw new Error(`artifact link secret ${file} is malformed`);
+export type ArtifactAccess =
+  | { scope: LinkScope }
+  | { refused: 'unauthenticated' | Exclude<LinkRefusal, 'invalid'> };
+
+/** Kept beside the artifact as `<id>.share`. */
+interface ShareState {
+  /** Moves when sharing is turned off, which ends every link made before. */
+  rev: number;
+  /** When the share link stops; null while the artifact is not shared. */
+  exp: number | null;
+  /** Set when the file holds a bare token. */
+  oldToken?: string;
+}
+
+/** The link-signing secret, made the first time it is asked for. A sealed
+ * value that is not one is an error: a new secret would kill every link already issued. */
+export function loadLinkSecret(secrets: SealedStore): Buffer {
+  const secret = Buffer.from(
+    secrets.getOrCreate(ARTIFACT_LINK_SECRET, () => randomBytes(32).toString('hex')),
+    'hex',
+  );
+  if (secret.length !== 32) throw new Error(`the sealed "${ARTIFACT_LINK_SECRET}" is malformed`);
   return secret;
 }
 
@@ -42,12 +55,21 @@ export function artifactPath(chatId: string, artifactId: string): string {
 export interface ArtifactLinks {
   /** The in-app link handed back at publish. */
   appUrl(chatId: string, artifactId: string): string;
-  /** A signed-in caller, in-app link, unexpired view link, or the current share link. */
-  authorised(
+  /**
+   * What the request may do: a signed-in caller and the in-app link may write, a link has its
+   * own scope. A credential that is presented must be good: a link does not rescue it.
+   */
+  access(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,
     artifactId: string,
-  ): boolean;
+  ): ArtifactAccess;
+  /** The `?link=` a `?share=<token>` address stands for, if this request holds the stored token. */
+  movedShare(
+    req: FastifyRequest<{ Querystring: LinkQuery }>,
+    chatId: string,
+    artifactId: string,
+  ): string | null;
   /** `POST .../view` and `GET`/`PUT`/`DELETE .../share`. */
   registerRoutes(
     app: FastifyInstance,
@@ -55,10 +77,8 @@ export interface ArtifactLinks {
   ): void;
 }
 
-export function createArtifactLinks(artifactsDir: string): ArtifactLinks {
-  const secret = loadLinkSecret(artifactsDir);
-  const sign = (...parts: (string | number)[]): string =>
-    createHmac('sha256', secret).update(parts.join('|')).digest('hex');
+export function createArtifactLinks(artifactsDir: string, secret: Buffer): ArtifactLinks {
+  const links = createLinks(secret);
   const same = (a: string, b: string): boolean => {
     // Lengths in BYTES: `timingSafeEqual` throws on unequal buffers, and 64
     // multi-byte characters are 64 long but not 64 bytes.
@@ -66,43 +86,87 @@ export function createArtifactLinks(artifactsDir: string): ArtifactLinks {
     const y = Buffer.from(b);
     return x.length === y.length && timingSafeEqual(x, y);
   };
-  const appSig = (chatId: string, artifactId: string): string => sign('app', chatId, artifactId);
-  const viewSig = (chatId: string, artifactId: string, exp: number): string =>
-    sign('view', chatId, artifactId, exp);
+  const appSig = (chatId: string, artifactId: string): string =>
+    createHmac('sha256', secret).update(`app|${chatId}|${artifactId}`).digest('hex');
+  const resource = (chatId: string, artifactId: string): string =>
+    `artifact|${chatId}|${artifactId}`;
 
-  const tokenFile = (chatId: string, artifactId: string): string =>
+  const shareFile = (chatId: string, artifactId: string): string =>
     join(artifactsDir, chatId, `${artifactId}.share`);
-  /** A token that cannot be read is a loud failure, not "not shared". */
-  const readToken = (chatId: string, artifactId: string): string | null => {
-    const f = tokenFile(chatId, artifactId);
-    if (!existsSync(f)) return null;
-    const token = readFileSync(f, 'utf8').trim();
-    if (!TOKEN_RE.test(token)) {
-      throw new Error(`artifact share token is unreadable (${f}); stop sharing to reset it`);
+  /** A state that cannot be read is a loud failure, not "not shared". */
+  const readShare = (chatId: string, artifactId: string): ShareState => {
+    const f = shareFile(chatId, artifactId);
+    if (!existsSync(f)) return { rev: 0, exp: null };
+    const text = readFileSync(f, 'utf8').trim();
+    if (OLD_SHARE_RE.test(text)) {
+      return { rev: 0, exp: Math.floor(statSync(f).mtimeMs) + SHARE_TTL_MS, oldToken: text };
     }
-    return token;
+    try {
+      const state = JSON.parse(text) as ShareState;
+      if (
+        Number.isSafeInteger(state.rev) &&
+        (state.exp === null || Number.isSafeInteger(state.exp))
+      )
+        return state;
+    } catch {
+      // Reported below with the file's name.
+    }
+    throw new Error(`artifact share state is unreadable (${f}); stop sharing to reset it`);
   };
-  const shareUrl = (chatId: string, artifactId: string, token: string): string =>
-    `${artifactPath(chatId, artifactId)}?share=${token}`;
+  const writeShare = (chatId: string, artifactId: string, state: ShareState): void => {
+    const f = shareFile(chatId, artifactId);
+    writeFileSync(`${f}.tmp`, JSON.stringify(state), { encoding: 'utf8', mode: 0o600 });
+    renameSync(`${f}.tmp`, f);
+  };
+  const linkUrl = (
+    chatId: string,
+    artifactId: string,
+    scope: LinkScope,
+    expiresAt: number,
+    rev: number,
+  ): string =>
+    `${artifactPath(chatId, artifactId)}?link=${links.mint({ resource: resource(chatId, artifactId), scope, expiresAt, rev })}`;
+  const shareUrl = (chatId: string, artifactId: string, state: ShareState): string | null =>
+    state.exp === null || state.exp <= Date.now()
+      ? null
+      : linkUrl(chatId, artifactId, 'read', state.exp, state.rev);
 
-  /** A signed-in caller with the account's API, or a link signed for this artifact. A credential that is presented must be good: a link does not rescue it. */
-  function authorised(
+  function access(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,
     artifactId: string,
-  ): boolean {
-    if (req.headers.authorization !== undefined) return req.caller.scopes.includes('account');
-    const { sig, exp, share } = req.query;
-    if (typeof share === 'string') {
-      const token = readToken(chatId, artifactId);
-      return token !== null && same(share, token);
+  ): ArtifactAccess {
+    if (req.headers.authorization !== undefined) {
+      return req.caller.scopes.includes('account')
+        ? { scope: 'write' }
+        : { refused: 'unauthenticated' };
     }
-    if (typeof sig !== 'string') return false;
-    if (exp === undefined) return same(sig, appSig(chatId, artifactId));
-    const expMs = Number(exp);
-    return (
-      Number.isInteger(expMs) && expMs > Date.now() && same(sig, viewSig(chatId, artifactId, expMs))
-    );
+    const { sig, link } = req.query;
+    if (typeof link === 'string') {
+      const verdict = links.check(
+        link,
+        resource(chatId, artifactId),
+        readShare(chatId, artifactId).rev,
+        Date.now(),
+      );
+      if ('scope' in verdict) return verdict;
+      return { refused: verdict.refused === 'invalid' ? 'unauthenticated' : verdict.refused };
+    }
+    return typeof sig === 'string' && same(sig, appSig(chatId, artifactId))
+      ? { scope: 'write' }
+      : { refused: 'unauthenticated' };
+  }
+
+  function movedShare(
+    req: FastifyRequest<{ Querystring: LinkQuery }>,
+    chatId: string,
+    artifactId: string,
+  ): string | null {
+    if (typeof req.query.share !== 'string') return null;
+    const state = readShare(chatId, artifactId);
+    if (state.oldToken === undefined || state.exp === null) return null;
+    if (!same(req.query.share, state.oldToken)) return null;
+    return linkUrl(chatId, artifactId, 'read', state.exp, state.rev);
   }
 
   function registerRoutes(
@@ -111,10 +175,7 @@ export function createArtifactLinks(artifactsDir: string): ArtifactLinks {
   ): void {
     type Req = FastifyRequest<{ Params: { chatId: string; artifactId: string } }>;
     /** A real artifact, or the reply already sent. */
-    const guard = async (
-      req: Req,
-      reply: { code: (n: number) => { send: (b: unknown) => unknown } },
-    ) => {
+    const guard = (req: Req, reply: { code: (n: number) => { send: (b: unknown) => unknown } }) => {
       if (!exists(req.params.chatId, req.params.artifactId)) {
         reply.code(404).send({ error: 'artifact not found' });
         return false;
@@ -125,40 +186,38 @@ export function createArtifactLinks(artifactsDir: string): ArtifactLinks {
     app.post<{ Params: { chatId: string; artifactId: string } }>(
       '/api/chats/:chatId/artifact/:artifactId/view',
       async (req, reply) => {
-        if (!(await guard(req, reply))) return reply;
+        if (!guard(req, reply)) return reply;
         const { chatId, artifactId } = req.params;
-        const exp = Date.now() + VIEW_TTL_MS;
+        const { rev } = readShare(chatId, artifactId);
         return reply.send({
-          url: `${artifactPath(chatId, artifactId)}?exp=${exp}&sig=${viewSig(chatId, artifactId, exp)}`,
+          url: linkUrl(chatId, artifactId, 'write', Date.now() + VIEW_TTL_MS, rev),
         });
       },
     );
 
     const sharePath = '/api/chats/:chatId/artifact/:artifactId/share';
     app.get<{ Params: { chatId: string; artifactId: string } }>(sharePath, async (req, reply) => {
-      if (!(await guard(req, reply))) return reply;
+      if (!guard(req, reply)) return reply;
       const { chatId, artifactId } = req.params;
-      const token = readToken(chatId, artifactId);
-      return reply.send({ url: token === null ? null : shareUrl(chatId, artifactId, token) });
+      return reply.send({ url: shareUrl(chatId, artifactId, readShare(chatId, artifactId)) });
     });
-    // Turning sharing on again keeps the link already handed out.
+    // Turning sharing on again keeps a link already handed out, for as long as it has left.
     app.put<{ Params: { chatId: string; artifactId: string } }>(sharePath, async (req, reply) => {
-      if (!(await guard(req, reply))) return reply;
+      if (!guard(req, reply)) return reply;
       const { chatId, artifactId } = req.params;
-      let token = readToken(chatId, artifactId);
-      if (token === null) {
-        token = randomBytes(32).toString('hex');
-        const f = tokenFile(chatId, artifactId);
-        writeFileSync(`${f}.tmp`, token, { encoding: 'utf8', mode: 0o600 });
-        renameSync(`${f}.tmp`, f);
+      let state = readShare(chatId, artifactId);
+      if (shareUrl(chatId, artifactId, state) === null) {
+        state = { rev: state.rev, exp: Date.now() + SHARE_TTL_MS };
+        writeShare(chatId, artifactId, state);
       }
-      return reply.send({ url: shareUrl(chatId, artifactId, token) });
+      return reply.send({ url: shareUrl(chatId, artifactId, state) });
     });
+    // The new counter is the time, so a state too torn to read can still be reset.
     app.delete<{ Params: { chatId: string; artifactId: string } }>(
       sharePath,
       async (req, reply) => {
-        if (!(await guard(req, reply))) return reply;
-        rmSync(tokenFile(req.params.chatId, req.params.artifactId), { force: true });
+        if (!guard(req, reply)) return reply;
+        writeShare(req.params.chatId, req.params.artifactId, { rev: Date.now(), exp: null });
         return reply.send({ url: null });
       },
     );
@@ -167,7 +226,8 @@ export function createArtifactLinks(artifactsDir: string): ArtifactLinks {
   return {
     appUrl: (chatId, artifactId) =>
       `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`,
-    authorised,
+    access,
+    movedShare,
     registerRoutes,
   };
 }

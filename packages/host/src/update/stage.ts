@@ -3,8 +3,9 @@
 
 import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { compareVersions } from '@patch/auth';
 import { fetchBuild } from './fetch.js';
-import { checkForUpdate, compareVersions } from './manifest.js';
+import { checkForUpdate, type ReleaseSource } from './manifest.js';
 
 const STAGED_READY = '.staged-ready';
 const stagedRoot = (patchHome: string): string => join(patchHome, 'staged');
@@ -34,15 +35,18 @@ export function pruneStaged(patchHome: string, running: string): void {
  * not that version: a stale instruction must not stage the wrong build. Any other staged
  * build is dropped.
  */
-export async function stageUpdate(opts: {
-  serverUrl: string;
-  currentVersion: string;
-  target: string | undefined;
-  patchHome: string;
-  version: string;
-  fetchImpl?: typeof fetch;
-  timeoutMs?: number;
-}): Promise<{ staged: boolean; message: string }> {
+export async function stageUpdate(
+  opts: ReleaseSource & {
+    currentVersion: string;
+    target: string | undefined;
+    patchHome: string;
+    version: string;
+  },
+): Promise<{ staged: boolean; message: string }> {
+  // The version names a folder under the Patch home, and it arrives from the server.
+  if (compareVersions(opts.version, opts.version) === null) {
+    return { staged: false, message: `staging refused: ${opts.version} is not a version` };
+  }
   if (stagedBuild(opts.patchHome, opts.version)) {
     return { staged: true, message: `${opts.version} is already staged` };
   }
@@ -50,16 +54,13 @@ export async function stageUpdate(opts: {
   rmSync(stagedRoot(opts.patchHome), { recursive: true, force: true });
   try {
     const check = await checkForUpdate(opts);
-    if (!check.available || !check.manifest) throw new Error(check.reason);
-    if (check.manifest.version !== opts.version) {
-      throw new Error(`the server publishes ${check.manifest.version}, not ${opts.version}`);
+    if (!check.release) throw new Error(check.reason);
+    if (check.version !== opts.version) {
+      throw new Error(`the server publishes ${check.version}, not ${opts.version}`);
     }
-    const artifact = check.manifest.artifacts.find((a) => a.target === opts.target);
-    if (!artifact) throw new Error(`no artifact for ${opts.target}`);
     await fetchBuild({
       serverUrl: opts.serverUrl,
-      manifest: check.manifest,
-      artifact,
+      release: check.release,
       work: dir,
       ...(opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : {}),
       ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),

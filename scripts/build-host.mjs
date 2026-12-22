@@ -13,10 +13,14 @@
 //   build-info.json    version, source commit, build instant, target
 //
 // Voice is NOT in it. onnxruntime-node, sherpa-onnx, silero_vad.onnx and
-// smart_turn.onnx (~120 MB) are built into a second, separately signed tarball,
+// smart_turn.onnx (~120 MB) are built into a second tarball,
 // patch-voice-<version>-<target>.tar.gz, that the host fetches on first use as
 // its optional `voice` component (components.ts). The manifest's artifact entry
-// names it under `voice`, with its own sha256 and signature.
+// names it under `voice`, with its own sha256.
+//
+// Nothing here holds a release key. The manifest (host-latest.json) names each
+// tarball by sha256; CI's sign job signs the release they are published in
+// (scripts/sign-release.mjs, spec/11 § Release verification).
 //
 // Targets: darwin-arm64, linux-x64, linux-arm64. macOS x64 is NOT a target —
 // onnxruntime-node ships no darwin-x64 binary and every artifact carries VAD,
@@ -27,9 +31,9 @@
 // weights (Kokoro ~340 MB, local Whisper ~1.5 GB) — those are optional
 // components the host downloads per host.
 //
-// NO FALLBACK anywhere: a missing vendored input, a missing signing key or a
-// failed signature aborts the build. An unsigned or half-built artifact would
-// be indistinguishable from a good one at install time.
+// NO FALLBACK anywhere: a missing vendored input or a failed macOS code
+// signature aborts the build. A half-built artifact would be
+// indistinguishable from a good one at install time.
 
 import { execFileSync } from 'node:child_process';
 import {
@@ -55,12 +59,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as ed from '@noble/ed25519';
-import { sha512 } from '@noble/hashes/sha512';
 import { buildInfo } from './version.mjs';
 import { isMain } from './lib/is-main.mjs';
-
-ed.etc.sha512Sync = (...m) => sha512(ed.etc.concatBytes(...m));
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DAEMON = join(REPO_ROOT, 'packages', 'host');
@@ -287,31 +287,6 @@ function sh(cmd, args, opts = {}) {
 
 function sha256(path) {
   return createHash('sha256').update(readFileSync(path)).digest('hex');
-}
-
-/**
- * The project's artifact signing identity: an Ed25519 key held by whoever
- * publishes builds. The signature over each artifact is what the self-update
- * path verifies against (spec/11 § Host installation), and the public half
- * goes into the manifest the server serves.
- */
-function signingKey() {
-  const path = process.env.PATCH_ARTIFACT_SIGNING_KEY;
-  if (!path) {
-    die(
-      'PATCH_ARTIFACT_SIGNING_KEY is not set. It must point at the project signing key ' +
-        '(a base64url Ed25519 32-byte seed). Every artifact is signed; an unsigned one ' +
-        'could not be verified by the self-update path.',
-    );
-  }
-  if (!existsSync(path)) die(`signing key not found at ${path}`);
-  const seed = Buffer.from(readFileSync(path, 'utf8').trim(), 'base64url');
-  if (seed.length !== 32)
-    die(`signing key at ${path} is ${seed.length} bytes, expected a 32-byte seed`);
-  return {
-    seed: new Uint8Array(seed),
-    publicKey: Buffer.from(ed.getPublicKey(seed)).toString('base64url'),
-  };
 }
 
 export async function esbuild() {
@@ -644,11 +619,8 @@ function codesignMacArtifact(outDir, machos) {
   return identity;
 }
 
-/**
- * Tar `<outRoot>/<name>` into `<name>.tar.gz` and sign its sha256 with the
- * project key (detached `.sig` beside it). Used for the host and for voice.
- */
-async function packSigned(outRoot, name, key) {
+/** Tar `<outRoot>/<name>` into `<name>.tar.gz`. Used for the host and for voice. */
+function pack(outRoot, name) {
   const tar = join(outRoot, `${name}.tar.gz`);
   rmSync(tar, { force: true });
   // COPYFILE_DISABLE stops macOS bsdtar writing an AppleDouble `._<file>` next
@@ -664,12 +636,7 @@ async function packSigned(outRoot, name, key) {
   sh('tar', ['--no-xattrs', '-czf', tar, '-C', outRoot, name], {
     env: { ...process.env, COPYFILE_DISABLE: '1' },
   });
-  const digest = sha256(tar);
-  const signature = Buffer.from(
-    await ed.signAsync(new Uint8Array(Buffer.from(digest, 'hex')), key.seed),
-  ).toString('base64url');
-  writeFileSync(`${tar}.sig`, `${signature}\n`);
-  return { bytes: statSync(tar).size, sha256: digest, sig: signature };
+  return { bytes: statSync(tar).size, sha256: sha256(tar) };
 }
 
 /**
@@ -679,8 +646,8 @@ async function packSigned(outRoot, name, key) {
  * every Mach-O in it is signed with the project identity like the host's own,
  * since the host loads them under the hardened runtime.
  */
-async function buildVoice(t, ctx) {
-  const { vendor, info, outRoot, key } = ctx;
+function buildVoice(t, ctx) {
+  const { vendor, info, outRoot } = ctx;
   const name = `patch-voice-${info.version}-${t.target}`;
   const outDir = join(outRoot, name);
   rmSync(outDir, { recursive: true, force: true });
@@ -705,12 +672,11 @@ async function buildVoice(t, ctx) {
     codesignMacArtifact(outDir, machos);
   }
 
-  const packed = await packSigned(outRoot, name, key);
-  return { file: `${name}.tar.gz`, ...packed };
+  return { file: `${name}.tar.gz`, ...pack(outRoot, name) };
 }
 
 async function buildTarget(t, ctx) {
-  const { vendor, esb, info, outRoot, key } = ctx;
+  const { vendor, esb, info, outRoot } = ctx;
   const name = `patch-host-${info.version}-${t.target}`;
   const outDir = join(outRoot, name);
   rmSync(outDir, { recursive: true, force: true });
@@ -805,11 +771,11 @@ async function buildTarget(t, ctx) {
     signHostApp(outDir, codesignIdentity);
   }
 
-  // 9. the tarball + its detached project signature
-  const tarball = await packSigned(outRoot, name, key);
+  // 9. the tarball
+  const tarball = pack(outRoot, name);
 
   // 10. the voice component, its own tarball (see buildVoice)
-  const voice = await buildVoice(t, ctx);
+  const voice = buildVoice(t, ctx);
 
   return {
     target: t.target,
@@ -817,7 +783,6 @@ async function buildTarget(t, ctx) {
     dir: outDir,
     bytes: tarball.bytes,
     sha256: tarball.sha256,
-    sig: tarball.sig,
     voice,
     ...(codesignIdentity ? { codesignIdentity } : {}),
   };
@@ -825,7 +790,6 @@ async function buildTarget(t, ctx) {
 
 export async function buildHostArtifacts(opts = {}) {
   const vendor = vendorRoot();
-  const key = signingKey();
   const info = buildInfo();
   const esb = await esbuild();
   const outRoot = resolve(
@@ -840,14 +804,13 @@ export async function buildHostArtifacts(opts = {}) {
   const artifacts = [];
   for (const t of targets) {
     process.stdout.write(`build:host: ${t.target}…\n`);
-    artifacts.push(await buildTarget(t, { vendor, esb, info, outRoot, key }));
+    artifacts.push(await buildTarget(t, { vendor, esb, info, outRoot }));
   }
 
   const manifest = {
     version: info.version,
     gitSha: info.gitSha,
     builtAt: info.builtAt,
-    signingPublicKey: key.publicKey,
     artifacts: artifacts.map(({ dir: _dir, ...rest }) => rest),
   };
   writeFileSync(join(outRoot, 'host-latest.json'), `${JSON.stringify(manifest, null, 2)}\n`);

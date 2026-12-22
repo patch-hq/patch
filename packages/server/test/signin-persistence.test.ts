@@ -20,7 +20,7 @@ describe('sign-in requests across a restart', () => {
 
   it('a request opened before the restart can be approved and redeemed after it', () => {
     const before = new SignInRequestStore({ file, nowMs: () => 1000 });
-    const { request } = before.create('Mac', 'dev-1', CTX, 1000);
+    const { request } = before.create('Mac', 'dev-1', CTX, 'direct|a', 1000);
     expect(statSync(file).mode & 0o777).toBe(0o600);
 
     const after = new SignInRequestStore({ file, nowMs: () => 1000 });
@@ -38,7 +38,7 @@ describe('sign-in requests across a restart', () => {
 
   it('keeps wrong-code attempts across a restart', () => {
     const a = new SignInRequestStore({ file, nowMs: () => 1000 });
-    const { request } = a.create('Mac', 'dev-1', CTX, 1000);
+    const { request } = a.create('Mac', 'dev-1', CTX, 'direct|a', 1000);
     a.approve(request.id, 1000);
     a.redeem(request.id, request.secret, '000x00', 1000);
     expect(
@@ -48,7 +48,7 @@ describe('sign-in requests across a restart', () => {
 
   it('drops an expired request on load', () => {
     const a = new SignInRequestStore({ file, nowMs: () => 1000 });
-    const { request } = a.create('Mac', 'dev-1', CTX, 1000);
+    const { request } = a.create('Mac', 'dev-1', CTX, 'direct|a', 1000);
     const later = 1000 + SIGNIN_REQUEST_TTL_MS + 120_000;
     const b = new SignInRequestStore({ file, nowMs: () => later });
     expect(b.get(request.id, later)).toBeUndefined();
@@ -56,7 +56,7 @@ describe('sign-in requests across a restart', () => {
 
   it('drops a request saved with a context this release cannot show', () => {
     const a = new SignInRequestStore({ file, nowMs: () => 1000 });
-    const { request } = a.create('Mac', 'dev-1', CTX, 1000);
+    const { request } = a.create('Mac', 'dev-1', CTX, 'direct|a', 1000);
     writeFileSync(
       file,
       JSON.stringify([

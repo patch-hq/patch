@@ -8,6 +8,7 @@
 // webhook ingress, and REST routes all consume the same store.
 
 import { AddressStore, type NewAddress } from './webhook/addresses.js';
+import type { Delivery } from './webhook/deliveries.js';
 import { GroupStore } from './webhook/groups.js';
 import { SubscriptionStore, type Subscription } from './webhook/subscriptions.js';
 import type { WebhookAddressPatch, WebhookAddressView, WebhookGroupView } from '@patch/wire/jobs';
@@ -292,6 +293,7 @@ export class JobStore implements JobsInterface {
       ...(body.concurrency !== undefined ? { concurrency: body.concurrency } : {}),
       ...(body.queueing !== undefined ? { queueing: body.queueing } : {}),
       ...(body.timeoutMinutes !== undefined ? { timeoutMinutes: body.timeoutMinutes } : {}),
+      ...(body.fireBudget !== undefined ? { fireBudget: body.fireBudget } : {}),
       ...(body.window !== undefined && body.window !== null ? { window: body.window } : {}),
       ...(body.oneOff !== undefined ? { oneOff: body.oneOff } : {}),
       ...(body.wakeHost !== undefined ? { wakeHost: body.wakeHost } : {}),
@@ -433,6 +435,20 @@ export class JobStore implements JobsInterface {
       throw new JobValidationError(`address not found: ${id}`, 'address');
     const a = this.addresses.endPrevious(id);
     return { ...a, jobCount: this.listenersOn(id) };
+  }
+
+  armHandshake(id: string): WebhookAddressView {
+    if (this.addresses.get(id)?.handshake?.type !== 'saveSecret') {
+      throw new JobValidationError(
+        `address ${id} has no handshake that sets its secret`,
+        'address',
+      );
+    }
+    return { ...this.addresses.armHandshake(id), jobCount: this.listenersOn(id) };
+  }
+
+  rememberDelivery(id: string, delivery: Delivery): 'new' | 'duplicate' | 'full' {
+    return this.addresses.rememberDelivery(id, delivery);
   }
 
   // ---- Groups (spec/08 § Webhook groups) ----------------------------------
@@ -737,6 +753,8 @@ export class JobStore implements JobsInterface {
     else if (body.concurrency !== undefined) next.concurrency = body.concurrency;
     if (body.timeoutMinutes === null) delete next.timeoutMinutes;
     else if (body.timeoutMinutes !== undefined) next.timeoutMinutes = body.timeoutMinutes;
+    if (body.fireBudget === null) delete next.fireBudget;
+    else if (body.fireBudget !== undefined) next.fireBudget = body.fireBudget;
     // A job the server switched off keeps its problem until its trigger is rewritten,
     // and cannot be switched back on before that.
     if (body.trigger !== undefined) delete next.problem;

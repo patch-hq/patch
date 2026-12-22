@@ -37,7 +37,7 @@ import type { HostHello } from './ws/host-hello.js';
 import type { HostPresence } from './ws/host-presence.js';
 import type { HostReports } from './ws/host-reports.js';
 import type { CallRelay } from './ws/call-relay.js';
-import { clientIp } from './client-ip.js';
+import type { Peer } from './edge/index.js';
 
 export interface WsHubDeps {
   logger: Logger;
@@ -122,7 +122,11 @@ export interface WsHubDeps {
    * Bind the host's authenticated socket to the host link. Absent: host hellos
    * are rejected (the in-process test link cannot accept a real socket).
    */
-  attachHost?: (socket: WebSocket, hostId: string, opts: { outboxEpoch: string }) => void;
+  attachHost?: (
+    socket: WebSocket,
+    hostId: string,
+    opts: { outboxEpoch: string; protocol: number },
+  ) => void;
   /** Override clock for tests (returns unix seconds). */
   nowSec?: () => number;
   /** Hello-frame timeout (override for tests). */
@@ -163,7 +167,7 @@ export interface WsHubParts {
   chatRelay: ChatStateRelay;
   hostHello: HostHello;
   /** Take over a newly upgraded socket. */
-  connect: (socket: WebSocket, reqId: string, address: string) => void;
+  connect: (socket: WebSocket, reqId: string, peer: Peer) => void;
   /** Drop every upstream subscription and timer. */
   stop: () => void;
   /** Forget what the routes and searches on a removed host held. */
@@ -177,7 +181,7 @@ export class WsHub {
   register(app: FastifyInstance): void {
     app.get('/ws', { websocket: true }, (socket, req) => {
       /* v8 ignore next */
-      this.parts.connect(socket, req.id ?? 'unknown', clientIp(req));
+      this.parts.connect(socket, req.id ?? 'unknown', req.peer);
     });
   }
 

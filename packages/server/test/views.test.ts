@@ -268,7 +268,7 @@ describe('views', () => {
     expect(inputs).toHaveLength(1);
     const ev = inputs[0]!.event as Extract<WireEvent, { type: 'chat.input' }>;
     expect(ev.chatId).toBe('c1');
-    expect(ev.source).toEqual({ kind: 'view', viewId: v.id });
+    expect(ev.source).toEqual({ kind: 'view', viewId: v.id, name: 'Names' });
     expect(ev.message).toContain('a "Alder": yes');
     expect(ev.message).toContain('b "Birch": no verdict — note: too plain');
 

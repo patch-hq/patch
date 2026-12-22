@@ -58,7 +58,7 @@ describe('artifact sign-in page (browser)', () => {
       await ctx.addInitScript((j) => localStorage.setItem('patch.credential.v1', j), jwt);
       const signed = await ctx.newPage();
       await signed.goto(url);
-      await signed.waitForURL(/exp=\d+&sig=/);
+      await signed.waitForURL(/\?link=w\./);
       expect(await signed.locator('#hi').innerText()).toBe('hello artifact');
 
       const bad = await browser.newContext();

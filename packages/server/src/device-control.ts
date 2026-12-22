@@ -35,6 +35,7 @@ import type { Timer } from '@patch/wire';
 import type { ScreenService } from './screens.js';
 import type { TvService } from './tv.js';
 import { authed } from './http/authed.js';
+import { allowFrames, CLOSE_PRE_SIGN_IN_OVERFLOW, PRE_SIGN_IN_FRAMES } from './edge/index.js';
 
 /** A TV is a screen too: it is shown the same pages, cards and timers. */
 const isScreenKind = (kind: DeviceSurfaceKind): boolean => kind === 'screen' || kind === 'tv';
@@ -239,16 +240,18 @@ export function registerDeviceControlRoute(
   ): Promise<{ deviceId: string; label: string; accountId: string; kind: DeviceSurfaceKind }> => {
     const account = deps.registry.getAccount();
     if (!account) throw new DeviceRefused('no account');
+    const at = Math.floor(now() / 1000);
     const claims = await verify(token, {
       userPublicKey: account.userPublicKey,
-      // A device credential carries no exp by design; revocation ends it.
+      // One issued before they expired carries no exp; the device's record ends it.
       expectAnyExp: true,
-      now: Math.floor(now() / 1000),
+      now: at,
     });
     if (!isDeviceSurfaceKind(claims.surface_kind)) {
       throw new DeviceRefused(`${claims.surface_kind} is not a device`);
     }
-    if (deps.registry.surfaceCredentialRefusal(claims)) throw new DeviceRefused('device revoked');
+    const refusal = deps.registry.surfaceCredentialRefusal(claims, at);
+    if (refusal) throw new DeviceRefused(`device ${refusal}`);
     return {
       deviceId: claims.surface_id,
       label: claims.label,
@@ -337,12 +340,19 @@ export function registerDeviceControlRoute(
     socket.on('message', (data: Buffer) => {
       lastAlive = now();
       if (ready) ready(data);
-      else held.push(data);
+      else if (held.length < PRE_SIGN_IN_FRAMES) held.push(data);
+      else {
+        socket.close(
+          CLOSE_PRE_SIGN_IN_OVERFLOW,
+          `more than ${PRE_SIGN_IN_FRAMES} frames before sign-in`,
+        );
+      }
     });
     void Promise.resolve()
       .then(() => authenticate(tokenOf(req.headers)))
       .then(
         ({ deviceId, label, accountId, kind }) => {
+          allowFrames(socket, 'device');
           let helloed = false;
           const handle = (data: Buffer): void => {
             let frame;
@@ -495,11 +505,13 @@ export function registerDeviceControlRoute(
     socket.on('error', () => undefined);
   });
 
-  // A revoked token cuts the device off within a minute, even mid-connection.
+  // A revoked or expired device is cut off within a minute, even mid-connection.
   const sweep = setInterval(() => {
     for (const [deviceId, entry] of live) {
-      if (deps.registry.isSurfaceRevoked(deviceId))
+      const row = deps.registry.getSurface(deviceId);
+      if (row?.revoked === true || (row?.expiresAt ?? Infinity) * 1000 <= now()) {
         entry.socket.close(CLOSE_UNAUTHORISED, 'revoked');
+      }
     }
   }, 60_000);
   sweep.unref();
@@ -521,17 +533,19 @@ export function registerDeviceControlRoute(
       const key = deps.registry.getAccountPrivateKey();
       if (!key) return reply.code(503).send({ error: 'no_account' });
       const surfaceId = ulid();
+      const issuedAt = Math.floor(now() / 1000);
       const token = await mintSurfaceCredential({
         userPrivateKey: key,
         surfaceId,
         surfaceKind: parsed.data.kind,
         label: parsed.data.label,
+        now: issuedAt,
       });
       deps.registry.upsertSurface({
         surfaceId,
         surfaceKind: parsed.data.kind,
         label: parsed.data.label,
-        issuedAt: Math.floor(now() / 1000),
+        issuedAt,
       });
       deps.logger.info({ surfaceId, kind: parsed.data.kind }, 'device-control: device added');
       // Where the device reaches this server from outside, when the server is told its public address.

@@ -24,11 +24,13 @@ const TEMPLATE = join(here, '..', 'packages/server/release');
 
 function fakeRelease(root, release, checkExit) {
   const dir = join(root, 'rel', `patch-server-${release}`);
-  mkdirSync(join(dir, 'server/dist'), { recursive: true });
   mkdirSync(join(dir, 'web'), { recursive: true });
   for (const f of ['patch-server', 'install', 'server.env.example'])
     cpSync(join(TEMPLATE, f), join(dir, f));
+  mkdirSync(join(dir, 'server/dist/scripts'), { recursive: true });
   writeFileSync(join(dir, 'server/dist/index.js'), '\n');
+  // `patch-server key store`: this machine has a key store.
+  writeFileSync(join(dir, 'server/dist/scripts/key.js'), "console.log('a key store');\n");
   writeFileSync(join(dir, 'web/index.html'), '<div id="root"></div>');
   writeFileSync(
     join(dir, 'open-check.mjs'),

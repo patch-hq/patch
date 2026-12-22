@@ -160,31 +160,40 @@ export interface WireCompatStats {
   unreadable: Record<string, number>;
 }
 
-// Prototype-less, so a sender's `type` of 'constructor' or '__proto__' is just
-// another key rather than a read of (or write to) Object.prototype.
-const compatStats: WireCompatStats = {
-  unknownTypes: Object.create(null) as Record<string, number>,
-  unknownFields: Object.create(null) as Record<string, number>,
-  unknownValues: Object.create(null) as Record<string, number>,
-  unreadable: Object.create(null) as Record<string, number>,
+/** Distinct keys one counter keeps; what arrives after that is counted under `OTHER_KEYS`. */
+const COMPAT_KEY_LIMIT = 256;
+const COMPAT_KEY_LENGTH = 128;
+const OTHER_KEYS = '<other>';
+
+// Keys come from whatever a sender put in a frame, before it has signed in:
+// their number and length are bounded here, or a flood of junk grows them forever.
+const compatStats: Record<keyof WireCompatStats, Map<string, number>> = {
+  unknownTypes: new Map(),
+  unknownFields: new Map(),
+  unknownValues: new Map(),
+  unreadable: new Map(),
 };
+
+function count(counter: keyof WireCompatStats, name: string): void {
+  const totals = compatStats[counter];
+  const short = name.length <= COMPAT_KEY_LENGTH ? name : `${name.slice(0, COMPAT_KEY_LENGTH)}…`;
+  const key = totals.has(short) || totals.size < COMPAT_KEY_LIMIT ? short : OTHER_KEYS;
+  totals.set(key, (totals.get(key) ?? 0) + 1);
+}
 
 /** Snapshot of the running totals — a copy, so callers cannot mutate the source. */
 export function wireCompatStats(): WireCompatStats {
   return {
-    unknownTypes: { ...compatStats.unknownTypes },
-    unknownFields: { ...compatStats.unknownFields },
-    unknownValues: { ...compatStats.unknownValues },
-    unreadable: { ...compatStats.unreadable },
+    unknownTypes: Object.fromEntries(compatStats.unknownTypes),
+    unknownFields: Object.fromEntries(compatStats.unknownFields),
+    unknownValues: Object.fromEntries(compatStats.unknownValues),
+    unreadable: Object.fromEntries(compatStats.unreadable),
   };
 }
 
 /** Zero the totals. For tests, and for a diagnostics screen that offers a reset. */
 export function resetWireCompatStats(): void {
-  for (const k of Object.keys(compatStats.unknownTypes)) delete compatStats.unknownTypes[k];
-  for (const k of Object.keys(compatStats.unknownFields)) delete compatStats.unknownFields[k];
-  for (const k of Object.keys(compatStats.unknownValues)) delete compatStats.unknownValues[k];
-  for (const k of Object.keys(compatStats.unreadable)) delete compatStats.unreadable[k];
+  for (const totals of Object.values(compatStats)) totals.clear();
 }
 
 /**
@@ -200,7 +209,7 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
   try {
     parsed = JSON.parse(text);
   } catch (e) {
-    compatStats.unreadable['<invalid JSON>'] = (compatStats.unreadable['<invalid JSON>'] ?? 0) + 1;
+    count('unreadable', '<invalid JSON>');
     throw new WireDecodeError('invalid JSON', preview(text), e as SyntaxError);
   }
   // Unknown open-enum values seen by the LAST parse attempt (a retry re-walks
@@ -216,7 +225,7 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
   const counted = (type: string): string[] => {
     const qualified = seen.map((p) => `${type}.${p}`).sort();
     for (const key of qualified) {
-      compatStats.unknownValues[key] = (compatStats.unknownValues[key] ?? 0) + 1;
+      count('unknownValues', key);
     }
     return qualified;
   };
@@ -238,13 +247,13 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
   );
   if (unknownType) {
     const type = boundedType(parsed);
-    compatStats.unknownTypes[type] = (compatStats.unknownTypes[type] ?? 0) + 1;
+    count('unknownTypes', type);
     return { ok: false, reason: 'unknown-type', type };
   }
 
   const refuse = (): never => {
     const type = boundedType(parsed);
-    compatStats.unreadable[type] = (compatStats.unreadable[type] ?? 0) + 1;
+    count('unreadable', type);
     throw new WireDecodeError(
       'schema validation failed',
       preview(text),
@@ -277,7 +286,7 @@ export function decodeCompat(raw: string | Buffer | ArrayBuffer | Uint8Array): C
       // tree in — it reports nested objects before the root.
       const qualified = tolerated.map((p) => `${retry.data.type}.${p}`).sort();
       for (const path of qualified) {
-        compatStats.unknownFields[path] = (compatStats.unknownFields[path] ?? 0) + 1;
+        count('unknownFields', path);
       }
       return {
         ok: true,

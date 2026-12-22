@@ -8,6 +8,7 @@ import {
   CredentialMissingExpError,
   CredentialFutureIatError,
   SURFACE_CREDENTIAL_DEFAULT_TTL_SECONDS,
+  DEVICE_CREDENTIAL_TTL_SECONDS,
 } from '../src/index.js';
 import { SignJWT, importJWK } from 'jose';
 
@@ -119,7 +120,7 @@ describe('surface credentials (EdDSA-JWT)', () => {
     expect(claims.surface_kind).toBe('terminal');
   });
 
-  it('voice-device credentials may omit exp; verifier requires expectAnyExp opt-in to accept', async () => {
+  it('voice-device credentials expire a year after they are issued', async () => {
     const kp = generateUserKeypair(() => new Uint8Array(32).fill(6));
     const jwt = await mintSurfaceCredential({
       userPrivateKey: kp.privateKey,
@@ -128,17 +129,11 @@ describe('surface credentials (EdDSA-JWT)', () => {
       label: 'speaker-1',
       now: 1_000_000,
     });
-    // No exp claim (voice-device opted out of the default ceiling).
-    await expect(
-      verifySurfaceCredential(jwt, { userPublicKey: kp.publicKey, now: 1_000_010 }),
-    ).rejects.toBeInstanceOf(CredentialMissingExpError);
-    // …but with expectAnyExp it verifies.
     const claims = await verifySurfaceCredential(jwt, {
       userPublicKey: kp.publicKey,
       now: 1_000_010,
-      expectAnyExp: true,
     });
-    expect(claims.exp).toBeUndefined();
+    expect(claims.exp).toBe(1_000_000 + DEVICE_CREDENTIAL_TTL_SECONDS);
   });
 
   it('rejects future-iat tokens beyond the 60s clock-skew tolerance', async () => {
@@ -206,15 +201,21 @@ describe('surface credentials (EdDSA-JWT)', () => {
     ).rejects.toBeInstanceOf(CredentialMissingExpError);
   });
 
-  it('a screen credential may omit exp and still verifies as an account credential', async () => {
+  it('a screen credential issued with no exp still verifies as an account credential', async () => {
     const kp = generateUserKeypair(() => new Uint8Array(32).fill(7));
-    const jwt = await mintSurfaceCredential({
-      userPrivateKey: kp.privateKey,
-      surfaceId: 'srf-screen',
-      surfaceKind: 'screen',
+    const key = await importJWK(
+      { kty: 'OKP', crv: 'Ed25519', d: kp.privateKey, x: kp.publicKey },
+      'EdDSA',
+    );
+    const jwt = await new SignJWT({
+      surface_id: 'srf-screen',
+      surface_kind: 'screen',
       label: 'kitchen tablet',
-      now: 1_000_000,
-    });
+    })
+      .setProtectedHeader({ alg: 'EdDSA' })
+      .setSubject(kp.publicKey)
+      .setIssuedAt(1_000_000)
+      .sign(key);
     const claims = await verifySurfaceCredential(jwt, {
       userPublicKey: kp.publicKey,
       now: 1_000_010,

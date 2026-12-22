@@ -558,7 +558,7 @@
 .composer-actions.is-compact .model-pill.as-crumb {
   padding: 0 6px;
 }
-.composer-actions.is-compact .permission-mode.has-icon ~ .permission-mode-caret,
+.composer-actions.is-compact .permission-mode.has-icon::after,
 .composer-actions.is-compact .model-pill.has-icon .model-pill-caret {
   display: none;
 }
@@ -572,7 +572,7 @@
 }
 /* Same box the model pill next to it draws — flat at rest, `appearance: none`
    so nothing native leaks through (no OS arrow, no reserved gutter), and a
-   custom caret standing in for it (`.permission-mode-caret`) so the two read
+   custom caret standing in for it (`.permission-mode::after`) so the two read
    as the same kind of control (spec/14 § Composer — Approval mode). */
 .permission-mode {
   appearance: none;
@@ -609,7 +609,7 @@
   flex: 0 0 auto;
 }
 .permission-mode.danger,
-.permission-mode.danger ~ .permission-mode-caret {
+.permission-mode.danger::after {
   color: var(--danger);
 }
 .permission-mode:hover:not(:disabled) {
@@ -620,10 +620,10 @@
   opacity: 0.6;
   cursor: default;
 }
-.permission-mode:hover:not(:disabled) ~ .permission-mode-caret {
+.permission-mode:hover:not(:disabled)::after {
   color: var(--ink-2);
 }
-.permission-mode:disabled ~ .permission-mode-caret {
+.permission-mode:disabled::after {
   opacity: 0.6;
 }
 /* Send sits at the far right of the actions row; the utility buttons (attach,
