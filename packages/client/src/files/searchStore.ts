@@ -13,6 +13,11 @@ export type SearchRequest = Pick<
   'hostId' | 'root' | 'kind' | 'query' | 'caseSensitive' | 'indexId'
 >;
 
+export type SearchEvent = Extract<
+  WireEvent,
+  { type: 'patch.host_search.result' | 'patch.host_search.done' }
+>;
+
 export type SearchKind = SearchRequest['kind'];
 
 interface Search {
@@ -36,7 +41,7 @@ interface SearchState {
   cancel(): void;
   /** End a name-search session so the host drops its file list. */
   closeNames(hostId: string, indexId: string): void;
-  ingest(event: WireEvent): void;
+  ingest(event: SearchEvent): void;
   _reset(): void;
 }
 
@@ -78,8 +83,6 @@ export const useSearchStore = create<SearchState>((set, get) => ({
     deliveryPlatform().send({ type: 'patch.host_search.close', hostId, indexId });
   },
   ingest(event) {
-    if (event.type !== 'patch.host_search.result' && event.type !== 'patch.host_search.done')
-      return;
     const kind = KINDS.find((k) => get()[k].searchId === event.searchId);
     if (kind === undefined) return;
     const current = get()[kind];

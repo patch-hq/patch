@@ -22,6 +22,7 @@ let sessions = 0;
 export function useFileSearch(hostId: string, root: string | null, query: string): FileSearch {
   const { names, content } = useSearchStore();
   const session = React.useRef(`names-${Date.now().toString(36)}-${sessions++}`);
+  const started = React.useRef(false);
   const text = query.trim();
   const active = root !== null && text !== '' && !text.startsWith('/') && !text.startsWith('~');
 
@@ -31,6 +32,7 @@ export function useFileSearch(hostId: string, root: string | null, query: string
       return;
     }
     const timer = setTimeout(() => {
+      started.current = true;
       const search = useSearchStore.getState();
       search.start({ hostId, root, kind: 'names', query: text, indexId: session.current });
       search.start({ hostId, root, kind: 'content', query: text });
@@ -41,6 +43,7 @@ export function useFileSearch(hostId: string, root: string | null, query: string
   React.useEffect(() => {
     const id = session.current;
     return () => {
+      if (!started.current) return;
       useSearchStore.getState().cancel();
       useSearchStore.getState().closeNames(hostId, id);
     };

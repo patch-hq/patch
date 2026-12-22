@@ -26,6 +26,16 @@ describe('baselines', () => {
     expect(useBaselineStore.getState().errors[key]).toBe('host offline');
     expect(useBaselineStore.getState().byFile[key]).toBeNull();
   });
+
+  it('holds an empty file as the empty text, and the text of a failure that is not an Error', async () => {
+    head.mockResolvedValueOnce({ path: '/p/a.md', hasBaseline: true });
+    await useBaselineStore.getState().load('h', '/p/a.md');
+    expect(useBaselineStore.getState().byFile[key]).toBe('');
+
+    head.mockRejectedValueOnce('gone');
+    await useBaselineStore.getState().load('h', '/p/a.md');
+    expect(useBaselineStore.getState().errors[key]).toBe('gone');
+  });
 });
 
 describe('nav', () => {

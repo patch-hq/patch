@@ -142,7 +142,7 @@ function Box({
               else if (e.key === 'ArrowUp') setAt((n) => Math.max(n - 1, 0));
             }}
           />
-          <span className="scope" data-testid="quick-open-scope">
+          <span className="tag" data-testid="quick-open-scope">
             <Server size={12} aria-hidden />
             {hostName}
           </span>

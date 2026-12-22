@@ -6,6 +6,9 @@
 //   <out>/node/node-v<pin>-<target>/bin/node   nodejs.org, checked against SHASUMS256.txt
 //   <out>/onnxruntime-node/                    the package installed by pnpm: package.json,
 //                                              dist/, and <target>/ = its napi-v6 prebuild
+//   <out>/ripgrep/<target>/                    @vscode/ripgrep-<target> from the npm registry, the
+//                                              package @vscode/ripgrep itself resolves rg from, at a
+//                                              pinned version checked against a pinned sha512
 //   <out>/models/silero_vad.onnx               snakers4/silero-vad at a pinned tag, checked
 //                                              against a pinned sha256
 //   <out>/models/smart_turn.onnx               pipecat-ai/smart-turn-v3 (v3.2, CPU) at a pinned
@@ -56,6 +59,23 @@ export const TARGETS = {
   'darwin-arm64': { platform: 'darwin', arch: 'arm64' },
   'linux-x64': { platform: 'linux', arch: 'x64' },
   'linux-arm64': { platform: 'linux', arch: 'arm64' },
+};
+
+/**
+ * The rg each host searches with. @vscode/ripgrep 1.18 keeps the binary in one npm package per
+ * platform, so it is fetched here for each target rather than taken from the machine that ran the
+ * install. `version` is the @vscode/ripgrep the host depends on.
+ */
+export const RIPGREP = {
+  version: '1.18.0',
+  integrity: {
+    'darwin-arm64':
+      'sha512-r3ktHSvbFycQNF6sl7sNDPocpsI7J+mEzh1IaZFkY0spm3k2Z9t8hPAeOK7+p0l6p6/swkQC14XWX01low+94Q==',
+    'linux-x64':
+      'sha512-mQ3bVrUpnD2vs7QT0vX90Lt0cnUq467uFtEktIdsJJmW296RoSULRGqWgzG1AKxyBpNDD6l4ZO4qKf6SgyC23Q==',
+    'linux-arm64':
+      'sha512-lQ/5zTG++U0E3IhVgS4EPTTn/U4okncaRMM5GOFfOYZywS4nuD31GhkHbNYlDk5CuDC68+hYJ0/eQeyCKJDA+g==',
+  },
 };
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -170,6 +190,30 @@ export async function fetchSmartTurn(out) {
   console.log('smart_turn.onnx: v3.2-cpu');
 }
 
+export async function fetchRipgrep(out, target) {
+  const dir = join(out, 'ripgrep', target);
+  const pkg = `ripgrep-${target}`;
+  const url = `https://registry.npmjs.org/@vscode/${pkg}/-/${pkg}-${RIPGREP.version}.tgz`;
+  const expected = RIPGREP.integrity[target];
+  if (!expected) throw new Error(`no pinned ripgrep for ${target}`);
+  const body = await download(url);
+  const actual = `sha512-${createHash('sha512').update(body).digest('base64')}`;
+  if (actual !== expected)
+    throw new Error(`${pkg}-${RIPGREP.version}.tgz does not match its pinned checksum`);
+  const work = mkdtempSync(join(tmpdir(), 'patch-vendor-'));
+  try {
+    writeFileSync(join(work, 'rg.tgz'), body);
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    execFileSync('tar', ['-xzf', join(work, 'rg.tgz'), '-C', dir, '--strip-components=1']);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+  if (!existsSync(join(dir, 'bin', 'rg')))
+    throw new Error(`${pkg} did not unpack a bin/rg to ${dir}`);
+  console.log(`ripgrep ${target}: ${RIPGREP.version}`);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const val = (n) => args.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3);
@@ -189,6 +233,7 @@ async function main() {
   mkdirSync(resolve(out), { recursive: true });
   for (const t of targets) await fetchNode(resolve(out), t);
   fetchOnnx(resolve(out), targets);
+  for (const t of targets) await fetchRipgrep(resolve(out), t);
   await fetchSilero(resolve(out));
   await fetchSmartTurn(resolve(out));
   console.log(`vendor ready: ${resolve(out)}`);

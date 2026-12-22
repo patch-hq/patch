@@ -21,7 +21,6 @@
 .fx-pal-in { display: flex; align-items: center; gap: 10px; padding: 14px var(--space-lg); border-bottom: 1px solid var(--line-soft); font-size: var(--text-md); color: var(--ink-3); }
 .fx-pal-in .q { color: var(--ink); }
 .fx-pal-in .sp { flex: 1; }
-.fx-pal-in .scope { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-min); padding: var(--space-xs) 10px; border-radius: var(--radius-pill); border: 1px solid var(--line); color: var(--ink-2); }
 .fx-pal-sec { padding: 10px var(--space-lg) var(--space-xs); font-size: var(--text-min); font-weight: 600; color: var(--ink-3); }
 .fx-pal-row { display: flex; align-items: center; gap: 10px; margin: 0 var(--space-sm); padding: 7px 10px; border-radius: var(--radius-md); font-size: var(--text-min); color: var(--ink); white-space: nowrap; }
 .fx-pal-row svg { color: var(--ink-3); flex: none; }

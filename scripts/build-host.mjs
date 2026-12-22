@@ -251,7 +251,8 @@ function vendorRoot() {
         `  node/node-v<version>-<target>/bin/node   (pinned Node, .nvmrc says ${NODE_VERSION})\n` +
         '  onnxruntime-node/{package.json,dist/,<platform>-<arch>/}\n' +
         '  models/silero_vad.onnx\n' +
-        '  models/smart_turn.onnx',
+        '  models/smart_turn.onnx\n' +
+        '  ripgrep/<target>/{package.json,bin/rg}',
     );
   }
   return requireDir(resolve(dir), 'PATCH_BUILD_VENDOR');
@@ -537,30 +538,24 @@ export function copyPlaywrightCore(outDir) {
 }
 
 /**
- * Copy @vscode/ripgrep and the target's prebuilt `rg` package into the
- * artifact's `node_modules`: the host's file search runs on that binary and
- * resolves it from beside the bundle. The platform packages are optional
- * dependencies of @vscode/ripgrep, so they are resolved from it.
+ * Put @vscode/ripgrep and the target's rg package, from the vendor directory,
+ * into the artifact's `node_modules`: the host's file search runs on that
+ * binary and @vscode/ripgrep resolves it from beside the bundle. The rg is the
+ * target's own, never the one the install machine downloaded for itself.
  */
-export function copyRipgrep(outDir, t) {
+export function copyRipgrep(vendor, outDir, t) {
   const require = createRequire(join(DAEMON, 'package.json'));
-  let pkgJson;
-  let platformJson;
-  try {
-    pkgJson = require.resolve('@vscode/ripgrep/package.json');
-    platformJson = createRequire(pkgJson).resolve(`@vscode/ripgrep-${t.platform}-${t.arch}/package.json`);
-  } catch (err) {
-    die(`@vscode/ripgrep for ${t.target} is not installed (run pnpm install): ${err.message}`);
+  const mainDir = dirname(dirname(require.resolve('@vscode/ripgrep')));
+  const installed = JSON.parse(readFileSync(join(mainDir, 'package.json'), 'utf8')).version;
+  const src = requireDir(join(vendor, 'ripgrep', t.target), `vendored ripgrep for ${t.target}`);
+  const vendored = JSON.parse(readFileSync(join(src, 'package.json'), 'utf8')).version;
+  if (vendored !== installed) {
+    die(`vendored ripgrep ${vendored} is not the @vscode/ripgrep ${installed} the host depends on`);
   }
+  if (!existsSync(join(src, 'bin', 'rg'))) die(`vendored ripgrep for ${t.target} has no bin/rg`);
   const dest = join(outDir, 'node_modules', '@vscode');
-  cpSync(dirname(pkgJson), join(dest, 'ripgrep'), { recursive: true, dereference: true });
-  cpSync(dirname(platformJson), join(dest, `ripgrep-${t.platform}-${t.arch}`), {
-    recursive: true,
-    dereference: true,
-  });
-  if (!existsSync(join(dest, `ripgrep-${t.platform}-${t.arch}`, 'bin', 'rg'))) {
-    die(`@vscode/ripgrep-${t.platform}-${t.arch} has no bin/rg`);
-  }
+  cpSync(mainDir, join(dest, 'ripgrep'), { recursive: true, dereference: true });
+  cpSync(src, join(dest, `ripgrep-${t.platform}-${t.arch}`), { recursive: true });
 }
 
 /**
@@ -744,7 +739,7 @@ async function buildTarget(t, ctx) {
   // on a host that has nothing installed but this artifact.
   copyAgentSdk(outDir);
   copyPlaywrightCore(outDir);
-  copyRipgrep(outDir, t);
+  copyRipgrep(vendor, outDir, t);
 
   // 5. the patch CLI itself. The artifact shipped the patch-cli SKILL — which
   // tells every chat on the host to run `patch chats list` and friends — but
