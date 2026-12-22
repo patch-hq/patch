@@ -771,6 +771,7 @@ Certificate setup and the failure modes around it are in `docs/desktop-packaging
 
 - The key to `secrets.json` is not in the data directory (Keychain on a Mac, a systemd credential in `<home>/keys/` on Linux; 01-server.md § Settings), so a backup of `data/` alone holds the secrets only in locked form. Restoring it on a machine without the key is not an error: the server states that the secrets cannot be read and the person signs in to their accounts again. There is no command to export the key. Back up `data/` as before; `keys/` is useless on another machine, because a credential only decrypts on the machine and user that made it.
 - `~/.patch-server/data` is the server's only stateful directory (`01-server.md` § Data folder), Patch's record of every chat included. Snapshot it off-host nightly (the reference deployment uses restic).
+- The server takes no backups of its own. Snapshots that an earlier release's built-in backups made stay where they are, in `backups/` under each account folder (or the folder set for them), until someone removes them; they hold readable chats.
 - Provider session files and project folders live on each host. Each host is backed up on its own; a server snapshot does not carry them, and a chat whose provider session is lost stays readable from the server's record.
 
 ## Website

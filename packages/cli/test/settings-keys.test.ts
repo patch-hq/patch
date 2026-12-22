@@ -35,7 +35,6 @@ const STRUCTURED = new Set<string>([
   'voiceTones',
   'voiceProfiles',
   'deviceDictation',
-  'backup',
   'harnessSkills',
   'voiceToolGroupsOff',
   'agentToolGroupsOff',

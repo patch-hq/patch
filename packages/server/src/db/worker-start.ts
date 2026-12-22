@@ -8,7 +8,7 @@ import { Worker, type ResourceLimits } from 'node:worker_threads';
 
 /** `name` is the worker's module, relative to this directory and without its extension. */
 export function startWorker(
-  name: 'writer-worker' | 'reader-worker' | 'backup-worker' | '../jobs/filter-worker',
+  name: 'writer-worker' | 'reader-worker' | '../jobs/filter-worker',
   config: object,
   resourceLimits?: ResourceLimits,
 ): Worker {
