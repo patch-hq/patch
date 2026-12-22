@@ -4,9 +4,11 @@ import { join } from 'node:path';
 import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WireEvent } from '@patch/wire';
-import { readableByHost } from '../src/host-protocol-19.js';
+import type { WebSocket } from 'ws';
+import { HostInbox } from '../src/host-inbox.js';
 import { needsRestrictingHost, withGrant } from '../src/jobs/outside-access.js';
 import { JobStore } from '../src/jobs/store.js';
+import { EPOCH, newLink } from './host-link-fixture.js';
 
 const fire: WireEvent = {
   type: 'chat.input',
@@ -24,10 +26,56 @@ describe('what a host is told', () => {
     expect(needsRestrictingHost(granted)).toBe(false);
     expect(withGrant(granted, false)).toEqual(fire);
   });
+});
 
-  it('keeps the new field from a host that would refuse it', () => {
-    expect(readableByHost(withGrant(fire, true), 20)).toEqual(fire);
-    expect(readableByHost(withGrant(fire, true), 21)).toHaveProperty('source.access', 'full');
+describe('what leaves for a host', () => {
+  /** A link to one host on `protocol`, and the inbox events it was handed. */
+  const linked = (protocol: number, granted: boolean) => {
+    const got: WireEvent[] = [];
+    const inbox = new HostInbox({ logger: pino({ level: 'silent' }) });
+    const link = newLink({ inbox });
+    link.setOutsideGrants(() => granted);
+    const socket = {
+      OPEN: 1,
+      readyState: 1,
+      send: (text: string) => got.push((JSON.parse(text) as { event: WireEvent }).event),
+      on: () => socket,
+      once: () => socket,
+      close: () => undefined,
+      terminate: () => undefined,
+      ping: () => undefined,
+    };
+    link.attach(socket as unknown as WebSocket, 'd1', { ...EPOCH, protocol });
+    got.length = 0;
+    return { link, got };
+  };
+
+  it('states the grant as it stands when the run is sent', () => {
+    const { link, got } = linked(21, true);
+    link.sendTo('d1', '_server', fire);
+    expect(got).toHaveLength(1);
+    expect(got[0]).toHaveProperty('source.access', 'full');
+    link.close();
+  });
+
+  it('sends a granted run to an older host without the field it would refuse', () => {
+    const { link, got } = linked(20, true);
+    link.sendTo('d1', '_server', fire);
+    expect(got).toEqual([fire]);
+    link.close();
+  });
+
+  it('never hands an older host a restricted run, and says so', async () => {
+    const { link, got } = linked(20, false);
+    const said: WireEvent[] = [];
+    link.onEvent((event) => void said.push(event));
+    link.sendTo('d1', '_server', fire);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(got).toEqual([{ type: 'chat.report_seen_request', chatId: 'withheld' }]);
+    expect(said).toContainEqual(
+      expect.objectContaining({ type: 'chat.error', chatId: 'c1', rejectedLocalId: 'l1' }),
+    );
+    link.close();
   });
 });
 

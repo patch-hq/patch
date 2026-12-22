@@ -2,7 +2,6 @@
 // instead of a real socket. Tests push synthetic host events with `emit` and
 // read what the server forwarded from `sent`.
 
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { isInboxEvent, type WireEvent } from '@patch/wire';
 import type { HostInbox } from '../../src/host-inbox.js';
 import {
@@ -71,12 +70,6 @@ export class InProcessHostLink implements HostLink {
     const ids = new Set(this.extraOnline);
     if (this.attachedHostId !== null) ids.add(this.attachedHostId);
     return [...ids];
-  }
-
-  /** The protocol every fake host speaks; a test of an older host sets it. */
-  hostProtocol: number = WIRE_PROTOCOL_VERSION;
-  protocolOf(_hostId: string): number {
-    return this.hostProtocol;
   }
 
   isOnline(hostId: string): boolean {

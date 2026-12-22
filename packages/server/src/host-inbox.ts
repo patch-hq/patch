@@ -134,6 +134,13 @@ export class HostInbox {
     });
   }
 
+  /** An owed entry the host must never be handed: `placeholder` takes its position, so numbering stays contiguous. */
+  withhold(hostId: string, entry: InboxEntry, placeholder: WireEvent): InboxEntry {
+    const held = { ...entry, event: placeholder };
+    this.log(hostId).replace(held);
+    return held;
+  }
+
   /** The host applied every position up to `through` of inbox `epoch`. */
   ack(hostId: string, epoch: string, through: number): void {
     const log = this.hosts.get(hostId);

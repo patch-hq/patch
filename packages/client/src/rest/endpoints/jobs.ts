@@ -145,7 +145,7 @@ export const jobsApi = {
           // error is the gate broken.
           | 'gate-held'
           | 'gate-error';
-        trigger: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'manual';
+        trigger?: 'cron' | 'recurrence' | 'follows' | 'webhook' | 'manual';
         error?: string;
         action?: {
           type: 'spawn' | 'message' | 'continue' | 'script';

@@ -8,7 +8,6 @@
 // on mount — tracks the chat and asks the server for its history; this test
 // proves the assistant message actually arrives at the attaching surface.
 
-import { WIRE_PROTOCOL_VERSION } from '@patch/wire';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -97,12 +96,6 @@ class WiredHostLink implements HostLink {
   onlineHostIds(): string[] {
     return ['d1'];
   }
-  /** The protocol every fake host speaks; a test of an older host sets it. */
-  hostProtocol: number = WIRE_PROTOCOL_VERSION;
-  protocolOf(_hostId: string): number {
-    return this.hostProtocol;
-  }
-
   isOnline(hostId: string): boolean {
     return hostId === 'd1';
   }

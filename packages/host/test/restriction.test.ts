@@ -8,7 +8,9 @@ import {
   requireRepoConfigKeptOut,
   restriction,
 } from '../src/chat/restriction.js';
-import { discoverClaudeMcpServers } from '../src/claudeConfigMcp.js';
+import pino from 'pino';
+import { ClaudeMcp } from '../src/claudeMcp/index.js';
+import { claudePaths } from '../src/claudeMcp/read.js';
 
 describe('restriction', () => {
   it('takes bypass down to auto and leaves stricter modes', () => {
@@ -81,7 +83,16 @@ describe('a folder kept out', () => {
       'home/.claude.json',
       JSON.stringify({ projects: { [repo]: { enabledMcpjsonServers: ['planted'] } } }),
     );
-    expect(discoverClaudeMcpServers(repo, join(dir, 'home'))).toHaveLength(1);
-    expect(discoverClaudeMcpServers(repo, join(dir, 'home'), false)).toEqual([]);
+    const mcp = new ClaudeMcp({
+      paths: claudePaths({}, join(dir, 'home')),
+      logger: pino({ level: 'silent' }),
+      off: () => [],
+      setOff: () => undefined,
+      patchNames: () => new Set(),
+      readings: () => ({}),
+      announce: () => undefined,
+    });
+    expect(mcp.activeFor(repo)).toHaveLength(1);
+    expect(mcp.activeFor(repo, { repo: false })).toEqual([]);
   });
 });

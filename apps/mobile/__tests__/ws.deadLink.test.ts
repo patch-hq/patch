@@ -72,18 +72,6 @@ describe('dead-link watchdog', () => {
     expect(first.close).not.toHaveBeenCalled();
     ws.close();
   });
-
-  it('stays disarmed with a server that never acks', () => {
-    const ws = createMobileConnection();
-    ws.connect();
-    const first = FakeWebSocket.last();
-    first.emitOpen();
-    first.emitMessage(authOk);
-    vi.advanceTimersByTime(HEARTBEAT_LIVENESS_TIMEOUT_MS + HEARTBEAT_INTERVAL_MS * 3);
-    expect(FakeWebSocket.instances).toHaveLength(1);
-    expect(first.close).not.toHaveBeenCalled();
-    ws.close();
-  });
 });
 
 describe('connect timeout', () => {

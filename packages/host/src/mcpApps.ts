@@ -12,7 +12,7 @@
 //
 // Which servers exist for a chat is the same answer the agent gets: the host's
 // enabled Settings → MCP list, then whatever Claude Code's own config names for
-// the chat's folder (`claudeConfigMcp.ts`). One connection per server is kept
+// the chat's folder (`claudeMcp/`). One connection per server is kept
 // for the host's life and dropped when its process exits.
 //
 // NO FALLBACK: a missing server, tool or template is an error the surface shows,

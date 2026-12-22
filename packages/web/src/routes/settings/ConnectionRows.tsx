@@ -10,6 +10,7 @@ import {
   type Reachability,
   type ServerProbe,
   useLinkDown,
+  usePresenceStore,
 } from '@patch/client';
 import { getActiveWs } from '../../api/ws.js';
 import { BUILD_INFO } from '../../lib/buildInfo.js';
@@ -57,12 +58,13 @@ export function ConnectionRows(): JSX.Element {
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const restart = useRestartLocalHost();
 
+  const hasInternet = usePresenceStore((s) => s.hasInternet);
   const check = useCallback(() => {
-    void diagnoseReachability({ hasInternet: () => navigator.onLine, probeServer }).then((r) => {
+    void diagnoseReachability({ hasInternet: () => hasInternet, probeServer }).then((r) => {
       setReach(r);
       setCheckedAt(Date.now());
     });
-  }, []);
+  }, [hasInternet]);
   const linkDown = useLinkDown();
   useEffect(check, [check, linkDown]);
 
