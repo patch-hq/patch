@@ -29,7 +29,7 @@ import {
 } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
 import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js';
-import type { McpServerConfig } from '@patch/wire';
+import { McpServerConfig } from '@patch/wire';
 
 /**
  * The `instructions` each server gave Patch's own connection to it, by server name. `null`: it
@@ -51,24 +51,52 @@ export function forgetMcpInstructions(name?: string): void {
 
 /** Which servers the account has a token or sign-in for, and a mark that changes with it. */
 let held = new Map<string, { rev: string; token: boolean }>();
-let fetchCredential: ((url: string) => Promise<string>) | undefined;
+let fetchCredential: ((urlDigest: string) => Promise<string>) | undefined;
+let fetchServer: ((name: string) => Promise<string>) | undefined;
+
+const digest = (url: string): string => createHash('sha256').update(url).digest('hex');
 
 /** What the server says it holds for MCP servers, and how to ask for one. */
 export function setMcpCredentials(
-  next: readonly { url: string; rev: string; token: boolean }[],
-  fetch: (url: string) => Promise<string>,
+  next: readonly { urlDigest: string; rev: string; token: boolean }[],
+  fetch: (urlDigest: string) => Promise<string>,
 ): void {
-  held = new Map(next.map(({ url, rev, token }) => [url, { rev, token }]));
+  held = new Map(next.map(({ urlDigest, rev, token }) => [urlDigest, { rev, token }]));
   fetchCredential = fetch;
+}
+
+/** How to ask for a whole definition of one of the account's servers. */
+export function setMcpServerSource(fetch: (name: string) => Promise<string>): void {
+  fetchServer = fetch;
+}
+
+/** Whether this is a server's stand-in (`held.ts` on the server): no command, environment or address of its own. */
+function isStandIn(spec: { command: string } | { url: string }): boolean {
+  return 'command' in spec
+    ? spec.command.startsWith('held:')
+    : spec.url.startsWith('https://held.invalid/');
+}
+
+/**
+ * The definition to run or reach: asked of the server for one of the account's
+ * servers, which this host only holds a stand-in for, and as given for any other.
+ */
+export async function resolveMcpSpec<S extends { name: string }>(
+  spec: S & ({ command: string } | { url: string }),
+): Promise<S> {
+  if (!isStandIn(spec)) return spec;
+  if (!fetchServer) throw new Error(`MCP server "${spec.name}": no server to ask for it`);
+  const real = McpServerConfig.parse(JSON.parse(await fetchServer(spec.name)));
+  return real as unknown as S;
 }
 
 /** The headers an HTTP server is sent, with its account token or sign-in asked for now. */
 export async function mcpHttpHeaders(
   spec: Extract<McpServerConfig, { url: string }>,
 ): Promise<Record<string, string>> {
-  if (!held.has(spec.url) || !fetchCredential) return {};
+  if (!held.has(digest(spec.url)) || !fetchCredential) return {};
   try {
-    return { Authorization: `Bearer ${await fetchCredential(spec.url)}` };
+    return { Authorization: `Bearer ${await fetchCredential(digest(spec.url))}` };
   } catch (err) {
     throw new McpCredentialError(
       `MCP server "${spec.name}": ${(err as Error).message}`,
@@ -79,14 +107,14 @@ export async function mcpHttpHeaders(
 
 /** Whether Patch holds a token or a sign-in for this address. */
 export function mcpCredentialHeld(url: string): boolean {
-  return held.has(url);
+  return held.has(digest(url));
 }
 
 /** Identifies one connection: the same key is the same server, so one client serves it. */
 export function mcpConnectionKey(spec: McpServerConfig): string {
   return 'url' in spec
     ? // A changed token, or a renewed sign-in, is a new connection.
-      JSON.stringify([spec.name, spec.url, held.get(spec.url)?.rev ?? null])
+      JSON.stringify([spec.name, spec.url, held.get(digest(spec.url))?.rev ?? null])
     : JSON.stringify([spec.name, spec.command, spec.args, spec.env]);
 }
 
@@ -166,7 +194,7 @@ export class McpCredentialError extends TurnFailedError {
 }
 
 function rejectionOf(spec: Extract<McpServerConfig, { url: string }>): McpCredentialError {
-  const tokened = held.get(spec.url)?.token === true;
+  const tokened = held.get(digest(spec.url))?.token === true;
   return new McpCredentialError(
     `MCP server "${spec.name}" refused its credentials and is not being retried; ${tokened ? 'give it a new token' : 'sign in to it again'} (Settings → MCP)`,
     tokened
@@ -180,9 +208,10 @@ export class McpNeedsAuthError extends Error {}
 
 /** A connected client; `onToolsChanged` fires when the server says its tool list changed. */
 export async function connectMcpClient(
-  spec: McpServerConfig,
+  asked: McpServerConfig,
   opts: { timeoutMs: number; onToolsChanged?: () => void },
 ): Promise<Client> {
+  const spec = await resolveMcpSpec(asked);
   const key = mcpConnectionKey(spec);
   const rejectionKey = JSON.stringify([spec.name, 'url' in spec ? spec.url : null]);
   if ('url' in spec && rejections.get(rejectionKey) === fingerprint(key)) throw rejectionOf(spec);

@@ -248,6 +248,10 @@ While the server is unreachable, running processes carry on with what they hold,
 
 The first snapshot a protocol 21 host applies removes what earlier versions stored: access tokens in `claude-oauth.json`, and Codex's `auth.json` and keyring entries. A login the person made themselves (`existing`) is not touched. The server records each host that has spoken protocol 21 and never sends it values again, whatever it later claims.
 
+**MCP servers.** One of the account's server definitions can carry a secret in its command, arguments, environment or address, so a protocol 21 host is sent a stand-in for each (name and switches, with a mark that changes when the definition or its credential does) and asks for the definition by name (`mcpServer`) as it starts or reaches the server. Credentials for an address are named by the address's SHA-256, never the address. The host's shared pool (`shared-mcp.json`) writes down stand-ins only, and drops what earlier versions wrote.
+
+**Open: the shared Claude Code settings.** `claudeSettingsJson` is still sent whole to every host and written into its `~/.claude/settings.json`, so anything a person puts in its `env`, `apiKeyHelper` or hooks is stored on every host. Claude Code reads that file itself, including when run by hand there, so it cannot be held back and handed over per turn without changing what the setting does.
+
 **What this does not stop.** An agent runs with the host user's authority (§ The authority of a turn). It can read the credential its own turn runs on, and a process that takes the host key can ask the server for any connected account, one at a time. The server does not restrict which accounts a host may run. What is closed is that no host stores the accounts or is sent them unasked.
 
 **Older hosts.** A host below protocol 21 has no way to ask, so it is still sent every credential in `secrets` (never a refresh token) and stores them as before. This ends when `MIN_HOST_PROTOCOL` is raised to 21.

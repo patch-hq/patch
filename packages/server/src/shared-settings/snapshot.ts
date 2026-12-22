@@ -1,5 +1,5 @@
 import { hostSecrets } from '../provider-refresh.js';
-import { heldCredentials } from './held.js';
+import { heldCredentials, heldMcpServers } from './held.js';
 import {
   EMPTY_SHARED_SECRETS,
   PROVIDER_KEY_MIN_LENGTH,
@@ -276,7 +276,15 @@ export class Snapshots {
         : {}),
     };
     if (this.store.heldHosts.has(hostId))
-      return { ...header, secrets: EMPTY_SHARED_SECRETS, held: heldCredentials(forHost) };
+      return {
+        ...header,
+        settings: {
+          ...header.settings,
+          harnessMcpServers: heldMcpServers(header.settings.harnessMcpServers, sharedSecrets),
+        },
+        secrets: EMPTY_SHARED_SECRETS,
+        held: heldCredentials(forHost),
+      };
     // A host below protocol 21 has no way to ask for one credential, so it is
     // still sent them all. This goes when MIN_HOST_PROTOCOL reaches 21.
     return {

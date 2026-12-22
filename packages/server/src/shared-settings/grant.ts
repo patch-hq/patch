@@ -8,6 +8,7 @@
 
 import type { CredentialRequestEvent, CredentialResponseEvent } from '@patch/wire';
 import { refreshOpenAI, tokenExpiry, validAuthJson } from '../provider-refresh.js';
+import { urlDigest } from './held.js';
 import { type SettingsStore } from './store.js';
 
 /** How often a host saying a token was refused makes the server renew it. */
@@ -84,11 +85,18 @@ export class Grants {
         if (!value) throw missing();
         return { value };
       }
+      case 'mcpServer': {
+        const server = this.store.current().harnessMcpServers.find((s) => s.name === request.id);
+        if (!server) throw missing();
+        return { value: JSON.stringify(server) };
+      }
       case 'mcp': {
-        const token = secrets.mcpTokens?.[request.id];
-        if (token !== undefined) return { value: token };
+        const named = (url: string) => urlDigest(url) === request.id;
+        const tokened = Object.keys(secrets.mcpTokens ?? {}).find(named);
+        if (tokened !== undefined) return { value: secrets.mcpTokens![tokened]! };
         await this.renewMcp();
-        const signIn = this.store.secrets.mcpOAuth?.[request.id];
+        const url = Object.keys(this.store.secrets.mcpOAuth ?? {}).find(named);
+        const signIn = url === undefined ? undefined : this.store.secrets.mcpOAuth![url];
         if (!signIn) throw missing();
         if (signIn.expiresAt !== undefined && signIn.expiresAt <= Date.now())
           throw new Refused('The sign-in has expired and could not be renewed; sign in again');

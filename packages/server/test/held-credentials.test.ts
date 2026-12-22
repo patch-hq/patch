@@ -105,6 +105,37 @@ describe('what a protocol 21 host is sent', () => {
   });
 });
 
+describe('the account’s MCP servers', () => {
+  const servers = [
+    {
+      name: 'files',
+      enabled: true,
+      voice: false,
+      voiceOff: [],
+      command: 'run-files',
+      args: ['--key', 'secret-in-args'],
+      env: { TOKEN: 'secret-in-env' },
+    },
+    {
+      name: 'home',
+      enabled: true,
+      voice: false,
+      voiceOff: [],
+      url: 'https://ha.example.com/mcp/secret-in-url',
+    },
+  ];
+
+  it('reach a protocol 21 host as stand-ins, and whole only when asked for by name', async () => {
+    service.update({ harnessMcpServers: servers });
+    service.setMcpToken('https://ha.example.com/mcp/secret-in-url', 'secret-token');
+    service.hostOnline('d1');
+    const snapshot = JSON.stringify(lastSnapshot());
+    expect(snapshot).not.toMatch(/secret-|run-files|ha\.example\.com/);
+    const reply = await ask({ kind: 'mcpServer', id: 'files' });
+    expect(JSON.parse(reply.value!)).toEqual(servers[0]);
+  });
+});
+
 describe('asking for one credential', () => {
   it('hands over the one asked for', async () => {
     expect((await ask({})).value).toBe(GROQ);

@@ -9,7 +9,7 @@ import { type ProviderAdapters } from './providerAdapters.js';
 import { AcpRegistry } from './acpRegistry.js';
 import { AcpAccounts } from './acpAccounts.js';
 import { CodexAccounts } from './codexAccounts.js';
-import { setMcpCredentials } from './mcpClient.js';
+import { setMcpCredentials, setMcpServerSource } from './mcpClient.js';
 import type { CredentialBroker } from './credentialBroker.js';
 import { ModelEndpointRegistry } from './modelEndpoints.js';
 import { join } from 'node:path';
@@ -208,9 +208,12 @@ export function createSnapshotHost(d: SnapshotHostDeps) {
       endpointKeys = Object.fromEntries((held.endpointKeys ?? []).map((k) => [k.id, k.rev]));
     });
     await part('MCP sign-ins', () => {
+      setMcpServerSource(
+        async (name) => (await d.broker.get('mcpServer', name, { purpose: 'mcp server' })).value,
+      );
       setMcpCredentials(
         held.mcp ?? [],
-        async (url) => (await d.broker.get('mcp', url, { purpose: 'mcp server' })).value,
+        async (id) => (await d.broker.get('mcp', id, { purpose: 'mcp server' })).value,
       );
       // Servers are first read once their credentials are known, and again whenever those change.
       const now = JSON.stringify(held.mcp ?? []);

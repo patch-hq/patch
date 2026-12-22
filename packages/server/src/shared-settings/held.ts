@@ -2,11 +2,42 @@
 // exist, never a value (spec/10 § Credentials on a host).
 
 import { createHash } from 'node:crypto';
-import { isAnthropicApiKey, type HeldCredentials, type SharedSecrets } from '@patch/wire';
+import {
+  isAnthropicApiKey,
+  type HeldCredentials,
+  type McpServerConfig,
+  type SharedSecrets,
+} from '@patch/wire';
 
 /** Changes when the secret does, and says nothing about it: the secrets are long random strings. */
 function rev(value: string): string {
   return createHash('sha256').update(value).digest('hex').slice(0, 16);
+}
+
+/** How a host names a server's address when asking for its credential: an address can hold one. */
+export function urlDigest(url: string): string {
+  return createHash('sha256').update(url).digest('hex');
+}
+
+/**
+ * The MCP list as a host on protocol 21 is sent it. A definition's command,
+ * arguments, environment and address can all carry secrets, so each is replaced
+ * by a mark that changes when the definition or its credential does; the host
+ * asks for the real one by name (`mcpServer`) as it uses it.
+ */
+export function heldMcpServers(
+  servers: readonly McpServerConfig[],
+  secrets: SharedSecrets,
+): McpServerConfig[] {
+  return servers.map((s) => {
+    const { name, enabled, voice, voiceOff } = s;
+    const shared = { name, enabled, voice, voiceOff };
+    if ('command' in s) {
+      return { ...shared, command: `held:${rev(JSON.stringify(s))}`, args: [], env: {} };
+    }
+    const credential = secrets.mcpTokens?.[s.url] ?? secrets.mcpOAuth?.[s.url]?.accessToken;
+    return { ...shared, url: `https://held.invalid/${rev(JSON.stringify([s, credential]))}` };
+  });
 }
 
 export function heldCredentials(secrets: SharedSecrets): HeldCredentials {
@@ -60,7 +91,9 @@ export function heldCredentials(secrets: SharedSecrets): HeldCredentials {
           })),
         }
       : {}),
-    ...(mcp.size > 0 ? { mcp: [...mcp].map(([url, c]) => ({ url, ...c })) } : {}),
+    ...(mcp.size > 0
+      ? { mcp: [...mcp].map(([url, c]) => ({ urlDigest: urlDigest(url), ...c })) }
+      : {}),
   };
 }
 

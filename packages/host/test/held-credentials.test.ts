@@ -2,7 +2,7 @@
 // snapshot from a server that holds them replaces a stored token, a token is asked
 // for as it is used, and an ask made while offline waits for the server.
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import pino from 'pino';
@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAccountState } from '../src/accounts/accountState.js';
 import { ClaudeAccounts } from '../src/accounts/claudeAccounts.js';
 import { CredentialBroker } from '../src/credentialBroker.js';
+import { SharedMcpPool } from '../src/sharedMcp.js';
 
 const silent = pino({ level: 'silent' });
 let home: string;
@@ -88,5 +89,28 @@ describe('Claude accounts the server holds', () => {
       b.answer({ type: 'credential.response', requestId: r.requestId, value: 'fresh' });
     expect(await resolved).toEqual({ ok: true, accessToken: 'fresh' });
     expect(readFileSync(storePath, 'utf8')).not.toContain('fresh');
+  });
+});
+
+describe('the account’s MCP servers on a host', () => {
+  it('drops what an earlier version wrote to the shared pool’s state file', async () => {
+    const stateFile = join(home, 'shared-mcp.json');
+    writeFileSync(
+      stateFile,
+      JSON.stringify({
+        port: 0,
+        token: 't',
+        servers: {
+          a: {
+            spec: { name: 'x', command: 'c', args: [], env: { K: 'stored-secret' } },
+            cwd: null,
+          },
+        },
+      }),
+    );
+    const pool = new SharedMcpPool({ stateFile });
+    await pool.listen();
+    expect(readFileSync(stateFile, 'utf8')).not.toContain('stored-secret');
+    await pool.close();
   });
 });

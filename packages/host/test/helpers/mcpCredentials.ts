@@ -3,20 +3,28 @@
 // pasted token wins over a sign-in, and an expired sign-in is refused, as the
 // server's grant does.
 
+import { createHash } from 'node:crypto';
 import type { McpOAuthCredential } from '@patch/wire';
 import { setMcpCredentials } from '../../src/mcpClient.js';
 
 let tokens: Record<string, string> = {};
 let signIns: Record<string, McpOAuthCredential> = {};
 
+const digest = (url: string): string => createHash('sha256').update(url).digest('hex');
+
 function share(): void {
   const urls = [...new Set([...Object.keys(tokens), ...Object.keys(signIns)])];
   setMcpCredentials(
     urls.map((url) => {
       const token = tokens[url];
-      return { url, rev: token ?? signIns[url]!.accessToken, token: token !== undefined };
+      return {
+        urlDigest: digest(url),
+        rev: token ?? signIns[url]!.accessToken,
+        token: token !== undefined,
+      };
     }),
-    async (url) => {
+    async (id) => {
+      const url = urls.find((u) => digest(u) === id)!;
       const token = tokens[url];
       if (token !== undefined) return token;
       const signIn = signIns[url]!;

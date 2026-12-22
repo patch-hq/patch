@@ -4014,7 +4014,9 @@ export const HeldCredentials = z
     endpointKeys: z.array(z.object({ id: z.string().min(1), rev: z.string() }).strict()).optional(),
     /** MCP servers with a saved token or sign-in, by URL. */
     mcp: z
-      .array(z.object({ url: z.string().url(), rev: z.string(), token: z.boolean() }).strict())
+      .array(
+        z.object({ urlDigest: z.string().min(1), rev: z.string(), token: z.boolean() }).strict(),
+      )
       .optional(),
   })
   .strict();
@@ -4027,6 +4029,8 @@ export const CredentialKind = z.enum([
   'providerKey',
   'endpointKey',
   'mcp',
+  /** A whole MCP server definition (command, arguments, environment, address), by name. */
+  'mcpServer',
 ]);
 export type CredentialKind = z.infer<typeof CredentialKind>;
 
