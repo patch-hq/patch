@@ -370,8 +370,14 @@ describe('dispatcher characterisation', () => {
         get: (id: string) => byId.get(id),
         list: () => [...byId.values()],
         expireOneOff: () => null,
+        disable: () => {
+          throw new Error('not used');
+        },
         onChange: () => () => undefined,
-      } as unknown as Pick<JobsInterface, 'get' | 'list' | 'expireOneOff' | 'onChange'> & {
+      } as unknown as Pick<
+        JobsInterface,
+        'get' | 'list' | 'expireOneOff' | 'onChange' | 'disable'
+      > & {
         byId: Map<string, Job>;
       };
     };
@@ -470,6 +476,9 @@ describe('dispatcher characterisation', () => {
           list: () => [],
           get: () => null,
           expireOneOff: () => null,
+          disable: () => {
+            throw new Error('not used');
+          },
           onChange: (l) => ((change = l), () => undefined),
         },
       });
@@ -609,6 +618,24 @@ describe('dispatcher characterisation', () => {
     });
   });
 
+  describe('a host that goes away before answering', () => {
+    const errors = (): string[] => rig.trace.filter((t) => t.includes('"status":"dispatch-error"'));
+
+    it('is not given up on: the no-answer window waits for the host and starts again when it is back', async () => {
+      open();
+      rig.link.addOnlineHost('d2');
+      await rig.fire(job({ action: { type: 'spawn', hostId: 'd2', folder: '/w', prompt: 'p' } }));
+      rig.link.dropOnlineHost('d2');
+      await rig.advance(5 * MINUTE);
+      expect(errors()).toEqual([]);
+      rig.link.addOnlineHost('d2');
+      await rig.advance(10_000);
+      expect(errors()).toEqual([]);
+      await rig.advance(20_000);
+      expect(errors()).toHaveLength(1);
+    });
+  });
+
   describe('restarts', () => {
     it('a queued fire and a held slot survive, and a finished chat releases the queue', async () => {
       open();
@@ -678,6 +705,9 @@ describe('dispatcher characterisation', () => {
           list: () => [owner],
           get: (id) => (id === owner.id ? owner : null),
           expireOneOff: () => null,
+          disable: () => {
+            throw new Error('not used');
+          },
           onChange: () => () => undefined,
         },
       });
@@ -708,7 +738,10 @@ describe('dispatcher characterisation', () => {
         },
       };
       open({
-        jobs: jobs as unknown as Pick<JobsInterface, 'get' | 'list' | 'expireOneOff' | 'onChange'>,
+        jobs: jobs as unknown as Pick<
+          JobsInterface,
+          'get' | 'list' | 'expireOneOff' | 'onChange' | 'disable'
+        >,
       });
       const a = await rig.fire(lead);
       await rig.emit(refused(chatOf(a)));
@@ -727,6 +760,9 @@ function ownersOf(owners: () => string[]): NonNullable<DispatcherOptions['jobs']
     list,
     get: (id) => list().find((j) => j.id === id) ?? null,
     expireOneOff: () => null,
+    disable: () => {
+      throw new Error('not used');
+    },
     onChange: () => () => undefined,
   };
 }

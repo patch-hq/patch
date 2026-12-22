@@ -29,7 +29,7 @@ export interface OutcomesOptions {
   logs: JobLogs;
   logger: Logger;
   nowMs: () => number;
-  jobs: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list' | 'onChange'> | undefined;
+  jobs: Pick<JobsInterface, 'expireOneOff' | 'get' | 'list' | 'onChange' | 'disable'> | undefined;
   dispatch: (job: Job, payload: unknown, trigger: RunTrigger) => Promise<unknown>;
   /** The fires holding a slot on this chat. */
   slotFires: (chatId: string) => LiveFire[];

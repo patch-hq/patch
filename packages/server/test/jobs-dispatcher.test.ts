@@ -1043,6 +1043,9 @@ describe('JobDispatcher', () => {
           list: () => jobs,
           get: (id) => jobs.find((j) => j.id === id) ?? null,
           expireOneOff: () => null,
+          disable: () => {
+            throw new Error('not used');
+          },
           onChange: () => () => undefined,
         },
       });
@@ -1564,6 +1567,9 @@ describe('JobDispatcher — followers', () => {
         list,
         get: (id) => stored.get(id) ?? null,
         expireOneOff: () => null,
+        disable: () => {
+          throw new Error('not used');
+        },
         onChange: (l) => (listeners.push(l), () => undefined),
       },
     });
