@@ -43,7 +43,7 @@ export interface JudgeFacts {
   ranOn: string | undefined;
   stopStated: boolean;
   historyFailure: Error | undefined;
-  availability: Pick<Availability, 'noteRefusal' | 'reachability'>;
+  availability: Pick<Availability, 'noteRefusal' | 'noteSignedOut' | 'reachability'>;
   /** Q1 asked again for this turn. */
   ask(): Promise<RunAnswer>;
   /** The answer the attempt started on. */
@@ -97,7 +97,11 @@ export async function judge(err: unknown, f: JudgeFacts): Promise<Verdict> {
   }
   if (traits.credentialRejection?.matches(message)) {
     const said = f.rejected(message);
-    return { kind: 'ends', code: said.code, message: said.message, idle: true };
+    // With no account to hand it to there is nothing to wait on: the person is told and the chat stays idle.
+    if (f.ranOn === undefined)
+      return { kind: 'ends', code: said.code, message: said.message, idle: true };
+    f.availability.noteSignedOut(f.ranOn, said.message);
+    return handedOff();
   }
   if (err instanceof PermissionModeDowngradedError) return ends('permission_mode_downgraded');
   if (traits.sessionLost(err)) {
