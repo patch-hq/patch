@@ -143,6 +143,7 @@ describe('change kinds send an absolute value or a device-chosen id', () => {
     expect(pendingChatRow(spawn).name).toBeNull();
     expect(pendingChatRow(spawn).model).toBeNull();
     expect(pendingChatRow({ ...spawn, model: 'm1' }).model).toBe('m1');
+    expect(pendingChatRow({ ...spawn, permissionMode: 'plan' }).permissionMode).toBe('plan');
   });
 });
 
