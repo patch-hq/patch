@@ -373,4 +373,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 .tm-back { position: absolute; top: 4.4vmin; left: 4.4vmin; }
 .cd { grid-template-columns: minmax(0px, 1fr); }
 .pg:not(.full, .carded) { bottom: 4.4vmin; }
-.pg.beside:not(.full) { right: 9vmin; }
+.pg.beside:not(.full) { right: 9vmin; }.cd .hd .btn.tint{flex:none}
+@media (orientation:portrait){.cd .hd .chip{display:none}}
