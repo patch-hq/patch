@@ -57,10 +57,10 @@ export function ListOptionsMenu(): JSX.Element {
     <MenuButton
       testId="list-options-menu"
       className="sidebar-view-menu list-options-menu"
-      triggerClassName="sidebar-view-trigger"
-      triggerTestId="list-options-trigger"
+      triggerProps={{ className: 'sidebar-view-trigger', 'data-testid': 'list-options-trigger' }}
       popup="menu"
-      popupClassName="menu sidebar-view-popup"
+      align="end"
+      popupClassName="sidebar-view-popup"
       trigger={
         <>
           <span className="sidebar-view-trigger-label">
