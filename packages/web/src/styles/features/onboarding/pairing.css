@@ -49,20 +49,7 @@
   gap: var(--space-sm);
 }
 .si-x {
-  flex: none;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: none;
-  color: var(--ink-3);
-  cursor: pointer;
-}
-.si-x:hover {
-  background: var(--bg-elevated);
-  color: var(--ink);
+  --icon-btn-size: 32px;
 }
 .si-rows {
   display: flex;
