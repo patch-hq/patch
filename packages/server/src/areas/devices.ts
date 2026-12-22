@@ -136,7 +136,7 @@ export function buildDevicesArea(
     },
     onRing: (t) => void ringPhones(t),
   });
-  registerTimerRoutes(app, { registry, timers });
+  registerTimerRoutes(app, { timers });
 
   const screens = new ScreenService({
     logger: log.child({ component: 'screens' }),

@@ -24,7 +24,9 @@ import type { WireEvent } from '@patch/wire';
 import type { Registry } from './registry.js';
 import type { HostLink } from './host-link.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
-import { authed, type AuthedCaller } from './http/authed.js';
+import { replyForbidden } from './caller/authority.js';
+import { namesAnotherHost, senderOf } from './caller/caller.js';
+import { authed, called, type AuthedCaller } from './http/authed.js';
 import { HOST_LOG_DEFAULT_LINES, readHostLog } from './host-log.js';
 
 export interface HostFilesRoutesDeps {
@@ -278,9 +280,9 @@ export function registerHostFilesRoutes(
 
   app.get(
     '/api/hosts/:hostId/log',
-    authed<{ Params: { hostId: string }; Querystring: { lines?: string } }>(
-      deps.registry,
-      async (req, reply, auth) => {
+    called<{ Params: { hostId: string }; Querystring: { lines?: string } }>(
+      async (req, reply, caller) => {
+        if (namesAnotherHost(caller, req.params.hostId)) return replyForbidden(req, reply);
         const lines =
           req.query?.lines === undefined ? HOST_LOG_DEFAULT_LINES : Number(req.query.lines);
         if (!Number.isInteger(lines) || lines < 1) {
@@ -292,7 +294,7 @@ export function registerHostFilesRoutes(
           { registry: deps.registry, hostLink: deps.hostLink, hostFiles: { request } },
           req.params.hostId,
           lines,
-          auth.surfaceId,
+          senderOf(caller),
         );
         if (out.ok) return reply.code(200).send(out.result);
         const status =

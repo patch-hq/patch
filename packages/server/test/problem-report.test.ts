@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import pino from 'pino';
 import type { WireEvent } from '@patch/wire';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
+import { registerCallerAuthority } from '../src/caller/authority.js';
 import { Registry } from '../src/registry.js';
 import { PresenceTracker } from '../src/presence.js';
 import { registerDeviceLogRoutes } from '../src/device-log-routes.js';
@@ -168,6 +169,7 @@ async function setup(opts: { developerLogging: boolean; hostOnline?: boolean }) 
   presence.online(accountId, 'chrome', 'web', NOW, { version: '1.1.10' });
   const sent: { surfaceId: string; event: WireEvent }[] = [];
   const app = Fastify();
+  registerCallerAuthority(app, registry);
   const deviceLogs = registerDeviceLogRoutes(app, {
     logger: pino({ level: 'silent' }),
     registry,

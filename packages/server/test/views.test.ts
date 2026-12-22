@@ -12,7 +12,7 @@ import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
 import { applyPatch } from '../src/views/jsonpatch.js';
-import { isRelayablePath } from '../src/api-rpc-bridge.js';
+import { ROUTES } from '../src/caller/routes.js';
 
 const DOC = {
   heading: 'Which names?',
@@ -79,8 +79,9 @@ describe('views', () => {
     return { built, hostLink, headers, agent, json, setViews };
   }
 
-  it('relays the agent path through the host API bridge', () => {
-    expect(isRelayablePath('/api/views/agent')).toBe(true);
+  it('opens the agent route to a host, and no other view route', () => {
+    expect(ROUTES['POST /api/views/agent']).toContain('host');
+    expect(ROUTES['GET /api/views']).not.toContain('host');
   });
 
   it('refuses unauthenticated calls', async () => {

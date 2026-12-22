@@ -13,8 +13,6 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { verifySurfaceCredential } from '@patch/auth';
-import type { Registry } from './registry.js';
 
 const VIEW_TTL_MS = 7 * 24 * 3600 * 1000;
 const TOKEN_RE = /^[0-9a-f]{64}$/;
@@ -44,13 +42,12 @@ export function artifactPath(chatId: string, artifactId: string): string {
 export interface ArtifactLinks {
   /** The in-app link handed back at publish. */
   appUrl(chatId: string, artifactId: string): string;
-  hasBearer(req: FastifyRequest): Promise<boolean | 'invalid'>;
-  /** Bearer, in-app link, unexpired view link, or the current share link. */
+  /** A signed-in caller, in-app link, unexpired view link, or the current share link. */
   authorised(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,
     artifactId: string,
-  ): Promise<boolean>;
+  ): boolean;
   /** `POST .../view` and `GET`/`PUT`/`DELETE .../share`. */
   registerRoutes(
     app: FastifyInstance,
@@ -58,7 +55,7 @@ export interface ArtifactLinks {
   ): void;
 }
 
-export function createArtifactLinks(artifactsDir: string, registry: Registry): ArtifactLinks {
+export function createArtifactLinks(artifactsDir: string): ArtifactLinks {
   const secret = loadLinkSecret(artifactsDir);
   const sign = (...parts: (string | number)[]): string =>
     createHmac('sha256', secret).update(parts.join('|')).digest('hex');
@@ -88,29 +85,13 @@ export function createArtifactLinks(artifactsDir: string, registry: Registry): A
   const shareUrl = (chatId: string, artifactId: string, token: string): string =>
     `${artifactPath(chatId, artifactId)}?share=${token}`;
 
-  async function hasBearer(req: FastifyRequest): Promise<boolean | 'invalid'> {
-    const header = req.headers.authorization;
-    if (!header) return false;
-    const account = registry.getAccount();
-    if (!account || !header.startsWith('Bearer ')) return 'invalid';
-    try {
-      const claims = await verifySurfaceCredential(header.slice('Bearer '.length).trim(), {
-        userPublicKey: account.userPublicKey,
-      });
-      return registry.isRevoked(claims.surface_id) ? 'invalid' : true;
-    } catch {
-      return 'invalid';
-    }
-  }
-
-  async function authorised(
+  /** A signed-in caller with the account's API, or a link signed for this artifact. A credential that is presented must be good: a link does not rescue it. */
+  function authorised(
     req: FastifyRequest<{ Querystring: LinkQuery }>,
     chatId: string,
     artifactId: string,
-  ): Promise<boolean> {
-    const bearer = await hasBearer(req);
-    if (bearer === true) return true;
-    if (bearer !== false) return false;
+  ): boolean {
+    if (req.headers.authorization !== undefined) return req.caller.scopes.includes('account');
     const { sig, exp, share } = req.query;
     if (typeof share === 'string') {
       const token = readToken(chatId, artifactId);
@@ -129,15 +110,11 @@ export function createArtifactLinks(artifactsDir: string, registry: Registry): A
     exists: (chatId: string, artifactId: string) => boolean,
   ): void {
     type Req = FastifyRequest<{ Params: { chatId: string; artifactId: string } }>;
-    /** Signed-in caller and a real artifact, or the reply already sent. */
+    /** A real artifact, or the reply already sent. */
     const guard = async (
       req: Req,
       reply: { code: (n: number) => { send: (b: unknown) => unknown } },
     ) => {
-      if ((await hasBearer(req)) !== true) {
-        reply.code(401).send({ error: 'unauthenticated' });
-        return false;
-      }
       if (!exists(req.params.chatId, req.params.artifactId)) {
         reply.code(404).send({ error: 'artifact not found' });
         return false;
@@ -190,7 +167,6 @@ export function createArtifactLinks(artifactsDir: string, registry: Registry): A
   return {
     appUrl: (chatId, artifactId) =>
       `${artifactPath(chatId, artifactId)}?sig=${appSig(chatId, artifactId)}`,
-    hasBearer,
     authorised,
     registerRoutes,
   };

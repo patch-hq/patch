@@ -3,9 +3,16 @@
 
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { DecisionAction, decisionAnswerProblem, isReservedSpecialThread } from '@patch/wire';
+import {
+  DecisionAction,
+  decisionAnswerProblem,
+  isReservedSpecialThread,
+  SPECIAL_THREAD_IDS,
+} from '@patch/wire';
+import { replyForbidden } from '../caller/authority.js';
+import { isHostSide, senderOf } from '../caller/caller.js';
 import { archiveChat, deleteChat, hideChat, restoreChat, type Refusal } from '../chat-lifecycle.js';
-import { authed } from '../http/authed.js';
+import { authed, called } from '../http/authed.js';
 import { archiveCancelled } from '../pending-work.js';
 import { knownChat, sendUnknownChat } from './shared.js';
 import type { ChatRoutesDeps } from './index.js';
@@ -136,14 +143,19 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   // Archive always works: whatever the chat had in flight is stopped with it, and the answer says what.
   app.post(
     '/api/chats/:id/archive',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const parsed = ArchiveBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
       const row = await deps.roster.get(req.params.id);
       const cancelled = row && parsed.data.archived ? archiveCancelled(row) : null;
-      const refusal = await archiveChat(deps, auth.surfaceId, req.params.id, parsed.data.archived);
+      const refusal = await archiveChat(
+        deps,
+        senderOf(caller),
+        req.params.id,
+        parsed.data.archived,
+      );
       if (refusal === null && cancelled) return reply.code(200).send({ ok: true, cancelled });
       return sendRefusal(reply, req.params.id, refusal);
     }),
@@ -152,12 +164,12 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   // `hidden: false` is the Hidden section's Show. The host owns the rules for special threads and archived chats.
   app.post(
     '/api/chats/:id/hide',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
       const parsed = HideBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
       }
-      const refusal = await hideChat(deps, auth.surfaceId, req.params.id, parsed.data.hidden);
+      const refusal = await hideChat(deps, senderOf(caller), req.params.id, parsed.data.hidden);
       if (refusal?.reason === 'unknown_chat') return sendUnknownChat(reply, req.params.id);
       if (refusal?.reason === 'reserved_special_thread') {
         return reply.code(403).send({ error: refusal.message });
@@ -170,7 +182,11 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
   // The real "off" switch for the Manager: archive is refused for special threads (spec/06 § Disabled).
   app.post(
     '/api/chats/:id/disable',
-    authed<{ Params: { id: string } }>(deps.registry, async (req, reply, auth) => {
+    called<{ Params: { id: string } }>(async (req, reply, caller) => {
+      // A host switches the Manager on or off and no other special thread.
+      if (isHostSide(caller) && req.params.id !== SPECIAL_THREAD_IDS.manager) {
+        return replyForbidden(req, reply);
+      }
       const parsed = DisableBody.safeParse(req.body);
       if (!parsed.success) {
         return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
@@ -181,7 +197,7 @@ export function registerActionRoutes(app: FastifyInstance, deps: ChatRoutesDeps)
           .send({ error: `not a special thread, use archive instead: ${req.params.id}` });
       }
       if (!(await knownChat(deps, reply, req.params.id))) return reply;
-      deps.hostLink.send(auth.surfaceId, {
+      deps.hostLink.send(senderOf(caller), {
         type: 'chat.disable_request',
         chatId: req.params.id,
         disabled: parsed.data.disabled,

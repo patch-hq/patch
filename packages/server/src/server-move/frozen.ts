@@ -4,6 +4,7 @@
 // answers the move's routes until the target has the data or the move ends.
 
 import type { FastifyInstance } from 'fastify';
+import { registerCallerAuthority } from '../caller/authority.js';
 import { createServer } from '../http/create-server.js';
 import { Registry } from '../registry.js';
 import { GIT_SHA, VERSION } from '../version.js';
@@ -25,12 +26,14 @@ export async function buildFrozen(opts: {
   const { app } = await createServer({
     ...(opts.logger !== undefined ? { logger: opts.logger } : {}),
   });
+  const registry = Registry.load(opts.dataDir);
+  registerCallerAuthority(app, registry);
   app.get('/api/healthz', { logLevel: 'warn' }, async () => ({
     ok: true as const,
     version: VERSION,
     gitSha: GIT_SHA,
     loopLag: processLoopLag.summary(),
   }));
-  registerMoveRoutes(app, { registry: Registry.load(opts.dataDir), moves: opts.moves });
+  registerMoveRoutes(app, { registry, moves: opts.moves });
   return app;
 }

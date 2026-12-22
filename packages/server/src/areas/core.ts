@@ -19,7 +19,8 @@ import type { MintVoice } from '../voice/token.js';
 import { mintVoiceToken } from '@patch/auth';
 import { DeviceNetworks } from '../device-networks.js';
 import { lookupIp } from '../ip-geo.js';
-import { registerVoiceAppGuard } from '../http/voice-app-guard.js';
+import { registerCallerAuthority } from '../caller/authority.js';
+import type { InternalCallers } from '../caller/caller.js';
 import { openStore, type Store } from '../store.js';
 import { SurfaceConnections } from './connections.js';
 
@@ -28,6 +29,8 @@ const PRESENCE_SWEEP_INTERVAL_MS = 5_000;
 export interface CoreArea {
   log: Logger;
   registry: Registry;
+  /** Vouches for a request the server runs in-process on a host's behalf. */
+  internalCallers: InternalCallers;
   /** The server's own files: the data folder itself. */
   serverDir: string;
   /** Everything that belongs to the account lives in its folder inside the data folder. */
@@ -63,8 +66,8 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   const registry = opts.registry ?? (opts.dataDir ? Registry.load(opts.dataDir) : null);
   if (!registry) throw new Error('build(): either registry or dataDir is required');
 
-  // First hook of the server, so it runs ahead of every route's own auth.
-  registerVoiceAppGuard(app, registry);
+  // Before any route is registered: it admits or refuses every request, and checks each route is in its table.
+  const internalCallers = registerCallerAuthority(app, registry);
 
   const serverDir = opts.dataDir ?? registry.dataDir;
   // A data folder still in the old flat layout is moved over before anything opens a file.
@@ -179,6 +182,7 @@ export async function buildCoreArea(app: FastifyInstance, opts: BuildOptions): P
   return {
     log,
     registry,
+    internalCallers,
     serverDir,
     accountDir,
     now,

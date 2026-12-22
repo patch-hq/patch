@@ -11,7 +11,6 @@ import type { createRemoteHost } from '../link/remoteHost.js';
 import type { createServerAsk } from '../serverAsk.js';
 import type { ServerApiClient } from '../accountsClient.js';
 import type { createServerLink } from '../serverLink.js';
-import { offerSwitch } from '../control/decisions.js';
 import type { assembleAccounts } from './accounts.js';
 import type { assembleLink } from './link.js';
 import type { ClaudeAccounts, HostSettings, Lifecycle } from './types.js';
@@ -59,7 +58,6 @@ export async function assembleControl(d: ControlDeps) {
   const audioServer = d.audioServer;
   const meetings = d.meetings;
   const link = d.serverLink;
-  daemon.decisions.setOfferSwitch(offerSwitch(serverApiClient.request));
   const app = await buildControl({
     toolPromptOverrides: () => prompts.editsWithPrefix('tool.', 'tools.'),
     logger: true,

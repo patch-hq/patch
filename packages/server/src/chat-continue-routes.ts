@@ -26,7 +26,7 @@ import type { Registry } from './registry.js';
 import type { NewChatDraftStore, NewChatDraft } from './new-chat-drafts.js';
 import { checkRegisteredHost, UNKNOWN_HOST_STATUS } from './host-addressing.js';
 import { draftLinkedMessage } from './linked-chat.js';
-import { authed } from './http/authed.js';
+import { authed, called } from './http/authed.js';
 
 export interface ChatContinueRoutesDeps {
   logger: Logger;
@@ -154,9 +154,7 @@ export function registerChatContinueRoutes(
   );
   app.post(
     '/api/chats/:id/move',
-    authed<{ Params: { id: string }; Body: Body }>(deps.registry, (req, reply) =>
-      route(req, reply, true),
-    ),
+    called<{ Params: { id: string }; Body: Body }>((req, reply) => route(req, reply, true)),
   );
 
   // The end of a host's start-up inventory. It holds its start-up work until it hears this.

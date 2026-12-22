@@ -32,7 +32,6 @@ import type { Logger } from 'pino';
 import { PatchArtifactPublishRequestEvent, type WireEvent } from '@patch/wire';
 import { artifactPath, createArtifactLinks, type LinkQuery } from './artifact-links.js';
 import type { HostLink } from './host-link.js';
-import type { Registry } from './registry.js';
 import { SIGNIN_PAGE_CSP, signInPage, wantsHtml } from './signin-page.js';
 import { isResizable, parseThumbWidth, resizeImage } from './image-thumb.js';
 
@@ -61,7 +60,6 @@ interface RawArtifactSidecar {
 export interface ArtifactRoutesDeps {
   logger: Logger;
   hostLink: HostLink;
-  registry: Registry;
   /** Root artifacts are written under: `<dir>/<chatId>/<artifactId>.html`. */
   artifactsDir: string;
 }
@@ -110,7 +108,7 @@ function safeChatId(chatId: string): boolean {
 }
 
 export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoutesDeps): () => void {
-  const links = createArtifactLinks(deps.artifactsDir, deps.registry);
+  const links = createArtifactLinks(deps.artifactsDir);
 
   const storageFile = (chatId: string, artifactId: string): string =>
     join(deps.artifactsDir, chatId, `${artifactId}.storage.json`);
@@ -225,7 +223,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await links.authorised(req, chatId, artifactId))) {
+    if (!links.authorised(req, chatId, artifactId)) {
       if (wantsHtml(req.headers.accept)) {
         return reply
           .code(401)
@@ -348,7 +346,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
     if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
       return reply.code(404).send({ error: 'artifact not found' });
     }
-    if (!(await links.authorised(req, chatId, artifactId))) {
+    if (!links.authorised(req, chatId, artifactId)) {
       return reply.code(401).send({ error: 'unauthenticated' });
     }
     return reply.code(200).send(readStorage(chatId, artifactId));
@@ -367,7 +365,7 @@ export function registerArtifactRoutes(app: FastifyInstance, deps: ArtifactRoute
       if (!safeChatId(chatId) || !ID_RE.test(artifactId) || !artifactExists(chatId, artifactId)) {
         return reply.code(404).send({ error: 'artifact not found' });
       }
-      if (!(await links.authorised(req, chatId, artifactId))) {
+      if (!links.authorised(req, chatId, artifactId)) {
         return reply.code(401).send({ error: 'unauthenticated' });
       }
       const raw = typeof req.body === 'string' ? req.body : JSON.stringify(req.body);
