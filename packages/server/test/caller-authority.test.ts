@@ -332,7 +332,7 @@ describe('a host changing chats', () => {
       ['pin', { pinned: true }],
       ['rename', { name: 'New' }],
       ['move', { hostId: 'host-a', folder: '/tmp/other' }],
-      ['artifacts/archive', { artifactIds: [], archived: true }],
+      ['artifacts/archive', { artifactIds: ['a1'], archived: true }],
     ] as const;
     for (const [action, body] of changes) {
       const path = `/api/chats/on-b/${action}`;
