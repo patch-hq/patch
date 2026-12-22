@@ -50,6 +50,8 @@ export async function rehomeChat(deps: ChatRehomeDeps, move: ChatMove): Promise<
     toHostId,
     nextSeq: (await deps.records.facts(chatId)).highWater + 1,
     ...(folder !== undefined ? { folder } : {}),
+    // The branch the chat is on goes with it: the new host would otherwise write on the main branch.
+    ...(row ? { track: { branches: row.branches, activeBranchId: row.activeBranchId } } : {}),
   };
   for (const hostId of new Set([fromHostId, toHostId])) {
     if (hostId !== undefined) deps.hostLink.sendTo(hostId, SERVER_SURFACE, moved);

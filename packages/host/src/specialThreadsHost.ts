@@ -84,6 +84,7 @@ export function createSpecialThreadsHost(deps: SpecialThreadsHostDeps) {
         event.folder,
       );
       daemon.specialThread.continueFrom(event.chatId, event.nextSeq);
+      if (event.track) daemon.specialThread.continueOnTrack(event.chatId, event.track);
       // A chat this host already holds moves folder in place.
       if (event.folder !== undefined) daemon.specialThread.setFolder(event.folder);
       applyModel();

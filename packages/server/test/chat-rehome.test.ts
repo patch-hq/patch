@@ -10,11 +10,32 @@ const silent = pino({ level: 'silent' });
 const input = (chatId: string, localId: string): WireEvent =>
   ({ type: 'chat.input', chatId, message: localId, localId }) as WireEvent;
 
+const BRANCH0 = {
+  branchId: 'c1-b0',
+  parentBranchId: null,
+  forkFromSeq: null,
+  label: 'main',
+  createdAt: 1,
+};
+const BRANCH1 = {
+  branchId: 'c1-b1',
+  parentBranchId: 'c1-b0',
+  forkFromSeq: 2,
+  label: 'edit 1',
+  createdAt: 2,
+};
+
 function world(highWater = 4) {
   const inbox = new HostInbox({ logger: silent });
   const log: string[] = [];
-  const rows = new Map<string, { chatId: string; hostId: string; folder: string }>();
-  rows.set('c1', { chatId: 'c1', hostId: 'A', folder: '/a' });
+  const rows = new Map<string, Record<string, unknown>>();
+  rows.set('c1', {
+    chatId: 'c1',
+    hostId: 'A',
+    folder: '/a',
+    activeBranchId: 'c1-b0',
+    branches: [BRANCH0],
+  });
   let highWaterNow = highWater;
   let n = 0;
   const deps: ChatRehomeDeps = {
@@ -22,7 +43,7 @@ function world(highWater = 4) {
       open: async (id) => rows.get(id) as never,
       rehome: async (id, hostId, folder) => {
         log.push(`row:${hostId}`);
-        rows.set(id, { chatId: id, hostId, folder });
+        rows.set(id, { ...rows.get(id), chatId: id, hostId, folder });
         return { type: 'chat.state', chatId: id } as ChatStateEvent;
       },
     },
@@ -64,6 +85,25 @@ describe('rehomeChat', () => {
       nextSeq: 5,
       folder: '/b',
     });
+  });
+
+  it('carries the branch list and the active branch, a non-root one included', async () => {
+    const w = world();
+    w.rows.set('c1', {
+      ...w.rows.get('c1'),
+      activeBranchId: 'c1-b1',
+      branches: [BRANCH0, BRANCH1],
+    });
+    await rehomeChat(w.deps, { chatId: 'c1', toHostId: 'B', folder: '/b' });
+    const track = { activeBranchId: 'c1-b1', branches: [BRANCH0, BRANCH1] };
+    expect(w.inbox.pending('B')[0]?.event).toMatchObject({ type: 'chat.moved', track });
+    expect(w.inbox.pending('A')[0]?.event).toMatchObject({ type: 'chat.moved', track });
+  });
+
+  it('says nothing of branches for a chat with no row yet', async () => {
+    const w = world();
+    await rehomeChat(w.deps, { chatId: 'new', toHostId: 'B' });
+    expect(w.inbox.pending('B')[0]?.event).not.toHaveProperty('track');
   });
 
   it('tells the old and the new host with two targeted messages', async () => {

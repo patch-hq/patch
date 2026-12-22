@@ -8628,7 +8628,9 @@ export type HostInboxAckEvent = z.infer<typeof HostInboxAckEvent>;
  * its entries from `nextSeq` (the server's high-water mark + 1, the one thing the server says
  * about numbering) and announces it. Any other receiver stops everything running for the chat,
  * ends its session and forgets it. `folder` is where it runs on the new host; absent is that
- * host's default.
+ * host's default. `track` is the chat's branch list and active branch as the server holds them, so the
+ * new host continues on the same branch; absent for a chat the server holds no row for (it starts on
+ * its main branch). Sessions are per host and not carried.
  */
 export const ChatMovedEvent = z
   .object({
@@ -8637,6 +8639,10 @@ export const ChatMovedEvent = z
     toHostId: HostId,
     nextSeq: z.number().int().nonnegative(),
     folder: z.string().min(1).optional(),
+    track: z
+      .object({ branches: z.array(ChatBranch).min(1), activeBranchId: z.string().min(1) })
+      .strict()
+      .optional(),
   })
   .strict();
 export type ChatMovedEvent = z.infer<typeof ChatMovedEvent>;
