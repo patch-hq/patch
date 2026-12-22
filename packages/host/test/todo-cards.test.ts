@@ -72,7 +72,7 @@ describe('a to-do card', () => {
     }
   });
 
-  it('a note is sent to the agent and leaves the card open', async () => {
+  it('a note is sent to the agent as still open, and leaves the card for the agent to withdraw', async () => {
     const t = await setup();
     try {
       const todo = await withTodo(t);
@@ -80,8 +80,11 @@ describe('a to-do card', () => {
         action: 'answer',
         note: 'label is paid',
       });
-      expect(todo.messages()).toEqual(['[Answer] Things to do\nReply: label is paid']);
+      expect(todo.messages()).toEqual([
+        `[Answer] Things to do\nStill open: card ${todo.id}, 3 items left. If this reply settles it, withdraw the card with patch_decisions.\nReply: label is paid`,
+      ]);
       expect(todo.view().items).toHaveLength(3);
+      expect(t.daemon.stateEvent.needsUser(t.chatId)).toBe(true);
       await expect(
         t.daemon.decisions.settle(t.chatId, todo.id, { action: 'answer' }),
       ).rejects.toMatchObject({ code: 'decision_answer_invalid' });

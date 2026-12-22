@@ -6,6 +6,7 @@ import {
   decisionNoticeText,
   decisionSendsTurn,
   formatDecisionTurn,
+  formatTodoReplyTurn,
   formatTickTurn,
   parseDecisionTurn,
   ChatStateEvent,
@@ -221,6 +222,24 @@ describe('answer turns', () => {
       { action: 'answer', text: 'one\ntwo' },
     );
     expect(parseDecisionTurn(text)).toMatchObject({ answer: 'one\ntwo', note: null });
+  });
+
+  it('a reply on a to-do card says the card is still open and reads back as the reply', () => {
+    const reply = formatTodoReplyTurn(
+      { id: 'd1', title: 'Check the meter', context: 'Reading by Friday' },
+      1,
+      ' why does it matter? ',
+    );
+    expect(reply).toBe(
+      '[Answer] Check the meter\nContext:\nReading by Friday\nStill open: card d1, 1 item left. If this reply settles it, withdraw the card with patch_decisions.\nReply: why does it matter?',
+    );
+    expect(parseDecisionTurn(reply)).toEqual({
+      kind: 'answer',
+      title: 'Check the meter',
+      answer: null,
+      draft: null,
+      note: 'why does it matter?',
+    });
   });
 
   it('formats several picks and an answer reply', () => {

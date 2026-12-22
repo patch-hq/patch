@@ -8,6 +8,7 @@ import {
   decisionSendsTurn,
   formatDecisionTurn,
   formatTickTurn,
+  formatTodoReplyTurn,
   offerAccepted,
   type DecisionAction,
   type DecisionCardInput,
@@ -208,14 +209,16 @@ export class ChatDecisions {
     action: DecisionAction,
   ): Promise<void> {
     const before = state.decisions;
+    const left = (items: NonNullable<StoredDecision['items']>) =>
+      items.filter((i) => i.state === 'open').length;
     let turn: string;
     if (action.action === 'tick') {
       const item = card.items!.find((i) => i.id === action.item)!;
       const items = card.items!.map((i) => (i === item ? { ...i, state: 'ticked' as const } : i));
       this.commit(chatId, state, this.withItems(state, card.id, items));
-      turn = formatTickTurn(card.title, item.text, items.filter((i) => i.state === 'open').length);
+      turn = formatTickTurn(card.title, item.text, left(items));
     } else {
-      turn = formatDecisionTurn(card, action);
+      turn = formatTodoReplyTurn(card, left(card.items!), action.note!);
     }
     try {
       await this.host.intake.sendInput({
