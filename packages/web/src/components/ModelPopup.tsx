@@ -52,7 +52,7 @@ export function ModelPopup({
     body = (
       <div className="model-popup-status model-popup-error" data-testid="model-popup-error">
         <span>{problem.title.text}</span>
-        <button type="button" className="model-retry" onClick={catalog.reload}>
+        <button type="button" className="set-link model-retry" onClick={catalog.reload}>
           Retry
         </button>
         <ErrorDetail detail={problem.detail} testId="model-popup-error-detail" />

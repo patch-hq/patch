@@ -55,7 +55,7 @@ export function SignInApprovalPrompt(): JSX.Element | null {
   const close = (onClick: () => void): JSX.Element => (
     <button
       type="button"
-      className="si-x"
+      className="icon-btn si-x"
       aria-label="Cancel"
       data-testid="signin-cancel"
       disabled={store.busy}
