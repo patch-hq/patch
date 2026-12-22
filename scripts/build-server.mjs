@@ -61,7 +61,7 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
   // built declarations; a deploy builds everything first and so never noticed
   // that this script, run on its own, did not.
   log(
-    'release → building @patch/wire + @patch/auth + @patch/relay + @patch/outbox + @patch/client',
+    'release → building @patch/wire + @patch/auth + @patch/relay + @patch/outbox + @patch/client + @patch/editor',
   );
   sh(
     'pnpm',
@@ -76,6 +76,8 @@ export function buildServerRelease({ root, info, out, reuseServer = null, log = 
       '@patch/outbox',
       '--filter',
       '@patch/client',
+      '--filter',
+      '@patch/editor',
       'build',
     ],
     { cwd: root },
