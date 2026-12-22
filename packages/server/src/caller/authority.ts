@@ -28,7 +28,8 @@ export function accessOf(method: string, route: string): RouteAccess | undefined
   const table = ROUTES as Record<string, RouteAccess | undefined>;
   const own = table[routeKey(method, route)];
   if (own !== undefined) return own;
-  for (let cut = route.lastIndexOf('/'); cut >= 0; cut = route.lastIndexOf('/', cut - 1)) {
+  // Stops above the root: no `/*` entry can cover the whole server.
+  for (let cut = route.lastIndexOf('/'); cut > 0; cut = route.lastIndexOf('/', cut - 1)) {
     const covering = table[routeKey(method, `${route.slice(0, cut)}/*`)];
     if (covering !== undefined) return covering;
   }
