@@ -14,15 +14,18 @@ import { writeDurably } from '@patch/wire/server-move-files';
 import WebSocket from 'ws';
 import { z } from 'zod';
 import { freePort } from '../installer/join.js';
+import { ServerAddressRefused, vetServerAddress, type ServerAddress } from '../serverAddress.js';
 
 const FILE = 'server-endpoint.json';
 const Saved = z.object({ relay: ServerEndpointRelay, port: z.number().int().positive() }).strict();
 
 export interface EndpointOptions {
   patchHome: string;
-  /** The address the host was installed with. */
+  /** The address the host was installed with, as configured. */
   http: string;
   ws: string;
+  /** This host's own environment, which alone can allow a plain-http server (serverAddress.ts). */
+  env: NodeJS.ProcessEnv;
   /** The relay this host already reaches the server through, if it does. */
   relay: { channel: string } | null;
   /** Starts the loopback bridge; replaced in tests. */
@@ -37,13 +40,17 @@ function bridgeTo(relay: ServerEndpointRelay, port: number): Promise<Bridge> {
 }
 
 export class ServerEndpoint {
-  private httpUrl: string;
-  private wsUrl: string;
+  /** Where the server is, or why this host will not dial the address it has. */
+  private address: { http: ServerAddress; ws: ServerAddress } | ServerAddressRefused;
   private channel: string | null;
 
   private constructor(private readonly o: EndpointOptions) {
-    this.httpUrl = o.http;
-    this.wsUrl = o.ws;
+    try {
+      this.address = { http: vetServerAddress(o.http, o.env), ws: vetServerAddress(o.ws, o.env) };
+    } catch (err) {
+      if (!(err instanceof ServerAddressRefused)) throw err;
+      this.address = err;
+    }
     this.channel = o.relay?.channel ?? null;
   }
 
@@ -58,18 +65,30 @@ export class ServerEndpoint {
     return endpoint;
   }
 
-  http(): string {
-    return this.httpUrl;
+  /** Throws `ServerAddressRefused` when this host has no address it may dial. */
+  http(): ServerAddress {
+    if (this.address instanceof ServerAddressRefused) throw this.address;
+    return this.address.http;
   }
 
-  ws(): string {
-    return this.wsUrl;
+  /** Throws `ServerAddressRefused` when this host has no address it may dial. */
+  ws(): ServerAddress {
+    if (this.address instanceof ServerAddressRefused) throw this.address;
+    return this.address.ws;
+  }
+
+  /** Why this host is not dialling its server, when it is refusing to. */
+  refusal(): string | undefined {
+    return this.address instanceof ServerAddressRefused ? this.address.message : undefined;
   }
 
   private async dial(relay: ServerEndpointRelay, port: number): Promise<void> {
+    vetServerAddress(relay.url, this.o.env);
     await (this.o.startBridge ?? bridgeTo)(relay, port);
-    this.httpUrl = `http://127.0.0.1:${port}`;
-    this.wsUrl = `ws://127.0.0.1:${port}/ws`;
+    this.address = {
+      http: vetServerAddress(`http://127.0.0.1:${port}`, this.o.env),
+      ws: vetServerAddress(`ws://127.0.0.1:${port}/ws`, this.o.env),
+    };
     this.channel = relay.channel;
   }
 

@@ -21,6 +21,7 @@ import {
   MAX_CHUNK,
   Msg,
   SocketMessageParts,
+  carriedHeaders,
   socketMessage,
   decodeMessage,
   encodeMessage,
@@ -28,6 +29,8 @@ import {
   parseJson,
   text,
   utf8,
+  type HeaderMap,
+  type MsgType,
   type RequestHead,
   type SocketClose,
   type SocketOpen,
@@ -38,6 +41,38 @@ export interface RelayHostLogger {
   warn(obj: object, msg: string): void;
 }
 
+const MiB = 1024 * 1024;
+
+/**
+ * What the tunnel lets devices hold. A device is nobody until the server behind
+ * the tunnel has checked its token, and the tunnel never learns that it has, so
+ * every one of these applies to every device.
+ */
+export interface TunnelLimits {
+  /** Devices on the channel at once. */
+  devices: number;
+  /** How long a device has to complete the encrypted handshake before its place is given up. */
+  handshakeMs: number;
+  /** Requests and sockets one device may have open at once. */
+  streamsPerDevice: number;
+  /** The largest request body, and the largest socket message, a device may send. */
+  bodyBytes: number;
+  /** Bytes from one device, across its streams, that have arrived and the target has not yet taken. */
+  deviceBufferedBytes: number;
+  /** How long an unfinished request body or socket message may go without another byte. */
+  streamIdleMs: number;
+}
+
+/** `bodyBytes` clears the largest upload a server route accepts (a 70 MiB artifact) with room for its framing. */
+export const TUNNEL_LIMITS: TunnelLimits = {
+  devices: 16,
+  handshakeMs: 10_000,
+  streamsPerDevice: 64,
+  bodyBytes: 80 * MiB,
+  deviceBufferedBytes: 80 * MiB,
+  streamIdleMs: 60_000,
+};
+
 export interface RelayHostOptions {
   /** The relay's `wss://` address. */
   relayUrl: string;
@@ -45,10 +80,14 @@ export interface RelayHostOptions {
   /** Where the real server listens, e.g. `http://127.0.0.1:3000`. */
   target: string;
   logger?: RelayHostLogger;
-  /** Streams one device may hold open at once. */
-  maxStreamsPerClient?: number;
-  /** The largest request body the tunnel accepts. */
-  maxBodyBytes?: number;
+  /** Overrides of `TUNNEL_LIMITS`. */
+  limits?: Partial<TunnelLimits>;
+  /**
+   * Set on every request and socket the tunnel opens to the target, replacing
+   * whatever a device sent under that name: how the target tells a relayed
+   * caller from a local one, since both arrive from loopback.
+   */
+  relayedHeader?: { name: string; value: string };
   /** Reconnect backoff to the relay. */
   backoffMs?: { min: number; max: number };
   /**
@@ -68,19 +107,47 @@ export interface RelayHostStatus {
   lastError: string | null;
 }
 
+type Timer = ReturnType<typeof setTimeout>;
+
 interface Stream {
-  head?: RequestHead;
-  body: Uint8Array[];
-  bytes: number;
+  /** Ends whatever the stream holds at the target: the request, or the socket. */
   abort: AbortController;
+  /** Runs out when an unfinished body or socket message stops arriving. */
+  idle?: Timer;
+  /** A request whose body is still arriving. */
+  request?: PendingRequest;
   socket?: NodeWebSocket;
   /** The leading parts of a socket message from the device still arriving. */
   parts?: SocketMessageParts;
 }
 
+interface PendingRequest {
+  method: string;
+  path: string;
+  headers: Headers;
+  /** Body bytes so far. */
+  bytes: number;
+  /** Where the body goes once the first of it has arrived and the request is under way. */
+  body?: ReadableStreamDefaultController<Uint8Array>;
+}
+
 interface ClientState {
   session: RelaySession | null;
   streams: Map<number, Stream>;
+  /** Runs out on a device that has not completed the handshake. */
+  handshake: Timer;
+}
+
+type Say = (type: MsgType, payload?: Uint8Array) => void;
+
+/** Bytes a device has sent that the target has not taken yet. */
+function buffered(client: ClientState): number {
+  let n = 0;
+  for (const s of client.streams.values()) {
+    // The body's queue has no high-water mark, so its desired size is minus what it holds.
+    n += (s.parts?.size ?? 0) - (s.request?.body?.desiredSize ?? 0);
+  }
+  return n;
 }
 
 const SOCKET_CODE_OK = (code: number): boolean =>
@@ -116,7 +183,11 @@ export class RelayHost {
   private attempts = 0;
   private readonly listeners = new Set<(s: RelayHostStatus) => void>();
 
-  constructor(private readonly opts: RelayHostOptions) {}
+  private readonly limits: TunnelLimits;
+
+  constructor(private readonly opts: RelayHostOptions) {
+    this.limits = { ...TUNNEL_LIMITS, ...opts.limits };
+  }
 
   /** The channel devices reach this server on. */
   get channel(): string {
@@ -241,10 +312,22 @@ export class RelayHost {
         this.setConnected(true);
         this.opts.logger?.info({ channel: this.channel }, 'relay: reachable through the relay');
         return;
-      case 'open':
-        if (typeof msg.cid === 'number')
-          this.clients.set(msg.cid, { session: null, streams: new Map() });
+      case 'open': {
+        const cid = msg.cid;
+        if (typeof cid !== 'number') return;
+        this.dropClient(cid);
+        if (this.clients.size >= this.limits.devices) {
+          this.closeDevice(cid, `the server already has ${this.limits.devices} devices connected`);
+          return;
+        }
+        const handshake = setTimeout(
+          () => this.closeDevice(cid, `no handshake within ${this.limits.handshakeMs} ms`),
+          this.limits.handshakeMs,
+        );
+        handshake.unref();
+        this.clients.set(cid, { session: null, streams: new Map(), handshake });
         return;
+      }
       case 'close':
         if (typeof msg.cid === 'number') this.dropClient(msg.cid);
         return;
@@ -263,12 +346,11 @@ export class RelayHost {
       try {
         const accepted = serverAccept(this.opts.identity, payload);
         client.session = accepted.session;
+        clearTimeout(client.handshake);
         this.ws?.send(withCid(cid, accepted.reply));
         this.emitStatus();
-      } catch (e) {
-        this.opts.logger?.warn({ cid, err: String(e) }, 'relay: refused a device’s hello');
-        this.ws?.send(JSON.stringify({ type: 'close', cid }));
-        this.dropClient(cid);
+      } catch {
+        this.closeDevice(cid, 'the handshake was not a hello for this server');
       }
       return;
     }
@@ -277,12 +359,7 @@ export class RelayHost {
       this.dispatch(cid, client, msg.type, msg.stream, msg.payload);
     } catch (e) {
       if (e instanceof RelayCryptoError) {
-        this.opts.logger?.warn(
-          { cid, err: e.message },
-          'relay: a device’s session failed; ending it',
-        );
-        this.ws?.send(JSON.stringify({ type: 'close', cid }));
-        this.dropClient(cid);
+        this.closeDevice(cid, `the encrypted session failed: ${e.message}`);
       } else {
         this.opts.logger?.warn({ cid, err: String(e) }, 'relay: bad tunnel message');
       }
@@ -292,7 +369,7 @@ export class RelayHost {
   private reply(
     cid: number,
     client: ClientState,
-    type: Parameters<typeof encodeMessage>[0],
+    type: MsgType,
     stream: number,
     payload?: Uint8Array,
   ): void {
@@ -305,6 +382,17 @@ export class RelayHost {
     this.ws.send(withCid(cid, client.session.seal(encodeMessage(type, stream, payload))));
   }
 
+  /**
+   * What the target is sent: the headers the tunnel carries from the device, and
+   * the mark of a relayed caller, which no device can set or remove.
+   */
+  private targetHeaders(fromDevice: HeaderMap = {}): HeaderMap {
+    const headers = carriedHeaders(Object.entries(fromDevice));
+    const mark = this.opts.relayedHeader;
+    if (mark) headers[mark.name.toLowerCase()] = mark.value;
+    return headers;
+  }
+
   private dispatch(
     cid: number,
     client: ClientState,
@@ -312,60 +400,125 @@ export class RelayHost {
     id: number,
     payload: Uint8Array,
   ): void {
-    const say = (t: Parameters<typeof encodeMessage>[0], p?: Uint8Array): void =>
-      this.reply(cid, client, t, id, p);
-    const fail = (message: string): void => say(Msg.Error, json({ message }));
+    const limits = this.limits;
+    const say: Say = (t, p) => this.reply(cid, client, t, id, p);
+    /** Refuse the stream: tell the device why and let go of everything it held. */
+    const refuse = (message: string): void => {
+      say(Msg.Error, json({ message }));
+      this.endStream(client, id);
+    };
+    const s = client.streams.get(id);
+    const open = (): Stream | null => {
+      if (s) {
+        refuse(`stream ${id} is already open`);
+        return null;
+      }
+      if (client.streams.size >= limits.streamsPerDevice) {
+        refuse(`too many open streams: a device may hold ${limits.streamsPerDevice} at once`);
+        return null;
+      }
+      const stream: Stream = { abort: new AbortController() };
+      client.streams.set(id, stream);
+      return stream;
+    };
+    /** More of an unfinished body or socket message is owed: start its idle deadline over. */
+    const more = (stream: Stream): void => {
+      if (stream.idle) {
+        stream.idle.refresh();
+        return;
+      }
+      stream.idle = setTimeout(
+        () => refuse(`the upload stalled: nothing arrived for ${limits.streamIdleMs} ms`),
+        limits.streamIdleMs,
+      );
+      stream.idle.unref();
+    };
+    /** The body or socket message is all here, or no longer wanted. */
+    const whole = (stream: Stream): void => {
+      clearTimeout(stream.idle);
+      delete stream.idle;
+      delete stream.request;
+    };
+    const room = (bytes: number): boolean => {
+      if (buffered(client) + bytes <= limits.deviceBufferedBytes) return true;
+      refuse(
+        `the server is not taking this device’s data as fast as it arrives: more than ${limits.deviceBufferedBytes} bytes are waiting`,
+      );
+      return false;
+    };
+    const tooLarge = (what: string): void =>
+      refuse(`${what} too large: the tunnel carries at most ${limits.bodyBytes} bytes`);
+
     switch (type) {
       case Msg.ReqHead: {
-        if (client.streams.size >= (this.opts.maxStreamsPerClient ?? 64))
-          return fail('too many open streams');
-        const head = parseJson<RequestHead>(payload);
-        if (!isTargetPath(head.path)) return fail(`bad path: ${JSON.stringify(head.path)}`);
-        client.streams.set(id, {
-          head,
-          body: [],
-          bytes: 0,
-          abort: new AbortController(),
-        });
+        const stream = open();
+        if (!stream) return;
+        try {
+          const head = parseJson<RequestHead>(payload);
+          if (!isTargetPath(head.path)) return refuse(`bad path: ${JSON.stringify(head.path)}`);
+          stream.request = {
+            method: head.method,
+            path: head.path,
+            headers: new Headers(this.targetHeaders(head.headers)),
+            bytes: 0,
+          };
+        } catch (e) {
+          return refuse(`bad request head: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        more(stream);
         return;
       }
       case Msg.ReqBody: {
-        const s = client.streams.get(id);
-        if (!s) return;
-        s.bytes += payload.length;
-        if (s.bytes > (this.opts.maxBodyBytes ?? 256 * 1024 * 1024)) {
-          client.streams.delete(id);
-          return fail('request body too large');
+        const r = s?.request;
+        if (!s || !r) return;
+        r.bytes += payload.length;
+        if (r.bytes > limits.bodyBytes) return tooLarge('request body');
+        if (!room(payload.length)) return;
+        if (!r.body) {
+          // The request starts with the first of its body, and the target takes
+          // the rest as it arrives. No high-water mark: the queue's size is what
+          // the target has not taken, which is what `buffered` bounds.
+          const body = new ReadableStream<Uint8Array>(
+            { start: (c) => void (r.body = c), cancel: () => whole(s) },
+            new ByteLengthQueuingStrategy({ highWaterMark: 0 }),
+          );
+          void this.runRequest(client, id, s, r, body, say);
         }
-        s.body.push(payload.slice());
+        r.body?.enqueue(payload.slice());
+        more(s);
         return;
       }
       case Msg.ReqEnd: {
-        const s = client.streams.get(id);
-        if (s) void this.runRequest(client, s, id, say, fail);
+        const r = s?.request;
+        if (!s || !r) return;
+        whole(s);
+        if (r.body) r.body.close();
+        else void this.runRequest(client, id, s, r, null, say);
         return;
       }
       case Msg.Ping:
         say(Msg.Pong);
         return;
       case Msg.Cancel:
-        client.streams.get(id)?.abort.abort();
-        client.streams.delete(id);
+        this.endStream(client, id);
         return;
       case Msg.WsOpen: {
-        if (client.streams.size >= (this.opts.maxStreamsPerClient ?? 64))
-          return fail('too many open streams');
-        const { path, protocols } = parseJson<SocketOpen>(payload);
-        if (!isTargetPath(path)) return fail(`could not open the socket: bad path`);
-        const target = new NodeWebSocket(this.opts.target.replace(/^http/, 'ws') + path, protocols);
-        const stream: Stream = {
-          body: [],
-          bytes: 0,
-          abort: new AbortController(),
-          socket: target,
-          parts: new SocketMessageParts(this.opts.maxBodyBytes ?? 256 * 1024 * 1024),
-        };
-        client.streams.set(id, stream);
+        const stream = open();
+        if (!stream) return;
+        let target: NodeWebSocket;
+        try {
+          const { path, protocols } = parseJson<SocketOpen>(payload);
+          if (!isTargetPath(path)) return refuse(`could not open the socket: bad path`);
+          target = new NodeWebSocket(this.opts.target.replace(/^http/, 'ws') + path, protocols, {
+            headers: this.targetHeaders(),
+          });
+        } catch (e) {
+          return refuse(`could not open the socket: ${e instanceof Error ? e.message : String(e)}`);
+        }
+        stream.socket = target;
+        stream.parts = new SocketMessageParts(limits.bodyBytes);
+        stream.abort.signal.addEventListener('abort', () => target.terminate());
+        const live = (): boolean => client.streams.get(id) === stream;
         let opened = false;
         target.on('open', () => {
           opened = true;
@@ -378,37 +531,36 @@ export class RelayHost {
           }
         });
         target.on('error', (e: Error) => {
-          if (!opened) fail(`could not open the socket: ${e.message}`);
+          if (!opened && live()) refuse(`could not open the socket: ${e.message}`);
         });
         target.on('close', (code: number, reason: Buffer) => {
-          client.streams.delete(id);
-          if (opened)
-            say(Msg.WsClose, json({ code, reason: reason.toString() } satisfies SocketClose));
+          if (!live()) return;
+          this.endStream(client, id);
+          say(Msg.WsClose, json({ code, reason: reason.toString() } satisfies SocketClose));
         });
         return;
       }
       case Msg.WsPart: {
-        const s = client.streams.get(id);
-        if (!s?.parts || s.parts.add(payload)) return;
-        client.streams.delete(id);
-        s.socket?.close(1009, 'message too large');
-        return fail('socket message too large');
-      }
-      case Msg.WsText: {
-        const s = client.streams.get(id);
-        if (s?.parts) s.socket?.send(text(s.parts.finish(payload)));
+        if (!s?.parts || !room(payload.length)) return;
+        if (!s.parts.add(payload)) return tooLarge('socket message');
+        more(s);
         return;
       }
+      case Msg.WsText:
       case Msg.WsBinary: {
-        const s = client.streams.get(id);
-        if (s?.parts) s.socket?.send(s.parts.finish(payload));
+        if (!s?.parts || !s.socket) return;
+        const message = s.parts.finish(payload);
+        whole(s);
+        s.socket.send(type === Msg.WsText ? text(message) : message);
         return;
       }
       case Msg.WsClose: {
-        const s = client.streams.get(id);
+        if (!s?.socket) return;
         const { code, reason } = parseJson<SocketClose>(payload);
+        // A close the device asked for is a clean one: the stream goes, the socket closes in its own time.
         client.streams.delete(id);
-        s?.socket?.close(SOCKET_CODE_OK(code) ? code : 1000, reason);
+        clearTimeout(s.idle);
+        s.socket.close(SOCKET_CODE_OK(code) ? code : 1000, reason);
         return;
       }
       default:
@@ -418,19 +570,17 @@ export class RelayHost {
 
   private async runRequest(
     client: ClientState,
-    s: Stream,
     id: number,
-    say: (t: Parameters<typeof encodeMessage>[0], p?: Uint8Array) => void,
-    fail: (message: string) => void,
+    s: Stream,
+    r: PendingRequest,
+    body: ReadableStream<Uint8Array> | null,
+    say: Say,
   ): Promise<void> {
-    const head = s.head as RequestHead;
     try {
-      const noBody = head.method === 'GET' || head.method === 'HEAD';
-      const body = noBody ? undefined : Buffer.concat(s.body);
-      const res = await fetch(this.opts.target + head.path, {
-        method: head.method,
-        headers: head.headers,
-        ...(body && body.length > 0 ? { body } : {}),
+      const res = await fetch(this.opts.target + r.path, {
+        method: r.method,
+        headers: r.headers,
+        ...(body ? { body, duplex: 'half' } : {}),
         redirect: 'manual',
         signal: s.abort.signal,
       });
@@ -450,10 +600,13 @@ export class RelayHost {
       }
       say(Msg.ResEnd);
     } catch (e) {
-      if (!s.abort.signal.aborted)
-        fail(`the server did not answer: ${e instanceof Error ? e.message : String(e)}`);
+      if (!s.abort.signal.aborted) {
+        const message = `the server did not answer: ${e instanceof Error ? e.message : String(e)}`;
+        say(Msg.Error, json({ message }));
+      }
     } finally {
-      client.streams.delete(id);
+      // An answer that came before the body had all arrived leaves the rest of it unwanted.
+      if (client.streams.get(id) === s) this.endStream(client, id);
     }
   }
 
@@ -461,11 +614,24 @@ export class RelayHost {
     const c = this.clients.get(cid);
     if (!c) return;
     this.clients.delete(cid);
-    for (const s of c.streams.values()) {
-      s.abort.abort();
-      s.socket?.terminate();
-    }
+    clearTimeout(c.handshake);
+    for (const id of [...c.streams.keys()]) this.endStream(c, id);
     this.emitStatus();
+  }
+
+  /** Have the relay close a device, which frees its place on the channel, and say why. */
+  private closeDevice(cid: number, reason: string): void {
+    this.opts.logger?.warn({ cid, reason }, 'relay: closing a device');
+    this.ws?.send(JSON.stringify({ type: 'close', cid, reason }));
+    this.dropClient(cid);
+  }
+
+  private endStream(client: ClientState, id: number): void {
+    const s = client.streams.get(id);
+    if (!s) return;
+    client.streams.delete(id);
+    clearTimeout(s.idle);
+    s.abort.abort();
   }
 
   private dropAll(): void {

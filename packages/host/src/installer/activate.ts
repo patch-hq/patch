@@ -17,7 +17,8 @@ import { currentVersion, flipCurrent, versionDir } from '../update/current.js';
 import { updateRecord } from '../update/record.js';
 import { installRuntime, selfCheck, type BuildInfo } from './artifact.js';
 import { EXIT, InstallerError } from './exitCodes.js';
-import { SECRET_ENV, wsUrlFor, type MachineSettings } from './machineSettings.js';
+import { wsAddressOf } from '../serverAddress.js';
+import { SECRET_ENV, type MachineSettings } from './machineSettings.js';
 import { installerLog } from './runLog.js';
 import {
   hostLogSize,
@@ -64,7 +65,7 @@ export function buildDefinition(
       USER: userInfo().username,
       PATH: servicePath(home),
       PATCH_SERVER_URL: settings.serverUrl,
-      PATCH_SERVER_WS_URL: wsUrlFor(settings.serverUrl),
+      PATCH_SERVER_WS_URL: wsAddressOf(settings.serverUrl),
       PATCH_HOST_NAME: settings.hostName,
       ...(relay
         ? {

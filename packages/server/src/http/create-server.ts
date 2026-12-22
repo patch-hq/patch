@@ -1,11 +1,16 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocketPlugin from '@fastify/websocket';
 import multipartPlugin from '@fastify/multipart';
-import rateLimitPlugin from '@fastify/rate-limit';
 import { CLOSE_SERVER_RESTARTING, restartingReason } from '@patch/wire';
 import { createLogging, type Logging } from '../logging.js';
 import { registerDesktopAppCors } from './app-cors.js';
 import { registerErrorEnvelope } from './error-handler.js';
+import {
+  FRAME_BYTES,
+  JSON_BODY_BYTES,
+  registerEdge,
+  type TrustedProxySetting,
+} from '../edge/index.js';
 
 /** How long a socket has to answer the going-away notice before a stop cuts it. */
 const WS_CLOSE_GRACE_MS = 2_000;
@@ -17,6 +22,8 @@ export interface ServerOptions {
   logger?: boolean | object;
   /** The version this server is about to restart into, told to every socket it closes. */
   restartTarget?: () => string | null;
+  /** Which proxy header names the caller (edge/trusted-proxy.ts). Absent: none is believed. */
+  edge?: TrustedProxySetting;
 }
 
 /** The bare Fastify instance: logging, error envelope, WebSocket and upload plugins, restart-aware close. */
@@ -27,7 +34,7 @@ export async function createServer(
   // A restart never waits on a request still open.
   const app = Fastify({
     logger: logging.option,
-    trustProxy: 'loopback',
+    bodyLimit: JSON_BODY_BYTES,
     forceCloseConnections: true,
   });
   registerDesktopAppCors(app);
@@ -78,6 +85,8 @@ export async function createServer(
   // modest and contexts are not kept because zlib memory is the risk here.
   await app.register(websocketPlugin, {
     options: {
+      // Every socket starts unsigned-in; edge/frames.ts raises one once it is known.
+      maxPayload: FRAME_BYTES.preSignIn,
       perMessageDeflate: {
         threshold: 8 * 1024,
         concurrencyLimit: 10,
@@ -88,6 +97,6 @@ export async function createServer(
     },
   });
   await app.register(multipartPlugin, { limits: { files: 1, fileSize: MAX_UPLOAD_BYTES } });
-  await app.register(rateLimitPlugin, { global: false });
+  await registerEdge(app, opts.edge);
   return { app, logging };
 }
