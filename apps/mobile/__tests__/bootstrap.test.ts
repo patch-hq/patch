@@ -155,16 +155,21 @@ describe('bootstrap()', () => {
     const { bootstrap } = await import('../src/lib/bootstrap');
     const { useUiStore } = await import('../src/stores/uiStore');
     const { useFolderStore } = await import('../src/stores/folderStore');
+    // A refusal is reported only when there is no roster to show, and the store opens from the device's
+    // cached roster. The previous test's debounced cache write can land after beforeEach cleared it, so
+    // start from an empty roster rather than from whatever that write left.
+    const { useChatStore } = await import('@patch/client');
+    useChatStore.getState().hydrate([]);
     await bootstrap();
     await vi.waitFor(
       () =>
         expect(
           useUiStore.getState().errors.some((e) => toastText(e).includes('Couldn’t load chats')),
         ).toBe(true),
-      { timeout: 15000 },
+      { timeout: 5000 },
     );
     expect(useFolderStore.getState().byHost).toEqual({});
-  }, 20000);
+  });
 
   it('a refused folders read raises no banner and still boots', async () => {
     const { saveCredential } = await import('../src/lib/credential');
