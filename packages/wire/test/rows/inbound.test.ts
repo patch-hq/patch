@@ -56,9 +56,6 @@ describe('inboundOf', () => {
 
   it('reads a turn Patch started as "Automatic" with what it is', () => {
     const wake = inboundOf({
-      kind: 'message',
-      role: 'user',
-      content: '[wake] x',
       line: { type: 'trigger', source: 'wake', detail: 'check CI', body: '[wake] check CI' },
     });
     expect(wake).toMatchObject({ kind: 'automatic', what: 'Scheduled wake', detail: 'check CI' });
@@ -227,6 +224,7 @@ describe('a surface that does not know `from`', () => {
       fromANewerHost: { chatId: 'c9', title: 'Release' },
     };
     const read = decodeCompat(JSON.stringify(frame));
+    if (!read.ok) throw new Error('unreachable');
     expect(read.tolerated).toEqual(['chat.message.fromANewerHost']);
     expect(inboundOf(build([read.event]).state.live[0]!)).toMatchObject({
       kind: 'automatic',

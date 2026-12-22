@@ -179,10 +179,15 @@ describe('webhook groups, log, rotation, subscriptions and access', () => {
       try {
         await api('POST', '/api/addresses', { name: 'Notion', check, handshake: notion });
         await api('POST', '/api/addresses', { name: 'Slack', preset: 'slack' });
-        const notionInfo = (await rpc('c1', 'get', { webhook: 'Notion' })).result;
+        const notionInfo = (await rpc('c1', 'get', { webhook: 'Notion' })).result as {
+          replay: string;
+          handshakeUntil: string;
+        };
         expect(notionInfo.replay).toBe('undetectable');
         expect(Date.parse(notionInfo.handshakeUntil)).toBeGreaterThan(Date.now());
-        const slackInfo = (await rpc('c1', 'get', { webhook: 'Slack' })).result;
+        const slackInfo = (await rpc('c1', 'get', { webhook: 'Slack' })).result as {
+          replay: string;
+        };
         expect(slackInfo.replay).toBe('remembered');
         expect(slackInfo).not.toHaveProperty('handshakeUntil');
       } finally {

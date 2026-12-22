@@ -43,7 +43,7 @@ function harness(
   } as unknown as HostLink;
   const chatState = {
     open: async (chatId: string) => {
-      const chat = chats[chatId];
+      const chat = (chats as Record<string, { hostId: string; name?: string } | undefined>)[chatId];
       return chat ? { chatId, status: 'active', name: null, ...chat } : undefined;
     },
   } as unknown as ChatState;

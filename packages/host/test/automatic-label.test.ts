@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { agentFrame, inboundOfTurn, whenIdleNote, whileWorkingNote } from '../src/chat/prompt.js';
 import { noteBlock } from '../src/notes.js';
-import { chatInputToSendOptions } from '../src/sendOptions.js';
 import { chatInputToSendOptions, sendOptionsToChatInput } from '../src/sendOptions.js';
 
 // spec/04 § Messages not from the person — the agent is told, in front of every message the person

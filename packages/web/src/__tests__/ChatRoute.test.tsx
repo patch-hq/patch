@@ -910,7 +910,12 @@ describe('ChatRoute regression', () => {
           seq: 1,
           kind: 'message',
           role: 'user',
-          content: '[from Old name; chat c-sender] Rebased, tests green.\n\nDetails below.',
+          from: {
+            chatId: 'c-sender',
+            title: 'Old name',
+            message: 'Rebased, tests green.\n\nDetails below.',
+          },
+          content: 'Rebased, tests green.\n\nDetails below.',
         },
       ]);
       renderWithChatPage('c-agents');

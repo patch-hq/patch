@@ -449,7 +449,7 @@ describe('WS hub relay', () => {
     const h = await startServer({ registry });
     try {
       const client = await makeAuthedClient(h, user, 'srf-attacker');
-      const source = { kind: 'chat', chatId: 'chat_payments', title: 'Payments' };
+      const source = { kind: 'chat' as const, chatId: 'chat_payments', title: 'Payments' };
       client.send({
         type: 'chat.input',
         chatId: 'chat_regular_1',

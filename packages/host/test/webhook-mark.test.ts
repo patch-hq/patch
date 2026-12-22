@@ -18,7 +18,7 @@ import { Daemon } from '../src/chatRunner.js';
 import { agentFrame, inboundOfTurn } from '../src/chat/prompt.js';
 import { recordedUserContent } from '../src/history.js';
 import { createMetaStore } from '../src/meta.js';
-import type { SdkBackend } from '../src/sdkBackend.js';
+import type { SdkBackend, SdkEnvelope } from '../src/sdkBackend.js';
 import { fakeAccountService, withAvailability } from '../src/testingAccountService.js';
 import { withSessions } from './support/sessions.js';
 
@@ -30,18 +30,17 @@ const event = { payload: { title: ATTACK } };
 const job: JobSource = { kind: 'job', jobId: 'job-1', name: 'Orders', event, mark: MARK };
 
 const tick = (ms = 40): Promise<void> => new Promise((r) => setTimeout(r, ms));
-type Env = { type: string; [k: string]: unknown };
 
 function setup(gates?: Array<() => void>) {
   const prompts: string[] = [];
-  const backend: SdkBackend = {
-    async *run(opts): AsyncIterable<Env> {
+  const backend = {
+    async *run(opts: Parameters<SdkBackend['run']>[0]): AsyncIterable<SdkEnvelope> {
       prompts.push(opts.prompt);
       if (gates) await new Promise<void>((resolve) => gates.push(resolve));
       yield { type: 'assistant', content: 'ok', sessionId: 'sess' };
       yield { type: 'result', sessionId: 'sess' };
     },
-  };
+  } as SdkBackend;
   const folder = realpathSync(mkdtempSync(join(tmpdir(), 'patch-markfolder-')));
   mkdirSync(folder, { recursive: true });
   const metaStore = createMetaStore(mkdtempSync(join(tmpdir(), 'patch-mark-')));
