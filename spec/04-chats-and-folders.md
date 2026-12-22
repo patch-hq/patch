@@ -185,7 +185,7 @@ asked of either host, so a chat whose host is offline moves the same way. The
 picker lists every host (offline ones disabled), the chat's own host included
 for a move to another folder there, then the chosen host's folders,
 pre-selecting the one named like the chat's current folder, else the first that
-host offers; any absolute path can be typed. The Manager moves the same way (Manager ⋯ → Move to…, Settings → Manager → Home host) but keeps its id and its record: sending the draft does not spawn a new chat. The server switches the chat's row to the new host, so the old host's entries are refused from then on, reads the record's high-water mark, and queues `chat.moved` to both hosts and the draft to the new one. The old host stops the thread and keeps its folder; the new host continues the record from `nextSeq`. The provider session stays behind, so the draft's summary is the new session's first message.
+host offers; any absolute path can be typed. The Manager moves the same way (Manager ⋯ → Move to…, Settings → Manager → Home host) but keeps its id and its record: sending the draft does not spawn a new chat. The server switches the chat's row to the new host, so the old host's entries are refused from then on, reads the record's high-water mark, and queues `chat.moved` to both hosts and the draft to the new one. The old host stops the thread and keeps its folder; the new host continues the record from `nextSeq`, on the branch the chat was on (`chat.moved` carries the branch list and active branch, so an edited chat does not fall back to its main branch). The provider session stays behind, and so does every branch's, so the draft's summary is the new session's first message.
 
 ## Effort
 

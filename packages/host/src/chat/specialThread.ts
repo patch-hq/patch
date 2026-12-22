@@ -5,6 +5,7 @@ import {
   providerDescriptor,
   providerForModel,
   SPECIAL_THREAD_IDS,
+  type ChatMovedEvent,
   type ManagerFinishedChat,
   type ManagerFinishedResultEvent,
 } from '@patch/wire';
@@ -258,6 +259,24 @@ export class SpecialThread {
       ...m,
       nextSeq: Math.max(m.nextSeq, nextSeq),
       updatedAt: this.host.now(),
+    }));
+  }
+
+  /**
+   * The chat carries on the branches the server holds, on the branch it was on. Sessions are per host, so
+   * every branch starts without one: the next turn begins a fresh session.
+   */
+  continueOnTrack(chatId: string, track: NonNullable<ChatMovedEvent['track']>): void {
+    if (!track.branches.some((b) => b.branchId === track.activeBranchId)) {
+      throw new Error(
+        `chat.moved: ${chatId} is on ${track.activeBranchId}, which is not one of its branches`,
+      );
+    }
+    this.retireSession(chatId);
+    this.host.metaStore.update(chatId, (m) => ({
+      ...m,
+      branches: track.branches.map(({ running: _running, ...b }) => b),
+      activeBranchId: track.activeBranchId,
     }));
   }
 
