@@ -8,7 +8,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateUserKeypair, mintSurfaceCredential } from '@patch/auth';
-import type { WireEvent } from '@patch/wire';
+import { HOST_CALLER_ID, type WireEvent } from '@patch/wire';
 import { buildAll } from '../src/app.js';
 import { Registry } from '../src/registry.js';
 import { InProcessHostLink } from './helpers/in-process-host-link.js';
@@ -299,7 +299,7 @@ describe('patch.activity.request (a host’s patch_activity)', () => {
       await seed([{ chatId: 'c-a', text: 'hi', ts: 2000 }]);
       hostLink.injectHostEvent({
         type: 'patch.activity.request',
-        sourceChatId: 'caller',
+        sourceChatId: HOST_CALLER_ID,
         since: 1000,
         until: 9000,
       } as WireEvent);
@@ -313,7 +313,7 @@ describe('patch.activity.request (a host’s patch_activity)', () => {
       const reply = hostLink.sent.find((s) => s.event.type === 'patch.activity.response')!.event;
       expect(reply).toMatchObject({
         type: 'patch.activity.response',
-        sourceChatId: 'caller',
+        sourceChatId: HOST_CALLER_ID,
         messagesTruncated: false,
         messages: [{ chatId: 'c-a', text: 'hi', ts: 2000 }],
       });

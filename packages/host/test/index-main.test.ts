@@ -3270,6 +3270,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       const folder = makeFolder();
       const mgr = await boot.ready.daemon.spawner.spawn({
         folder,
+        model: 'claude-opus-5',
         permissionMode: 'bypassPermissions',
       });
       const pending = boot.ready.app.inject({
@@ -3311,6 +3312,7 @@ describe('src/index.ts main() — cross-host patch.spawn answers the calling hos
       const folder = makeFolder();
       const mgr = await boot.ready.daemon.spawner.spawn({
         folder,
+        model: 'claude-opus-5',
         permissionMode: 'bypassPermissions',
       });
       const pending = boot.ready.app.inject({
