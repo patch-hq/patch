@@ -337,7 +337,7 @@
   border-radius: 50%;
   background: var(--bg-soft);
   color: var(--ink-2);
-  font-size: var(--text-min);
+  font-size: var(--text-sm);
 }
 .gc-body {
   flex: 1;
