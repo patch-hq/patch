@@ -85,6 +85,22 @@ describe('phone.control from a host', () => {
     expect(web.received).toEqual([]);
   });
 
+  it.each([
+    { kind: 'podcast', url: 'https://example.com/ep' },
+    { kind: 'install', apkUrl: 'https://example.com/a.apk', label: 'x' },
+  ] as const)('refuses the $kind an older host still sends', async (retired) => {
+    const { hostLink, bell, connect } = await boot({ phoneControl: true });
+    const phone = await connect('mobile');
+    const after = phone.client.waitFor('notify');
+    await hostLink.emit({ type: 'phone.control', chatId: 'mine', command: retired });
+    await hostLink.emit({ type: 'notify', chatId: 'mine', message: 'after', channel: 'speakers' });
+    await after;
+    expect(phone.received).toEqual([]);
+    expect((await bell()).filter((m) => m !== 'after')).toEqual([
+      expect.stringContaining('only media keys can be sent'),
+    ]);
+  });
+
   it('is reported in the bell when no phone is connected', async () => {
     const { hostLink, bell } = await boot({ phoneControl: true });
     await hostLink.emit(control('mine'));
