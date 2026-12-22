@@ -759,11 +759,14 @@ shim at the top of every served HTML artifact that replaces `localStorage` with
 a synchronous key-value map (and `sessionStorage` with an in-memory one). The
 map is seeded from the artifact's stored state, inlined at serve time, and
 written back (debounced, and on `pagehide`) with `PUT
-/api/chats/:chatId/artifact/:artifactId/storage` using the same `?sig=` /
-`?exp=&sig=` query the page was opened with. State is per artifact (shared by
-every link to it), a JSON object of strings capped at 512 KB; a failed save is
-logged to the console and fires a `storage-error` event on `window`, never
-swallowed. `GET` on the same path returns the state.
+/api/chats/:chatId/artifact/:artifactId/storage` using the same query the page
+was opened with. Saving needs a bearer, the in-app link or a link with write
+scope; a page opened by a share link, which only reads, is served a shim that
+keeps its state for the visit and never calls the server, and a `PUT` with such
+a link is a 403 `link_read_only`. State is per artifact (shared by every link
+to it), a JSON object of strings capped at 512 KB; a failed save is logged to
+the console and fires a `storage-error` event on `window`, never swallowed.
+`GET` on the same path returns the state.
 
 Sharing. An artifact needs sign-in by default. The in-app link (`?sig=`) stays on
 the chat card for the signed-in user's own surfaces; everything that leaves the
@@ -772,16 +775,29 @@ app gets the bare address instead: the `patch_artifact` tool hands the agent
 the real browser opens that too. A browser that opens the bare address gets the
 sign-in page, which, holding Patch's credential, calls
 `POST /api/chats/:chatId/artifact/:artifactId/view` and moves to the link it
-returns: signed over a seven-day expiry, so extending it by hand invalidates it.
-To give anyone else access, the tab's address row has a Share control: one
-switch, Anyone with the link. On, it shows a link (`?share=<token>`, an
-unguessable token stored beside the artifact) with Copy, and the control is
-drawn in the accent; off, the token is deleted and the link stops working. On
-again keeps the link already handed out while it is on; after an off it is a new
-one. `GET`/`PUT`/`DELETE /api/chats/:chatId/artifact/:artifactId/share` read,
-turn on and turn off sharing, each answering `{ url }` (`null` when off), and
-need a surface bearer. An unreadable token refuses the link with a 500, never
-opens it; turning sharing off mends it.
+returns: a `?link=` (`01-server.md` § Links) with write scope that lasts seven
+days. To give anyone else access, the tab's address row has a Share control: one
+switch, Anyone with the link. On, it shows a `?link=` with read scope that lasts
+thirty days, with Copy, and the control is drawn in the accent. On again keeps
+the link already handed out for as long as it has left; once it has expired, on
+makes a new one. Off moves the artifact's revocation counter, which ends the
+share link and every signed-in browser's link made before it (a signed-in
+browser is passed through the sign-in page to a new one). A link that has
+expired or been turned off answers 401 `link_expired` or `link_revoked`, and a
+browser sees the sign-in page saying which. `GET`/`PUT`/`DELETE
+/api/chats/:chatId/artifact/:artifactId/share` read, turn on and turn off
+sharing, each answering `{ url }` (`null` when off or expired), and need a
+surface bearer. The share's expiry and the counter are kept beside the artifact
+(`<id>.share`); if that cannot be read the link is refused with a 500, never
+opened, and turning sharing off mends it. A share address of the earlier form
+(`?share=<token>`) is redirected to its `?link=`, which lasts thirty days from
+when it was shared.
+
+Still to do. The in-app `?sig=` link is permanent, may write, and sits in every
+transcript, because pictures, videos, files and frames use it directly as their
+address on every client. It goes, together with the bare attachment address
+(`15-design-mobile.md` § Composer), when every surface fetches the media it
+shows with a link minted for it.
 
 A published page stays current on its own: when the file it was published from
 changes on disk (the agent's Edit or Write, or a save from the editor), the host
