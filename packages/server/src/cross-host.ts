@@ -142,7 +142,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
     if (!(await chatState.open(event.targetChatId))) {
       return refuse({ code: 'chat_not_found', message: `no such chat: ${event.targetChatId}` });
     }
-    if (!(await gate.mayReach(event.sourceChatId, event.targetChatId))) {
+    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId))) {
       return refuse(switchOff("Waiting for that chat's reply"));
     }
     replyWaits.set(event.requestId, {
@@ -183,7 +183,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       answerOrLog(
         event.type,
         caller,
-        gate.sees(event.sourceChatId).then((sees) => answerListChats(deps, event, sees)),
+        gate.sees(event.sourceChatId, caller).then((sees) => answerListChats(deps, event, sees)),
       );
       return;
     }
@@ -246,7 +246,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       if (fromHostId === null) return;
       const caller = fromHostId;
       const answer = gate
-        .sees(event.sourceChatId)
+        .sees(event.sourceChatId, caller)
         .then((sees) => searchChats(deps, event.query, event.limit, sees))
         .then((found) => ({
           type: 'patch.search_chats.response' as const,
@@ -262,7 +262,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       if (fromHostId === null) return;
       const caller = fromHostId;
       void gate
-        .sees(event.sourceChatId)
+        .sees(event.sourceChatId, caller)
         .then((sees) =>
           activity.query({
             since: event.since,
@@ -299,7 +299,7 @@ export function registerCrossHostBridge(deps: CrossHostBridgeDeps): () => void {
       if (fromHostId === null || event.requestId === undefined) return;
       const reads = { chatState, records };
       const read = async () => {
-        if (!(await gate.mayReach(event.sourceChatId, event.targetChatId))) {
+        if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId))) {
           const tool = event.type === 'patch.peek.request' ? 'patch_peek' : 'patch_history';
           return { ok: false as const, error: switchOff(tool) };
         }

@@ -143,7 +143,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       refuse(notFound(event.targetChatId));
       return;
     }
-    if (!(await gate.mayReach(event.sourceChatId, event.targetChatId)))
+    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId)))
       return refuse(switchOff('patch_send_to'));
     // A message wakes an archived chat, which the user does on purpose, so the sender must ask first.
     const targetWasArchived = (await chatState.open(event.targetChatId))?.status === 'archived';
@@ -191,7 +191,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       });
     const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
-    if (!(await gate.mayReach(event.sourceChatId, event.targetChatId)))
+    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId)))
       return deny(switchOff('patch_stop'));
     const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
     if (refusal) return deny(refusal);
@@ -210,7 +210,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
       });
     const ownerId = await ownerOf(event.targetChatId);
     if (ownerId === null) return deny(notFound(event.targetChatId));
-    if (!(await gate.mayReach(event.sourceChatId, event.targetChatId)))
+    if (!(await gate.mayReach(event.sourceChatId, fromHostId, event.targetChatId)))
       return deny(switchOff('patch_snooze'));
     const refusal = reach(ownerId, `the computer chat ${event.targetChatId} is on`);
     if (refusal) return deny(refusal);
@@ -219,7 +219,7 @@ export function registerChatActionRelay(deps: ChatActionRelayDeps): () => void {
 
   const spawn = async (event: PatchSpawnEvent, fromHostId: string): Promise<void> => {
     const refusal =
-      (event.hostId !== fromHostId && (await gate.confined(event.sourceChatId))
+      (event.hostId !== fromHostId && !gate.switchOn()
         ? switchOff('patch_spawn on another computer')
         : undefined) ?? reach(event.hostId, `computer ${event.hostId}`);
     if (refusal) {

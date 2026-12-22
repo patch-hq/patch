@@ -4,7 +4,7 @@
 import { HOST_CALLER_ID, agentsControlChatsOff, type ChatSummary } from '@patch/wire';
 import type { ChatState } from './chat-state.js';
 
-type Row = Pick<ChatSummary, 'chatId' | 'parentChatId' | 'subagentOf'>;
+type Row = Pick<ChatSummary, 'chatId' | 'hostId' | 'parentChatId' | 'subagentOf'>;
 
 const startedBy = (row: Row): string | undefined => row.parentChatId ?? row.subagentOf;
 
@@ -21,27 +21,34 @@ export const switchOff = (action: string): { code: 'forbidden'; message: string 
 export type ReachGate = ReturnType<typeof reachGate>;
 
 export function reachGate(chatState: Pick<ChatState, 'open'>, switchOn: () => boolean) {
-  /** The source's row while it is held to its lineage; a chat the server holds no row for has no lineage. */
-  const confined = async (sourceChatId: string): Promise<Row | undefined> =>
-    switchOn() || sourceChatId === HOST_CALLER_ID
-      ? undefined
-      : ((await chatState.open(sourceChatId)) ?? { chatId: sourceChatId });
+  /**
+   * What `fromHostId`, asking as `sourceChatId`, may be shown. With the switch off the id is only
+   * the host's word, so it counts for a chat that host holds. `HOST_CALLER_ID` is a person at
+   * that host's command line, which the server cannot tell from the host itself: it gets that
+   * host's own chats.
+   */
+  const sees = async (sourceChatId: string, fromHostId: string): Promise<(row: Row) => boolean> => {
+    if (switchOn()) return () => true;
+    if (sourceChatId === HOST_CALLER_ID) return (row) => row.hostId === fromHostId;
+    const source = await chatState.open(sourceChatId);
+    if (source?.hostId !== fromHostId) return () => false;
+    return (row) => inLineage(source, row);
+  };
 
   return {
-    confined,
+    /** The rows of a listing the source may be shown. */
+    sees,
+    switchOn,
 
     /** A target the server holds no chat for is nothing to reach: the action itself reports it missing. */
-    async mayReach(sourceChatId: string, targetChatId: string): Promise<boolean> {
-      const source = await confined(sourceChatId);
-      if (!source) return true;
+    async mayReach(
+      sourceChatId: string,
+      fromHostId: string,
+      targetChatId: string,
+    ): Promise<boolean> {
+      const shown = await sees(sourceChatId, fromHostId);
       const target = await chatState.open(targetChatId);
-      return !target || inLineage(source, target);
-    },
-
-    /** The rows of a listing the source may be shown. */
-    async sees(sourceChatId: string): Promise<(row: Row) => boolean> {
-      const source = await confined(sourceChatId);
-      return (row) => !source || inLineage(source, row);
+      return !target || shown(target);
     },
   };
 }

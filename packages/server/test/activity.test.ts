@@ -100,7 +100,17 @@ async function setup() {
     });
     await built.store.records.append(events);
   };
-  return { built, hostLink, get, seed };
+  /** The account switch: without it a host is only told about chats it holds. */
+  const allowAcross = async () => {
+    const res = await built.app.inject({
+      method: 'PATCH',
+      url: '/api/settings/shared',
+      headers: { authorization: `Bearer ${jwt}` },
+      payload: { agentsControlChats: true },
+    });
+    expect(res.statusCode).toBeLessThan(300);
+  };
+  return { built, hostLink, get, seed, allowAcross };
 }
 
 describe('GET /api/activity', () => {
@@ -294,8 +304,9 @@ describe('GET /api/activity', () => {
 
 describe('patch.activity.request (a host’s patch_activity)', () => {
   it('answers the asking host with a patch.activity.response', async () => {
-    const { built, hostLink, seed } = await setup();
+    const { built, hostLink, seed, allowAcross } = await setup();
     try {
+      await allowAcross();
       await seed([{ chatId: 'c-a', text: 'hi', ts: 2000 }]);
       hostLink.injectHostEvent({
         type: 'patch.activity.request',
@@ -397,8 +408,9 @@ describe('chat dwell sessions (opt-in)', () => {
   it('a host that sets includeSessions on patch.activity.request gets chatSessions back', async () => {
     const base = Date.now() - 60_000;
     seedDwell(base);
-    const { built, hostLink } = await setup();
+    const { built, hostLink, allowAcross } = await setup();
     try {
+      await allowAcross();
       hostLink.injectHostEvent({
         type: 'patch.activity.request',
         sourceChatId: 'new-host',
