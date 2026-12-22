@@ -72,7 +72,7 @@ export class CallRegistry {
   private readonly restored = new Set<string>();
   /** Calls reloaded from a previous run, for as long as they stay open: their chat already had `Call started`. */
   private readonly fromLastRun = new Set<string>();
-  /** What a call's old device had still to say when the call moved, until its new device takes it up. */
+  /** What a call's line had still to say when it moved or paused, until the next line takes it up. */
   private readonly unspoken = new Map<string, string>();
   /** Where each direct call's holder would carry on reading, as it last said. */
   private readonly readings = new Map<string, { seq: number; offset: number }>();
@@ -234,7 +234,7 @@ export class CallRegistry {
       case 'pause':
         if (cmd.pauseReason === undefined) throw new Error('pause needs a pauseReason');
         this.change(record, 'paused', { sessionId: null, pauseReason: cmd.pauseReason });
-        if (record.sessionId !== null) this.o.lines.close(record.sessionId, 'paused');
+        this.letGo(record, 'paused');
         return;
       case 'resume':
         if (record.state === 'paused') this.change(record, 'connecting', { sessionId: null });
@@ -340,10 +340,15 @@ export class CallRegistry {
       sessionId: null,
       ...(readFrom !== undefined ? { readFrom } : {}),
     });
+    this.letGo(record, 'transferred');
+  }
+
+  /** Close the call's line, keeping what it had still to say for the next line to carry on with. */
+  private letGo(record: CallRecord, reason: string): void {
     if (record.sessionId === null) return;
     const said = this.o.lines.unspoken(record.sessionId);
     if (said !== '') this.unspoken.set(record.callId, said);
-    this.o.lines.close(record.sessionId, 'transferred');
+    this.o.lines.close(record.sessionId, reason);
   }
 
   /** A surface dials an audio session in for a call. */

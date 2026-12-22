@@ -152,7 +152,7 @@ export function startSession(
     const carried = table.call(start.sessionId)?.session.pushMessage(continuedMessage(unspoken));
     log.info(
       { sessionId: start.sessionId, chars: unspoken.length, carried },
-      'audio: the call moved mid-reply, the new device carries on with the rest',
+      'audio: the call left off mid-reply, the new line carries on with the rest',
     );
   }
   // A live device session is announced to every surface.
